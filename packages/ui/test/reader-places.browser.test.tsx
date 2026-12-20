@@ -72,8 +72,18 @@ function recorder(text: string) {
 }
 
 /** Nothing ahead of the server, and no panel open: what most of these tests show. */
-const plain = { ahead: false, panel: null };
 const notes = { pluginId: 'tidy', id: 'notes' };
+
+/** What the app says while it shows `shown`: nothing ahead and no panel open, unless `more` says. */
+const at = (
+  shown: ShownPage | null,
+  more: { ahead?: boolean; panel?: typeof notes | null } = {},
+) => ({
+  showing: shown && { pageId: shown.page.pageId, version: shown.version, revision: shown.revision },
+  ahead: false,
+  panel: null,
+  ...more,
+});
 
 const page = (revision = 'r1', pageId = 'p'): ShownPage => ({
   page: { spaceId: 's', pageId },
@@ -110,7 +120,7 @@ describe('the phone reader’s places', () => {
       { region: 'page.toolbar', pluginId: 'tidy', id: 't', view: button.view },
     ]);
     const places = readerPlaces({ runtime, css: '', tell: () => {} });
-    places.shown(page(), plain);
+    places.shown(page(), at(page()));
 
     // The toolbar's row over the banner; the header between banner and title.
     expect(document.body.firstElementChild).toBe(box('page.toolbar'));
@@ -142,13 +152,13 @@ describe('the phone reader’s places', () => {
       { region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view },
     ]);
     const places = readerPlaces({ runtime: fake.runtime, css: '', tell: () => {} });
-    places.shown(page(), plain);
+    places.shown(page(), at(page()));
     // The same version given again, as the plugins list again: drawn once still.
-    places.shown(page(), plain);
+    places.shown(page(), at(page()));
     fake.register([{ region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view }]);
     expect(header.drawn).toHaveLength(1);
     // Another version: drawn afresh for it.
-    places.shown(page('r2'), plain);
+    places.shown(page('r2'), at(page('r2')));
     expect(header.drawn).toHaveLength(2);
     expect(header.undone()).toBe(1);
     // Its plugin registers another view instead: the first goes, and so does an empty place.
@@ -157,7 +167,7 @@ describe('the phone reader’s places', () => {
     expect(box('page.header')).toBeNull();
     expect(other.drawn).toHaveLength(1);
     // No page shown: nothing is.
-    places.shown(null, plain);
+    places.shown(null, at(null));
     expect(other.undone()).toBe(1);
     expect(box('page.footer')).toBeNull();
   });
@@ -170,7 +180,7 @@ describe('the phone reader’s places', () => {
       { region: 'page.header', pluginId: 'tidy', id: 'b', view: second.view },
     ]);
     const places = readerPlaces({ runtime: fake.runtime, css: '', tell: () => {} });
-    places.shown(page(), plain);
+    places.shown(page(), at(page()));
     const hostOf = (view: ReturnType<typeof recorder>) =>
       (view.drawn.at(-1)!.element.getRootNode() as ShadowRoot).host;
     const kept = hostOf(second);
@@ -205,13 +215,13 @@ describe('the phone reader’s places', () => {
       css: '',
       tell: (message) => void told.push(message as { type: string }),
     });
-    places.shown(page(), plain);
+    places.shown(page(), at(page()));
     expect(told).toContainEqual({
       type: 'panels',
       panels: [{ pluginId: 'tidy', id: 'notes', title: 'Notes', name: 'Tidy' }],
     });
 
-    await act(async () => places.state({ ahead: false, panel: notes }));
+    await act(async () => places.state(at(page(), { panel: notes })));
     expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
     expect(panel.drawn).toHaveLength(1);
     const dialog = panel.drawn[0]!.element.closest('dialog');
@@ -220,7 +230,7 @@ describe('the phone reader’s places', () => {
     expect(dialog?.textContent).toContain('Tidy');
 
     // Another version of the same page: drawn for that one, still open.
-    await act(async () => places.shown(page('r2'), { ahead: false, panel: notes }));
+    await act(async () => places.shown(page('r2'), at(page('r2'), { panel: notes })));
     expect(panel.drawn).toHaveLength(2);
     expect(panel.drawn[1]!.element.closest('dialog')?.open).toBe(true);
 
@@ -232,13 +242,13 @@ describe('the phone reader’s places', () => {
     expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
 
     // Ahead of the server, it waits, and shows again once saved.
-    await act(async () => places.state({ ahead: true, panel: notes }));
+    await act(async () => places.state(at(page('r2'), { ahead: true, panel: notes })));
     expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
-    await act(async () => places.shown(page('r3'), { ahead: false, panel: notes }));
+    await act(async () => places.shown(page('r3'), at(page('r3'), { panel: notes })));
     expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
 
     // The app closes it, as Back does.
-    await act(async () => places.state(plain));
+    await act(async () => places.state(at(page('r3'))));
     expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
     expect(told.some(({ type }) => type === 'panelClosed')).toBe(false);
   });
@@ -255,7 +265,7 @@ describe('the phone reader’s places', () => {
       css: '',
       tell: (message) => void told.push(message as { type: string }),
     });
-    await act(async () => places.shown(page(), { ahead: false, panel: notes }));
+    await act(async () => places.shown(page(), at(page(), { panel: notes })));
     const dialog = panel.drawn[0]!.element.closest('dialog')!;
     const close = [...dialog.querySelectorAll('button')].find(
       (each) => each.textContent?.includes('dialog.close') || each.querySelector('.sr-only'),
@@ -273,13 +283,21 @@ describe('the phone reader’s places', () => {
       { region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view },
     ]);
     const places = readerPlaces({ runtime: fake.runtime, css: '', tell: () => {} });
-    places.shown(page(), { ahead: true, panel: null });
+    places.shown(page(), at(page(), { ahead: true }));
     expect(box('page.header')).toBeNull();
     // Saved: drawn; ahead again, at once: undone.
-    places.shown(page('r2'), plain);
+    places.shown(page('r2'), at(page('r2')));
     expect(header.drawn).toHaveLength(1);
-    places.state({ ahead: true, panel: null });
+    places.state(at(page('r2'), { ahead: true }));
     expect(box('page.header')).toBeNull();
     expect(header.undone()).toBe(1);
+    // Saved as another version, which the app says it shows before the
+    // document is given it: nothing is drawn for the version before.
+    places.state(at(page('r3')));
+    expect(box('page.header')).toBeNull();
+    expect(header.drawn).toHaveLength(1);
+    places.shown(page('r3'), at(page('r3')));
+    expect(header.drawn).toHaveLength(2);
+    expect(header.drawn[1]!.props).not.toBe(header.drawn[0]!.props);
   });
 });

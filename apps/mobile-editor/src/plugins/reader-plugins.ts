@@ -12,13 +12,14 @@
 // page's "…" menu, and each runs here on the page as read, when the app asks.
 //
 // From the app (`injectJavaScript`):
-//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans, ahead, panel })
+//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans, showing, ahead, panel })
 //   wikistowPluginAnswer({ id, value } | { id, error })
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
-//   wikistowPlaceState({ ahead, panel }): whether the page is ahead of the
-//   server, and the panel open over it (`reader-places.tsx`), as they change.
+//   wikistowPlaceState({ showing, ahead, panel }): the version the app shows,
+//   whether it is ahead of the server, and the panel open over it
+//   (`reader-places.tsx`), as they change.
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
@@ -34,7 +35,7 @@ import type { ShownLanguage } from '@/i18n/languages';
 import type { PropertyData } from '@wikistow/client';
 import { blockLanguage, claimedInline, PluginError } from '@wikistow/plugin-sdk';
 import { createPhoneRuntime, type PluginSet } from './phone-runtime';
-import { readerPlaces, type OpenPanel } from './reader-places';
+import { readerPlaces, type PlaceState } from './reader-places';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -65,14 +66,6 @@ type Given = {
   /** Each span a plugin claims (`plugin:<id>/<type> …`), by its element's ID. */
   spans: { id: string; code: string }[];
 } & PlaceState;
-
-/**
- * What the app says of the page's places, with the plugins and as it
- * changes: whether what shows is ahead of the server, as a draft waiting on
- * the phone, while which they wait, as their handles would read the version
- * before it; and the panel open on the page, if any.
- */
-type PlaceState = { ahead: boolean; panel: OpenPanel | null };
 
 /** What the app gives a plugin page's document: the plugins, and which view to draw. */
 type ViewGiven = { set: PluginSet | null; language: string; pluginId: string; viewId: string };
@@ -303,7 +296,7 @@ reader.wikistowPlugins = (next) => {
       revision: next.revision,
       draft: null,
     },
-    { ahead: next.ahead, panel: next.panel },
+    { showing: next.showing, ahead: next.ahead, panel: next.panel },
   );
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});

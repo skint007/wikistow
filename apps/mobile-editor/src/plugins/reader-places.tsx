@@ -44,6 +44,16 @@ export type PanelEntry = { pluginId: string; id: string; title: string; name: st
 /** Which panel shows, by its plugin and ID. */
 export type OpenPanel = { pluginId: string; id: string };
 
+/** A version of a page, as the app says it shows it. */
+type Showing = { pageId: string; version: 'draft' | 'published'; revision: string };
+
+/**
+ * What the app says of the page's places, with the plugins and at once as
+ * it changes: the version it shows now, whether that is ahead of the
+ * server, and the panel open on the page.
+ */
+export type PlaceState = { showing: Showing | null; ahead: boolean; panel: OpenPanel | null };
+
 /** A plugin's name, for what is said of it. */
 const nameIn = (runtime: PluginRuntime, pluginId: string) =>
   runtime.get().plugins.find(({ plugin }) => plugin.manifest.id === pluginId)?.plugin.manifest
@@ -112,6 +122,22 @@ export function readerPlaces({
   let shown: ShownPage | null = null;
   /** What shows is ahead of the server, as a draft waiting on the phone. */
   let ahead = false;
+  /** The version the app shows now, as it last said. */
+  let showing: Showing | null = null;
+  /**
+   * The page shown, to draw for: only while it is the version the app shows
+   * now, and that is on the server. Otherwise views wait: their handles
+   * would read another version than the one in front of the person.
+   */
+  const drawable = () =>
+    shown &&
+    !ahead &&
+    showing !== null &&
+    showing.pageId === shown.page.pageId &&
+    showing.version === shown.version &&
+    showing.revision === shown.revision
+      ? shown
+      : null;
 
   /** A shadow root of its own in a new element, with the app's styles, and the element to draw in. */
   const shadowed = (tag: 'div' | 'span' = 'div') => {
@@ -135,8 +161,7 @@ export function readerPlaces({
 
   /** Draw each place's views for the page shown, and undo what no longer shows there. */
   const draw = () => {
-    // While what shows is ahead of the server, its views wait: their handles would read the older version.
-    const now = ahead ? null : shown;
+    const now = drawable();
     const { regions } = runtime.get();
     const wanted = new Set<string>();
     for (const name of PAGE_PLACES) {
@@ -244,7 +269,7 @@ export function readerPlaces({
         .regions['page.panel'].some(
           ({ pluginId, id }) => pluginId === want.pluginId && id === want.id,
         );
-    const open = want && registered && shown && !ahead ? want : null;
+    const open = want && registered && drawable() ? want : null;
     if (open && !panelRoot) {
       const { host, element } = shadowed();
       document.body.append(host);
@@ -281,9 +306,10 @@ export function readerPlaces({
      * has none; whether it is ahead of the server; and the panel the app
      * says is open on it.
      */
-    shown(next: ShownPage | null, state: { ahead: boolean; panel: OpenPanel | null }) {
+    shown(next: ShownPage | null, state: PlaceState) {
       ahead = state.ahead;
       chosen = state.panel;
+      showing = state.showing;
       const was = shown;
       // The same version keeps its object, so its views aren't drawn again.
       const same =
@@ -297,9 +323,10 @@ export function readerPlaces({
       draw();
     },
     /** What the app says now, as it changes: whether the page is ahead, and the panel open. */
-    state(state: { ahead: boolean; panel: OpenPanel | null }) {
+    state(state: PlaceState) {
       ahead = state.ahead;
       chosen = state.panel;
+      showing = state.showing;
       draw();
     },
   };

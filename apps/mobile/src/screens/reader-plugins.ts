@@ -10,7 +10,7 @@
 import type { PropertyData } from '@wikistow/client';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import type { WebView } from 'react-native-webview';
 import {
@@ -181,15 +181,28 @@ export function useReaderPlugins(
   const [panel, setPanel] = useState<{ pageId: string; pluginId: string; id: string } | null>(null);
   const shownPage = shown?.page.pageId ?? null;
   const panelHere = panel && panel.pageId === shownPage ? panel : null;
-  /** What the document's places are told: whether the page is ahead, and the panel open. */
-  const placeNow = useRef({
+  // The route shows another page, as from Search: its panel goes, and
+  // doesn't come back with the page. Not while it is loading (none shown).
+  useEffect(() => {
+    if (shownPage !== null) setPanel((was) => (was && was.pageId !== shownPage ? null : was));
+  }, [shownPage]);
+  /**
+   * What the document's places are told: the version the app shows now,
+   * which they draw only once the document shows it too, so they never
+   * draw for a version the app no longer shows; whether it is ahead of the
+   * server; and the panel open.
+   */
+  const placeOf = () => ({
+    showing: shown && {
+      pageId: shown.page.pageId,
+      version: shown.version,
+      revision: shown.revision,
+    },
     ahead,
     panel: panelHere && { pluginId: panelHere.pluginId, id: panelHere.id },
   });
-  placeNow.current = {
-    ahead,
-    panel: panelHere && { pluginId: panelHere.pluginId, id: panelHere.id },
-  };
+  const placeNow = useRef(placeOf());
+  placeNow.current = placeOf();
   const placeState = useCallback(() => placeNow.current, []);
   // Told at once, as it changes, to a document that has the plugins'
   // script: never behind a listing of the plugins. One that doesn't yet is
@@ -212,22 +225,25 @@ export function useReaderPlugins(
   // taken away for a reason (the page deleted, moved) still goes.
   const showingPanel = panelHere !== null && panelShown !== null && panelShown === doc;
   const navigation = useNavigation();
-  useFocusEffect(
-    useCallback(() => {
-      if (!showingPanel) return;
-      navigation.setOptions({ gestureEnabled: false });
-      const stop = navigation.addListener('beforeRemove', (event) => {
-        const { type } = event.data.action;
-        if (type !== 'GO_BACK' && type !== 'POP') return;
-        event.preventDefault();
-        setPanel(null);
-      });
-      return () => {
-        stop();
-        navigation.setOptions({ gestureEnabled: true });
-      };
-    }, [showingPanel, navigation]),
-  );
+  const focused = useIsFocused();
+  /** An action other than going back that came while the panel showed: sent once it is closed. */
+  const after = useRef<Parameters<typeof navigation.dispatch>[0] | null>(null);
+  usePreventRemove(showingPanel && focused, ({ data }) => {
+    const { type } = data.action;
+    if (type !== 'GO_BACK' && type !== 'POP') after.current = data.action;
+    setPanel(null);
+  });
+  useEffect(() => {
+    if (showingPanel) return;
+    const action = after.current;
+    after.current = null;
+    if (action) navigation.dispatch(action);
+  }, [showingPanel, navigation]);
+  useEffect(() => {
+    if (!showingPanel || !focused) return;
+    navigation.setOptions({ gestureEnabled: false });
+    return () => navigation.setOptions({ gestureEnabled: true });
+  }, [showingPanel, focused, navigation]);
   /** Commands run, waiting for the document to say they're done, by number. */
   const running = useRef(
     new Map<number, { doc: number | null; pluginId: string; done: (error?: string) => void }>(),
