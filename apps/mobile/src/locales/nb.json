@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "Kommandoer"
+  },
+  "recovery": {
+    "title": "Tittel",
+    "text": "Tekst",
+    "place": "Skrevet under sammenslåingen, ved {{place}}",
+    "placeUnnamed": "Skrevet under sammenslåingen"
   }
 }

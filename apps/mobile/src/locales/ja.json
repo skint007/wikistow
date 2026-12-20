@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "コマンド"
+  },
+  "recovery": {
+    "title": "タイトル",
+    "text": "本文",
+    "place": "マージ中に入力（{{place}}）",
+    "placeUnnamed": "マージ中に入力"
   }
 }

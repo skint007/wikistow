@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "Comandi"
+  },
+  "recovery": {
+    "title": "Titolo",
+    "text": "Testo",
+    "place": "Scritto durante l’unione, in {{place}}",
+    "placeUnnamed": "Scritto durante l’unione"
   }
 }

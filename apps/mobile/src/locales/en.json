@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "Commands"
+  },
+  "recovery": {
+    "title": "Title",
+    "text": "Text",
+    "place": "Typed in the merge, at {{place}}",
+    "placeUnnamed": "Typed in the merge"
   }
 }

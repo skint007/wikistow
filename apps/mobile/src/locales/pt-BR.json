@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "Comandos"
+  },
+  "recovery": {
+    "title": "Título",
+    "text": "Texto",
+    "place": "Digitado ao mesclar, em {{place}}",
+    "placeUnnamed": "Digitado ao mesclar"
   }
 }

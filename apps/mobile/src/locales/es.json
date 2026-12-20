@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "Comandos"
+  },
+  "recovery": {
+    "title": "Título",
+    "text": "Texto",
+    "place": "Escrito al combinar, en {{place}}",
+    "placeUnnamed": "Escrito al combinar"
   }
 }

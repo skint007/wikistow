@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "命令"
+  },
+  "recovery": {
+    "title": "标题",
+    "text": "正文",
+    "place": "合并时输入：{{place}}",
+    "placeUnnamed": "合并时输入"
   }
 }

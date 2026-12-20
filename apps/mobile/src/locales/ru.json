@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "Команды"
+  },
+  "recovery": {
+    "title": "Заголовок",
+    "text": "Текст",
+    "place": "Введено при объединении: {{place}}",
+    "placeUnnamed": "Введено при объединении"
   }
 }

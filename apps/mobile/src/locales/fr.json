@@ -2785,5 +2785,11 @@
   },
   "workshopCommands": {
     "commands": "Commandes"
+  },
+  "recovery": {
+    "title": "Titre",
+    "text": "Texte",
+    "place": "Saisi pendant la fusion, à {{place}}",
+    "placeUnnamed": "Saisi pendant la fusion"
   }
 }
