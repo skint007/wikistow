@@ -41,7 +41,7 @@ import {
   PluginPaneScreen,
   ServerScreen,
 } from './PluginScreens';
-import { WorkshopChatScreen } from './WorkshopChatScreen';
+import { WorkshopBuilders, WorkshopChatScreen } from './WorkshopChatScreen';
 import { WorkshopReviewScreen, WorkshopShareScreen } from './WorkshopPeople';
 import { WorkshopDraftScreen, WorkshopScreen } from './WorkshopScreens';
 
@@ -222,6 +222,8 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
           options={{ title: words.agents.cardRotate }}
         />
       </Stack.Navigator>
+      {/* Outside the screens, which pause a WebView they cover (#1272). */}
+      <WorkshopBuilders />
     </PagesToolsContext>
   );
 }

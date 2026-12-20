@@ -25,7 +25,6 @@ import { Button, Problem } from './parts';
 import { SamplePreview } from './SamplePreview';
 import { Heading, Line, Note, SmallButton, Status, useStyles as useParts } from './sharing-parts';
 import { useConfirm } from './WaitingChanges';
-import { WorkshopBuilder } from './WorkshopBuilder';
 import { openWorkshops } from './WorkshopChatScreen';
 import { aiSessionOpener } from '../assistant';
 import { workshopReference } from './workshop-parts';
@@ -323,7 +322,6 @@ export function WorkshopDraftScreen({ route, navigation, tools }: Screen<'Worksh
   const { workshop } = phone;
   return (
     <>
-      <WorkshopBuilder queue={phone.builds} />
       <ScrollView contentContainerStyle={parts.screen} testID="workshop-draft">
         <View style={parts.buttons}>
           <Button

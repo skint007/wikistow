@@ -5,6 +5,7 @@
 // screen under this one, which keeps it with the draft as it goes.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useHeaderHeight } from '@react-navigation/elements';
+import { useIsFocused } from '@react-navigation/native';
 import type { AiMessage } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -37,17 +38,63 @@ import { Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
 import { Line, Note, SmallButton, Status, useStyles as useParts } from './sharing-parts';
 import { useConfirm } from './WaitingChanges';
+import { WorkshopBuilder } from './WorkshopBuilder';
 import { workshopMessage } from './workshop-parts';
 import type { YouParams } from './YouTab';
 
 type Props = NativeStackScreenProps<YouParams, 'WorkshopChat'> & { tools: PagesTools };
 
+/** A workshop open on a draft's screen, and how that screen opens it afresh. */
+export type OpenWorkshop = { phone: PhoneWorkshop; reopen: () => void };
+
 /**
- * The workshops open now, by the workshop's ID, each with how its screen
- * opens it afresh: the draft's screen holds one while it is shown, and this
- * screen, pushed over it, finds its conversation here.
+ * The workshops open now, by the workshop's ID: the draft's screen holds
+ * one while it is shown. This screen, pushed over it, finds its
+ * conversation here, and the You stack draws each one's build page
+ * (`WorkshopBuilders`), which a screen covered by another would pause.
  */
-export const openWorkshops = new Map<string, { phone: PhoneWorkshop; reopen: () => void }>();
+class OpenWorkshops {
+  #open: ReadonlyMap<string, OpenWorkshop> = new Map();
+  readonly #listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+
+  all = () => this.#open;
+
+  get(id: string) {
+    return this.#open.get(id);
+  }
+
+  set(id: string, open: OpenWorkshop) {
+    this.#open = new Map([...this.#open, [id, open]]);
+    for (const listener of [...this.#listeners]) listener();
+  }
+
+  delete(id: string) {
+    if (!this.#open.has(id)) return;
+    const next = new Map(this.#open);
+    next.delete(id);
+    this.#open = next;
+    for (const listener of [...this.#listeners]) listener();
+  }
+}
+
+export const openWorkshops = new OpenWorkshops();
+
+/** Each open workshop's build page, drawn by the You stack, outside its screens. */
+export function WorkshopBuilders() {
+  const open = useSyncExternalStore(openWorkshops.subscribe, openWorkshops.all);
+  return (
+    <>
+      {[...open].map(([id, { phone }]) => (
+        <WorkshopBuilder key={id} queue={phone.builds} />
+      ))}
+    </>
+  );
+}
 
 /** The reply's links: it works on a plugin and its samples, in no space of the person's. */
 const linksFor = (tools: PagesTools): ReplyLinks => ({
@@ -62,11 +109,15 @@ export function WorkshopChatScreen({ route, navigation, tools }: Props) {
   const headerHeight = useHeaderHeight();
   const { words } = tools;
   const w = words.workshop;
-  const open = openWorkshops.get(route.params.workshopId);
-  // The draft's screen ended its workshop: there is no conversation to show.
+  const open = useSyncExternalStore(openWorkshops.subscribe, () =>
+    openWorkshops.get(route.params.workshopId),
+  );
+  // The draft's screen ended its workshop, or opened it afresh after Clear:
+  // there is no conversation to show here. Back to the draft, once in front.
+  const focused = useIsFocused();
   useEffect(() => {
-    if (!open) navigation.goBack();
-  }, [open, navigation]);
+    if (!open && focused) navigation.goBack();
+  }, [open, focused, navigation]);
   const status = useQuery(aiStatusOptions(tools));
   if (!open) return null;
   const { phone, reopen } = open;
@@ -89,11 +140,9 @@ export function WorkshopChatScreen({ route, navigation, tools }: Props) {
         tools={tools}
         phone={phone}
         host={provider?.host ?? ''}
-        onCleared={() => {
-          // The draft's screen opens it afresh; back to it, if this one is still in front.
-          reopen();
-          if (navigation.isFocused()) navigation.goBack();
-        }}
+        // The draft's screen opens it afresh: this conversation goes from the
+        // open workshops, and the screen, once in front, goes back to it.
+        onCleared={reopen}
       />
     </KeyboardAvoidingView>
   );
