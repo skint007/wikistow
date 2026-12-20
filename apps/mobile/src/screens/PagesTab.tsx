@@ -87,6 +87,7 @@ import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
+import { usePageIcon } from './page-icon';
 import { PageNotices } from './PageNotices';
 import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
@@ -1150,6 +1151,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               <NodeItem
                 key={row.id}
                 row={row}
+                spaceId={spaceId}
                 marks={words.treeExtras}
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
                 publicLabel={words.pageLinks.marker}
@@ -2821,6 +2823,7 @@ function PlaceItem({
 
 function NodeItem({
   row,
+  spaceId,
   marks,
   last,
   onPress,
@@ -2830,6 +2833,8 @@ function NodeItem({
   publicLabel = '',
 }: {
   row: TreeRow;
+  /** The space it is in, whose tree a page's image icon is read for (#1440). */
+  spaceId: SpaceId;
   /** What its marks say (#1245). */
   marks: Words['treeExtras'];
   /** A page with a public link, which a globe marks (#1356), and what the globe says. */
@@ -2843,6 +2848,13 @@ function NodeItem({
 }) {
   const colors = useColors();
   const styles = useStyles();
+  // A page's own image, as the web's sidebar draws it (#1440).
+  const pageImage = usePageIcon(
+    useTools(),
+    spaceId,
+    row.kind === 'page' ? row.id : null,
+    row.kind === 'page' ? row.icon : null,
+  );
   return (
     <Pressable
       testID={`${row.kind}-${row.id}`}
@@ -2886,7 +2898,7 @@ function NodeItem({
         ]}
       >
         <Picture
-          image={row.kind === 'folder' ? row.image : null}
+          image={row.kind === 'folder' ? row.image : pageImage}
           symbol={row.symbol}
           size={22}
           emoji={
