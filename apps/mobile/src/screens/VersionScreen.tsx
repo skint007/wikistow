@@ -1,6 +1,6 @@
 import { CommonActions, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AttachmentRef, ShownCover } from '@wikistow/client';
 import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import {
@@ -14,7 +14,9 @@ import {
 } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewProps } from 'react-native-webview';
-import { coverShown } from '../cover';
+import { coverImages, coverShown } from '../cover';
+import { symbolWords } from '@wikistow/client/symbols';
+import { symbolMarkup } from './Picture';
 import { shownImages } from '../page-images';
 import { filled } from '../words';
 import { pageAddress, shown } from '../pages';
@@ -31,15 +33,7 @@ import {
 import { space, themed, useColors } from '../theme';
 import { openVersion, type VersionShown } from '../version';
 import { useFileSheet } from './FileSheet';
-import {
-  live,
-  Loaded,
-  refusal,
-  treeOptions,
-  type PageInfoOf,
-  type PagesParams,
-  type PagesTools,
-} from './PagesTab';
+import { live, Loaded, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { Problem } from './parts';
 import { followReaderLink } from './reader-links';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
@@ -111,8 +105,7 @@ export function VersionScreen({
   route,
   navigation,
   tools,
-  pageInfo,
-}: NativeStackScreenProps<PagesParams, 'Version'> & { tools: PagesTools; pageInfo: PageInfoOf }) {
+}: NativeStackScreenProps<PagesParams, 'Version'> & { tools: PagesTools }) {
   const styles = useStyles();
   const { palette } = useColors();
   const { ctx, library, words, server, openInBrowser } = tools;
@@ -131,7 +124,7 @@ export function VersionScreen({
         { spaceId, revisionId },
         {
           live: () => live(tools),
-          info: () => pageInfo(tools, spaceId, pageId, signal),
+          info: () => library.loadPage(ctx, pageId),
           history: () => library.loadHistory(ctx, { spaceId, pageId }),
           body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
           offline: () => new library.NotKept(),
@@ -143,10 +136,13 @@ export function VersionScreen({
     retry: false,
   });
   // Back in front, asked again: access may have changed while it was
-  // under another screen. Not as it first opens, which its load does.
+  // under another screen. Not as it first opens, which its load does. A
+  // load still under way is given up first: a refetch alone would join a
+  // first load, whose answer may be from before.
+  const queries = useQueryClient();
   const { refetch } = query;
-  const again = useRef(refetch);
-  again.current = refetch;
+  const again = useRef<() => Promise<unknown>>(() => Promise.resolve());
+  again.current = () => queries.cancelQueries({ queryKey, exact: true }).then(() => refetch());
   const focused = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -196,7 +192,16 @@ export function VersionScreen({
               server,
               title: shown(body.title.trim() || words.pages.untitled),
               emoji: body.cover.emoji ? shown(body.cover.emoji) : null,
-              cover: coverShown(body.cover, body.images, body.attachments),
+              cover: {
+                ...coverShown(body.cover, body.images, body.attachments),
+                // As the page's: an image beside the icon shows in its place.
+                symbol: symbolMarkup(
+                  body.cover.icon ? null : (body.cover.symbol?.name ?? null),
+                  (name) => filled(words.symbols.badge, { name: symbolWords(name) }),
+                ),
+              },
+              // Only those it shows: one it couldn't load stays listed.
+              coverFiles: coverImages(body.cover).filter((id) => body.images.has(id)),
               linked,
               images: body.images,
               attachments: body.attachments,
@@ -317,8 +322,8 @@ export function VersionScreen({
           shownVersion.kind === 'refused' ? (
             // The server's word that it isn't this person's to read now.
             <View style={styles.page} testID="version-refused">
-              <Problem>{words.pages.failed}</Problem>
-              {/* A later load that failed has its own Try again, above (`Loaded`). */}
+              {/* A later load that failed says so, with its own Try again, above (`Loaded`). */}
+              {!(query.isError && !query.isFetching) && <Problem>{words.pages.failed}</Problem>}
               {!query.isError && (
                 <SmallButton
                   testID="version-retry"

@@ -59,22 +59,14 @@ export type VersionShown<Body> =
   | ({ kind: 'version' } & VersionOpened<Body>)
   | { kind: 'refused'; error: unknown };
 
-/** What the page's info came to (`pageInfo`): only the server's counts here. */
-export type InfoFound =
-  | {
-      kind: 'info';
-      info: VersionInfo & { spaceId: SpaceId };
-      /** The server gave it, rather than what's kept standing in. */
-      served: boolean;
-      asked: number;
-    }
-  | { kind: 'moved' };
-
 export type VersionSteps<Body> = {
   /** Online, and the session confirmed. */
   live: () => boolean;
-  /** The page's info, which follows what the server says of access at once (`pageInfo`). */
-  info: () => Promise<InfoFound>;
+  /**
+   * The page's info from the server itself (`loadPage`), never what's kept
+   * nor a refusal another screen met: only this screen's own answers count.
+   */
+  info: () => Promise<VersionInfo & { spaceId: SpaceId }>;
   /** The page's History, as the server lists it for this person (`loadHistory`). */
   history: () => Promise<readonly Pick<Version, 'revisionId' | 'publishedSeq'>[]>;
   /** The version read for the screen, or null where a newer app saved it. */
@@ -104,14 +96,9 @@ export async function openVersion<Body>(
     throw steps.offline();
   }
   try {
-    const found = await steps.info();
-    // What's kept stood in for the server, as the connection went meanwhile.
-    if (found.kind === 'info' && !found.served) {
-      if (before) return before;
-      throw steps.offline();
-    }
+    const info = await steps.info();
     // Moved to another space, where this screen's address no longer names it.
-    if (found.kind !== 'info' || found.info.spaceId !== spaceId) {
+    if (info.spaceId !== spaceId) {
       throw new ApiError(404, 'not-found', 'The page is no longer where this version was');
     }
     const listed = listedVersion(await steps.history(), revisionId);
@@ -120,7 +107,7 @@ export async function openVersion<Body>(
     return {
       kind: 'version',
       seq: listed.seq,
-      actions: versionActions(found.info),
+      actions: versionActions(info),
       body,
     };
   } catch (error) {

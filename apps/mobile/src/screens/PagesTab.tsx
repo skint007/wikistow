@@ -357,7 +357,7 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
             title: filled(tools.words.pageHistory.version, { n: String(route.params.seq) }),
           })}
         >
-          {(props) => <VersionScreen {...props} tools={tools} pageInfo={pageInfo} />}
+          {(props) => <VersionScreen {...props} tools={tools} />}
         </Stack.Screen>
         <Stack.Screen name="Edit">
           {(props) => <EditScreen {...props} tools={tools} pageInfo={pageInfo} />}

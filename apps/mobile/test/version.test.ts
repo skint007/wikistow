@@ -5,7 +5,6 @@ import {
   listedVersion,
   openVersion,
   versionActions,
-  type InfoFound,
   type VersionInfo,
   type VersionSteps,
 } from '../src/version.ts';
@@ -36,12 +35,7 @@ class Offline extends Error {
 }
 
 function steps(over: Partial<VersionSteps<string>> = {}) {
-  const info: InfoFound = {
-    kind: 'info',
-    info: { ...editor, spaceId: SPACE },
-    served: true,
-    asked: 7,
-  };
+  const info = { ...editor, spaceId: SPACE };
   return {
     live: () => true,
     info: vi.fn(async () => info),
@@ -105,19 +99,6 @@ describe('opening a version', () => {
     expect(given.body).not.toHaveBeenCalled();
   });
 
-  it('fails when what’s kept stood in for the server, as the connection went', async () => {
-    const given = steps({
-      info: async () => ({
-        kind: 'info',
-        info: { ...editor, spaceId: SPACE },
-        served: false,
-        asked: 7,
-      }),
-    });
-    await expect(openVersion(at, given)).rejects.toBeInstanceOf(Offline);
-    expect(given.body).not.toHaveBeenCalled();
-  });
-
   it('is refused, with no other version, when History doesn’t list it for this person', async () => {
     // A reader, whose History starts after it, or one the page lost.
     const given = steps({ history: async () => history.slice(0, 1) });
@@ -126,16 +107,7 @@ describe('opening a version', () => {
   });
 
   it('is refused when the page moved to another space, or the server refuses it', async () => {
-    const moved = steps({ info: async () => ({ kind: 'moved' }) });
-    await expect(openVersion(at, moved)).resolves.toMatchObject({ kind: 'refused' });
-    const elsewhere = steps({
-      info: async () => ({
-        kind: 'info',
-        info: { ...editor, spaceId: 'space-2' as SpaceId },
-        served: true,
-        asked: 7,
-      }),
-    });
+    const elsewhere = steps({ info: async () => ({ ...editor, spaceId: 'space-2' as SpaceId }) });
     await expect(openVersion(at, elsewhere)).resolves.toMatchObject({ kind: 'refused' });
     const refusal = new ApiError(403, 'forbidden', 'No');
     const refused = steps({
@@ -165,12 +137,7 @@ describe('opening a version', () => {
   it('asks again with the body it shows, which a version never changes', async () => {
     const before = await openVersion(at, steps());
     const given = steps({
-      info: async () => ({
-        kind: 'info',
-        info: { ...reader, spaceId: SPACE },
-        served: true,
-        asked: 9,
-      }),
+      info: async () => ({ ...reader, spaceId: SPACE }),
     });
     await expect(openVersion(at, given, before)).resolves.toEqual(opened);
     expect(given.body).not.toHaveBeenCalled();
@@ -221,15 +188,13 @@ describe('opening a version', () => {
     expect(given.info).not.toHaveBeenCalled();
     const refused = await openVersion(at, steps({ history: async () => [] }));
     await expect(openVersion(at, steps({ live: () => false }), refused)).resolves.toBe(refused);
-    // Gone mid-load, what's kept standing in: as it was.
+    // Gone mid-load: the request fails, which React Query keeps what it shows through.
+    const lost = new TypeError('Network request failed');
     const dropped = steps({
-      info: async () => ({
-        kind: 'info',
-        info: { ...editor, spaceId: SPACE },
-        served: false,
-        asked: 9,
-      }),
+      info: async () => {
+        throw lost;
+      },
     });
-    await expect(openVersion(at, dropped, refused)).resolves.toBe(refused);
+    await expect(openVersion(at, dropped, refused)).rejects.toBe(lost);
   });
 });
