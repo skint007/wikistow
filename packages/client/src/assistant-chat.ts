@@ -394,7 +394,7 @@ export class AssistantChat {
       }
       const notes = this.#notes;
       this.#notes = [];
-      this.#stopping = false;
+      // Stop stays as pressed for an approved batch still going: only a new batch clears it.
       this.#set({ turns: [...this.#state.turns, { text, context, notes }] });
       const said = notes.length > 0 ? `(Since my last message: ${notes.join(' ')})\n\n` : '';
       // The session is running once this returns, which keeps the chat taken

@@ -430,6 +430,39 @@ describe('the page chat', () => {
     expect(sent[0]).toContain('Look');
   });
 
+  it('keeps Stop for an approved batch when a message’s page read ends meanwhile', async () => {
+    const gate = () => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      return { open, opened };
+    };
+    const read = gate();
+    const firstApplied = gate();
+    let applied = 0;
+    const { chat, propose } = await chatWith({
+      readPage: async () => {
+        await read.opened;
+        return included;
+      },
+      applied: async () => {
+        applied++;
+        if (applied === 1) await firstApplied.opened;
+        return { status: 'done', spaceId: 'space' as SpaceId, pageId: null, folderId: null };
+      },
+    });
+    const ids = [propose(), propose()];
+    const sending = chat.send('Look', page);
+    const approving = chat.approve(ids, async () => null);
+    await Promise.resolve();
+    chat.stop();
+    read.open();
+    await sending;
+    firstApplied.open();
+    await approving;
+    expect(applied).toBe(1);
+    expect(chat.state().proposals.map((item) => item.state)).toEqual(['done', 'pending']);
+  });
+
   it('ends revoked, not unreadable, when the page read is refused for its token', async () => {
     const { chat, closed } = await chatWith({
       readPage: async () => {
