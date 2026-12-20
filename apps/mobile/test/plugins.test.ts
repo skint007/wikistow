@@ -163,8 +163,8 @@ function session(
   listed: () => Promise<unknown> = async () => {},
   /** The plugins off on this phone only. */
   offHere?: { get(): readonly string[]; set(ids: readonly string[]): void },
-  /** What each file waits for before it is served. */
-  filed: () => Promise<unknown> = async () => {},
+  /** What each file waits for before it is served, by its address. */
+  filed: (url: string) => Promise<unknown> = async () => {},
 ) {
   const asked: string[] = [];
   const ctx = {
@@ -191,7 +191,7 @@ function session(
   const send = (async (url: string) => {
     asked.push(url);
     // One `filed` answers itself is served as it says.
-    const given = await filed();
+    const given = await filed(url);
     if (given instanceof Response) return given;
     return new Response(`/* ${url.split('/').at(-1)} */`);
   }) as unknown as typeof fetch;
@@ -310,7 +310,8 @@ describe('the phone’s plugins', () => {
       base: 'dark',
       css: '/* dusk.css */',
     };
-    expect(plugins.themesNow()).toEqual([dusk]);
+    // Its stylesheet is read once the listing ended.
+    await vi.waitFor(() => expect(plugins.themesNow()).toEqual([dusk]));
     // The same list while nothing changed, as what draws them keeps it.
     expect(plugins.themesNow()).toBe(plugins.themesNow());
     // Turned off on another device: gone at once, before any listing.
@@ -326,9 +327,11 @@ describe('the phone’s plugins', () => {
     const library = themed();
     const { plugins } = session(library);
     await plugins.set();
-    expect(plugins.themesNow().map(({ name, base }) => [name, base])).toEqual([
-      ['Theme dusk', 'dark'],
-    ]);
+    await vi.waitFor(() =>
+      expect(plugins.themesNow().map(({ name, base }) => [name, base])).toEqual([
+        ['Theme dusk', 'dark'],
+      ]),
+    );
     // Updated: version OTHER calls the same stylesheet Moon, on Light.
     const version = library[0]!.versions[0]!;
     const manifest = version.manifest as { themes: { name: string; base: string }[] };
@@ -342,7 +345,11 @@ describe('the phone’s plugins', () => {
     state.approvals = [{ ...state.approvals[0]!, hash: OTHER }];
     plugins.changed();
     await plugins.set();
-    expect(plugins.themesNow().map(({ name, base }) => [name, base])).toEqual([['Moon', 'light']]);
+    await vi.waitFor(() =>
+      expect(plugins.themesNow().map(({ name, base }) => [name, base])).toEqual([
+        ['Moon', 'light'],
+      ]),
+    );
   });
 
   it('tells the places when a listing changes what runs, not when one told of first ends', async () => {
@@ -406,14 +413,66 @@ describe('the phone’s plugins', () => {
 
   it('lists a plugin as the record has it once every file is read, its themes too', async () => {
     state.approvals = [
-      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+      { id: 'off', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
     ];
-    // Turned off on another device while its stylesheet is read.
+    // Turned off on another device while its files are read.
+    let read = 0;
     const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+      read += 1;
       state.approvals = [{ ...state.approvals[0]!, enabled: false }];
     });
     expect((await plugins.set()).plugins).toEqual([]);
     expect(plugins.themesNow()).toEqual([]);
+    // Its ui file and its stylesheet: no theme's stylesheet is read for it.
+    expect(read).toBe(2);
+  });
+
+  it('shows no theme whose plugin was turned off while its stylesheet was read', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let read = false;
+    const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+      state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+      read = true;
+    });
+    expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['dusk']);
+    await vi.waitFor(() => expect(read).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(plugins.themesNow()).toEqual([]);
+  });
+
+  it('holds up no page on a slow theme stylesheet, and tells the themes as it comes (#1474)', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+      { id: 'off', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let sheet!: () => void;
+    const slow = new Promise<void>((resolve) => (sheet = resolve));
+    const { plugins } = session(themed(), undefined, undefined, undefined, async (url) => {
+      if (url.endsWith('/dusk.css')) await slow;
+    });
+    const themes = vi.fn();
+    const told = vi.fn();
+    plugins.subscribeThemes(themes);
+    plugins.subscribe(told);
+    const ids = async () => (await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id);
+    expect(await ids()).toEqual(['dusk', 'off']);
+    // The other plugin's theme is in; dusk's waits on its stylesheet.
+    await vi.waitFor(() => expect(plugins.themesNow().map(({ id }) => id)).toEqual(['off']));
+    // Turned off under You while dusk's stylesheet is still read: listed at once.
+    state.approvals = [state.approvals[0]!, { ...state.approvals[1]!, enabled: false }];
+    plugins.changed();
+    expect(await ids()).toEqual(['dusk']);
+    expect(plugins.themesNow()).toEqual([]);
+    // The stylesheet comes: the themes hear, the pages don't.
+    const toldBefore = told.mock.calls.length;
+    themes.mockClear();
+    sheet();
+    await vi.waitFor(() => expect(plugins.themesNow().map(({ id }) => id)).toEqual(['dusk']));
+    expect(themes).toHaveBeenCalled();
+    expect(told).toHaveBeenCalledTimes(toldBefore);
+    plugins.end();
   });
 
   it('goes by a newer record heard of from another device, until the session holds one as new', async () => {
@@ -498,6 +557,43 @@ describe('the phone’s plugins', () => {
     expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['on']);
   });
 
+  it('lists a plugin left out again while a theme’s stylesheet is still read', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+      { id: 'off', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let sheet!: () => void;
+    const slow = new Promise<void>((resolve) => (sheet = resolve));
+    let missing = true;
+    const listings = vi.fn(async () => {});
+    vi.useFakeTimers();
+    try {
+      const { plugins } = session(themed(), undefined, listings, undefined, async (url) => {
+        if (url.endsWith('/dusk.css')) await slow;
+        if (url.endsWith('/off/' + HASH + '/ui.js') && missing)
+          return new Response('gone for now', { status: 503 });
+      });
+      plugins.reachable(true);
+      const ids = async () => (await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id);
+      expect(await ids()).toEqual(['dusk']);
+      missing = false;
+      const told = vi.fn();
+      plugins.subscribe(told);
+      // Not before its pause.
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS - 1);
+      expect(listings).toHaveBeenCalledTimes(1);
+      // Then asked again, while dusk's stylesheet is still held.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(listings).toHaveBeenCalledTimes(2);
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(await ids()).toEqual(['dusk', 'off']);
+      sheet();
+      plugins.end();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('lists again while the server can be reached, after a listing that left a file out', async () => {
     state.approvals = [
       { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
@@ -508,11 +604,12 @@ describe('the phone’s plugins', () => {
       if (failing) throw new Error('offline');
     });
     const told = vi.fn();
-    plugins.subscribe(told);
+    plugins.subscribeThemes(told);
     // The plugin runs; its theme is left out.
     expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['dusk']);
     expect(plugins.themesNow()).toEqual([]);
     // Not reachable yet: nothing more is asked.
+    await new Promise((resolve) => setTimeout(resolve, 10));
     failing = false;
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(told).not.toHaveBeenCalled();
