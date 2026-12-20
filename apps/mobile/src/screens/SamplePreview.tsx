@@ -110,7 +110,8 @@ export function SamplePreview({
     doc: loads > 0 ? loads : null,
     open: (page) => onOpen(page.pageId),
     left: (page) => onLeft(page.pageId),
-    openView: () => {},
+    // A workshop preview opens no plugin page.
+    openView: () => false,
     // A sample is never ahead of the server: it has none.
     ahead: false,
   });

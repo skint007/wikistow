@@ -18,7 +18,7 @@ import { filled } from '../words';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
 import type { PageId, SpaceId } from '@wikistow/contracts';
-import type { CallPlace } from '../plugins';
+import { notOpened, type CallPlace } from '../plugins';
 import { PluginSurface, useReplacer } from './PluginSurface';
 import { leavePageFromTab } from './plugin-pages';
 import { useReplaceDraw } from './search-replaced';
@@ -199,8 +199,26 @@ export function SearchTab({
         }),
       // A page it moved to the trash leaves the Pages tab's stack.
       left: (page) => leavePageFromTab(navigation, page.pageId),
+      // One of its own pages, on a tap in its view (#1401), in the Pages tab,
+      // as a result opens. Never for its start, which would leave Search as
+      // it opens: that waits for another page, and isn't used up here.
+      openView: (view, why) => {
+        if (!why.activated) {
+          if (why.starting) return false;
+          throw notOpened();
+        }
+        if (!navigation.isFocused()) return false;
+        // One editor at a time: one open stays where it is, as for a result.
+        if (editorOpen()) {
+          navigation.navigate('Pages');
+          Alert.alert(words.search.leaveEditor);
+          return true;
+        }
+        navigation.navigate('Pages', { screen: 'PluginView', params: view, initial: false });
+        return true;
+      },
     }),
-    [navigation],
+    [navigation, words],
   );
 
   return (

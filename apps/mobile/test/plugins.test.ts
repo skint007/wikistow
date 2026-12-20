@@ -381,12 +381,16 @@ describe('the phone’s plugins', () => {
     const { plugins } = session([
       { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
     ]);
-    const openView = vi.fn();
+    const openView = vi.fn(() => true);
     const here = { ...place, openView };
     // As the page's runtime names it: the plugin whose page it is.
     const to = (more: object) => [{ kind: 'plugin', pluginId: 'one', viewId: 'home', ...more }];
     expect(await plugins.answer(as(''), 'app.navigate', to({}), here)).toBeNull();
-    expect(openView).toHaveBeenCalledWith({ pluginId: 'one', viewId: 'home' });
+    // Said without why: neither a tap nor its start, for the place to weigh.
+    expect(openView).toHaveBeenCalledWith(
+      { pluginId: 'one', viewId: 'home' },
+      { activated: false, starting: false, home: false },
+    );
     expect(await refusal(plugins.answer(as(''), 'app.navigate', to({ viewId: 3 }), here))).toBe(
       'invalid',
     );
@@ -410,6 +414,45 @@ describe('the phone’s plugins', () => {
         }),
       ),
     ).toBe('invalid');
+  });
+
+  it('opens a plugin’s page as it starts once a session, and on every tap', async () => {
+    state.approvals = [
+      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
+    ]);
+    const opened: unknown[] = [];
+    let front = true;
+    const here = {
+      ...place,
+      openView: (view: unknown, why: unknown) => {
+        if (!front) return false;
+        opened.push([view, why]);
+        return true;
+      },
+    };
+    const go = (why: object) =>
+      plugins.answer(
+        as(''),
+        'app.navigate',
+        [{ kind: 'plugin', pluginId: 'one', viewId: 'home' }, why],
+        here,
+      );
+    const starting = { activated: false, starting: true, home: true };
+    // Not in front as it starts: nothing opened, so its start may open one later.
+    front = false;
+    expect(await go(starting)).toBeNull();
+    front = true;
+    expect(await go(starting)).toBeNull();
+    // Each page starts the plugins again: their start opens nothing more,
+    // answered as done, so a plugin waiting on it in `activate` starts.
+    expect(await go(starting)).toBeNull();
+    // The person's taps open it whenever.
+    expect(await go({ activated: true, starting: false, home: false })).toBeNull();
+    expect(await go({ activated: true, starting: false, home: false })).toBeNull();
+    expect(opened).toHaveLength(3);
   });
 
   it('turns a plugin off for the account, and tells the pages to list again', async () => {

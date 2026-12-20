@@ -19,6 +19,8 @@ import {
   PluginRefusal,
   refusalOf,
   runsCode,
+  mayOpenView,
+  notOpened,
   type CallPlace,
   type PhonePlugins,
   type PluginCommand,
@@ -367,14 +369,14 @@ export function useReaderPlugins(
         },
         open: (page) => opener.current(page),
         left: (page) => leaving.current(page),
-        // Only for the plugin whose command the person chose in the page's
-        // menu, running as the call came: no plugin opens one by itself,
-        // from a block or as it starts, nor in another plugin's command.
-        openView: (view) => {
-          if (!commanding.has(view.pluginId))
-            throw new PluginRefusal('unsupported', 'Open a plugin’s page from its command');
+        // For the plugin whose command the person chose in the page's menu,
+        // running as the call came, a tap in its block, or its start (#1401):
+        // no plugin opens one by itself as a view is drawn afresh.
+        openView: (view, why) => {
+          // A command runs in its home: only that frame's call is the command's.
+          if (!(why.home && commanding.has(view.pluginId)) && !mayOpenView(why)) throw notOpened();
           // Still the document it came from.
-          if (docNow.current === from) viewing.current(view);
+          return docNow.current === from && viewing.current(view, why);
         },
       };
       const answer = (reply: object) => {
