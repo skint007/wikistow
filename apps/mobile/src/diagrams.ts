@@ -80,9 +80,27 @@ type Job = Ask & { id: number };
 export type FrameView = { post: (message: object) => void };
 
 /**
+ * What one frame's view tells `Diagrams`, for that frame alone (`frame`):
+ * once another has taken its place, what the old one's WebView still says,
+ * as a late `ready`, changes nothing (#1302).
+ */
+export type FrameCalls = {
+  /** Its WebView is there to post to, or null once it isn't. */
+  attach: (view: FrameView | null) => void;
+  /** What the page in it said. */
+  heard: (text: string) => void;
+  /** Its page has loaded. */
+  loaded: () => void;
+  /** Its page couldn't be read from the app's files. */
+  failedToLoad: () => void;
+  /** Its renderer was ended by the system, as for memory. */
+  gone: () => void;
+};
+
+/**
  * The session's diagrams. `draw` sends one to the frame, shown while
- * `shown()` (`DiagramFrameView`), which tells it what the page in it says
- * (`heard`), and when it has loaded (`loaded`) or couldn't (`failedToLoad`).
+ * `shown()` (`DiagramFrameView`), whose view tells it, through `frame`,
+ * what the page in it says, and when it has loaded or couldn't.
  * Drawn diagrams are kept, by source and colours, until the session ends
  * (`end`), as the web keeps them until the vault locks.
  */
@@ -164,21 +182,45 @@ export class Diagrams {
     return answer;
   }
 
-  /** The frame's view, once its WebView is there, or null once it isn't. */
-  attach(view: FrameView | null) {
+  /**
+   * What the view of the frame numbered `frame` (`shown`) tells it, which
+   * counts only while that frame is the one shown.
+   */
+  frame(frame: number): FrameCalls {
+    const own = () => frame !== 0 && frame === this.#frame;
+    return {
+      attach: (view) => {
+        if (own()) this.#attach(view);
+      },
+      heard: (text) => {
+        if (own()) this.#heard(text);
+      },
+      loaded: () => {
+        if (own()) this.#loaded();
+      },
+      failedToLoad: () => {
+        if (own()) this.remove('notLoaded');
+      },
+      // The next diagram makes a new frame, rather than waiting on this one.
+      gone: () => {
+        if (own()) this.remove();
+      },
+    };
+  }
+
+  #attach(view: FrameView | null) {
     this.#view = view;
     if (view && this.#ready) this.#flush();
   }
 
-  /** What the page in the frame said, as the WebView heard it. */
-  heard(text: string) {
+  #heard(text: string) {
     let data: unknown;
     try {
       data = JSON.parse(text);
     } catch {
       return;
     }
-    if (this.#frame === 0 || !isFrameMessage(data)) return;
+    if (!isFrameMessage(data)) return;
     if (data.type === 'ready') {
       this.#ready = true;
       // Sent once the view is there too (`attach`), if it isn't yet.
@@ -196,19 +238,12 @@ export class Diagrams {
     this.#arm();
   }
 
-  /**
-   * The frame's page has loaded. Loaded without saying it's ready, it got
-   * no Mermaid: fail at once, rather than wait out the load's time.
-   */
-  loaded() {
-    if (this.#frame === 0 || this.#ready) return;
+  // Loaded without saying it's ready, the page got no Mermaid: fail at
+  // once, rather than wait out the load's time.
+  #loaded() {
+    if (this.#ready) return;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => this.remove('notLoaded'), READY_MS);
-  }
-
-  /** The frame's page couldn't be read from the app's files. */
-  failedToLoad() {
-    if (this.#frame !== 0) this.remove('notLoaded');
   }
 
   #flush() {
@@ -241,6 +276,8 @@ export class Diagrams {
     this.#timer = undefined;
     this.#frame = 0;
     this.#ready = false;
+    // Its view goes with it: the next frame's says it's there itself.
+    this.#view = null;
     this.#queue.length = 0;
     for (const { reject } of this.#waiting.values()) reject(new DiagramFailed(reason, reason));
     this.#waiting.clear();
