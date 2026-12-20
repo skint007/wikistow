@@ -1994,8 +1994,7 @@
     "done": "Imported. Pages: {{pages}}. Folders: {{folders}}. Attachments: {{attachments}}.",
     "doneExisting": "Pages already imported, and left as they were: {{count}}.",
     "unreadableFile": "This isn’t a JEX or zip file, or it can’t be read.",
-    "waitingNote": "Changes made on this phone that haven’t been sent yet aren’t in the export: it has what the server has.",
-    "locksOnLeave": "“Lock when you leave the app” is on, and Android’s file picker counts as leaving the app: the vault would lock while you choose. Turn it off under You to import on this phone."
+    "waitingNote": "Changes made on this phone that haven’t been sent yet aren’t in the export: it has what the server has."
   },
   "whatsNew": {
     "title": "What’s new",
@@ -2792,5 +2791,9 @@
     "text": "Text",
     "place": "Typed in the merge, at {{place}}",
     "placeUnnamed": "Typed in the merge"
+  },
+  "picks": {
+    "kept": "Unlock to go on with the photo or file you chose.",
+    "coverChanged": "This page’s cover changed while the vault was locked, so the photo you chose wasn’t used."
   }
 }

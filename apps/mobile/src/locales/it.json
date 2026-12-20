@@ -1994,8 +1994,7 @@
     "done": "Importazione completata. Pagine: {{pages}}. Cartelle: {{folders}}. Allegati: {{attachments}}.",
     "doneExisting": "Pagine già importate, lasciate com’erano: {{count}}.",
     "unreadableFile": "Non è un file JEX o zip, oppure non si può leggere.",
-    "waitingNote": "Le modifiche fatte su questo telefono e non ancora inviate non sono nell’esportazione: contiene ciò che ha il server.",
-    "locksOnLeave": "«Blocca quando esci dall’app» è attivo, e il selettore di file di Android conta come uscire dall’app: la cassaforte si bloccherebbe mentre scegli. Disattivalo in Tu per importare su questo telefono."
+    "waitingNote": "Le modifiche fatte su questo telefono e non ancora inviate non sono nell’esportazione: contiene ciò che ha il server."
   },
   "whatsNew": {
     "title": "Novità",
@@ -2792,5 +2791,9 @@
     "text": "Testo",
     "place": "Scritto durante l’unione, in {{place}}",
     "placeUnnamed": "Scritto durante l’unione"
+  },
+  "picks": {
+    "kept": "Sblocca per continuare con la foto o il file che hai scelto.",
+    "coverChanged": "La copertina di questa pagina è cambiata mentre la cassaforte era bloccata, quindi la foto scelta non è stata usata."
   }
 }

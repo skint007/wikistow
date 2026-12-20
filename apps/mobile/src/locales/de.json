@@ -1994,8 +1994,7 @@
     "done": "Importiert. Seiten: {{pages}}. Ordner: {{folders}}. Anhänge: {{attachments}}.",
     "doneExisting": "Bereits importierte Seiten, die unverändert blieben: {{count}}.",
     "unreadableFile": "Das ist keine JEX- oder ZIP-Datei, oder sie lässt sich nicht lesen.",
-    "waitingNote": "Änderungen auf diesem Telefon, die noch nicht gesendet wurden, sind nicht im Export: Er enthält, was der Server hat.",
-    "locksOnLeave": "„Sperren, wenn du die App verlässt“ ist an, und Androids Dateiauswahl zählt als Verlassen der App: Der Tresor würde sich sperren, während du auswählst. Schalte es unter Du aus, um auf diesem Telefon zu importieren."
+    "waitingNote": "Änderungen auf diesem Telefon, die noch nicht gesendet wurden, sind nicht im Export: Er enthält, was der Server hat."
   },
   "whatsNew": {
     "title": "Neuigkeiten",
@@ -2792,5 +2791,9 @@
     "text": "Text",
     "place": "Beim Zusammenführen eingegeben, bei {{place}}",
     "placeUnnamed": "Beim Zusammenführen eingegeben"
+  },
+  "picks": {
+    "kept": "Entsperre, um mit dem gewählten Foto oder der gewählten Datei weiterzumachen.",
+    "coverChanged": "Das Titelbild dieser Seite wurde geändert, während der Tresor gesperrt war, daher wurde das gewählte Foto nicht verwendet."
   }
 }

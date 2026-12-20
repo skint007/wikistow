@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SealedContacts, SignedContactsRecord } from '../records/contacts.ts';
 import { PositiveInt } from '../records/encoding.ts';
-import type { RouteDef } from '../route.ts';
+import type { RouteDef, StreamRouteDef } from '../route.ts';
 
 /**
  * The caller's contacts record (protocol section 8), or `null` before
@@ -32,3 +32,16 @@ export const putContacts = {
   }),
   response: z.strictObject({ version: PositiveInt }),
 } as const satisfies RouteDef;
+
+/**
+ * Each time the caller's contacts record gets a new version, from any of
+ * their devices, about once a second at most: `{changed: true}`, never what
+ * changed. The app reads the record again (`GET /api/me/contacts?after=n`),
+ * as when another device turned a plugin off. Blank lines keep it open, as
+ * the tree's stream does.
+ */
+export const contactsChanges = {
+  method: 'GET',
+  path: '/api/me/contacts-changes',
+  event: z.strictObject({ changed: z.literal(true) }),
+} as const satisfies StreamRouteDef;
