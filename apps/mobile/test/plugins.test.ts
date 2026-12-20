@@ -1443,6 +1443,55 @@ describe('the phone’s plugins', () => {
     expect(await refusal(reading)).toBe('unloaded');
   });
 
+  it('refuses a call under way once its page access narrows, and answers one under wider access (#1470)', async () => {
+    const whole = { spaceId: SPACE, folderId: null, access: 'read' };
+    const approval = {
+      id: 'lister',
+      hash: HASH,
+      enabled: true,
+      access: [whole],
+      ownParts: [],
+      settings: {},
+    };
+    state.approvals = [approval];
+    state.spaces = [{ id: SPACE, metadata: null }];
+    let tree!: () => void;
+    const slow = phonePages().pages;
+    const { plugins } = session(
+      [{ id: 'lister', versions: [{ hash: HASH, manifest: manifest('lister') }] }],
+      {
+        ...slow,
+        tree: async (spaceId) => {
+          await new Promise<void>((resolve) => (tree = resolve));
+          return slow.tree(spaceId);
+        },
+      },
+    );
+    // A tree read under the whole space, then the space narrowed to a folder meanwhile.
+    const listing = plugins.answer(as('lister'), 'pages.tree', [SPACE], place);
+    await vi.waitFor(() => expect(tree).toBeDefined());
+    state.approvals = [{ ...approval, access: [{ ...whole, folderId: 'folder-1' }] }];
+    tree();
+    expect(await refusal(listing)).toBe('unloaded');
+    // The spaces, read as the access is narrowed again on another device.
+    state.onSpaces = () => {
+      state.approvals = [{ ...approval, access: [] }];
+    };
+    expect(await refusal(plugins.answer(as('lister'), 'app.spaces', [], place))).toBe('unloaded');
+    // Asked afresh, it is answered under the access as it is now.
+    state.onSpaces = null;
+    expect(await plugins.answer(as('lister'), 'app.spaces', [], place)).toEqual([]);
+    // Widened meanwhile, what it asked is answered, as the access it was asked under.
+    state.onSpaces = () => {
+      state.approvals = [approval];
+    };
+    expect(await plugins.answer(as('lister'), 'app.spaces', [], place)).toEqual([]);
+    state.onSpaces = null;
+    expect(await plugins.answer(as('lister'), 'app.spaces', [], place)).toEqual([
+      { spaceId: SPACE, name: null, icon: null },
+    ]);
+  });
+
   it('gives what runs as the record and this phone are once its files are read', async () => {
     const NEWER = 'b'.repeat(64);
     const approval = (id: string) => ({

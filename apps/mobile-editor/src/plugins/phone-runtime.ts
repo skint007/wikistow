@@ -44,6 +44,7 @@ import { FailedNote } from '@/plugins/views';
 import pluginHost from '../../../web/public/plugin-host.js?raw';
 import type { Drawing, HandleData, Registered, ToPage } from './frame-protocol';
 import { lookOf, openFrame, type Frame } from './frames';
+import { withoutNarrowed } from './narrowed';
 
 /** A plugin as the app gives it: approved, turned on, its files read. */
 export type PhonePlugin = {
@@ -232,6 +233,8 @@ export function createPhoneRuntime({
   handle: (caller: Caller, shown: ShownPage) => PageHandle;
 }): PhoneRuntime {
   let current: PluginSet | null = null;
+  /** Each set given, numbered: one ended first (`withoutNarrowed`) yields to a newer. */
+  let setting = 0;
   // Another object for each set given: the runtime ends what runs and starts afresh.
   let token: object | null = null;
   const listeners = new Set<() => void>();
@@ -914,6 +917,16 @@ export function createPhoneRuntime({
     },
     async set(next) {
       const opening = (current === null) !== (next === null);
+      // One whose page access narrowed ends first, with what it drew, and
+      // starts again below with the rest (#1470).
+      const first = withoutNarrowed(current, next);
+      const turn = (setting += 1);
+      if (first && runtime) {
+        current = first;
+        await runtime.refresh();
+        // A newer set given meanwhile holds: it is the one listed.
+        if (turn !== setting) return;
+      }
       current = next;
       // Opened or ended: what ran ends, and what is listed starts afresh.
       if (opening) {

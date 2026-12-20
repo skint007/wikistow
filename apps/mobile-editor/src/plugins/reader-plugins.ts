@@ -533,6 +533,9 @@ reader.wikistowPluginView = (next) => {
   phone.location.routed({ kind: 'plugin', pluginId: next.pluginId, viewId: next.viewId });
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
+    // Missing only once these plugins started: one started afresh as its
+    // page access narrowed (#1470) is away meanwhile.
+    viewStarted = false;
     await phone.set(next.set);
     viewStarted = true;
     drawView();
