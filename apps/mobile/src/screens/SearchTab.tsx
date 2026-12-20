@@ -21,7 +21,7 @@ import type { PageId, SpaceId } from '@wikistow/contracts';
 import { notOpened, type CallPlace } from '../plugins';
 import { PluginSurface, useReplacer } from './PluginSurface';
 import { leavePageFromTab } from './plugin-pages';
-import { replaceShows, usePausedQuery, useReplaceDraw } from './search-replaced';
+import { maySwap, replaceShows, usePausedQuery, useReplaceDraw } from './search-replaced';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
@@ -187,15 +187,20 @@ export function SearchTab({
   // didn't change (#1467).
   const checksMade = useRef(0);
   const checks = useMemo(() => (checksMade.current += 1), [indexing, keptRuns, withdrawals]);
+  // Which number's drawing its document says is in view, if any; the one it
+  // says is drawn and ready, hidden; and the one the app let take the place
+  // of the one in view (#1467).
+  const [shown, setShown] = useState<number | null>(null);
+  const [ready, setReady] = useState<number | null>(null);
+  const [swapped, setSwapped] = useState<number | null>(null);
   const { draw, settled, epoch, checkedIn } = useReplaceDraw(
     tools.plugins,
     inputs,
     replacer,
     again,
     checks,
+    shown,
   );
-  // Which number's drawing its document says is in view, if any.
-  const [shown, setShown] = useState<number | null>(null);
   // Whether every result a view drew may still be shown now, as what the
   // keeper took away during a pass: one no longer covers it at once.
   const mayShow = (shown: readonly { spaceId: string; pageId: string }[]) => {
@@ -206,15 +211,21 @@ export function SearchTab({
       return entry !== undefined && allowed(entry);
     });
   };
+  const seen = { draw, settled, epoch, checkedIn, mayShow };
   // Its view shows only once it drew something for a draw checked now, or
   // for the query before while only the query changed (#1467).
-  const replaced =
-    inputs !== null && replaceShows({ draw, settled, shown, epoch, checkedIn, mayShow });
+  const replaced = inputs !== null && replaceShows(shown, swapped, seen);
+  // A drawing ready in its document takes the place of the one in view only
+  // once checked here: the draw settled now, every result allowed.
+  const swapNow = ready !== null && ready !== swapped && maySwap(ready, seen);
+  useEffect(() => {
+    if (swapNow) setSwapped(ready);
+  }, [swapNow, ready]);
   // Given again at each search asked for, with the plugins as listed then:
   // a listing renewed since, as one plugin's version taken out, reaches it.
   const replacePayload = useMemo(
-    () => ({ region: 'search.results', draw, asked: submissions }),
-    [draw, submissions],
+    () => ({ region: 'search.results', draw, asked: submissions, swap: swapped }),
+    [draw, submissions, swapped],
   );
   // What its calls are answered with: no page is shown here; a page it opens
   // opens as a result does, in the Pages tab, only while Search is in front.
@@ -299,12 +310,21 @@ export function SearchTab({
                 } else if (message['type'] === 'replaceShown') {
                   const { gen } = message;
                   setShown(typeof gen === 'number' ? gen : null);
+                } else if (message['type'] === 'replaceReady') {
+                  const { gen } = message;
+                  if (typeof gen === 'number') setReady(gen);
                 }
               }}
-              failed={() => setShown(null)}
+              failed={() => {
+                setShown(null);
+                setReady(null);
+                setSwapped(null);
+              }}
               reset={() => {
                 setReplacer(null);
                 setShown(null);
+                setReady(null);
+                setSwapped(null);
               }}
               padded
               testID="search-replaced"
