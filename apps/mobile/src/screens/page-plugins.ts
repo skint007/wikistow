@@ -34,30 +34,38 @@ export type PluginCall = {
   id: number;
   pluginId: string;
   version: string;
-  /** The start a write is made in, while a frame of the plugin starts (#1469). */
-  start?: string;
+  /** How many of the same write its frame's start made before, while it starts (#1469). */
+  startWrite?: number;
   call: string;
   args: unknown[];
 };
 
 /** A plugin's call in what the page said, if it is one. */
 export function pluginCallOf(message: Record<string, unknown>): PluginCall | null {
-  const { id, pluginId, version, start, call, args } = message;
+  const { id, pluginId, version, startWrite, call, args } = message;
   return typeof id === 'number' &&
     typeof pluginId === 'string' &&
     typeof version === 'string' &&
-    (start === undefined || typeof start === 'string') &&
+    (startWrite === undefined ||
+      (Number.isSafeInteger(startWrite) && (startWrite as number) >= 0)) &&
     typeof call === 'string' &&
     Array.isArray(args)
-    ? { id, pluginId, version, ...(start === undefined ? {} : { start }), call, args }
+    ? {
+        id,
+        pluginId,
+        version,
+        ...(startWrite === undefined ? {} : { startWrite: startWrite as number }),
+        call,
+        args,
+      }
     : null;
 }
 
-/** Who a call is from, as the app answers it: the plugin, its version, and its start if any. */
-export const callFromOf = ({ pluginId, version, start }: PluginCall): CallFrom => ({
+/** Who a call is from, as the app answers it: the plugin, its version, and its start's write if any. */
+export const callFromOf = ({ pluginId, version, startWrite }: PluginCall): CallFrom => ({
   pluginId,
   version,
-  ...(start === undefined ? {} : { start }),
+  ...(startWrite === undefined ? {} : { startWrite }),
 });
 
 /**

@@ -150,10 +150,10 @@ export type CallFrom = {
   pluginId: string;
   version: string;
   /**
-   * The start a page write is made in, as the page numbers its frames'
-   * starts, while one of the plugin's frames runs its `activate` (#1469).
+   * A page write made while one of the plugin's frames runs its `activate`
+   * (#1469): how many of the same that frame's start made before it.
    */
-  start?: string;
+  startWrite?: number;
 };
 
 /** Where a call came from, which answers what only it can: the page shown. */
@@ -736,7 +736,7 @@ export class PhonePlugins {
    */
   async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
-    const { pluginId, version, start } = from;
+    const { pluginId, version, startWrite } = from;
     const set = await this.set();
     const plugin = set.plugins.find((each) => each.plugin.manifest.id === pluginId)?.plugin;
     // A page's own call (`app.navigate` from its location) names no plugin.
@@ -767,12 +767,12 @@ export class PhonePlugins {
         const run = pages[name] as (...given: unknown[]) => Promise<unknown>;
         // Made as it starts: once a session for its version, as the web starts it once.
         // Another start's answered as read afresh, within the page access set now.
-        if (start !== undefined && START_WRITES.has(call))
+        if (startWrite !== undefined && START_WRITES.has(call))
           return await this.#starts.answer(
             `${pluginId}/${version}`,
-            start,
             call,
             args,
+            startWrite,
             () => run(...args),
             replayFrom((ref) => pages.read(ref)),
           );

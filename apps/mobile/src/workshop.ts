@@ -921,13 +921,13 @@ export class WorkshopPlugins {
         if (!Object.hasOwn(pages, name)) throw unsupported();
         const run = pages[name as keyof typeof pages] as (...given: unknown[]) => Promise<unknown>;
         // Made as it starts: once for the listing, however many documents start it (#1469).
-        if (from.start !== undefined && START_WRITES.has(call))
+        if (from.startWrite !== undefined && START_WRITES.has(call))
           return still(
             await this.#starts.answer(
               `${from.pluginId}/${from.version}`,
-              from.start,
               call,
               args,
+              from.startWrite,
               () => run(...args),
               replayFrom((ref) => pages.read(ref)),
             ),

@@ -69,11 +69,12 @@ export type CallFrom = {
   id: string;
   version: string;
   /**
-   * The start a page write is made in, while a frame of the plugin runs its
-   * `activate` (#1469): the app makes a version's start-time writes once a
-   * session, and answers every other start's from that one.
+   * A page write made while a frame of the plugin runs its `activate`
+   * (#1469): how many of the same (the same call, the same arguments) that
+   * frame's start made before it. The app makes such a write once a session
+   * for each version, and answers every other start's from that one.
    */
-  start?: string;
+  startWrite?: number;
 } | null;
 
 /** What the page asks of the app for a plugin, which answers or refuses as the web's host would. */
@@ -111,14 +112,11 @@ export type NavigateWhy = { activated: boolean; starting: boolean; home: boolean
 /** Why the plugin navigating now does, read as its call goes to the app. */
 let navigatingWhy: NavigateWhy | null = null;
 
-/** The start the page operation called now is made in, read as its call goes to the app (#1469). */
-let startingAs: string | null = null;
+/** The page operation called now as its frame's start makes it (`startWrite`), read as its call goes to the app (#1469). */
+let startingAs: number | null = null;
 
-/** This document's own mark, so its starts' IDs are no other document's. */
-const documentMark = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-let startsMade = 0;
-/** A frame's start, numbered here: each frame's `activate`, and again each time its frame loads afresh. */
-const nextStart = () => `${documentMark}:${(startsMade += 1)}`;
+/** The page writes one frame's start made, counted by what each is (its call and arguments). */
+type StartCounts = Map<string, number>;
 
 /** Whether the person just tapped or typed in this page or a frame in it, as the browser says. */
 const pageActivated = () =>
@@ -317,8 +315,9 @@ export function createPhoneRuntime({
         async (...args: unknown[]) => {
           if (!caller.live()) throw unloaded();
           // Read before anything waits: the frame's call comes here at once.
-          const start = startingAs;
-          const from = start === null ? caller : { id: caller.id, version: caller.version, start };
+          const startWrite = startingAs;
+          const from =
+            startWrite === null ? caller : { id: caller.id, version: caller.version, startWrite };
           const answer = await call(from, `pages.${name}`, args);
           // Done after it unloaded: whatever it did stands, but the plugin isn't told.
           if (!caller.live()) throw unloaded();
@@ -433,7 +432,7 @@ export function createPhoneRuntime({
         const asked =
           (
             handles: Map<number, PageHandle>,
-            from: { home: boolean; starting: () => boolean; start: () => string },
+            from: { home: boolean; starting: () => boolean; counts: () => StartCounts },
           ) =>
           (name: string, args: unknown[]) => {
             if (host.signal.aborted) return Promise.reject(unloaded());
@@ -446,9 +445,22 @@ export function createPhoneRuntime({
               ];
               if (!run) return Promise.reject(unsupported());
               // Made in its frame's start, if it is starting: the app makes such a write once (#1469).
-              const start = from.starting() ? from.start() : null;
+              let startWrite: number | null = null;
+              if (from.starting()) {
+                let made: string | null = null;
+                try {
+                  made = `${name} ${JSON.stringify(args)}`;
+                } catch {
+                  // What no message carries: refused as it goes.
+                }
+                if (made !== null) {
+                  const counts = from.counts();
+                  startWrite = counts.get(made) ?? 0;
+                  counts.set(made, startWrite + 1);
+                }
+              }
               return Promise.resolve().then(() => {
-                startingAs = start;
+                startingAs = startWrite;
                 try {
                   return run(...args);
                 } finally {
@@ -622,12 +634,12 @@ export function createPhoneRuntime({
           resolveStarted = resolve;
           rejectStarted = reject;
         });
-        const homeStart = nextStart();
+        const homeCounts: StartCounts = new Map();
         const home = frameFor(plugin, holder, null, {
           call: asked(homeHandles, {
             home: true,
             starting: () => starting,
-            start: () => homeStart,
+            counts: () => homeCounts,
           }),
           heard(message) {
             switch (message.type) {
@@ -675,11 +687,11 @@ export function createPhoneRuntime({
         ) => {
           /** Whether its frame runs the plugin's `activate` still, which it does again for each view. */
           let viewStarting = true;
-          let viewStart = nextStart();
+          let viewCounts: StartCounts = new Map();
           const general = asked(handles, {
             home: false,
             starting: () => viewStarting,
-            start: () => viewStart,
+            counts: () => viewCounts,
           });
           let frame: Frame | null = null;
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -726,8 +738,8 @@ export function createPhoneRuntime({
             },
             // Started again, as a frame moved in the editor loads afresh: its `activate` runs again.
             restarted: () => {
-              // A start of its own (#1469).
-              viewStart = nextStart();
+              // A start of its own, counted afresh (#1469).
+              viewCounts = new Map();
               viewStarting = true;
             },
             sized: () => clearTimeout(timer),

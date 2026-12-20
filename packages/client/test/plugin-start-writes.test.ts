@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { replayFrom, startTarget, startWrites } from '../src/plugin-host/start-writes.ts';
+import {
+  keptAnswer,
+  replayFrom,
+  startWrites,
+  type KeptAnswer,
+} from '../src/plugin-host/start-writes.ts';
 
 // A plugin's start, made once a session for each version (#1469): the
 // phone starts it again in every document and frame that shows it.
@@ -7,150 +12,135 @@ import { replayFrom, startTarget, startWrites } from '../src/plugin-host/start-w
 const folder = { spaceId: 's', folderId: null };
 const pageA = { spaceId: 's', pageId: 'a' };
 const pageB = { spaceId: 's', pageId: 'b' };
+const version = (pageId: string, revision: string) => ({ spaceId: 's', pageId, revision });
 
-/** A write that counts how often it is made, answered with its count. */
+/** A write that counts how often it is made, answered with a version of its count. */
 const counter = () => {
   let made = 0;
   return {
     made: () => made,
-    make: () => Promise.resolve((made += 1)),
+    make: () => Promise.resolve(version('made', String((made += 1)))),
   };
 };
-const asMade = async (made: unknown) => made;
+/** Replays as kept: the page a version was of, or what was kept as it was. */
+const asKept = async (kept: KeptAnswer) =>
+  kept.kind === 'version' ? kept.page.pageId : kept.kind === 'as-is' ? kept.value : kept.results;
 
 describe('start writes', () => {
-  it('are made once for each version, and every other start is answered as the first was', async () => {
+  it('are made once for each version, and every other start is answered from it', async () => {
     const starts = startWrites();
     const create = counter();
-    const save = counter();
-    const write = (start: string, call: string, args: unknown[], make: () => Promise<number>) =>
-      starts.answer('v1', start, call, args, make, asMade);
-    for (const start of ['a', 'b', 'c']) {
-      expect(await write(start, 'pages.create', [folder, { title: 'One' }], create.make)).toBe(1);
-      // Matched by what it writes to, not by what it writes: a time, a revision.
-      expect(
-        await write(start, 'pages.saveDraft', [pageA, { base: start, title: start }], save.make),
-      ).toBe(1);
-      expect(await write(start, 'pages.create', [folder, { title: start }], create.make)).toBe(2);
-    }
-    expect([create.made(), save.made()]).toEqual([2, 1]);
+    const write = (occurrence: number) =>
+      starts.answer(
+        'v1',
+        'pages.create',
+        [folder, { title: 'Log' }],
+        occurrence,
+        create.make,
+        asKept,
+      );
+    expect(await write(0)).toEqual(version('made', '1'));
+    // A second of the same in one start is its own.
+    expect(await write(1)).toEqual(version('made', '2'));
+    // Another start's first and second: answered, not made.
+    expect(await write(0)).toBe('made');
+    expect(await write(1)).toBe('made');
+    expect(create.made()).toBe(2);
   });
 
-  it('makes a write to another page or folder, which no start made yet', async () => {
+  it('makes a write that differs in anything: another page, title, heading or batch', async () => {
     const starts = startWrites();
-    const save = counter();
-    await starts.answer('v1', 'a', 'pages.saveDraft', [pageA, { base: '1' }], save.make, asMade);
-    // Another page's start saves the page it shows: its own write, not page A's.
-    expect(
-      await starts.answer('v1', 'b', 'pages.saveDraft', [pageB, { base: '1' }], save.make, asMade),
-    ).toBe(2);
-    expect(save.made()).toBe(2);
-  });
-
-  it('keeps a write one start made that the first didn’t, for the starts after', async () => {
-    const starts = startWrites();
-    const save = counter();
-    const create = counter();
-    await starts.answer('v1', 'a', 'pages.create', [folder, { title: 'A' }], create.make, asMade);
-    for (const start of ['b', 'c', 'd']) {
-      await starts.answer('v1', start, 'pages.create', [folder, {}], create.make, asMade);
-      await starts.answer('v1', start, 'pages.saveDraft', [pageA, {}], save.make, asMade);
-    }
-    expect([create.made(), save.made()]).toEqual([1, 1]);
+    const made: unknown[][] = [];
+    const write = (call: string, args: unknown[]) =>
+      starts.answer('v1', call, args, 0, async () => made.push(args), asKept);
+    await write('pages.create', [folder, { title: 'Inbox' }]);
+    await write('pages.create', [folder, { title: 'Session log' }]);
+    await write('pages.saveDraft', [pageA, { base: '1', markdown: 'x' }]);
+    await write('pages.saveDraft', [pageB, { base: '1', markdown: 'x' }]);
+    await write('pages.saveDraft', [pageA, { base: '2', markdown: 'x' }]);
+    await write('pages.saveDrafts', [[{ page: pageA, base: '1' }]]);
+    await write('pages.saveDrafts', [
+      [
+        { page: pageA, base: '1' },
+        { page: pageB, base: '1' },
+      ],
+    ]);
+    expect(made).toHaveLength(7);
   });
 
   it('answers a start under way with the write another start is still making', async () => {
     const starts = startWrites();
-    let finish: (value: string) => void = () => {};
-    let made = 0;
-    const slow = () => {
-      made += 1;
-      return new Promise<string>((resolve) => (finish = resolve));
-    };
-    const first = starts.answer(
-      'v1',
-      'a',
-      'pages.move',
-      [{ spaceId: 's', id: 'p' }, folder],
-      slow,
-      asMade,
-    );
-    const second = starts.answer(
-      'v1',
-      'b',
-      'pages.move',
-      [{ spaceId: 's', id: 'p' }, folder],
-      slow,
-      asMade,
-    );
-    finish('moved');
-    expect([await first, await second, made]).toEqual(['moved', 'moved', 1]);
-  });
-
-  it('answers a write that answers nothing, such as a move, without making it again', async () => {
-    const starts = startWrites();
+    let finish: (value: undefined) => void = () => {};
     let moves = 0;
-    const move = async () => {
+    const move = () => {
       moves += 1;
+      return new Promise<undefined>((resolve) => (finish = resolve));
     };
-    for (const start of ['a', 'b', 'c'])
-      await starts.answer(
-        'v1',
-        start,
-        'pages.move',
-        [{ spaceId: 's', id: 'p' }, folder],
-        move,
-        asMade,
-      );
+    const args = [{ spaceId: 's', id: 'p' }, folder];
+    const first = starts.answer('v1', 'pages.move', args, 0, move, asKept);
+    const second = starts.answer('v1', 'pages.move', args, 0, move, asKept);
+    finish(undefined);
+    // A move answers nothing, and is still made once.
+    expect([await first, await second, moves]).toEqual([undefined, undefined, 1]);
+    await starts.answer('v1', 'pages.move', args, 0, move, asKept);
     expect(moves).toBe(1);
   });
 
-  it('answers another start with the first’s failure too', async () => {
+  it('keeps no failure: the next start makes it afresh, one under way is told it', async () => {
     const starts = startWrites();
-    const refused = () => Promise.reject(new Error('not-granted'));
-    await expect(
-      starts.answer('v1', 'a', 'pages.create', [folder, {}], refused, asMade),
-    ).rejects.toThrow('not-granted');
-    let made = false;
-    const make = () => {
-      made = true;
-      return Promise.resolve(null);
+    let tries = 0;
+    const refused = () => {
+      tries += 1;
+      return Promise.reject(new Error('rate-limited'));
     };
-    await expect(
-      starts.answer('v1', 'b', 'pages.create', [folder, {}], make, asMade),
-    ).rejects.toThrow('not-granted');
-    expect(made).toBe(false);
+    const first = starts.answer('v1', 'pages.create', [folder, {}], 0, refused, asKept);
+    const under = starts.answer('v1', 'pages.create', [folder, {}], 0, refused, asKept);
+    await expect(first).rejects.toThrow('rate-limited');
+    await expect(under).rejects.toThrow('rate-limited');
+    expect(tries).toBe(1);
+    const create = counter();
+    expect(await starts.answer('v1', 'pages.create', [folder, {}], 0, create.make, asKept)).toEqual(
+      version('made', '1'),
+    );
   });
 
   it('keeps each version to itself, and makes its writes again once forgotten', async () => {
     const starts = startWrites();
     const create = counter();
-    const write = (version: string, start: string) =>
-      starts.answer(version, start, 'pages.create', [folder, {}], create.make, asMade);
-    await write('v1', 'a');
-    expect(await write('v2', 'b')).toBe(2);
+    const write = (v: string) =>
+      starts.answer(v, 'pages.create', [folder, {}], 0, create.make, asKept);
+    await write('v1');
+    await write('v2');
     starts.forget('v1');
-    expect(await write('v1', 'c')).toBe(3);
-    expect(await write('v1', 'd')).toBe(3);
-  });
-
-  it('makes a write whose arguments name nothing plainly, matched to none', async () => {
-    const starts = startWrites();
-    const create = counter();
-    await starts.answer('v1', 'a', 'pages.create', [null, {}], create.make, asMade);
-    await starts.answer('v1', 'b', 'pages.create', [null, {}], create.make, asMade);
-    expect(create.made()).toBe(2);
-    expect(startTarget('pages.saveDrafts', [[{ page: pageA }, { page: 'x' }]])).toBeNull();
-    expect(startTarget('pages.trash', [[pageA, pageB]])).toBe(
-      'pages.trash [{"spaceId":"s","pageId":"a"},{"spaceId":"s","pageId":"b"}]',
-    );
+    await write('v1');
+    await write('v1');
+    expect(create.made()).toBe(3);
   });
 });
 
-describe('replayFrom', () => {
-  const version = (pageId: string, revision: string) => ({ spaceId: 's', pageId, revision });
+describe('a kept answer', () => {
+  it('keeps the page of each version, not its text, and what names no page as it was', () => {
+    expect(keptAnswer({ ...version('a', '1'), markdown: 'secret' })).toEqual({
+      kind: 'version',
+      page: pageA,
+    });
+    expect(
+      keptAnswer([
+        { page: pageA, ok: true, version: { ...version('a', '2'), markdown: 'secret' } },
+        { page: pageB, ok: false, code: 'conflict', message: 'Changed' },
+      ]),
+    ).toEqual({
+      kind: 'results',
+      results: [
+        { page: pageA, ok: true, version: pageA },
+        { page: pageB, ok: false, code: 'conflict', message: 'Changed' },
+      ],
+    });
+    expect(keptAnswer(true)).toEqual({ kind: 'as-is', value: true });
+    expect(keptAnswer(folder)).toEqual({ kind: 'as-is', value: folder });
+  });
 
-  it('reads each page version afresh, and gives the rest as it was', async () => {
+  it('is given another start with each page read afresh, within the access set now', async () => {
     const reads: string[] = [];
     const replay = replayFrom(async (ref) => {
       reads.push(ref.pageId);
@@ -158,26 +148,26 @@ describe('replayFrom', () => {
         throw Object.assign(new Error('Not readable'), { code: 'not-granted' });
       return version(ref.pageId, 'now');
     });
-    expect(await replay(version('a', 'then'))).toEqual(version('a', 'now'));
+    expect(await replay(keptAnswer(version('a', 'then')))).toEqual(version('a', 'now'));
+    const gone = { spaceId: 's', pageId: 'gone' };
     expect(
-      await replay([
-        { page: pageA, ok: true, version: version('a', 'then') },
-        { page: { spaceId: 's', pageId: 'gone' }, ok: true, version: version('gone', 'then') },
-        { page: pageB, ok: false, code: 'conflict', message: 'Changed' },
-      ]),
+      await replay(
+        keptAnswer([
+          { page: pageA, ok: true, version: version('a', 'then') },
+          { page: gone, ok: true, version: version('gone', 'then') },
+          { page: pageB, ok: false, code: 'conflict', message: 'Changed' },
+        ]),
+      ),
     ).toEqual([
       { page: pageA, ok: true, version: version('a', 'now') },
-      {
-        page: { spaceId: 's', pageId: 'gone' },
-        ok: false,
-        code: 'not-granted',
-        message: 'Not readable',
-      },
+      { page: gone, ok: false, code: 'not-granted', message: 'Not readable' },
       { page: pageB, ok: false, code: 'conflict', message: 'Changed' },
     ]);
-    expect(await replay(true)).toBe(true);
-    expect(await replay(undefined)).toBeUndefined();
-    expect(await replay(folder)).toEqual(folder);
+    await expect(
+      replayFrom(async () => {
+        throw new Error('not-granted');
+      })(keptAnswer(version('a', '1'))),
+    ).rejects.toThrow('not-granted');
     expect(reads).toEqual(['a', 'a', 'gone']);
   });
 });

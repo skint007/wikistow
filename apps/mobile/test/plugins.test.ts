@@ -909,21 +909,23 @@ describe('the phone’s plugins', () => {
     });
     try {
       const page = { spaceId: SPACE, pageId: 'page-in' };
-      const save = (start: string | undefined) =>
+      // As each start makes it: its first of the same write, or none once started.
+      const save = (startWrite: number | undefined) =>
         plugins.answer(
-          { ...as('writer'), ...(start === undefined ? {} : { start }) },
+          { ...as('writer'), ...(startWrite === undefined ? {} : { startWrite }) },
           'pages.saveDraft',
           [page, { base: 'rev-1', markdown: 'Started' }],
           place,
         );
-      await save('page-a:1');
+      await save(0);
       // Another page's start, and a view's in it: answered with the page read afresh, not saved again.
-      for (const start of ['page-b:1', 'page-b:2'])
-        expect(await save(start)).toMatchObject({ pluginId: 'writer', version: 'draft' });
+      for (const _start of ['another page', 'a view'])
+        expect(await save(0)).toMatchObject({ pluginId: 'writer', version: 'draft' });
       expect(revised).toHaveLength(1);
-      // Once it has started, a write is its own.
+      // A second of the same in one start is its own, and once started a write is its own.
+      await save(1);
       await save(undefined);
-      expect(revised).toHaveLength(2);
+      expect(revised).toHaveLength(3);
     } finally {
       closeDraft();
     }

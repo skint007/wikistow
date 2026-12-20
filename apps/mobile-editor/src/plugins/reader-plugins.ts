@@ -30,7 +30,7 @@
 //   wikistowPlaceState({ showing, ahead, panel }): the version the app shows,
 //   whether it is ahead of the server, and the panel open over it
 //   (`reader-places.tsx`), as they change.
-// To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, version, start?, call, args },
+// To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, version, startWrite?, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
@@ -171,13 +171,13 @@ function askApp(from: CallFrom, call: string, args: unknown[]): Promise<unknown>
   const id = (asked += 1);
   const pluginId = from?.id ?? '';
   const version = from?.version ?? '';
-  // The start it is made in, if any (#1469).
-  const start = from?.start;
+  // The write its frame's start makes, if any (#1469).
+  const startWrite = from?.startWrite;
   return new Promise((resolve, reject) => {
     waiting.set(id, { resolve, reject });
     try {
       reader.ReactNativeWebView?.postMessage(
-        JSON.stringify({ type: 'plugin', id, pluginId, version, start, call, args, read }),
+        JSON.stringify({ type: 'plugin', id, pluginId, version, startWrite, call, args, read }),
       );
     } catch {
       waiting.delete(id);
