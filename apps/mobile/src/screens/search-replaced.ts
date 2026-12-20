@@ -130,7 +130,14 @@ export function useReplaceDraw(
 }
 
 /** The last draw the page said its view holds something for, with what it was worked out in. */
-export type HeldDraw = { gen: number; pluginId: string; binding: string; context: string };
+export type HeldDraw = {
+  gen: number;
+  pluginId: string;
+  binding: string;
+  context: string;
+  /** What it was given to draw, which must all still be allowed to keep showing. */
+  results: SearchResultsProps['results'];
+};
 
 /**
  * Whether the plugin's view shows, over Search's own list (#1421). It
@@ -141,7 +148,9 @@ export type HeldDraw = { gen: number; pluginId: string; binding: string; context
  * where nothing changed but what it is given: the same plugin at the same
  * version and access (`binding`), with the plugins, the index, what was
  * taken away and the searches asked for (`context`) as they were, and no
- * later number said to hold nothing. Anything else covers it with Search's
+ * later number said to hold nothing. The caller gives `held` only while
+ * every result it drew may still be shown, and forgets it once nothing
+ * may be drawn. Anything else covers it with Search's
  * own list until it is checked and drawn again.
  */
 export function keepShowing({

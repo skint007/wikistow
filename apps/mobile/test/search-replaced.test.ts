@@ -78,7 +78,7 @@ describe('what a plugin replacing the search results draws', () => {
       gen,
     });
     const context = '["finder",0,1]';
-    const held = { gen: 1, pluginId: 'finder', binding: 'v1', context };
+    const held = { gen: 1, pluginId: 'finder', binding: 'v1', context, results: [] };
     const holds = (gen: number, yes = true) => ({ gen, holds: yes });
     const base = { context, drawContext: context, held };
     // Drawn for what is given now.
@@ -115,6 +115,16 @@ describe('what a plugin replacing the search results draws', () => {
         holding: holds(1),
       }),
     ).toBe(false);
+    // Drawn and said while the next query is checked: kept in its turn.
+    expect(
+      keepShowing({
+        ...base,
+        held: { ...held, gen: 2 },
+        draw: draw(2),
+        settled: false,
+        holding: holds(2),
+      }),
+    ).toBe(true);
     // Nothing drawn before: covered until the first draws.
     expect(
       keepShowing({ ...base, held: null, draw: draw(1), settled: false, holding: holds(1) }),

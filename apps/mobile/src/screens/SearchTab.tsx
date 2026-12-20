@@ -189,12 +189,14 @@ export function SearchTab({
   // What its document says its view drew, for which number.
   const [holding, setHolding] = useState<{ gen: number; holds: boolean } | null>(null);
   // The last draw it said its view holds something for, with what it was worked out in.
+  // Noted as it says so, while a newer query is checked too, if it was
+  // worked out with all else as it is now.
   const [held, setHeld] = useState<HeldDraw | null>(null);
   if (
     draw &&
-    settled &&
     holding?.holds &&
     holding.gen === draw.gen &&
+    drawContext === context &&
     (held?.gen !== draw.gen || held.context !== drawContext)
   )
     setHeld({
@@ -202,11 +204,35 @@ export function SearchTab({
       pluginId: draw.pluginId,
       binding: draw.binding,
       context: drawContext,
+      results: draw.props.results,
     });
+  // Nothing may be drawn now, and the page took its view away: nothing it
+  // drew is kept to show.
+  if (settled && draw === null && held !== null) setHeld(null);
+  // Every result the view kept shows may still be shown, as what the
+  // keeper took away during a pass: one no longer is covers it at once.
+  const allowedNow =
+    held !== null && indexing?.state === 'ready'
+      ? (() => {
+          const allowed = tools.index.allowed(indexing);
+          return held.results.every(({ spaceId, pageId }) => {
+            const entry = indexing.index.page(spaceId as SpaceId, pageId as PageId);
+            return entry !== undefined && allowed(entry);
+          });
+        })()
+      : false;
   // Its view shows once it drew something for what may be drawn now, and
   // keeps showing as the query typed changes, while only that changed.
   const replaced =
-    inputs !== null && keepShowing({ draw, settled, context, drawContext, holding, held });
+    inputs !== null &&
+    keepShowing({
+      draw,
+      settled,
+      context,
+      drawContext,
+      holding,
+      held: allowedNow ? held : null,
+    });
   // Given again at each search asked for, with the plugins as listed then:
   // a listing renewed since, as one plugin's version taken out, reaches it.
   const replacePayload = useMemo(
