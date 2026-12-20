@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { replaceDrawFor } from '../src/screens/search-replaced.ts';
+import { replaceDrawFor, replaceShows } from '../src/screens/search-replaced.ts';
 
 // What a plugin replacing Search's results is to draw (#1270), as the app
 // alone decides it: what the plugin may be given now, numbered afresh only
@@ -68,5 +68,29 @@ describe('what a plugin replacing the search results draws', () => {
       await replaceDrawFor({ plugins: pluginsGiving(), replacer: 'other', inputs }, null, next),
     ).toBeNull();
     expect(await replaceDrawFor(null, null, next)).toBeNull();
+  });
+
+  it('shows the view once it drew for the draw given now, while every result may be shown', () => {
+    const draw = (gen: number) => ({
+      pluginId: 'finder',
+      binding: 'v1',
+      props: { query: `q${gen}`, results: [result('a')] },
+      gen,
+    });
+    const holds = (gen: number, yes = true) => ({ gen, holds: yes });
+    const base = { mayShow: () => true };
+    expect(replaceShows({ ...base, draw: draw(1), settled: true, holding: holds(1) })).toBe(true);
+    // A new query typed: covered while it is checked, and until it draws.
+    expect(replaceShows({ ...base, draw: draw(1), settled: false, holding: holds(1) })).toBe(false);
+    expect(replaceShows({ ...base, draw: draw(2), settled: true, holding: holds(1) })).toBe(false);
+    // It drew nothing, or nothing may be drawn.
+    expect(replaceShows({ ...base, draw: draw(2), settled: true, holding: holds(2, false) })).toBe(
+      false,
+    );
+    expect(replaceShows({ ...base, draw: null, settled: true, holding: holds(1) })).toBe(false);
+    // A result it drew may no longer be shown, as the keeper took it away.
+    expect(
+      replaceShows({ mayShow: () => false, draw: draw(1), settled: true, holding: holds(1) }),
+    ).toBe(false);
   });
 });
