@@ -122,6 +122,8 @@ function Conversation({
   const ai = useSyncExternalStore(subscribe, session.state);
   const turns = useSyncExternalStore(chat.subscribe, chat.turns);
   const keeping = useSyncExternalStore(chat.subscribe, chat.keeping);
+  // Clear conversation under way, from this screen or one before it: the chat's own.
+  const cleared = useSyncExternalStore(chat.subscribe, chat.clearing);
   const { copy } = useSyncExternalStore(chat.workshop.subscribe, chat.workshop.state);
   const [confirm, ask] = useConfirm(words);
   const [clearing, setClearing] = useState(false);
@@ -160,7 +162,7 @@ function Conversation({
             <SmallButton
               testID="workshop-clear"
               label={w.clear}
-              disabled={clearing}
+              disabled={clearing || cleared}
               onPress={() => void clear()}
             />
           </View>

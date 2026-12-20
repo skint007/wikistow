@@ -111,6 +111,8 @@ export class WorkshopChat {
   #touched = false;
   /** The revision of what the draft keeps, which the next save follows. */
   #revision = 0;
+  /** Clear conversation, while it is under way. */
+  #clearing: Promise<void> | null = null;
   /** The last save: they go one at a time. */
   #saving: Promise<void> = Promise.resolve();
   /** Closed, or clearing: nothing more is kept. */
@@ -313,6 +315,8 @@ export class WorkshopChat {
     await this.#restored;
     // One sent while that was read went first.
     if (this.session.state().status === 'running') throw new Error(this.#words.stillWriting());
+    // Cleared meanwhile: it would be neither kept nor shown.
+    if (this.#clearing) throw new Error(this.#words.stillWriting());
     const copied = this.#copied;
     this.#copied = null;
     const said = copied
@@ -371,6 +375,22 @@ export class WorkshopChat {
    * nothing more is kept here. The caller then opens the draft afresh.
    */
   async clear() {
+    if (this.#clearing) return this.#clearing;
+    const clearing = this.#clear();
+    this.#clearing = clearing;
+    this.#notify();
+    try {
+      await clearing;
+    } finally {
+      this.#clearing = null;
+      this.#notify();
+    }
+  }
+
+  /** Clear conversation is under way: nothing sent now would be kept, so nothing is. */
+  clearing = () => this.#clearing !== null;
+
+  async #clear() {
     this.#done = true;
     clearTimeout(this.#timer);
     await this.#saving;
@@ -393,7 +413,13 @@ export class WorkshopChat {
    */
   close() {
     if (!this.#done) this.#keep();
-    closing.set(this.workshop.draftId, this.#saving);
+    // The next workshop on the draft reads after this one's last save, and
+    // after a Clear under way, which it would otherwise read from before.
+    const clearing = this.#clearing?.catch(() => {});
+    closing.set(
+      this.workshop.draftId,
+      clearing ? Promise.all([this.#saving, clearing]).then(() => {}) : this.#saving,
+    );
     this.#done = true;
     this.session.close();
     this.workshop.end();
