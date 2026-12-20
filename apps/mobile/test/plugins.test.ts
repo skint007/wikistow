@@ -1,6 +1,7 @@
 import { pluginRoutes, structureRoutes } from '@wikistow/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { draftOpened } from '../src/plugin-drafts.ts';
+import { takenAway } from '../src/withdrawals.ts';
 import {
   commandsOf,
   FILE_LIMIT,
@@ -204,7 +205,7 @@ function session(
     }),
     async () => 'runtime',
   );
-  return { plugins, asked };
+  return { plugins, asked, ctx };
 }
 
 /** A library with a theme plugin, `dusk`, and a plugin with code and a theme, `off`. */
@@ -849,7 +850,6 @@ describe('the phone’s plugins', () => {
         if (base !== 'rev-1') throw new PluginRefusal('conflict', 'Changed');
         return 'rev-2';
       },
-      gone: () => {},
     });
     try {
       const page = { spaceId: SPACE, pageId: 'page-in' };
@@ -902,7 +902,6 @@ describe('the phone’s plugins', () => {
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: async () => {},
       revise: async () => 'rev-2',
-      gone: () => {},
     });
     try {
       const save = () =>
@@ -949,7 +948,6 @@ describe('the phone’s plugins', () => {
         revised.push(changes);
         return 'rev-2';
       },
-      gone: () => {},
     });
     try {
       const page = { spaceId: SPACE, pageId: 'page-in' };
@@ -996,7 +994,7 @@ describe('the phone’s plugins', () => {
       { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
     ];
     const { pages, heard } = phonePages();
-    const { plugins } = session(library, pages);
+    const { plugins, ctx } = session(library, pages);
     const left = vi.fn();
     const here = { ...place, left };
     const both = [
@@ -1015,6 +1013,8 @@ describe('the phone’s plugins', () => {
     ]);
     expect(heard.removed).toEqual(['page-in', 'page-top']);
     expect(left).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'page-in' }));
+    // Noted for the session, so an editor of it, open or still opening, takes it as gone (#1395).
+    expect(takenAway(ctx as never, 'page-in')?.refused).toBe(true);
     expect(heard.after).toEqual([
       ['tidy', expect.objectContaining({ trashed: ['page-in', 'page-top'], waiting: 0 })],
     ]);
@@ -1050,7 +1050,6 @@ describe('the phone’s plugins', () => {
         if (!saves) throw new PluginRefusal('conflict', 'Someone saved this page since');
       },
       revise: async () => 'rev',
-      gone: () => {},
     });
     try {
       const one = [[{ spaceId: SPACE, pageId: 'page-in' }]];
@@ -1276,7 +1275,6 @@ describe('the phone’s plugins', () => {
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: async () => {},
       revise: async () => 'rev-2',
-      gone: () => {},
     });
     let asked: (() => void) | null = null;
     const waiting = phonePages({

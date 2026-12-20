@@ -17,11 +17,6 @@ export type PluginDraft = {
    * (`live`) once its turn comes.
    */
   revise(base: string, changes: PayloadChanges, live: () => boolean): Promise<string>;
-  /**
-   * A plugin moved the page to the trash: the editor takes it as taken
-   * away, as when anyone else deletes it, keeping what wasn't saved to copy.
-   */
-  gone(): void;
 };
 
 /** The drafts open now, oldest first: one at a time is what the app opens. */

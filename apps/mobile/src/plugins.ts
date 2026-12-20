@@ -23,6 +23,7 @@ import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contr
 import { checkedSettings, offStill } from '@wikistow/client/plugin-manage';
 import { themeOptions } from '@wikistow/client/plugin-themes';
 import { draftOf } from './plugin-drafts';
+import { pageWent } from './withdrawals';
 import type { PhoneTheme } from './plugin-theme';
 import type { OffHere } from './plugins-off-here';
 import { z } from 'zod';
@@ -153,9 +154,10 @@ export type CallPlace = {
   /**
    * What a handle's `read` gives: the draft as typed and saved, or the
    * version shown; in the reader, the version the handle was made for
-   * (`shown`, as the page said it), if the page showed it.
+   * (`shown`, as the page said it), if the page showed it. As `from`, the
+   * plugin and version the call names, reads it.
    */
-  read: (pluginId: string, shown?: unknown) => Promise<unknown>;
+  read: (from: CallFrom, shown?: unknown) => Promise<unknown>;
   /** Open a page, in the version named if one is, as `host.app.navigate` goes to one. */
   open: (page: { spaceId: string; pageId: string; version?: 'draft' | 'published' }) => void;
   /** A plugin moved `page` to the trash: the place leaves it if it shows it. */
@@ -753,7 +755,7 @@ export class PhonePlugins {
           const ref = Ref.parse(first);
           if (!place.page || ref.spaceId !== place.page.spaceId || ref.pageId !== place.page.pageId)
             throw invalid();
-          return await still(await place.read(pluginId, args[1]));
+          return await still(await place.read(from, args[1]));
         }
         case 'app.spaces':
           if (!plugin) throw invalid();
@@ -943,11 +945,12 @@ export class PhonePlugins {
             ...trash,
             tree: (spaceId) => tools().pages.tree(spaceId),
             // What an editor of it holds is saved first, and goes with it;
-            // the editor then learns its page is gone, as when anyone else
-            // deletes it, keeping what was typed after to copy.
+            // the editor then learns its page is gone (`pageWent`), as when
+            // the server refuses it, keeping what was typed after to copy:
+            // one still opening too, which no `draftOf` finds yet (#1395).
             flush: caller.flush,
             went: (page) => {
-              draftOf(page.pageId)?.gone();
+              pageWent(tools().ctx, page.pageId);
               place.left?.(page);
             },
           },
@@ -1064,9 +1067,9 @@ export class PhonePlugins {
     return { props, binding: bindingOf(entry) };
   }
 
-  /** `page`'s `version` at `revision`, as `pluginId` reads it through a page handle (`readShown`). */
+  /** `page`'s `version` at `revision`, as `from`'s plugin reads it through a page handle (`readShown`). */
   async readVersion(
-    pluginId: string,
+    { pluginId }: Pick<CallFrom, 'pluginId'>,
     page: { spaceId: string; pageId: string },
     version: 'draft' | 'published',
     revision: string,
