@@ -114,6 +114,8 @@ export const BAR = {
   icon: 22,
   /** The "…" item. */
   more: 48,
+  /** The narrowest an item is, so each stays a whole tap target (Android's 48dp, over iOS's 44pt). */
+  target: 48,
 } as const;
 
 /**
@@ -137,9 +139,10 @@ export type Fitted = {
  * (`labelWidth`, undefined while it isn't measured): each item as wide as
  * its label, so a short one leaves room for a long one, and what still
  * doesn't fit moved to the "…" menu, rather than shrunk or cut short.
- * Null until the bar and every label have been measured: the bar is drawn
- * as before then. A primary action alone too wide for the bar stays on it,
- * cut short.
+ * Each item is at least a whole tap target wide (`BAR.target`). Null until
+ * the bar and every label have been measured: the bar is drawn as before
+ * then. A primary action alone too wide for the bar, as at the largest
+ * text sizes, stays on it, cut short.
  */
 export function fitted(
   bar: readonly PageAction[],
@@ -152,7 +155,7 @@ export function fitted(
   for (const action of bar) {
     const label = labelWidth(action.label);
     if (label === undefined) return null;
-    widths.set(action.id, Math.max(label, BAR.icon) + 2 * BAR.inset);
+    widths.set(action.id, Math.max(Math.max(label, BAR.icon) + 2 * BAR.inset, BAR.target));
   }
   const staying = [...bar];
   const moved = new Set<string>();

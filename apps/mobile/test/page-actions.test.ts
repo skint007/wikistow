@@ -92,9 +92,9 @@ describe('fitted', () => {
     expect(ids(shown?.bar ?? [])).toEqual(['history', 'comment', 'share', 'edit', 'publish']);
     expect(ids(shown?.menu ?? [])).toEqual(['rename']);
     expect(shown?.widths.get('comment')).toBe(61 + 2 * BAR.inset);
-    // No narrower than its icon.
-    expect(shown?.widths.get('edit')).toBe(25 + 2 * BAR.inset);
-    expect(fitted(bar, menu, () => 10, room)?.widths.get('edit')).toBe(BAR.icon + 2 * BAR.inset);
+    // No narrower than a whole tap target, however short its label.
+    expect(shown?.widths.get('edit')).toBe(BAR.target);
+    expect(fitted(bar, menu, () => 10, room)?.widths.get('edit')).toBe(BAR.target);
   });
 
   it('moves History, then Share, to the top of the menu, for labels that would not fit', () => {
@@ -104,7 +104,7 @@ describe('fitted', () => {
     expect(ids(shown?.menu ?? [])).toEqual(['history', 'share', 'rename']);
     const used =
       2 * BAR.edge +
-      [80, 92, 86].reduce((sum, width) => sum + width + 2 * BAR.inset, 0) +
+      [80, 92, 86].reduce((sum, width) => sum + Math.max(width + 2 * BAR.inset, BAR.target), 0) +
       BAR.more +
       3 * BAR.gap;
     expect(used).toBeLessThanOrEqual(room);
@@ -112,13 +112,37 @@ describe('fitted', () => {
 
   it('counts the "…" item a move brings, where the menu had nothing', () => {
     const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
-    // Room for all five without "…", not for four with it.
-    const all =
-      2 * BAR.edge + [42, 61, 34, 25, 46].reduce((s, w) => s + w + 2 * BAR.inset, 0) + 4 * BAR.gap;
+    const item = (width: number) => Math.max(width + 2 * BAR.inset, BAR.target);
+    const all = 2 * BAR.edge + [42, 61, 34, 25, 46].reduce((s, w) => s + item(w), 0) + 4 * BAR.gap;
     expect(ids(fitted(bar, [], measured, all)?.bar ?? [])).toHaveLength(5);
-    const shown = fitted(bar, [], measured, all - 1);
-    expect(ids(shown?.bar ?? [])).toEqual(['comment', 'share', 'edit', 'publish']);
-    expect(ids(shown?.menu ?? [])).toEqual(['history']);
+    // History gives back its width and a gap, and "…" takes its own and a gap:
+    // with less room than that leaves, Share goes too.
+    const afterHistory = all - item(42) + BAR.more;
+    expect(ids(fitted(bar, [], measured, afterHistory)?.bar ?? [])).toEqual([
+      'comment',
+      'share',
+      'edit',
+      'publish',
+    ]);
+    const shown = fitted(bar, [], measured, afterHistory - 1);
+    expect(ids(shown?.bar ?? [])).toEqual(['comment', 'edit', 'publish']);
+    expect(ids(shown?.menu ?? [])).toEqual(['history', 'share']);
+  });
+
+  it('moves Comment after History and Share, and Edit only after Comment', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
+    const item = (width: number) => Math.max(width + 2 * BAR.inset, BAR.target);
+    // Room for Edit, Publish and "…", and not for Comment beside them.
+    const three = 2 * BAR.edge + item(25) + item(46) + BAR.more + 2 * BAR.gap;
+    const shown = fitted(bar, menu, measured, three);
+    expect(ids(shown?.bar ?? [])).toEqual(['edit', 'publish']);
+    expect(ids(shown?.menu ?? [])).toEqual(['history', 'comment', 'share', 'rename']);
+    const four = three + item(61) + BAR.gap;
+    expect(ids(fitted(bar, menu, measured, four)?.bar ?? [])).toEqual([
+      'comment',
+      'edit',
+      'publish',
+    ]);
   });
 
   it('moves the rest from the left, and never the primary action', () => {

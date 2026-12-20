@@ -31,8 +31,8 @@ function press(action: PageAction) {
  * actions, then "…" with the rest, as a sheet from the bottom. Drawn only
  * with something in it. Each label is measured as drawn, and each item made
  * as wide as its label: what still doesn't fit goes to the top of the menu
- * (`fitted`, #1488), so no label is cut short or shrunk, in any language
- * or text size.
+ * (`fitted`, #1488), so no label is shrunk, and none is cut short but a
+ * primary one too wide for the bar alone.
  */
 export function PageBar({
   actions,
@@ -240,6 +240,7 @@ const useStyles = themed((colors) => ({
   item: {
     flexGrow: 1,
     flexShrink: 1,
+    minWidth: BAR.target,
     minHeight: 48,
     borderRadius: 12,
     alignItems: 'center',
