@@ -34,17 +34,18 @@ const pillsOf = (words: Words, state: StateOf) => {
 /**
  * The pills under the title, as the web's pills say them, but not as a
  * switch, which the menu has (`otherViews`): the version shown's; then a
- * note that readers can't see the page, where they can't, or that the
- * draft has changes, on the publication.
+ * note that readers can't see the page, where they can't, or of the other
+ * version: that the draft has changes, or which publication there is.
  */
 export function statePills(words: Words, state: StateOf): StatePill[] {
   return pillsOf(words, state).flatMap((pill): StatePill[] => {
     if (pill.kind === 'not-published')
       return [{ kind: 'note', label: pill.label, hint: pill.hint }];
     if (pill.current) return [{ kind: pill.kind, label: pill.label }];
-    // The publication's draft, which the web offers only where it has
-    // changes, says so; the draft's publication says nothing more.
-    return pill.kind === 'draft' ? [{ kind: 'note', label: pill.label, hint: null }] : [];
+    // The other version, muted, as the web's other pill says it: the
+    // publication's draft where it has changes, the draft's publication
+    // with its number. The menu switches to it.
+    return [{ kind: 'note', label: pill.label, hint: null }];
   });
 }
 

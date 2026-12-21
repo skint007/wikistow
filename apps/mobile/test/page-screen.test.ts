@@ -3,7 +3,7 @@
 // "…" menu offers it; and those pills as the reader draws them.
 import { describe, expect, it } from 'vite-plus/test';
 import { placePath, type PlaceTree } from '../src/page-place.ts';
-import { noteLink, NOTE_SCHEME, ownLink } from '../src/reader.ts';
+import { noteLink, NOTE_SCHEME, ownLink, stateScript } from '../src/reader.ts';
 import { otherViews, statePills, type StateOf } from '../src/state-pills.ts';
 import { wordsFor } from '../src/words.ts';
 
@@ -117,7 +117,11 @@ describe('the page’s state', () => {
 
   it('says the draft as Draft, and switches back to the publication', () => {
     const draft = state({ audience: 'draft' });
-    expect(statePills(words, draft)).toEqual([{ kind: 'draft', label: 'Draft' }]);
+    // Which publication there is, muted, as the web's other pill says.
+    expect(statePills(words, draft)).toEqual([
+      { kind: 'draft', label: 'Draft' },
+      { kind: 'note', label: 'Published v3', hint: null },
+    ]);
     expect(otherViews(words, draft)).toEqual(['published']);
   });
 
@@ -140,6 +144,15 @@ describe('the state’s notes in the reader', () => {
     { kind: 'note', label: 'Not published yet', hint: 'Readers can’t see it.' },
     { kind: 'note', label: 'Draft has changes', hint: null },
   ] as const;
+
+  it('puts the pills in a page drawn already, in place', () => {
+    const script = stateScript([{ kind: 'note', label: 'Not <yet>', hint: 'Readers can’t' }]);
+    expect(script).toContain('document.getElementById("wikistow-state")');
+    expect(script).toContain('wikistow-note:0');
+    expect(script).toContain('Not &lt;yet&gt;');
+    expect(script).toContain('aria-describedby');
+    expect(stateScript([])).toContain('p.innerHTML=""');
+  });
 
   it('opens only a note with a hint, by its place', () => {
     expect(ownLink(`${NOTE_SCHEME}1`)).toBe(true);

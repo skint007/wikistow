@@ -86,6 +86,8 @@ export function PageBar({
   }, [open]);
   // The menu's actions went while it was open, as the page changed: it closes.
   const hasMenu = menu.length > 0;
+  // One of the menu's running, as Publish: "…" shows it working (#1502).
+  const menuBusy = menu.some(({ busy }) => busy);
   useEffect(() => {
     if (!hasMenu) setOpen(false);
   }, [hasMenu]);
@@ -98,17 +100,21 @@ export function PageBar({
               testID="page-menu"
               accessibilityRole="button"
               accessibilityLabel={words.pageActions.menu}
-              accessibilityState={{ expanded: open }}
+              accessibilityState={{ expanded: open, busy: menuBusy }}
               onPress={() => setOpen(true)}
               hitSlop={12}
               style={({ pressed }) => [styles.headerMore, pressed && styles.dimmed]}
             >
-              <Ionicons name="ellipsis-horizontal" size={24} color={colors.primary} />
+              {menuBusy ? (
+                <ActivityIndicator testID="page-menu-busy" color={colors.primary} />
+              ) : (
+                <Ionicons name="ellipsis-horizontal" size={24} color={colors.primary} />
+              )}
             </Pressable>
           )
         : () => null,
     });
-  }, [navigation, hasMenu, open, words, colors, styles]);
+  }, [navigation, hasMenu, menuBusy, open, words, colors, styles]);
   if (bar.length === 0 && !hasMenu) return null;
   return (
     <View
@@ -215,6 +221,7 @@ export function PageBar({
                 accessibilityHint={action.waits ?? undefined}
                 accessibilityState={{
                   disabled: !!action.waits || !!action.disabled || !!action.busy,
+                  busy: !!action.busy,
                 }}
                 onPress={() => {
                   chosen.current = { id: action.id, scope };
@@ -234,6 +241,7 @@ export function PageBar({
                     {action.count === undefined ? action.label : `${action.label} ${action.count}`}
                   </Text>
                   {action.fresh && <View style={styles.rowDot} testID={`page-${action.id}-new`} />}
+                  {action.busy && <ActivityIndicator size="small" color={colors.primary} />}
                 </View>
                 {action.waits && <Text style={styles.hint}>{action.waits}</Text>}
               </Pressable>

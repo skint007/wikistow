@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Alert, Pressable, Text, View } from 'react-native';
 import type { StatePill } from '../state-pills';
-import { themed, useColors } from '../theme';
+import { space, themed, useColors } from '../theme';
 
 /**
  * The page's state under its title, drawn natively where no version of the
@@ -9,12 +9,19 @@ import { themed, useColors } from '../theme';
  * version's pill, green with a check for a publication, amber for a draft;
  * then its notes, muted, one with a hint saying it when pressed.
  */
-export function StatePills({ pills }: { pills: readonly StatePill[] }) {
+export function StatePills({
+  pills,
+  padded = false,
+}: {
+  pills: readonly StatePill[];
+  /** Set in from the screen's edges, as the page's notes are. */
+  padded?: boolean;
+}) {
   const colors = useColors();
   const styles = useStyles();
   if (pills.length === 0) return null;
   return (
-    <View style={styles.row} testID="page-state">
+    <View style={[styles.row, padded && styles.padded]} testID="page-state">
       {pills.map((pill) => {
         if (pill.kind === 'note') {
           const { hint } = pill;
@@ -54,6 +61,7 @@ export function StatePills({ pills }: { pills: readonly StatePill[] }) {
 
 const useStyles = themed((colors) => ({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  padded: { paddingHorizontal: space.medium, paddingTop: space.small },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',

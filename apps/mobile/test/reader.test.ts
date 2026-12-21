@@ -231,21 +231,24 @@ describe('the reader', () => {
       ],
     });
     const title = html.indexOf('<h1 class="title">');
-    const state = html.indexOf('<p class="state" data-find="skip">');
+    const state = html.indexOf('<p class="state" id="wikistow-state" data-find="skip">');
     expect(title).toBeGreaterThan(-1);
     expect(state).toBeGreaterThan(title);
     expect(html.indexOf('<details class="properties"')).toBeGreaterThan(state);
     expect(html).toContain('<span class="state-pill draft">Draft</span>');
     // A note with a hint opens it by its place; one without is text.
     expect(html).toContain(
-      '<a class="state-pill note" href="wikistow-note:1">Not published yet</a>',
+      '<a class="state-pill note" href="wikistow-note:1" aria-describedby="wikistow-state-1">Not published yet<span id="wikistow-state-1" hidden>Readers can’t see it.</span></a>',
     );
     expect(html).toContain('<span class="state-pill note">Draft has &lt;changes&gt;</span>');
     const published = render('Text.', { state: [{ kind: 'published', label: 'Published v1' }] });
     expect(published.html).toMatch(
       /<span class="state-pill published"><svg[^>]*>.*<\/svg>Published v1<\/span>/,
     );
-    expect(render('Text.').html).not.toContain('class="state"');
+    // Empty, but there for a state that comes after (`stateScript`).
+    expect(render('Text.').html).toContain(
+      '<p class="state" id="wikistow-state" data-find="skip"></p>',
+    );
   });
 
   it('resolves wikilinks as the web does: by folder, and by the page’s link table first', () => {

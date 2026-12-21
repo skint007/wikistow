@@ -531,8 +531,9 @@ export type DocumentInput = {
   /** Whether the Properties box starts open (**Show properties**), rather than one line. */
   showProperties: boolean;
   /**
-   * The pills under the title (`statePills`, #1502): the version shown's,
-   * and a note that readers can't see the page, which opens as `NOTE_SCHEME`.
+   * The pills under the title (`statePills`, #1502) as the page is first
+   * drawn: the version shown's, and its notes, one with a hint opening as
+   * `NOTE_SCHEME`. Changed after, they go in place (`stateScript`).
    */
   state?: readonly StatePill[];
   /** The palette the page is drawn in, the app's (#1263). */
@@ -1100,7 +1101,7 @@ export function pageDocument(
           .join('')}</ul></section>`;
   // The band and its badge, then the title, as the web's published view
   // draws them; then the version's state, as a pill (#1502).
-  const heading = `${coverHtml(input.cover, input.emoji, input.words.cover)}<h1 class="title">${escape(input.title)}</h1>${stateHtml(input.state ?? [])}`;
+  const heading = `${coverHtml(input.cover, input.emoji, input.words.cover)}<h1 class="title">${escape(input.title)}</h1><p class="state" id="${STATE_ID}" data-find="skip">${statePillsHtml(input.state ?? [])}</p>`;
   /**
    * The Properties box, as the web's reader shows it (`PropertiesBox`):
    * one line, `Properties · N`, opening to a row for each, the first six
@@ -1440,21 +1441,34 @@ export const THEME_ID = 'wikistow-theme';
 const CHECK =
   '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 
+/** The ID of the pills' line under the title, which `stateScript` fills in place. */
+export const STATE_ID = 'wikistow-state';
+
 /**
  * The pills under the title (#1502): the version shown's, a publication's
- * green with a check and a draft's amber, outlined; and a note that readers
- * can't see the page, a link whose hint the app says.
+ * green with a check and a draft's amber, outlined; and the notes, muted:
+ * one with a hint is a link whose hint the app says, and which a screen
+ * reader says with it.
  */
-function stateHtml(state: readonly StatePill[]): string {
-  if (state.length === 0) return '';
-  const pills = state.map((pill, at) =>
-    pill.kind === 'note'
-      ? pill.hint === null
-        ? `<span class="state-pill note">${escape(pill.label)}</span>`
-        : `<a class="state-pill note" href="${NOTE_SCHEME}${at}">${escape(pill.label)}</a>`
-      : `<span class="state-pill ${pill.kind}">${pill.kind === 'published' ? CHECK : ''}${escape(pill.label)}</span>`,
-  );
-  return `<p class="state" data-find="skip">${pills.join('')}</p>`;
+function statePillsHtml(state: readonly StatePill[]): string {
+  return state
+    .map((pill, at) =>
+      pill.kind === 'note'
+        ? pill.hint === null
+          ? `<span class="state-pill note">${escape(pill.label)}</span>`
+          : `<a class="state-pill note" href="${NOTE_SCHEME}${at}" aria-describedby="${STATE_ID}-${at}">${escape(pill.label)}<span id="${STATE_ID}-${at}" hidden>${escape(pill.hint)}</span></a>`
+        : `<span class="state-pill ${pill.kind}">${pill.kind === 'published' ? CHECK : ''}${escape(pill.label)}</span>`,
+    )
+    .join('');
+}
+
+/**
+ * The script that puts `state` in the pills' line of a page drawn already,
+ * in place: the page isn't drawn afresh as its state changes, as when a
+ * tick's Publish lands, so where it was read stays (#1502).
+ */
+export function stateScript(state: readonly StatePill[]): string {
+  return `(function(p){if(p)p.innerHTML=${JSON.stringify(statePillsHtml(state))};})(document.getElementById(${JSON.stringify(STATE_ID)})); true;`;
 }
 
 const STYLE = `
@@ -1463,6 +1477,7 @@ body { margin: 0; padding: 4px 20px 40px; background: var(--background); color: 
   font: 17px/1.6 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
 h1.title { font-size: 30px; line-height: 1.2; font-weight: 800; letter-spacing: -0.01em; margin: 16px 0 10px; }
 p.state { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+p.state:empty { display: none; }
 .state-pill { display: inline-flex; align-items: center; gap: 4px; border: 1.5px solid currentColor; border-radius: 999px;
   padding: 2px 10px; font-size: 13px; font-weight: 600; line-height: 1.4; text-decoration: none; }
 .state-pill.published { color: var(--status-published-foreground); }

@@ -154,6 +154,7 @@ import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../
 import {
   linkedPages,
   noteLink,
+  stateScript,
   outsideLink,
   ownLink,
   pageDocument,
@@ -2183,6 +2184,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const drawnMark = opened?.kind === 'page' ? opened.read.mark : null;
   const drawnPalette = useMemo(() => paletteNow.current, [drawnMark]);
   const drawnTheme = useMemo(() => themeNow.current, [drawnMark]);
+  // Its state alike (#1502): a change, as a tick's Publish landing, goes in
+  // place (`restyle`), so the page isn't drawn afresh and where it was read stays.
+  const stateNow = useRef(shownState);
+  stateNow.current = shownState;
+  const drawnState = useMemo(() => stateNow.current, [drawnMark]);
   const document = useMemo(
     () =>
       opened?.kind === 'page' && shownRead
@@ -2213,7 +2219,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               table,
               moved: movedPlaces,
               showProperties,
-              state: shownState,
+              state: drawnState,
               palette: drawnPalette,
               theme: drawnTheme,
               words: {
@@ -2246,7 +2252,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       table,
       movedPlaces,
       showProperties,
-      shownState,
+      drawnState,
       words,
       library,
     ],
@@ -2493,10 +2499,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       (opened?.kind === 'page' &&
         ((opened.audience === 'draft' && opened.waiting) || opened.ticked !== null)),
   });
-  const restyle = () =>
+  const restyle = () => {
+    // The state as it is now, which the page may have been drawn without.
+    body.current?.injectJavaScript(stateScript(stateNow.current));
     body.current?.injectJavaScript(
       `(function(s,t){document.documentElement.setAttribute('data-theme',${JSON.stringify(paletteNow.current)});if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};if(t)t.textContent=${JSON.stringify(colorsNow.current.theme?.css ?? '')};if(window.wikistowRestyle)window.wikistowRestyle();})(document.getElementById(${JSON.stringify(TOKENS_ID)}),document.getElementById(${JSON.stringify(THEME_ID)})); true;`,
     );
+  };
   const colorsNow = useRef(colors);
   colorsNow.current = colors;
   const themeCss = colors.theme?.css ?? '';
@@ -2504,6 +2513,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     restyle();
     // Only when the palette or theme changes: a page drawn afresh takes it as it is drawn.
   }, [palette, themeCss]);
+  // The state's pills, in place as they change.
+  const stateKey = JSON.stringify(shownState);
+  useEffect(() => {
+    body.current?.injectJavaScript(stateScript(stateNow.current));
+  }, [stateKey]);
   // Whether the page has a public link, which a tick would end (`readingRights`): null until known.
   const editorOnPublication =
     opened?.kind === 'page' && opened.audience === 'published' && opened.viewer.role !== 'reader';
@@ -2831,6 +2845,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               }
             />
           )}
+          {/* The reader draws the state under the title; while no version
+              shows, opening, failed or a newer app's, it is said here,
+              as the pills were (#1502). */}
+          {opened?.kind !== 'page' && openedState && (
+            <StatePills pills={statePills(words, openedState)} padded />
+          )}
           <Loaded query={query} hidden={gone} unchecked={unchecked}>
             {(page) => (
               <View style={styles.grow}>
@@ -2915,8 +2935,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
                       {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
                     </Text>
-                    {/* The reader draws its own; here, as the page opened. */}
-                    {openedState && <StatePills pills={statePills(words, openedState)} />}
                     <Text style={styles.hint}>
                       {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
                     </Text>
