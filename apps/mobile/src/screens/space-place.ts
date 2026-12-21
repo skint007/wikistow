@@ -61,8 +61,9 @@ export function leaveForSpace(
   const listed = queries
     .getQueryData<{ id: string }[]>(['spaces'])
     ?.some((each) => each.id === space.spaceId);
+  // Used last either way, so the app opens on it next.
+  showPlace(tools, { spaceId: space.spaceId, folderId: null });
   if (under.length === 1 && under[0]?.name === 'Places' && listed) {
-    showPlace(tools, { spaceId: space.spaceId, folderId: null });
     leaveRoute(navigation, routeKey);
     return;
   }

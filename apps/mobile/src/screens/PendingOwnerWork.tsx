@@ -18,6 +18,7 @@ import {
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { IdentityId } from '@wikistow/client';
+import type { SpaceId } from '@wikistow/contracts';
 import { followsNow, leftToFinish } from '@wikistow/client/sharing-model';
 import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -28,7 +29,6 @@ import { useColors } from '../theme';
 import { filled } from '../words';
 import type { PagesParams, PagesTools } from './PagesTab';
 import { askAgain } from './OwnerConfirm';
-import { showPlace } from './space-place';
 import { SmallButton, useStyles, useLive, usePeople, useSignedOutOn } from './sharing-parts';
 
 /** The owner work's queries: apart from `sharing`, so changing access doesn't work it all out again at once. */
@@ -72,6 +72,7 @@ export function PendingOwnerWork({
   navigation,
   dismissed: dismissedHere,
   onDismiss,
+  openSpace,
 }: {
   tools: PagesTools;
   navigation: NativeStackNavigationProp<PagesParams, 'Places'>;
@@ -81,6 +82,8 @@ export function PendingOwnerWork({
    */
   dismissed?: boolean;
   onDismiss?: () => void;
+  /** Open a space's top, where it asks who added you, as the Pages tab shows one (#1501). */
+  openSpace: (spaceId: SpaceId, title: string) => void;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -239,8 +242,7 @@ export function PendingOwnerWork({
                     if (confirming) {
                       // Asks again, even if the person put the question off.
                       askAgain(ctx, spaceId);
-                      // The Pages tab shows the space, where its top asks (#1501).
-                      showPlace(tools, { spaceId, folderId: null });
+                      openSpace(spaceId, title);
                     } else navigation.push('Members', { spaceId });
                   }}
                 >

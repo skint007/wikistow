@@ -35,7 +35,6 @@ import type { ExtraItem } from './NodeSheet';
 import { OwnerConfirm } from './OwnerConfirm';
 import {
   Failed,
-  Loaded,
   Loading,
   newComments,
   PagesToolsContext,
@@ -106,6 +105,12 @@ export function SpaceHome({ navigation, route }: Props) {
       navigation={navigation}
       dismissed={workDismissed}
       onDismiss={() => setWorkDismissed(true)}
+      openSpace={(spaceId, title) => {
+        showPlace(tools, { spaceId, folderId: null });
+        // Not in the spaces shown here, as when they couldn't be loaded: its own screen.
+        if (!spaceList?.some((row) => row.spaceId === spaceId))
+          navigation.push('Tree', { spaceId, folderId: null, title });
+      }}
     />
   );
   const lists = () => {
@@ -164,10 +169,18 @@ export function SpaceHome({ navigation, route }: Props) {
       </Screen>
     );
   }
+  // With no place to show, the "…" still has New comments, which needs none.
+  const bareMenu = <CommentsMenu tools={tools} navigation={navigation} />;
   if (place === undefined) {
     return (
       <Screen>
-        <TopBar tools={tools} row={null} name={null} onSwitch={() => setSwitching(true)} />
+        <TopBar
+          tools={tools}
+          row={null}
+          name={null}
+          onSwitch={() => setSwitching(true)}
+          menu={bareMenu}
+        />
         <Loading />
         {switcher}
       </Screen>
@@ -179,7 +192,13 @@ export function SpaceHome({ navigation, route }: Props) {
     const failure = spacesFailure ?? sharedFailure;
     return (
       <Screen>
-        <TopBar tools={tools} row={null} name={null} onSwitch={() => setSwitching(true)} />
+        <TopBar
+          tools={tools}
+          row={null}
+          name={null}
+          onSwitch={() => setSwitching(true)}
+          menu={bareMenu}
+        />
         <ScrollView
           contentContainerStyle={sheet.middle}
           refreshControl={<Refresh refreshing={asking} refresh={() => void ask(lists)} />}
@@ -355,6 +374,12 @@ function PlaceTree({
   const [asking, ask] = useAskingFirst(tools.connection);
   const query = useQuery(treeOptions(tools, spaceId));
   const tree = shownData(query);
+  // Why the tree didn't load; refused for want of a session, the phone signs out.
+  const treeFailure = useSignedOutWith(query, tools.signedOut);
+  const reloadAll = () => {
+    void query.refetch();
+    reloadLists();
+  };
   const publicPages = usePublicPages(tools, spaceId);
   // The page or folder whose sheet is open, from a long press on its row,
   // or the place itself, from the "…".
@@ -502,29 +527,33 @@ function PlaceTree({
   return (
     <>
       <TopBar tools={tools} row={place} name={name} onSwitch={onSwitch} menu={menu} />
-      {/* Not hidden with the tree, as while it loads or can't be loaded. */}
-      {!tree && <View style={sheet.above}>{ownerWork}</View>}
-      <Loaded query={query}>
-        {() => (
-          <ScrollView
-            testID="tree"
-            contentContainerStyle={sheet.list}
-            keyboardShouldPersistTaps="handled"
-            refreshControl={
-              <Refresh
-                refreshing={query.isRefetching || asking}
-                refresh={() =>
-                  void ask(() => {
-                    void query.refetch();
-                    reloadLists();
-                  })
-                }
-              />
-            }
-          >
-            {listsProblem && <Failed failure={listsProblem} retry={() => void ask(reloadLists)} />}
-            {/* What the spaces this person owns wait on from them (#1262). */}
-            {ownerWork}
+      {/* One scroll for every state of the tree, so what is above it (the
+          lists' failure, Waiting for you) stays in reach, and a pull or
+          Try again loads the lists again with the tree. */}
+      <ScrollView
+        testID="tree"
+        contentContainerStyle={sheet.list}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <Refresh refreshing={query.isRefetching || asking} refresh={() => void ask(reloadAll)} />
+        }
+      >
+        {listsProblem && <Failed failure={listsProblem} retry={() => void ask(reloadAll)} />}
+        {/* What the spaces this person owns wait on from them (#1262). */}
+        {ownerWork}
+        {tree === undefined ? (
+          // Loading, or signing out; else why it couldn't be loaded, with Try again.
+          query.isFetching || treeFailure === null || treeFailure === 'signedOut' ? (
+            <Loading />
+          ) : (
+            <Failed failure={treeFailure} retry={() => void ask(reloadAll)} />
+          )
+        ) : (
+          <>
+            {/* Loaded before, and failing to load again: said above what it showed. */}
+            {treeFailure && treeFailure !== 'signedOut' && !query.isFetching && (
+              <Failed failure={treeFailure} retry={() => void ask(reloadAll)} />
+            )}
             {/* Who added you as an owner, asked at the space's top (#1262). */}
             {atTop && <OwnerConfirm tools={tools} spaceId={spaceId} tree={tree} atTop />}
             <View style={sheet.filterBox}>
@@ -600,9 +629,9 @@ function PlaceTree({
                 })
               }
             />
-          </ScrollView>
+          </>
         )}
-      </Loaded>
+      </ScrollView>
       {bare && (
         <MenuSheet
           tools={tools}
@@ -625,6 +654,49 @@ function PlaceTree({
             target.kind === 'node' &&
             !(placeTarget && sameTarget(target, placeTarget))
           }
+        />
+      )}
+    </>
+  );
+}
+
+/** The "…" with no place shown: New comments alone, with its count and dot. */
+function CommentsMenu({ tools, navigation }: Pick<Props, 'navigation'> & { tools: PagesTools }) {
+  const sheet = useStyles();
+  const colors = useColors();
+  const queries = useQueryClient();
+  const { words } = tools;
+  const [shown, setShown] = useState(false);
+  const comments = useNewComments(newComments(tools, queries));
+  const count = comments.data?.length ?? 0;
+  const label = words.comments.newTitle;
+  return (
+    <>
+      <Pressable
+        testID="tree-actions"
+        accessibilityRole="button"
+        accessibilityLabel={count > 0 ? filled(words.comments.buttonNew, { label }) : label}
+        onPress={() => setShown(true)}
+        hitSlop={12}
+        style={({ pressed }) => [sheet.more, pressed && sheet.dimmed]}
+      >
+        <Ionicons name="ellipsis-horizontal" size={22} color={colors.foreground} />
+        {count > 0 && <View testID="new-comments-dot" style={sheet.dot} />}
+      </Pressable>
+      {shown && (
+        <MenuSheet
+          tools={tools}
+          title={words.pages.tab}
+          items={[
+            {
+              key: 'new-comments',
+              label: count > 0 ? `${label} (${count})` : label,
+              held: null,
+              first: true,
+              onPress: () => navigation.push('Comments'),
+            },
+          ]}
+          close={() => setShown(false)}
         />
       )}
     </>
@@ -702,7 +774,6 @@ const useStyles = themed((colors) => ({
   barName: { flexShrink: 1, fontSize: 22, fontWeight: '800', color: colors.foreground },
   dimmed: { opacity: 0.5 },
   grow: { flex: 1 },
-  above: { paddingHorizontal: space.medium },
   middle: { flexGrow: 1, justifyContent: 'center', padding: space.edge },
   pill: {
     flexDirection: 'row',
