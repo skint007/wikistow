@@ -80,7 +80,7 @@ export function SpaceSwitcher({
           accessibilityViewIsModal
         >
           {ordering ? (
-            <OrderStep tools={tools} row={ordering} done={() => setOrdering(null)} />
+            <OrderStep tools={tools} row={ordering} done={() => setOrdering(null)} failed={close} />
           ) : (
             <ScrollView contentContainerStyle={styles.lines}>
               <Text style={styles.section} accessibilityRole="header">
@@ -191,7 +191,18 @@ function PlaceLine({
 }
 
 /** Move up and Move down for one of the person's spaces, in the switcher's sheet. */
-function OrderStep({ tools, row, done }: { tools: PagesTools; row: PlaceRow; done: () => void }) {
+function OrderStep({
+  tools,
+  row,
+  done,
+  failed,
+}: {
+  tools: PagesTools;
+  row: PlaceRow;
+  done: () => void;
+  /** A move refused: the switcher goes, so the notice saying so isn't behind it. */
+  failed: () => void;
+}) {
   const styles = useStyles();
   const colors = useColors();
   const { words } = tools;
@@ -215,7 +226,8 @@ function OrderStep({ tools, row, done }: { tools: PagesTools; row: PlaceRow; don
           disabled={held !== null}
           onPress={() => {
             done();
-            if (action === 'moveUp' || action === 'moveDown') void move(action);
+            if (action === 'moveUp' || action === 'moveDown')
+              void move(action).then((moved) => moved || failed());
           }}
           style={({ pressed }) => [styles.item, pressed && styles.pressed]}
         >

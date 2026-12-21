@@ -39,6 +39,37 @@ export function shownPlace(
   return spaces?.[0] ?? shared?.[0] ?? null;
 }
 
+/** The place shown, and the place used last as it was when that was chosen. */
+export type Shown = { remembered: Place | null; shown: Place };
+
+/**
+ * As `shownPlace`, but the place already shown (`before`) stays while the
+ * lists still have it and the place used last is as it was then: a list
+ * loading late, as after a failure, never takes the person from what they
+ * are doing to the place used last. Only choosing another (a new
+ * `remembered`, or `before` dropped) shows another.
+ */
+export function keptPlace(
+  spaces: readonly PlaceRow[] | undefined,
+  shared: readonly PlaceRow[] | undefined,
+  remembered: Place | null,
+  settled: boolean,
+  before: Shown | null,
+): PlaceRow | null | undefined {
+  const same =
+    before !== null &&
+    (before.remembered === null
+      ? remembered === null
+      : remembered !== null && samePlace(before.remembered, remembered));
+  if (before && same) {
+    const kept =
+      spaces?.find((row) => samePlace(row, before.shown)) ??
+      shared?.find((row) => samePlace(row, before.shown));
+    if (kept) return kept;
+  }
+  return shownPlace(spaces, shared, remembered, settled);
+}
+
 /** A place as kept, read so that anything else in the file reads as none. */
 function placeOf(raw: unknown): Place | null {
   if (typeof raw !== 'object' || raw === null) return null;

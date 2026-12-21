@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { LastPlaces, MOST_KEPT, shownPlace } from '../src/current-place.ts';
+import { keptPlace, LastPlaces, MOST_KEPT, shownPlace } from '../src/current-place.ts';
 import type { PlaceRow } from '../src/pages.ts';
 
 const row = (key: string, spaceId: string, folderId: string | null = null) =>
@@ -113,5 +113,29 @@ describe('LastPlaces', () => {
     });
     places.set('ann', at('kitchen'));
     expect(places.get('ann')).toEqual({ spaceId: 'kitchen', folderId: null });
+  });
+});
+
+describe('keptPlace', () => {
+  it('keeps the place shown while it is listed and nothing else was chosen', () => {
+    const before = { remembered: at('garden', 'f-veg'), shown: at('kitchen') };
+    // The share failed to load at first, so Kitchen showed; it loads now.
+    expect(keptPlace(spaces, shared, at('garden', 'f-veg'), true, before)?.key).toBe(
+      'space:kitchen',
+    );
+  });
+
+  it('shows what was chosen since, and what is listed once the place shown is gone', () => {
+    const before = { remembered: at('garden', 'f-veg'), shown: at('kitchen') };
+    expect(keptPlace(spaces, shared, at('club'), true, before)?.key).toBe('share:b');
+    const gone = { remembered: at('home'), shown: at('deleted') };
+    expect(keptPlace(spaces, shared, at('home'), true, gone)?.key).toBe('space:home');
+    expect(keptPlace(spaces, shared, at('kitchen'), true, null)?.key).toBe('space:kitchen');
+  });
+
+  it('tells no place used last from one', () => {
+    const before = { remembered: null, shown: at('kitchen') };
+    expect(keptPlace(spaces, shared, null, true, before)?.key).toBe('space:kitchen');
+    expect(keptPlace(spaces, shared, at('home'), true, before)?.key).toBe('space:home');
   });
 });

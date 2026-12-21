@@ -39,7 +39,6 @@ import {
 } from './PagesTab';
 import { failureOf, spacesChanged, useHomeId } from './SpaceScreens';
 import { useSignedOutOn } from './sharing-parts';
-import { leaveForSpace } from './space-place';
 
 type Props = NativeStackScreenProps<PagesParams, 'MoveSpace'> & { tools: PagesTools };
 
@@ -130,17 +129,8 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
 
   const leave = (next?: { name: string; params: object }) =>
     leaveRoute(navigation, route.key, next);
-  /**
-   * Where it went: its folder, or the top of the space, which the Pages
-   * tab's own screen shows (#1501).
-   */
-  const openPlace = (to: Chosen) => {
-    if (to.place.parentId === null) {
-      return leaveForSpace(navigation, route.key, tools, {
-        spaceId: to.spaceId,
-        title: to.place.path.at(-1) ?? to.spaceName,
-      });
-    }
+  /** Where it went: its folder, or the top of the space. */
+  const openPlace = (to: Chosen) =>
     leave({
       name: 'Tree',
       params: {
@@ -149,7 +139,6 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
         title: to.place.path.at(-1) ?? to.spaceName,
       },
     });
-  };
 
   return (
     <ScrollView

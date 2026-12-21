@@ -51,7 +51,6 @@ import { showNotice } from './Notice';
 import { ownerWorkChanged } from './PendingOwnerWork';
 import { Button, Problem } from './parts';
 import { useResumedLook } from './resumed-look';
-import { leaveForSpace } from './space-place';
 import {
   live,
   shownData,
@@ -257,8 +256,7 @@ function EmojiTile({
 
 /**
  * New space, as the web's rail makes one: a name, and an emoji the web's
- * Name and look… would give it. It needs the server. Made, the Pages
- * tab shows it.
+ * Name and look… would give it. It needs the server. Made, it opens.
  */
 export function NewSpaceScreen({
   navigation,
@@ -283,8 +281,10 @@ export function NewSpaceScreen({
       });
       tools.keepSpace(spaceId);
       await spacesChanged(queries);
-      // The Pages tab shows it, as the switcher would (#1501).
-      leaveForSpace(navigation, route.key, tools, { spaceId, title: shown(typed) });
+      leave(navigation, route.key, {
+        name: 'Tree',
+        params: { spaceId, folderId: null, title: shown(typed) },
+      });
     });
   return (
     <Form>
@@ -833,7 +833,8 @@ export function useSpaceOrder(
   offers: readonly SpaceOffer[];
   /** Still asking for the home space: a spinner under what it offers so far. */
   waiting: boolean;
-  move: (action: 'moveUp' | 'moveDown') => Promise<void>;
+  /** False where it was refused, and the old order put back, the notice saying so. */
+  move: (action: 'moveUp' | 'moveDown') => Promise<boolean>;
 } {
   const queries = useQueryClient();
   const { homeId, asking } = useHomeSpace(tools);
@@ -857,7 +858,7 @@ export function useSpaceOrder(
     const step = action === 'moveUp' ? -1 : 1;
     const before = queries.getQueryData<Space[]>(SPACES_KEY);
     const from = before?.findIndex((each) => each.id === spaceId) ?? -1;
-    if (!before || from < 0 || !live(tools)) return;
+    if (!before || from < 0 || !live(tools)) return true;
     const after = moved(before, from, step < 0 ? from - 1 : from + 2);
     queries.setQueryData(SPACES_KEY, after);
     try {
@@ -867,10 +868,15 @@ export function useSpaceOrder(
       );
     } catch (error) {
       queries.setQueryData(SPACES_KEY, before);
-      if (error instanceof ApiError && error.code === 'unauthenticated') return tools.signedOut();
+      if (error instanceof ApiError && error.code === 'unauthenticated') {
+        tools.signedOut();
+        return false;
+      }
       showNotice({ ctx: tools.ctx, message: tools.words.spaces.orderFailed, failed: true });
       void queries.invalidateQueries({ queryKey: SPACES_KEY });
+      return false;
     }
+    return true;
   };
   return { offers, waiting, move };
 }

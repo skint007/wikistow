@@ -10,11 +10,11 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
-import { use, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { use, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { noteActivity } from '../activity';
-import { shownPlace } from '../current-place';
+import { keptPlace, type Shown } from '../current-place';
 import {
   isolated,
   keptAsOf,
@@ -87,7 +87,9 @@ export function SpaceHome({ navigation, route }: Props) {
     [sharedShown, words],
   );
   const remembered = useLastPlace(tools);
-  const place = shownPlace(
+  // The place shown this session, kept while it is listed until another is chosen.
+  const [session, setSession] = useState<Shown | null>(null);
+  const place = keptPlace(
     spaceList ?? undefined,
     sharedShown ? sharedList : undefined,
     remembered,
@@ -95,11 +97,25 @@ export function SpaceHome({ navigation, route }: Props) {
     // failed is pending again, but the place shown stays rather than go and
     // come back, losing what was typed and opened there.
     answered(spaces) && answered(shared),
+    session,
   );
+  useEffect(() => {
+    if (!place) return;
+    const shown = { spaceId: place.spaceId, folderId: place.folderId };
+    setSession((before) =>
+      before &&
+      before.remembered === remembered &&
+      before.shown.spaceId === shown.spaceId &&
+      before.shown.folderId === shown.folderId
+        ? before
+        : { remembered, shown },
+    );
+  }, [place, remembered]);
   // Confirming who added you at the place shown (#1262): another place
   // isn't shown meanwhile, as leaving its screen was held before.
   const [confirming, setConfirming] = useState(false);
-  const listsRefreshing = spaces.isRefetching || shared.isRefetching;
+  // Loaded again, or tried again after failing with nothing loaded.
+  const listsRefreshing = spaces.isFetching || shared.isFetching;
   const [switching, setSwitching] = useState(false);
   // Each place's open folders, kept while the tab is, so switching back finds them as left.
   const [opened, setOpened] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
@@ -112,11 +128,6 @@ export function SpaceHome({ navigation, route }: Props) {
       navigation={navigation}
       dismissed={workDismissed}
       onDismiss={() => setWorkDismissed(true)}
-      // Its own screen on top, as before, where its top asks; and the place used last.
-      openSpace={(spaceId, title) => {
-        showPlace(tools, { spaceId, folderId: null });
-        navigation.push('Tree', { spaceId, folderId: null, title });
-      }}
     />
   );
   const lists = () => {
@@ -143,6 +154,8 @@ export function SpaceHome({ navigation, route }: Props) {
       current={place?.key ?? null}
       pick={(row) => {
         setSwitching(false);
+        // Chosen: shown now, even where it is the place used last already.
+        setSession(null);
         showPlace(tools, { spaceId: row.spaceId, folderId: row.folderId });
       }}
       newSpace={() => {
@@ -212,7 +225,9 @@ export function SpaceHome({ navigation, route }: Props) {
           }
         >
           {ownerWork}
-          {failure ? (
+          {listsRefreshing ? (
+            <Loading />
+          ) : failure ? (
             <Failed failure={failure} retry={() => void ask(lists)} />
           ) : (
             <EmptyText text={words.pages.noSpaces} />
