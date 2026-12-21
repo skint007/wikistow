@@ -4,7 +4,7 @@
 // `themed` sheet's), so a palette chosen while the app runs redraws every
 // screen at once.
 import { createContext, use, type ReactNode } from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { ROUNDED } from './face';
 import { PALETTES, type Colors } from './palettes';
 
@@ -64,6 +64,18 @@ export function InTheme<S>({
 type Sheet = Parameters<typeof StyleSheet.create>[0];
 
 export const space = { small: 8, medium: 16, large: 24, edge: 24 } as const;
+
+/**
+ * Buttons in a row at a header's right. iOS 26 sets them in a glass pill that
+ * hugs them, so the first and last sat about 5pt from its rounded ends while
+ * the pill's height leaves 11pt above and below; the padding evens that out.
+ */
+export const headerButtons = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: space.medium,
+  paddingHorizontal: Platform.OS === 'ios' ? 6 : 0,
+} as const;
 
 /**
  * The app's face (#1500), the web's rounded one: every Text and TextInput

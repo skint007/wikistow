@@ -48,7 +48,7 @@ import { coverMark, picks } from '../held-picks';
 import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
-import { space, themed, useColors } from '../theme';
+import { headerButtons, space, themed, useColors } from '../theme';
 import { editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, useShownLanguage } from '../words';
@@ -2363,7 +2363,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
 const useStyles = themed((colors) => ({
   grow: { flex: 1, backgroundColor: colors.background },
-  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
+  headerButtons,
   middle: {
     flexGrow: 1,
     alignItems: 'center',
