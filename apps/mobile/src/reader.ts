@@ -20,6 +20,7 @@ import type { QueryLibrary, QueryShown } from './page-query';
 import { COVER_STYLE, coverHtml, type CoverWords } from './cover';
 import { valueHtml, type ValueScope } from './reader-values';
 import { tokensCss, type Palette } from './palettes';
+import { FONT_FACES, FONT_STACK } from './reader-fonts';
 import type { StatePill } from './state-pills';
 
 /** The reader's calls this needs, from the client library and `hast-util-to-html`. */
@@ -1436,7 +1437,8 @@ export const TOKENS_ID = 'wikistow-tokens';
 export const THEME_ID = 'wikistow-theme';
 
 // The reader's look, as the web's page: the palette's tokens, by the web's
-// names (`tokensCss`, from `src/theme.ts`), and the shapes the reader's HTML has.
+// names (`tokensCss`, from `src/theme.ts`), the web's face (`reader-fonts.ts`),
+// and the shapes the reader's HTML has.
 /** A check, as the published pill draws it: the outline icon set's (`check`). */
 const CHECK =
   '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -1472,9 +1474,10 @@ export function stateScript(state: readonly StatePill[]): string {
 }
 
 const STYLE = `
+${FONT_FACES}
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; padding: 4px 20px 40px; background: var(--background); color: var(--foreground);
-  font: 17px/1.6 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
+  font: 17px/1.6 ${FONT_STACK}; overflow-wrap: anywhere; }
 h1.title { font-size: 30px; line-height: 1.2; font-weight: 800; letter-spacing: -0.01em; margin: 16px 0 10px; }
 p.state { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
 p.state:empty { display: none; }
@@ -1523,7 +1526,7 @@ details.more > summary { color: var(--primary); font-size: 14px; padding: 6px 0 
 a.pill.tag { text-decoration: none; }
 .code-language { display: flex; align-items: center; gap: 8px; }
 .code-language span { flex: 1; min-width: 0; }
-a.copy { font: 13px -apple-system, system-ui, sans-serif; color: var(--primary); text-decoration: none; padding: 2px 4px; }
+a.copy { font: 13px ${FONT_STACK}; color: var(--primary); text-decoration: none; padding: 2px 4px; }
 section.attachments { border-top: 1px solid var(--line); margin-top: 2em; }
 math { font-size: 1.05em; }
 .text { white-space: pre-wrap; }

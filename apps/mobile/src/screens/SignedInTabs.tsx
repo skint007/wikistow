@@ -1,4 +1,3 @@
-import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   DarkTheme,
@@ -28,7 +27,8 @@ import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { RecordReads } from '../record-reads';
 import { ApiError } from '@wikistow/client/api';
 import { StatusBar } from 'expo-status-bar';
-import { ColorsContext, useColors, type Colors } from '../theme';
+import { ColorsContext, fonts, useColors, type Colors } from '../theme';
+import { NewTabButton, newTabLabel, TAB_ICONS, tabIcon } from './tab-bar';
 import { PluginThemesContext, usePluginThemeColors } from './plugin-themes';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
@@ -377,6 +377,7 @@ function navigationTheme(colors: Colors): Theme {
     const base = colors.scheme === 'dark' ? DarkTheme : DefaultTheme;
     theme = {
       ...base,
+      fonts,
       colors: {
         ...base.colors,
         primary: colors.primary,
@@ -713,13 +714,7 @@ export function SignedInTabs({
                     title: words.pages.tab,
                     headerShown: false,
                     tabBarButtonTestID: 'tab-pages',
-                    tabBarIcon: ({ color, size, focused }) => (
-                      <Ionicons
-                        name={focused ? 'document-text' : 'document-text-outline'}
-                        size={size}
-                        color={color}
-                      />
-                    ),
+                    tabBarIcon: tabIcon(TAB_ICONS.Pages),
                   })}
                 >
                   {() => (
@@ -736,13 +731,7 @@ export function SignedInTabs({
                     // The field at the top stands for a title (#1503).
                     headerShown: false,
                     tabBarButtonTestID: 'tab-search',
-                    tabBarIcon: ({ color, size, focused }) => (
-                      <Ionicons
-                        name={focused ? 'search' : 'search-outline'}
-                        size={size}
-                        color={color}
-                      />
-                    ),
+                    tabBarIcon: tabIcon(TAB_ICONS.Search),
                   }}
                 >
                   {({ navigation, route }) => (
@@ -758,13 +747,9 @@ export function SignedInTabs({
                   options={{
                     title: words.newTab.tab,
                     tabBarButtonTestID: 'tab-new',
-                    tabBarIcon: ({ color, size, focused }) => (
-                      <Ionicons
-                        name={focused ? 'add-circle' : 'add-circle-outline'}
-                        size={size}
-                        color={color}
-                      />
-                    ),
+                    // A raised round button, with no label (`tab-bar.tsx`).
+                    ...newTabLabel(words.newTab.tab),
+                    tabBarButton: NewTabButton,
                   }}
                 >
                   {({ navigation }) => (
@@ -781,13 +766,7 @@ export function SignedInTabs({
                     // Its own stack draws the header (`YouTab`).
                     headerShown: false,
                     tabBarButtonTestID: 'tab-you',
-                    tabBarIcon: ({ color, size, focused }) => (
-                      <Ionicons
-                        name={focused ? 'person-circle' : 'person-circle-outline'}
-                        size={size}
-                        color={color}
-                      />
-                    ),
+                    tabBarIcon: tabIcon(TAB_ICONS.You),
                   }}
                 >
                   {() => (

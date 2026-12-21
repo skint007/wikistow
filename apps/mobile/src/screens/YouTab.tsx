@@ -44,6 +44,7 @@ import {
 import { WorkshopBuilders, WorkshopChatScreen } from './WorkshopChatScreen';
 import { WorkshopReviewScreen, WorkshopShareScreen } from './WorkshopPeople';
 import { WorkshopDraftScreen, WorkshopScreen } from './WorkshopScreens';
+import { stackTitle } from './stack-header';
 
 export type YouParams = {
   Home: undefined;
@@ -140,6 +141,7 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
     <PagesToolsContext value={pages}>
       <Stack.Navigator
         screenOptions={{
+          ...stackTitle,
           headerTintColor: colors.primary,
           headerTitleStyle: { color: colors.foreground },
           headerStyle: { backgroundColor: colors.background },
