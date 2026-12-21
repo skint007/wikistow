@@ -2025,6 +2025,13 @@
     "tags": "标签",
     "searchTag": "搜索 {{query}}"
   },
+  "searchChips": {
+    "filters": "筛选",
+    "allSpaces": "所有空间",
+    "thisSpace": "此空间",
+    "onlyIn": "仅 {{space}}",
+    "filterTag": "按标签 {{tag}} 筛选"
+  },
   "folderTable": {
     "showAs": "显示方式",
     "list": "列表",
