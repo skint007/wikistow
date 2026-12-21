@@ -136,7 +136,7 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
    */
   const openPlace = (to: Chosen) => {
     if (to.place.parentId === null) {
-      return leaveForSpace(navigation, route.key, tools, queries, {
+      return leaveForSpace(navigation, route.key, tools, {
         spaceId: to.spaceId,
         title: to.place.path.at(-1) ?? to.spaceName,
       });

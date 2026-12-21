@@ -1,7 +1,6 @@
 // The place the Pages tab shows (#1501), as this phone keeps it for the
 // person signed in (`LastPlaces`): read as it changes, and changed by the
 // space switcher, or by a screen that opens a space, as New space does.
-import type { QueryClient } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import type { SpaceId } from '@wikistow/contracts';
 import { useSyncExternalStore } from 'react';
@@ -36,37 +35,22 @@ export function showPlace(tools: Pick<PagesTools, 'ctx' | 'library'>, place: Pla
   lastPlaces().set(personTag(tools), place);
 }
 
-/** A stack's routes, as `leaveRoute` reads and changes them, with their names. */
-type Leaving = {
-  getState(): { routes: readonly { key: string; name: string }[] };
-  reset(state: never): void;
-};
+/** A stack's routes, as `leaveRoute` reads and changes them. */
+type Leaving = Parameters<typeof leaveRoute>[0];
 
 /**
  * Leave the screen `routeKey` for the top of `spaceId`, as New space and a
- * space's copy or move end. Shown on the Pages tab's own screen (#1501)
- * where that is what's under it and it lists the space; else, as when
- * another screen (a page) is under it, or the list loaded since doesn't
- * have it yet, as the space's own screen on top, as before, so the person
- * is never left looking at something else.
+ * space's copy or move end: the space's own screen on top, as before, so
+ * the person sees it whatever is under it and whatever the lists did; and
+ * it is the place used last, which the Pages tab shows (#1501) once back.
  */
 export function leaveForSpace(
   navigation: Leaving,
   routeKey: string,
   tools: Pick<PagesTools, 'ctx' | 'library'>,
-  queries: QueryClient,
   space: { spaceId: SpaceId; title: string },
 ): void {
-  const under = navigation.getState().routes.filter((each) => each.key !== routeKey);
-  const listed = queries
-    .getQueryData<{ id: string }[]>(['spaces'])
-    ?.some((each) => each.id === space.spaceId);
-  // Used last either way, so the app opens on it next.
   showPlace(tools, { spaceId: space.spaceId, folderId: null });
-  if (under.length === 1 && under[0]?.name === 'Places' && listed) {
-    leaveRoute(navigation, routeKey);
-    return;
-  }
   leaveRoute(navigation, routeKey, {
     name: 'Tree',
     params: { spaceId: space.spaceId, folderId: null, title: space.title },

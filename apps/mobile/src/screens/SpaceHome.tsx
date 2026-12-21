@@ -91,8 +91,15 @@ export function SpaceHome({ navigation, route }: Props) {
     spaceList ?? undefined,
     sharedShown ? sharedList : undefined,
     remembered,
-    !spaces.isPending && !shared.isPending,
+    // Known once each has loaded or failed: a list loaded again after it
+    // failed is pending again, but the place shown stays rather than go and
+    // come back, losing what was typed and opened there.
+    answered(spaces) && answered(shared),
   );
+  // Confirming who added you at the place shown (#1262): another place
+  // isn't shown meanwhile, as leaving its screen was held before.
+  const [confirming, setConfirming] = useState(false);
+  const listsRefreshing = spaces.isRefetching || shared.isRefetching;
   const [switching, setSwitching] = useState(false);
   // Each place's open folders, kept while the tab is, so switching back finds them as left.
   const [opened, setOpened] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
@@ -105,11 +112,10 @@ export function SpaceHome({ navigation, route }: Props) {
       navigation={navigation}
       dismissed={workDismissed}
       onDismiss={() => setWorkDismissed(true)}
+      // Its own screen on top, as before, where its top asks; and the place used last.
       openSpace={(spaceId, title) => {
         showPlace(tools, { spaceId, folderId: null });
-        // Not in the spaces shown here, as when they couldn't be loaded: its own screen.
-        if (!spaceList?.some((row) => row.spaceId === spaceId))
-          navigation.push('Tree', { spaceId, folderId: null, title });
+        navigation.push('Tree', { spaceId, folderId: null, title });
       }}
     />
   );
@@ -201,7 +207,9 @@ export function SpaceHome({ navigation, route }: Props) {
         />
         <ScrollView
           contentContainerStyle={sheet.middle}
-          refreshControl={<Refresh refreshing={asking} refresh={() => void ask(lists)} />}
+          refreshControl={
+            <Refresh refreshing={asking || listsRefreshing} refresh={() => void ask(lists)} />
+          }
         >
           {ownerWork}
           {failure ? (
@@ -225,7 +233,9 @@ export function SpaceHome({ navigation, route }: Props) {
         open={open}
         toggle={(folderId) => placeKey && toggle(placeKey, folderId)}
         ownerWork={ownerWork}
-        onSwitch={() => setSwitching(true)}
+        onSwitch={() => !confirming && setSwitching(true)}
+        onConfirming={setConfirming}
+        listsRefreshing={listsRefreshing}
         listsProblem={problem}
         reloadLists={lists}
       />
@@ -235,6 +245,10 @@ export function SpaceHome({ navigation, route }: Props) {
 }
 
 const NONE_OPEN: ReadonlySet<string> = new Set();
+
+/** Whether a list has loaded or failed at least once, whatever it does now. */
+const answered = (query: { status: string; dataUpdatedAt: number; errorUpdatedAt: number }) =>
+  query.status !== 'pending' || query.dataUpdatedAt > 0 || query.errorUpdatedAt > 0;
 
 /** The screen, below the status bar: the Pages tab draws this one's top bar itself. */
 function Screen({ children }: { children: React.ReactNode }) {
@@ -353,6 +367,8 @@ function PlaceTree({
   listsProblem,
   reloadLists,
   ownerWork,
+  onConfirming,
+  listsRefreshing,
 }: Props & {
   tools: PagesTools;
   place: PlaceRow;
@@ -364,6 +380,10 @@ function PlaceTree({
   reloadLists: () => void;
   /** Waiting for you (#1262), across the person's spaces: shown whether or not the tree is. */
   ownerWork: React.ReactNode;
+  /** Told while who added you is being confirmed here. */
+  onConfirming: (busy: boolean) => void;
+  /** The spaces or what's shared being loaded again, which the pull's spinner waits for too. */
+  listsRefreshing: boolean;
 }) {
   const sheet = useStyles();
   const colors = useColors();
@@ -535,7 +555,10 @@ function PlaceTree({
         contentContainerStyle={sheet.list}
         keyboardShouldPersistTaps="handled"
         refreshControl={
-          <Refresh refreshing={query.isRefetching || asking} refresh={() => void ask(reloadAll)} />
+          <Refresh
+            refreshing={query.isRefetching || asking || listsRefreshing}
+            refresh={() => void ask(reloadAll)}
+          />
         }
       >
         {listsProblem && <Failed failure={listsProblem} retry={() => void ask(reloadAll)} />}
@@ -555,7 +578,15 @@ function PlaceTree({
               <Failed failure={treeFailure} retry={() => void ask(reloadAll)} />
             )}
             {/* Who added you as an owner, asked at the space's top (#1262). */}
-            {atTop && <OwnerConfirm tools={tools} spaceId={spaceId} tree={tree} atTop />}
+            {atTop && (
+              <OwnerConfirm
+                tools={tools}
+                spaceId={spaceId}
+                tree={tree}
+                atTop
+                onBusy={onConfirming}
+              />
+            )}
             <View style={sheet.filterBox}>
               <Ionicons name="search" size={16} color={colors.muted} />
               <TextInput

@@ -284,7 +284,7 @@ export function NewSpaceScreen({
       tools.keepSpace(spaceId);
       await spacesChanged(queries);
       // The Pages tab shows it, as the switcher would (#1501).
-      leaveForSpace(navigation, route.key, tools, queries, { spaceId, title: shown(typed) });
+      leaveForSpace(navigation, route.key, tools, { spaceId, title: shown(typed) });
     });
   return (
     <Form>
