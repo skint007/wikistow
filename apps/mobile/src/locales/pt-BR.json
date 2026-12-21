@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Ações da página"
   },
+  "pageScreen": {
+    "showDraft": "Ver rascunho",
+    "showPublished": "Ver versão publicada"
+  },
   "trash": {
     "title": "Lixeira",
     "kept": "Cada item é apagado para sempre depois de {{days}} dias.",

@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "页面操作"
   },
+  "pageScreen": {
+    "showDraft": "显示草稿",
+    "showPublished": "显示已发布版本"
+  },
   "trash": {
     "title": "回收站",
     "kept": "每一项会在 {{days}} 天后被永久删除。",

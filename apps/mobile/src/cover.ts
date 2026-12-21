@@ -108,7 +108,8 @@ export type CoverWords = { badgeEmoji: string; badgeImage: string };
 
 /**
  * The band and its badge, as the web's published view draws them
- * (`CoverBand`, `PageBadge`): the page's image, else its icon of the icon
+ * (`CoverBand`, `PageBadge`), the band only where the page has a banner
+ * set (a preset or an image): the page's image, else its icon of the icon
  * set, else its emoji, else no badge. `symbol` is the icon's drawing, as
  * SVG markup named for a screen reader (`symbolSvg`), or null where there
  * is none or the phone's set hasn't it, which shows the emoji, as an app
@@ -134,6 +135,9 @@ export function coverHtml(
             words.badgeEmoji.replace('{{emoji}}', emoji),
           )}">${escape(emoji)}</span></span>`
         : '';
+  // A page with no banner set shows no band (#1502), not the palette's own:
+  // its badge alone, if it has one, above the title.
+  if (cover.banner.kind === 'theme') return badge ? `<div class="cover bare">${badge}</div>` : '';
   return `<div class="cover${badge ? ' badged' : ''}" style="${escape(bandStyle(cover.banner, cover.bannerImage))}">${badge}</div>`;
 }
 
@@ -147,4 +151,6 @@ export const COVER_STYLE = `
 .cover .badge img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
 .cover .badge.symbol { color: var(--foreground); }
 .cover .badge svg { width: 40px; height: 40px; }
+.cover.bare { margin: 12px 0 0; border-radius: 0; background: none; }
+.cover.bare .badge { position: static; box-shadow: none; background: var(--muted); }
 `;

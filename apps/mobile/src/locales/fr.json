@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Actions de la page"
   },
+  "pageScreen": {
+    "showDraft": "Afficher le brouillon",
+    "showPublished": "Afficher la version publiée"
+  },
   "trash": {
     "title": "Corbeille",
     "kept": "Chaque élément est supprimé définitivement après {{days}} jours.",

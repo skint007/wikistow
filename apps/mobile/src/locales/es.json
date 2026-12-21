@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Acciones de la página"
   },
+  "pageScreen": {
+    "showDraft": "Ver borrador",
+    "showPublished": "Ver versión publicada"
+  },
   "trash": {
     "title": "Papelera",
     "kept": "Cada elemento se borra para siempre tras {{days}} días.",
