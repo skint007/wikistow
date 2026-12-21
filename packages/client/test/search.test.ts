@@ -419,7 +419,24 @@ describe('toggleSearchFilter', () => {
       '"tag:soup" tag:stew tag:soup',
     );
     expect(toggleSearchFilter('status:soup', 'tag', 'soup')).toBe('status:soup tag:soup');
-    expect(toggleSearchFilter('bean tag:', 'tag', 'soup')).toBe('bean tag: tag:soup');
+  });
+
+  it('puts a filter before a part still being typed, which reads as it did', () => {
+    // A filter half typed stays at the end, and the last word stays a prefix.
+    expect(toggleSearchFilter('bre tag:', 'tag', 'soup')).toBe('bre tag:soup tag:');
+    expect(parseSearch('bre tag:soup tag:')).toEqual({
+      words: 'bre',
+      filters: [{ key: 'tag', value: 'soup' }],
+    });
+    // A quote not closed would take the filter into its value.
+    expect(toggleSearchFilter('bean status:"in progress', 'tag', 'soup')).toBe(
+      'bean tag:soup status:"in progress',
+    );
+    expect(parseSearch('bean tag:soup status:"in progress').filters).toEqual([
+      { key: 'tag', value: 'soup' },
+      { key: 'status', value: 'in progress' },
+    ]);
+    expect(toggleSearchFilter('"open words', 'tag', 'soup')).toBe('tag:soup "open words');
   });
 
   it('leaves the query as it is for a filter no query can name', () => {

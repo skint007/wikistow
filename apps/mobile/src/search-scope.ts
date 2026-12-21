@@ -29,15 +29,24 @@ export function openSpace(state: State | undefined): SpaceId | null {
 
 /**
  * The name of space `spaceId` as Search shows where a page is: the first
- * name of a page's place there (`SearchPage.path`), which is the space's
- * where this person holds it. Null where none of its pages says.
+ * name of a page's place there (`SearchPage.path`), where this person
+ * holds the space. Where they don't, as for a folder shared with them,
+ * the place starts at a folder, which isn't the space's name. Null where
+ * none of its pages says.
  */
 export function spaceName(
-  pages: Iterable<{ doc: { spaceId: SpaceId; path: readonly (string | null)[] } }>,
+  pages: Iterable<{
+    doc: {
+      spaceId: SpaceId;
+      path: readonly (string | null)[];
+      folderIds: readonly unknown[];
+    };
+  }>,
   spaceId: SpaceId,
 ): string | null {
   for (const { doc } of pages) {
-    if (doc.spaceId !== spaceId) continue;
+    // A place naming the space has one name more than the folders it is in.
+    if (doc.spaceId !== spaceId || doc.path.length <= doc.folderIds.length) continue;
     const name = doc.path[0];
     if (typeof name === 'string' && name.trim() !== '') return name;
   }

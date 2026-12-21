@@ -294,7 +294,8 @@ export function SearchTab({
   // the query before stays while the next is checked only while these
   // didn't change (#1467).
   const checksMade = useRef(0);
-  const checks = useMemo(() => (checksMade.current += 1), [indexing, keptRuns, withdrawals]);
+  // The scope too: what a view drew for another scope isn't shown meanwhile.
+  const checks = useMemo(() => (checksMade.current += 1), [indexing, keptRuns, withdrawals, scope]);
   // Which number's drawing its document says is in view, if any; the one it
   // says is drawn and ready, hidden; and the one the app let take the place
   // of the one in view (#1467).
@@ -316,7 +317,7 @@ export function SearchTab({
     const allowed = tools.index.allowed(indexing);
     return shown.every(({ spaceId, pageId }) => {
       const entry = indexing.index.page(spaceId as SpaceId, pageId as PageId);
-      return entry !== undefined && allowed(entry);
+      return entry !== undefined && inScope(allowed)(entry);
     });
   };
   const seen = { draw, settled, epoch, checkedIn, mayShow };

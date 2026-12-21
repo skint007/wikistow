@@ -195,9 +195,9 @@ export type TagChip = { tag: string; on: boolean };
 
 /**
  * The tag chips under the search field while `query` looks for something
- * (#1503): the tags it filters by, on, as written, then the tags of the
- * pages it found (`results`), most used first, as `tagShortcuts` orders
- * them, up to `MOST_TAGS` in all. A chip toggles its filter in the query
+ * (#1503): the tags it filters by, on, as written, every one, so each can
+ * be taken out; then the tags of the pages it found (`results`), most used
+ * first, as `tagShortcuts` orders them, filling up to `MOST_TAGS` chips. A chip toggles its filter in the query
  * (`toggleSearchFilter`).
  */
 export function tagChips(

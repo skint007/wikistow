@@ -267,6 +267,13 @@ describe('the Search tab’s chips and rows (#1503)', () => {
     ]);
     expect(spaceName(index.pages(), 'space-2' as SpaceId)).toBe('Garden');
     expect(spaceName(index.pages(), 'space-3' as SpaceId)).toBeNull();
+    // A folder shared alone: its place starts at the folder, not the space.
+    const shared = page('s', 'Notes', '', ['Shared folder']);
+    const folderOnly = indexOf({
+      ...shared,
+      doc: { ...shared.doc, spaceId: 'space-4' as SpaceId, folderIds: ['f' as never] },
+    });
+    expect(spaceName(folderOnly.pages(), 'space-4' as SpaceId)).toBeNull();
   });
 
   it('reads the space open in Pages from the topmost screen in a space', () => {

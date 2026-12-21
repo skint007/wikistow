@@ -660,11 +660,17 @@ export function parseSearch(query: string): { words: string; filters: SearchFilt
 
 /**
  * A query read as `parseSearch` reads it, a part at a time, with where each
- * is: a filter, a word, or a filter half typed at the end, left out.
+ * is: a filter, a word, or a filter half typed at the end, which search
+ * leaves out. `unfinished` marks one still being typed: that half-typed
+ * filter, or a quote not closed, which runs to the query's end.
  */
-function* searchParts(
-  query: string,
-): Generator<{ start: number; end: number; filter?: SearchFilter; word?: true }> {
+function* searchParts(query: string): Generator<{
+  start: number;
+  end: number;
+  filter?: SearchFilter;
+  word?: true;
+  unfinished?: true;
+}> {
   // Where the query's last word ends.
   const last = query.trimEnd().length;
   let at = 0;
@@ -684,14 +690,17 @@ function* searchParts(
       // So is a web address (`https://…`), and a filter with no value
       // anywhere but at the end, where it is half typed (`Re: dinner`).
       const address = quoted === null && value.startsWith('//');
+      const open = quoted?.closed === false ? { unfinished: true as const } : {};
       if (!address && !emptyFilter(name, value)) {
-        yield { start: at, end, filter: { key: name, value } };
-      } else if (address || end < last) yield { start: at, end, word: true };
+        yield { start: at, end, filter: { key: name, value }, ...open };
+      } else if (address || end < last) yield { start: at, end, word: true, ...open };
+      else yield { start: at, end, unfinished: true };
       at = end;
       continue;
     }
-    const end = readQuoted(query, at)?.end ?? wordEnd(query, at);
-    yield { start: at, end, word: true };
+    const quoted = readQuoted(query, at);
+    const end = quoted?.end ?? wordEnd(query, at);
+    yield { start: at, end, word: true, ...(quoted?.closed === false && { unfinished: true }) };
     at = end;
   }
 }
@@ -709,19 +718,25 @@ export function hasSearchFilter(query: string, key: string, value: string): bool
 /**
  * `query` with the filter `key:value` taken out, wherever and however often
  * it is written (`hasSearchFilter`), or, where it has none, put at its end
- * (`searchFilter`): what a filter chip does to the search field. The rest
+ * (`searchFilter`): what a filter chip does to the search field. A part
+ * still being typed at the end, a filter half typed (`tag:`) or a quote
+ * not closed, stays at the end, after it, so it reads as it did. The rest
  * stays as written. Unchanged for a filter no query can name.
  */
 export function toggleSearchFilter(query: string, key: string, value: string): string {
   const text = searchFilter(key, value);
   if (text === null) return query;
   const wanted = { key, value };
-  const spans = [...searchParts(query)].filter(
+  const parts = [...searchParts(query)];
+  const spans = parts.filter(
     (part) => part.filter !== undefined && sameFilter(part.filter, wanted),
   );
   if (spans.length === 0) {
-    const before = query.trimEnd();
-    return before === '' ? text : `${before} ${text}`;
+    const tail = parts.at(-1);
+    const at = tail?.unfinished ? tail.start : query.length;
+    const before = query.slice(0, at).trimEnd();
+    const after = query.slice(at);
+    return [before, text, after].filter((part) => part !== '').join(' ');
   }
   let out = '';
   let at = 0;
@@ -766,19 +781,25 @@ function wordEnd(query: string, at: number): number {
   return end;
 }
 
-/** The text in double quotes from `at`, unescaped, and where it ends, or null if none starts there. */
-function readQuoted(query: string, at: number): { text: string; end: number } | null {
+/**
+ * The text in double quotes from `at`, unescaped, where it ends, and
+ * whether its quote closes, or null if none starts there.
+ */
+function readQuoted(
+  query: string,
+  at: number,
+): { text: string; end: number; closed: boolean } | null {
   const closers = QUOTES[query.charAt(at)];
   if (closers === undefined) return null;
   let text = '';
   for (let end = at + 1; end < query.length; end++) {
     const char = query.charAt(end);
-    if (closers.includes(char)) return { text, end: end + 1 };
+    if (closers.includes(char)) return { text, end: end + 1, closed: true };
     const next = query.charAt(end + 1);
     if (char === '\\' && (next === '"' || next === '\\')) text += query.charAt(++end);
     else text += char;
   }
-  return { text, end: query.length };
+  return { text, end: query.length, closed: false };
 }
 
 /**
