@@ -153,7 +153,7 @@ export function SpaceHome({ navigation, route }: Props) {
       spaces={spaceList}
       shared={sharedList}
       loading={spaces.isPending || shared.isPending}
-      current={place?.key ?? null}
+      current={place ?? null}
       pick={(row) => {
         setSwitching(false);
         // Chosen: shown now, even where it is the place used last already.
@@ -780,6 +780,7 @@ function MenuSheet({
           testID="node-sheet"
           style={[sheet.sheet, { paddingBottom: insets.bottom + space.medium }]}
           accessibilityViewIsModal
+          onAccessibilityEscape={close}
         >
           <Text style={sheet.sheetTitle} accessibilityRole="header" numberOfLines={2}>
             {isolated(shown(title))}

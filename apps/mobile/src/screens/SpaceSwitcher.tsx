@@ -58,8 +58,8 @@ export function SpaceSwitcher({
   shared: readonly PlaceRow[];
   /** A list is still being loaded the first time: a spinner under what it has. */
   loading: boolean;
-  /** The key of the place shown now (`PlaceRow.key`). */
-  current: string | null;
+  /** The place shown now: a whole space shared is ticked in both lists. */
+  current: { spaceId: string; folderId: string | null } | null;
   pick: (row: PlaceRow) => void;
   newSpace: () => void;
   close: () => void;
@@ -78,6 +78,8 @@ export function SpaceSwitcher({
           testID="space-switcher-sheet"
           style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
           accessibilityViewIsModal
+          // A screen reader's escape closes it, as the backdrop it can't reach does.
+          onAccessibilityEscape={close}
         >
           {ordering ? (
             <OrderStep tools={tools} row={ordering} done={() => setOrdering(null)} failed={close} />
@@ -91,7 +93,11 @@ export function SpaceSwitcher({
                 <PlaceLine
                   key={row.key}
                   row={row}
-                  current={row.key === current}
+                  current={
+                    !!current &&
+                    row.spaceId === current.spaceId &&
+                    row.folderId === current.folderId
+                  }
                   onPress={() => pick(row)}
                   onLongPress={() => setOrdering(row)}
                   actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
@@ -106,7 +112,11 @@ export function SpaceSwitcher({
                 <PlaceLine
                   key={row.key}
                   row={row}
-                  current={row.key === current}
+                  current={
+                    !!current &&
+                    row.spaceId === current.spaceId &&
+                    row.folderId === current.folderId
+                  }
                   onPress={() => pick(row)}
                 />
               ))}
