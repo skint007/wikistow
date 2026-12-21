@@ -65,9 +65,7 @@ export function TreeItem({
       accessibilityRole="button"
       accessibilityLabel={[
         row.name,
-        ...(folder && row.pages > 0
-          ? [filled(words.spaceHome.pageCount, { count: String(row.pages) })]
-          : []),
+        ...(folder ? [filled(words.spaceHome.pageCount, { count: String(row.pages) })] : []),
         ...(publicLink ? [words.pageLinks.marker] : []),
         ...(row.onDevice ? [marks.onDevice] : []),
         ...(row.draft ? [words.pageView.draft] : row.unpublished ? [marks.unpublished] : []),
@@ -155,7 +153,7 @@ export function TreeItem({
       {row.unpublished && !row.draft && (
         <View testID={`unpublished-${row.id}`} style={styles.draftDot} />
       )}
-      {folder && row.pages > 0 && (
+      {folder && (
         <Text testID={`count-${row.id}`} style={styles.count}>
           {row.pages}
         </Text>

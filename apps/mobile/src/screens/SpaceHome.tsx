@@ -122,7 +122,9 @@ export function SpaceHome({ navigation, route }: Props) {
   const [asking, ask] = useAskingFirst(tools.connection);
   // Waiting for you, dismissed, kept here: it stays so as the place shown changes.
   const [workDismissed, setWorkDismissed] = useState(false);
-  const ownerWork = (
+  // Not while who added you is being confirmed here: its tasks would open
+  // another confirmation of the same, as main's screen above the card hid it.
+  const ownerWork = confirming ? null : (
     <PendingOwnerWork
       tools={tools}
       navigation={navigation}
