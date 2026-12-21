@@ -3,6 +3,7 @@ import type { NativeStackNavigationOptions } from '@react-navigation/native-stac
 import { Platform, Pressable, Text } from 'react-native';
 import { themed, useColors } from '../theme';
 import type { Words } from '../words';
+import { isolated } from '../pages';
 
 /**
  * The page screen's header (#1502): a back chevron, then where the page is,
@@ -57,7 +58,8 @@ function PagePlace({ path }: { path: readonly string[] }) {
   if (path.length === 0) return null;
   return (
     <Text testID="page-place" style={styles.place} numberOfLines={1} ellipsizeMode="head">
-      {path.join(' / ')}
+      {/* Each name isolated, so names in right-to-left scripts keep their order. */}
+      {path.map(isolated).join(' / ')}
     </Text>
   );
 }

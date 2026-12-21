@@ -1966,6 +1966,9 @@ const WITHOUT_VERSION: ReadonlySet<string> = new Set([
   'view-published',
 ]);
 
+/** The Published / Draft switch's actions, in the menu (#1502). */
+const SWITCH: ReadonlySet<string> = new Set(['view-draft', 'view-published']);
+
 /** A page with no link table. */
 const NO_TABLE: ReadonlyMap<string, string> = new Map();
 
@@ -2706,8 +2709,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // action works on the version on screen, its title and heads.
   const offered =
     opened !== undefined ? actions : actions.filter((each) => each && WITHOUT_VERSION.has(each.id));
+  // While ticks are saved first, only the switch, as the pills it replaced
+  // stayed then (#1502): every other action waits for the page.
   const pageActions = ticks.savingFirst
-    ? []
+    ? offered.filter((each) => each && SWITCH.has(each.id))
     : [
         ...offered,
         // Only with the reader's own script, which goes to a heading and finds.
@@ -2848,8 +2853,18 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           {/* The reader draws the state under the title; while no version
               shows, opening, failed or a newer app's, it is said here,
               as the pills were (#1502). */}
-          {opened?.kind !== 'page' && openedState && (
-            <StatePills pills={statePills(words, openedState)} padded />
+          {(opened?.kind !== 'page' || ticks.savingFirst) && (
+            <>
+              {/* Its title, as the header said it before (#1502), where
+                  no version draws it: opening, failed, or waiting for
+                  ticks; a newer app's draws its own below. */}
+              {opened?.kind !== 'newer' && actionTitle !== '' && (
+                <Text testID="page-title-above" style={[styles.pageTitle, styles.titleAbove]}>
+                  {shown(actionTitle)}
+                </Text>
+              )}
+              {openedState && <StatePills pills={statePills(words, openedState)} padded />}
+            </>
           )}
           <Loaded query={query} hidden={gone} unchecked={unchecked}>
             {(page) => (
@@ -3293,6 +3308,7 @@ const useStyles = themed((colors) => ({
   page: { padding: space.edge, gap: space.medium },
   reader: { flex: 1, backgroundColor: colors.background },
   pageTitle: { fontSize: 26, fontWeight: '800', color: colors.foreground },
+  titleAbove: { paddingHorizontal: space.medium, paddingTop: space.medium },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted },
   onDevice: {
     paddingHorizontal: space.edge,
