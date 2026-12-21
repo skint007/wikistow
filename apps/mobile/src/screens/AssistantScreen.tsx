@@ -107,7 +107,7 @@ export function useAssistantAction({
   return {
     id: 'assistant',
     label: w.title,
-    icon: 'sparkles-outline',
+    icon: 'sparkles',
     place: 'menu',
     order: ORDER.assistant,
     waits: online() ? null : tools.words.pagePublish.needsConnection,

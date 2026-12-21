@@ -9,15 +9,43 @@
 /** Where an action shows: on the bar itself, or in its "…" menu. */
 export type Place = 'bar' | 'menu';
 
-/** An Ionicons name (`@expo/vector-icons`), kept a string so this file runs in Node's tests. */
-export type IconName = string;
+/**
+ * The Lucide glyph an action draws (#1508), by its file's name
+ * (`lucide-react-native/icons/<name>`), as the web draws the same action:
+ * `page-glyphs.ts` gives each its picture. A name rather than the picture,
+ * so this file runs in Node's tests.
+ */
+export type Glyph =
+  | 'rotate-ccw-clock'
+  | 'message-square'
+  | 'share'
+  | 'pencil'
+  | 'unlink'
+  | 'check'
+  | 'file-text'
+  | 'circle-check'
+  | 'undo-2'
+  | 'forward'
+  | 'files'
+  | 'globe'
+  | 'eye-off'
+  | 'download'
+  | 'external-link'
+  | 'folder-input'
+  | 'copy'
+  | 'trash'
+  | 'sparkles'
+  | 'list'
+  | 'search'
+  | 'puzzle'
+  | 'panel-right';
 
 export type PageAction = {
   /** Unique on the page; its testID is `page-<id>`. */
   id: string;
   label: string;
   /** Drawn on the bar; the menu lists by label. */
-  icon: IconName;
+  icon: Glyph;
   place: Place;
   /** Where it goes among the others of its place (`ORDER`). */
   order: number;
@@ -122,6 +150,12 @@ export const BAR = {
   /** Between the primary item's icon and its label. */
   between: 6,
   /**
+   * The narrowest the primary item is, a compact pill about a third of a
+   * phone's bar (#1508): a short label, as Edit, doesn't shrink it to a
+   * button that is hard to hit; a long one grows it.
+   */
+  primary: 120,
+  /**
    * An icon-only item's width, and the narrowest any item is, so each stays
    * a whole tap target (Android's 48dp, over iOS's 44pt).
    */
@@ -141,9 +175,10 @@ export type Fitted = {
   /** Those moved off the bar first, in the bar's order, then the menu's own. */
   menu: PageAction[];
   /**
-   * Each item's width on the bar, by ID: its label's, and an even share of
-   * the room left over. Given as widths, not as flex bases: Yoga splits the
-   * bar evenly when items grow from bases of their own.
+   * Each item's width on the bar, by ID: a primary item's its label's, an
+   * icon's a tap target and an even share of the room left over. Given as
+   * widths, not as flex bases: Yoga splits the bar evenly when items grow
+   * from bases of their own.
    */
   widths: Map<string, number>;
 };
@@ -151,13 +186,15 @@ export type Fitted = {
 /**
  * The bar laid out in `room` points, with each primary label's width as
  * drawn (`labelWidth`, undefined while it isn't measured): the others are
- * icons alone, a tap target wide (`BAR.target`); a primary item is as wide
- * as its icon and label, and what still doesn't fit beside it moved to the
- * "…" menu, rather than shrinking its label or cutting it short. Null
- * until the bar and every primary label have been measured: the bar is
- * drawn as before then. A primary action alone too wide for the bar, as at
- * the largest text sizes, stays on it, cut short. The room left over goes
- * to the primary items.
+ * icons alone, at least a tap target wide (`BAR.target`); a primary item is
+ * a compact pill as wide as its icon and label (`BAR.primary` at least),
+ * and what still doesn't fit beside it moved to the "…" menu, rather than
+ * shrinking its label or cutting it short. Null until the bar and every
+ * primary label have been measured: the bar is drawn as before then. A
+ * primary action alone too wide for the bar, as at the largest text sizes,
+ * stays on it, cut short. The room left over goes to the icons, evenly, so
+ * they stand spaced out to the primary's left; never to the primary, which
+ * doesn't stretch across the bar (#1508).
  */
 export function fitted(
   bar: readonly PageAction[],
@@ -174,7 +211,7 @@ export function fitted(
     }
     const label = labelWidth(action.label);
     if (label === undefined) return null;
-    widths.set(action.id, Math.max(BAR.icon + BAR.between + label + 2 * BAR.inset, BAR.target));
+    widths.set(action.id, Math.max(BAR.icon + BAR.between + label + 2 * BAR.inset, BAR.primary));
   }
   const staying = [...bar];
   const moved = new Set<string>();
@@ -198,10 +235,8 @@ export function fitted(
     staying.splice(staying.indexOf(next), 1);
     moved.add(next.id);
   }
-  // What is left over goes to the primary items, else evenly to them all.
-  const growing = staying.some(({ primary }) => primary)
-    ? staying.filter(({ primary }) => primary)
-    : staying;
+  // What is left over goes to the icons, evenly; with none, the bar keeps it.
+  const growing = staying.filter(({ primary }) => !primary);
   const share = growing.length > 0 ? Math.max(0, room - needs()) / growing.length : 0;
   return {
     bar: staying,

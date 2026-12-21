@@ -64,7 +64,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
       ? {
           id: 'rename',
           label: words.manage.rename,
-          icon: 'pencil-outline',
+          icon: 'pencil',
           place: 'menu',
           order: ORDER.rename,
           // A change of the page waiting here, a move too, goes first, as on the web.
@@ -90,7 +90,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
       ? {
           id: 'move',
           label: words.manage.move,
-          icon: 'folder-open-outline',
+          icon: 'folder-input',
           place: 'menu',
           order: ORDER.move,
           waits: heldText(words, move.held),
@@ -105,7 +105,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
       ? {
           id: 'copy',
           label: words.moves.copyTo,
-          icon: 'copy-outline',
+          icon: 'copy',
           place: 'menu',
           order: ORDER.copy,
           waits: heldText(words, copyOffer.held),
@@ -119,7 +119,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
       ? {
           id: 'delete',
           label: words.manage.deletePage,
-          icon: 'trash-outline',
+          icon: 'trash',
           place: 'menu',
           order: ORDER.delete,
           destructive: true,
