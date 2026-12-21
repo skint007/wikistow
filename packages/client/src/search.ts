@@ -651,6 +651,20 @@ export type SearchFilter = { key: string; value: string };
 export function parseSearch(query: string): { words: string; filters: SearchFilter[] } {
   const words: string[] = [];
   const filters: SearchFilter[] = [];
+  for (const part of searchParts(query)) {
+    if (part.filter) filters.push(part.filter);
+    else if (part.word) words.push(query.slice(part.start, part.end));
+  }
+  return { words: words.join(' '), filters };
+}
+
+/**
+ * A query read as `parseSearch` reads it, a part at a time, with where each
+ * is: a filter, a word, or a filter half typed at the end, left out.
+ */
+function* searchParts(
+  query: string,
+): Generator<{ start: number; end: number; filter?: SearchFilter; word?: true }> {
   // Where the query's last word ends.
   const last = query.trimEnd().length;
   let at = 0;
@@ -670,16 +684,69 @@ export function parseSearch(query: string): { words: string; filters: SearchFilt
       // So is a web address (`https://…`), and a filter with no value
       // anywhere but at the end, where it is half typed (`Re: dinner`).
       const address = quoted === null && value.startsWith('//');
-      if (!address && !emptyFilter(name, value)) filters.push({ key: name, value });
-      else if (address || end < last) words.push(query.slice(at, end));
+      if (!address && !emptyFilter(name, value)) {
+        yield { start: at, end, filter: { key: name, value } };
+      } else if (address || end < last) yield { start: at, end, word: true };
       at = end;
       continue;
     }
     const end = readQuoted(query, at)?.end ?? wordEnd(query, at);
-    words.push(query.slice(at, end));
+    yield { start: at, end, word: true };
     at = end;
   }
-  return { words: words.join(' '), filters };
+}
+
+/**
+ * Whether `query` filters as `key:value` does (`parseSearch`): a tag
+ * whatever its accents, case and `#` (`hasTag`), another key as a
+ * reference names it, with its value whatever its accents and case.
+ */
+export function hasSearchFilter(query: string, key: string, value: string): boolean {
+  const wanted = { key, value };
+  return parseSearch(query).filters.some((filter) => sameFilter(filter, wanted));
+}
+
+/**
+ * `query` with the filter `key:value` taken out, wherever and however often
+ * it is written (`hasSearchFilter`), or, where it has none, put at its end
+ * (`searchFilter`): what a filter chip does to the search field. The rest
+ * stays as written. Unchanged for a filter no query can name.
+ */
+export function toggleSearchFilter(query: string, key: string, value: string): string {
+  const text = searchFilter(key, value);
+  if (text === null) return query;
+  const wanted = { key, value };
+  const spans = [...searchParts(query)].filter(
+    (part) => part.filter !== undefined && sameFilter(part.filter, wanted),
+  );
+  if (spans.length === 0) {
+    const before = query.trimEnd();
+    return before === '' ? text : `${before} ${text}`;
+  }
+  let out = '';
+  let at = 0;
+  for (const { start, end } of spans) {
+    // The spaces on each side of one taken out become one.
+    out = `${out}${query.slice(at, start)}`.trimEnd();
+    at = end;
+    while (at < query.length && /\s/u.test(query.charAt(at))) at++;
+    if (out !== '' && at < query.length) out += ' ';
+  }
+  return `${out}${query.slice(at)}`;
+}
+
+/** Whether a filter's key asks for a tag: `tag`, or `tags`, the key tags are in. */
+export const isTagFilter = (key: string) => isTagKey(key);
+
+/** Whether two filters filter alike. */
+function sameFilter(a: SearchFilter, b: SearchFilter): boolean {
+  if (isTagKey(a.key) || isTagKey(b.key)) {
+    return isTagKey(a.key) && isTagKey(b.key) && tagName(a.value) === tagName(b.value);
+  }
+  return (
+    foldPropertyName(a.key) === foldPropertyName(b.key) &&
+    foldTerm(a.value.trim()) === foldTerm(b.value.trim())
+  );
 }
 
 /**

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  hasSearchFilter,
   hasTag,
+  isTagFilter,
   markdownNodes,
   matchesFilter,
   parseMarkdown,
@@ -11,6 +13,7 @@ import {
   searchTerms,
   searchText,
   tagProperties,
+  toggleSearchFilter,
 } from '../src/index.ts';
 import { cpuTime, growth } from './support/timing.ts';
 
@@ -393,5 +396,42 @@ describe('Markdown as search text', () => {
     ]) {
       expect(words(searchText(markdown)), markdown).toEqual(shown(markdown));
     }
+  });
+});
+
+describe('toggleSearchFilter', () => {
+  it('puts a filter at the end, and takes it out again, the rest as written', () => {
+    const on = toggleSearchFilter('garlic  bread ', 'tag', 'soup');
+    expect(on).toBe('garlic  bread tag:soup');
+    expect(toggleSearchFilter(on, 'tag', 'soup')).toBe('garlic  bread');
+    expect(toggleSearchFilter('', 'tag', 'winter dish')).toBe('tag:"winter dish"');
+  });
+
+  it('takes out each of its filters wherever it is, a tag whatever its case, accents and #', () => {
+    expect(toggleSearchFilter('tag:#Soupé bean tags:soupe stew', 'tag', 'soupe')).toBe('bean stew');
+    expect(toggleSearchFilter('status:"In progress" bean', 'status', 'in progress')).toBe('bean');
+    expect(toggleSearchFilter('bean cook_time:40', 'cook time', '40')).toBe('bean');
+  });
+
+  it('leaves words, other filters and a filter half typed alone', () => {
+    // `tag:soup` in quotes is a word, and `tags:` at the end is half typed.
+    expect(toggleSearchFilter('"tag:soup" tag:stew', 'tag', 'soup')).toBe(
+      '"tag:soup" tag:stew tag:soup',
+    );
+    expect(toggleSearchFilter('status:soup', 'tag', 'soup')).toBe('status:soup tag:soup');
+    expect(toggleSearchFilter('bean tag:', 'tag', 'soup')).toBe('bean tag: tag:soup');
+  });
+
+  it('leaves the query as it is for a filter no query can name', () => {
+    expect(toggleSearchFilter('bean', 'tag', '#')).toBe('bean');
+    expect(toggleSearchFilter('bean', '10', 'soup')).toBe('bean');
+  });
+
+  it('reads the query as search does', () => {
+    expect(hasSearchFilter('bean tag:#SOUP', 'tags', 'soup')).toBe(true);
+    expect(hasSearchFilter('bean "tag:soup"', 'tag', 'soup')).toBe(false);
+    expect(hasSearchFilter('status:soup', 'tag', 'soup')).toBe(false);
+    expect(isTagFilter('Tags')).toBe(true);
+    expect(isTagFilter('status')).toBe(false);
   });
 });

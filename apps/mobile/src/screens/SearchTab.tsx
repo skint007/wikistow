@@ -1,4 +1,9 @@
-import type { NavigationProp, ParamListBase } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  useNavigationState,
+  type NavigationProp,
+  type ParamListBase,
+} from '@react-navigation/native';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
@@ -11,8 +16,19 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { isolated } from '../pages';
-import { found, looksFor, runs, tagShortcuts, type Found } from '../search';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isolated, shown as shownText } from '../pages';
+import {
+  found,
+  looksFor,
+  oneLine,
+  runs,
+  tagChips,
+  tagShortcuts,
+  type Allowed,
+  type Found,
+} from '../search';
+import { openSpace, spaceName } from '../search-scope';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
@@ -27,24 +43,76 @@ import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
 import { noteActivity } from '../activity';
 
-/** The words around a result's match, worked out as it is drawn. */
+/**
+ * The words around a result's match, worked out as it is drawn, on one
+ * line: only for a match in the text, not the title (#1503).
+ */
 function Snippet({ hit }: { hit: Found }) {
   const styles = useStyles();
-  const marked = useMemo(() => hit.snippet(), [hit]);
-  return marked.text === '' ? null : <MarkedText marked={marked} style={styles.snippet} />;
+  const marked = useMemo(() => oneLine(hit.snippet()), [hit]);
+  return marked.highlights.length === 0 ? null : (
+    <MarkedText marked={marked} style={styles.snippet} lines={1} />
+  );
 }
 
 /** A result's text, bold where it matched. */
-function MarkedText({ marked, style }: { marked: Found['title']; style: object }) {
+function MarkedText({
+  marked,
+  style,
+  lines,
+}: {
+  marked: Found['title'];
+  style: object;
+  lines: number;
+}) {
   const styles = useStyles();
   return (
-    <Text style={style} numberOfLines={3}>
+    <Text style={style} numberOfLines={lines}>
       {runs(marked).map((run, at) => (
         <Text key={at} style={run.match ? styles.match : undefined}>
           {run.text}
         </Text>
       ))}
     </Text>
+  );
+}
+
+/** A chip under the search field: a scope, or a tag's filter, on or off. */
+function Chip({
+  label,
+  on,
+  icon,
+  onPress,
+  testID,
+  accessibilityLabel,
+  role,
+}: {
+  label: string;
+  on: boolean;
+  icon?: keyof typeof Ionicons.glyphMap;
+  onPress?: () => void;
+  testID: string;
+  accessibilityLabel?: string;
+  role: 'radio' | 'checkbox';
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole={role}
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={accessibilityLabel ?? label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.chip, on && styles.chipOn, pressed && styles.chipPressed]}
+    >
+      {icon && (
+        <Ionicons name={icon} size={14} color={on ? colors.tokens['primary-ink'] : colors.muted} />
+      )}
+      <Text style={[styles.chipText, on && styles.chipTextOn]} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -59,6 +127,12 @@ function MarkedText({ marked, style }: { marked: Found['title']; style: object }
  * (`PhoneIndex`), built when the tab is first shown, and again after what
  * it holds changed. A result opens its page
  * in the Pages tab, unless an editor is open.
+ *
+ * The field sits at the top (#1503). Under it, chips: the scope, all
+ * spaces or only the space open in the Pages tab, then while it looks for
+ * something, the tags of what it found, each toggling its `tag:` filter in
+ * the field. Results are flat rows: the title, where the page is, and a
+ * line of its text where that is what matched.
  */
 export function SearchTab({
   tools,
@@ -72,8 +146,14 @@ export function SearchTab({
 }) {
   const colors = useColors();
   const styles = useStyles();
+  const insets = useSafeAreaInsets();
   const { words } = tools;
   const [query, setQuery] = useState(asked?.query ?? '');
+  const [focused, setFocused] = useState(false);
+  // Only the space open in the Pages tab, while one is, or every space.
+  const [inSpace, setInSpace] = useState(false);
+  const shownSpace = useNavigationState((state) => openSpace(state));
+  const scope = inSpace ? shownSpace : null;
   // Each search asked for, the same again too: the keyboard's search key, a
   // tag's shortcut or link. Its plugins are listed, checked and given again.
   const [submissions, setSubmissions] = useState(0);
@@ -98,17 +178,44 @@ export function SearchTab({
   const hints = tools.library.searchHints;
   // Nothing to look for yet, as with a filter half typed (`tag:`): the hints show.
   const looking = looksFor(query, hints);
+  // What this person can see now, in the scope chosen.
+  const inScope = (allowed: Allowed): Allowed =>
+    scope === null ? allowed : (page) => page.spaceId === scope && allowed(page);
   const results = useMemo(() => {
     if (indexing?.state !== 'ready' || !looking) return [];
-    return found(indexing.index, query, words.pages, tools.index.allowed(indexing));
+    return found(indexing.index, query, words.pages, inScope(tools.index.allowed(indexing)));
     // `withdrawals` and `keptRuns`: found again when something is taken
     // away, or the keeper kept what changed.
-  }, [indexing, query, looking, words.pages, withdrawals, keptRuns, tools.index]);
+  }, [indexing, query, looking, words.pages, withdrawals, keptRuns, tools.index, scope]);
   // The tags of the pages this person can see now, each a shortcut to its search (#1268).
   const tags = useMemo(() => {
     if (indexing?.state !== 'ready' || looking) return [];
-    return tagShortcuts(indexing.index, hints, tools.index.allowed(indexing));
-  }, [indexing, looking, hints, withdrawals, keptRuns, tools.index]);
+    return tagShortcuts(indexing.index, hints, inScope(tools.index.allowed(indexing)));
+  }, [indexing, looking, hints, withdrawals, keptRuns, tools.index, scope]);
+  // While it looks for something, the tags it filters by and those of what it found (#1503).
+  const chips = useMemo(
+    () =>
+      indexing?.state === 'ready' && looking ? tagChips(indexing.index, results, query, hints) : [],
+    [indexing, looking, results, query, hints],
+  );
+  // The name of the space open in the Pages tab, as a result's place starts with it.
+  const scopeName = useMemo(() => {
+    if (shownSpace === null || indexing?.state !== 'ready') return null;
+    const name = spaceName(indexing.index.pages(), shownSpace);
+    return name === null ? null : shownText(name);
+  }, [shownSpace, indexing, keptRuns]);
+  // A chip changes the search as typing it would, and asks for it at once.
+  const searchFor = (text: string) => {
+    noteActivity();
+    setQuery(text);
+    submit();
+  };
+  const chooseScope = (only: boolean) => {
+    if (only === inSpace) return;
+    noteActivity();
+    setInSpace(only);
+    submit();
+  };
   const open = (
     hit: Pick<Found, 'spaceId' | 'pageId' | 'inDraft'> & { title: { text: string } },
   ) => {
@@ -146,7 +253,7 @@ export function SearchTab({
     const hits =
       paused === query
         ? results
-        : found(indexing.index, paused, words.pages, tools.index.allowed(indexing));
+        : found(indexing.index, paused, words.pages, inScope(tools.index.allowed(indexing)));
     return {
       query: paused,
       results: hits.map((hit) => ({
@@ -168,6 +275,7 @@ export function SearchTab({
     tools.index,
     withdrawals,
     keptRuns,
+    scope,
   ]);
   // Whose view replaces them in its document, as it says.
   const [replacer, setReplacer] = useState<string | null>(null);
@@ -267,25 +375,77 @@ export function SearchTab({
     [navigation, words],
   );
 
+  const indexed = indexing?.state === 'ready' && indexing.index.size > 0;
   return (
-    <View style={styles.screen}>
-      <TextInput
-        testID="search-field"
-        style={styles.field}
-        value={query}
-        onChangeText={(text) => {
-          noteActivity();
-          setQuery(text);
-        }}
-        onSubmitEditing={submit}
-        placeholder={words.search.searchPages}
-        placeholderTextColor={colors.muted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        clearButtonMode="while-editing"
-        returnKeyType="search"
-        accessibilityLabel={words.search.searchPages}
-      />
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={[styles.ring, focused && styles.ringOn]}>
+        <View style={[styles.field, focused && styles.fieldOn]}>
+          <Ionicons name="search-outline" size={18} color={colors.muted} />
+          <TextInput
+            testID="search-field"
+            style={styles.input}
+            value={query}
+            onChangeText={(text) => {
+              noteActivity();
+              setQuery(text);
+            }}
+            onSubmitEditing={submit}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            placeholder={words.search.searchPages}
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearButtonMode="while-editing"
+            returnKeyType="search"
+            accessibilityLabel={words.search.searchPages}
+          />
+        </View>
+      </View>
+      {indexed && (
+        <ScrollView
+          testID="search-chips"
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={styles.chips}
+          contentContainerStyle={styles.chipRow}
+          accessibilityLabel={words.searchChips.filters}
+        >
+          <Chip
+            testID="search-scope-all"
+            role="radio"
+            icon="albums-outline"
+            label={words.searchChips.allSpaces}
+            on={scope === null}
+            onPress={() => chooseScope(false)}
+          />
+          {shownSpace !== null && (
+            <Chip
+              testID="search-scope-space"
+              role="radio"
+              icon="folder-outline"
+              label={scopeName ?? words.searchChips.thisSpace}
+              accessibilityLabel={filled(words.searchChips.onlyIn, {
+                space: isolated(scopeName ?? words.searchChips.thisSpace),
+              })}
+              on={scope !== null}
+              onPress={() => chooseScope(true)}
+            />
+          )}
+          {chips.map(({ tag, on }) => (
+            <Chip
+              key={tag}
+              testID={`search-chip-${tag}`}
+              role="checkbox"
+              label={`tag: ${tag}`}
+              accessibilityLabel={filled(words.searchChips.filterTag, { tag: isolated(tag) })}
+              on={on}
+              onPress={() => searchFor(hints.toggleSearchFilter(query, 'tag', tag))}
+            />
+          ))}
+        </ScrollView>
+      )}
       <View style={styles.fill}>
         {surface && tools.plugins && (
           // A plugin replaces the results (`search.results`, #1270): its view,
@@ -351,12 +511,12 @@ export function SearchTab({
               ) : (
                 <ScrollView
                   testID="search-hints"
-                  contentContainerStyle={styles.note}
+                  contentContainerStyle={styles.hints}
                   keyboardShouldPersistTaps="handled"
                 >
-                  <Text style={styles.hint}>{words.search.description}</Text>
+                  <Text style={styles.hintText}>{words.search.description}</Text>
                   {/* How to filter, as the web's search says before a query. */}
-                  <Text style={styles.hint}>{words.searchHints.filters}</Text>
+                  <Text style={styles.hintText}>{words.searchHints.filters}</Text>
                   {tags.length > 0 && (
                     <View style={styles.tags}>
                       <Text style={styles.tagsTitle} accessibilityRole="header">
@@ -371,14 +531,11 @@ export function SearchTab({
                             accessibilityLabel={filled(words.searchHints.searchTag, {
                               query: isolated(search),
                             })}
-                            onPress={() => {
-                              noteActivity();
-                              setQuery(search);
-                              submit();
-                            }}
-                            style={({ pressed }) => [styles.tag, pressed && styles.pressed]}
+                            onPress={() => searchFor(search)}
+                            style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
                           >
-                            <Text style={styles.tagText} numberOfLines={1}>
+                            <Ionicons name="pricetag-outline" size={14} color={colors.muted} />
+                            <Text style={styles.chipText} numberOfLines={1}>
                               {tag}
                             </Text>
                           </Pressable>
@@ -395,24 +552,40 @@ export function SearchTab({
                 keyExtractor={(hit) => `${hit.spaceId}/${hit.pageId}`}
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={styles.list}
-                ListEmptyComponent={<Text style={styles.hint}>{words.search.noMatch}</Text>}
+                ItemSeparatorComponent={Separator}
+                ListEmptyComponent={
+                  <Text style={[styles.hint, styles.note]}>{words.search.noMatch}</Text>
+                }
                 renderItem={({ item: hit }) => (
                   <Pressable
                     testID={`found-${hit.pageId}`}
                     accessibilityRole="button"
                     onPress={() => open(hit)}
-                    style={({ pressed }) => [styles.hit, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.hit, pressed && styles.hitPressed]}
                   >
-                    <MarkedText marked={hit.title} style={styles.title} />
-                    <Text style={styles.place} numberOfLines={1}>
-                      {hit.place}
-                    </Text>
-                    {(hit.draft || hit.unpublished) && (
-                      <Text style={styles.status}>
-                        {hit.draft ? words.search.draft : words.search.unpublished}
-                      </Text>
-                    )}
-                    <Snippet hit={hit} />
+                    <Ionicons
+                      name="document-text-outline"
+                      size={20}
+                      color={colors.muted}
+                      style={styles.hitIcon}
+                    />
+                    <View style={styles.hitText}>
+                      <View style={styles.titleLine}>
+                        <MarkedText marked={hit.title} style={styles.title} lines={1} />
+                        {(hit.draft || hit.unpublished) && (
+                          <Text style={styles.status}>
+                            {hit.draft ? words.search.draft : words.search.unpublished}
+                          </Text>
+                        )}
+                      </View>
+                      {hit.place !== '' && (
+                        <Text style={styles.place} numberOfLines={1}>
+                          {hit.place}
+                        </Text>
+                      )}
+                      {/* The text's words only for a match there, not in the title. */}
+                      {hit.title.highlights.length === 0 && <Snippet hit={hit} />}
+                    </View>
                   </Pressable>
                 )}
               />
@@ -422,6 +595,12 @@ export function SearchTab({
       </View>
     </View>
   );
+}
+
+/** The line between two results, from under their titles. */
+function Separator() {
+  const styles = useStyles();
+  return <View style={styles.separator} />;
 }
 
 const useStyles = themed((colors) => ({
@@ -436,38 +615,43 @@ const useStyles = themed((colors) => ({
     left: 0,
     backgroundColor: colors.background,
   },
+  // The ring around the field while it is focused, as the web's focus ring.
+  ring: {
+    marginHorizontal: space.medium - 3,
+    marginTop: space.small,
+    padding: 2,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  ringOn: {
+    borderColor: colors.tokens['primary-soft'],
+    backgroundColor: colors.tokens['primary-soft'],
+  },
   field: {
-    margin: space.medium,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.small,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  fieldOn: { borderColor: colors.primary },
+  input: { flex: 1, paddingVertical: 10, fontSize: 16, color: colors.foreground },
+  chips: { flexGrow: 0 },
+  chipRow: {
     paddingHorizontal: space.medium,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-    fontSize: 16,
-    color: colors.foreground,
+    paddingVertical: space.small + 2,
+    gap: space.small,
+    alignItems: 'center',
   },
-  note: { padding: space.edge, gap: space.medium, alignItems: 'center' },
-  hint: { fontSize: 15, lineHeight: 21, color: colors.muted, textAlign: 'center' },
-  list: { paddingHorizontal: space.medium, paddingBottom: space.large, gap: space.small },
-  hit: {
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: space.medium,
-    gap: 4,
-  },
-  pressed: { backgroundColor: colors.background },
-  title: { fontSize: 16, fontWeight: '600', color: colors.foreground },
-  place: { fontSize: 13, color: colors.muted },
-  status: { fontSize: 12, fontWeight: '600', color: colors.muted },
-  snippet: { fontSize: 14, lineHeight: 20, color: colors.foreground },
-  tags: { alignSelf: 'stretch', gap: space.small },
-  tagsTitle: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase' },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
-  tag: {
-    maxWidth: '100%',
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    maxWidth: 240,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
@@ -475,6 +659,47 @@ const useStyles = themed((colors) => ({
     borderColor: colors.border,
     backgroundColor: colors.card,
   },
-  tagText: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  chipOn: { borderColor: colors.primary, backgroundColor: colors.tokens['primary-soft'] },
+  chipPressed: { opacity: 0.7 },
+  chipText: { flexShrink: 1, fontSize: 14, fontWeight: '600', color: colors.foreground },
+  chipTextOn: { color: colors.tokens['primary-ink'] },
+  note: { padding: space.edge, gap: space.medium, alignItems: 'center' },
+  hint: { fontSize: 15, lineHeight: 21, color: colors.muted, textAlign: 'center' },
+  hints: { padding: space.medium, gap: space.medium },
+  hintText: { fontSize: 15, lineHeight: 21, color: colors.muted },
+  list: { paddingBottom: space.large },
+  hit: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingHorizontal: space.medium,
+    paddingVertical: 10,
+  },
+  hitPressed: { backgroundColor: colors.tokens['primary-soft'] },
+  hitIcon: { marginTop: 1 },
+  hitText: { flex: 1, minWidth: 0, gap: 2 },
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: space.medium + 20 + 12,
+    backgroundColor: colors.border,
+  },
+  title: { flexShrink: 1, fontSize: 16, fontWeight: '700', color: colors.foreground },
+  place: { fontSize: 13, color: colors.muted },
+  // A pill, as the web's draft label.
+  status: {
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 1,
+    borderRadius: 999,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.onDraft,
+    backgroundColor: colors.draft,
+  },
+  snippet: { fontSize: 14, lineHeight: 20, color: colors.tokens['subtle-foreground'] },
+  tags: { gap: space.small },
+  tagsTitle: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase' },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
   match: { fontWeight: '800', backgroundColor: colors.highlight },
 }));

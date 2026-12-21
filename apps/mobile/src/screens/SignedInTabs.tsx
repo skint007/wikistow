@@ -730,6 +730,8 @@ export function SignedInTabs({
                   name="Search"
                   options={{
                     title: words.search.title,
+                    // The field at the top stands for a title (#1503).
+                    headerShown: false,
                     tabBarButtonTestID: 'tab-search',
                     tabBarIcon: ({ color, size, focused }) => (
                       <Ionicons
