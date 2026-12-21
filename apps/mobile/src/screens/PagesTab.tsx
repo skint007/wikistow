@@ -73,7 +73,7 @@ import {
   type Tree,
   type Unnamed,
 } from '../pages';
-import { space, themed, themeStyle, tokensCss, useColors } from '../theme';
+import { headerButtons, space, themed, themeStyle, tokensCss, useColors } from '../theme';
 import { treeRows } from '../tree-rows';
 import { noteActivity } from '../activity';
 import { filled, useShownLanguage, type Words } from '../words';
@@ -2887,7 +2887,7 @@ export function Refresh({
 }
 
 const useStyles = themed((colors) => ({
-  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
+  headerButtons,
   failed: { gap: space.small, padding: space.medium },
   offline: {
     gap: space.small,
