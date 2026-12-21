@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Azioni della pagina"
   },
+  "pageScreen": {
+    "showDraft": "Mostra bozza",
+    "showPublished": "Mostra versione pubblicata"
+  },
   "trash": {
     "title": "Cestino",
     "kept": "Ogni elemento viene eliminato per sempre dopo {{days}} giorni.",
@@ -2025,6 +2029,13 @@
     "tags": "Tag",
     "searchTag": "Cerca {{query}}"
   },
+  "searchChips": {
+    "filters": "Filtri",
+    "allSpaces": "Tutti gli spazi",
+    "thisSpace": "Questo spazio",
+    "onlyIn": "Solo {{space}}",
+    "filterTag": "Filtra per il tag {{tag}}"
+  },
   "folderTable": {
     "showAs": "Mostra come",
     "list": "Elenco",
@@ -2797,5 +2808,11 @@
     "kept": "Sblocca per continuare con la foto o il file che hai scelto.",
     "preparing": "Preparazione della foto che hai scelto…",
     "coverChanged": "La copertina di questa pagina è cambiata mentre la cassaforte era bloccata, quindi la foto scelta non è stata usata."
+  },
+  "spaceHome": {
+    "offline": "Offline",
+    "switchSpace": "Cambia spazio",
+    "openFolder": "Apri cartella",
+    "pageCount": "Pagine: {{count}}"
   }
 }

@@ -154,7 +154,10 @@ export function ManageSheet({
    * they would step past rows not shown.
    */
   filtered?: boolean;
-  /** The space's own actions, for the top's sheet (#1243). */
+  /**
+   * More actions, as the space's own at its top (#1243), or Open folder on
+   * a folder's sheet in the space's tree (#1501).
+   */
   extra?: readonly ExtraItem[];
   close: () => void;
   /** Move to…, or Copy to… for `copy`, opens its screen for the node, as the tree lists it now. */
@@ -287,7 +290,7 @@ export function ManageSheet({
         transfer(action, acting, target.kind === 'top');
       }}
       close={close}
-      {...(target.kind === 'top' && extra && { extra })}
+      {...(extra && { extra })}
     />
   );
 }

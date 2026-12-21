@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Actions de la page"
   },
+  "pageScreen": {
+    "showDraft": "Afficher le brouillon",
+    "showPublished": "Afficher la version publiée"
+  },
   "trash": {
     "title": "Corbeille",
     "kept": "Chaque élément est supprimé définitivement après {{days}} jours.",
@@ -2025,6 +2029,13 @@
     "tags": "Étiquettes",
     "searchTag": "Rechercher {{query}}"
   },
+  "searchChips": {
+    "filters": "Filtres",
+    "allSpaces": "Tous les espaces",
+    "thisSpace": "Cet espace",
+    "onlyIn": "Seulement {{space}}",
+    "filterTag": "Filtrer par l’étiquette {{tag}}"
+  },
   "folderTable": {
     "showAs": "Afficher en",
     "list": "Liste",
@@ -2797,5 +2808,11 @@
     "kept": "Déverrouillez pour continuer avec la photo ou le fichier choisi.",
     "preparing": "Préparation de la photo choisie…",
     "coverChanged": "La couverture de cette page a changé pendant que le coffre était verrouillé : la photo choisie n’a pas été utilisée."
+  },
+  "spaceHome": {
+    "offline": "Hors ligne",
+    "switchSpace": "Changer d’espace",
+    "openFolder": "Ouvrir le dossier",
+    "pageCount": "Pages : {{count}}"
   }
 }

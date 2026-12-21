@@ -11,7 +11,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useIsFocused } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { arranged, BAR, fitted, type PageAction } from '../page-actions';
 import { useNoticeLift } from './Notice';
 import { space, themed, useColors } from '../theme';
@@ -27,12 +28,14 @@ function press(action: PageAction) {
 }
 
 /**
- * The page's bar, at the bottom of the screen (Navigation B, #1013): its
- * actions, then "…" with the rest, as a sheet from the bottom. Drawn only
- * with something in it. Each label is measured as drawn, and each item made
- * as wide as its label: what still doesn't fit goes to the top of the menu
- * (`fitted`, #1488), so no label is shrunk, and none is cut short but a
- * primary one too wide for the bar alone.
+ * The page's bar, at the bottom of the screen in the tab bar's place
+ * (Navigation B, #1013, #1502): History, Comments and Share as their icons,
+ * then Edit, filled, with its label; and "…" at the header's right with the
+ * rest, as a sheet from the bottom. Drawn only with something in it. The
+ * primary label is measured as drawn, and its item made at least as wide:
+ * the icons that don't fit beside it go to the top of the menu (`fitted`,
+ * #1488), so it isn't shrunk, nor cut short but where it is too wide for
+ * the bar alone.
  */
 export function PageBar({
   actions,
@@ -49,6 +52,9 @@ export function PageBar({
 }) {
   const colors = useColors();
   const styles = useStyles();
+  const navigation = useNavigation();
+  // Below the phone's own bar or home indicator, as the tab bar was.
+  const { bottom } = useSafeAreaInsets();
   const given = arranged(actions);
   // Each label's width as drawn, by its text, and the bar's own.
   const [labelWidths, setLabelWidths] = useState<Readonly<Record<string, number>>>({});
@@ -80,39 +86,67 @@ export function PageBar({
   }, [open]);
   // The menu's actions went while it was open, as the page changed: it closes.
   const hasMenu = menu.length > 0;
+  // One of the menu's running, as Publish: "…" shows it working (#1502).
+  const menuBusy = menu.some(({ busy }) => busy);
   useEffect(() => {
     if (!hasMenu) setOpen(false);
   }, [hasMenu]);
+  // "…" at the header's right, while the menu has anything in it.
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: hasMenu
+        ? () => (
+            <Pressable
+              testID="page-menu"
+              accessibilityRole="button"
+              accessibilityLabel={words.pageActions.menu}
+              accessibilityState={{ expanded: open, busy: menuBusy }}
+              onPress={() => setOpen(true)}
+              hitSlop={12}
+              style={({ pressed }) => [styles.headerMore, pressed && styles.dimmed]}
+            >
+              {menuBusy ? (
+                <ActivityIndicator testID="page-menu-busy" color={colors.primary} />
+              ) : (
+                <Ionicons name="ellipsis-horizontal" size={24} color={colors.primary} />
+              )}
+            </Pressable>
+          )
+        : () => null,
+    });
+  }, [navigation, hasMenu, menuBusy, open, words, colors, styles]);
   if (bar.length === 0 && !hasMenu) return null;
   return (
     <View
-      style={styles.bar}
+      style={[styles.bar, { paddingBottom: 6 + bottom }, bar.length === 0 && styles.empty]}
       testID="page-bar"
       onLayout={({ nativeEvent }) => {
         setHeight(nativeEvent.layout.height);
         setRoom(nativeEvent.layout.width);
       }}
     >
-      {/* Every label of the bar's, drawn unseen at its own width, which decides what fits. */}
+      {/* The primary label, drawn unseen at its own width, which decides what fits. */}
       <View
         style={styles.measures}
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        {[...new Set(given.bar.map(({ label }) => label))].map((label) => (
-          <Text
-            key={label}
-            numberOfLines={1}
-            style={styles.label}
-            onLayout={({ nativeEvent }) => {
-              const width = Math.ceil(nativeEvent.layout.width);
-              setLabelWidths((now) => (now[label] === width ? now : { ...now, [label]: width }));
-            }}
-          >
-            {label}
-          </Text>
-        ))}
+        {[...new Set(given.bar.filter(({ primary }) => primary).map(({ label }) => label))].map(
+          (label) => (
+            <Text
+              key={label}
+              numberOfLines={1}
+              style={styles.label}
+              onLayout={({ nativeEvent }) => {
+                const width = Math.ceil(nativeEvent.layout.width);
+                setLabelWidths((now) => (now[label] === width ? now : { ...now, [label]: width }));
+              }}
+            >
+              {label}
+            </Text>
+          ),
+        )}
       </View>
       {bar.map((action) => (
         <Pressable
@@ -128,22 +162,26 @@ export function PageBar({
           onPress={() => press(action)}
           style={({ pressed }) => [
             styles.item,
-            fit ? { flexGrow: 0, width: fit.widths.get(action.id) ?? 0 } : styles.even,
-            action.primary && styles.primary,
+            action.primary ? styles.primary : styles.icon,
+            fit
+              ? { flexGrow: 0, width: fit.widths.get(action.id) ?? 0 }
+              : action.primary
+                ? styles.grows
+                : null,
             (pressed || action.waits || action.disabled) && styles.dimmed,
           ]}
         >
           {action.busy ? (
-            <ActivityIndicator color={action.primary ? colors.onPrimary : colors.primary} />
+            <ActivityIndicator color={action.primary ? colors.onPrimary : colors.foreground} />
           ) : (
             <View>
               <Ionicons
                 name={action.icon as Icon}
-                size={22}
-                color={action.primary ? colors.onPrimary : colors.primary}
+                size={action.primary ? BAR.icon : 24}
+                color={action.primary ? colors.onPrimary : colors.foreground}
               />
               {action.fresh && <View style={styles.dot} testID={`page-${action.id}-new`} />}
-              {/* Beside the icon, not in the label, which a long word cuts short. */}
+              {/* Beside the icon: the icons have no label to say it. */}
               {action.count !== undefined && (
                 <Text style={styles.count} testID={`page-${action.id}-count`}>
                   {action.count}
@@ -151,23 +189,14 @@ export function PageBar({
               )}
             </View>
           )}
-          <Text numberOfLines={1} style={[styles.label, action.primary && styles.primaryLabel]}>
-            {action.label}
-          </Text>
+          {/* The others' labels are spoken (`accessibilityLabel`), not drawn. */}
+          {action.primary && (
+            <Text numberOfLines={1} style={[styles.label, styles.primaryLabel]}>
+              {action.label}
+            </Text>
+          )}
         </Pressable>
       ))}
-      {hasMenu && (
-        <Pressable
-          testID="page-menu"
-          accessibilityRole="button"
-          accessibilityLabel={words.pageActions.menu}
-          accessibilityState={{ expanded: open }}
-          onPress={() => setOpen(true)}
-          style={({ pressed }) => [styles.item, styles.more, pressed && styles.dimmed]}
-        >
-          <Ionicons name="ellipsis-horizontal" size={22} color={colors.primary} />
-        </Pressable>
-      )}
       <Modal
         visible={open}
         transparent
@@ -177,7 +206,11 @@ export function PageBar({
       >
         {/* Cancel, below, is what a screen reader offers: the backdrop isn't read twice. */}
         <Pressable style={styles.backdrop} accessible={false} onPress={() => setOpen(false)} />
-        <View style={styles.sheet} accessibilityRole="menu" testID="page-menu-sheet">
+        <View
+          style={[styles.sheet, { paddingBottom: space.large + bottom }]}
+          accessibilityRole="menu"
+          testID="page-menu-sheet"
+        >
           <ScrollView>
             {menu.map((action) => (
               <Pressable
@@ -188,6 +221,7 @@ export function PageBar({
                 accessibilityHint={action.waits ?? undefined}
                 accessibilityState={{
                   disabled: !!action.waits || !!action.disabled || !!action.busy,
+                  busy: !!action.busy,
                 }}
                 onPress={() => {
                   chosen.current = { id: action.id, scope };
@@ -207,6 +241,7 @@ export function PageBar({
                     {action.count === undefined ? action.label : `${action.label} ${action.count}`}
                   </Text>
                   {action.fresh && <View style={styles.rowDot} testID={`page-${action.id}-new`} />}
+                  {action.busy && <ActivityIndicator size="small" color={colors.primary} />}
                 </View>
                 {action.waits && <Text style={styles.hint}>{action.waits}</Text>}
               </Pressable>
@@ -229,38 +264,45 @@ export function PageBar({
 const useStyles = themed((colors) => ({
   bar: {
     flexDirection: 'row',
-    alignItems: 'stretch',
+    alignItems: 'center',
     gap: BAR.gap,
     paddingHorizontal: BAR.edge,
-    paddingVertical: 6,
+    paddingTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    backgroundColor: colors.background,
+    backgroundColor: colors.card,
   },
+  // Only the menu's sheet: nothing drawn but the phone's edge.
+  empty: { paddingTop: 0, borderTopWidth: 0 },
   item: {
-    flexGrow: 1,
     flexShrink: 1,
     minWidth: BAR.target,
     minHeight: 48,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    paddingHorizontal: BAR.inset,
   },
-  // Before the labels are measured: as wide as each other. Once they are,
-  // each is given its width (`fitted`), and shrinking takes up a rounding.
-  even: { flexBasis: 0 },
-  more: { flexGrow: 0, flexShrink: 0, width: BAR.more },
+  // An icon alone, a tap target wide.
+  icon: { flexGrow: 0, flexShrink: 0, width: BAR.target },
+  // Edit, filled, its icon beside its label.
+  primary: {
+    flexDirection: 'row',
+    gap: BAR.between,
+    paddingHorizontal: BAR.inset,
+    backgroundColor: colors.primary,
+  },
+  // Before its label is measured: the rest of the bar. Once it is, it is
+  // given its width (`fitted`), and shrinking takes up a rounding.
+  grows: { flexGrow: 1, flexBasis: 0 },
+  headerMore: { paddingHorizontal: 4, minWidth: 32, alignItems: 'center' },
   measures: { position: 'absolute', left: 0, top: 0, opacity: 0, alignItems: 'flex-start' },
-  primary: { backgroundColor: colors.primary },
   dimmed: { opacity: 0.55 },
-  label: { fontSize: 12, fontWeight: '600', color: colors.primary },
-  primaryLabel: { color: colors.onPrimary },
+  label: { fontSize: 15, fontWeight: '600', color: colors.primary },
+  primaryLabel: { color: colors.onPrimary, flexShrink: 1 },
   count: {
     position: 'absolute',
-    top: -4,
-    left: 24,
+    top: -6,
+    left: 20,
     fontSize: 11,
     fontWeight: '700',
     color: colors.muted,

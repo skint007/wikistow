@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Ações da página"
   },
+  "pageScreen": {
+    "showDraft": "Ver rascunho",
+    "showPublished": "Ver versão publicada"
+  },
   "trash": {
     "title": "Lixeira",
     "kept": "Cada item é apagado para sempre depois de {{days}} dias.",
@@ -2025,6 +2029,13 @@
     "tags": "Tags",
     "searchTag": "Pesquisar {{query}}"
   },
+  "searchChips": {
+    "filters": "Filtros",
+    "allSpaces": "Todos os espaços",
+    "thisSpace": "Este espaço",
+    "onlyIn": "Só {{space}}",
+    "filterTag": "Filtrar pela tag {{tag}}"
+  },
   "folderTable": {
     "showAs": "Mostrar como",
     "list": "Lista",
@@ -2797,5 +2808,11 @@
     "kept": "Desbloqueie para continuar com a foto ou o arquivo que você escolheu.",
     "preparing": "Preparando a foto que você escolheu…",
     "coverChanged": "A capa desta página mudou enquanto o cofre estava bloqueado, então a foto que você escolheu não foi usada."
+  },
+  "spaceHome": {
+    "offline": "Offline",
+    "switchSpace": "Trocar de espaço",
+    "openFolder": "Abrir pasta",
+    "pageCount": "Páginas: {{count}}"
   }
 }

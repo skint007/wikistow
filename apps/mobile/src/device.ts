@@ -507,6 +507,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       tagProperties: client.tagProperties,
       searchFilter: client.searchFilter,
       foldTerm: client.foldTerm,
+      toggleSearchFilter: client.toggleSearchFilter,
+      isTagFilter: client.isTagFilter,
     },
     folderTable: {
       inFolderOrder: client.inFolderOrder,
@@ -970,6 +972,21 @@ function phoneFolders(): PhoneFolders {
 /** Each folder's layout and hidden columns, kept on this phone (`FolderChoices`, #1246). */
 export function folderChoicesNote(): PlainNote {
   const file = new File(Paths.document, 'folder-views.json');
+  return {
+    read: () => (file.exists ? file.textSync() : null),
+    write: (text) => {
+      if (!file.exists) file.create();
+      file.writeSync(text);
+    },
+    clear: () => {
+      if (file.exists) file.delete();
+    },
+  };
+}
+
+/** Each person's last place in the Pages tab, kept on this phone (`LastPlaces`, #1501). */
+export function lastPlacesNote(): PlainNote {
+  const file = new File(Paths.document, 'last-places.json');
   return {
     read: () => (file.exists ? file.textSync() : null),
     write: (text) => {

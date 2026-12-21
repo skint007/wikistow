@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "페이지 작업"
   },
+  "pageScreen": {
+    "showDraft": "초안 보기",
+    "showPublished": "게시된 버전 보기"
+  },
   "trash": {
     "title": "휴지통",
     "kept": "각 항목은 {{days}}일 후에 영구 삭제됩니다.",
@@ -2025,6 +2029,13 @@
     "tags": "태그",
     "searchTag": "{{query}} 검색"
   },
+  "searchChips": {
+    "filters": "필터",
+    "allSpaces": "모든 스페이스",
+    "thisSpace": "이 스페이스",
+    "onlyIn": "{{space}}만",
+    "filterTag": "태그 {{tag}}(으)로 필터링"
+  },
   "folderTable": {
     "showAs": "보기 방식",
     "list": "목록",
@@ -2797,5 +2808,11 @@
     "kept": "잠금을 해제하면 고른 사진이나 파일로 이어서 진행합니다.",
     "preparing": "고른 사진을 준비하는 중…",
     "coverChanged": "보관함이 잠긴 동안 이 페이지의 표지가 바뀌어, 고른 사진은 쓰이지 않았습니다."
+  },
+  "spaceHome": {
+    "offline": "오프라인",
+    "switchSpace": "스페이스 전환",
+    "openFolder": "폴더 열기",
+    "pageCount": "페이지: {{count}}"
   }
 }

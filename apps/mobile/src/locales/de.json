@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Seitenaktionen"
   },
+  "pageScreen": {
+    "showDraft": "Entwurf anzeigen",
+    "showPublished": "Veröffentlichte Version anzeigen"
+  },
   "trash": {
     "title": "Papierkorb",
     "kept": "Jedes Element wird nach {{days}} Tagen endgültig gelöscht.",
@@ -2025,6 +2029,13 @@
     "tags": "Tags",
     "searchTag": "{{query}} suchen"
   },
+  "searchChips": {
+    "filters": "Filter",
+    "allSpaces": "Alle Bereiche",
+    "thisSpace": "Dieser Bereich",
+    "onlyIn": "Nur {{space}}",
+    "filterTag": "Nach Tag {{tag}} filtern"
+  },
   "folderTable": {
     "showAs": "Anzeigen als",
     "list": "Liste",
@@ -2797,5 +2808,11 @@
     "kept": "Entsperre, um mit dem gewählten Foto oder der gewählten Datei weiterzumachen.",
     "preparing": "Das gewählte Foto wird vorbereitet…",
     "coverChanged": "Das Titelbild dieser Seite wurde geändert, während der Tresor gesperrt war, daher wurde das gewählte Foto nicht verwendet."
+  },
+  "spaceHome": {
+    "offline": "Offline",
+    "switchSpace": "Bereich wechseln",
+    "openFolder": "Ordner öffnen",
+    "pageCount": "Seiten: {{count}}"
   }
 }

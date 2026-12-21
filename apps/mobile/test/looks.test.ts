@@ -264,4 +264,31 @@ describe('a page’s cover', () => {
       coverHtml({ banner: theme, bannerImage: null, iconImage: null }, null, words),
     ).not.toContain('badge');
   });
+
+  it('draws a band only for a banner that is set, not the palette’s own (#1502)', () => {
+    const words = { badgeEmoji: 'Page emoji {{emoji}}', badgeImage: 'Page image' };
+    const theme = { kind: 'theme' } as const;
+    expect(coverHtml({ banner: theme, bannerImage: null, iconImage: null }, null, words)).toBe('');
+    const badgeOnly = coverHtml({ banner: theme, bannerImage: null, iconImage: null }, '🌱', words);
+    expect(badgeOnly).toContain('class="cover bare"');
+    expect(badgeOnly).not.toContain('style=');
+    expect(badgeOnly).toContain('aria-label="Page emoji 🌱"');
+    const preset = coverHtml(
+      { banner: { kind: 'preset', name: 'ocean' }, bannerImage: null, iconImage: null },
+      null,
+      words,
+    );
+    expect(preset).toContain(PRESETS.ocean);
+    // An image banner not fetched yet keeps its band's place, in the palette's colours.
+    const waiting = coverHtml(
+      {
+        banner: { kind: 'image', attachmentId: 'band' as never, focal: 30 },
+        bannerImage: null,
+        iconImage: null,
+      },
+      null,
+      words,
+    );
+    expect(waiting).toContain('background:var(--cover);');
+  });
 });

@@ -43,6 +43,7 @@ import {
   type PagesTools,
 } from './PagesTab';
 import { useResumePicks } from './resumed-picks';
+import { pageTabBar } from './page-tab-bar';
 import { SearchTab } from './SearchTab';
 import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
@@ -707,12 +708,14 @@ export function SignedInTabs({
               >
                 <Tab.Screen
                   name="Pages"
-                  options={{
+                  options={({ route }) => ({
+                    // Hidden while a page is open, its own bar in its place (#1502).
+                    ...pageTabBar(route),
                     title: words.pages.tab,
                     headerShown: false,
                     tabBarButtonTestID: 'tab-pages',
                     tabBarIcon: tabIcon(TAB_ICONS.Pages),
-                  }}
+                  })}
                 >
                   {() => (
                     // Adding an assistant (#1274) asks for a recent sign-in, as the You tab's screens do.
@@ -725,6 +728,8 @@ export function SignedInTabs({
                   name="Search"
                   options={{
                     title: words.search.title,
+                    // The field at the top stands for a title (#1503).
+                    headerShown: false,
                     tabBarButtonTestID: 'tab-search',
                     tabBarIcon: tabIcon(TAB_ICONS.Search),
                   }}

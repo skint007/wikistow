@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "ページの操作"
   },
+  "pageScreen": {
+    "showDraft": "下書きを表示",
+    "showPublished": "公開版を表示"
+  },
   "trash": {
     "title": "ゴミ箱",
     "kept": "各アイテムは {{days}} 日後に完全に削除されます。",
@@ -2025,6 +2029,13 @@
     "tags": "タグ",
     "searchTag": "{{query}} を検索"
   },
+  "searchChips": {
+    "filters": "フィルター",
+    "allSpaces": "すべてのスペース",
+    "thisSpace": "このスペース",
+    "onlyIn": "{{space}} のみ",
+    "filterTag": "タグ {{tag}} で絞り込む"
+  },
   "folderTable": {
     "showAs": "表示形式",
     "list": "リスト",
@@ -2797,5 +2808,11 @@
     "kept": "ロックを解除すると、選んだ写真やファイルで続けます。",
     "preparing": "選んだ写真を準備しています…",
     "coverChanged": "保管庫がロックされている間にこのページのカバーが変更されたため、選んだ写真は使われませんでした。"
+  },
+  "spaceHome": {
+    "offline": "オフライン",
+    "switchSpace": "スペースを切り替え",
+    "openFolder": "フォルダーを開く",
+    "pageCount": "ページ: {{count}}"
   }
 }

@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Acciones de la página"
   },
+  "pageScreen": {
+    "showDraft": "Ver borrador",
+    "showPublished": "Ver versión publicada"
+  },
   "trash": {
     "title": "Papelera",
     "kept": "Cada elemento se borra para siempre tras {{days}} días.",
@@ -2025,6 +2029,13 @@
     "tags": "Etiquetas",
     "searchTag": "Buscar {{query}}"
   },
+  "searchChips": {
+    "filters": "Filtros",
+    "allSpaces": "Todos los espacios",
+    "thisSpace": "Este espacio",
+    "onlyIn": "Solo {{space}}",
+    "filterTag": "Filtrar por la etiqueta {{tag}}"
+  },
   "folderTable": {
     "showAs": "Mostrar como",
     "list": "Lista",
@@ -2797,5 +2808,11 @@
     "kept": "Desbloquea para seguir con la foto o el archivo que elegiste.",
     "preparing": "Preparando la foto que elegiste…",
     "coverChanged": "La portada de esta página cambió mientras la bóveda estaba bloqueada, así que no se usó la foto que elegiste."
+  },
+  "spaceHome": {
+    "offline": "Sin conexión",
+    "switchSpace": "Cambiar de espacio",
+    "openFolder": "Abrir carpeta",
+    "pageCount": "Páginas: {{count}}"
   }
 }

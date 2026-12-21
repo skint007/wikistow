@@ -1,7 +1,8 @@
 // What a page offers, as Navigation B lays it out (#1013): a bar at the
-// bottom of the page with History, Comment, Share and Edit, and Publish
-// where the web puts it, beside Edit; and a "…" menu after them that
-// gathers the rest, as the web page's own "…" menu does (`$pageId.tsx`).
+// bottom of the page, in the tab bar's place, with History, Comment and
+// Share as icons and Edit filled, with its label; and a "…" menu in the
+// header that gathers the rest, Publish and the Published / Draft switch
+// first (#1502), as the web page's own "…" menu does (`$pageId.tsx`).
 // Each issue that brings an action adds one entry; until then nothing
 // shows for it, so the bar holds only what works.
 
@@ -30,7 +31,10 @@ export type PageAction = {
   busy?: boolean;
   /** Not to be pressed now, as while another action runs on the page: shown dimmed. */
   disabled?: boolean;
-  /** The bar's main action, drawn filled, as the web's Publish is. */
+  /**
+   * The bar's main action, Edit, drawn filled with its label (#1502); the
+   * bar's others are drawn as their icons alone, their label spoken.
+   */
   primary?: boolean;
   /** Drawn in the problem colour in the menu, as the web's Delete is. */
   destructive?: boolean;
@@ -55,7 +59,10 @@ export const ORDER = {
   edit: 40,
   // Where Edit is for a copy of another page, which has no draft to edit until detached.
   detach: 45,
+  // The menu's first, where the bar's order put them before (#1502).
   publish: 50,
+  // The Published / Draft switch, after Publish, as the web's pills sit after its toolbar.
+  view: 55,
   // The "…" menu, top to bottom, as the web's menu lists them.
   // The assistant (#1274), which the web's page header has: first, as it is there.
   assistant: 95,
@@ -105,23 +112,26 @@ export function arranged(
 /** The bar's measures in points, as `PageBar` draws it: they decide what fits (`fitted`). */
 export const BAR = {
   /** Between the bar's edge and its first and last item. */
-  edge: 8,
+  edge: 12,
   /** Between two items. */
   gap: 8,
-  /** Inside an item, on each side of its label. */
-  inset: 4,
-  /** The icon above a label. */
-  icon: 22,
-  /** The "…" item. */
-  more: 48,
-  /** The narrowest an item is, so each stays a whole tap target (Android's 48dp, over iOS's 44pt). */
+  /** Inside the primary item, on each side of its icon and label. */
+  inset: 16,
+  /** The icon beside the primary item's label. */
+  icon: 20,
+  /** Between the primary item's icon and its label. */
+  between: 6,
+  /**
+   * An icon-only item's width, and the narrowest any item is, so each stays
+   * a whole tap target (Android's 48dp, over iOS's 44pt).
+   */
   target: 48,
 } as const;
 
 /**
- * The bar's actions that go to the "…" menu first when their labels don't
- * all fit (#1488), by ID. Anything else on the bar goes after them, from
- * the left; the primary action, Publish, never goes.
+ * The bar's actions that go to the "…" menu first when the primary one's
+ * label doesn't fit beside them (#1488), by ID. Anything else on the bar
+ * goes after them, from the left; the primary action, Edit, never goes.
  */
 const GIVES_WAY: readonly string[] = ['history', 'share', 'comment'];
 
@@ -139,14 +149,15 @@ export type Fitted = {
 };
 
 /**
- * The bar laid out in `room` points, with each label's width as drawn
- * (`labelWidth`, undefined while it isn't measured): each item as wide as
- * its label, so a short one leaves room for a long one, and what still
- * doesn't fit moved to the "…" menu, rather than shrunk or cut short.
- * Each item is at least a whole tap target wide (`BAR.target`). Null until
- * the bar and every label have been measured: the bar is drawn as before
- * then. A primary action alone too wide for the bar, as at the largest
- * text sizes, stays on it, cut short.
+ * The bar laid out in `room` points, with each primary label's width as
+ * drawn (`labelWidth`, undefined while it isn't measured): the others are
+ * icons alone, a tap target wide (`BAR.target`); a primary item is as wide
+ * as its icon and label, and what still doesn't fit beside it moved to the
+ * "…" menu, rather than shrinking its label or cutting it short. Null
+ * until the bar and every primary label have been measured: the bar is
+ * drawn as before then. A primary action alone too wide for the bar, as at
+ * the largest text sizes, stays on it, cut short. The room left over goes
+ * to the primary items.
  */
 export function fitted(
   bar: readonly PageAction[],
@@ -157,22 +168,21 @@ export function fitted(
   if (!(room > 0)) return null;
   const widths = new Map<string, number>();
   for (const action of bar) {
+    if (!action.primary) {
+      widths.set(action.id, BAR.target);
+      continue;
+    }
     const label = labelWidth(action.label);
     if (label === undefined) return null;
-    widths.set(action.id, Math.max(Math.max(label, BAR.icon) + 2 * BAR.inset, BAR.target));
+    widths.set(action.id, Math.max(BAR.icon + BAR.between + label + 2 * BAR.inset, BAR.target));
   }
   const staying = [...bar];
   const moved = new Set<string>();
-  const needs = () => {
-    const more = menu.length + moved.size > 0;
-    const items = staying.length + (more ? 1 : 0);
-    return (
-      2 * BAR.edge +
-      staying.reduce((sum, { id }) => sum + (widths.get(id) ?? 0), 0) +
-      (more ? BAR.more : 0) +
-      BAR.gap * Math.max(0, items - 1)
-    );
-  };
+  // The "…" is the header's (#1502): the bar holds its own items alone.
+  const needs = () =>
+    2 * BAR.edge +
+    staying.reduce((sum, { id }) => sum + (widths.get(id) ?? 0), 0) +
+    BAR.gap * Math.max(0, staying.length - 1);
   const rank = ({ id }: PageAction) => {
     const at = GIVES_WAY.indexOf(id);
     return at === -1 ? GIVES_WAY.length : at;
@@ -188,10 +198,19 @@ export function fitted(
     staying.splice(staying.indexOf(next), 1);
     moved.add(next.id);
   }
-  const share = staying.length > 0 ? Math.max(0, room - needs()) / staying.length : 0;
+  // What is left over goes to the primary items, else evenly to them all.
+  const growing = staying.some(({ primary }) => primary)
+    ? staying.filter(({ primary }) => primary)
+    : staying;
+  const share = growing.length > 0 ? Math.max(0, room - needs()) / growing.length : 0;
   return {
     bar: staying,
     menu: [...bar.filter(({ id }) => moved.has(id)), ...menu],
-    widths: new Map(staying.map(({ id }) => [id, (widths.get(id) ?? 0) + share])),
+    widths: new Map(
+      staying.map(({ id }) => [
+        id,
+        (widths.get(id) ?? 0) + (growing.some((each) => each.id === id) ? share : 0),
+      ]),
+    ),
   };
 }
