@@ -2797,5 +2797,11 @@
     "kept": "Desbloquea para seguir con la foto o el archivo que elegiste.",
     "preparing": "Preparando la foto que elegiste…",
     "coverChanged": "La portada de esta página cambió mientras la bóveda estaba bloqueada, así que no se usó la foto que elegiste."
+  },
+  "spaceHome": {
+    "offline": "Sin conexión",
+    "switchSpace": "Cambiar de espacio",
+    "openFolder": "Abrir carpeta",
+    "pageCount": "Páginas: {{count}}"
   }
 }

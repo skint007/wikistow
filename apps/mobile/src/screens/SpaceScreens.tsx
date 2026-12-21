@@ -16,9 +16,7 @@ import { iconImage, refusalText } from '../image-prep';
 import { storedImage } from '../looks';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -26,7 +24,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { initials, isolated, openedName, shown, type Tree } from '../pages';
 import { groupName, named, sharingMessage } from '../sharing';
 import {
@@ -54,6 +51,7 @@ import { showNotice } from './Notice';
 import { ownerWorkChanged } from './PendingOwnerWork';
 import { Button, Problem } from './parts';
 import { useResumedLook } from './resumed-look';
+import { showPlace } from './space-place';
 import {
   live,
   shownData,
@@ -259,7 +257,8 @@ function EmojiTile({
 
 /**
  * New space, as the web's rail makes one: a name, and an emoji the web's
- * Name and look… would give it. It needs the server. Made, it opens.
+ * Name and look… would give it. It needs the server. Made, the Pages
+ * tab shows it.
  */
 export function NewSpaceScreen({
   navigation,
@@ -284,10 +283,9 @@ export function NewSpaceScreen({
       });
       tools.keepSpace(spaceId);
       await spacesChanged(queries);
-      leave(navigation, route.key, {
-        name: 'Tree',
-        params: { spaceId, folderId: null, title: shown(typed) },
-      });
+      // The Pages tab shows it, as the switcher would (#1501).
+      showPlace(tools, { spaceId, folderId: null });
+      leave(navigation, route.key);
     });
   return (
     <Form>
@@ -805,7 +803,7 @@ export function DeleteSpaceScreen({
   );
 }
 
-const actionLabel = (words: Words, action: SpaceAction) => {
+export const actionLabel = (words: Words, action: SpaceAction) => {
   switch (action) {
     case 'moveUp':
       return words.spaces.moveUp;
@@ -822,92 +820,22 @@ const actionLabel = (words: Words, action: SpaceAction) => {
   }
 };
 
-/** A sheet of a space's actions, as the tree's sheets draw them; one that can't run now is dimmed, saying why. */
-function ActionSheet({
-  words,
-  title,
-  offers,
-  waiting = false,
-  pick,
-  close,
-}: {
-  words: Words;
-  title: string;
-  offers: readonly SpaceOffer[];
-  /** Still working out what it offers: a spinner under what it offers so far. */
-  waiting?: boolean;
-  pick: (action: SpaceAction) => void;
-  close: () => void;
-}) {
-  const styles = useStyles();
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal visible transparent animationType="slide" onRequestClose={close}>
-      <View style={styles.backdrop}>
-        <Pressable style={styles.grow} accessibilityLabel={words.edit.cancel} onPress={close} />
-        <View
-          testID="space-sheet"
-          style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
-        >
-          <Text style={styles.sheetTitle} accessibilityRole="header" numberOfLines={2}>
-            {title}
-          </Text>
-          {offers.map(({ action, held }) => (
-            <Pressable
-              key={action}
-              testID={`space-${action}`}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: held !== null }}
-              accessibilityHint={held ? words.manage.needsConnection : undefined}
-              disabled={held !== null}
-              onPress={() => {
-                close();
-                pick(action);
-              }}
-              style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-            >
-              <Text
-                style={[
-                  styles.itemText,
-                  action === 'delete' && styles.destructive,
-                  held !== null && styles.off,
-                ]}
-              >
-                {actionLabel(words, action)}
-              </Text>
-              {held && <Text style={styles.hint}>{words.manage.needsConnection}</Text>}
-            </Pressable>
-          ))}
-          {waiting && (
-            <ActivityIndicator
-              style={styles.item}
-              color={colors.primary}
-              accessibilityLabel={words.pages.loading}
-            />
-          )}
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
 /**
  * Move up and Move down for a space in the spaces list, from a long press
- * on its row, as the web's rail tile menu offers them. The list shows the
- * new order at once, and puts the old one back if saving it fails, saying so.
+ * on its row in the space switcher (#1501), as the web's rail tile menu
+ * offers them: what can be offered now, each dimmed while it can't run,
+ * and the move itself. The list shows the new order at once, and puts the
+ * old one back if saving it fails, saying so.
  */
-export function SpaceOrderSheet({
-  tools,
-  spaceId,
-  title,
-  close,
-}: {
-  tools: PagesTools;
-  spaceId: SpaceId;
-  title: string;
-  close: () => void;
-}) {
+export function useSpaceOrder(
+  tools: PagesTools,
+  spaceId: SpaceId,
+): {
+  offers: readonly SpaceOffer[];
+  /** Still asking for the home space: a spinner under what it offers so far. */
+  waiting: boolean;
+  move: (action: 'moveUp' | 'moveDown') => Promise<void>;
+} {
   const queries = useQueryClient();
   const { homeId, asking } = useHomeSpace(tools);
   const offline = useOffline(tools);
@@ -926,11 +854,8 @@ export function SpaceOrderSheet({
   // moves to or from the first place until it is known.
   // A failed ask leaves it unknown: what doesn't touch the first place is offered.
   const waiting = asking && !offline && index >= 0;
-  // Gone from the list, or nothing to offer: no sheet.
-  useEffect(() => {
-    if (offers.length === 0 && !waiting) close();
-  }, [offers.length, waiting, close]);
-  const move = async (step: -1 | 1) => {
+  const move = async (action: 'moveUp' | 'moveDown') => {
+    const step = action === 'moveUp' ? -1 : 1;
     const before = queries.getQueryData<Space[]>(SPACES_KEY);
     const from = before?.findIndex((each) => each.id === spaceId) ?? -1;
     if (!before || from < 0 || !live(tools)) return;
@@ -948,17 +873,7 @@ export function SpaceOrderSheet({
       void queries.invalidateQueries({ queryKey: SPACES_KEY });
     }
   };
-  if (offers.length === 0 && !waiting) return null;
-  return (
-    <ActionSheet
-      words={tools.words}
-      title={title}
-      offers={offers}
-      waiting={waiting}
-      pick={(action) => void move(action === 'moveUp' ? -1 : 1)}
-      close={close}
-    />
-  );
+  return { offers, waiting, move };
 }
 
 /** What the space's own actions at the top of its tree open. */
@@ -1060,25 +975,5 @@ const useStyles = themed((colors) => ({
     gap: space.small,
     marginTop: space.small,
   },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
-  sheet: {
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: space.medium,
-    paddingTop: space.medium,
-    gap: space.small,
-  },
-  sheetTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: colors.foreground,
-    marginBottom: space.small,
-  },
-  item: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.small },
-  itemText: { fontSize: 16, color: colors.foreground },
-  destructive: { color: colors.problem },
-  off: { color: colors.muted },
   pressed: { backgroundColor: colors.background },
-  hint: { fontSize: 14, lineHeight: 20, color: colors.muted },
 }));

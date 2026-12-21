@@ -54,40 +54,6 @@ function firstLine(comment: Row['latest'], words: Words): string {
 }
 
 /**
- * New comments' row atop the Pages tab, as the web's rail has its
- * Comments: how many threads have something new, which opens the list.
- */
-export function NewCommentsRow({ onPress, ...reading }: Reading & { onPress: () => void }) {
-  const colors = useColors();
-  const styles = useStyles();
-  const { words } = reading.tools;
-  const { data: rows } = useNewComments(reading);
-  const count = rows?.length ?? 0;
-  return (
-    <Pressable
-      testID="new-comments"
-      accessibilityRole="button"
-      accessibilityLabel={
-        count > 0
-          ? filled(words.comments.buttonNew, { label: `${words.comments.newTitle} ${count}` })
-          : words.comments.newTitle
-      }
-      onPress={onPress}
-      style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
-    >
-      <Ionicons name="chatbubbles-outline" size={22} color={colors.primary} />
-      <Text style={styles.entryName}>{words.comments.newTitle}</Text>
-      {count > 0 && (
-        <Text style={styles.badge} testID="new-comments-count">
-          {count}
-        </Text>
-      )}
-      <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-    </Pressable>
-  );
-}
-
-/**
  * New comments, grouped by space, newest first, as the web's Comments
  * page lists them. Each row opens the page with its thread, in the view of
  * the thread's audience; opening it marks the page's comments seen.
@@ -236,29 +202,4 @@ const useStyles = themed((colors) => ({
   title: { flex: 1, fontSize: 16, fontWeight: '700', color: colors.foreground },
   small: { fontSize: 13, color: colors.muted },
   line: { fontSize: 14, color: colors.muted },
-  entry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.medium,
-    minHeight: 52,
-    paddingHorizontal: space.medium,
-    marginBottom: space.small,
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  entryName: { flex: 1, fontSize: 16, fontWeight: '600', color: colors.foreground },
-  badge: {
-    minWidth: 24,
-    textAlign: 'center',
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.onPrimary,
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    overflow: 'hidden',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
 }));

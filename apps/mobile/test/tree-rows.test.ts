@@ -139,4 +139,78 @@ describe('treeRows', () => {
     ).toEqual(['p-deep']);
     expect(marked('reader', share)).toEqual([]);
   });
+
+  it('opens the folders named open in place, what is in them indented under them (#1501)', () => {
+    const rows = treeRows(garden('owner'), null, '', library, UNNAMED, [], new Set(['f-veg']));
+    expect(rows.map(({ id, level, open }) => ({ id, level, open }))).toEqual([
+      { id: 'f-herbs', level: 0, open: false },
+      { id: 'f-veg', level: 0, open: true },
+      { id: 'f-roots', level: 1, open: false },
+      { id: 'p-plan', level: 0, open: false },
+      { id: 'p-blank', level: 0, open: false },
+    ]);
+    // A folder named open inside one that isn't stays out of sight.
+    expect(
+      ids(treeRows(garden('owner'), null, '', library, UNNAMED, [], new Set(['f-roots']))),
+    ).toEqual(['f-herbs', 'f-veg', 'p-plan', 'p-blank']);
+    expect(
+      ids(treeRows(garden('owner'), null, '', library, UNNAMED, [], new Set(['f-veg', 'f-roots']))),
+    ).toEqual(['f-herbs', 'f-veg', 'f-roots', 'p-beets', 'p-carrots', 'p-plan', 'p-blank']);
+  });
+
+  it('opens the folders around a filter’s matches, whatever is named open', () => {
+    const rows = treeRows(garden('owner'), null, 'basil', library, UNNAMED, [], new Set(['f-veg']));
+    expect(rows.map(({ id, open }) => ({ id, open }))).toEqual([
+      { id: 'f-herbs', open: true },
+      { id: 'p-basil', open: false },
+    ]);
+  });
+
+  it('counts the pages under each folder, at any depth', () => {
+    const rows = treeRows(garden('owner'), null, '', library, UNNAMED, [], new Set(['f-veg']));
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.pages]))).toEqual({
+      'f-herbs': 1,
+      'f-veg': 2,
+      'f-roots': 2,
+      'p-plan': 0,
+      'p-blank': 0,
+    });
+  });
+
+  it('never opens a folder met again, in a tree that lies about its folders', () => {
+    const looped = {
+      space: { id: 's1', role: 'owner', metadata: named('Garden') },
+      shares: [],
+      folders: [folder('f-a', 'f-b', 'A'), folder('f-b', 'f-a', 'B')],
+      pages: [page('p-x', 'f-b', 'Leek')],
+    } as unknown as Tree;
+    const rows = treeRows(
+      looped,
+      'f-a' as never,
+      '',
+      library,
+      UNNAMED,
+      [],
+      new Set(['f-a', 'f-b']),
+    );
+    expect(rows.map(({ id, open, pages }) => ({ id, open, pages }))).toEqual([
+      { id: 'f-b', open: true, pages: 1 },
+      // Met again under the folder it holds: closed, and counted as nothing.
+      { id: 'f-a', open: false, pages: 0 },
+      { id: 'p-x', open: false, pages: 0 },
+    ]);
+  });
+
+  it('marks a page never published as a draft, for those who edit there', () => {
+    const extra = [
+      page('p-changed', null, 'Changed', { draftChanges: true }),
+      page('p-new', null, 'Never published', { publishedHead: null }),
+    ];
+    const drafts = (role: string) =>
+      treeRows(garden(role, [], extra), null, '', library, UNNAMED, [])
+        .filter((row) => row.draft)
+        .map((row) => row.id);
+    expect(drafts('editor')).toEqual(['p-new']);
+    expect(drafts('reader')).toEqual([]);
+  });
 });

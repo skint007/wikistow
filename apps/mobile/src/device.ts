@@ -982,6 +982,21 @@ export function folderChoicesNote(): PlainNote {
   };
 }
 
+/** Each person's last place in the Pages tab, kept on this phone (`LastPlaces`, #1501). */
+export function lastPlacesNote(): PlainNote {
+  const file = new File(Paths.document, 'last-places.json');
+  return {
+    read: () => (file.exists ? file.textSync() : null),
+    write: (text) => {
+      if (!file.exists) file.create();
+      file.writeSync(text);
+    },
+    clear: () => {
+      if (file.exists) file.delete();
+    },
+  };
+}
+
 /** The library plugins turned off on this phone only, by person (`PluginsOffHere`, #1383). */
 export const pluginsOffHere = new PluginsOffHere({
   read: () => {

@@ -2797,5 +2797,11 @@
     "kept": "Unlock to go on with the photo or file you chose.",
     "preparing": "Getting the photo you chose ready…",
     "coverChanged": "This page’s cover changed while the vault was locked, so the photo you chose wasn’t used."
+  },
+  "spaceHome": {
+    "offline": "Offline",
+    "switchSpace": "Switch space",
+    "openFolder": "Open folder",
+    "pageCount": "Pages: {{count}}"
   }
 }

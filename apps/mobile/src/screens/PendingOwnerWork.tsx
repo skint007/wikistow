@@ -28,6 +28,7 @@ import { useColors } from '../theme';
 import { filled } from '../words';
 import type { PagesParams, PagesTools } from './PagesTab';
 import { askAgain } from './OwnerConfirm';
+import { showPlace } from './space-place';
 import { SmallButton, useStyles, useLive, usePeople, useSignedOutOn } from './sharing-parts';
 
 /** The owner work's queries: apart from `sharing`, so changing access doesn't work it all out again at once. */
@@ -228,7 +229,8 @@ export function PendingOwnerWork({
                     if (confirming) {
                       // Asks again, even if the person put the question off.
                       askAgain(ctx, spaceId);
-                      navigation.push('Tree', { spaceId, folderId: null, title });
+                      // The Pages tab shows the space, where its top asks (#1501).
+                      showPlace(tools, { spaceId, folderId: null });
                     } else navigation.push('Members', { spaceId });
                   }}
                 >

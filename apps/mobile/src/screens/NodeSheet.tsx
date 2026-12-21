@@ -92,7 +92,7 @@ export function NodeSheet({
 }: {
   tools: PagesTools;
   acting: Acting;
-  /** The space's own actions, at its top (`ExtraItem`). */
+  /** More actions: the space's own at its top, or Open folder (`ExtraItem`). */
   extra?: readonly ExtraItem[];
   offered: readonly Offered[];
   /** For a folder, its name as written, which Rename… starts from. */
