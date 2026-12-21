@@ -89,6 +89,7 @@ export function wordsFor(language: string): Words {
     pageRename: { ...en.pageRename, ...catalog.pageRename },
     sharing: { ...en.sharing, ...catalog.sharing },
     pageActions: { ...en.pageActions, ...catalog.pageActions },
+    pageScreen: { ...en.pageScreen, ...catalog.pageScreen },
     reader: { ...en.reader, ...catalog.reader },
     trash: { ...en.trash, ...catalog.trash },
     pageView: { ...en.pageView, ...catalog.pageView },

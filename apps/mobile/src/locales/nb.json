@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Sidehandlinger"
   },
+  "pageScreen": {
+    "showDraft": "Vis utkast",
+    "showPublished": "Vis publisert versjon"
+  },
   "trash": {
     "title": "Papirkurv",
     "kept": "Hvert element slettes for godt etter {{days}} dager.",

@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Page actions"
   },
+  "pageScreen": {
+    "showDraft": "Show draft",
+    "showPublished": "Show published version"
+  },
   "trash": {
     "title": "Trash",
     "kept": "Each item is deleted for good after {{days}} days.",

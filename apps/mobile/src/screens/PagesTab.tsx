@@ -102,6 +102,10 @@ import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { usePageIcon } from './page-icon';
 import { PageNotices } from './PageNotices';
+import { pageHeaderOptions } from './PageHeader';
+import { StatePills } from './StatePills';
+import { statePills } from '../state-pills';
+import { placePath } from '../page-place';
 import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
@@ -149,6 +153,7 @@ import {
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
   linkedPages,
+  noteLink,
   outsideLink,
   ownLink,
   pageDocument,
@@ -1949,8 +1954,16 @@ function useOwnRefusals(queries: QueryClient, queryKey: readonly unknown[]): Ref
   return useSyncExternalStore(subscribe, () => refusalsOf(cache, hash));
 }
 
-/** The page's actions offered while no version of it shows (#1298). */
-const WITHOUT_VERSION: ReadonlySet<string> = new Set(['edit', 'in-browser']);
+/**
+ * The page's actions offered while no version of it shows (#1298): Edit,
+ * Open in browser, and the switch, which went with the pills (#1502).
+ */
+const WITHOUT_VERSION: ReadonlySet<string> = new Set([
+  'edit',
+  'in-browser',
+  'view-draft',
+  'view-published',
+]);
 
 /** A page with no link table. */
 const NO_TABLE: ReadonlyMap<string, string> = new Map();
@@ -2155,6 +2168,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [opened, script, library],
   );
   const showProperties = useShowProperties();
+  // The version's state under its title (#1502), as the version opened.
+  const shownState = useMemo(
+    () => (opened?.kind === 'page' ? statePills(words, opened) : []),
+    [opened, words],
+  );
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
   const shownEmoji = listed ? listed.emoji : emoji;
@@ -2195,6 +2213,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               table,
               moved: movedPlaces,
               showProperties,
+              state: shownState,
               palette: drawnPalette,
               theme: drawnTheme,
               words: {
@@ -2227,6 +2246,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       table,
       movedPlaces,
       showProperties,
+      shownState,
       words,
       library,
     ],
@@ -2269,12 +2289,25 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
   );
+  // Where the page is, which the header says in place of its title (#1502).
+  const place = useMemo(
+    () => (tree.data ? placePath(tree.data, pageId, unnamedIn(words)) : []),
+    [tree.data, pageId, words],
+  );
   useEffect(() => {
     // Not the name of a draft, or a page, the server took away; nor, till
     // it is checked again, of one checked under keys trusted no more (#1348),
-    // whose title the tree gave from the same version.
-    navigation.setOptions({ title: gone || refusedHere || unchecked ? '' : shown(shownTitle) });
-  }, [navigation, gone, refusedHere, unchecked, shownTitle]);
+    // whose title the tree gave from the same version. Nor where it was.
+    const hidden = gone || refusedHere || unchecked;
+    navigation.setOptions({
+      title: hidden ? '' : shown(shownTitle),
+      ...pageHeaderOptions({
+        path: hidden ? [] : place,
+        words,
+        back: navigation.canGoBack() ? () => navigation.goBack() : null,
+      }),
+    });
+  }, [navigation, gone, refusedHere, unchecked, shownTitle, place, words]);
   // A question open when the screen turns to another page (from Search),
   // or the server takes this one away, goes unanswered; so does one open
   // as whom the phone trusts narrows, which names the page by a title
@@ -2700,6 +2733,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // its own script can send: Android hands a frame's navigations here as
     // the page's, and a plugin mustn't follow the page's links.
     if (pluginsIn() && !tapped) return false;
+    // A note under the title says its hint (#1502), as its pill did.
+    const note = noteLink(url, shownState);
+    if (note?.kind === 'note' && note.hint !== null) {
+      Alert.alert(note.label, note.hint);
+      return false;
+    }
     // A tag's search, a code block's Copy (`reader-links.ts`).
     if (
       followReaderLink(url, {
@@ -2761,7 +2800,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             <PageNotices
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
-              onSwitch={(next) => navigation.setParams({ view: next })}
               cancel={tickedWaits ? words.reading.undo : words.pagePublish.cancel}
               // None while the draft waits for ticks to be saved first, as the
               // web's page shows none: a flush under way may queue it again.
@@ -2877,6 +2915,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
                       {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
                     </Text>
+                    {/* The reader draws its own; here, as the page opened. */}
+                    {openedState && <StatePills pills={statePills(words, openedState)} />}
                     <Text style={styles.hint}>
                       {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
                     </Text>

@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "ページの操作"
   },
+  "pageScreen": {
+    "showDraft": "下書きを表示",
+    "showPublished": "公開版を表示"
+  },
   "trash": {
     "title": "ゴミ箱",
     "kept": "各アイテムは {{days}} 日後に完全に削除されます。",

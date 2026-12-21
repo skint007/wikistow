@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "페이지 작업"
   },
+  "pageScreen": {
+    "showDraft": "초안 보기",
+    "showPublished": "게시된 버전 보기"
+  },
   "trash": {
     "title": "휴지통",
     "kept": "각 항목은 {{days}}일 후에 영구 삭제됩니다.",

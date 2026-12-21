@@ -1,8 +1,10 @@
 // **Show properties**, as the web's Settings have it
 // (`packages/ui/src/page/properties-shown.ts`): whether a page's Properties
-// box starts open, rather than collapsed to one line. Off by default. Kept
-// on the phone (`showPropertiesChoice`), read once and followed by every
-// page shown. Kept apart from the screens, so it runs in Node's tests.
+// box starts open, rather than collapsed to one line. On by default on the
+// phone, where the page screen draws its properties as a panel under the
+// title (#1502); the web's is off. Kept on the phone (`showPropertiesChoice`),
+// read once and followed by every page shown. Kept apart from the screens,
+// so it runs in Node's tests.
 
 /** Where the choice is kept: the phone's store, or a test's. */
 export type ChoiceStore = {
@@ -12,9 +14,9 @@ export type ChoiceStore = {
 
 /** The choice, read once from `store`, and whoever follows it. */
 export class ShowProperties {
-  #on = false;
+  #on = true;
   /** What the phone last kept, which a choice that couldn't be kept goes back to. */
-  #stored = false;
+  #stored = true;
   readonly #listeners = new Set<() => void>();
   readonly #store: ChoiceStore;
   /** The read from the store, which a choice made before it lands outlasts. */
@@ -26,7 +28,8 @@ export class ShowProperties {
     this.read = store.read().then(
       (text) => {
         if (this.#chosen) return;
-        this.#stored = text === '1';
+        // Only a choice of Off, kept, turns it off (#1502).
+        this.#stored = text !== '0';
         this.#set(this.#stored);
       },
       () => {},

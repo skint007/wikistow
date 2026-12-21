@@ -1,19 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { View } from '@wikistow/client';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View as Box } from 'react-native';
 import type { PageNotes } from '../page-notes';
 import { space, themed, useColors } from '../theme';
 
 /**
  * What the page says above its body (`pageNotes`), as the web's pills and
- * notes: Published and Draft, a press on the other one switching to it;
- * Not published yet, whose hint a press says; who edited the draft, when an
- * agent did; that the page moved; that a change waits on this phone.
+ * notes: who edited the draft, when an agent did; its public link; that the
+ * page moved; that a change, or a Publish, waits on this phone. The
+ * version's own pill is under its title, and the Published / Draft switch
+ * in its "…" menu (#1502).
  */
 export function PageNotices({
   notes,
   when,
-  onSwitch,
   onCancelPublish,
   cancel,
   onDiscardFailed = null,
@@ -23,7 +22,6 @@ export function PageNotices({
   notes: PageNotes;
   /** When something was, as the phone writes a day and time. */
   when: (iso: string) => string;
-  onSwitch: (view: View) => void;
   /** Cancel the Publish waiting on this phone, until it is sent. */
   onCancelPublish: (() => void) | null;
   /** The words of Cancel. */
@@ -45,60 +43,14 @@ export function PageNotices({
 }) {
   const styles = useStyles();
   const colors = useColors();
-  const { pills, agent, moved, changedHere, publishWaits, publishFailed } = notes;
-  if (
-    pills.length === 0 &&
-    !agent &&
-    !publicLink &&
-    !moved &&
-    !changedHere &&
-    !publishWaits &&
-    !publishFailed
-  )
+  const { agent, moved, changedHere, publishWaits, publishFailed } = notes;
+  if (!agent && !publicLink && !moved && !changedHere && !publishWaits && !publishFailed)
     return null;
   return (
     // However large the text: the page and its bar stay in reach below.
     <ScrollView style={styles.scroll} contentContainerStyle={styles.notes}>
-      {(pills.length > 0 || agent || publishWaits || publicLink) && (
+      {(agent || publishWaits || publicLink) && (
         <Box style={styles.pills} testID="page-pills">
-          {pills.map((pill) => {
-            if (pill.kind === 'not-published') {
-              return (
-                <Pressable
-                  key={pill.kind}
-                  testID="page-pill-not-published"
-                  accessibilityRole="button"
-                  accessibilityLabel={pill.label}
-                  accessibilityHint={pill.hint}
-                  onPress={() => Alert.alert(pill.label, pill.hint)}
-                  style={styles.pill}
-                >
-                  <Text style={styles.pillLabel}>{pill.label}</Text>
-                </Pressable>
-              );
-            }
-            const view: View = pill.kind;
-            return (
-              <Pressable
-                key={pill.kind}
-                testID={`page-pill-${view}`}
-                accessibilityRole="button"
-                accessibilityLabel={pill.label}
-                accessibilityState={{ selected: pill.current }}
-                disabled={pill.current}
-                onPress={() => onSwitch(view)}
-                style={({ pressed }) => [
-                  styles.pill,
-                  pill.current ? styles.current : styles.other,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={[styles.pillLabel, pill.current && styles.currentLabel]}>
-                  {pill.label}
-                </Text>
-              </Pressable>
-            );
-          })}
           {publishWaits && (
             <Box style={[styles.pill, styles.waits]} testID="page-publish-waits">
               <Text style={[styles.pillLabel, styles.shrink]}>{publishWaits}</Text>
@@ -186,12 +138,9 @@ const useStyles = themed((colors) => ({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  current: { backgroundColor: colors.foreground, borderColor: colors.foreground },
-  other: { backgroundColor: colors.card },
   pressed: { opacity: 0.7 },
   withIcon: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pillLabel: { fontSize: 14, color: colors.muted },
-  currentLabel: { color: colors.background, fontWeight: '600' },
   note: { fontSize: 14, color: colors.muted },
   waits: {
     flexDirection: 'row',

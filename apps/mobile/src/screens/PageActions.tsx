@@ -28,6 +28,7 @@ import { waitingFor } from '../manage';
 import type { PluginCommand, PluginPanel } from '../plugins';
 import { useShareRoot } from './ShareScreen';
 import { useAssistantAction } from './AssistantScreen';
+import { otherViews } from '../state-pills';
 
 /**
  * The page as its actions see it: the screen's tools, where it is, and
@@ -80,8 +81,9 @@ export type PageShown = {
  * Every action the page offers now, for its bar and "…" menu (`PageBar`).
  * An issue that brings one adds its hook here: History, Comments and
  * Share on the bar (#1258, #1259, #1260), Rename, Move and Delete in the
- * menu (#1240–#1242). Each gives its action, or null where it isn't
- * offered, as the web leaves its button out.
+ * menu (#1240–#1242); Publish and the Published / Draft switch in the
+ * menu too, where the page screen's look puts them (#1502). Each gives its
+ * action, or null where it isn't offered, as the web leaves its button out.
  */
 export function usePageActions(shown: PageShown): (PageAction | null)[] {
   return [
@@ -91,6 +93,7 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     useEdit(shown),
     useDetach(shown),
     usePublish(shown),
+    ...useSwitch(shown),
     useDiscard(shown),
     usePublishElsewhere(shown),
     useCopies(shown),
@@ -304,8 +307,9 @@ function useLinked({ tools, page, opened, live }: PageShown): boolean | null {
 }
 
 /**
- * Publish, on the bar beside Edit, where the web's toolbar has it: in the
- * draft, for someone who can publish the page (`pageView`'s `publish`).
+ * Publish, at the top of the "…" menu (#1502; the web's toolbar has it
+ * beside Edit): in the draft, for someone who can publish the page
+ * (`pageView`'s `publish`).
  * Offline, or after a change of the page waiting on this phone, it waits
  * here and goes once that is sent (#331); online it publishes at once,
  * and the page turns to the publication, as the web's does. Online, a
@@ -335,9 +339,8 @@ function usePublish(shown: PageShown): PageAction | null {
     id: 'publish',
     label,
     icon: 'checkmark',
-    place: 'bar',
+    place: 'menu',
     order: ORDER.publish,
-    primary: true,
     busy,
     disabled,
     // A page with a public link publishes online only, after what waits
@@ -509,7 +512,7 @@ function useUnpublish({ tools, page, opened, live, openSheet }: PageShown): Page
 }
 
 /**
- * Detach to edit…, on the bar where Edit is, for a copy of another page
+ * Detach to edit…, on the bar where Edit is, drawn as Edit is, for a copy of another page
  * that this person can publish (`pageView`'s `detach`), as the web's
  * toolbar has it: asked first, with what the web's dialog says, then the
  * copy becomes a page of its own, its draft from its latest publication
@@ -530,6 +533,7 @@ function useDetach(shown: PageShown): PageAction | null {
     icon: 'unlink-outline',
     place: 'bar',
     order: ORDER.detach,
+    primary: true,
     busy,
     disabled,
     waits: live() ? null : words.pagePublish.needsConnection,
@@ -594,15 +598,19 @@ function useComment({ tools, comments, live }: PageShown): PageAction | null {
   };
 }
 
-/** Edit: the draft in the web's editors (`EditScreen`), for someone who can edit it. */
+/**
+ * Edit: the draft in the web's editors (`EditScreen`), for someone who can
+ * edit it. The bar's main action, drawn filled with its label (#1502).
+ */
 function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | null {
   if (!opened?.editable) return null;
   return {
     id: 'edit',
     label: tools.words.edit.edit,
-    icon: 'create-outline',
+    icon: 'pencil',
     place: 'bar',
     order: ORDER.edit,
+    primary: true,
     // The draft, as the web's Edit opens its draft view: back from the
     // editor, the page shows what was typed, with Publish beside Edit.
     run: () => {
@@ -610,6 +618,25 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
       navigation.push('Edit', page);
     },
   };
+}
+
+/**
+ * The Published / Draft switch, in the menu after Publish (#1502), where
+ * the web's other pill switches: Show draft from a publication whose draft
+ * has changes, Show published version from the draft. The page turns to it
+ * as the pill turned it, whether its version shows or not.
+ */
+function useSwitch({ tools, navigation, opened }: PageShown): PageAction[] {
+  if (!opened) return [];
+  const said = tools.words.pageScreen;
+  return otherViews(tools.words, opened).map((view) => ({
+    id: view === 'draft' ? 'view-draft' : 'view-published',
+    label: view === 'draft' ? said.showDraft : said.showPublished,
+    icon: view === 'draft' ? 'document-text-outline' : 'checkmark-circle-outline',
+    place: 'menu',
+    order: ORDER.view,
+    run: () => navigation.setParams({ view }),
+  }));
 }
 
 /**
