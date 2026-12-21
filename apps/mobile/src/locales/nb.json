@@ -2025,6 +2025,13 @@
     "tags": "Tagger",
     "searchTag": "Søk etter {{query}}"
   },
+  "searchChips": {
+    "filters": "Filtre",
+    "allSpaces": "Alle områder",
+    "thisSpace": "Dette området",
+    "onlyIn": "Bare {{space}}",
+    "filterTag": "Filtrer etter taggen {{tag}}"
+  },
   "folderTable": {
     "showAs": "Vis som",
     "list": "Liste",

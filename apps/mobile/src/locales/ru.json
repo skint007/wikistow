@@ -2025,6 +2025,13 @@
     "tags": "Теги",
     "searchTag": "Искать {{query}}"
   },
+  "searchChips": {
+    "filters": "Фильтры",
+    "allSpaces": "Все пространства",
+    "thisSpace": "Это пространство",
+    "onlyIn": "Только {{space}}",
+    "filterTag": "Фильтр по тегу {{tag}}"
+  },
   "folderTable": {
     "showAs": "Показать как",
     "list": "Список",

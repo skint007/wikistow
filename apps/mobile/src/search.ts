@@ -112,6 +112,35 @@ export function runs(marked: Marked): { text: string; match: boolean }[] {
   return out;
 }
 
+/** The most a one-line snippet keeps before its first match. */
+export const ONE_LINE_LEAD = 16;
+
+/**
+ * `marked`, a snippet, for one line of a result (#1503): from the start of
+ * a word shortly before its first match, so the match shows on a phone's
+ * narrow line, with `…` for the text left out. As it is with no match, or
+ * one near its start.
+ */
+export function oneLine(marked: Marked, lead = ONE_LINE_LEAD): Marked {
+  const first = Math.min(...marked.highlights.map(({ start }) => start));
+  // Past an `…` the snippet starts with, which stays.
+  const opening = marked.text.startsWith('…') ? 1 : 0;
+  if (!Number.isFinite(first) || first - opening <= lead) return marked;
+  let from = first - lead;
+  // From the next word's start, where one starts before the match.
+  const gap = marked.text.slice(from, first).search(/\s\S/u);
+  if (gap >= 0) from += gap + 1;
+  // Not inside a character written as two.
+  if (/[\uDC00-\uDFFF]/u.test(marked.text.charAt(from))) from += 1;
+  const shift = from - 1;
+  return {
+    text: `…${marked.text.slice(from)}`,
+    highlights: marked.highlights
+      .filter(({ start }) => start >= from)
+      .map(({ start, end }) => ({ start: start - shift, end: end - shift })),
+  };
+}
+
 /** The calls the Search tab's hints need, from the client library (#1268). */
 export type HintsLibrary = {
   parseSearch: typeof import('@wikistow/client').parseSearch;
@@ -119,6 +148,8 @@ export type HintsLibrary = {
   tagProperties: typeof import('@wikistow/client').tagProperties;
   searchFilter: typeof import('@wikistow/client').searchFilter;
   foldTerm: typeof import('@wikistow/client').foldTerm;
+  toggleSearchFilter: typeof import('@wikistow/client').toggleSearchFilter;
+  isTagFilter: typeof import('@wikistow/client').isTagFilter;
 };
 
 /**
@@ -151,9 +182,70 @@ export function tagShortcuts(
   lib: Pick<HintsLibrary, 'tagProperties' | 'searchFilter' | 'foldTerm'>,
   allowed: Allowed = () => true,
 ): TagShortcut[] {
-  const tags = new Map<string, TagShortcut & { uses: number }>();
-  for (const { doc, properties } of index.pages()) {
-    if (!allowed(doc)) continue;
+  return tagsIn(
+    index.pages().flatMap(({ doc, properties }) => (allowed(doc) ? [properties] : [])),
+    lib,
+  )
+    .slice(0, MOST_TAGS)
+    .map(({ tag, query }) => ({ tag, query }));
+}
+
+/** A tag chip under the search field: its tag as shown, and whether the query filters by it. */
+export type TagChip = { tag: string; on: boolean };
+
+/**
+ * The tag chips under the search field while `query` looks for something
+ * (#1503): the tags it filters by, on, as written, every one, so each can
+ * be taken out; then the tags of the pages it found (`results`), most used
+ * first, as `tagShortcuts` orders them, filling up to `MOST_TAGS` chips. A chip toggles its filter in the query
+ * (`toggleSearchFilter`).
+ */
+export function tagChips(
+  index: PageIndex,
+  results: readonly Pick<Found, 'spaceId' | 'pageId'>[],
+  query: string,
+  lib: Pick<
+    HintsLibrary,
+    'parseSearch' | 'tagProperties' | 'searchFilter' | 'foldTerm' | 'isTagFilter'
+  >,
+): TagChip[] {
+  const chips: TagChip[] = [];
+  const keys = new Set<string>();
+  for (const { key, value } of lib.parseSearch(query).filters) {
+    const tag = value.trim();
+    const folded = tagKey(lib, tag);
+    if (!lib.isTagFilter(key) || keys.has(folded) || shown(tag) !== tag) continue;
+    keys.add(folded);
+    chips.push({ tag, on: true });
+  }
+  const found = results.flatMap(({ spaceId, pageId }) => {
+    const entry = index.page(spaceId, pageId);
+    return entry ? [entry.properties] : [];
+  });
+  for (const { tag, key } of tagsIn(found, lib)) {
+    if (chips.length >= Math.max(MOST_TAGS, keys.size)) break;
+    if (!keys.has(key)) chips.push({ tag, on: false });
+  }
+  return chips;
+}
+
+/** A tag as search compares tags (`hasTag`): whatever its accents and case, without a `#`. */
+const tagKey = (lib: Pick<HintsLibrary, 'foldTerm'>, tag: string) =>
+  lib.foldTerm(tag.trim().replace(/^#/, ''));
+
+/**
+ * The tags of pages with `pages`' properties, most used first, then by
+ * name, each once whatever its accents and case, as first written. A tag
+ * is an item of the page's tags (`tagProperties`), or of a list in them,
+ * as search finds it (`hasTag`); one no search can name, or that shows
+ * otherwise (`shown`), is left out.
+ */
+function tagsIn(
+  pages: Iterable<IndexedProperties>,
+  lib: Pick<HintsLibrary, 'tagProperties' | 'searchFilter' | 'foldTerm'>,
+): (TagShortcut & { key: string })[] {
+  const tags = new Map<string, TagShortcut & { key: string; uses: number }>();
+  for (const properties of pages) {
     // Each tag counts once a page, however often the page has it.
     const here = new Set<string>();
     for (const { value } of lib.tagProperties(properties)) {
@@ -166,18 +258,18 @@ export function tagShortcuts(
         const tag = String(item).trim();
         const query = lib.searchFilter('tag', tag);
         if (query === null || shown(tag) !== tag) continue;
-        // As search compares tags (`hasTag`): whatever their accents and case, without a `#`.
-        const key = lib.foldTerm(tag.replace(/^#/, ''));
+        const key = tagKey(lib, tag);
         if (here.has(key)) continue;
         here.add(key);
         const known = tags.get(key);
         if (known) known.uses += 1;
-        else tags.set(key, { tag, query, uses: 1 });
+        else tags.set(key, { tag, query, key, uses: 1 });
       }
     }
   }
   return [...tags.values()]
     .sort((a, b) => b.uses - a.uses || a.tag.localeCompare(b.tag))
-    .slice(0, MOST_TAGS)
-    .map(({ tag, query }) => ({ tag, query }));
+    .map(({ tag, query, key }) => ({ tag, query, key }));
 }
+
+type IndexedProperties = ReturnType<PageIndex['pages']>[number]['properties'];

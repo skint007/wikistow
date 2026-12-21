@@ -2025,6 +2025,13 @@
     "tags": "태그",
     "searchTag": "{{query}} 검색"
   },
+  "searchChips": {
+    "filters": "필터",
+    "allSpaces": "모든 스페이스",
+    "thisSpace": "이 스페이스",
+    "onlyIn": "{{space}}만",
+    "filterTag": "태그 {{tag}}(으)로 필터링"
+  },
   "folderTable": {
     "showAs": "보기 방식",
     "list": "목록",

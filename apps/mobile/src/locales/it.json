@@ -2025,6 +2025,13 @@
     "tags": "Tag",
     "searchTag": "Cerca {{query}}"
   },
+  "searchChips": {
+    "filters": "Filtri",
+    "allSpaces": "Tutti gli spazi",
+    "thisSpace": "Questo spazio",
+    "onlyIn": "Solo {{space}}",
+    "filterTag": "Filtra per il tag {{tag}}"
+  },
   "folderTable": {
     "showAs": "Mostra come",
     "list": "Elenco",

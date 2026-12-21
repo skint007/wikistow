@@ -2025,6 +2025,13 @@
     "tags": "Tags",
     "searchTag": "Search {{query}}"
   },
+  "searchChips": {
+    "filters": "Filters",
+    "allSpaces": "All spaces",
+    "thisSpace": "This space",
+    "onlyIn": "Only {{space}}",
+    "filterTag": "Filter by tag {{tag}}"
+  },
   "folderTable": {
     "showAs": "Show as",
     "list": "List",

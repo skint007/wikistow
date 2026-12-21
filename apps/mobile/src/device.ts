@@ -507,6 +507,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       tagProperties: client.tagProperties,
       searchFilter: client.searchFilter,
       foldTerm: client.foldTerm,
+      toggleSearchFilter: client.toggleSearchFilter,
+      isTagFilter: client.isTagFilter,
     },
     folderTable: {
       inFolderOrder: client.inFolderOrder,

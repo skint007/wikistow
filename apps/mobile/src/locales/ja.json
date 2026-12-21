@@ -2025,6 +2025,13 @@
     "tags": "タグ",
     "searchTag": "{{query}} を検索"
   },
+  "searchChips": {
+    "filters": "フィルター",
+    "allSpaces": "すべてのスペース",
+    "thisSpace": "このスペース",
+    "onlyIn": "{{space}} のみ",
+    "filterTag": "タグ {{tag}} で絞り込む"
+  },
   "folderTable": {
     "showAs": "表示形式",
     "list": "リスト",

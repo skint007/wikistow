@@ -1,15 +1,26 @@
 import {
   foldTerm,
+  isTagFilter,
   parseSearch,
   propertyData,
   searchFilter,
   searchOperations,
   searchTerms,
   tagProperties,
+  toggleSearchFilter,
 } from '@wikistow/client';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
-import { found, looksFor, MOST_TAGS, runs, tagShortcuts } from '../src/search.ts';
+import {
+  found,
+  looksFor,
+  MOST_TAGS,
+  oneLine,
+  runs,
+  tagChips,
+  tagShortcuts,
+} from '../src/search.ts';
+import { openSpace, spaceName } from '../src/search-scope.ts';
 
 const WORDS = { untitled: 'Untitled', unreadableFolder: 'Unreadable folder' };
 
@@ -89,7 +100,15 @@ describe('what the Search tab finds', () => {
   });
 });
 
-const HINTS = { parseSearch, searchTerms, tagProperties, searchFilter, foldTerm };
+const HINTS = {
+  parseSearch,
+  searchTerms,
+  tagProperties,
+  searchFilter,
+  foldTerm,
+  toggleSearchFilter,
+  isTagFilter,
+};
 
 describe('the Search tab’s hints', () => {
   it('waits for something to look for, as with a filter half typed', () => {
@@ -179,5 +198,127 @@ describe('the Search tab’s hints', () => {
   it('leaves out a tag that shows otherwise, whose pill would hide what it says', () => {
     const index = indexOf(tagged('a', 'tags: ["pay\u202Eroll", plain]'));
     expect(tagShortcuts(index, HINTS).map((each) => each.tag)).toEqual(['plain']);
+  });
+});
+
+describe('the Search tab’s chips and rows (#1503)', () => {
+  const tagged = (pageId: string, title: string, tags: string, spaceId = 'space-1') => {
+    const made = page(pageId, title, 'A recipe.', [spaceId === 'space-1' ? 'Kitchen' : 'Garden']);
+    return {
+      doc: { ...made.doc, spaceId: spaceId as SpaceId },
+      content: { ...made.content, properties: propertyData(`---\ntags: ${tags}\n---\n`) },
+    };
+  };
+  const kitchen = () =>
+    indexOf(
+      tagged('a', 'Tomato soup', '[soup, winter]'),
+      tagged('b', 'Chili', '[winter, spicy]'),
+      tagged('c', 'Garlic bread', '[bread]'),
+      tagged('d', 'Pea soup', '[soup]', 'space-2'),
+    );
+
+  it('offers the tags of what was found, and toggles each in the field', () => {
+    const index = kitchen();
+    const query = 'recipe';
+    const chips = tagChips(index, found(index, query, WORDS), query, HINTS);
+    expect(chips).toEqual([
+      { tag: 'soup', on: false },
+      { tag: 'winter', on: false },
+      { tag: 'bread', on: false },
+      { tag: 'spicy', on: false },
+    ]);
+    const narrowed = toggleSearchFilter(query, 'tag', 'winter');
+    expect(narrowed).toBe('recipe tag:winter');
+    expect(
+      found(index, narrowed, WORDS)
+        .map((hit) => hit.pageId)
+        .sort(),
+    ).toEqual(['a', 'b']);
+    // The tag filtered by is on, and toggles off again.
+    const on = tagChips(index, found(index, narrowed, WORDS), narrowed, HINTS);
+    expect(on[0]).toEqual({ tag: 'winter', on: true });
+    expect(on.filter((chip) => chip.tag === 'winter')).toHaveLength(1);
+    expect(toggleSearchFilter(narrowed, 'tag', on[0]!.tag)).toBe('recipe');
+  });
+
+  it('keeps a tag filtered by as a chip, as written, when nothing is found', () => {
+    const index = kitchen();
+    const query = 'tag:#Nothing tags:nothing';
+    expect(tagChips(index, found(index, query, WORDS), query, HINTS)).toEqual([
+      { tag: '#Nothing', on: true },
+    ]);
+    expect(toggleSearchFilter(query, 'tag', '#Nothing')).toBe('');
+  });
+
+  it('narrows what is found to the space open in Pages', () => {
+    const index = kitchen();
+    const inKitchen = (doc: { spaceId: SpaceId }) => doc.spaceId === 'space-1';
+    expect(found(index, 'soup', WORDS, inKitchen).map((hit) => hit.pageId)).toEqual(['a']);
+    expect(
+      found(index, 'soup', WORDS)
+        .map((hit) => hit.pageId)
+        .sort(),
+    ).toEqual(['a', 'd']);
+    expect(tagShortcuts(index, HINTS, inKitchen).map((each) => each.tag)).toEqual([
+      'winter',
+      'bread',
+      'soup',
+      'spicy',
+    ]);
+    expect(spaceName(index.pages(), 'space-2' as SpaceId)).toBe('Garden');
+    expect(spaceName(index.pages(), 'space-3' as SpaceId)).toBeNull();
+    // A folder shared alone: its place starts at the folder, not the space.
+    const shared = page('s', 'Notes', '', ['Shared folder']);
+    const folderOnly = indexOf({
+      ...shared,
+      doc: { ...shared.doc, spaceId: 'space-4' as SpaceId, folderIds: ['f' as never] },
+    });
+    expect(spaceName(folderOnly.pages(), 'space-4' as SpaceId)).toBeNull();
+  });
+
+  it('reads the space open in Pages from the topmost screen in a space', () => {
+    const tabs = (routes: { name: string; params?: object }[], index?: number) => ({
+      routes: [{ name: 'Pages', state: { routes, index } }, { name: 'Search' }],
+    });
+    expect(openSpace(undefined)).toBeNull();
+    expect(openSpace({ routes: [{ name: 'Pages' }] })).toBeNull();
+    expect(openSpace(tabs([{ name: 'Places' }]))).toBeNull();
+    expect(
+      openSpace(
+        tabs([
+          { name: 'Places' },
+          { name: 'Tree', params: { spaceId: 's1', folderId: null } },
+          { name: 'Page', params: { spaceId: 's2', pageId: 'p' } },
+          { name: 'PluginView', params: { pluginId: 'x', viewId: 'y' } },
+        ]),
+      ),
+    ).toBe('s2');
+    // Not a screen past the one shown.
+    expect(
+      openSpace(
+        tabs(
+          [
+            { name: 'Places' },
+            { name: 'Tree', params: { spaceId: 's1', folderId: null } },
+            { name: 'Page', params: { spaceId: 's2', pageId: 'p' } },
+          ],
+          1,
+        ),
+      ),
+    ).toBe('s1');
+  });
+
+  it('shows a snippet’s match on one line, from a word shortly before it', () => {
+    const text = 'Start with a long run of words before the garlic goes in.';
+    const at = text.indexOf('garlic');
+    const line = oneLine({ text, highlights: [{ start: at, end: at + 6 }] });
+    expect(line.text).toBe('…before the garlic goes in.');
+    const [mark] = line.highlights;
+    expect(line.text.slice(mark!.start, mark!.end)).toBe('garlic');
+    // Near the start, or with no match, as it is.
+    const near = { text: '…the garlic goes in.', highlights: [{ start: 5, end: 11 }] };
+    expect(oneLine(near)).toBe(near);
+    const none = { text, highlights: [] };
+    expect(oneLine(none)).toBe(none);
   });
 });
