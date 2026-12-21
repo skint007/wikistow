@@ -7,7 +7,7 @@ import CircleUser from 'lucide-react-native/icons/circle-user';
 import FileText from 'lucide-react-native/icons/file-text';
 import Plus from 'lucide-react-native/icons/plus';
 import Search from 'lucide-react-native/icons/search';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { themed, useColors } from '../theme';
 import { Icon, type LucideIcon } from './icons';
 
@@ -22,13 +22,23 @@ export const tabIcon =
   (icon: LucideIcon) =>
   ({ color }: { color: string }) => <Icon icon={icon} color={color} />;
 
+/**
+ * The New tab's options for its label for a screen reader on Android, where the navigator
+ * gives a tab none of its own: its other tabs' labels are read from their
+ * text, which New doesn't show. iOS's is the navigator's.
+ */
+export const newTabLabel = (name: string) =>
+  Platform.OS === 'ios' ? {} : { tabBarAccessibilityLabel: name };
+
 /** New's button's size: a little taller than the bar, which is 49 points above the phone's edge. */
 const NEW_SIZE = 56;
 
 /**
  * New: the raised round button in the middle of the bar. It opens what the
- * tab does, and says so to a screen reader by the tab's name, which it
- * doesn't show.
+ * tab does, and says so to a screen reader as the other tabs do, by the
+ * tab's name, which it doesn't show: on iOS the navigator's own label (its
+ * place among the tabs too) and large-content title, on Android the one
+ * the screen gives (`newTabLabel`).
  */
 export function NewTabButton({
   onPress,
@@ -37,6 +47,8 @@ export function NewTabButton({
   'aria-label': label,
   'aria-selected': selected,
   role,
+  accessibilityLargeContentTitle,
+  accessibilityShowsLargeContentViewer,
   style,
 }: BottomTabBarButtonProps) {
   const styles = useStyles();
@@ -50,6 +62,8 @@ export function NewTabButton({
         accessibilityLabel={label}
         accessibilityRole={role === 'tab' ? 'tab' : 'button'}
         accessibilityState={{ selected: selected ?? false }}
+        accessibilityLargeContentTitle={accessibilityLargeContentTitle}
+        accessibilityShowsLargeContentViewer={accessibilityShowsLargeContentViewer}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]}
       >
         <Icon icon={Plus} color={colors.onPrimary} size={28} />

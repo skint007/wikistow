@@ -177,6 +177,7 @@ import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
 import { CommentsScreen, NewCommentsRow } from './CommentsScreen';
 import { AgentActivityCard } from './AgentActivityCard';
+import { stackTitle } from './stack-header';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -372,6 +373,7 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
     <Tools value={tools}>
       <Stack.Navigator
         screenOptions={{
+          ...stackTitle,
           headerTintColor: colors.primary,
           headerTitleStyle: { color: colors.foreground },
           headerStyle: { backgroundColor: colors.background },

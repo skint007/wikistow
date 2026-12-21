@@ -36,8 +36,10 @@ module.exports = {
         'expo-image-picker',
         { photosPermission: PHOTOS, cameraPermission: false, microphonePermission: false },
       ],
-      // The app's face on Android (#1500, `src/native.tsx`): Nunito, the web's,
-      // one variable font for every weight a style asks for. iOS draws SF
+      // The app's face on Android (#1500, `src/native/index.tsx`): Nunito, the
+      // web's, at each weight the app's styles ask for. Static faces, cut
+      // from Google Fonts' variable Nunito: Android 7 can't set a variable
+      // font's weight, and draws that one at its lightest. iOS draws SF
       // Rounded, which it has.
       [
         'expo-font',
@@ -46,10 +48,13 @@ module.exports = {
             fonts: [
               {
                 fontFamily: 'Nunito',
-                path: './assets/fonts/Nunito.ttf',
-                fontDefinitions: [200, 300, 400, 500, 600, 700, 800, 900].map((weight) => ({
-                  weight,
-                })),
+                fontDefinitions: [
+                  { path: './assets/fonts/Nunito-Regular.ttf', weight: 400 },
+                  { path: './assets/fonts/Nunito-Medium.ttf', weight: 500 },
+                  { path: './assets/fonts/Nunito-SemiBold.ttf', weight: 600 },
+                  { path: './assets/fonts/Nunito-Bold.ttf', weight: 700 },
+                  { path: './assets/fonts/Nunito-ExtraBold.ttf', weight: 800 },
+                ],
               },
             ],
           },

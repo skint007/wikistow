@@ -49,9 +49,11 @@ const fromLibsodium = new RegExp(
 const nodeOnly = /^(node:.+|fs|path|crypto|stream)$/;
 
 // React Native, for the app's own modules, with its text in the app's face
-// (`src/native.tsx`, #1500). Libraries, and that module itself, get React
-// Native's own.
-const native = path.join(__dirname, 'src', 'native.tsx');
+// (`src/native/index.tsx`, #1500). Libraries, and that module itself, get
+// React Native's own. It is alone in its folder: Metro keeps what a name
+// resolved to by the folder asking, so a module beside it would share its
+// answer, React Native's own, or give it the stand-in, itself.
+const native = path.join(__dirname, 'src', 'native', 'index.tsx');
 const ownModule = (origin) =>
   origin.startsWith(__dirname + path.sep) &&
   !origin.includes(`${path.sep}node_modules${path.sep}`) &&

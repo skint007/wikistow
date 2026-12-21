@@ -28,7 +28,7 @@ import { RecordReads } from '../record-reads';
 import { ApiError } from '@wikistow/client/api';
 import { StatusBar } from 'expo-status-bar';
 import { ColorsContext, fonts, useColors, type Colors } from '../theme';
-import { NewTabButton, TAB_ICONS, tabIcon } from './tab-bar';
+import { NewTabButton, newTabLabel, TAB_ICONS, tabIcon } from './tab-bar';
 import { PluginThemesContext, usePluginThemeColors } from './plugin-themes';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
@@ -743,7 +743,7 @@ export function SignedInTabs({
                     title: words.newTab.tab,
                     tabBarButtonTestID: 'tab-new',
                     // A raised round button, with no label (`tab-bar.tsx`).
-                    tabBarAccessibilityLabel: words.newTab.tab,
+                    ...newTabLabel(words.newTab.tab),
                     tabBarButton: NewTabButton,
                   }}
                 >
