@@ -2808,5 +2808,11 @@
     "kept": "Entsperre, um mit dem gewählten Foto oder der gewählten Datei weiterzumachen.",
     "preparing": "Das gewählte Foto wird vorbereitet…",
     "coverChanged": "Das Titelbild dieser Seite wurde geändert, während der Tresor gesperrt war, daher wurde das gewählte Foto nicht verwendet."
+  },
+  "spaceHome": {
+    "offline": "Offline",
+    "switchSpace": "Bereich wechseln",
+    "openFolder": "Ordner öffnen",
+    "pageCount": "Seiten: {{count}}"
   }
 }

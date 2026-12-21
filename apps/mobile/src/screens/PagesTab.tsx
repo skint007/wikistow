@@ -69,15 +69,12 @@ import {
   orKept,
   pageAddress,
   placeName,
-  sharedRows,
-  spaceRows,
   type PagesLibrary,
-  type PlaceRow,
   type Tree,
   type Unnamed,
 } from '../pages';
 import { space, themed, themeStyle, tokensCss, useColors } from '../theme';
-import { treeRows, type TreeRow } from '../tree-rows';
+import { treeRows } from '../tree-rows';
 import { noteActivity } from '../activity';
 import { filled, useShownLanguage, type Words } from '../words';
 import { FolderCellSheet, FolderTable, LayoutSwitch, useFolderView } from './FolderTable';
@@ -99,8 +96,7 @@ import {
 import { useTrustNow } from './trust-now';
 import { carryAsked, noteAsked, noteSpaceRefused } from '../space-refusals';
 import { PageBar } from './PageBar';
-import { Picture, symbolMarkup } from './Picture';
-import { usePageIcon } from './page-icon';
+import { symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
 import { pageHeaderOptions } from './PageHeader';
 import { StatePills } from './StatePills';
@@ -111,18 +107,21 @@ import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { linksKey } from './PublicLinkSheet';
-import { PublicMarker, usePublicPages } from './public-marker';
+import { usePublicPages } from './public-marker';
 import { PageSheets, usePageSheet } from './PageSheets';
 import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
 import { RenamePageScreen } from './RenamePageScreen';
-import { ManageSheet, useManage, type Target } from './ManageSheet';
+import { useManage, type Target } from './ManageSheet';
+import { TreeSheet } from './tree-sheet';
+import { TreeItem } from './TreeItem';
+import { SpaceHome } from './SpaceHome';
 import { NoticeBar } from './Notice';
 import { replaceOwn } from './own-route';
 import { useMovedPlaces } from './moved-places';
 import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
-import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
+import { ShareScreen, ShareTreeButton } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
 import { ExportScreen } from './ExportScreen';
 import { ImportScreen } from './ImportScreen';
@@ -131,13 +130,11 @@ import { GiveAccessScreen } from './GiveAccess';
 import { FinishRotationScreen } from './FinishRotation';
 import { SpaceMoveScreen } from './SpaceMoveScreen';
 import { OwnerConfirm } from './OwnerConfirm';
-import { PendingOwnerWork } from './PendingOwnerWork';
 import { useOwnerStanding } from './sharing-parts';
 import {
   DeleteSpaceScreen,
   NewSpaceScreen,
   SpaceLookScreen,
-  SpaceOrderSheet,
   spacesMakingPersonal,
   useSpaceMenu,
 } from './SpaceScreens';
@@ -181,7 +178,7 @@ import { shownWithTicks, tickedPublishOf, ticksWaiting, undoOffered } from '../r
 import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
-import { CommentsScreen, NewCommentsRow } from './CommentsScreen';
+import { CommentsScreen } from './CommentsScreen';
 import { AgentActivityCard } from './AgentActivityCard';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
@@ -357,7 +354,7 @@ export type PagesParams = {
 const Stack = createNativeStackNavigator<PagesParams>();
 
 /** What New comments reads (#1259): the server, and each space's tree as the tab loads it. */
-const newComments = (tools: PagesTools, queries: QueryClient) => ({
+export const newComments = (tools: PagesTools, queries: QueryClient) => ({
   tools,
   live: () => live(tools),
   // Fetched again once the space's tree changed (invalidated), as a new page's comment needs it.
@@ -370,7 +367,7 @@ const newComments = (tools: PagesTools, queries: QueryClient) => ({
     ),
 });
 
-/** The Pages tab: the spaces and what's shared, then a space's or folder's tree, then a page. */
+/** The Pages tab: one space's tree with the space switcher (#1501), a folder's own screen, then a page. */
 export function PagesTab({ tools }: { tools: PagesTools }) {
   const colors = useColors();
   const queries = useQueryClient();
@@ -387,8 +384,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
       >
         <Stack.Screen
           name="Places"
-          component={PlacesScreen}
-          options={{ title: tools.words.pages.tab }}
+          component={SpaceHome}
+          // It draws its own top bar, with the space switcher (#1501).
+          options={{ title: tools.words.pages.tab, headerShown: false }}
         />
         <Stack.Screen
           name="Tree"
@@ -575,7 +573,7 @@ export function shownData<T>(query: UseQueryResult<T>): T | undefined {
 }
 
 /** What went wrong, with Try again. */
-function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
+export function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
   const styles = useStyles();
   const { words, server } = useTools();
   return (
@@ -591,7 +589,7 @@ function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
 }
 
 /** When `at` was, as the phone writes a day and time. */
-function whenOf(at: Date): string {
+export function whenOf(at: Date): string {
   try {
     return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
       at,
@@ -631,7 +629,7 @@ export function OfflineNote({ retry = true }: { retry?: boolean }) {
 }
 
 /** A list being loaded. */
-function Loading() {
+export function Loading() {
   const colors = useColors();
   const styles = useStyles();
   const { words } = useTools();
@@ -695,138 +693,11 @@ export function Loaded<T>({
   );
 }
 
-const unnamedIn = (words: Words): Unnamed => ({
+export const unnamedIn = (words: Words): Unnamed => ({
   space: words.pages.space,
   folder: words.pages.unreadableFolder,
   page: words.pages.untitled,
 });
-
-function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
-  const styles = useStyles();
-  const colors = useColors();
-  const tools = useTools();
-  const { words } = tools;
-  const queries = useQueryClient();
-  // Apart, so that either failing never hides what the other loaded.
-  // Offline, or with no answer, from what the phone kept.
-  const spaces = useQuery(spacesOptions(tools, queries));
-  const shared = useQuery(sharedOptions(tools));
-  const spacesFailure = useSignedOutBy(spaces);
-  const sharedFailure = useSignedOutBy(shared);
-  const spacesShown = shownData(spaces);
-  const sharedShown = shownData(shared);
-  const spaceList = useMemo(
-    () => (spacesShown ? spaceRows(spacesShown, unnamedIn(words)) : null),
-    [spacesShown, words],
-  );
-  const sharedList = useMemo(
-    () => (sharedShown ? sharedRows(sharedShown, unnamedIn(words), words.pages) : []),
-    [sharedShown, words],
-  );
-  const [asking, ask] = useAskingFirst(tools.connection);
-  // The space whose Move up and Move down are open, from a long press on its row.
-  const [ordering, setOrdering] = useState<PlaceRow | null>(null);
-  useEffect(() => {
-    navigation.setOptions({
-      headerRight: () => (
-        <Pressable
-          testID="places-new-space"
-          accessibilityRole="button"
-          accessibilityLabel={words.spaces.newSpace}
-          onPress={() => navigation.push('NewSpace')}
-          hitSlop={12}
-        >
-          <Ionicons name="add" size={26} color={colors.primary} />
-        </Pressable>
-      ),
-    });
-  }, [navigation, words, colors]);
-  const both = () =>
-    void ask(() => {
-      void spaces.refetch();
-      void shared.refetch();
-    });
-  const open = (row: PlaceRow) =>
-    navigation.push('Tree', {
-      spaceId: row.spaceId,
-      folderId: row.folderId,
-      title: row.name,
-      ...(row.folderId !== null && { top: true as const }),
-    });
-  // Said once, for both, while neither is being loaded again.
-  const problem =
-    spaces.isFetching || shared.isFetching
-      ? null
-      : spacesFailure && spacesFailure !== 'signedOut'
-        ? spacesFailure
-        : sharedFailure && sharedFailure !== 'signedOut'
-          ? sharedFailure
-          : null;
-
-  // Signed out by either: nothing loaded is shown while the phone forgets the session.
-  const signedOut = spacesFailure === 'signedOut' || sharedFailure === 'signedOut';
-  const nothingYet = spacesShown === undefined && sharedShown === undefined;
-  if (signedOut || (nothingYet && (spaces.isPending || shared.isPending))) {
-    return <Loading />;
-  }
-  if (nothingYet) {
-    return (
-      <ScrollView contentContainerStyle={styles.middle}>
-        <OfflineNote retry={false} />
-        <Failed failure={problem ?? 'failed'} retry={both} />
-      </ScrollView>
-    );
-  }
-  return (
-    <ScrollView
-      testID="places"
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={styles.list}
-      refreshControl={
-        <Refresh refreshing={spaces.isRefetching || shared.isRefetching || asking} refresh={both} />
-      }
-    >
-      <OfflineNote />
-      {problem && <Failed failure={problem} retry={both} />}
-      {/* What the spaces this person owns wait on from them (#1262). */}
-      <PendingOwnerWork tools={tools} navigation={navigation} />
-      <NewCommentsRow
-        {...newComments(tools, queries)}
-        onPress={() => navigation.push('Comments')}
-      />
-      <Text style={styles.section} accessibilityRole="header">
-        {words.pages.spaces}
-      </Text>
-      {spaceList === null && spaces.isFetching && <Loading />}
-      {spaceList?.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
-      {spaceList?.map((row) => (
-        <PlaceItem
-          key={row.key}
-          row={row}
-          onPress={() => open(row)}
-          onLongPress={() => setOrdering(row)}
-          actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
-        />
-      ))}
-      {sharedList.length > 0 && (
-        <Text style={styles.section} accessibilityRole="header">
-          {words.pages.shared}
-        </Text>
-      )}
-      {sharedList.map((row) => (
-        <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
-      ))}
-      {ordering && (
-        <SpaceOrderSheet
-          tools={tools}
-          spaceId={ordering.spaceId}
-          title={ordering.name}
-          close={() => setOrdering(null)}
-        />
-      )}
-    </ScrollView>
-  );
-}
 
 /** The person's spaces, from the server, or offline, or with no answer, from what the phone kept. */
 export const spacesOptions = (tools: PagesTools, queries: QueryClient) => ({
@@ -1266,17 +1137,15 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                   : words.pages.emptyFolder}
             </Text>
           )}
-          <View style={listed.length > 0 && styles.group}>
-            {listed.map((row, index) => (
-              <NodeItem
+          <View>
+            {listed.map((row) => (
+              <TreeItem
                 key={row.id}
+                tools={tools}
                 row={row}
                 spaceId={spaceId}
-                marks={words.treeExtras}
+                inPlace={false}
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
-                publicLabel={words.pageLinks.marker}
-                last={index === listed.length - 1}
-                actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
                 onLongPress={() =>
                   setTarget({
                     kind: 'node',
@@ -1346,36 +1215,16 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     </Loaded>
   );
   const sheet = target ? (
-    <ManageSheet
+    <TreeSheet
       tools={tools}
+      navigation={navigation}
+      spaceId={spaceId}
       target={target}
-      extra={spaceItems}
+      // The space's own actions, on the top's sheet only.
+      {...(target.kind === 'top' && { extra: spaceItems })}
       close={closeSheet}
       // A row's sheet while the filter hides the rows around it; not the header's.
       filtered={filtering.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}
-      moveTo={(acting, copy) => navigation.push('Move', { ...acting, ...(copy && { copy }) })}
-      restyle={(acting) =>
-        navigation.push('FolderLook', { spaceId, folderId: acting.id as FolderId })
-      }
-      share={(acting) =>
-        navigation.push('Share', {
-          spaceId,
-          rootId: acting.id as FolderId,
-          title: shareTitle(words, acting.name),
-        })
-      }
-      // Export… and Import… for a folder, or the space at its top (#1273).
-      transfer={(action, acting, top) => {
-        const folder = top ? {} : { folderId: acting.id as FolderId };
-        if (action === 'export')
-          navigation.push('Export', { spaceId, ...folder, name: acting.name });
-        else
-          navigation.push('Import', {
-            spaceId,
-            folderId: top ? null : (acting.id as FolderId),
-            name: acting.name,
-          });
-      }}
       // The folder shown here deleted from its own "…": back to where it was.
       done={(action) => {
         if (action === 'delete' && target.kind === 'node' && target.acting.id === folderId) {
@@ -3034,189 +2883,6 @@ export function Refresh({
     />
   );
 }
-
-function PlaceItem({
-  row,
-  onPress,
-  onLongPress,
-  actionsLabel,
-}: {
-  row: PlaceRow;
-  onPress: () => void;
-  /** A space's Move up and Move down (#1243), also a screen reader's action on the row. */
-  onLongPress?: () => void;
-  actionsLabel?: string;
-}) {
-  const colors = useColors();
-  const styles = useStyles();
-  return (
-    <Pressable
-      testID={`place-${row.key}`}
-      accessibilityRole="button"
-      accessibilityLabel={row.detail ? `${isolated(row.name)}, ${row.detail}` : row.name}
-      // As the tree's rows: on iOS the press stays the press, and only the sheet is added.
-      {...(onLongPress && {
-        accessibilityActions:
-          Platform.OS === 'ios'
-            ? [{ name: 'longpress', label: actionsLabel }]
-            : [{ name: 'activate' }, { name: 'longpress', label: actionsLabel }],
-        onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) =>
-          nativeEvent.actionName === 'longpress' ? onLongPress() : onPress(),
-        onLongPress,
-      })}
-      onPress={onPress}
-      style={({ pressed }) => [styles.place, pressed && styles.pressed]}
-    >
-      <View style={styles.tile}>
-        <Picture
-          image={row.image}
-          symbol={row.symbol}
-          size={24}
-          emoji={
-            <Text style={styles.tileText} numberOfLines={1}>
-              {row.badge}
-            </Text>
-          }
-        />
-      </View>
-      <View style={styles.grow}>
-        <Text style={styles.name} numberOfLines={1}>
-          {row.name}
-        </Text>
-        {row.detail && (
-          <Text style={styles.detail} numberOfLines={1}>
-            {row.detail}
-          </Text>
-        )}
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-    </Pressable>
-  );
-}
-
-function NodeItem({
-  row,
-  spaceId,
-  marks,
-  last,
-  onPress,
-  onLongPress,
-  actionsLabel,
-  publicLink = false,
-  publicLabel = '',
-}: {
-  row: TreeRow;
-  /** The space it is in, whose tree a page's image icon is read for (#1440). */
-  spaceId: SpaceId;
-  /** What its marks say (#1245). */
-  marks: Words['treeExtras'];
-  /** A page with a public link, which a globe marks (#1356), and what the globe says. */
-  publicLink?: boolean;
-  publicLabel?: string;
-  last: boolean;
-  onPress: () => void;
-  /** Its sheet of actions (#1241), also a screen reader's action on the row. */
-  onLongPress: () => void;
-  actionsLabel: string;
-}) {
-  const colors = useColors();
-  const styles = useStyles();
-  // A page's own image, as the web's sidebar draws it (#1440).
-  const pageImage = usePageIcon(
-    useTools(),
-    spaceId,
-    row.kind === 'page' ? row.id : null,
-    row.kind === 'page' ? row.icon : null,
-  );
-  return (
-    <Pressable
-      testID={`${row.kind}-${row.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={[
-        row.name,
-        ...(publicLink ? [publicLabel] : []),
-        ...(row.onDevice ? [marks.onDevice] : []),
-        ...(row.unpublished ? [marks.unpublished] : []),
-      ].join(', ')}
-      // iOS reads an unlabelled `activate` out as an English action of its own:
-      // there the row's press stays the press, and only the sheet is added.
-      accessibilityActions={
-        Platform.OS === 'ios'
-          ? [{ name: 'longpress', label: actionsLabel }]
-          : [{ name: 'activate' }, { name: 'longpress', label: actionsLabel }]
-      }
-      onAccessibilityAction={({ nativeEvent }) =>
-        nativeEvent.actionName === 'longpress' ? onLongPress() : onPress()
-      }
-      onPress={onPress}
-      onLongPress={onLongPress}
-      style={({ pressed }) => [
-        styles.node,
-        // Under a folder shown open around a match, as the web's tree indents it.
-        // Only so far, so a page deep down still has room for its name.
-        row.level > 0 && {
-          paddingStart: space.medium + Math.min(row.level, MOST_INDENTS) * INDENT,
-        },
-        !last && styles.divided,
-        pressed && styles.pressed,
-      ]}
-    >
-      <View
-        style={[
-          styles.icon,
-          row.kind === 'folder' && [
-            styles.folderTile,
-            { backgroundColor: colors.folder[row.tint] },
-          ],
-        ]}
-      >
-        {/* A page's image in a badge of the emoji's size; a folder's fills its tile. */}
-        <View
-          style={
-            row.kind === 'folder'
-              ? styles.tileFill
-              : pageImage !== null
-                ? styles.pageImage
-                : undefined
-          }
-        >
-          <Picture
-            image={row.kind === 'folder' ? row.image : pageImage}
-            symbol={row.symbol}
-            size={22}
-            emoji={
-              row.emoji ? (
-                <Text style={styles.emoji}>{row.emoji}</Text>
-              ) : (
-                <Ionicons name="document-text-outline" size={20} color={colors.muted} />
-              )
-            }
-          />
-        </View>
-      </View>
-      <Text style={[styles.name, styles.grow]} numberOfLines={2}>
-        {row.name}
-      </Text>
-      {publicLink && <PublicMarker id={row.id} label={publicLabel} />}
-      {/* Saved on this phone, not sent yet, as the web's `OnDeviceMarker`. */}
-      {row.onDevice && (
-        <Ionicons
-          testID={`on-device-${row.id}`}
-          name="cloud-upload-outline"
-          size={16}
-          color={colors.muted}
-        />
-      )}
-      {row.unpublished && <View testID={`unpublished-${row.id}`} style={styles.draftDot} />}
-      {row.kind === 'folder' && <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
-    </Pressable>
-  );
-}
-
-/** How far each level under a folder shown open is indented, as the web's tree indents. */
-const INDENT = 20;
-/** The most levels indented: deeper ones line up with the last. */
-const MOST_INDENTS = 4;
 
 const useStyles = themed((colors) => ({
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },

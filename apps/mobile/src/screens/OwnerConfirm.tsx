@@ -8,7 +8,7 @@ import { usePreventRemove } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ClientContext, SpaceId } from '@wikistow/client';
 import { noAnswer } from '@wikistow/client/api';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Text, View } from 'react-native';
 import type { Tree } from '../pages';
 import { named, shareName, sharingMessage } from '../sharing';
@@ -65,6 +65,7 @@ export function OwnerConfirm({
   spaceId,
   tree,
   atTop = false,
+  onBusy,
 }: {
   tools: PagesTools;
   spaceId: SpaceId;
@@ -74,6 +75,11 @@ export function OwnerConfirm({
    * ask again, as the web's space heading does.
    */
   atTop?: boolean;
+  /**
+   * Told while it confirms, so a screen that can show another place where
+   * this was (the Pages tab's, #1501) holds it here meanwhile, as leaving is held.
+   */
+  onBusy?: (busy: boolean) => void;
 }) {
   const styles = useStyles();
   const { words, ctx, library } = tools;
@@ -91,6 +97,11 @@ export function OwnerConfirm({
   // The screen stays while confirming, as the web's dialog is locked, so a
   // failure is said where it was asked.
   usePreventRemove(busy, () => {});
+  useEffect(() => {
+    onBusy?.(busy);
+  }, [busy, onBusy]);
+  // Gone, it holds nothing.
+  useEffect(() => () => onBusy?.(false), [onBusy]);
   const close = () => setPutOff(ctx, spaceId, true);
   const failed = !!check.error && !noAnswer(check.error);
   if (!owner) return null;
