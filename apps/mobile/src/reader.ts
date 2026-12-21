@@ -20,6 +20,7 @@ import type { QueryLibrary, QueryShown } from './page-query';
 import { COVER_STYLE, coverHtml, type CoverWords } from './cover';
 import { valueHtml, type ValueScope } from './reader-values';
 import { tokensCss, type Palette } from './palettes';
+import { FONT_FACES, FONT_STACK } from './reader-fonts';
 
 /** The reader's calls this needs, from the client library and `hast-util-to-html`. */
 export interface ReaderLibrary extends QueryLibrary {
@@ -1413,11 +1414,13 @@ export const TOKENS_ID = 'wikistow-tokens';
 export const THEME_ID = 'wikistow-theme';
 
 // The reader's look, as the web's page: the palette's tokens, by the web's
-// names (`tokensCss`, from `src/theme.ts`), and the shapes the reader's HTML has.
+// names (`tokensCss`, from `src/theme.ts`), the web's face (`reader-fonts.ts`),
+// and the shapes the reader's HTML has.
 const STYLE = `
+${FONT_FACES}
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; padding: 4px 20px 40px; background: var(--background); color: var(--foreground);
-  font: 17px/1.6 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
+  font: 17px/1.6 ${FONT_STACK}; overflow-wrap: anywhere; }
 h1.title { font-size: 28px; line-height: 1.25; margin: 12px 0 16px; }
 h1, h2, h3, h4 { line-height: 1.3; margin: 1.4em 0 0.5em; }
 h2 { font-size: 22px; } h3 { font-size: 19px; } h4 { font-size: 17px; }
@@ -1458,7 +1461,7 @@ details.more > summary { color: var(--primary); font-size: 14px; padding: 6px 0 
 a.pill.tag { text-decoration: underline; text-underline-offset: 2px; }
 .code-language { display: flex; align-items: center; gap: 8px; }
 .code-language span { flex: 1; min-width: 0; }
-a.copy { font: 13px -apple-system, system-ui, sans-serif; color: var(--primary); text-decoration: none; padding: 2px 4px; }
+a.copy { font: 13px ${FONT_STACK}; color: var(--primary); text-decoration: none; padding: 2px 4px; }
 section.attachments { border-top: 1px solid var(--line); margin-top: 2em; }
 math { font-size: 1.05em; }
 .text { white-space: pre-wrap; }

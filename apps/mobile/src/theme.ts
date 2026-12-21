@@ -5,6 +5,7 @@
 // screen at once.
 import { createContext, use, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
+import { ROUNDED } from './native';
 import { PALETTES, type Colors } from './palettes';
 
 export {
@@ -63,3 +64,16 @@ export function InTheme<S>({
 type Sheet = Parameters<typeof StyleSheet.create>[0];
 
 export const space = { small: 8, medium: 16, large: 24, edge: 24 } as const;
+
+/**
+ * The app's face (#1500), the web's rounded one: every Text and TextInput
+ * of the app's takes it (`native.tsx`). `fonts` gives it to the navigators'
+ * headers and tab labels, at their weights (`Theme['fonts']`).
+ */
+export { ROUNDED };
+export const fonts = {
+  regular: { fontFamily: ROUNDED, fontWeight: '400' },
+  medium: { fontFamily: ROUNDED, fontWeight: '500' },
+  bold: { fontFamily: ROUNDED, fontWeight: '600' },
+  heavy: { fontFamily: ROUNDED, fontWeight: '700' },
+} as const;

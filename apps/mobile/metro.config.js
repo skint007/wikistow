@@ -35,6 +35,10 @@ config.resolver.assetExts.push('txt');
 process.env.WIKISTOW_UPSTREAM_TRANSFORMER = config.transformer.babelTransformerPath;
 config.transformer.babelTransformerPath = path.join(__dirname, 'markdown-transformer.js');
 config.resolver.sourceExts.push('md');
+// A web font the app imports is its bytes, in base64, for the reader's page
+// (`src/reader-fonts.ts`): code, not a file the app ships beside it.
+config.resolver.assetExts = config.resolver.assetExts.filter((ext) => ext !== 'woff2');
+config.resolver.sourceExts.push('woff2');
 
 const upstream = config.resolver.resolveRequest;
 
@@ -44,8 +48,20 @@ const fromLibsodium = new RegExp(
 );
 const nodeOnly = /^(node:.+|fs|path|crypto|stream)$/;
 
+// React Native, for the app's own modules, with its text in the app's face
+// (`src/native.tsx`, #1500). Libraries, and that module itself, get React
+// Native's own.
+const native = path.join(__dirname, 'src', 'native.tsx');
+const ownModule = (origin) =>
+  origin.startsWith(__dirname + path.sep) &&
+  !origin.includes(`${path.sep}node_modules${path.sep}`) &&
+  origin !== native;
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (stands[moduleName]) return stands[moduleName];
+  if (moduleName === 'react-native' && ownModule(context.originModulePath)) {
+    return { type: 'sourceFile', filePath: native };
+  }
   if (nodeOnly.test(moduleName) && fromLibsodium.test(context.originModulePath)) {
     return { type: 'empty' };
   }

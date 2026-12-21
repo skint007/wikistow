@@ -36,6 +36,25 @@ module.exports = {
         'expo-image-picker',
         { photosPermission: PHOTOS, cameraPermission: false, microphonePermission: false },
       ],
+      // The app's face on Android (#1500, `src/native.tsx`): Nunito, the web's,
+      // one variable font for every weight a style asks for. iOS draws SF
+      // Rounded, which it has.
+      [
+        'expo-font',
+        {
+          android: {
+            fonts: [
+              {
+                fontFamily: 'Nunito',
+                path: './assets/fonts/Nunito.ttf',
+                fontDefinitions: [200, 300, 400, 500, 600, 700, 800, 900].map((weight) => ({
+                  weight,
+                })),
+              },
+            ],
+          },
+        },
+      ],
     ],
     version,
     orientation: 'portrait',
