@@ -2857,9 +2857,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             <>
               {/* Its title, as the header said it before (#1502), where
                   no version draws it: opening, failed, or waiting for
-                  ticks; a newer app's draws its own below. */}
-              {opened?.kind !== 'newer' && actionTitle !== '' && (
-                <Text testID="page-title-above" style={[styles.pageTitle, styles.titleAbove]}>
+                  ticks. What opened as nothing to read, or a newer app's,
+                  draws its own below. Two lines at most, as the header
+                  held it, so what is below stays in reach. */}
+              {(opened === undefined || ticks.savingFirst) && actionTitle !== '' && (
+                <Text
+                  testID="page-title-above"
+                  numberOfLines={2}
+                  style={[styles.pageTitle, styles.titleAbove]}
+                >
                   {shown(actionTitle)}
                 </Text>
               )}
