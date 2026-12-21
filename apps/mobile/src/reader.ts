@@ -1510,7 +1510,9 @@ pre code { background: none; padding: 0; }
 blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 12px; color: var(--subtle-foreground); }
 .table-scroll { overflow-x: auto; margin: 0 0 1em; }
 table { border-collapse: collapse; }
-th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: start; }
+/* As on the web, each column keeps room to read (min-w-24) and words break only when one
+   alone is too wide, so a wide table scrolls in its box rather than squeezing to the screen. */
+th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: start; min-width: 6rem; overflow-wrap: break-word; }
 mark { background: var(--highlight); color: inherit; }
 mark[data-color='red'] { background: var(--highlight-red); } mark[data-color='orange'] { background: var(--highlight-orange); }
 mark[data-color='yellow'] { background: var(--highlight-yellow); } mark[data-color='green'] { background: var(--highlight-green); }

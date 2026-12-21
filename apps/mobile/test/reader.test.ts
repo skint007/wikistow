@@ -222,6 +222,13 @@ describe('the reader', () => {
     );
   });
 
+  it('keeps a wide table’s columns readable, so it scrolls rather than squeezing to the screen', () => {
+    const { html } = render('| A | B |\n| - | - |\n| 1 | 2 |');
+    // The body may break a word anywhere; in a cell that would let every column shrink to a letter.
+    expect(html).toMatch(/th, td \{[^}]*min-width: 6rem;[^}]*overflow-wrap: break-word;/);
+    expect(html).toContain('<div class="table-scroll"><table>');
+  });
+
   it('says the version’s state under the title, before its properties (#1502)', () => {
     const { html } = render('---\ntags: [soup]\n---\nText.', {
       state: [
