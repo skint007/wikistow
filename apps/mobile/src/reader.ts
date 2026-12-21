@@ -1118,7 +1118,13 @@ export function pageDocument(
         ? element('section', attributes, rows)
         : element('details', attributes, [element('summary', {}, [text(line)]), ...rows]);
     if (box.kind === 'text') {
-      return panel(words.parts.propertiesAsText, { className: ['properties'], dataFind: 'skip' }, [
+      const attributes = {
+        className: ['properties'],
+        dataFind: 'skip',
+        // Open, with no line to say it, the section is named for a screen reader.
+        ...(input.showProperties && { ariaLabel: words.parts.propertiesAsText }),
+      };
+      return panel(words.parts.propertiesAsText, attributes, [
         element('pre', {}, [text(box.text)]),
         element('p', { className: ['note'] }, [
           text(filledIn(words.parts.propertiesWhy, { reason: box.reason })),

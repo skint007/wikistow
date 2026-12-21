@@ -773,9 +773,9 @@ describe('the reader’s details', () => {
     const page = read('---\n: [nope\n---\nBody.');
     const { html } = pageDocument(page, { ...input(page), showProperties: true }, lib);
     expect(html).toContain(
-      '<section class="properties" data-find="skip"><pre>: [nope</pre><p class="note">Shown as text: ',
+      '<section class="properties" data-find="skip" aria-label="Properties (as text)"><pre>: [nope</pre><p class="note">Shown as text: ',
     );
-    expect(html).not.toContain('Properties (as text)');
+    expect(html).not.toContain('<summary>Properties (as text)</summary>');
   });
 
   it('makes each tag a link to its search, and leaves what isn’t one a pill', () => {

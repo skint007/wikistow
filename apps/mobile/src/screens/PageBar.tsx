@@ -237,10 +237,11 @@ export function PageBar({
                     icon={GLYPHS[action.icon]}
                     size={MENU_ICON}
                     color={
-                      action.destructive
-                        ? colors.problem
-                        : action.waits || action.disabled || action.busy
-                          ? colors.muted
+                      // Dimmed while it waits, as its label is, before the problem colour.
+                      action.waits || action.disabled || action.busy
+                        ? colors.muted
+                        : action.destructive
+                          ? colors.problem
                           : colors.foreground
                     }
                   />
