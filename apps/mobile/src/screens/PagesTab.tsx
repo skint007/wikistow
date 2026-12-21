@@ -2571,7 +2571,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           headings.length > 0 && {
             id: 'contents',
             label: words.reader.contents,
-            icon: 'list-outline',
+            icon: 'list' as const,
             place: 'menu' as const,
             order: ORDER.contents,
             run: () => setContents(true),
@@ -2580,7 +2580,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           document !== null && {
             id: 'find',
             label: words.reader.find,
-            icon: 'search-outline',
+            icon: 'search' as const,
             place: 'menu' as const,
             order: ORDER.find,
             run: () => setFinding(true),

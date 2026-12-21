@@ -4,7 +4,7 @@ import { arranged, BAR, fitted, ORDER, type PageAction } from '../src/page-actio
 const action = (id: string, place: PageAction['place'], order: number): PageAction => ({
   id,
   label: id,
-  icon: 'ellipse',
+  icon: 'check',
   place,
   order,
   run: () => {},
@@ -81,8 +81,9 @@ describe('fitted', () => {
   const measured = (label: string) => widths[label];
   // An iPhone's narrowest screen.
   const room = 375;
-  // The primary item's width before the room left over: its icon and label.
-  const primary = (label: number) => BAR.icon + BAR.between + label + 2 * BAR.inset;
+  // The primary item's width: its icon and label, a compact pill at least (#1508).
+  const primary = (label: number) =>
+    Math.max(BAR.icon + BAR.between + label + 2 * BAR.inset, BAR.primary);
 
   it('waits for the bar and its primary label to be measured', () => {
     const bar = labelled(['History', 'Comments', 'Share', 'Edit']);
@@ -92,17 +93,34 @@ describe('fitted', () => {
     expect(fitted(bar, menu, (label) => (label === 'Edit' ? 31 : undefined), room)).not.toBeNull();
   });
 
-  it('draws the icons a tap target wide, and gives Edit the rest of the bar', () => {
+  it('draws Edit as a compact pill, and spreads the icons evenly over the rest of the bar', () => {
     const bar = labelled(['History', 'Comments', 'Share', 'Edit']);
     const shown = fitted(bar, menu, measured, room);
     expect(ids(shown?.bar ?? [])).toEqual(['history', 'comment', 'share', 'edit']);
     // The menu is the header's: nothing moved to it.
     expect(ids(shown?.menu ?? [])).toEqual(['publish', 'rename']);
     const widths = shown?.widths ?? new Map<string, number>();
-    for (const id of ['history', 'comment', 'share']) expect(widths.get(id)).toBe(BAR.target);
-    expect(widths.get('edit')).toBeGreaterThan(primary(31));
+    // Edit's own width, never the room left over (#1508): about a third of the bar.
+    expect(widths.get('edit')).toBe(BAR.primary);
+    expect(widths.get('edit')).toBeLessThan(room / 2);
+    const icon = widths.get('history') ?? 0;
+    expect(icon).toBeGreaterThan(BAR.target);
+    for (const id of ['comment', 'share']) expect(widths.get(id)).toBeCloseTo(icon);
     const used = [...widths.values()].reduce((sum, width) => sum + width, 0);
     expect(2 * BAR.edge + used + 3 * BAR.gap).toBeCloseTo(room);
+  });
+
+  it('grows Edit for a long label, to its label and no further', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Редактировать']);
+    const widths = fitted(bar, menu, measured, room)?.widths;
+    expect(widths?.get('edit')).toBe(BAR.icon + BAR.between + 115 + 2 * BAR.inset);
+    expect(widths?.get('history')).toBeGreaterThanOrEqual(BAR.target);
+  });
+
+  it('leaves the room where Edit is alone on the bar, rather than stretching it', () => {
+    const bar = labelled(['Edit'], ['edit']);
+    const shown = fitted(bar, [], measured, room);
+    expect(shown?.widths.get('edit')).toBe(BAR.primary);
   });
 
   it('draws Detach to edit… where Edit is, for a copy', () => {

@@ -758,11 +758,24 @@ describe('the reader’s details', () => {
     expect(html).toContain(`href="wikistow-search:${encodeURIComponent('tag:soup')}"`);
   });
 
-  it('opens the box from the start where Show properties is on', () => {
+  it('shows the rows alone where Show properties is on, with no line above them (#1508)', () => {
     const { html } = render(ROWS, { showProperties: true });
     expect(html).toContain(
-      '<details class="properties" aria-label="Properties" data-find="skip" open>',
+      '<section class="properties" aria-label="Properties" data-find="skip"><dl><div class="row"><dt>',
     );
+    expect(html).not.toContain('Properties · 7');
+    expect(html).not.toContain('<details class="properties"');
+    // The rows past the first six still wait behind Show 1 more.
+    expect(html).toContain('<details class="more"><summary>Show 1 more</summary>');
+  });
+
+  it('shows a block that doesn’t read as properties as its text alone where Show properties is on', () => {
+    const page = read('---\n: [nope\n---\nBody.');
+    const { html } = pageDocument(page, { ...input(page), showProperties: true }, lib);
+    expect(html).toContain(
+      '<section class="properties" data-find="skip" aria-label="Properties (as text)"><pre>: [nope</pre><p class="note">Shown as text: ',
+    );
+    expect(html).not.toContain('<summary>Properties (as text)</summary>');
   });
 
   it('makes each tag a link to its search, and leaves what isn’t one a pill', () => {

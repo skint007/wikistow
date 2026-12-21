@@ -1106,15 +1106,25 @@ export function pageDocument(
   /**
    * The Properties box, as the web's reader shows it (`PropertiesBox`):
    * one line, `Properties · N`, opening to a row for each, the first six
-   * and then **Show N more**; open from the start where **Show properties**
-   * is on. Each value as its type shows it, each tag opening its search. A
-   * block that doesn't read as properties shows as its text, and why.
+   * and then **Show N more**. Where **Show properties** is on, the panel of
+   * rows alone, with no line above them to close it by, as the mockup has
+   * it (#1508). Each value as its type shows it, each tag opening its
+   * search. A block that doesn't read as properties shows as its text, and
+   * why. Find on page leaves the properties out, as the web's does (#276).
    */
   const propertiesBox = (box: NonNullable<ReadPage['box']>): Element => {
-    const open = input.showProperties ? { open: true } : {};
+    const panel = (line: string, attributes: Element['properties'], rows: ElementContent[]) =>
+      input.showProperties
+        ? element('section', attributes, rows)
+        : element('details', attributes, [element('summary', {}, [text(line)]), ...rows]);
     if (box.kind === 'text') {
-      return element('details', { className: ['properties'], dataFind: 'skip', ...open }, [
-        element('summary', {}, [text(words.parts.propertiesAsText)]),
+      const attributes = {
+        className: ['properties'],
+        dataFind: 'skip',
+        // Open, with no line to say it, the section is named for a screen reader.
+        ...(input.showProperties && { ariaLabel: words.parts.propertiesAsText }),
+      };
+      return panel(words.parts.propertiesAsText, attributes, [
         element('pre', {}, [text(box.text)]),
         element('p', { className: ['note'] }, [
           text(filledIn(words.parts.propertiesWhy, { reason: box.reason })),
@@ -1138,24 +1148,24 @@ export function pageDocument(
       ]);
     const first = properties.slice(0, SHOWN_ROWS);
     const rest = properties.slice(SHOWN_ROWS);
-    // Find on page leaves the properties out, as the web's does (#276).
     const shown = { className: ['properties'], ariaLabel: words.properties, dataFind: 'skip' };
-    return element('details', { ...shown, ...open }, [
-      element('summary', {}, [
-        text(filledIn(words.parts.propertiesCount, { count: String(properties.length) })),
-      ]),
-      element('dl', {}, first.map(row)),
-      ...(rest.length === 0
-        ? []
-        : [
-            element('details', { className: ['more'] }, [
-              element('summary', {}, [
-                text(filledIn(words.parts.showMore, { count: String(rest.length) })),
+    return panel(
+      filledIn(words.parts.propertiesCount, { count: String(properties.length) }),
+      shown,
+      [
+        element('dl', {}, first.map(row)),
+        ...(rest.length === 0
+          ? []
+          : [
+              element('details', { className: ['more'] }, [
+                element('summary', {}, [
+                  text(filledIn(words.parts.showMore, { count: String(rest.length) })),
+                ]),
+                element('dl', {}, rest.map(row)),
               ]),
-              element('dl', {}, rest.map(row)),
             ]),
-          ]),
-    ]);
+      ],
+    );
   };
 
   /** A part as it is now: its HTML, for the page to put in its element. */
@@ -1515,13 +1525,14 @@ ul.contains-task-list { list-style: none; padding-inline-start: 1em; }
 .markdown-alert-title { font-weight: 700; margin: 0.25em 0; }
 .markdown-alert-warning, .markdown-alert-caution { border-left-color: var(--destructive); background: var(--highlight-red); }
 .markdown-alert-tip { border-left-color: var(--status-published-foreground); background: var(--highlight-green); }
-details.properties { padding: 10px 14px; background: var(--border); border-radius: 14px; font-size: 15px; margin: 0 0 1.25em; }
+.properties { padding: 10px 14px; background: var(--border); border-radius: 14px; font-size: 15px; margin: 0 0 1.25em; }
 details.properties > summary { font-weight: 700; color: var(--muted-foreground); padding: 2px 0; }
-details.properties dl { display: grid; gap: 4px; margin: 6px 0 0; }
-details.properties .row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 4px 0; }
-details.properties .row + .row { border-top: 1px solid var(--line); }
-details.properties dt { color: var(--subtle-foreground); font-weight: 600; font-size: 13px; overflow-wrap: anywhere; } details.properties dd { margin: 0; min-width: 0; }
-details.properties pre { margin: 6px 0; white-space: pre-wrap; }
+.properties dl { display: grid; gap: 4px; margin: 6px 0 0; }
+.properties > dl:first-child { margin-top: 0; }
+.properties .row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 4px 0; }
+.properties .row + .row { border-top: 1px solid var(--line); }
+.properties dt { color: var(--subtle-foreground); font-weight: 600; font-size: 13px; overflow-wrap: anywhere; } .properties dd { margin: 0; min-width: 0; }
+.properties pre { margin: 6px 0; white-space: pre-wrap; }
 details.more > summary { color: var(--primary); font-size: 14px; padding: 6px 0 2px; }
 a.pill.tag { text-decoration: none; }
 .code-language { display: flex; align-items: center; gap: 8px; }

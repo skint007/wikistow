@@ -1,5 +1,5 @@
-import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import Ellipsis from 'lucide-react-native/icons/ellipsis';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,11 +14,14 @@ import {
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { arranged, BAR, fitted, type PageAction } from '../page-actions';
+import { Icon, ICON_SIZE } from './icons';
 import { useNoticeLift } from './Notice';
+import { GLYPHS } from './page-glyphs';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
 
-type Icon = ComponentProps<typeof Ionicons>['name'];
+/** A menu row's glyph, beside its label at the sheet's text size. */
+const MENU_ICON = 20;
 
 /** A press on an action that waits says why, as the web's hint does, rather than doing nothing. */
 function press(action: PageAction) {
@@ -30,12 +33,13 @@ function press(action: PageAction) {
 /**
  * The page's bar, at the bottom of the screen in the tab bar's place
  * (Navigation B, #1013, #1502): History, Comments and Share as their icons,
- * then Edit, filled, with its label; and "…" at the header's right with the
- * rest, as a sheet from the bottom. Drawn only with something in it. The
- * primary label is measured as drawn, and its item made at least as wide:
- * the icons that don't fit beside it go to the top of the menu (`fitted`,
- * #1488), so it isn't shrunk, nor cut short but where it is too wide for
- * the bar alone.
+ * spaced evenly, then Edit at the right, a compact filled pill with its
+ * label (#1508); and "…" at the header's right with the rest, as a sheet
+ * from the bottom, each row its glyph and label. Each drawn with the app's
+ * Lucide icons, as the web's (`GLYPHS`). Drawn only with something in it. The primary label is
+ * measured as drawn, and its item made at least as wide: the icons that
+ * don't fit beside it go to the top of the menu (`fitted`, #1488), so it
+ * isn't shrunk, nor cut short but where it is too wide for the bar alone.
  */
 export function PageBar({
   actions,
@@ -108,7 +112,7 @@ export function PageBar({
               {menuBusy ? (
                 <ActivityIndicator testID="page-menu-busy" color={colors.primary} />
               ) : (
-                <Ionicons name="ellipsis-horizontal" size={24} color={colors.primary} />
+                <Icon icon={Ellipsis} color={colors.primary} />
               )}
             </Pressable>
           )
@@ -165,9 +169,7 @@ export function PageBar({
             action.primary ? styles.primary : styles.icon,
             fit
               ? { flexGrow: 0, width: fit.widths.get(action.id) ?? 0 }
-              : action.primary
-                ? styles.grows
-                : null,
+              : !action.primary && styles.grows,
             (pressed || action.waits || action.disabled) && styles.dimmed,
           ]}
         >
@@ -175,9 +177,9 @@ export function PageBar({
             <ActivityIndicator color={action.primary ? colors.onPrimary : colors.foreground} />
           ) : (
             <View>
-              <Ionicons
-                name={action.icon as Icon}
-                size={action.primary ? BAR.icon : 24}
+              <Icon
+                icon={GLYPHS[action.icon]}
+                size={action.primary ? BAR.icon : ICON_SIZE}
                 color={action.primary ? colors.onPrimary : colors.foreground}
               />
               {action.fresh && <View style={styles.dot} testID={`page-${action.id}-new`} />}
@@ -230,6 +232,19 @@ export function PageBar({
                 style={({ pressed }) => [styles.row, pressed && styles.pressedRow]}
               >
                 <View style={styles.rowLine}>
+                  {/* Its glyph before its label, as the web's menu draws each item (#1508). */}
+                  <Icon
+                    icon={GLYPHS[action.icon]}
+                    size={MENU_ICON}
+                    color={
+                      // Dimmed while it waits, as its label is, before the problem colour.
+                      action.waits || action.disabled || action.busy
+                        ? colors.muted
+                        : action.destructive
+                          ? colors.problem
+                          : colors.foreground
+                    }
+                  />
                   <Text
                     style={[
                       styles.rowLabel,
@@ -266,6 +281,8 @@ const useStyles = themed((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: BAR.gap,
+    // A primary item alone sits at the right, where it is beside the icons.
+    justifyContent: 'flex-end',
     paddingHorizontal: BAR.edge,
     paddingTop: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -282,17 +299,19 @@ const useStyles = themed((colors) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // An icon alone, a tap target wide.
-  icon: { flexGrow: 0, flexShrink: 0, width: BAR.target },
-  // Edit, filled, its icon beside its label.
+  // An icon alone, at least a tap target wide (`item`).
+  icon: { flexShrink: 0 },
+  // Edit, a filled pill, its icon beside its label, at least a third of the bar (#1508).
   primary: {
+    minWidth: BAR.primary,
     flexDirection: 'row',
     gap: BAR.between,
     paddingHorizontal: BAR.inset,
     backgroundColor: colors.primary,
   },
-  // Before its label is measured: the rest of the bar. Once it is, it is
-  // given its width (`fitted`), and shrinking takes up a rounding.
+  // An icon before the bar is measured: an even share of what Edit leaves.
+  // Once it is, each item is given its width (`fitted`), and shrinking
+  // takes up a rounding.
   grows: { flexGrow: 1, flexBasis: 0 },
   headerMore: { paddingHorizontal: 4, minWidth: 32, alignItems: 'center' },
   measures: { position: 'absolute', left: 0, top: 0, opacity: 0, alignItems: 'flex-start' },
@@ -328,12 +347,13 @@ const useStyles = themed((colors) => ({
   },
   row: { minHeight: 52, justifyContent: 'center', paddingHorizontal: space.edge, gap: 2 },
   pressedRow: { backgroundColor: colors.background },
-  rowLine: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  rowLine: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   rowLabel: { flexShrink: 1, fontSize: 17, color: colors.foreground },
   rowDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.dot },
   destructive: { color: colors.problem },
   waiting: { color: colors.muted },
-  hint: { fontSize: 13, color: colors.muted },
+  // Under the label, past the glyph.
+  hint: { fontSize: 13, color: colors.muted, marginLeft: MENU_ICON + space.medium },
   cancel: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   cancelLabel: { fontSize: 17, fontWeight: '600', color: colors.primary },
 }));

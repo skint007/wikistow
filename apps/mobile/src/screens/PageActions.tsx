@@ -127,7 +127,7 @@ function pluginPanels({
     // Apart from its commands': a panel and a command may share an ID.
     id: `plugin-panel:${pluginId}:${id}`,
     label: shownName(title),
-    icon: 'albums-outline',
+    icon: 'panel-right',
     place: 'menu',
     order: ORDER.pluginPanels,
     // What shows is ahead of the server: its view would read the page without it.
@@ -157,7 +157,7 @@ function pluginCommands({
     // `:` is in no plugin's ID, as the web keys them: two plugins' commands never share one.
     id: `plugin:${pluginId}:${id}`,
     label: shownName(title),
-    icon: 'extension-puzzle-outline',
+    icon: 'puzzle',
     place: 'menu',
     order: ORDER.plugins,
     // What shows is ahead of the server: a command would read the page without it.
@@ -192,7 +192,7 @@ function useHistory({ tools, opened, live, openSheet }: PageShown): PageAction |
   return {
     id: 'history',
     label: tools.words.pageHistory.title,
-    icon: 'time-outline',
+    icon: 'rotate-ccw-clock',
     place: 'bar',
     order: ORDER.history,
     waits: live() ? null : tools.words.pagePublish.needsConnection,
@@ -222,7 +222,7 @@ function useDiscard({ tools, page, opened, live, openSheet }: PageShown): PageAc
   return {
     id: 'discard',
     label: words.pageDiscard.discardChanges,
-    icon: 'arrow-undo-outline',
+    icon: 'undo-2',
     place: 'menu',
     order: ORDER.discard,
     destructive: true,
@@ -248,7 +248,7 @@ function useShare({ tools, navigation, page, opened, live }: PageShown): PageAct
   return {
     id: 'share',
     label: tools.words.sharing.shareButton,
-    icon: 'share-outline',
+    icon: 'share',
     place: 'bar',
     order: ORDER.share,
     waits: live() ? null : tools.words.pagePublish.needsConnection,
@@ -338,7 +338,7 @@ function usePublish(shown: PageShown): PageAction | null {
   return {
     id: 'publish',
     label,
-    icon: 'checkmark',
+    icon: 'check',
     place: 'menu',
     order: ORDER.publish,
     busy,
@@ -415,7 +415,7 @@ function usePublishElsewhere({ tools, opened, live, openSheet }: PageShown): Pag
   return {
     id: 'publish-elsewhere',
     label: words.pageCopies.publishElsewhere,
-    icon: 'arrow-redo-outline',
+    icon: 'forward',
     place: 'menu',
     order: ORDER.publishElsewhere,
     waits: !live()
@@ -449,7 +449,7 @@ function useCopies({ tools, page, opened, live, openSheet }: PageShown): PageAct
     label: failed
       ? words.pageCopies.copiesFailed
       : filled(words.pageCopies.copiesMenu, { n: String(count) }),
-    icon: 'albums-outline',
+    icon: 'files',
     place: 'menu',
     order: ORDER.copies,
     waits: live() ? null : words.pagePublish.needsConnection,
@@ -475,7 +475,7 @@ function useShareLink({ tools, opened, live, openSheet }: PageShown): PageAction
   return {
     id: 'share-link',
     label: words.pageLinks.shareLink,
-    icon: 'globe-outline',
+    icon: 'globe',
     place: 'menu',
     order: ORDER.shareLink,
     waits: live() ? null : words.pagePublish.needsConnection,
@@ -499,7 +499,7 @@ function useUnpublish({ tools, page, opened, live, openSheet }: PageShown): Page
   return {
     id: 'unpublish',
     label: said.unpublish,
-    icon: 'eye-off-outline',
+    icon: 'eye-off',
     place: 'menu',
     order: ORDER.unpublish,
     busy: now === 'unpublish',
@@ -530,7 +530,7 @@ function useDetach(shown: PageShown): PageAction | null {
   return {
     id: 'detach',
     label: said.detach,
-    icon: 'unlink-outline',
+    icon: 'unlink',
     place: 'bar',
     order: ORDER.detach,
     primary: true,
@@ -577,7 +577,7 @@ function useComment({ tools, comments, live }: PageShown): PageAction | null {
   return {
     id: 'comment',
     label: said.button,
-    icon: 'chatbubble-outline',
+    icon: 'message-square',
     place: 'bar',
     order: ORDER.comment,
     run: comments.open,
@@ -632,7 +632,7 @@ function useSwitch({ tools, navigation, opened }: PageShown): PageAction[] {
   return otherViews(tools.words, opened).map((view) => ({
     id: view === 'draft' ? 'view-draft' : 'view-published',
     label: view === 'draft' ? said.showDraft : said.showPublished,
-    icon: view === 'draft' ? 'document-text-outline' : 'checkmark-circle-outline',
+    icon: view === 'draft' ? 'file-text' : 'circle-check',
     place: 'menu',
     order: ORDER.view,
     run: () => navigation.setParams({ view }),
@@ -662,7 +662,7 @@ function useExport({
   return {
     id: 'export',
     label: tools.words.transfer.exportAction,
-    icon: 'download-outline',
+    icon: 'download',
     place: 'menu',
     order: ORDER.export,
     // A change waiting on this phone isn't in it: the Export screen says so.
@@ -689,7 +689,7 @@ function useInBrowser({ tools, inBrowser }: PageShown): PageAction {
   return {
     id: 'in-browser',
     label: tools.words.unlock.openBrowser,
-    icon: 'open-outline',
+    icon: 'external-link',
     place: 'menu',
     order: ORDER.inBrowser,
     run: inBrowser,
