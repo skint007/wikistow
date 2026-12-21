@@ -21,10 +21,28 @@ describe('The reader page’s face (#1500)', () => {
     expect(sans?.replace('var(--font-cjk, system-ui), ', '')).toBe(FONT_STACK);
   });
 
-  it('holds the parts of Nunito a public page loads, for the same characters', () => {
-    expect(READER_FONTS.map(({ file, unicodeRange }) => ({ file, unicodeRange }))).toEqual(
-      PAGE_FONTS.map(({ file, unicodeRange }) => ({ file, unicodeRange })),
+  it('holds the parts of Nunito a public page loads, and Cyrillic, each for its characters', () => {
+    const parts = READER_FONTS.map(({ file, unicodeRange }) => ({ file, unicodeRange }));
+    for (const { file, unicodeRange } of PAGE_FONTS) {
+      expect(parts).toContainEqual({ file, unicodeRange });
+    }
+    expect(parts.map(({ file }) => file)).toEqual(
+      expect.arrayContaining([
+        'nunito-cyrillic-wght-normal.woff2',
+        'nunito-cyrillic-ext-wght-normal.woff2',
+      ]),
     );
+    // Each for the characters `@fontsource-variable/nunito` gives its file.
+    const css = readFileSync(
+      createRequire(new URL('../../apps/mobile/', import.meta.url)).resolve(
+        '@fontsource-variable/nunito/wght.css',
+      ),
+      'utf8',
+    );
+    for (const { file, unicodeRange } of parts) {
+      const block = new RegExp(`files/${file}\\)[^}]*unicode-range:\\s*([^;]+);`).exec(css);
+      expect(block?.[1]?.replaceAll(',', ', ')).toBe(unicodeRange);
+    }
     expect(FONT_FACES.match(/@font-face/g)).toHaveLength(READER_FONTS.length);
     expect(FONT_FACES).toContain('font-family: "Nunito Variable"');
   });

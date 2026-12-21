@@ -73,7 +73,8 @@ export function NewTabButton({
 }
 
 const useStyles = themed((colors) => ({
-  slot: { alignItems: 'center', justifyContent: 'flex-start' },
+  // A column, as on a tablet the navigator lays a tab's icon and label in a row.
+  slot: { flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' },
   button: {
     width: NEW_SIZE,
     height: NEW_SIZE,
