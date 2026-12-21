@@ -102,6 +102,10 @@ import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { usePageIcon } from './page-icon';
 import { PageNotices } from './PageNotices';
+import { pageHeaderOptions } from './PageHeader';
+import { StatePills } from './StatePills';
+import { statePills } from '../state-pills';
+import { placePath } from '../page-place';
 import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
@@ -149,6 +153,8 @@ import {
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
   linkedPages,
+  noteLink,
+  stateScript,
   outsideLink,
   ownLink,
   pageDocument,
@@ -1949,8 +1955,19 @@ function useOwnRefusals(queries: QueryClient, queryKey: readonly unknown[]): Ref
   return useSyncExternalStore(subscribe, () => refusalsOf(cache, hash));
 }
 
-/** The page's actions offered while no version of it shows (#1298). */
-const WITHOUT_VERSION: ReadonlySet<string> = new Set(['edit', 'in-browser']);
+/**
+ * The page's actions offered while no version of it shows (#1298): Edit,
+ * Open in browser, and the switch, which went with the pills (#1502).
+ */
+const WITHOUT_VERSION: ReadonlySet<string> = new Set([
+  'edit',
+  'in-browser',
+  'view-draft',
+  'view-published',
+]);
+
+/** The Published / Draft switch's actions, in the menu (#1502). */
+const SWITCH: ReadonlySet<string> = new Set(['view-draft', 'view-published']);
 
 /** A page with no link table. */
 const NO_TABLE: ReadonlyMap<string, string> = new Map();
@@ -2155,6 +2172,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [opened, script, library],
   );
   const showProperties = useShowProperties();
+  // The version's state under its title (#1502), as the version opened.
+  const shownState = useMemo(
+    () => (opened?.kind === 'page' ? statePills(words, opened) : []),
+    [opened, words],
+  );
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
   const shownEmoji = listed ? listed.emoji : emoji;
@@ -2165,6 +2187,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const drawnMark = opened?.kind === 'page' ? opened.read.mark : null;
   const drawnPalette = useMemo(() => paletteNow.current, [drawnMark]);
   const drawnTheme = useMemo(() => themeNow.current, [drawnMark]);
+  // Its state alike (#1502): a change, as a tick's Publish landing, goes in
+  // place (`restyle`), so the page isn't drawn afresh and where it was read stays.
+  const stateNow = useRef(shownState);
+  stateNow.current = shownState;
+  const drawnState = useMemo(() => stateNow.current, [drawnMark]);
   const document = useMemo(
     () =>
       opened?.kind === 'page' && shownRead
@@ -2195,6 +2222,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               table,
               moved: movedPlaces,
               showProperties,
+              state: drawnState,
               palette: drawnPalette,
               theme: drawnTheme,
               words: {
@@ -2227,6 +2255,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       table,
       movedPlaces,
       showProperties,
+      drawnState,
       words,
       library,
     ],
@@ -2269,12 +2298,25 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
   );
+  // Where the page is, which the header says in place of its title (#1502).
+  const place = useMemo(
+    () => (tree.data ? placePath(tree.data, pageId, unnamedIn(words)) : []),
+    [tree.data, pageId, words],
+  );
   useEffect(() => {
     // Not the name of a draft, or a page, the server took away; nor, till
     // it is checked again, of one checked under keys trusted no more (#1348),
-    // whose title the tree gave from the same version.
-    navigation.setOptions({ title: gone || refusedHere || unchecked ? '' : shown(shownTitle) });
-  }, [navigation, gone, refusedHere, unchecked, shownTitle]);
+    // whose title the tree gave from the same version. Nor where it was.
+    const hidden = gone || refusedHere || unchecked;
+    navigation.setOptions({
+      title: hidden ? '' : shown(shownTitle),
+      ...pageHeaderOptions({
+        path: hidden ? [] : place,
+        words,
+        back: navigation.canGoBack() ? () => navigation.goBack() : null,
+      }),
+    });
+  }, [navigation, gone, refusedHere, unchecked, shownTitle, place, words]);
   // A question open when the screen turns to another page (from Search),
   // or the server takes this one away, goes unanswered; so does one open
   // as whom the phone trusts narrows, which names the page by a title
@@ -2460,10 +2502,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       (opened?.kind === 'page' &&
         ((opened.audience === 'draft' && opened.waiting) || opened.ticked !== null)),
   });
-  const restyle = () =>
+  const restyle = () => {
+    // The state as it is now, which the page may have been drawn without.
+    body.current?.injectJavaScript(stateScript(stateNow.current));
     body.current?.injectJavaScript(
       `(function(s,t){document.documentElement.setAttribute('data-theme',${JSON.stringify(paletteNow.current)});if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};if(t)t.textContent=${JSON.stringify(colorsNow.current.theme?.css ?? '')};if(window.wikistowRestyle)window.wikistowRestyle();})(document.getElementById(${JSON.stringify(TOKENS_ID)}),document.getElementById(${JSON.stringify(THEME_ID)})); true;`,
     );
+  };
   const colorsNow = useRef(colors);
   colorsNow.current = colors;
   const themeCss = colors.theme?.css ?? '';
@@ -2471,6 +2516,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     restyle();
     // Only when the palette or theme changes: a page drawn afresh takes it as it is drawn.
   }, [palette, themeCss]);
+  // The state's pills, in place as they change.
+  const stateKey = JSON.stringify(shownState);
+  useEffect(() => {
+    body.current?.injectJavaScript(stateScript(stateNow.current));
+  }, [stateKey]);
   // Whether the page has a public link, which a tick would end (`readingRights`): null until known.
   const editorOnPublication =
     opened?.kind === 'page' && opened.audience === 'published' && opened.viewer.role !== 'reader';
@@ -2659,8 +2709,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // action works on the version on screen, its title and heads.
   const offered =
     opened !== undefined ? actions : actions.filter((each) => each && WITHOUT_VERSION.has(each.id));
+  // While ticks are saved first, only the switch, as the pills it replaced
+  // stayed then (#1502): every other action waits for the page.
   const pageActions = ticks.savingFirst
-    ? []
+    ? offered.filter((each) => each && SWITCH.has(each.id))
     : [
         ...offered,
         // Only with the reader's own script, which goes to a heading and finds.
@@ -2700,6 +2752,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // its own script can send: Android hands a frame's navigations here as
     // the page's, and a plugin mustn't follow the page's links.
     if (pluginsIn() && !tapped) return false;
+    // A note under the title says its hint (#1502), as its pill did.
+    const note = noteLink(url, shownState);
+    if (note?.kind === 'note' && note.hint !== null) {
+      Alert.alert(note.label, note.hint);
+      return false;
+    }
     // A tag's search, a code block's Copy (`reader-links.ts`).
     if (
       followReaderLink(url, {
@@ -2761,7 +2819,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             <PageNotices
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
-              onSwitch={(next) => navigation.setParams({ view: next })}
               cancel={tickedWaits ? words.reading.undo : words.pagePublish.cancel}
               // None while the draft waits for ticks to be saved first, as the
               // web's page shows none: a flush under way may queue it again.
@@ -2792,6 +2849,28 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 publishes.stopped && !ticks.savingFirst ? () => letGo(publishes.stopped) : null
               }
             />
+          )}
+          {/* The reader draws the state under the title; while no version
+              shows, opening, failed or a newer app's, it is said here,
+              as the pills were (#1502). */}
+          {(opened?.kind !== 'page' || ticks.savingFirst) && (
+            <>
+              {/* Its title, as the header said it before (#1502), where
+                  no version draws it: opening, failed, or waiting for
+                  ticks. What opened as nothing to read, or a newer app's,
+                  draws its own below. Two lines at most, as the header
+                  held it, so what is below stays in reach. */}
+              {(opened === undefined || ticks.savingFirst) && actionTitle !== '' && (
+                <Text
+                  testID="page-title-above"
+                  numberOfLines={2}
+                  style={[styles.pageTitle, styles.titleAbove]}
+                >
+                  {shown(actionTitle)}
+                </Text>
+              )}
+              {openedState && <StatePills pills={statePills(words, openedState)} padded />}
+            </>
           )}
           <Loaded query={query} hidden={gone} unchecked={unchecked}>
             {(page) => (
@@ -3235,6 +3314,7 @@ const useStyles = themed((colors) => ({
   page: { padding: space.edge, gap: space.medium },
   reader: { flex: 1, backgroundColor: colors.background },
   pageTitle: { fontSize: 26, fontWeight: '800', color: colors.foreground },
+  titleAbove: { paddingHorizontal: space.medium, paddingTop: space.medium },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted },
   onDevice: {
     paddingHorizontal: space.edge,

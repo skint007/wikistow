@@ -16,14 +16,22 @@ describe('arranged', () => {
   it('puts each action in its place, in the order Navigation B gives', () => {
     const shown = arranged([
       action('in-browser', 'menu', ORDER.inBrowser),
-      action('publish', 'bar', ORDER.publish),
+      action('publish', 'menu', ORDER.publish),
       action('unpublish', 'menu', ORDER.unpublish),
       action('edit', 'bar', ORDER.edit),
+      action('view-draft', 'menu', ORDER.view),
       action('history', 'bar', ORDER.history),
       action('discard', 'menu', ORDER.discard),
     ]);
-    expect(ids(shown.bar)).toEqual(['history', 'edit', 'publish']);
-    expect(ids(shown.menu)).toEqual(['discard', 'unpublish', 'in-browser']);
+    expect(ids(shown.bar)).toEqual(['history', 'edit']);
+    // Publish and the switch first, where the bar had them (#1502).
+    expect(ids(shown.menu)).toEqual([
+      'publish',
+      'view-draft',
+      'discard',
+      'unpublish',
+      'in-browser',
+    ]);
   });
 
   it('leaves out what isn’t offered', () => {
@@ -53,109 +61,90 @@ describe('arranged', () => {
 });
 
 describe('fitted', () => {
-  // A page with a draft to publish: the fullest bar.
-  const labelled = (labels: string[]) => {
-    const ids = ['history', 'comment', 'share', 'edit', 'publish'];
-    return ids.map((id, at) => ({
+  // A page someone can edit: the fullest bar, its three icons and Edit (#1502).
+  const labelled = (labels: string[], ids = ['history', 'comment', 'share', 'edit']) =>
+    ids.map((id, at) => ({
       ...action(id, 'bar', ORDER[id as 'history']),
       label: labels[at] ?? id,
-      ...(id === 'publish' && { primary: true }),
+      ...((id === 'edit' || id === 'detach') && { primary: true }),
     }));
-  };
-  const menu = [action('rename', 'menu', ORDER.rename)];
-  // Label widths as iOS draws them at 12pt, about.
+  const menu = [action('publish', 'menu', ORDER.publish), action('rename', 'menu', ORDER.rename)];
+  // Label widths as iOS draws them at 15pt, about.
   const widths: Record<string, number> = {
-    History: 42,
-    Comments: 61,
-    Share: 34,
-    Edit: 25,
-    Publish: 46,
-    История: 50,
-    Комментарии: 80,
-    Поделиться: 70,
-    Редактировать: 92,
-    Опубликовать: 86,
+    History: 52,
+    Comments: 76,
+    Share: 42,
+    Edit: 31,
+    Редактировать: 115,
+    'Detach to edit…': 108,
   };
   const measured = (label: string) => widths[label];
   // An iPhone's narrowest screen.
   const room = 375;
+  // The primary item's width before the room left over: its icon and label.
+  const primary = (label: number) => BAR.icon + BAR.between + label + 2 * BAR.inset;
 
-  it('waits for the bar and every label to be measured', () => {
-    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
+  it('waits for the bar and its primary label to be measured', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Edit']);
     expect(fitted(bar, menu, measured, 0)).toBeNull();
-    expect(fitted(bar, menu, (label) => (label === 'Share' ? undefined : 40), room)).toBeNull();
+    expect(fitted(bar, menu, (label) => (label === 'Edit' ? undefined : 40), room)).toBeNull();
+    // The icons' labels aren't drawn, so aren't waited for.
+    expect(fitted(bar, menu, (label) => (label === 'Edit' ? 31 : undefined), room)).not.toBeNull();
   });
 
-  it('keeps every action where each is as wide as its label', () => {
-    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
+  it('draws the icons a tap target wide, and gives Edit the rest of the bar', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Edit']);
     const shown = fitted(bar, menu, measured, room);
-    expect(ids(shown?.bar ?? [])).toEqual(['history', 'comment', 'share', 'edit', 'publish']);
-    expect(ids(shown?.menu ?? [])).toEqual(['rename']);
-    // Each as wide as its label, no narrower than a whole tap target, and
-    // the room left shared evenly: the bar is filled to its edge.
+    expect(ids(shown?.bar ?? [])).toEqual(['history', 'comment', 'share', 'edit']);
+    // The menu is the header's: nothing moved to it.
+    expect(ids(shown?.menu ?? [])).toEqual(['publish', 'rename']);
     const widths = shown?.widths ?? new Map<string, number>();
-    const share = (widths.get('edit') ?? 0) - BAR.target;
-    expect(share).toBeGreaterThan(0);
-    expect(widths.get('comment')).toBeCloseTo(61 + 2 * BAR.inset + share);
-    expect(widths.get('history')).toBeCloseTo(42 + 2 * BAR.inset + share);
+    for (const id of ['history', 'comment', 'share']) expect(widths.get(id)).toBe(BAR.target);
+    expect(widths.get('edit')).toBeGreaterThan(primary(31));
     const used = [...widths.values()].reduce((sum, width) => sum + width, 0);
-    expect(2 * BAR.edge + used + BAR.more + 5 * BAR.gap).toBeCloseTo(room);
-    const short = fitted(bar, menu, () => 10, room)?.widths;
-    expect(short?.get('edit')).toBeCloseTo(short?.get('comment') ?? 0);
+    expect(2 * BAR.edge + used + 3 * BAR.gap).toBeCloseTo(room);
   });
 
-  it('moves History, then Share, to the top of the menu, for labels that would not fit', () => {
-    const bar = labelled(['История', 'Комментарии', 'Поделиться', 'Редактировать', 'Опубликовать']);
+  it('draws Detach to edit… where Edit is, for a copy', () => {
+    const bar = labelled(
+      ['History', 'Comments', 'Share', 'Detach to edit…'],
+      ['history', 'comment', 'share', 'detach'],
+    );
     const shown = fitted(bar, menu, measured, room);
-    expect(ids(shown?.bar ?? [])).toEqual(['comment', 'edit', 'publish']);
-    expect(ids(shown?.menu ?? [])).toEqual(['history', 'share', 'rename']);
-    const used =
-      2 * BAR.edge +
-      [80, 92, 86].reduce((sum, width) => sum + Math.max(width + 2 * BAR.inset, BAR.target), 0) +
-      BAR.more +
-      3 * BAR.gap;
-    expect(used).toBeLessThanOrEqual(room);
+    expect(ids(shown?.bar ?? [])).toEqual(['history', 'comment', 'share', 'detach']);
+    expect(shown?.widths.get('detach')).toBeGreaterThanOrEqual(primary(108));
   });
 
-  it('counts the "…" item a move brings, where the menu had nothing', () => {
-    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
-    const item = (width: number) => Math.max(width + 2 * BAR.inset, BAR.target);
-    const all = 2 * BAR.edge + [42, 61, 34, 25, 46].reduce((s, w) => s + item(w), 0) + 4 * BAR.gap;
-    expect(ids(fitted(bar, [], measured, all)?.bar ?? [])).toHaveLength(5);
-    // History gives back its width and a gap, and "…" takes its own and a gap:
-    // with less room than that leaves, Share goes too.
-    const afterHistory = all - item(42) + BAR.more;
-    expect(ids(fitted(bar, [], measured, afterHistory)?.bar ?? [])).toEqual([
+  it('moves History, then Share, then Comment, to the top of the menu, for a label that would not fit', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Редактировать']);
+    const all = 2 * BAR.edge + 3 * BAR.target + primary(115) + 3 * BAR.gap;
+    expect(ids(fitted(bar, menu, measured, all)?.bar ?? [])).toHaveLength(4);
+    // An icon gives back its width and a gap.
+    const less = all - BAR.target - BAR.gap;
+    expect(ids(fitted(bar, menu, measured, all - 1)?.bar ?? [])).toEqual([
       'comment',
       'share',
       'edit',
-      'publish',
     ]);
-    const shown = fitted(bar, [], measured, afterHistory - 1);
-    expect(ids(shown?.bar ?? [])).toEqual(['comment', 'edit', 'publish']);
-    expect(ids(shown?.menu ?? [])).toEqual(['history', 'share']);
+    const shown = fitted(bar, menu, measured, less - 1);
+    expect(ids(shown?.bar ?? [])).toEqual(['comment', 'edit']);
+    expect(ids(shown?.menu ?? [])).toEqual(['history', 'share', 'publish', 'rename']);
+    const least = fitted(bar, menu, measured, less - BAR.target - BAR.gap - 1);
+    expect(ids(least?.bar ?? [])).toEqual(['edit']);
+    expect(ids(least?.menu ?? [])).toEqual(['history', 'comment', 'share', 'publish', 'rename']);
   });
 
-  it('moves Comment after History and Share, and Edit only after Comment', () => {
-    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
-    const item = (width: number) => Math.max(width + 2 * BAR.inset, BAR.target);
-    // Room for Edit, Publish and "…", and not for Comment beside them.
-    const three = 2 * BAR.edge + item(25) + item(46) + BAR.more + 2 * BAR.gap;
-    const shown = fitted(bar, menu, measured, three);
-    expect(ids(shown?.bar ?? [])).toEqual(['edit', 'publish']);
-    expect(ids(shown?.menu ?? [])).toEqual(['history', 'comment', 'share', 'rename']);
-    const four = three + item(61) + BAR.gap;
-    expect(ids(fitted(bar, menu, measured, four)?.bar ?? [])).toEqual([
-      'comment',
-      'edit',
-      'publish',
-    ]);
-  });
-
-  it('moves the rest from the left, and never the primary action', () => {
-    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
+  it('never moves the primary action, which a bar too narrow for it cuts short', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Edit']);
     const shown = fitted(bar, menu, () => 500, room);
-    expect(ids(shown?.bar ?? [])).toEqual(['publish']);
-    expect(ids(shown?.menu ?? [])).toEqual(['history', 'comment', 'share', 'edit', 'rename']);
+    expect(ids(shown?.bar ?? [])).toEqual(['edit']);
+    expect(ids(shown?.menu ?? [])).toEqual(['history', 'comment', 'share', 'publish', 'rename']);
+  });
+
+  it('spreads the room evenly where the bar has no primary action, as for a reader', () => {
+    const bar = labelled(['History', 'Comments'], ['history', 'comment']);
+    const widths = fitted(bar, menu, measured, room)?.widths;
+    expect(widths?.get('history')).toBeCloseTo(widths?.get('comment') ?? 0);
+    expect(2 * BAR.edge + (widths?.get('history') ?? 0) * 2 + BAR.gap).toBeCloseTo(room);
   });
 });

@@ -184,6 +184,10 @@
   "pageActions": {
     "menu": "Seitenaktionen"
   },
+  "pageScreen": {
+    "showDraft": "Entwurf anzeigen",
+    "showPublished": "Veröffentlichte Version anzeigen"
+  },
   "trash": {
     "title": "Papierkorb",
     "kept": "Jedes Element wird nach {{days}} Tagen endgültig gelöscht.",

@@ -20,6 +20,7 @@ import type { QueryLibrary, QueryShown } from './page-query';
 import { COVER_STYLE, coverHtml, type CoverWords } from './cover';
 import { valueHtml, type ValueScope } from './reader-values';
 import { tokensCss, type Palette } from './palettes';
+import type { StatePill } from './state-pills';
 
 /** The reader's calls this needs, from the client library and `hast-util-to-html`. */
 export interface ReaderLibrary extends QueryLibrary {
@@ -111,11 +112,26 @@ export const COPY_SCHEME = 'wikistow-copy:';
 /** The scheme a link to one of the page's files goes out as: `wikistow-file:<attachment ID>`. */
 export const FILE_SCHEME = 'wikistow-file:';
 
+/**
+ * The scheme a note under the title goes out as, that readers can't see the
+ * page (#1502): `wikistow-note:<n>`, the n-th of the document's `state` pills.
+ */
+export const NOTE_SCHEME = 'wikistow-note:';
+
 /** Whether `url` is one of the reader's own links, which only the app opens. */
 export const ownLink = (url: string): boolean =>
-  [PAGE_SCHEME, OUT_SCHEME, SEARCH_SCHEME, COPY_SCHEME, FILE_SCHEME].some((scheme) =>
+  [PAGE_SCHEME, OUT_SCHEME, SEARCH_SCHEME, COPY_SCHEME, FILE_SCHEME, NOTE_SCHEME].some((scheme) =>
     url.startsWith(scheme),
   );
+
+/** The state pill a note's link in the document names (`NOTE_SCHEME`), if it names one. */
+export function noteLink(url: string, state: readonly StatePill[]): StatePill | null {
+  if (!url.startsWith(NOTE_SCHEME)) return null;
+  const at = url.slice(NOTE_SCHEME.length);
+  if (!/^\d{1,3}$/.test(at)) return null;
+  const pill = state[Number(at)];
+  return pill?.kind === 'note' && pill.hint !== null ? pill : null;
+}
 
 /** The search a tag's link in the document opens, if it is one. */
 export function searchLink(url: string): string | null {
@@ -514,6 +530,12 @@ export type DocumentInput = {
   moved?: Moved | undefined;
   /** Whether the Properties box starts open (**Show properties**), rather than one line. */
   showProperties: boolean;
+  /**
+   * The pills under the title (`statePills`, #1502) as the page is first
+   * drawn: the version shown's, and its notes, one with a hint opening as
+   * `NOTE_SCHEME`. Changed after, they go in place (`stateScript`).
+   */
+  state?: readonly StatePill[];
   /** The palette the page is drawn in, the app's (#1263). */
   palette: Palette;
   /** A plugin theme's stylesheet over it, the app's (#1270), as it goes in the page (`themeStyle`). */
@@ -1077,8 +1099,9 @@ export function pageDocument(
               `<li><a class="file" href="${FILE_SCHEME}${escape(a.id)}">${escape(a.name)}</a></li>`,
           )
           .join('')}</ul></section>`;
-  // The band and its badge, then the title, as the web's published view draws them.
-  const heading = `${coverHtml(input.cover, input.emoji, input.words.cover)}<h1 class="title">${escape(input.title)}</h1>`;
+  // The band and its badge, then the title, as the web's published view
+  // draws them; then the version's state, as a pill (#1502).
+  const heading = `${coverHtml(input.cover, input.emoji, input.words.cover)}<h1 class="title">${escape(input.title)}</h1><p class="state" id="${STATE_ID}" data-find="skip">${statePillsHtml(input.state ?? [])}</p>`;
   /**
    * The Properties box, as the web's reader shows it (`PropertiesBox`):
    * one line, `Properties · N`, opening to a row for each, the first six
@@ -1414,11 +1437,52 @@ export const THEME_ID = 'wikistow-theme';
 
 // The reader's look, as the web's page: the palette's tokens, by the web's
 // names (`tokensCss`, from `src/theme.ts`), and the shapes the reader's HTML has.
+/** A check, as the published pill draws it: the outline icon set's (`check`). */
+const CHECK =
+  '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+/** The ID of the pills' line under the title, which `stateScript` fills in place. */
+export const STATE_ID = 'wikistow-state';
+
+/**
+ * The pills under the title (#1502): the version shown's, a publication's
+ * green with a check and a draft's amber, outlined; and the notes, muted:
+ * one with a hint is a link whose hint the app says, and which a screen
+ * reader says with it.
+ */
+function statePillsHtml(state: readonly StatePill[]): string {
+  return state
+    .map((pill, at) =>
+      pill.kind === 'note'
+        ? pill.hint === null
+          ? `<span class="state-pill note">${escape(pill.label)}</span>`
+          : `<a class="state-pill note" href="${NOTE_SCHEME}${at}" aria-describedby="${STATE_ID}-${at}">${escape(pill.label)}<span id="${STATE_ID}-${at}" hidden>${escape(pill.hint)}</span></a>`
+        : `<span class="state-pill ${pill.kind}">${pill.kind === 'published' ? CHECK : ''}${escape(pill.label)}</span>`,
+    )
+    .join('');
+}
+
+/**
+ * The script that puts `state` in the pills' line of a page drawn already,
+ * in place: the page isn't drawn afresh as its state changes, as when a
+ * tick's Publish lands, so where it was read stays (#1502).
+ */
+export function stateScript(state: readonly StatePill[]): string {
+  return `(function(p){if(p)p.innerHTML=${JSON.stringify(statePillsHtml(state))};})(document.getElementById(${JSON.stringify(STATE_ID)})); true;`;
+}
+
 const STYLE = `
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; padding: 4px 20px 40px; background: var(--background); color: var(--foreground);
   font: 17px/1.6 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
-h1.title { font-size: 28px; line-height: 1.25; margin: 12px 0 16px; }
+h1.title { font-size: 30px; line-height: 1.2; font-weight: 800; letter-spacing: -0.01em; margin: 16px 0 10px; }
+p.state { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+p.state:empty { display: none; }
+.state-pill { display: inline-flex; align-items: center; gap: 4px; border: 1.5px solid currentColor; border-radius: 999px;
+  padding: 2px 10px; font-size: 13px; font-weight: 600; line-height: 1.4; text-decoration: none; }
+.state-pill.published { color: var(--status-published-foreground); }
+.state-pill.draft { color: var(--status-draft-foreground); }
+.state-pill.note { color: var(--muted-foreground); border-color: var(--line); }
 h1, h2, h3, h4 { line-height: 1.3; margin: 1.4em 0 0.5em; }
 h2 { font-size: 22px; } h3 { font-size: 19px; } h4 { font-size: 17px; }
 p, ul, ol, blockquote, pre, table, dl { margin: 0 0 1em; }
@@ -1448,14 +1512,15 @@ ul.contains-task-list { list-style: none; padding-inline-start: 1em; }
 .markdown-alert-title { font-weight: 700; margin: 0.25em 0; }
 .markdown-alert-warning, .markdown-alert-caution { border-left-color: var(--destructive); background: var(--highlight-red); }
 .markdown-alert-tip { border-left-color: var(--status-published-foreground); background: var(--highlight-green); }
-details.properties { padding: 8px 12px; background: var(--border); border-radius: 12px; font-size: 15px; margin: 0 0 1em; }
+details.properties { padding: 10px 14px; background: var(--border); border-radius: 14px; font-size: 15px; margin: 0 0 1.25em; }
 details.properties > summary { font-weight: 700; color: var(--muted-foreground); padding: 2px 0; }
 details.properties dl { display: grid; gap: 4px; margin: 6px 0 0; }
-details.properties .row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 12px; align-items: start; }
+details.properties .row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 4px 0; }
+details.properties .row + .row { border-top: 1px solid var(--line); }
 details.properties dt { color: var(--subtle-foreground); font-weight: 600; font-size: 13px; overflow-wrap: anywhere; } details.properties dd { margin: 0; min-width: 0; }
 details.properties pre { margin: 6px 0; white-space: pre-wrap; }
 details.more > summary { color: var(--primary); font-size: 14px; padding: 6px 0 2px; }
-a.pill.tag { text-decoration: underline; text-underline-offset: 2px; }
+a.pill.tag { text-decoration: none; }
 .code-language { display: flex; align-items: center; gap: 8px; }
 .code-language span { flex: 1; min-width: 0; }
 a.copy { font: 13px -apple-system, system-ui, sans-serif; color: var(--primary); text-decoration: none; padding: 2px 4px; }
