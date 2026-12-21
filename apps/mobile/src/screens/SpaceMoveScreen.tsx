@@ -39,7 +39,7 @@ import {
 } from './PagesTab';
 import { failureOf, spacesChanged, useHomeId } from './SpaceScreens';
 import { useSignedOutOn } from './sharing-parts';
-import { showPlace } from './space-place';
+import { leaveForSpace } from './space-place';
 
 type Props = NativeStackScreenProps<PagesParams, 'MoveSpace'> & { tools: PagesTools };
 
@@ -136,8 +136,10 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
    */
   const openPlace = (to: Chosen) => {
     if (to.place.parentId === null) {
-      showPlace(tools, { spaceId: to.spaceId, folderId: null });
-      return leave();
+      return leaveForSpace(navigation, route.key, tools, queries, {
+        spaceId: to.spaceId,
+        title: to.place.path.at(-1) ?? to.spaceName,
+      });
     }
     leave({
       name: 'Tree',

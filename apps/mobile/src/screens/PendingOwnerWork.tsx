@@ -70,9 +70,17 @@ function agentWorkOnce<Ctx extends object>(
 export function PendingOwnerWork({
   tools,
   navigation,
+  dismissed: dismissedHere,
+  onDismiss,
 }: {
   tools: PagesTools;
   navigation: NativeStackNavigationProp<PagesParams, 'Places'>;
+  /**
+   * Dismissed, as the screen that draws it keeps it (#1501): it stays
+   * dismissed while the card is drawn again, as when the place shown changes.
+   */
+  dismissed?: boolean;
+  onDismiss?: () => void;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -156,7 +164,9 @@ export function PendingOwnerWork({
   // The Agents screen is the You tab's; Back there comes to the You tab.
   const tabs = useNavigation<NavigationProp<ParamListBase>>();
   const toFinish = leftToFinish(finishing.data) ?? 0;
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissedOwn, setDismissedOwn] = useState(false);
+  const dismissed = dismissedHere ?? dismissedOwn;
+  const setDismissed = (now: boolean) => (onDismiss ? onDismiss() : setDismissedOwn(now));
   const spaces = work.data?.spaces ?? [];
   const unchecked = work.data?.unchecked ?? 0;
   const person = usePeople(

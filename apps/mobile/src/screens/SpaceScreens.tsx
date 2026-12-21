@@ -51,7 +51,7 @@ import { showNotice } from './Notice';
 import { ownerWorkChanged } from './PendingOwnerWork';
 import { Button, Problem } from './parts';
 import { useResumedLook } from './resumed-look';
-import { showPlace } from './space-place';
+import { leaveForSpace } from './space-place';
 import {
   live,
   shownData,
@@ -284,8 +284,7 @@ export function NewSpaceScreen({
       tools.keepSpace(spaceId);
       await spacesChanged(queries);
       // The Pages tab shows it, as the switcher would (#1501).
-      showPlace(tools, { spaceId, folderId: null });
-      leave(navigation, route.key);
+      leaveForSpace(navigation, route.key, tools, queries, { spaceId, title: shown(typed) });
     });
   return (
     <Form>

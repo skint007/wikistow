@@ -98,6 +98,16 @@ export function SpaceHome({ navigation, route }: Props) {
   // Each place's open folders, kept while the tab is, so switching back finds them as left.
   const [opened, setOpened] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
   const [asking, ask] = useAskingFirst(tools.connection);
+  // Waiting for you, dismissed, kept here: it stays so as the place shown changes.
+  const [workDismissed, setWorkDismissed] = useState(false);
+  const ownerWork = (
+    <PendingOwnerWork
+      tools={tools}
+      navigation={navigation}
+      dismissed={workDismissed}
+      onDismiss={() => setWorkDismissed(true)}
+    />
+  );
   const lists = () => {
     void spaces.refetch();
     void shared.refetch();
@@ -132,7 +142,10 @@ export function SpaceHome({ navigation, route }: Props) {
     />
   ) : null;
 
-  const open = place ? (opened.get(place.key) ?? NONE_OPEN) : NONE_OPEN;
+  // A place by its space and folder, not its row: a whole space shared is
+  // in both lists, and finding it in the other mustn't draw it afresh.
+  const placeKey = place ? `${place.spaceId}/${place.folderId ?? ''}` : null;
+  const open = placeKey ? (opened.get(placeKey) ?? NONE_OPEN) : NONE_OPEN;
   const toggle = useCallback(
     (key: string, folderId: FolderId) =>
       setOpened((before) => {
@@ -143,7 +156,15 @@ export function SpaceHome({ navigation, route }: Props) {
     [],
   );
 
-  if (signedOut || place === undefined) {
+  // Signed out: nothing loaded shows, and nothing opens, while the phone forgets the session.
+  if (signedOut) {
+    return (
+      <Screen>
+        <Loading />
+      </Screen>
+    );
+  }
+  if (place === undefined) {
     return (
       <Screen>
         <TopBar tools={tools} row={null} name={null} onSwitch={() => setSwitching(true)} />
@@ -153,8 +174,9 @@ export function SpaceHome({ navigation, route }: Props) {
     );
   }
   if (place === null) {
-    // Nothing to show: no space, nothing shared, or neither list could be read.
-    const failed = spaceList === null && sharedShown === undefined;
+    // Nothing to show: no space and nothing shared, or a list couldn't be read,
+    // which says so with Try again rather than that there is nothing.
+    const failure = spacesFailure ?? sharedFailure;
     return (
       <Screen>
         <TopBar tools={tools} row={null} name={null} onSwitch={() => setSwitching(true)} />
@@ -162,8 +184,9 @@ export function SpaceHome({ navigation, route }: Props) {
           contentContainerStyle={sheet.middle}
           refreshControl={<Refresh refreshing={asking} refresh={() => void ask(lists)} />}
         >
-          {failed ? (
-            <Failed failure={problem ?? 'failed'} retry={() => void ask(lists)} />
+          {ownerWork}
+          {failure ? (
+            <Failed failure={failure} retry={() => void ask(lists)} />
           ) : (
             <EmptyText text={words.pages.noSpaces} />
           )}
@@ -175,13 +198,14 @@ export function SpaceHome({ navigation, route }: Props) {
   return (
     <Screen>
       <PlaceTree
-        key={place.key}
+        key={placeKey}
         tools={tools}
         navigation={navigation}
         route={route}
         place={place}
         open={open}
-        toggle={(folderId) => toggle(place.key, folderId)}
+        toggle={(folderId) => placeKey && toggle(placeKey, folderId)}
+        ownerWork={ownerWork}
         onSwitch={() => setSwitching(true)}
         listsProblem={problem}
         reloadLists={lists}
@@ -309,6 +333,7 @@ function PlaceTree({
   onSwitch,
   listsProblem,
   reloadLists,
+  ownerWork,
 }: Props & {
   tools: PagesTools;
   place: PlaceRow;
@@ -318,6 +343,8 @@ function PlaceTree({
   /** Why the spaces or what's shared couldn't be loaded again, said above the tree. */
   listsProblem: 'unreachable' | 'failed' | null;
   reloadLists: () => void;
+  /** Waiting for you (#1262), across the person's spaces: shown whether or not the tree is. */
+  ownerWork: React.ReactNode;
 }) {
   const sheet = useStyles();
   const colors = useColors();
@@ -379,6 +406,16 @@ function PlaceTree({
   const shareRoot = useShareRoot(tools, spaceId, folderId, { covering: false });
   const comments = useNewComments(newComments(tools, queries));
   const newCount = comments.data?.length ?? 0;
+  // A folder's own screen, with List and Table (#1246): from its sheet, and
+  // for a folder shared with the person, from the place's own "…".
+  const openFolder = (id: FolderId, title: string, top: boolean): ExtraItem => ({
+    key: 'open-folder',
+    label: words.spaceHome.openFolder,
+    held: null,
+    first: true,
+    onPress: () =>
+      navigation.push('Tree', { spaceId, folderId: id, title, ...(top && { top: true as const }) }),
+  });
   const menuItems: ExtraItem[] = [
     {
       key: 'new-comments',
@@ -426,6 +463,7 @@ function PlaceTree({
           },
         ]
       : []),
+    ...(folderId !== null ? [openFolder(folderId, name, true)] : []),
     ...spaceItems,
   ];
   const openPage = (pageId: PageId, title: string, emoji: string | null) =>
@@ -444,7 +482,8 @@ function PlaceTree({
       accessibilityLabel={
         newCount > 0 ? filled(words.comments.buttonNew, { label: actionsLabel }) : actionsLabel
       }
-      onPress={() => (tree ? setTarget(placeTarget ?? { kind: 'top', spaceId }) : setBare(true))}
+      // The folder shared not in the tree, as a share of it ending: what needs no tree only.
+      onPress={() => (tree && placeTarget ? setTarget(placeTarget) : setBare(true))}
       hitSlop={12}
       style={({ pressed }) => [sheet.more, pressed && sheet.dimmed]}
     >
@@ -456,22 +495,15 @@ function PlaceTree({
   // Open folder on a folder's sheet, for its own screen, with List and Table (#1246).
   const extraFor = (at: Target): readonly ExtraItem[] => {
     if (at.kind === 'top' || (placeTarget && sameTarget(at, placeTarget))) return menuItems;
-    if (at.acting.kind !== 'folder') return [];
-    const { id, name: folderName } = at.acting;
-    return [
-      {
-        key: 'open-folder',
-        label: words.spaceHome.openFolder,
-        held: null,
-        first: true,
-        onPress: () =>
-          navigation.push('Tree', { spaceId, folderId: id as FolderId, title: folderName }),
-      },
-    ];
+    return at.acting.kind === 'folder'
+      ? [openFolder(at.acting.id as FolderId, at.acting.name, false)]
+      : [];
   };
   return (
     <>
       <TopBar tools={tools} row={place} name={name} onSwitch={onSwitch} menu={menu} />
+      {/* Not hidden with the tree, as while it loads or can't be loaded. */}
+      {!tree && <View style={sheet.above}>{ownerWork}</View>}
       <Loaded query={query}>
         {() => (
           <ScrollView
@@ -492,7 +524,7 @@ function PlaceTree({
           >
             {listsProblem && <Failed failure={listsProblem} retry={() => void ask(reloadLists)} />}
             {/* What the spaces this person owns wait on from them (#1262). */}
-            <PendingOwnerWork tools={tools} navigation={navigation} />
+            {ownerWork}
             {/* Who added you as an owner, asked at the space's top (#1262). */}
             {atTop && <OwnerConfirm tools={tools} spaceId={spaceId} tree={tree} atTop />}
             <View style={sheet.filterBox}>
@@ -545,9 +577,12 @@ function PlaceTree({
                     },
                   })
                 }
-                onPress={() =>
-                  row.kind === 'folder' ? toggle(row.id) : openPage(row.id, row.name, row.emoji)
-                }
+                onPress={() => {
+                  // A filter shows the folders around its matches open whatever was
+                  // chosen: a tap then changes nothing, here or once it's cleared.
+                  if (row.kind === 'page') openPage(row.id, row.name, row.emoji);
+                  else if (filter.trim() === '') toggle(row.id);
+                }}
               />
             ))}
             {/* The space's latest agent edit, at the top of what this person sees of it (#1266). */}
@@ -667,6 +702,7 @@ const useStyles = themed((colors) => ({
   barName: { flexShrink: 1, fontSize: 22, fontWeight: '800', color: colors.foreground },
   dimmed: { opacity: 0.5 },
   grow: { flex: 1 },
+  above: { paddingHorizontal: space.medium },
   middle: { flexGrow: 1, justifyContent: 'center', padding: space.edge },
   pill: {
     flexDirection: 'row',
