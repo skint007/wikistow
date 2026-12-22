@@ -4,6 +4,159 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.41.0-beta.2 - 2026-12-22
+
+### Highlights
+
+#### Fixes
+
+- In a page's AI chat, a proposal from a tool you stopped no longer turns up under the next reply, where Approve all could apply it, and a message typed while an included page is read stays in the box if that read fails.
+- A public link's copy of a page close to its size or file limit no longer fails when its diagrams' images would take it over: the diagrams stay as source.
+
+#### UI polish
+
+- In Settings → Sign-in, Desktop apps is now Desktop and phone apps, and each app signed in says whether it is a computer or a phone.
+
+#### Maintenance
+
+- The desktop app runs Electron 44.13.3.
+
+### Changes
+
+#### App
+
+- Settings → Sign-in: the **Desktop apps** row is now **Desktop and phone apps**, and each entry reads "Computer, signed in …" or "Phone, signed in …". (#1284)
+- The page chat refuses a proposal from a tool call that was stopped or has answered, so a late one can't land under the next reply's call, and Stop drops only the cut-short step's proposals. A second message can't be sent while an included page is read, and a failed read no longer puts the sent message back over what was typed meanwhile. (#1424)
+- A public copy leaves out its query tables, then its diagram images, then both, until it fits the page's size, and keeps diagrams as source when their images would pass the page's file count, instead of failing to go up. (#1437)
+
+#### Server
+
+- `POST /api/desktop/sessions` takes an optional `device` (`computer` or `phone`). A phone's session has the kind `phone` (migration `0056_phone_sessions`), is listed and revoked with desktop sessions, and keeps its kind when a password or two-factor change replaces it. (#1284)
+- `GET /api/me/contacts-changes` tells a person's own sessions, about a second after it commits, that their contacts record has a new version (migration `0057_contacts_changes`). (#1457)
+
+#### Releases and packaging
+
+- Electron 44.13.3. (#1516)
+
+#### Phone apps
+
+The phone apps aren't released yet: they ship once their store accounts are ready.
+
+##### Look
+
+- The rounded font and a new tab bar. (#1504)
+- The Pages tab shows one space's tree, with a space switcher. (#1507)
+- The page screen has a breadcrumb header, and its page bar takes the place of the tabs (#1506), with Lucide icons and a compact Edit (#1509). Actions whose labels don't fit move into the menu. (#1491)
+- The Search tab has its field at the top, filter chips and flat rows. (#1505)
+- Wide tables in the reader scroll instead of squeezing to the screen. (#1512)
+- The icon set for pages, folders and spaces (#1413), with page image icons drawn in the tree and offered In this space (#1471).
+- A page's banner and image, folder emoji and colour, and page emoji (#1364), with images uploaded for covers, folders and spaces (#1423) and the space's images offered again in the picker (#1436).
+
+##### Pages and folders
+
+- The New tab, with New page, New folder and New page from template. (#1329)
+- Rename, Move to, Delete and order from a long press in the tree (#1289), and from the page's menu, with actions for the folder shown (#1335).
+- A space's trash, with Restore, Delete for good and Empty. (#1281)
+- Filter pages and change marks in the tree, and Search filter hints. (#1370)
+- A folder's pages as a table, with columns and cell editing. (#1372)
+- Copy to…, and moves across shares and into other spaces (#1362), and moving or copying a whole space (#1389).
+- **Yours** or **Theirs** when a folder rename meets someone else's. (#1433)
+- Spaces: New space, Personal on first open, Name and look, reorder and delete. (#1361)
+
+##### The page
+
+- A bottom bar and a **…** menu. (#1280)
+- The Published / Draft switch and the page's notices (#1293), kept when the other version fails to open (#1408).
+- Publish and Unpublish. (#1309)
+- Contents, heading links, Linked from and Find on page. (#1320)
+- History and Discard changes (#1330), and an older version opened from History (#1429).
+- A page's screen follows a move in its own route, notices wait while Pages is hidden, and typed sheets rise above the keyboard on Android. (#1404)
+- A screen goes by its own version's refusals only, so Delete and other questions work on a page shown again. (#1464)
+
+##### Reading
+
+- Query tables, diagrams and property references, in the reader and the editor. (#1297)
+- Typed properties, tag searches and Copy code. (#1314)
+- A page's file opened or shared from a sheet. (#1333)
+- Tasks ticked while reading (#1381), with Undo for what was ticked offline (#1398).
+- A link to another page's heading opens at that heading (#1382), and opens the closed section it is in (#1399).
+- Page links in property values follow a move into another space. (#1416)
+- Comments' Markdown drawn, and pages with a public link marked. (#1414)
+- A removed diagram frame's late messages reach nothing, so the frame that replaced it no longer fails. (#1460)
+
+##### Editing
+
+- **Merge…**, waiting for the editor's work in flight. (#1305)
+- The title field, attachments panel, headings, property keys and **Detach to edit…**. (#1353)
+- The visual editor offers another page's headings after `[[Page#`. (#1459)
+- An editor still opening sees its page go, and recovery keeps pastes, titles and merge edits. (#1455)
+- Comments: threads, passages and New comments. (#1340)
+
+##### Offline changes
+
+- Every kind of change made offline is listed. (#1400)
+- Deleting a page can drop its unsent changes, editor links follow the queue, and pages made offline are kept. (#1405)
+- A share that finds its page already made keeps a stale draft as a conflict, and attaches its files online. (#1451)
+- **Open in browser** for a queued conflict. (#1452)
+
+##### Sharing
+
+- Share… with people, groups and roles, and Stop sharing. (#1328)
+- Members, owners and groups (#1337). Members and Groups say when a space the server refused is gone. (#1483)
+- Public links, Publish to another space and copies (#1347), with diagrams drawn into public copies (#1437).
+- An image picked for a page, folder or space is kept across Lock when you leave the app. (#1456, #1478)
+
+##### Signing in, vault and keys
+
+- Sign-in settings: password, two-factor, passkeys and the apps signed in. (#1284)
+- Locks, passphrase and recovery under Vault and keys (#1321), and the vault set up on the phone instead of in the browser (#1410).
+- Replace my keys and the review list (#1342), and owner tasks: Give access, Add again, Rotate keys, finishing and confirming (#1359).
+- New key versions are sealed to agents at unlock, and a declined key's warning opens Members. (#1388)
+- No text or page title checked under keys trusted no more is shown: on an open page (#1454), in the tree, trash and New comments (#1476), in the rest of the app (#1493), and in a copy's refusals (#1499).
+- A fresh iOS install starts signed out, with nothing kept. (#1490)
+
+##### You tab
+
+- Name, avatar, email, language and dark palettes. (#1367)
+- Import and export, and What's new. (#1374)
+- Administration (#1375), with the AI model list in its settings (#1409).
+- Agents. (#1377)
+
+##### Search
+
+- Search by meaning, with the web's model, switched on under You. (#1515)
+
+##### AI assistant
+
+- The page's AI assistant. (#1406)
+- Nothing is sent under a provider this phone's own save is replacing, and a sign-out heard while reading links ends the chat. (#1428)
+
+##### Plugins
+
+- Plugins run in sandboxed frames: blocks, inline values and editor toolbar buttons. (#1369)
+- Installed, Catalog and This server under You. (#1384)
+- Page operations (#1391), commands in the page's menu (#1396), plugin pages (#1397) that open on a tap or as a plugin starts (#1435), and page places and panels in the reader (#1425).
+- A plugin's page access, settings and **Off on this phone**, with calls naming their version. (#1427)
+- The search view (#1431) follows the query as it is typed (#1465) and keeps its view while the next query draws (#1484).
+- Plugin themes, plugin views in the palette shown, and menus styled in shadow roots. (#1446)
+- Plugin changes made on other devices are heard, with themes listed with the plugins (#1457), and theme stylesheets read once the listing pages wait for ends (#1482).
+- A plugin starts afresh when its page access narrows (#1481), or after access widened and narrowed back (#1496), and a frame takes only the answers for its own load (#1499).
+- A plugin's start makes its writes once a session. (#1492)
+
+##### Plugin workshop
+
+- Drafts and preview (#1434); share, proposals, review and Publish (#1443); and the assistant (#1449).
+- The preview runs its commands (#1468), and answers a call only for the build it names (#1453).
+- Samples refuse a change that isn't text. (#1475)
+
+##### iOS
+
+- The status bar and the editor's zoom are fixed (#1487), and header buttons are padded inside iOS's glass pill (#1514).
+
+##### Development
+
+- The mobile tests build the transfer fixture without a callback per byte. (#1392)
+
 ## 0.41.0-beta.1 - 2026-12-15
 
 ### Highlights
