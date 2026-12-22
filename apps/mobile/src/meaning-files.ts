@@ -27,6 +27,17 @@ export const fromHuggingFace: ModelSource = (file) =>
 
 const FILES: readonly PageFile[] = ['model', 'tokenizer'];
 
+/**
+ * How many times the files were deleted (`forget`), by any instance: a
+ * download begun before a delete keeps nothing after it, so turning search
+ * by meaning off, or signing out, never leaves a file a download finished.
+ */
+let forgets = 0;
+let downloads = 0;
+
+/** Thrown into a download that a delete overtook. */
+const overtaken = () => new Error('The model’s files were deleted meanwhile');
+
 const hex = (bytes: ArrayBuffer) =>
   Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
@@ -87,25 +98,34 @@ export class ModelFiles {
   }
 
   async #ensure(): Promise<{ downloaded: boolean }> {
+    const since = forgets;
     let downloaded = false;
     for (const name of FILES) {
       const kept = this.#file(name);
       if (kept.exists) continue;
+      if (since !== forgets) throw overtaken();
       if (!this.#folder.exists) this.#folder.create({ intermediates: true, idempotent: true });
-      // Beside it until checked, so a file cut short is never taken for the model.
-      const part = new File(this.#folder, `${kept.name}.part`);
-      if (part.exists) part.delete();
-      const url = this.#source(name);
-      await File.downloadFileAsync(url, part).catch((error: unknown) => {
-        throw new Error(`Couldn’t download ${url}`, { cause: error });
-      });
-      const hash = hex(await digest(CryptoDigestAlgorithm.SHA256, await bytesOf(part)));
-      if (hash !== MEANING_MODEL.files[name].sha256) {
-        part.delete();
-        throw new Error(`${url} isn’t the file this app names`);
+      // Beside it until checked, so a file cut short is never taken for the
+      // model, and named for this download alone.
+      const part = new File(this.#folder, `${kept.name}.${++downloads}.part`);
+      try {
+        const url = this.#source(name);
+        await File.downloadFileAsync(url, part).catch((error: unknown) => {
+          throw new Error(`Couldn’t download ${url}`, { cause: error });
+        });
+        if (since !== forgets) throw overtaken();
+        const hash = hex(await digest(CryptoDigestAlgorithm.SHA256, await bytesOf(part)));
+        if (hash !== MEANING_MODEL.files[name].sha256) {
+          throw new Error(`${url} isn’t the file this app names`);
+        }
+        // At once after the check, with nothing awaited between: a delete
+        // can't come in between them.
+        if (since !== forgets) throw overtaken();
+        part.moveSync(kept);
+        downloaded = true;
+      } finally {
+        if (part.exists) part.delete();
       }
-      await part.move(kept);
-      downloaded = true;
     }
     return { downloaded };
   }
@@ -116,7 +136,8 @@ export class ModelFiles {
    */
   async parts(
     file: PageFile,
-    each: (part: string, at: number, size: number, last: boolean) => void,
+    /** False to stop reading, as when the page it goes to went. */
+    each: (part: string, at: number, size: number, last: boolean) => boolean,
   ): Promise<void> {
     // Late: the client library loads once libsodium has (`src/sodium.ts`).
     const { toBase64 } = await import('@wikistow/client');
@@ -127,7 +148,7 @@ export class ModelFiles {
       let at = 0;
       do {
         const part = await handle.readBytes(Math.min(PAGE_PART_BYTES, size - at));
-        each(toBase64(part), at, size, at + part.length >= size || part.length === 0);
+        if (!each(toBase64(part), at, size, at + part.length >= size || part.length === 0)) return;
         at += part.length;
         if (part.length === 0) break;
       } while (at < size);
@@ -138,6 +159,7 @@ export class ModelFiles {
 
   /** Delete them, as when search by meaning is turned off or the person signs out. */
   forget() {
+    forgets += 1;
     if (this.#folder.exists) this.#folder.delete();
   }
 

@@ -4,7 +4,7 @@ import {
   type NavigationProp,
   type ParamListBase,
 } from '@react-navigation/native';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -189,9 +189,12 @@ export function SearchTab({
     // away, or the keeper kept what changed.
   }, [indexing, query, looking, words.pages, withdrawals, keptRuns, tools.index, scope]);
   // Pages close in meaning, below those with its words, where search by
-  // meaning runs here (#1269), of what this person can see now, in the scope.
-  const allowedNow = useMemo<Allowed>(
-    () => (indexing?.state === 'ready' ? inScope(tools.index.allowed(indexing)) : () => false),
+  // meaning runs here (#1269), of what this person can see now, in the
+  // scope: a check made afresh for each scan, as for each word search.
+  const allowedNow = useCallback(
+    (): Allowed =>
+      indexing?.state === 'ready' ? inScope(tools.index.allowed(indexing)) : () => false,
+    // `withdrawals` and `keptRuns`: scanned again when something is taken away, or kept.
     [indexing, withdrawals, keptRuns, tools.index, scope],
   );
   const listed = useMemo(() => results.map((hit) => `${hit.spaceId}/${hit.pageId}`), [results]);
@@ -578,22 +581,7 @@ export function SearchTab({
                 renderItem={({ item: hit }) => <Result hit={hit} open={open} words={words} />}
                 ListFooterComponent={
                   byMeaning.hits.length > 0 || byMeaning.progress ? (
-                    <View testID="search-by-meaning" style={styles.meaning}>
-                      {byMeaning.hits.length > 0 && (
-                        <Text style={styles.meaningTitle} accessibilityRole="header">
-                          {words.meaning.byMeaning}
-                        </Text>
-                      )}
-                      {byMeaning.hits.map((hit, at) => (
-                        <View key={`${hit.spaceId}/${hit.pageId}`}>
-                          {at > 0 && <Separator />}
-                          <Result hit={hit} open={open} words={words} byMeaning />
-                        </View>
-                      ))}
-                      {byMeaning.progress && (
-                        <Text style={styles.meaningProgress}>{byMeaning.progress}</Text>
-                      )}
-                    </View>
+                    <MeaningSection found={byMeaning} open={open} words={words} />
                   ) : undefined
                 }
               />
@@ -601,6 +589,45 @@ export function SearchTab({
           </View>
         )}
       </View>
+      {/* Below a plugin's view, in a list of its own, as the web keeps it (ADR 0016). */}
+      {replaced && byMeaning.hits.length > 0 && (
+        <ScrollView
+          style={styles.meaningApart}
+          keyboardShouldPersistTaps="handled"
+          testID="search-by-meaning-apart"
+        >
+          <MeaningSection found={byMeaning} open={open} words={words} />
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+/** **By meaning**: the pages close in meaning, and how far indexing has got while pages are left. */
+function MeaningSection({
+  found,
+  open,
+  words,
+}: {
+  found: { hits: Found[]; progress: string | null };
+  open: (hit: Found) => void;
+  words: PagesTools['words'];
+}) {
+  const styles = useStyles();
+  return (
+    <View testID="search-by-meaning" style={styles.meaning}>
+      {found.hits.length > 0 && (
+        <Text style={styles.meaningTitle} accessibilityRole="header">
+          {words.meaning.byMeaning}
+        </Text>
+      )}
+      {found.hits.map((hit, at) => (
+        <View key={`${hit.spaceId}/${hit.pageId}`}>
+          {at > 0 && <Separator />}
+          <Result hit={hit} open={open} words={words} byMeaning />
+        </View>
+      ))}
+      {found.progress && <Text style={styles.meaningProgress}>{found.progress}</Text>}
     </View>
   );
 }
@@ -766,6 +793,12 @@ const useStyles = themed((colors) => ({
   snippet: { fontSize: 14, lineHeight: 20, color: colors.tokens['subtle-foreground'] },
   // **By meaning**, below the word matches, as the web's search lists it (#1269).
   meaning: { paddingTop: space.small },
+  meaningApart: {
+    flexGrow: 0,
+    maxHeight: '45%',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   meaningTitle: {
     paddingHorizontal: space.medium,
     paddingTop: space.medium,

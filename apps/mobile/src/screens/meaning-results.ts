@@ -32,7 +32,8 @@ export function useMeaningResults(
   index: searchOperations.PageIndex | null,
   query: string,
   listed: readonly string[],
-  allowed: Allowed,
+  /** What Search may show now: asked afresh for each scan. */
+  allowed: () => Allowed,
   words: Pick<Words, 'meaning'> & { pages: FoundWords },
 ): MeaningResults {
   const source = useSyncExternalStore(
@@ -82,7 +83,8 @@ export function useMeaningResults(
     const filters = library.filtersInclude(
       JSON.parse(filtersKey) as ReturnType<typeof library.meaningFilters>,
     );
-    return library.meaningScan(source, index, vector, (entry) => filters(entry) && allowed(entry));
+    const shows = allowed();
+    return library.meaningScan(source, index, vector, (entry) => filters(entry) && shows(entry));
     // `snapshot` changes as the vectors do.
   }, [source, library, index, vector, filtersKey, allowed, snapshot]);
   const listedKey = listed.join('\n');

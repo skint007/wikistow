@@ -22,10 +22,9 @@ function files({ downloads = false } = {}): HostFiles & { ensured: number } {
     },
     parts: async (
       file: 'model' | 'tokenizer',
-      each: (part: string, at: number, size: number, last: boolean) => void,
+      each: (part: string, at: number, size: number, last: boolean) => boolean,
     ) => {
-      each(`${file}-1`, 0, 6, false);
-      each(`${file}-2`, 3, 6, true);
+      if (each(`${file}-1`, 0, 6, false)) each(`${file}-2`, 3, 6, true);
     },
   };
   return kept;
@@ -141,5 +140,40 @@ describe('search by meaning’s page on the phone (#1269)', () => {
     await expect(counting).resolves.toEqual([1, 2]);
     embedder.stop();
     expect(host.shown()).toBeNull();
+  });
+
+  it('stops handing a page that went its files, and says nothing to the next page for it', async () => {
+    let release = () => {};
+    const handed: string[] = [];
+    const host = new MeaningHost(() => ({
+      ensure: async () => ({ downloaded: false }),
+      parts: async (file, each) => {
+        handed.push(`${file}-1`);
+        if (!each(`${file}-1`, 0, 6, false)) return;
+        // The phone reads the next part while the page goes.
+        await new Promise<void>((resolve) => (release = resolve));
+        handed.push(`${file}-2`);
+        each(`${file}-2`, 3, 6, true);
+      },
+    }));
+    let failed = 0;
+    const worker = host.start({ answer: () => {}, failed: () => (failed += 1) });
+    const page = drawn(host);
+    page.answer({ op: 'ready' });
+    worker.post({ id: 0, op: 'load', keep: true });
+    await settle();
+    host.gone(page.key);
+    expect(failed).toBe(1);
+    // The next start draws a page of its own.
+    host.start({ answer: () => {}, failed: () => {} });
+    const next = drawn(host);
+    next.answer({ op: 'ready' });
+    release();
+    await settle();
+    expect(next.said).toEqual([]);
+    expect(handed).toEqual(['model-1', 'model-2']);
+    expect(page.said.map((asked) => (asked.op === 'file' ? asked.part : asked.op))).toEqual([
+      'model-1',
+    ]);
   });
 });

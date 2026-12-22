@@ -16,6 +16,7 @@ import { MEANING_MODEL_HASH } from '@wikistow/client/meaning-worker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { fromServer, ModelFiles } from './meaning-files';
 import type { MeaningHost } from './meaning-host';
+import { settleBeforeLeaving } from './unsaved';
 import type { PagesTools } from './screens/PagesTab';
 
 /**
@@ -54,6 +55,13 @@ const idle = () =>
       requestIdleCallback(() => resolve(), { timeout: 1_000 });
     else setTimeout(resolve, 0);
   });
+
+/**
+ * How long a lock or sign-out waits for the vectors to be kept, as the
+ * web's (`LOCK_FLUSH_AT_MOST_MS`): some milliseconds for a thousand pages,
+ * so this only bounds a write that hangs.
+ */
+export const LOCK_FLUSH_AT_MOST_MS = 3_000;
 
 /** The keys are still there: a lock zeroes them before the tabs, and this, hear of it. */
 const unlocked = (ctx: PagesTools['ctx']) => ctx.identity.signSecretKey.some((byte) => byte !== 0);
@@ -154,10 +162,50 @@ export class PhoneMeaning {
     const unfollow = index.subscribe(follow);
     follow();
     const unstatus = indexer.subscribe(() => this.#changed());
+    // A save into this phone's queue keeps its base's revision ID with new
+    // text: the queue hears of it as the web's hears of a save (`saved`), so
+    // the draft waits out its pause rather than being embedded at each save.
+    const queue = ctx.keptContent?.queue;
+    const queued = new Map<string, string>();
+    let first = true;
+    const heardQueue = () =>
+      void queue
+        ?.drafts()
+        .then((drafts) => {
+          const seen = new Set<string>();
+          for (const draft of drafts) {
+            const key = `${draft.spaceId}/${draft.pageId}`;
+            const text = `${draft.revisionId}\n${draft.payload.title}\n${draft.payload.markdown}`;
+            seen.add(key);
+            if (queued.get(key) === text) continue;
+            queued.set(key, text);
+            if (!first) indexer.saved(draft);
+          }
+          for (const key of queued.keys()) if (!seen.has(key)) queued.delete(key);
+          first = false;
+        })
+        .catch(() => {});
+    heardQueue();
+    const unqueue = queue?.subscribe(heardQueue) ?? (() => {});
+    // What was made since the last write is kept before a lock or sign-out,
+    // while the keys still work, as far as there is time, as the web's is.
+    const unsettle = settleBeforeLeaving({
+      settle: async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          indexer.flush(),
+          new Promise<void>((resolve) => (timer = setTimeout(resolve, LOCK_FLUSH_AT_MOST_MS))),
+        ]);
+        clearTimeout(timer);
+      },
+      unsaved: () => false,
+    });
     this.#running = {
       indexer,
       source: search.queueSource(indexer),
       stop: () => {
+        unsettle();
+        unqueue();
         unstatus();
         unfollow();
         release();

@@ -18,7 +18,8 @@ export type HostFiles = {
   ensure(): Promise<{ downloaded: boolean }>;
   parts(
     file: 'model' | 'tokenizer',
-    each: (part: string, at: number, size: number, last: boolean) => void,
+    /** False to stop reading, as when the page it goes to went. */
+    each: (part: string, at: number, size: number, last: boolean) => boolean,
   ): Promise<void>;
 };
 
@@ -105,6 +106,8 @@ export class MeaningHost {
       terminate: () => {
         if (!current()) return;
         this.#run = null;
+        run.view = null;
+        run.waiting = [];
         this.#show(null);
       },
     };
@@ -119,7 +122,10 @@ export class MeaningHost {
     const handing = Date.now();
     for (const file of ['model', 'tokenizer'] as const) {
       await files.parts(file, (part, at, size, last) => {
+        // Not to a page that went, nor through a view since drawn for another.
+        if (this.#run !== run) return false;
         this.#say(run, { op: 'file', file, part, at, size, last });
+        return true;
       });
       if (this.#run !== run) return;
     }
@@ -128,6 +134,7 @@ export class MeaningHost {
   }
 
   #say(run: Run, asked: PageAsk) {
+    if (this.#run !== run) return;
     const script = `window.wikistowMeaning && window.wikistowMeaning(${JSON.stringify(asked)}); true;`;
     run.waiting.push(script);
     this.#flush(run);
@@ -191,6 +198,8 @@ export class MeaningHost {
     const run = this.#run;
     if (run?.key !== key) return;
     this.#run = null;
+    run.view = null;
+    run.waiting = [];
     this.#show(null);
     run.heard.failed();
   }
