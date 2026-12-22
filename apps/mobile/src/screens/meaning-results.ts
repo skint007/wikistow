@@ -88,13 +88,19 @@ export function useMeaningResults(
     // `snapshot` changes as the vectors do.
   }, [source, library, index, vector, filtersKey, allowed, snapshot]);
   const listedKey = listed.join('\n');
+  // Listed again for each query as typed, as word matches are found, each
+  // checked against what Search may show now: the scan's check is as of its
+  // vector, and the keeper may take a page away before the next one.
   const hits = useMemo(() => {
     if (!scan || !library) return [];
     const shown = new Set(listedKey === '' ? [] : listedKey.split('\n'));
+    const shows = allowed();
+    const current = (wanted: number) => scan(wanted).filter((hit) => shows(hit.page.doc));
     return library
-      .meaningListed(scan, shown)
+      .meaningListed(current, shown)
       .map((hit) => foundByMeaning(hit, words.pages, library.passageSnippet));
-  }, [scan, library, listedKey, words.pages]);
+    // `query`: each as typed, though its words and vector stay the same.
+  }, [scan, library, listedKey, words.pages, allowed, query]);
   const status = useMemo(
     () => (source && index ? source.status(index) : null),
     [source, index, snapshot],

@@ -146,9 +146,7 @@ export class PhoneMeaning {
         return client.openMeaningIndex(ctx, sealed, MEANING_MODEL_HASH);
       },
       // While the index is built, or a page opens, the queue waits.
-      busy: () =>
-        index.get().indexing?.state === 'building' ||
-        this.#queries.isFetching({ queryKey: ['page'] }) > 0,
+      busy: () => index.building() || this.#queries.isFetching({ queryKey: ['page'] }) > 0,
       idle,
     });
     // The index, built while this runs and kept current, as Search keeps it.

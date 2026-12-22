@@ -590,7 +590,7 @@ export function SearchTab({
         )}
       </View>
       {/* Below a plugin's view, in a list of its own, as the web keeps it (ADR 0016). */}
-      {replaced && byMeaning.hits.length > 0 && (
+      {replaced && (byMeaning.hits.length > 0 || byMeaning.progress) && (
         <ScrollView
           style={styles.meaningApart}
           keyboardShouldPersistTaps="handled"

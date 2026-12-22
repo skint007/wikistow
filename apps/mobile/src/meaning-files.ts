@@ -34,6 +34,8 @@ const FILES: readonly PageFile[] = ['model', 'tokenizer'];
  */
 let forgets = 0;
 let downloads = 0;
+/** Downloads under way, by any instance: parts are cleared only while there are none. */
+let active = 0;
 
 /** Thrown into a download that a delete overtook. */
 const overtaken = () => new Error('The model’s files were deleted meanwhile');
@@ -92,6 +94,7 @@ export class ModelFiles {
    */
   ensure(): Promise<{ downloaded: boolean }> {
     this.#ensuring ??= this.#ensure().finally(() => {
+      active -= 1;
       this.#ensuring = null;
     });
     return this.#ensuring;
@@ -100,10 +103,19 @@ export class ModelFiles {
   async #ensure(): Promise<{ downloaded: boolean }> {
     const since = forgets;
     let downloaded = false;
+    active += 1;
+    // Parts a download left as the app was ended, which a new one's name may
+    // take: only while this is the one download under way.
+    if (active === 1 && this.#folder.exists) {
+      for (const each of this.#folder.list()) {
+        if (each instanceof File && each.name.endsWith('.part')) each.delete();
+      }
+    }
     for (const name of FILES) {
       const kept = this.#file(name);
       if (kept.exists) continue;
       if (since !== forgets) throw overtaken();
+      let moved = false;
       if (!this.#folder.exists) this.#folder.create({ intermediates: true, idempotent: true });
       // Beside it until checked, so a file cut short is never taken for the
       // model, and named for this download alone.
@@ -122,9 +134,11 @@ export class ModelFiles {
         // can't come in between them.
         if (since !== forgets) throw overtaken();
         part.moveSync(kept);
+        moved = true;
         downloaded = true;
       } finally {
-        if (part.exists) part.delete();
+        // A part not moved goes; once moved, `part` names the kept file.
+        if (!moved && part.exists) part.delete();
       }
     }
     return { downloaded };

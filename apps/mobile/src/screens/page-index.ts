@@ -136,6 +136,9 @@ export class PhoneIndex {
 
   readonly get = (): IndexShown => this.#shown;
 
+  /** Whether a build is under way, the first or one after a change: search by meaning waits for it. */
+  readonly building = (): boolean => this.#running;
+
   #set(shown: IndexShown) {
     this.#shown = shown;
     for (const listener of this.#listeners) listener();

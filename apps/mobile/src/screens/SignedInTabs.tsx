@@ -529,13 +529,12 @@ export function SignedInTabs({
   const [meaningOn, setMeaningOn] = useState<boolean | null>(null);
   useEffect(() => {
     let gone = false;
+    // A read that fails leaves it unknown: off for now, with nothing deleted.
     meaningChoice.read().then(
       (value) => {
         if (!gone) setMeaningOn(value === '1');
       },
-      () => {
-        if (!gone) setMeaningOn(false);
-      },
+      () => {},
     );
     return () => {
       gone = true;
