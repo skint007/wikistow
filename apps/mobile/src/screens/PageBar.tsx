@@ -32,6 +32,13 @@ import type { Words } from '../words';
 /** A menu row's glyph, beside its label at the sheet's text size. */
 const MENU_ICON = 20;
 
+/**
+ * How far a label on glass grows with the phone's text size: as far as its
+ * pill holds. As on the system's bars, which grow theirs no more than this,
+ * holding an item shows it large instead.
+ */
+const LABEL_GROWS = GLASS ? { maxFontSizeMultiplier: 1.6 } : {};
+
 /** How far up the bar floats, over the phone's `bottom` inset. */
 const floatBottom = (bottom: number) => Math.max(FLOAT.edge, bottom - 13);
 
@@ -167,6 +174,8 @@ export function PageBar({
         disabled: !!action.waits || !!action.disabled,
         busy: !!action.busy,
       }}
+      accessibilityShowsLargeContentViewer={GLASS}
+      accessibilityLargeContentTitle={action.label}
       onPress={() => press(action)}
       style={({ pressed }) => [
         styles.item,
@@ -195,7 +204,7 @@ export function PageBar({
       )}
       {/* The others' labels are spoken (`accessibilityLabel`), not drawn. */}
       {action.primary && (
-        <Text numberOfLines={1} style={[styles.label, styles.primaryLabel]}>
+        <Text {...LABEL_GROWS} numberOfLines={1} style={[styles.label, styles.primaryLabel]}>
           {action.label}
         </Text>
       )}
@@ -228,6 +237,7 @@ export function PageBar({
           (label) => (
             <Text
               key={label}
+              {...LABEL_GROWS}
               numberOfLines={1}
               style={styles.label}
               onLayout={({ nativeEvent }) => {
