@@ -11,7 +11,16 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import { use, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import {
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { noteActivity } from '../activity';
 import { keptPlace, type Shown } from '../current-place';
@@ -25,13 +34,16 @@ import {
   type PlaceRow,
 } from '../pages';
 import { space, themed, useColors } from '../theme';
+import type { Action } from '../manage';
 import { titleTrust } from '../trust-checked';
 import { treeRows } from '../tree-rows';
 import { filled } from '../words';
 import { AgentActivityCard } from './AgentActivityCard';
 import { useNewComments } from './CommentsScreen';
-import type { Target } from './ManageSheet';
+import { useManage, type Target } from './ManageSheet';
+import { NATIVE_HEADER, useNativeHeader, type HeaderItem } from './native-header';
 import type { ExtraItem } from './NodeSheet';
+import { placeSections } from './place-menu';
 import { OwnerConfirm } from './OwnerConfirm';
 import {
   Failed,
@@ -59,6 +71,7 @@ import { useOwnerStanding, useLive } from './sharing-parts';
 import { useSpaceMenu } from './SpaceScreens';
 import { PlaceTile, SpaceSwitcher } from './SpaceSwitcher';
 import { showPlace, useLastPlace } from './space-place';
+import { TITLE_GROWS } from './stack-header';
 import { ClearOfBars, underTabBar } from './tab-bar';
 import { TreeItem } from './TreeItem';
 import { TreeSheet } from './tree-sheet';
@@ -192,17 +205,13 @@ export function SpaceHome({ navigation, route }: Props) {
     );
   }
   // With no place to show, the "…" still has New comments, which needs none.
-  const bareMenu = <CommentsMenu tools={tools} navigation={navigation} />;
+  const bareBar = (
+    <BareTopBar tools={tools} navigation={navigation} onSwitch={() => setSwitching(true)} />
+  );
   if (place === undefined) {
     return (
       <Screen>
-        <TopBar
-          tools={tools}
-          row={null}
-          name={null}
-          onSwitch={() => setSwitching(true)}
-          menu={bareMenu}
-        />
+        {bareBar}
         <Loading />
         {switcher}
       </Screen>
@@ -214,13 +223,7 @@ export function SpaceHome({ navigation, route }: Props) {
     const failure = spacesFailure ?? sharedFailure;
     return (
       <Screen>
-        <TopBar
-          tools={tools}
-          row={null}
-          name={null}
-          onSwitch={() => setSwitching(true)}
-          menu={bareMenu}
-        />
+        {bareBar}
         <ScrollView
           {...underTabBar}
           contentContainerStyle={sheet.middle}
@@ -273,7 +276,8 @@ const answered = (query: { status: string; dataUpdatedAt: number; errorUpdatedAt
 function Screen({ children }: { children: React.ReactNode }) {
   const sheet = useStyles();
   return (
-    <ClearOfBars top style={sheet.screen}>
+    // On iOS it starts below the header, which has the top bar (#1518).
+    <ClearOfBars top={!NATIVE_HEADER} style={sheet.screen}>
       {children}
     </ClearOfBars>
   );
@@ -294,8 +298,13 @@ function TopBar({
   name,
   onSwitch,
   menu,
+  navigation,
+  native,
 }: {
   tools: PagesTools;
+  navigation: Props['navigation'];
+  /** The "…" as iOS's header has it. */
+  native: HeaderItem;
   row: PlaceRow | null;
   /** The place's name as its tree has it now, or the row's, or none yet. */
   name: string | null;
@@ -306,28 +315,94 @@ function TopBar({
   const colors = useColors();
   const { words } = tools;
   const label = name ?? words.pages.tab;
+  const { width } = useWindowDimensions();
+  const offline = useOfflineNote(tools);
+  const switcher = (
+    <Pressable
+      testID="space-switcher"
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={words.spaceHome.switchSpace}
+      onPress={onSwitch}
+      hitSlop={8}
+      style={({ pressed }) => [
+        sheet.switch,
+        // On iOS, what the header's buttons at its right leave.
+        NATIVE_HEADER && { maxWidth: width - (offline ? 172 : 120) },
+        pressed && sheet.dimmed,
+      ]}
+    >
+      {row && <PlaceTile row={row} size={30} />}
+      <Text
+        style={sheet.barName}
+        numberOfLines={1}
+        {...(NATIVE_HEADER && { maxFontSizeMultiplier: TITLE_GROWS })}
+      >
+        {label}
+      </Text>
+      <Ionicons name="chevron-down" size={18} color={colors.muted} />
+    </Pressable>
+  );
+  useNativeHeader(navigation, {
+    left: [
+      {
+        kind: 'custom',
+        key: 'switcher',
+        shows: JSON.stringify([label, row, colors.palette, width, offline !== null]),
+        element: switcher,
+      },
+    ],
+    right: [
+      ...(offline
+        ? [
+            {
+              kind: 'button' as const,
+              key: 'offline',
+              label: words.spaceHome.offline,
+              symbol: 'wifi.slash' as const,
+              run: offline.tell,
+            },
+          ]
+        : []),
+      native,
+    ],
+  });
+  if (NATIVE_HEADER) return null;
   return (
     <View style={sheet.bar}>
-      <Pressable
-        testID="space-switcher"
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={words.spaceHome.switchSpace}
-        onPress={onSwitch}
-        hitSlop={8}
-        style={({ pressed }) => [sheet.switch, pressed && sheet.dimmed]}
-      >
-        {row && <PlaceTile row={row} size={30} />}
-        <Text style={sheet.barName} numberOfLines={1}>
-          {label}
-        </Text>
-        <Ionicons name="chevron-down" size={18} color={colors.muted} />
-      </Pressable>
+      {switcher}
       <View style={sheet.grow} />
       <OfflinePill tools={tools} />
       {menu}
     </View>
   );
+}
+
+/** What the Offline mark says, and saying it: null while online and confirmed. */
+function useOfflineNote(tools: PagesTools): { note: string; tell: () => void } | null {
+  const { ctx, words, connection, confirmed } = tools;
+  const state = useSyncExternalStore(connection.subscribe, connection.get);
+  if (state.online && confirmed) return null;
+  const heardAt = state.online ? null : state.heardAt;
+  const asOf = heardAt ?? keptAsOf(ctx);
+  const note = asOf
+    ? filled(words.pages.offline, { when: whenOf(asOf) })
+    : words.pages.offlineNoTime;
+  return {
+    note,
+    tell: () =>
+      Alert.alert(
+        words.spaceHome.offline,
+        note,
+        // Online and waiting to be confirmed, there is nothing to ask again.
+        state.online
+          ? [{ text: words.share.ok }]
+          : [
+              { text: words.share.ok, style: 'cancel' },
+              { text: words.account.retry, onPress: () => void connection.check() },
+            ],
+      ),
+  };
 }
 
 /**
@@ -338,33 +413,16 @@ function TopBar({
 function OfflinePill({ tools }: { tools: PagesTools }) {
   const sheet = useStyles();
   const colors = useColors();
-  const { ctx, words, connection, confirmed } = tools;
-  const state = useSyncExternalStore(connection.subscribe, connection.get);
-  if (state.online && confirmed) return null;
-  const heardAt = state.online ? null : state.heardAt;
-  const asOf = heardAt ?? keptAsOf(ctx);
-  const note = asOf
-    ? filled(words.pages.offline, { when: whenOf(asOf) })
-    : words.pages.offlineNoTime;
+  const { words } = tools;
+  const offline = useOfflineNote(tools);
+  if (!offline) return null;
   return (
     <Pressable
       testID="offline"
       accessibilityRole="button"
       accessibilityLabel={words.spaceHome.offline}
-      accessibilityHint={note}
-      onPress={() =>
-        Alert.alert(
-          words.spaceHome.offline,
-          note,
-          // Online and waiting to be confirmed, there is nothing to ask again.
-          state.online
-            ? [{ text: words.share.ok }]
-            : [
-                { text: words.share.ok, style: 'cancel' },
-                { text: words.account.retry, onPress: () => void connection.check() },
-              ],
-        )
-      }
+      accessibilityHint={offline.note}
+      onPress={offline.tell}
       style={({ pressed }) => [sheet.pill, pressed && sheet.dimmed]}
     >
       <SymbolIcon
@@ -426,9 +484,15 @@ function PlaceTree({
   // The page or folder whose sheet is open, from a long press on its row,
   // or the place itself, from the "…".
   const [target, setTarget] = useState<Target | null>(null);
+  // An action chosen in iOS's header menu, which the sheet starts at.
+  const [start, setStart] = useState<Action | undefined>();
+  const manage = useManage(tools, spaceId);
   // The "…" while the tree can't be shown, as offline with nothing kept: what needs no tree.
   const [bare, setBare] = useState(false);
-  const closeSheet = useCallback(() => setTarget(null), []);
+  const closeSheet = useCallback(() => {
+    setTarget(null);
+    setStart(undefined);
+  }, []);
   const standing = useOwnerStanding(tools, spaceId, tree);
   const online = useLive(tools);
   const [filter, setFilter] = useState('');
@@ -568,7 +632,41 @@ function PlaceTree({
   };
   return (
     <>
-      <TopBar tools={tools} row={place} name={name} onSwitch={onSwitch} menu={menu} />
+      <TopBar
+        tools={tools}
+        navigation={navigation}
+        row={place}
+        name={name}
+        onSwitch={onSwitch}
+        menu={menu}
+        native={{
+          kind: 'menu',
+          key: 'menu',
+          label:
+            newCount > 0 ? filled(words.comments.buttonNew, { label: actionsLabel }) : actionsLabel,
+          fresh: newCount,
+          sections: placeSections({
+            words,
+            // With no tree, as offline with nothing kept, only what needs none.
+            extra:
+              tree && placeTarget
+                ? menuItems
+                : menuItems.filter((item) => item.key === 'new-comments'),
+            // Share… is among the place's own.
+            offered:
+              tree && placeTarget
+                ? manage
+                    .offersFor(placeTarget)
+                    .filter(({ action }) => !shareRoot || action !== 'share')
+                : [],
+            kind: 'folder',
+            choose: (action) => {
+              setStart(action);
+              setTarget(placeTarget);
+            },
+          }),
+        }}
+      />
       {/* One scroll for every state of the tree, so what is above it (the
           lists' failure, Waiting for you) stays in reach, and a pull or
           Try again loads the lists again with the tree. */}
@@ -701,6 +799,7 @@ function PlaceTree({
           spaceId={spaceId}
           target={target}
           extra={extraFor(target)}
+          start={start}
           close={closeSheet}
           // A row's sheet while the filter hides the rows around it; not the place's own.
           filtered={
@@ -711,6 +810,44 @@ function PlaceTree({
         />
       )}
     </>
+  );
+}
+
+/** The top bar with no place shown: the switcher, and a "…" with New comments, which needs none. */
+function BareTopBar({
+  tools,
+  navigation,
+  onSwitch,
+}: Pick<Props, 'navigation'> & { tools: PagesTools; onSwitch: () => void }) {
+  const queries = useQueryClient();
+  const { words } = tools;
+  const count = useNewComments(newComments(tools, queries)).data?.length ?? 0;
+  const label = words.comments.newTitle;
+  return (
+    <TopBar
+      tools={tools}
+      navigation={navigation}
+      row={null}
+      name={null}
+      onSwitch={onSwitch}
+      menu={<CommentsMenu tools={tools} navigation={navigation} />}
+      native={{
+        kind: 'menu',
+        key: 'menu',
+        label: count > 0 ? filled(words.comments.buttonNew, { label }) : label,
+        fresh: count,
+        sections: [
+          [
+            {
+              key: 'new-comments',
+              label: count > 0 ? `${label} (${count})` : label,
+              symbol: 'bubble.left',
+              run: () => navigation.push('Comments'),
+            },
+          ],
+        ],
+      }}
+    />
   );
 }
 

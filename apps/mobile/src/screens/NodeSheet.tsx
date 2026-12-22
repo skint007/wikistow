@@ -36,7 +36,8 @@ export type ExtraItem = {
 /** What the sheet shows: its actions, the rename form, or the delete question. */
 type Step = 'actions' | 'rename' | 'delete';
 
-const label = (words: Words, action: Action, kind: 'folder' | 'page'): string => {
+/** An action's name, as the sheet and iOS's header menu list it. */
+export const actionName = (words: Words, action: Action, kind: 'folder' | 'page'): string => {
   switch (action) {
     case 'rename':
       return words.manage.rename;
@@ -63,7 +64,8 @@ const label = (words: Words, action: Action, kind: 'folder' | 'page'): string =>
   }
 };
 
-const heldText = (words: Words, held: Held) =>
+/** Why an action can't run now. */
+export const heldText = (words: Words, held: Held) =>
   held === 'needsConnection' ? words.manage.needsConnection : words.manage.sendsFirst;
 
 /**
@@ -89,11 +91,17 @@ export function NodeSheet({
   transfer,
   close,
   extra = [],
+  start,
 }: {
   tools: PagesTools;
   acting: Acting;
   /** More actions: the space's own at its top, or Open folder (`ExtraItem`). */
   extra?: readonly ExtraItem[];
+  /**
+   * Chosen already, in iOS's header menu (#1518): done at once, or its form
+   * shown, and the list of actions never.
+   */
+  start?: Action | undefined;
   offered: readonly Offered[];
   /** For a folder, its name as written, which Rename… starts from. */
   folderName: string | null;
@@ -122,7 +130,7 @@ export function NodeSheet({
   const styles = useStyles();
   const { words } = tools;
   const insets = useSafeAreaInsets();
-  const [step, setStep] = useState<Step>('actions');
+  const [step, setStep] = useState<Step>(start === 'rename' ? 'rename' : 'actions');
   const [name, setName] = useState(folderName ?? '');
   const [busy, setBusy] = useState(false);
   // What deleting does, once read; nothing is deleted until it is.
@@ -195,10 +203,21 @@ export function NodeSheet({
     void go(action);
   };
 
+  const started = useRef(false);
+  useEffect(() => {
+    if (start === undefined || started.current) return;
+    started.current = true;
+    if (allowed(start)) pick(start);
+    else close();
+  });
+  // Chosen in the header's menu, the list isn't shown behind it: only its
+  // form, or what went wrong.
+  const listed = step === 'actions' && start === undefined;
+
   const title = isolated(shown(currentName));
   return (
     <Modal
-      visible
+      visible={listed || step !== 'actions' || problem !== null}
       transparent
       animationType="slide"
       onRequestClose={() => {
@@ -216,7 +235,12 @@ export function NodeSheet({
           style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
         >
           <ScrollView contentContainerStyle={styles.lines} keyboardShouldPersistTaps="handled">
-            {step === 'actions' && (
+            {step === 'actions' && !listed && (
+              <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
+                {title}
+              </Text>
+            )}
+            {listed && (
               <>
                 <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
                   {title}
@@ -244,7 +268,7 @@ export function NodeSheet({
                         held !== null && styles.off,
                       ]}
                     >
-                      {label(words, action, acting.kind)}
+                      {actionName(words, action, acting.kind)}
                     </Text>
                     {held && <Text style={styles.hint}>{heldText(words, held)}</Text>}
                   </Pressable>
@@ -316,13 +340,13 @@ export function NodeSheet({
             )}
             {problem && <Problem>{problem}</Problem>}
           </ScrollView>
-          {step !== 'actions' && (
+          {!listed && (
             <View style={styles.actions}>
               <Button
                 quiet
                 disabled={busy}
                 label={words.edit.cancel}
-                onPress={() => (problem ? close() : setStep('actions'))}
+                onPress={() => (problem || start !== undefined ? close() : setStep('actions'))}
               />
               {step === 'rename' ? (
                 <Button
@@ -336,13 +360,15 @@ export function NodeSheet({
                   }}
                 />
               ) : (
-                <Button
-                  testID="node-delete-confirm"
-                  busy={busy}
-                  disabled={kind === null}
-                  label={words.manage.deleteButton}
-                  onPress={() => void go('delete')}
-                />
+                step === 'delete' && (
+                  <Button
+                    testID="node-delete-confirm"
+                    busy={busy}
+                    disabled={kind === null}
+                    label={words.manage.deleteButton}
+                    onPress={() => void go('delete')}
+                  />
+                )
               )}
             </View>
           )}

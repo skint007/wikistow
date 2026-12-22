@@ -121,7 +121,11 @@ import { replaceOwn } from './own-route';
 import { useMovedPlaces } from './moved-places';
 import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
-import { ShareScreen, ShareTreeButton } from './ShareScreen';
+import type { Action } from '../manage';
+import { NATIVE_HEADER, useNativeHeader } from './native-header';
+import type { ExtraItem } from './NodeSheet';
+import { placeSections } from './place-menu';
+import { ShareScreen, ShareTreeButton, useShareRoot } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
 import { ExportScreen } from './ExportScreen';
 import { ImportScreen } from './ImportScreen';
@@ -130,7 +134,7 @@ import { GiveAccessScreen } from './GiveAccess';
 import { FinishRotationScreen } from './FinishRotation';
 import { SpaceMoveScreen } from './SpaceMoveScreen';
 import { OwnerConfirm } from './OwnerConfirm';
-import { useOwnerStanding } from './sharing-parts';
+import { useLive, useOwnerStanding } from './sharing-parts';
 import {
   DeleteSpaceScreen,
   NewSpaceScreen,
@@ -396,8 +400,14 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         <Stack.Screen
           name="Places"
           component={SpaceHome}
-          // It draws its own top bar, with the space switcher (#1501).
-          options={{ title: tools.words.pages.tab, headerShown: false }}
+          // Its top bar, with the space switcher (#1501), is the header's on
+          // iOS (#1518), and its own on Android.
+          options={{
+            title: tools.words.pages.tab,
+            headerShown: NATIVE_HEADER,
+            // The switcher stands for a title; the screens after still say Pages to go back.
+            ...(NATIVE_HEADER && { headerTitle: '' }),
+          }}
         />
         <Stack.Screen
           name="Tree"
@@ -978,7 +988,12 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // The page or folder whose sheet is open, from a long press on its row
   // (#1241), or the folder shown here, or the top, from the header's "…" (#1300).
   const [target, setTarget] = useState<Target | null>(null);
-  const closeSheet = useCallback(() => setTarget(null), []);
+  // An action chosen in iOS's header menu, which the sheet starts at.
+  const [start, setStart] = useState<Action | undefined>();
+  const closeSheet = useCallback(() => {
+    setTarget(null);
+    setStart(undefined);
+  }, []);
   const manage = useManage(tools, spaceId);
   // Who may manage the space's members and groups (#1261), as the web's space menu.
   const standing = useOwnerStanding(tools, spaceId, shownData(query));
@@ -1039,8 +1054,86 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : navigation.push(action === 'look' ? 'SpaceLook' : 'DeleteSpace', { spaceId }),
   });
   const actionsShown = headerOffers || spaceItems.length > 0;
+  // On iOS, Share and one "…" with the rest, in the system's own buttons and
+  // menu (#1518), as the Pages tab's first screen gathers them.
+  const online = useLive(tools);
+  const shareRoot = useShareRoot(tools, spaceId, folderId, { covering: false });
+  const headerTitle = name ?? route.params.title;
+  const headerExtra: ExtraItem[] = [
+    ...(folderId === null && standing === 'owner'
+      ? [
+          {
+            key: 'members',
+            label: words.sharing.membersButton,
+            held: null,
+            first: true,
+            onPress: () => navigation.push('Members', { spaceId }),
+          },
+        ]
+      : []),
+    ...(owner
+      ? [
+          {
+            key: 'trash',
+            label: words.trash.title,
+            held: null,
+            first: true,
+            onPress: () => navigation.push('Trash', { spaceId, title: headerTitle }),
+          },
+        ]
+      : []),
+    ...spaceItems,
+  ];
+  const headerSections = placeSections({
+    words,
+    extra: headerExtra,
+    // Share has its own button beside the menu.
+    offered: headerTarget
+      ? manage.offersFor(headerTarget).filter(({ action }) => !shareRoot || action !== 'share')
+      : [],
+    kind: 'folder',
+    choose: (action) => {
+      setStart(action);
+      setTarget(headerNow.current);
+    },
+  });
+  useNativeHeader(navigation, {
+    right: [
+      ...(shareRoot
+        ? [
+            {
+              kind: 'button' as const,
+              key: 'share',
+              label: folderId === null ? words.sharing.shareSpace : words.sharing.shareFolder,
+              symbol: 'square.and.arrow.up' as const,
+              why: online ? null : words.pagePublish.needsConnection,
+              run: () =>
+                navigation.push('Share', {
+                  spaceId,
+                  rootId: shareRoot.rootId,
+                  title: shareRoot.title,
+                }),
+            },
+          ]
+        : []),
+      ...(headerSections.some((section) => section.length > 0)
+        ? [
+            {
+              kind: 'menu' as const,
+              key: 'menu',
+              label: filled(words.manage.actionsFor, { name: isolated(shown(headerTitle)) }),
+              sections: headerSections,
+            },
+          ]
+        : []),
+    ],
+  });
   useEffect(() => {
     const title = name ?? route.params.title;
+    if (NATIVE_HEADER) {
+      navigation.setOptions({ title });
+      return;
+    }
     navigation.setOptions({
       title,
       headerRight: () => (
@@ -1241,6 +1334,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       target={target}
       // The space's own actions, on the top's sheet only.
       {...(target.kind === 'top' && { extra: spaceItems })}
+      start={start}
       close={closeSheet}
       // A row's sheet while the filter hides the rows around it; not the header's.
       filtered={filtering.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}

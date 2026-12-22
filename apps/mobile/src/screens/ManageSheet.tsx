@@ -11,6 +11,7 @@ import {
   waitingFor,
   type RunAction,
   type Offered,
+  type Action,
 } from '../manage';
 import { shownChildren, type Tree, type Unnamed } from '../pages';
 import * as act from './node-actions';
@@ -145,6 +146,7 @@ export function ManageSheet({
   done,
   filtered = false,
   extra,
+  start,
 }: {
   tools: PagesTools;
   target: Target;
@@ -159,6 +161,8 @@ export function ManageSheet({
    * a folder's sheet in the space's tree (#1501).
    */
   extra?: readonly ExtraItem[];
+  /** Chosen already, in iOS's header menu (`NodeSheet`). */
+  start?: Action | undefined;
   close: () => void;
   /** Move to…, or Copy to… for `copy`, opens its screen for the node, as the tree lists it now. */
   moveTo: (acting: act.Acting, copy: boolean) => void;
@@ -291,6 +295,7 @@ export function ManageSheet({
       }}
       close={close}
       {...(extra && { extra })}
+      start={start}
     />
   );
 }

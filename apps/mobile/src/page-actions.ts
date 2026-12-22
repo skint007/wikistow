@@ -137,6 +137,29 @@ export function arranged(
   return { bar: of('bar'), menu: of('menu') };
 }
 
+/**
+ * The menu in groups, as iOS's menus draw a line between them (#1518):
+ * what the bar gave up and the page's state first, then reading, changing
+ * it, sending it elsewhere, plugins, and Delete alone at the end.
+ */
+export function menuSections(menu: readonly PageAction[]): PageAction[][] {
+  const starts = [
+    ORDER.contents,
+    ORDER.discard,
+    ORDER.publishElsewhere,
+    ORDER.pluginPanels,
+    ORDER.delete,
+  ];
+  const sections = new Map<number, PageAction[]>();
+  for (const action of menu) {
+    // Open in browser is with the others that take the page elsewhere, above the plugins'.
+    const order = action.order === ORDER.inBrowser ? ORDER.export : action.order;
+    const at = starts.filter((start) => order >= start).length;
+    sections.set(at, [...(sections.get(at) ?? []), action]);
+  }
+  return [...sections.entries()].sort(([a], [b]) => a - b).map(([, actions]) => actions);
+}
+
 /** The bar's measures in points, as `PageBar` draws it: they decide what fits (`fitted`). */
 export const BAR = {
   /** Between the bar's edge and its first and last item. */

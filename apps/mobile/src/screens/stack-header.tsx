@@ -8,12 +8,16 @@
 import { Platform, Text } from 'react-native';
 import { fonts, useColors } from '../theme';
 
+/** How far a title grows with the phone's text size: as far as iOS's header holds, as its own do. */
+export const TITLE_GROWS = 1.4;
+
 function StackTitle({ children }: { children: string }) {
   const colors = useColors();
   return (
     <Text
       accessibilityRole="header"
       numberOfLines={1}
+      maxFontSizeMultiplier={TITLE_GROWS}
       style={{ ...fonts.bold, fontSize: 17, color: colors.foreground }}
     >
       {children}

@@ -12,6 +12,8 @@ import {
   View,
 } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { ParamListBase } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   aroundGlass,
@@ -20,10 +22,12 @@ import {
   BAR,
   fitted,
   FLOAT,
+  menuSections,
   type PageAction,
 } from '../page-actions';
 import { GLASS, GlassView } from './glass';
 import { Icon, ICON_SIZE } from './icons';
+import { GLYPH_SYMBOLS, NATIVE_HEADER, useNativeHeader, type MenuEntry } from './native-header';
 import { useNoticeLift } from './Notice';
 import { GLYPHS } from './page-glyphs';
 import { space, themed, useColors } from '../theme';
@@ -89,7 +93,7 @@ export function PageBar({
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
   // Below the phone's own bar or home indicator, as the tab bar was.
   const { bottom } = useSafeAreaInsets();
   const given = arranged(actions);
@@ -134,8 +138,39 @@ export function PageBar({
   useEffect(() => {
     if (!hasMenu) setOpen(false);
   }, [hasMenu]);
+  // On iOS the "…" is the system's, its menu too (#1518). A choice there is
+  // run as one in the sheet: only while the page and its access are those
+  // it was offered for.
+  const entry = (action: PageAction): MenuEntry => ({
+    key: action.id,
+    label: action.count === undefined ? action.label : `${action.label} ${action.count}`,
+    symbol: GLYPH_SYMBOLS[action.icon],
+    why: action.waits,
+    off: !!action.disabled || !!action.busy,
+    destructive: action.destructive,
+    run: () => {
+      chosen.current = { id: action.id, scope };
+      runChosen();
+    },
+  });
+  useNativeHeader(navigation, {
+    right: hasMenu
+      ? [
+          ...(menuBusy
+            ? [{ kind: 'busy' as const, key: 'busy', label: words.pageActions.menu }]
+            : []),
+          {
+            kind: 'menu',
+            key: 'menu',
+            label: words.pageActions.menu,
+            sections: menuSections(menu).map((section) => section.map(entry)),
+          },
+        ]
+      : [],
+  });
   // "…" at the header's right, while the menu has anything in it.
   useEffect(() => {
+    if (NATIVE_HEADER) return;
     navigation.setOptions({
       headerRight: hasMenu
         ? () => (

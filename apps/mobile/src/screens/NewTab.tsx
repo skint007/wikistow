@@ -350,11 +350,14 @@ function MakeForm({
     // the You tab does: the last field and Create stay in reach.
     <KeyboardAvoidingView
       style={styles.grow}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior="height"
+      // iOS's form scrolls the field typed in above the keyboard itself (#1522).
+      enabled={Platform.OS !== 'ios'}
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
         {...underTabBar}
+        automaticallyAdjustKeyboardInsets
         testID="new-form"
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
@@ -366,6 +369,30 @@ function MakeForm({
           {note}
           {!online && making !== 'template' ? ` ${words.newTab.savedHere}` : ''}
         </Text>
+        {/* First, so it is in view with the keyboard up, however many places there are (#1522). */}
+        {making !== 'template' && (
+          <>
+            <Text style={styles.label}>
+              {making === 'folder' ? words.newTab.name : words.newTab.title}
+            </Text>
+            <TextInput
+              testID="new-name"
+              style={styles.input}
+              value={name}
+              onChangeText={(text) => {
+                noteActivity();
+                setName(text);
+              }}
+              maxLength={NAME_LIMIT}
+              editable={!busy}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={create}
+              accessibilityLabel={making === 'folder' ? words.newTab.name : words.newTab.title}
+            />
+            {problem && <Problem>{problem}</Problem>}
+          </>
+        )}
         <Text style={styles.label}>{words.newTab.where}</Text>
         {places === null ? (
           <ActivityIndicator color={colors.primary} />
@@ -420,25 +447,6 @@ function MakeForm({
           )
         ) : (
           <>
-            <Text style={styles.label}>
-              {making === 'folder' ? words.newTab.name : words.newTab.title}
-            </Text>
-            <TextInput
-              testID="new-name"
-              style={styles.input}
-              value={name}
-              onChangeText={(text) => {
-                noteActivity();
-                setName(text);
-              }}
-              maxLength={NAME_LIMIT}
-              editable={!busy}
-              autoFocus
-              returnKeyType="done"
-              onSubmitEditing={create}
-              accessibilityLabel={making === 'folder' ? words.newTab.name : words.newTab.title}
-            />
-            {problem && <Problem>{problem}</Problem>}
             <Button
               testID="new-create"
               label={making === 'folder' ? words.newTab.folderSubmit : words.newTab.pageSubmit}
