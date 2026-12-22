@@ -36,6 +36,12 @@ let forgets = 0;
 let downloads = 0;
 /** Downloads under way, by any instance: parts are cleared only while there are none. */
 let active = 0;
+/**
+ * The download under way into each folder, whichever instance began it, as
+ * a session ended by a lock and the next one's both want the model: one
+ * download, which both wait for.
+ */
+const ensuring = new Map<string, Promise<{ downloaded: boolean }>>();
 
 /** Thrown into a download that a delete overtook. */
 const overtaken = () => new Error('The model’s files were deleted meanwhile');
@@ -71,7 +77,6 @@ async function bytesOf(file: File): Promise<Uint8Array<ArrayBuffer>> {
 export class ModelFiles {
   readonly #folder: Directory;
   readonly #source: ModelSource;
-  #ensuring: Promise<{ downloaded: boolean }> | null = null;
 
   constructor(source: ModelSource, folder = new Directory(Paths.document, 'meaning-model')) {
     this.#source = source;
@@ -93,11 +98,16 @@ export class ModelFiles {
    * One download at a time, which a second caller shares.
    */
   ensure(): Promise<{ downloaded: boolean }> {
-    this.#ensuring ??= this.#ensure().finally(() => {
-      active -= 1;
-      this.#ensuring = null;
-    });
-    return this.#ensuring;
+    const key = this.#folder.uri;
+    let under = ensuring.get(key);
+    if (!under) {
+      under = this.#ensure().finally(() => {
+        active -= 1;
+        if (ensuring.get(key) === under) ensuring.delete(key);
+      });
+      ensuring.set(key, under);
+    }
+    return under;
   }
 
   async #ensure(): Promise<{ downloaded: boolean }> {
@@ -133,8 +143,11 @@ export class ModelFiles {
         // At once after the check, with nothing awaited between: a delete
         // can't come in between them.
         if (since !== forgets) throw overtaken();
-        part.moveSync(kept);
-        moved = true;
+        // Kept meanwhile, by a download this one didn't share: that one stands.
+        if (!kept.exists) {
+          part.moveSync(kept);
+          moved = true;
+        }
         downloaded = true;
       } finally {
         // A part not moved goes; once moved, `part` names the kept file.
@@ -174,6 +187,8 @@ export class ModelFiles {
   /** Delete them, as when search by meaning is turned off or the person signs out. */
   forget() {
     forgets += 1;
+    // A download under way keeps nothing now: the next starts afresh.
+    ensuring.delete(this.#folder.uri);
     if (this.#folder.exists) this.#folder.delete();
   }
 
