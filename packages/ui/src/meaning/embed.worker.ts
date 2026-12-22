@@ -1,20 +1,16 @@
-// The embedding worker (ADR 0016, decision 2): ONNX Runtime Web's
-// WebAssembly build on one thread, with Hugging Face's tokenizer, in a
-// module worker of the app's own. It takes texts and gives back vectors,
-// and keeps none. Everything it loads is the app's own: the runtime's
+// The embedding worker (ADR 0016, decision 2): the model (`embed-core.ts`)
+// in a module worker of the app's own. It takes texts and gives back
+// vectors, and keeps none. Everything it loads is the app's own: the runtime's
 // JavaScript is in this script, and the model, its tokenizer and the
 // runtime's WebAssembly are files of the build, which it fetches from the
 // app's origin and, in a browser, keeps in a cache of its own
 // (`MEANING_CACHE`), so it runs offline as online. The runtime gets its
 // WebAssembly as bytes and so fetches nothing itself.
-import { Tokenizer } from '@huggingface/tokenizers';
-import * as ort from 'onnxruntime-web/wasm';
 import wasmURL from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import { files, tokenizerConfig } from 'virtual:meaning-model';
+import { answerLoaded, startModel, type Model } from './embed-core';
 import type { EmbedAnswer, EmbedRequest, Loaded } from './embedder';
 import { MEANING_CACHE, MEANING_CACHE_PREFIX, MEANING_MODEL } from './model';
-
-type Model = { session: ort.InferenceSession; tokenizer: Tokenizer };
 
 let model: Promise<Model> | null = null;
 
@@ -107,51 +103,12 @@ async function read(keep: boolean) {
 
 async function loaded(keep: boolean): Promise<{ model: Model; from: Loaded['from'] }> {
   const { bytes, from } = await read(keep);
-  const [modelBytes, tokenizerBytes, wasm] = bytes as [ArrayBuffer, ArrayBuffer, ArrayBuffer];
-  // Threads need cross-origin isolation, which the app hasn't (decision 2).
-  ort.env.wasm.numThreads = 1;
-  ort.env.wasm.wasmBinary = wasm;
-  const session = await ort.InferenceSession.create(new Uint8Array(modelBytes), {
-    executionProviders: ['wasm'],
-    graphOptimizationLevel: 'all',
-  });
-  const tokenizer = new Tokenizer(
-    JSON.parse(new TextDecoder().decode(tokenizerBytes)) as object,
+  const [model, tokenizer, wasm] = bytes as [ArrayBuffer, ArrayBuffer, ArrayBuffer];
+  const started = await startModel(
+    { model: new Uint8Array(model), tokenizer: new Uint8Array(tokenizer), wasm },
     tokenizerConfig,
   );
-  return { model: { session, tokenizer }, from };
-}
-
-/**
- * One text's vector, unit length, from its first token (the model's CLS),
- * and how many tokens it read. A text past `maxTokens` is cut, keeping
- * the closing token.
- */
-async function embedOne({ session, tokenizer }: Model, text: string) {
-  let ids = tokenizer.encode(text).ids;
-  const max = MEANING_MODEL.maxTokens;
-  if (ids.length > max) ids = [...ids.slice(0, max - 1), ids[ids.length - 1] ?? 0];
-  const shape = [1, ids.length];
-  const feeds: Record<string, ort.Tensor> = {
-    input_ids: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), shape),
-    attention_mask: new ort.Tensor('int64', new BigInt64Array(ids.length).fill(1n), shape),
-  };
-  if (session.inputNames.includes('token_type_ids')) {
-    feeds['token_type_ids'] = new ort.Tensor('int64', new BigInt64Array(ids.length), shape);
-  }
-  const output = await session.run(feeds);
-  const name = session.outputNames.includes('last_hidden_state')
-    ? 'last_hidden_state'
-    : session.outputNames[0];
-  const hidden = name === undefined ? undefined : output[name];
-  if (!(hidden?.data instanceof Float32Array)) throw new Error('The model gave no vectors');
-  const vector = hidden.data.slice(0, MEANING_MODEL.dimensions);
-  for (const tensor of Object.values(output)) tensor.dispose();
-  let norm = 0;
-  for (const value of vector) norm += value * value;
-  norm = Math.sqrt(norm) || 1;
-  for (let index = 0; index < vector.length; index++) vector[index] = (vector[index] ?? 0) / norm;
-  return { vector, tokens: ids.length };
+  return { model: started, from };
 }
 
 async function answer(request: EmbedRequest): Promise<EmbedAnswer> {
@@ -169,23 +126,7 @@ async function answer(request: EmbedRequest): Promise<EmbedAnswer> {
     return { id: request.id, op: 'load', from: (await started).from };
   }
   if (!model) throw new Error('The model isn’t loaded');
-  const ready = await model;
-  if (request.op === 'count') {
-    const counts = request.words.map(
-      (word) => ready.tokenizer.encode(word, { add_special_tokens: false }).ids.length,
-    );
-    return { id: request.id, op: 'count', counts };
-  }
-  const prefix = request.kind === 'query' ? MEANING_MODEL.queryPrefix : '';
-  const vectors: Float32Array[] = [];
-  const tokens: number[] = [];
-  // One at a time, so a long run never holds a short one up for long.
-  for (const text of request.texts) {
-    const one = await embedOne(ready, prefix + text);
-    vectors.push(one.vector);
-    tokens.push(one.tokens);
-  }
-  return { id: request.id, op: 'embed', vectors, tokens };
+  return answerLoaded(await model, request);
 }
 
 self.onmessage = ({ data }: MessageEvent<EmbedRequest>) => {

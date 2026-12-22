@@ -2814,5 +2814,15 @@
     "switchSpace": "Bereich wechseln",
     "openFolder": "Ordner öffnen",
     "pageCount": "Seiten: {{count}}"
+  },
+  "meaning": {
+    "name": "Nach Bedeutung suchen",
+    "explanation": "Findet Seiten, die dem Gesuchten in der Bedeutung nahekommen, unter den Seiten mit seinen Wörtern. Deine Seiten werden im Hintergrund auf diesem Gerät indiziert, und nichts, wonach du suchst oder was du schreibst, verlässt es. Ausschalten löscht diesen Index.",
+    "does": "Findet Seiten nach dem, was sie bedeuten, nicht nur nach ihren Wörtern",
+    "doesDownload": "Findet Seiten nach dem, was sie bedeuten, nicht nur nach ihren Wörtern. Lädt einmalig 35 MB herunter.",
+    "everyPage": "Braucht „Für offline behalten“ auf „Jede Seite“: jede Sitzung neu zu indizieren würde Minuten dauern.",
+    "progress": "Nach Bedeutung: bisher {{done}} von {{total}} Seiten",
+    "indexed": "Indizierte Seiten: {{total}}",
+    "byMeaning": "Nach Bedeutung"
   }
 }

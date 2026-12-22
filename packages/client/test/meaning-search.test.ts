@@ -1,26 +1,33 @@
 import {
   PageId,
+  propertyData,
   quantizeVector,
   RevisionId,
   searchOperations,
   SpaceId,
   type KeptMeaning,
   type MeaningPassage,
-} from '@wikistow/client';
+} from '../src/index.ts';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { MeaningIndexer, type MeaningWork } from '../src/meaning/meaning-index';
 import {
+  MeaningIndexer,
+  type MeaningWork,
   closeEnough,
   cutFrom,
   MEANING_FLOOR,
   MEANING_GAP,
   MEANING_LIMIT,
   meaningText,
+  filtersInclude,
+  meaningFilters,
+  meaningListed,
   MeaningReader,
+  meaningScan,
   passageSnippet,
   queueSource,
+  type MeaningSource,
   type ReaderWork,
-} from '../src/meaning/search';
+} from '../src/meaning-search/index.ts';
 
 const home = SpaceId.parse('home');
 
@@ -324,5 +331,51 @@ describe('queueSource', () => {
     expect(embed).toHaveBeenCalledWith('query', ['trip to the coast']);
     indexer.stop();
     await expect(source.query('coast')).rejects.toThrow();
+  });
+});
+
+describe('scanning for a query, as a search lists by meaning', () => {
+  it('scans again only for more room than the last scan filled', async () => {
+    const reader = new MeaningReader(readerWork().work);
+    await reader.refresh();
+    const nearest = vi.spyOn(reader, 'nearest');
+    const index = wordIndex([beach, boiler, ferry]);
+    const scan = meaningScan(reader as MeaningSource, index, [1, 0, 0], () => true);
+    expect(scan(1).map((hit) => hit.pageId)).toEqual(['beach']);
+    expect(scan(1)).toHaveLength(1);
+    expect(nearest).toHaveBeenCalledTimes(1);
+    // More room than the first had, which it filled: scanned again, and every page found.
+    expect(scan(6).map((hit) => hit.pageId)).toEqual(['beach', 'boiler']);
+    // Fewer found than there was room for: every page was, so no scan again.
+    scan(20);
+    expect(nearest).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the pages the filters and the caller allow, and leaves out those listed', async () => {
+    const reader = new MeaningReader(readerWork().work);
+    await reader.refresh();
+    const index = wordIndex([beach, boiler, ferry]);
+    // The boiler's passage scores 0.71, the beach's best 0.70: both close enough.
+    const query = [0.7, 0, 0.71];
+    const notBeach = meaningScan(reader, index, query, (entry) => entry.pageId !== 'beach');
+    expect(notBeach(5).map((hit) => hit.pageId)).toEqual(['boiler']);
+    const all = meaningScan(reader, index, query, () => true);
+    expect(meaningListed(all, new Set()).map((hit) => hit.pageId)).toEqual(['boiler', 'beach']);
+    expect(meaningListed(all, new Set(['home/boiler'])).map((hit) => hit.pageId)).toEqual([
+      'beach',
+    ]);
+  });
+
+  it('narrows by a query’s filters as they narrow word matches', () => {
+    const filters = meaningFilters('tag:soup warming');
+    expect(filters).toHaveLength(1);
+    const include = filtersInclude(filters);
+    const entry = (tag: string) =>
+      ({
+        properties: propertyData(`---\ntags: [${tag}]\n---\n`),
+      }) as unknown as searchOperations.IndexedEntry;
+    expect(include(entry('soup'))).toBe(true);
+    expect(include(entry('bread'))).toBe(false);
+    expect(filtersInclude(meaningFilters('warming'))(entry('bread'))).toBe(true);
   });
 });

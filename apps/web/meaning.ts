@@ -14,10 +14,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliDecompress, constants } from 'node:zlib';
-import { MEANING_MODEL } from '../../packages/ui/src/meaning/model.ts';
+import {
+  MEANING_FILES,
+  MEANING_MODEL,
+  MEANING_PATHS,
+} from '../../packages/client/src/meaning-search/model.ts';
 
 /** The folder of the build holding the model's files, and nothing else. */
-export const MEANING_FILES = '/assets/meaning/';
+export { MEANING_FILES };
 
 /**
  * Where fetched files and their Brotli copies are kept between builds, by
@@ -29,7 +33,6 @@ const CACHE =
   fileURLToPath(new URL('../../node_modules/.cache/wikistow-meaning/', import.meta.url));
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const short = (hash: string) => hash.slice(0, 16);
 
 async function keep(name: string, bytes: Uint8Array) {
   await mkdir(CACHE, { recursive: true });
@@ -119,13 +122,10 @@ export const meaningFile = (path: string) =>
 
 /**
  * Each file's path in the build. Their hashes are pinned, so their names
- * are known before they are fetched.
+ * are known before they are fetched, as the phone fetches them (#1269).
  */
 const { model, tokenizer, tokenizerConfig } = MEANING_MODEL.files;
-export const meaningFiles = {
-  model: `${MEANING_FILES}${MEANING_MODEL.name}-${short(model.sha256)}.onnx`,
-  tokenizer: `${MEANING_FILES}tokenizer-${short(tokenizer.sha256)}.json`,
-};
+export const meaningFiles = MEANING_PATHS;
 const pinnedFiles = new Map<string, Pinned>([
   [meaningFiles.model, model],
   [meaningFiles.tokenizer, tokenizer],

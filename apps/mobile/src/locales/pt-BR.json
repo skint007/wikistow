@@ -2814,5 +2814,15 @@
     "switchSpace": "Trocar de espaço",
     "openFolder": "Abrir pasta",
     "pageCount": "Páginas: {{count}}"
+  },
+  "meaning": {
+    "name": "Pesquisar pelo significado",
+    "explanation": "Encontra páginas com significado próximo ao que você procura, abaixo das páginas com as mesmas palavras. Suas páginas são indexadas em segundo plano neste dispositivo, e nada do que você pesquisa ou escreve sai dele. Desativar apaga esse índice.",
+    "does": "Encontra páginas pelo que elas significam, não só pelas palavras",
+    "doesDownload": "Encontra páginas pelo que elas significam, não só pelas palavras. Baixa 35 MB uma vez.",
+    "everyPage": "Precisa de “Manter para uso offline” em “Todas as páginas”: indexar de novo a cada sessão levaria minutos.",
+    "progress": "Pelo significado: {{done}} de {{total}} páginas até agora",
+    "indexed": "Páginas indexadas: {{total}}",
+    "byMeaning": "Pelo significado"
   }
 }

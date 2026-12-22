@@ -7,17 +7,17 @@ import {
   searchOperations,
   SpaceId,
   type KeptMeaning,
-} from '@wikistow/client';
+} from '../src/index.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   DRAFT_PAUSE_MS,
+  MEANING_KEEP_AT_MOST_MS as KEEP_AT_MOST_MS,
+  MEANING_KEEP_MS as KEEP_MS,
   MeaningIndexer,
-  meaningProgress,
+  ModelUnavailable,
   type MeaningFile,
   type MeaningWork,
-} from '../src/meaning/meaning-index';
-import { KEEP_AT_MOST_MS, KEEP_MS } from '../src/data/index-tracker';
-import { ModelUnavailable } from '../src/meaning/embedder';
+} from '../src/meaning-search/index.ts';
 
 const home = SpaceId.parse('home');
 const rev = (id: string) => RevisionId.parse(id);
@@ -206,10 +206,6 @@ describe('MeaningIndexer', () => {
     expect(indexer.status()).toEqual({ pages: 3, total: 3 });
     expect(seen[0]).toEqual({ pages: 0, total: 3 });
     expect(seen.map((status) => status?.pages)).toEqual(expect.arrayContaining([1, 2, 3]));
-    expect(meaningProgress({ pages: 340, total: 1200 })).toBe(
-      'By meaning: 340 of 1,200 pages so far',
-    );
-    expect(meaningProgress({ pages: 3, total: 3 })).toBeNull();
     // Passages are cut by the tokenizer's count of each word, asked once a page.
     expect(fake.counted).toHaveLength(3);
     expect(fake.counted[0]).toEqual([...new Set(fake.counted[0])]);

@@ -17,6 +17,7 @@ export const KEYS = {
   look: 'wikistow.look',
   pluginTheme: 'wikistow.pluginTheme',
   keep: 'wikistow.keep.every',
+  meaning: 'wikistow.searchByMeaning',
   autoLock: 'wikistow.vault.autoLock',
   declined: 'wikistow.vault.declined',
   showProperties: 'wikistow.showProperties',

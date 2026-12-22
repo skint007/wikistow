@@ -29,6 +29,12 @@ export type Indexing =
       /** When its build began, by the clock, and the spaces kept then: what's kept after holds against it. */
       startedAt: number;
       keptThen: ReadonlySet<string>;
+      /**
+       * Built from what the phone keeps, not the server: it may lack pages
+       * that are there, as for **Pages I open**, so search by meaning lets
+       * go of nothing for it (`MeaningIndexer.indexChanged`'s `partial`).
+       */
+      fromKept: boolean;
     }
   | { state: 'failed'; why: string };
 
@@ -272,12 +278,14 @@ export class PhoneIndex {
     // for a version it held, offline too, so a rebuild reads only what changed.
     const readHeadings = library.indexHeadings;
     const named = last;
+    let fromKept = from === 'kept';
     void (async () => {
       const built = await library
         .indexSpaces(opened, { from, kept, signal: stop.signal, readLinks, readHeadings, named })
         .catch((error: unknown) => {
           // No answer, though it seemed online: from what's kept, as the web falls back.
           if (from !== 'server' || !opened.keptContent || !noWord(error)) throw error;
+          fromKept = true;
           return library.indexSpaces(opened, {
             from: 'kept',
             signal: stop.signal,
@@ -308,7 +316,7 @@ export class PhoneIndex {
           this.#covers = covers;
           this.#set({
             ...this.#shown,
-            indexing: { state: 'ready', index, builtAt, startedAt, keptThen },
+            indexing: { state: 'ready', index, builtAt, startedAt, keptThen, fromKept },
           });
           this.#readHeadings(index);
         },

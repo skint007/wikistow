@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { version } from '../../package.json';
 import { sizeText } from '../pages';
@@ -19,12 +19,15 @@ export function KeepForOffline({
   every,
   choose,
   progress,
+  children,
 }: {
   tools: PagesTools;
   every: boolean;
   choose: (every: boolean) => Promise<void>;
   /** How far the keeper is while it runs. */
   progress: { pages: number; total: number } | null;
+  /** The rest of the Offline and search setting, as **Search by meaning**, before the version. */
+  children?: ReactNode;
 }) {
   const styles = useStyles();
   const { ctx, words } = tools;
@@ -87,6 +90,7 @@ export function KeepForOffline({
         </View>
         <Text style={styles.hint}>{words.keep.explanation}</Text>
       </View>
+      {children}
       <Text style={styles.version} testID="app-version">
         WikiStow {version}
       </Text>

@@ -25,6 +25,8 @@
     "./links": "./src/links.ts",
     "./live": "./src/live/index.ts",
     "./markdown": "./src/markdown/index.ts",
+    "./meaning-search": "./src/meaning-search/index.ts",
+    "./meaning-worker": "./src/meaning-search/worker.ts",
     "./page-view": "./src/page-view.ts",
     "./passages": "./src/passages.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",

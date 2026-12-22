@@ -27,6 +27,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [The assistant](#the-assistant)
 - [Plugins](#plugins)
 - [Searching](#searching)
+- [Search by meaning](#search-by-meaning)
 - [Offline](#offline)
 - [Sharing to WikiStow](#sharing-to-wikistow)
 - [The checks](#the-checks)
@@ -72,7 +73,7 @@ It writes each result on the screen and to the device's log, on lines that start
 adb logcat -s ReactNativeJS:V | grep WS1014
 ```
 
-On iOS they show in the bundler's own output.
+On iOS they show in the bundler's own output. The link `wikistow://checks/meaning` measures [search by meaning](#how-fast-it-is) instead.
 
 ## Signing in
 
@@ -539,6 +540,42 @@ You's **Plugins** has **Plugin workshop** (#1272), the web's workshop page as sc
 ## Searching
 
 **Search** finds the pages this person can read by their titles, text and properties, searched on the phone as the web searches them: the client library's `PageIndex`, built with `indexSpaces`. It is the session's one index (`PhoneIndex`, `src/screens/page-index.ts`), which a page's query tables and references read too, as the web's `usePageIndex` serves every caller from one. Online and confirmed, it is built from the server, as the web builds it, taking again what the last build read (`keptPages`); offline, from what's kept (every page, or those opened on this phone, as **Keep for offline** chooses), asking the server nothing. The drafts waiting on this phone go into it at the version they're based on (`updateIndex`), as the page shows them. It is built when something first wants it (the tab shown, or any page, for its Linked from), and again a moment after things change while something wants it (the keeper's runs, a space's tree loaded again, the changes waiting, what the server took away, the connection), or when next wanted. A page the server took away since the index was built isn't found, one this person reads now is found at its publication only (`access.ts`), and each result is held against the space's tree as kept, where the keeper listed it after the index was built: a page it no longer lists, or lists at other versions, isn't found, and nothing is found of a space kept then and gone since. A space not kept yet, as at first unlock, leaves the index as built. Results are checked again at once after each keeper run. A build that is running finishes, and changes meanwhile make one more after it, so changes elsewhere never keep the index from being built. The field sits at the top of the tab, with no title above it, and rings in the primary colour while focused, as the web's search box (#1503). Each result is a flat row, as in the web's search dialog: a page icon, its title, bold where it matched, with **Draft** or **Unpublished** as the web marks them, then where the page is: its space and folders, a folder whose name doesn't open as **Unreadable folder** (`src/search.ts`). Where the match is in the text, not the title, one line of the words around it follows, from a word shortly before the match (`oneLine`). A name with a character shown otherwise (`[U+…]`) is shown unmarked, rather than marked in the wrong place. A result opens its page in the Pages tab, over its spaces; while an editor is open, it shows that editor and asks the person to leave it first, so no two editors are open at once. A build with no answer from the server falls back to what's kept, and one the server refused for want of a session signs the phone out, as anywhere. Words find titles and text, and filters find properties, as on the web (`PageIndex.search`, `parseSearch`): `tag:soup`, or any property, `status:"in progress"`. Chips under the field, in a row that scrolls sideways, choose the scope: **All spaces**, or the space open in the Pages tab, named as a result's place names it (`openSpace`, `spaceName` in `src/search-scope.ts`); it is offered while the Pages tab is in a space, and narrows the results, the tags offered and what a plugin replacing the results is given. While the field looks for something, the tags it filters by, each of them, then the tags of the pages it found, filling up to 12 chips in all, follow as `tag: …` chips (`tagChips`): a chip toggles its filter in the field, taken out wherever it is written, or put at its end, before a filter half typed or a quote not closed, which stay last; the rest is left as typed (`toggleSearchFilter` in the client library). Before anything is typed, or while a filter is half typed (`tag:`), the tab says so, and offers up to 12 of the tags on the pages this person can see now, the most used first, each a shortcut to its `tag:` search (`tagShortcuts`), as a tag on a page opens it. Search by meaning isn't on the phone yet.
+
+## Search by meaning
+
+**Search by meaning** finds pages close in meaning to what is searched for, below the pages with its words, as the web's search does ([ADR 0016](adr/0016-search-by-meaning.md), #1269). It is off until the person turns it on under You, in a card below **Keep for offline**, with the web's words: it says it downloads 35 MB once (the model and its tokenizer, which a browser gets Brotli-compressed as 26 MB), how far indexing has got ("By meaning: 340 of 1,200 pages so far"), then "Pages indexed: 1,200". Like the web, it needs **Keep for offline** on Every page, and says so, with no switch, while Pages I open is chosen. Turning it off deletes the vectors kept and the model's files; signing out deletes both too.
+
+**The same code as the web.** The queue that embeds pages in the background (`MeaningIndexer`), the model's worker (`Embedder`), what decides which pages are close enough (`closeEnough`, `meaningScan`), the snippet (`passageSnippet`) and the reader of kept vectors moved from `packages/ui` to `packages/client/src/meaning-search`, which the web and the phone both run. The phone's queue (`src/meaning.ts`, `PhoneMeaning`) follows the session's index (`PhoneIndex`), wanting it while it runs, and takes an index built from what's kept as partial, as the web does, so it lets go of nothing then. It waits while the index builds or a page opens, and rests half as long as each passage took.
+
+**Where the model runs.** In a hidden WebView of its own (`MeaningPageView`), whose page (`meaning.html`, built from `apps/mobile-editor/src/meaning-page.ts`) runs the web's own model code (`packages/ui/src/meaning/embed-core.ts`): ONNX Runtime Web's WebAssembly build on one thread, with Hugging Face's tokenizer, as the browser's worker does. The phone's JavaScript engine, Hermes, has no WebAssembly. The runtime's WebAssembly is in the page, gzipped; the page loads nothing. The app downloads the model and its tokenizer from its server once (`/assets/meaning/`, named by their pinned hashes), checks each file's SHA-256, keeps them in the app's documents (`meaning-model`), and hands them to the page in 3 MB parts each time it starts (`MeaningHost`). The page is drawn only while the queue or a search uses it, and goes a minute after the last request, which gives its memory back. If its process is ended, the request fails as a stopped worker's does, and the queue tries again a minute later.
+
+**The vectors** are sealed for the person and the installation (`sealMeaningIndex`), and kept beside what the phone keeps for offline use (`kept/meaning-index`), so a sign-out deletes them with it. On the next unlock they are read back, and only pages changed since are embedded again.
+
+**In Search,** a **By meaning** section lists up to five other pages below the word matches, each with the start of the passage that matched, narrowed by the query's filters and the scope chip, and by what Search may show now (`PhoneIndex.allowed`). While pages are left to index, it says how far it has got below them.
+
+### How fast it is
+
+The link `wikistow://checks/meaning` measures it on the phone it opens on (`src/meaning-check.ts`), in place of the app, as `wikistow://checks` runs the checks. It indexes 200 pages of real text, the app's own changelog cut into 200, cut into passages and embedded as the queue does but without its rests, then asks five queries. It needs no account: it uses the model's files search by meaning downloaded, or else downloads them from Hugging Face at their pinned revision into the app's cache, and deletes that copy after. It writes each step's time on the screen (and to the log, on lines that start `WS1014`), and how much memory the model's runtime held.
+
+```sh
+adb shell am start -a android.intent.action.VIEW -d wikistow://checks/meaning dev.skint007.wikistow
+xcrun simctl openurl booted wikistow://checks/meaning
+```
+
+Measured on 2026-12-22, release builds, 200 pages (1,062 passages, 400 KB of text):
+
+| | Android emulator (API 36, x86_64, on a desktop) | iOS simulator (iOS 27.2, Apple silicon Mac) |
+| --- | --- | --- |
+| Downloading the model (33.1 MB, local network) | 3.1 s | 10.3 s |
+| Loading it in the page | 4.7 s, 4.2 s of it handing over the files | 7.2 s, 6.8 s of it handing over the files |
+| A passage (median, slowest) | 96 ms, 380 ms | 87 ms, 327 ms |
+| 200 pages | 139 s; about 207 s with the queue's rests | 118 s; about 176 s with the rests |
+| A query (median), and scanning the vectors | 35 ms, 14 ms | 16 ms, 11 ms |
+| The model's runtime (WebAssembly memory) | 103 MB | 103 MB |
+| The page's process, at most | 460 MB PSS while loading, then about 300 MB | 371 MB resident |
+| The app's process, at most | 398 MB PSS while handing over the files, then about 200 MB | about 600 MB resident while handing over the files, then about 400 MB |
+
+Neither is a phone's processor: both run the host's, so a phone will be slower, perhaps two to four times. A person's own pages are usually shorter than the changelog's, which is dense with names. The memory was read with `dumpsys meminfo` (Android) and `ps` on the Mac (iOS).
 
 ## Offline
 

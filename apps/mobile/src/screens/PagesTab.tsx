@@ -181,6 +181,7 @@ import { useReaderComments } from './PageComments';
 import { CommentsScreen } from './CommentsScreen';
 import { AgentActivityCard } from './AgentActivityCard';
 import { stackTitle } from './stack-header';
+import type { PhoneMeaning } from '../meaning';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -216,6 +217,8 @@ export type PagesTools = {
   diagrams: Diagrams;
   /** The session's plugins (`PhonePlugins`, #1270), which the reader and the editor run. */
   plugins?: PhonePlugins;
+  /** The session's search by meaning (`PhoneMeaning`, #1269), which Search asks while it runs. */
+  meaning?: PhoneMeaning;
   /** The signed-in person's name, as a template's `{{me}}` fills in (#1240). */
   accountName: string;
 };

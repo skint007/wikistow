@@ -41,6 +41,7 @@ import { maySwap, replaceShows, usePausedQuery, useReplaceDraw } from './search-
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
+import { useMeaningResults } from './meaning-results';
 import { noteActivity } from '../activity';
 
 /**
@@ -187,6 +188,21 @@ export function SearchTab({
     // `withdrawals` and `keptRuns`: found again when something is taken
     // away, or the keeper kept what changed.
   }, [indexing, query, looking, words.pages, withdrawals, keptRuns, tools.index, scope]);
+  // Pages close in meaning, below those with its words, where search by
+  // meaning runs here (#1269), of what this person can see now, in the scope.
+  const allowedNow = useMemo<Allowed>(
+    () => (indexing?.state === 'ready' ? inScope(tools.index.allowed(indexing)) : () => false),
+    [indexing, withdrawals, keptRuns, tools.index, scope],
+  );
+  const listed = useMemo(() => results.map((hit) => `${hit.spaceId}/${hit.pageId}`), [results]);
+  const byMeaning = useMeaningResults(
+    tools.meaning,
+    indexing?.state === 'ready' ? indexing.index : null,
+    looking ? query : '',
+    listed,
+    allowedNow,
+    words,
+  );
   // The tags of the pages this person can see now, each a shortcut to its search (#1268).
   const tags = useMemo(() => {
     if (indexing?.state !== 'ready' || looking) return [];
@@ -555,46 +571,95 @@ export function SearchTab({
                 contentContainerStyle={styles.list}
                 ItemSeparatorComponent={Separator}
                 ListEmptyComponent={
-                  <Text style={[styles.hint, styles.note]}>{words.search.noMatch}</Text>
+                  byMeaning.hits.length > 0 ? undefined : (
+                    <Text style={[styles.hint, styles.note]}>{words.search.noMatch}</Text>
+                  )
                 }
-                renderItem={({ item: hit }) => (
-                  <Pressable
-                    testID={`found-${hit.pageId}`}
-                    accessibilityRole="button"
-                    onPress={() => open(hit)}
-                    style={({ pressed }) => [styles.hit, pressed && styles.hitPressed]}
-                  >
-                    <Ionicons
-                      name="document-text-outline"
-                      size={20}
-                      color={colors.muted}
-                      style={styles.hitIcon}
-                    />
-                    <View style={styles.hitText}>
-                      <View style={styles.titleLine}>
-                        <MarkedText marked={hit.title} style={styles.title} lines={1} />
-                        {(hit.draft || hit.unpublished) && (
-                          <Text style={styles.status}>
-                            {hit.draft ? words.search.draft : words.search.unpublished}
-                          </Text>
-                        )}
-                      </View>
-                      {hit.place !== '' && (
-                        <Text style={styles.place} numberOfLines={1}>
-                          {hit.place}
+                renderItem={({ item: hit }) => <Result hit={hit} open={open} words={words} />}
+                ListFooterComponent={
+                  byMeaning.hits.length > 0 || byMeaning.progress ? (
+                    <View testID="search-by-meaning" style={styles.meaning}>
+                      {byMeaning.hits.length > 0 && (
+                        <Text style={styles.meaningTitle} accessibilityRole="header">
+                          {words.meaning.byMeaning}
                         </Text>
                       )}
-                      {/* The text's words only for a match there, not in the title. */}
-                      {hit.title.highlights.length === 0 && <Snippet hit={hit} />}
+                      {byMeaning.hits.map((hit, at) => (
+                        <View key={`${hit.spaceId}/${hit.pageId}`}>
+                          {at > 0 && <Separator />}
+                          <Result hit={hit} open={open} words={words} byMeaning />
+                        </View>
+                      ))}
+                      {byMeaning.progress && (
+                        <Text style={styles.meaningProgress}>{byMeaning.progress}</Text>
+                      )}
                     </View>
-                  </Pressable>
-                )}
+                  ) : undefined
+                }
               />
             )}
           </View>
         )}
       </View>
     </View>
+  );
+}
+
+/**
+ * One result: its title, bold where it matched, where it is, and a line of
+ * its text where that is what matched; for a page found by meaning, the
+ * start of the passage that matched (#1269).
+ */
+function Result({
+  hit,
+  open,
+  words,
+  byMeaning = false,
+}: {
+  hit: Found;
+  open: (hit: Found) => void;
+  words: PagesTools['words'];
+  byMeaning?: boolean;
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  return (
+    <Pressable
+      testID={`${byMeaning ? 'meaning' : 'found'}-${hit.pageId}`}
+      accessibilityRole="button"
+      onPress={() => open(hit)}
+      style={({ pressed }) => [styles.hit, pressed && styles.hitPressed]}
+    >
+      <Ionicons
+        name="document-text-outline"
+        size={20}
+        color={colors.muted}
+        style={styles.hitIcon}
+      />
+      <View style={styles.hitText}>
+        <View style={styles.titleLine}>
+          <MarkedText marked={hit.title} style={styles.title} lines={1} />
+          {(hit.draft || hit.unpublished) && (
+            <Text style={styles.status}>
+              {hit.draft ? words.search.draft : words.search.unpublished}
+            </Text>
+          )}
+        </View>
+        {hit.place !== '' && (
+          <Text style={styles.place} numberOfLines={1}>
+            {hit.place}
+          </Text>
+        )}
+        {/* The text's words only for a match there, not in the title. */}
+        {byMeaning ? (
+          <Text style={styles.snippet} numberOfLines={1}>
+            {hit.snippet().text}
+          </Text>
+        ) : (
+          hit.title.highlights.length === 0 && <Snippet hit={hit} />
+        )}
+      </View>
+    </Pressable>
   );
 }
 
@@ -699,6 +764,23 @@ const useStyles = themed((colors) => ({
     backgroundColor: colors.draft,
   },
   snippet: { fontSize: 14, lineHeight: 20, color: colors.tokens['subtle-foreground'] },
+  // **By meaning**, below the word matches, as the web's search lists it (#1269).
+  meaning: { paddingTop: space.small },
+  meaningTitle: {
+    paddingHorizontal: space.medium,
+    paddingTop: space.medium,
+    paddingBottom: space.small,
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.muted,
+    textTransform: 'uppercase',
+  },
+  meaningProgress: {
+    paddingHorizontal: space.medium,
+    paddingTop: space.small,
+    fontSize: 13,
+    color: colors.muted,
+  },
   tags: { gap: space.small },
   tagsTitle: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase' },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },

@@ -63,7 +63,11 @@ import { ShareSheet } from './ShareSheet';
 import { onShared } from '../../modules/wikistow-share';
 import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
 import { editorOpen } from '../unsaved';
-import { keepChoice, pluginsOffHere, seenRestores } from '../device';
+import { keepChoice, meaningChoice, pluginsOffHere, seenRestores } from '../device';
+import { PhoneMeaning } from '../meaning';
+import { MeaningHost } from '../meaning-host';
+import { MeaningPageView } from './MeaningPageView';
+import { SearchByMeaningCard } from './SearchByMeaningCard';
 import { RestoreNotice } from './RestoreNotice';
 import { forgetOpenedFiles } from './FileSheet';
 import { AgentToolsProvider } from './agent-parts';
@@ -405,7 +409,7 @@ export function SignedInTabs({
   youTools,
   notice,
 }: {
-  pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams' | 'plugins'>;
+  pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams' | 'plugins' | 'meaning'>;
   following: Following;
   you: ReactNode;
   /** What the You tab's own screens need, such as Administration's (`YouTab`). */
@@ -500,6 +504,43 @@ export function SignedInTabs({
     [queries],
   );
   useEffect(() => () => index.end(), [index]);
+  // Search by meaning (#1269): the model's hidden page, and the queue, which go with the tabs.
+  const meaningHost = useMemo(
+    () =>
+      new MeaningHost(() => {
+        throw new Error('Search by meaning isn’t running');
+      }),
+    [],
+  );
+  const meaning = useMemo(
+    () =>
+      new PhoneMeaning(
+        () => {
+          if (!indexTools.current) throw new Error('Search by meaning ran before its tools');
+          return indexTools.current;
+        },
+        queries,
+        meaningHost,
+      ),
+    [queries, meaningHost],
+  );
+  useEffect(() => () => meaning.end(), [meaning]);
+  // On here, as chosen under You (off until chosen), read from the phone.
+  const [meaningOn, setMeaningOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let gone = false;
+    meaningChoice.read().then(
+      (value) => {
+        if (!gone) setMeaningOn(value === '1');
+      },
+      () => {
+        if (!gone) setMeaningOn(false);
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, []);
   // The session's diagram frame, which goes with the tabs, and what it drew.
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
@@ -573,6 +614,7 @@ export function SignedInTabs({
       index,
       diagrams,
       plugins,
+      meaning,
       keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]),
       onKept: (listener) => {
         kept.add(listener);
@@ -597,9 +639,21 @@ export function SignedInTabs({
           .catch(() => {});
       },
     }),
-    [given, keeper, kept, index, diagrams, plugins],
+    [given, keeper, kept, index, diagrams, plugins, meaning],
   );
   indexTools.current = pages;
+  // The queue runs while it is on and every page is kept, as the web's needs
+  // Every page; where it is off, or every page isn't kept, the vectors kept
+  // go, and where it is off, the model's files too.
+  useEffect(() => {
+    if (meaningOn === null) return;
+    meaning.set(meaningOn && every);
+    if (!meaningOn || !every) meaning.forget({ model: !meaningOn });
+  }, [meaning, meaningOn, every]);
+  const chooseMeaning = useCallback(async (on: boolean) => {
+    await meaningChoice.write(on ? '1' : '0');
+    setMeaningOn(on);
+  }, []);
   // Chosen under You: kept on the phone, and what's kept follows at once.
   const chooseKeep = useCallback(
     async (all: boolean) => {
@@ -782,7 +836,15 @@ export function SignedInTabs({
                             every={every}
                             choose={chooseKeep}
                             progress={progress}
-                          />
+                          >
+                            <SearchByMeaningCard
+                              words={pages.words}
+                              meaning={meaning}
+                              every={every}
+                              on={meaningOn === true}
+                              choose={chooseMeaning}
+                            />
+                          </KeepForOffline>
                           <WhatsNewRow words={pages.words} openInBrowser={pages.openInBrowser} />
                           {you}
                         </>
@@ -816,6 +878,7 @@ export function SignedInTabs({
                 />
               )}
               <DiagramFrameView diagrams={diagrams} />
+              <MeaningPageView host={meaningHost} />
               {notice}
             </NavigationContainer>
           </AccessChanged.Provider>

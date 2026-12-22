@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { dropsKeptVectors, meaningOffer, meaningSettingState } from '../src/meaning/setting';
+import { meaningProgress } from '../src/meaning/meaning-index';
 import { i18n } from '../src/i18n';
 
 const t = i18n.getFixedT('en', 'settings');
@@ -75,5 +76,15 @@ describe('where search by meaning is offered (ADR 0016, decision 5)', () => {
     expect(meaningSettingState(t, 'phone', { on: false, desktop: false, status: null })).toBe(
       'Not on phones yet',
     );
+  });
+});
+
+describe('how far the vectors have got', () => {
+  it('says so while pages are left, and nothing once every page has vectors', () => {
+    expect(meaningProgress({ pages: 340, total: 1200 })).toBe(
+      'By meaning: 340 of 1,200 pages so far',
+    );
+    expect(meaningProgress({ pages: 3, total: 3 })).toBeNull();
+    expect(meaningProgress(null)).toBeNull();
   });
 });
