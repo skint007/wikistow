@@ -10,7 +10,15 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
-import { use, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import {
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   Alert,
   Modal,
@@ -41,9 +49,10 @@ import { filled } from '../words';
 import { AgentActivityCard } from './AgentActivityCard';
 import { useNewComments } from './CommentsScreen';
 import { useManage, type Target } from './ManageSheet';
-import { NATIVE_HEADER, useNativeHeader, type HeaderItem } from './native-header';
+import type { HeaderItem } from '../header-menu';
+import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import type { ExtraItem } from './NodeSheet';
-import { placeSections } from './place-menu';
+import { placeSections, runsUnseen } from './place-menu';
 import { OwnerConfirm } from './OwnerConfirm';
 import {
   Failed,
@@ -300,11 +309,14 @@ function TopBar({
   menu,
   navigation,
   native,
+  busy = false,
 }: {
   tools: PagesTools;
   navigation: Props['navigation'];
   /** The "…" as iOS's header has it. */
   native: HeaderItem;
+  /** An action chosen in it still runs. */
+  busy?: boolean;
   row: PlaceRow | null;
   /** The place's name as its tree has it now, or the row's, or none yet. */
   name: string | null;
@@ -317,13 +329,16 @@ function TopBar({
   const label = name ?? words.pages.tab;
   const { width } = useWindowDimensions();
   const offline = useOfflineNote(tools);
+  // Read as it is pressed: the header keeps the switcher as it was drawn.
+  const switchNow = useRef(onSwitch);
+  switchNow.current = onSwitch;
   const switcher = (
     <Pressable
       testID="space-switcher"
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={words.spaceHome.switchSpace}
-      onPress={onSwitch}
+      onPress={() => switchNow.current()}
       hitSlop={8}
       style={({ pressed }) => [
         sheet.switch,
@@ -353,6 +368,7 @@ function TopBar({
       },
     ],
     right: [
+      ...(busy ? [{ kind: 'busy' as const, key: 'busy', label: words.edit.saving }] : []),
       ...(offline
         ? [
             {
@@ -483,16 +499,21 @@ function PlaceTree({
   const publicPages = usePublicPages(tools, spaceId);
   // The page or folder whose sheet is open, from a long press on its row,
   // or the place itself, from the "…".
-  const [target, setTarget] = useState<Target | null>(null);
-  // An action chosen in iOS's header menu, which the sheet starts at.
-  const [start, setStart] = useState<Action | undefined>();
+  // With "start", an action chosen for it in iOS's header menu, which the
+  // sheet starts at: kept together, so it is never done to another.
+  const [sheetOpen, setSheetOpen] = useState<{ target: Target; start?: Action } | null>(null);
+  const target = sheetOpen?.target ?? null;
+  // One at a time: while an action chosen in the menu still runs, unseen,
+  // nothing else opens over it.
+  const openSheet = useCallback(
+    (at: Target | null, start?: Action) =>
+      at && setSheetOpen((now) => now ?? { target: at, ...(start && { start }) }),
+    [],
+  );
   const manage = useManage(tools, spaceId);
   // The "…" while the tree can't be shown, as offline with nothing kept: what needs no tree.
   const [bare, setBare] = useState(false);
-  const closeSheet = useCallback(() => {
-    setTarget(null);
-    setStart(undefined);
-  }, []);
+  const closeSheet = useCallback(() => setSheetOpen(null), []);
   const standing = useOwnerStanding(tools, spaceId, tree);
   const online = useLive(tools);
   const [filter, setFilter] = useState('');
@@ -614,7 +635,7 @@ function PlaceTree({
         newCount > 0 ? filled(words.comments.buttonNew, { label: actionsLabel }) : actionsLabel
       }
       // The folder shared not in the tree, as a share of it ending: what needs no tree only.
-      onPress={() => (tree && placeTarget ? setTarget(placeTarget) : setBare(true))}
+      onPress={() => (tree && placeTarget ? openSheet(placeTarget) : setBare(true))}
       hitSlop={12}
       style={({ pressed }) => [sheet.more, pressed && sheet.dimmed]}
     >
@@ -639,11 +660,13 @@ function PlaceTree({
         name={name}
         onSwitch={onSwitch}
         menu={menu}
+        busy={runsUnseen(sheetOpen?.start)}
         native={{
           kind: 'menu',
           key: 'menu',
           label:
             newCount > 0 ? filled(words.comments.buttonNew, { label: actionsLabel }) : actionsLabel,
+          scope: `${spaceId}/${folderId ?? ''}`,
           fresh: newCount,
           sections: placeSections({
             words,
@@ -661,8 +684,7 @@ function PlaceTree({
                 : [],
             kind: 'folder',
             choose: (action) => {
-              setStart(action);
-              setTarget(placeTarget);
+              openSheet(placeTarget, action);
             },
           }),
         }}
@@ -747,7 +769,7 @@ function PlaceTree({
                 inPlace
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
                 onLongPress={() =>
-                  setTarget({
+                  openSheet({
                     kind: 'node',
                     acting: {
                       spaceId,
@@ -799,7 +821,7 @@ function PlaceTree({
           spaceId={spaceId}
           target={target}
           extra={extraFor(target)}
-          start={start}
+          start={sheetOpen?.start}
           close={closeSheet}
           // A row's sheet while the filter hides the rows around it; not the place's own.
           filtered={
@@ -835,6 +857,7 @@ function BareTopBar({
         kind: 'menu',
         key: 'menu',
         label: count > 0 ? filled(words.comments.buttonNew, { label }) : label,
+        scope: '',
         fresh: count,
         sections: [
           [

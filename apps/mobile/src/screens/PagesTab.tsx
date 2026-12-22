@@ -124,7 +124,7 @@ import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import type { Action } from '../manage';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import type { ExtraItem } from './NodeSheet';
-import { placeSections } from './place-menu';
+import { placeSections, runsUnseen } from './place-menu';
 import { ShareScreen, ShareTreeButton, useShareRoot } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
 import { ExportScreen } from './ExportScreen';
@@ -987,13 +987,18 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const publicPages = usePublicPages(tools, spaceId);
   // The page or folder whose sheet is open, from a long press on its row
   // (#1241), or the folder shown here, or the top, from the header's "…" (#1300).
-  const [target, setTarget] = useState<Target | null>(null);
-  // An action chosen in iOS's header menu, which the sheet starts at.
-  const [start, setStart] = useState<Action | undefined>();
-  const closeSheet = useCallback(() => {
-    setTarget(null);
-    setStart(undefined);
-  }, []);
+  // With "start", an action chosen for it in iOS's header menu, which the
+  // sheet starts at: kept together, so it is never done to another.
+  const [sheetOpen, setSheetOpen] = useState<{ target: Target; start?: Action } | null>(null);
+  const target = sheetOpen?.target ?? null;
+  // One at a time: while an action chosen in the menu still runs, unseen,
+  // nothing else opens over it.
+  const openSheet = useCallback(
+    (at: Target | null, start?: Action) =>
+      at && setSheetOpen((now) => now ?? { target: at, ...(start && { start }) }),
+    [],
+  );
+  const closeSheet = useCallback(() => setSheetOpen(null), []);
   const manage = useManage(tools, spaceId);
   // Who may manage the space's members and groups (#1261), as the web's space menu.
   const standing = useOwnerStanding(tools, spaceId, shownData(query));
@@ -1093,12 +1098,14 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       : [],
     kind: 'folder',
     choose: (action) => {
-      setStart(action);
-      setTarget(headerNow.current);
+      openSheet(headerNow.current, action);
     },
   });
   useNativeHeader(navigation, {
     right: [
+      ...(runsUnseen(sheetOpen?.start)
+        ? [{ kind: 'busy' as const, key: 'busy', label: words.edit.saving }]
+        : []),
       ...(shareRoot
         ? [
             {
@@ -1122,6 +1129,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               kind: 'menu' as const,
               key: 'menu',
               label: filled(words.manage.actionsFor, { name: isolated(shown(headerTitle)) }),
+              scope: `${spaceId}/${folderId ?? ''}`,
               sections: headerSections,
             },
           ]
@@ -1178,7 +1186,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               accessibilityLabel={filled(words.manage.actionsFor, {
                 name: isolated(shown(title)),
               })}
-              onPress={() => setTarget(headerNow.current)}
+              onPress={() => openSheet(headerNow.current)}
               hitSlop={12}
             >
               <Ionicons name="ellipsis-horizontal" size={22} color={colors.primary} />
@@ -1259,7 +1267,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 inPlace={false}
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
                 onLongPress={() =>
-                  setTarget({
+                  openSheet({
                     kind: 'node',
                     acting: {
                       spaceId,
@@ -1334,7 +1342,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       target={target}
       // The space's own actions, on the top's sheet only.
       {...(target.kind === 'top' && { extra: spaceItems })}
-      start={start}
+      start={sheetOpen?.start}
       close={closeSheet}
       // A row's sheet while the filter hides the rows around it; not the header's.
       filtered={filtering.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}

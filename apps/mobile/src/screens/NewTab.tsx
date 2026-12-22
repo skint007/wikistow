@@ -311,9 +311,13 @@ function MakeForm({
     }
   };
 
-  const create = () => {
+  // Where Create was asked for, the keyboard's key or the button at the
+  // form's end: what went wrong is said there, where the person looks.
+  const [askedAt, setAskedAt] = useState<'title' | 'end'>('end');
+  const create = (from: 'title' | 'end') => {
     const typed = nameOf(name);
     if (!place || typed === null) return;
+    setAskedAt(from);
     const spaceId = place.spaceId as SpaceId;
     const writer = library.pageWriter(ctx, () => live(toolsNow.current));
     // Sent at once, as the web's dialog sends it: nothing is awaited between
@@ -387,10 +391,10 @@ function MakeForm({
               editable={!busy}
               autoFocus
               returnKeyType="done"
-              onSubmitEditing={create}
+              onSubmitEditing={() => create('title')}
               accessibilityLabel={making === 'folder' ? words.newTab.name : words.newTab.title}
             />
-            {problem && <Problem>{problem}</Problem>}
+            {problem && askedAt === 'title' && <Problem>{problem}</Problem>}
           </>
         )}
         <Text style={styles.label}>{words.newTab.where}</Text>
@@ -447,12 +451,13 @@ function MakeForm({
           )
         ) : (
           <>
+            {problem && askedAt === 'end' && <Problem>{problem}</Problem>}
             <Button
               testID="new-create"
               label={making === 'folder' ? words.newTab.folderSubmit : words.newTab.pageSubmit}
               busy={busy}
               disabled={!place || nameOf(name) === null}
-              onPress={create}
+              onPress={() => create('end')}
             />
           </>
         )}

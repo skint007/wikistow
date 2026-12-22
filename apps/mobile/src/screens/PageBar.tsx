@@ -27,7 +27,8 @@ import {
 } from '../page-actions';
 import { GLASS, GlassView } from './glass';
 import { Icon, ICON_SIZE } from './icons';
-import { GLYPH_SYMBOLS, NATIVE_HEADER, useNativeHeader, type MenuEntry } from './native-header';
+import type { MenuEntry } from '../header-menu';
+import { GLYPH_SYMBOLS, NATIVE_HEADER, useNativeHeader } from './native-header';
 import { useNoticeLift } from './Notice';
 import { GLYPHS } from './page-glyphs';
 import { space, themed, useColors } from '../theme';
@@ -143,7 +144,13 @@ export function PageBar({
   // it was offered for.
   const entry = (action: PageAction): MenuEntry => ({
     key: action.id,
-    label: action.count === undefined ? action.label : `${action.label} ${action.count}`,
+    // Something new is said, as the menu has no dot for it.
+    label:
+      action.fresh && action.spoken
+        ? action.spoken
+        : action.count === undefined
+          ? action.label
+          : `${action.label} ${action.count}`,
     symbol: GLYPH_SYMBOLS[action.icon],
     why: action.waits,
     off: !!action.disabled || !!action.busy,
@@ -163,6 +170,7 @@ export function PageBar({
             kind: 'menu',
             key: 'menu',
             label: words.pageActions.menu,
+            scope,
             sections: menuSections(menu).map((section) => section.map(entry)),
           },
         ]

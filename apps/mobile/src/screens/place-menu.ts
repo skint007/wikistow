@@ -2,7 +2,8 @@
 // (#1518): the entries its sheet lists on Android (`NodeSheet`), in groups.
 import type { Action, Offered } from '../manage';
 import type { Words } from '../words';
-import { ACTION_SYMBOLS, type MenuEntry, type SymbolName } from './native-header';
+import type { MenuEntry, SymbolName } from '../header-menu';
+import { ACTION_SYMBOLS } from './native-header';
 import { actionName, heldText, type ExtraItem } from './NodeSheet';
 
 /** The symbols of the entries that aren't the tree's own actions, by their keys. */
@@ -26,6 +27,13 @@ const PLACE: ReadonlySet<string> = new Set([
   'trash',
   'open-folder',
 ]);
+
+/**
+ * Whether an action chosen in the menu runs with nothing of its own to
+ * show (`start` in `NodeSheet`): the header says it is running.
+ */
+export const runsUnseen = (start: Action | undefined): boolean =>
+  start === 'sortByName' || start === 'moveUp' || start === 'moveDown';
 
 export function placeSections({
   words,

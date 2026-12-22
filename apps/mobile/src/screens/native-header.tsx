@@ -4,23 +4,23 @@
 // headers draw their own, and this gives them nothing.
 import type {
   NativeStackHeaderItem,
-  NativeStackHeaderItemMenuAction,
   NativeStackNavigationOptions,
 } from '@react-navigation/native-stack';
-import { useEffect, useRef, type ReactElement } from 'react';
+import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Alert, Platform } from 'react-native';
+import {
+  menuItems,
+  menuPlaces,
+  type Header,
+  type HeaderItem,
+  type SymbolName,
+} from '../header-menu';
 import type { Glyph } from '../page-actions';
 import type { Action } from '../manage';
 import { useColors } from '../theme';
 
 /** Whether a header's buttons are the system's: on iOS. */
 export const NATIVE_HEADER = Platform.OS === 'ios';
-
-/** An SF Symbol's name. */
-export type SymbolName = Extract<
-  NonNullable<NativeStackHeaderItemMenuAction['icon']>,
-  { type: 'sfSymbol' }
->['name'];
 
 /** The system's symbol for each of a page's actions, where the web draws the glyph named. */
 export const GLYPH_SYMBOLS: Readonly<Record<Glyph, SymbolName>> = {
@@ -64,50 +64,6 @@ export const ACTION_SYMBOLS: Readonly<Record<Action, SymbolName>> = {
   delete: 'trash',
 };
 
-export type MenuEntry = {
-  /** Unique in its menu. */
-  key: string;
-  label: string;
-  symbol?: SymbolName | undefined;
-  /** Why it can't go now, said under its label; it is dimmed then. */
-  why?: string | null | undefined;
-  /** Not to be chosen now, with nothing to say why. */
-  off?: boolean | undefined;
-  destructive?: boolean | undefined;
-  run: () => void;
-};
-
-export type HeaderItem =
-  | {
-      kind: 'button';
-      key: string;
-      label: string;
-      symbol: SymbolName;
-      /** Why it can't go now: a press says it. */
-      why?: string | null;
-      run: () => void;
-    }
-  | {
-      kind: 'menu';
-      key: string;
-      label: string;
-      /** Its entries in groups, a line between each two; an empty one is left out. */
-      sections: readonly (readonly MenuEntry[])[];
-      /** How many things are new behind it, on its button. */
-      fresh?: number;
-    }
-  /** Something running, as a Publish. */
-  | { kind: 'busy'; key: string; label: string }
-  | {
-      kind: 'custom';
-      key: string;
-      /** What it shows, as text: it is drawn again when this changes. */
-      shows: string;
-      element: ReactElement;
-    };
-
-type Header = { left?: readonly HeaderItem[]; right: readonly HeaderItem[] };
-
 /** Everything an item shows, without what it runs: the header is set again only as this changes. */
 const shownBy = (header: Header) =>
   JSON.stringify(header, (key, value: unknown) => (key === 'element' ? undefined : value));
@@ -117,6 +73,14 @@ const shownBy = (header: Header) =>
  * press runs what is given now, not as the header was last set; an entry
  * no longer given, as one the page stopped offering while its menu was
  * open, runs nothing.
+ *
+ * A menu stays open as the screen changes under it, and the library knows
+ * an entry only by its place in the menu (`prepareHeaderBarButtonItems` in
+ * react-native-screens): what is chosen would be whatever has that place
+ * by then, as Publish where Open in browser was. So each time the places
+ * change (`menuPlaces`), the menu's groups move one place on, behind
+ * entries that never show, and a choice in the menu opened before finds
+ * nothing there.
  */
 export function useNativeHeader(
   navigation: { setOptions: (options: Partial<NativeStackNavigationOptions>) => void },
@@ -126,11 +90,15 @@ export function useNativeHeader(
   const now = useRef(header);
   now.current = header;
   const shows = shownBy(header);
+  const places = menuPlaces(header);
+  const moved = useRef({ places, count: 0 });
   const tint = colors.foreground;
   useEffect(() => {
     if (!NATIVE_HEADER) return;
+    if (moved.current.places !== places) moved.current = { places, count: moved.current.count + 1 };
+    const { count } = moved.current;
     const items = (side: 'left' | 'right') =>
-      (now.current[side] ?? []).map((item) => drawn(item, side, now, tint));
+      (now.current[side] ?? []).map((item) => drawn(item, side, now, tint, count));
     const left = items('left');
     const right = items('right');
     navigation.setOptions({
@@ -139,7 +107,7 @@ export function useNativeHeader(
       unstable_headerRightItems: () => right,
     });
     // `shows` stands for the header, whose functions differ at every draw.
-  }, [navigation, shows, tint]);
+  }, [navigation, shows, places, tint]);
   // Gone, as at a sign-out: its buttons go with it.
   useEffect(() => {
     if (!NATIVE_HEADER) return;
@@ -157,6 +125,8 @@ function drawn(
   side: 'left' | 'right',
   now: { readonly current: Header },
   tint: string,
+  /** How many times the menus' places have changed (`useNativeHeader`). */
+  moved: number,
 ): NativeStackHeaderItem {
   const current = () => now.current[side]?.find(({ key }) => key === item.key);
   switch (item.kind) {
@@ -182,7 +152,8 @@ function drawn(
     case 'menu': {
       const choose = (key: string) => {
         const given = current();
-        if (given?.kind !== 'menu') return;
+        // Another page's, or the same with other access: not what was offered.
+        if (given?.kind !== 'menu' || given.scope !== item.scope) return;
         const entry = given.sections.flat().find((each) => each.key === key);
         if (entry && !entry.why && !entry.off) entry.run();
       };
@@ -193,24 +164,7 @@ function drawn(
         icon: { type: 'sfSymbol', name: 'ellipsis' },
         tintColor: tint,
         ...(item.fresh ? { badge: { value: item.fresh } } : {}),
-        menu: {
-          items: item.sections
-            .filter((section) => section.length > 0)
-            .map((section) => ({
-              type: 'submenu' as const,
-              label: '',
-              inline: true,
-              items: section.map((entry) => ({
-                type: 'action' as const,
-                label: entry.label,
-                ...(entry.symbol && { icon: { type: 'sfSymbol' as const, name: entry.symbol } }),
-                ...(entry.why && { description: entry.why }),
-                disabled: !!entry.why || !!entry.off,
-                destructive: !!entry.destructive,
-                onPress: () => choose(entry.key),
-              })),
-            })),
-        },
+        menu: { items: menuItems(item.sections, moved, choose) },
       };
     }
   }
