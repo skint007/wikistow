@@ -13,7 +13,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { isolated, shown as shownText } from '../pages';
@@ -41,7 +40,7 @@ import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
 import { useMeaningResults } from './meaning-results';
-import { ClearOfBars, underTabBar } from './tab-bar';
+import { foundList, SearchShell } from './search-shell';
 import { noteActivity } from '../activity';
 
 /**
@@ -129,7 +128,8 @@ function Chip({
  * it holds changed. A result opens its page
  * in the Pages tab, unless an editor is open.
  *
- * The field sits at the top (#1503). Under it, chips: the scope, all
+ * The field sits at the top on Android (#1503), and is the system's own at
+ * the bottom on iOS (#1518, `SearchShell`). At the top, chips: the scope, all
  * spaces or only the space open in the Pages tab, then while it looks for
  * something, the tags of what it found, each toggling its `tag:` filter in
  * the field. Results are flat rows: the title, where the page is, and a
@@ -149,7 +149,6 @@ export function SearchTab({
   const styles = useStyles();
   const { words } = tools;
   const [query, setQuery] = useState(asked?.query ?? '');
-  const [focused, setFocused] = useState(false);
   // Only the space open in the Pages tab, while one is, or every space.
   const [inSpace, setInSpace] = useState(false);
   const shownSpace = useNavigationState((state) => openSpace(state));
@@ -396,32 +395,21 @@ export function SearchTab({
 
   const indexed = indexing?.state === 'ready' && indexing.index.size > 0;
   return (
-    // The results run under the tab bar; a plugin's view in their place ends above it.
-    <ClearOfBars top bottom={!!surface} style={styles.screen}>
-      <View style={[styles.ring, focused && styles.ringOn]}>
-        <View style={[styles.field, focused && styles.fieldOn]}>
-          <Ionicons name="search-outline" size={18} color={colors.muted} />
-          <TextInput
-            testID="search-field"
-            style={styles.input}
-            value={query}
-            onChangeText={(text) => {
-              noteActivity();
-              setQuery(text);
-            }}
-            onSubmitEditing={submit}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            placeholder={words.search.searchPages}
-            placeholderTextColor={colors.muted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            clearButtonMode="while-editing"
-            returnKeyType="search"
-            accessibilityLabel={words.search.searchPages}
-          />
-        </View>
-      </View>
+    // The field is the system's on iOS, in the tab bar's place, and at the top
+    // on Android. A plugin's view in the results' place ends above the bar.
+    <SearchShell
+      title={words.search.title}
+      field={{
+        value: query,
+        onChange: (text) => {
+          noteActivity();
+          setQuery(text);
+        },
+        onSubmit: submit,
+        placeholder: words.search.searchPages,
+      }}
+      aboveBar={surface}
+    >
       {indexed && (
         <ScrollView
           testID="search-chips"
@@ -530,7 +518,7 @@ export function SearchTab({
                 <Text style={[styles.hint, styles.note]}>{words.search.nothing}</Text>
               ) : (
                 <ScrollView
-                  {...underTabBar}
+                  {...foundList}
                   testID="search-hints"
                   contentContainerStyle={styles.hints}
                   keyboardShouldPersistTaps="handled"
@@ -568,7 +556,7 @@ export function SearchTab({
               )
             ) : (
               <FlatList
-                {...underTabBar}
+                {...foundList}
                 testID="search-results"
                 data={results}
                 keyExtractor={(hit) => `${hit.spaceId}/${hit.pageId}`}
@@ -601,7 +589,7 @@ export function SearchTab({
           <MeaningSection found={byMeaning} open={open} words={words} />
         </ScrollView>
       )}
-    </ClearOfBars>
+    </SearchShell>
   );
 }
 
@@ -699,7 +687,6 @@ function Separator() {
 }
 
 const useStyles = themed((colors) => ({
-  screen: { flex: 1, backgroundColor: colors.background },
   fill: { flex: 1 },
   // Over a plugin's view, which shows through only once it holds something.
   over: {
@@ -710,31 +697,6 @@ const useStyles = themed((colors) => ({
     left: 0,
     backgroundColor: colors.background,
   },
-  // The ring around the field while it is focused, as the web's focus ring.
-  ring: {
-    marginHorizontal: space.medium - 3,
-    marginTop: space.small,
-    padding: 2,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  ringOn: {
-    borderColor: colors.tokens['primary-soft'],
-    backgroundColor: colors.tokens['primary-soft'],
-  },
-  field: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.small,
-    paddingHorizontal: 12,
-    borderRadius: 11,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  fieldOn: { borderColor: colors.primary },
-  input: { flex: 1, paddingVertical: 10, fontSize: 16, color: colors.foreground },
   chips: { flexGrow: 0 },
   chipRow: {
     paddingHorizontal: space.medium,

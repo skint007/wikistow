@@ -1,9 +1,11 @@
 // The tab bar on iOS (#1518): the system's own, so it is drawn in Liquid
 // Glass, over what scrolls under it, and follows the phone's settings for
-// transparency, contrast and text size by itself. Pages, Search and You,
-// then New, which iOS 27 sets apart as a round button at the bar's end
-// (Scott chose it, 2026-12-22); before 27 it is a tab as the others are.
-// `tab-bar.tsx` is Android's, with the same exports: what one takes, both do.
+// transparency, contrast and text size by itself. Pages, New and You, then
+// Search apart as a round button, which turns the bar into its field
+// (`search-shell.ios.tsx`). Only one tab can be apart, and iOS puts the
+// field in the bar's place only for Search there, so New is in the middle
+// of the others. `tab-bar.tsx` is Android's, with the same exports: what
+// one takes, both do.
 import {
   createNativeBottomTabNavigator,
   type NativeBottomTabNavigationOptions,
@@ -16,6 +18,9 @@ import type { Colors } from '../theme';
 import type { TabName } from './tab-names';
 
 export const createTabs = createNativeBottomTabNavigator;
+
+/** Search is last, where the system sets it apart. */
+export const TAB_ORDER: readonly TabName[] = ['Pages', 'New', 'You', 'Search'];
 
 /** Every tab's options. The bar's background is the system's to draw: none is given. */
 export const tabsOptions = (colors: Colors): NativeBottomTabNavigationOptions => ({
@@ -43,7 +48,14 @@ const SYMBOLS = {
 export const tabOptions = (tab: TabName, label: string): NativeBottomTabNavigationOptions => ({
   title: label,
   tabBarIcon: ({ focused }) => ({ type: 'sfSymbol', name: SYMBOLS[tab][focused ? 1 : 0] }),
-  ...(tab === 'New' && { tabBarRole: 'prominent' as const }),
+  // The system's search tab: pressed, the bar becomes its field (`search-shell.ios.tsx`).
+  // Its screen is there before it is first opened, or iOS finds no field to
+  // put the keyboard up for.
+  ...(tab === 'Search' && {
+    tabBarRole: 'search' as const,
+    tabBarSearchAutoFocus: true,
+    lazy: false,
+  }),
 });
 
 /** The part of the tabs' navigation the listener below uses. */

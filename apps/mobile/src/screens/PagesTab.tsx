@@ -95,7 +95,7 @@ import {
 } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { carryAsked, noteAsked, noteSpaceRefused } from '../space-refusals';
-import { PageBar } from './PageBar';
+import { PageBar, usePageBarRoom } from './PageBar';
 import { symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
 import { pageHeaderOptions } from './PageHeader';
@@ -2290,6 +2290,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const [drawn, setDrawn] = useState(0);
   const scrollTo = aim.go;
   const headerHeight = useHeaderHeight();
+  const barRoom = usePageBarRoom();
   // Find on page, and the page's contents, from the page's menu.
   const [finding, setFinding] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
@@ -2784,6 +2785,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     key={drawn}
                     ref={body}
                     testID="page-body"
+                    // The page runs under its bar, and ends above it (#1518).
+                    {...(barRoom > 0 && { contentInset: { bottom: barRoom } })}
                     style={styles.reader}
                     source={{ html: document.html }}
                     // Every address goes through `follow`: the WebView opens one
@@ -2813,7 +2816,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     })}
                   />
                 ) : (
-                  <ScrollView contentContainerStyle={styles.page}>
+                  <ScrollView
+                    contentContainerStyle={styles.page}
+                    contentInset={{ bottom: barRoom }}
+                  >
                     <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
                       {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
                     </Text>

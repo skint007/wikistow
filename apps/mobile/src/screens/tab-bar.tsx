@@ -21,6 +21,9 @@ import type { TabName } from './tab-names';
 
 export const createTabs = createBottomTabNavigator;
 
+/** New is last, its round button at the bar's end. */
+export const TAB_ORDER: readonly TabName[] = ['Pages', 'Search', 'You', 'New'];
+
 /** Every tab's options. */
 export const tabsOptions = (colors: Colors): BottomTabNavigationOptions => ({
   tabBarActiveTintColor: colors.primary,
