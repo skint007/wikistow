@@ -16,7 +16,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, shown as shownText } from '../pages';
 import {
   found,
@@ -42,6 +41,7 @@ import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
 import { useMeaningResults } from './meaning-results';
+import { ClearOfBars, underTabBar } from './tab-bar';
 import { noteActivity } from '../activity';
 
 /**
@@ -147,7 +147,6 @@ export function SearchTab({
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const insets = useSafeAreaInsets();
   const { words } = tools;
   const [query, setQuery] = useState(asked?.query ?? '');
   const [focused, setFocused] = useState(false);
@@ -397,7 +396,8 @@ export function SearchTab({
 
   const indexed = indexing?.state === 'ready' && indexing.index.size > 0;
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    // The results run under the tab bar; a plugin's view in their place ends above it.
+    <ClearOfBars top bottom={!!surface} style={styles.screen}>
       <View style={[styles.ring, focused && styles.ringOn]}>
         <View style={[styles.field, focused && styles.fieldOn]}>
           <Ionicons name="search-outline" size={18} color={colors.muted} />
@@ -530,6 +530,7 @@ export function SearchTab({
                 <Text style={[styles.hint, styles.note]}>{words.search.nothing}</Text>
               ) : (
                 <ScrollView
+                  {...underTabBar}
                   testID="search-hints"
                   contentContainerStyle={styles.hints}
                   keyboardShouldPersistTaps="handled"
@@ -567,6 +568,7 @@ export function SearchTab({
               )
             ) : (
               <FlatList
+                {...underTabBar}
                 testID="search-results"
                 data={results}
                 keyExtractor={(hit) => `${hit.spaceId}/${hit.pageId}`}
@@ -599,7 +601,7 @@ export function SearchTab({
           <MeaningSection found={byMeaning} open={open} words={words} />
         </ScrollView>
       )}
-    </View>
+    </ClearOfBars>
   );
 }
 

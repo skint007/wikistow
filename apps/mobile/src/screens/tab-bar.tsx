@@ -1,54 +1,100 @@
-// The tab bar's look (#1500), as the navigation mockup Scott chose on #1013
-// (B): Pages, Search and You as outline icons with their labels, the chosen
-// one in the primary colour and the others muted, and New between them as
-// a raised round button in the primary colour, with a + and no label.
-import type { BottomTabBarButtonProps } from '@react-navigation/bottom-tabs';
+// The tab bar on Android: Pages, Search and You as outline icons with their
+// labels, the chosen one in the primary colour and the others muted, then
+// New at the end as a round button in the primary colour, with a + and no
+// label (#1500, #1518). iOS has the system's own bar (`tab-bar.ios.tsx`),
+// with the same exports.
+import {
+  createBottomTabNavigator,
+  type BottomTabBarButtonProps,
+  type BottomTabNavigationOptions,
+} from '@react-navigation/bottom-tabs';
 import CircleUser from 'lucide-react-native/icons/circle-user';
 import FileText from 'lucide-react-native/icons/file-text';
 import Plus from 'lucide-react-native/icons/plus';
 import Search from 'lucide-react-native/icons/search';
-import { Platform, Pressable, View } from 'react-native';
-import { themed, useColors } from '../theme';
+import type { ReactNode } from 'react';
+import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { themed, useColors, type Colors } from '../theme';
 import { Icon, type LucideIcon } from './icons';
+import type { TabName } from './tab-names';
 
-/** Each tab's icon, by its screen's name. */
-export const TAB_ICONS = { Pages: FileText, Search, You: CircleUser } satisfies Record<
-  string,
+export const createTabs = createBottomTabNavigator;
+
+/** Every tab's options. */
+export const tabsOptions = (colors: Colors): BottomTabNavigationOptions => ({
+  tabBarActiveTintColor: colors.primary,
+  tabBarInactiveTintColor: colors.muted,
+});
+
+/** Each tab's icon, by its screen's name; New draws its own button. */
+const TAB_ICONS = { Pages: FileText, Search, You: CircleUser } satisfies Record<
+  Exclude<TabName, 'New'>,
   LucideIcon
 >;
 
-/** A tab's icon, as the navigator draws it, in the colour it gives for the tab chosen or not. */
-export const tabIcon =
-  (icon: LucideIcon) =>
-  ({ color }: { color: string }) => <Icon icon={icon} color={color} />;
+/** One tab's options, by its screen's name; `label` says it, shown or spoken. */
+export const tabOptions = (tab: TabName, label: string): BottomTabNavigationOptions => ({
+  title: label,
+  tabBarButtonTestID: `tab-${tab.toLowerCase()}`,
+  ...(tab === 'New'
+    ? // Its label for a screen reader: the navigator gives a tab none of its
+      // own on Android, where the others' are read from their text.
+      { tabBarAccessibilityLabel: label, tabBarButton: NewTabButton }
+    : {
+        tabBarIcon: ({ color }: { color: string }) => <Icon icon={TAB_ICONS[tab]} color={color} />,
+      }),
+});
+
+/** Nothing to add: the navigator's own bar goes back to a tab's first screen when pressed again. */
+export const tabListeners = {};
 
 /**
- * The New tab's options for its label for a screen reader on Android, where the navigator
- * gives a tab none of its own: its other tabs' labels are read from their
- * text, which New doesn't show. iOS's is the navigator's.
+ * A screen kept clear of the bars over it: the status bar, for a screen
+ * with no header. The tab bar takes its own room here, so `bottom` asks
+ * for nothing more.
  */
-export const newTabLabel = (name: string) =>
-  Platform.OS === 'ios' ? {} : { tabBarAccessibilityLabel: name };
+export function ClearOfBars({
+  top = false,
+  style,
+  children,
+  pointerEvents,
+}: {
+  top?: boolean;
+  bottom?: boolean;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+  pointerEvents?: 'box-none';
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={[{ flex: 1 }, style, top && { paddingTop: insets.top }]}
+      pointerEvents={pointerEvents}
+    >
+      {children}
+    </View>
+  );
+}
 
-/** New's button's size: a little taller than the bar, which is 49 points above the phone's edge. */
-const NEW_SIZE = 56;
+/** For a list that fills its screen: nothing here, where no list runs under the tab bar. */
+export const underTabBar = {};
+
+/** New's button's size: within the bar, a tap target wide. */
+const NEW_SIZE = 44;
 
 /**
- * New: the raised round button in the middle of the bar. It opens what the
- * tab does, and says so to a screen reader as the other tabs do, by the
- * tab's name, which it doesn't show: on iOS the navigator's own label (its
- * place among the tabs too) and large-content title, on Android the one
- * the screen gives (`newTabLabel`).
+ * New: the round button at the bar's end. It opens what the tab does, and
+ * says so to a screen reader as the other tabs do, by the tab's name,
+ * which it doesn't show.
  */
-export function NewTabButton({
+function NewTabButton({
   onPress,
   onLongPress,
   testID,
   'aria-label': label,
   'aria-selected': selected,
   role,
-  accessibilityLargeContentTitle,
-  accessibilityShowsLargeContentViewer,
   style,
 }: BottomTabBarButtonProps) {
   const styles = useStyles();
@@ -62,11 +108,9 @@ export function NewTabButton({
         accessibilityLabel={label}
         accessibilityRole={role === 'tab' ? 'tab' : 'button'}
         accessibilityState={{ selected: selected ?? false }}
-        accessibilityLargeContentTitle={accessibilityLargeContentTitle}
-        accessibilityShowsLargeContentViewer={accessibilityShowsLargeContentViewer}
         style={({ pressed }) => [styles.button, pressed && styles.pressed]}
       >
-        <Icon icon={Plus} color={colors.onPrimary} size={28} />
+        <Icon icon={Plus} color={colors.onPrimary} size={26} />
       </Pressable>
     </View>
   );
@@ -74,24 +118,14 @@ export function NewTabButton({
 
 const useStyles = themed((colors) => ({
   // A column, as on a tablet the navigator lays a tab's icon and label in a row.
-  slot: { flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' },
+  slot: { flexDirection: 'column', alignItems: 'center', justifyContent: 'center' },
   button: {
     width: NEW_SIZE,
     height: NEW_SIZE,
     borderRadius: NEW_SIZE / 2,
-    // Above the bar's top edge by a third of itself.
-    marginTop: -NEW_SIZE / 3,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
-    // A ring in the bar's colour sets it off from what scrolls behind.
-    borderWidth: 4,
-    borderColor: colors.card,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
   },
   pressed: { opacity: 0.85 },
 }));

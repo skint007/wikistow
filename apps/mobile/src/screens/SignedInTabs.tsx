@@ -1,4 +1,3 @@
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   DarkTheme,
   DefaultTheme,
@@ -28,7 +27,7 @@ import { RecordReads } from '../record-reads';
 import { ApiError } from '@wikistow/client/api';
 import { StatusBar } from 'expo-status-bar';
 import { ColorsContext, fonts, useColors, type Colors } from '../theme';
-import { NewTabButton, newTabLabel, TAB_ICONS, tabIcon } from './tab-bar';
+import { createTabs, tabListeners, tabOptions, tabsOptions } from './tab-bar';
 import { PluginThemesContext, usePluginThemeColors } from './plugin-themes';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
@@ -44,6 +43,7 @@ import {
 } from './PagesTab';
 import { useResumePicks } from './resumed-picks';
 import { pageTabBar } from './page-tab-bar';
+import { stackTitle } from './stack-header';
 import { SearchTab } from './SearchTab';
 import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
@@ -371,7 +371,7 @@ export type TabParams = {
   You: undefined;
 };
 
-const Tab = createBottomTabNavigator<TabParams>();
+const Tab = createTabs<TabParams>();
 
 // Each palette's tabs and headers, made once, on React Navigation's light or dark base.
 const THEMES = new Map<Colors, Theme>();
@@ -398,7 +398,7 @@ function navigationTheme(colors: Colors): Theme {
 
 /**
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
- * Pages, Search, New (#1240) and You. Everything
+ * Pages, Search, You and New (#1240, last since #1518). Everything
  * loaded is held for this open vault only: locking draws the locked screen
  * in its place, and the cache of what was loaded is emptied.
  */
@@ -754,9 +754,9 @@ export function SignedInTabs({
           <AccessChanged.Provider value={accessChanged}>
             <NavigationContainer theme={navigationTheme(colors)} ref={navigation}>
               <Tab.Navigator
+                screenListeners={tabListeners}
                 screenOptions={{
-                  tabBarActiveTintColor: colors.primary,
-                  tabBarInactiveTintColor: colors.muted,
+                  ...tabsOptions(colors),
                   headerStyle: { backgroundColor: colors.background },
                   headerTitleStyle: { color: colors.foreground },
                   headerShadowVisible: false,
@@ -767,10 +767,8 @@ export function SignedInTabs({
                   options={({ route }) => ({
                     // Hidden while a page is open, its own bar in its place (#1502).
                     ...pageTabBar(route),
-                    title: words.pages.tab,
+                    ...tabOptions('Pages', words.pages.tab),
                     headerShown: false,
-                    tabBarButtonTestID: 'tab-pages',
-                    tabBarIcon: tabIcon(TAB_ICONS.Pages),
                   })}
                 >
                   {() => (
@@ -783,11 +781,9 @@ export function SignedInTabs({
                 <Tab.Screen
                   name="Search"
                   options={{
-                    title: words.search.title,
+                    ...tabOptions('Search', words.search.title),
                     // The field at the top stands for a title (#1503).
                     headerShown: false,
-                    tabBarButtonTestID: 'tab-search',
-                    tabBarIcon: tabIcon(TAB_ICONS.Search),
                   }}
                 >
                   {({ navigation, route }) => (
@@ -799,30 +795,11 @@ export function SignedInTabs({
                   )}
                 </Tab.Screen>
                 <Tab.Screen
-                  name="New"
-                  options={{
-                    title: words.newTab.tab,
-                    tabBarButtonTestID: 'tab-new',
-                    // A raised round button, with no label (`tab-bar.tsx`).
-                    ...newTabLabel(words.newTab.tab),
-                    tabBarButton: NewTabButton,
-                  }}
-                >
-                  {({ navigation }) => (
-                    <NewTab
-                      tools={pages}
-                      opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
-                    />
-                  )}
-                </Tab.Screen>
-                <Tab.Screen
                   name="You"
                   options={{
-                    title: words.pages.you,
+                    ...tabOptions('You', words.pages.you),
                     // Its own stack draws the header (`YouTab`).
                     headerShown: false,
-                    tabBarButtonTestID: 'tab-you',
-                    tabBarIcon: tabIcon(TAB_ICONS.You),
                   }}
                 >
                   {() => (
@@ -851,6 +828,21 @@ export function SignedInTabs({
                           {you}
                         </>
                       }
+                    />
+                  )}
+                </Tab.Screen>
+                <Tab.Screen
+                  name="New"
+                  options={{
+                    ...tabOptions('New', words.newTab.tab),
+                    ...stackTitle,
+                    headerShown: true,
+                  }}
+                >
+                  {({ navigation }) => (
+                    <NewTab
+                      tools={pages}
+                      opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
                     />
                   )}
                 </Tab.Screen>

@@ -2,11 +2,12 @@ import type { ClientContext } from '@wikistow/client';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
 import { saidUnder } from '../trust-checked';
 import { Button } from './parts';
+import { ClearOfBars } from './tab-bar';
 import { useTrustNow } from './trust-now';
 
 /**
@@ -150,42 +151,49 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
   const failed = notice.failed || error !== null;
   const message = saidUnder(notice, trustNow);
   return (
-    <View
-      testID="notice"
-      style={[styles.bar, { bottom: space.medium + above }]}
-      accessibilityRole={failed ? 'alert' : 'summary'}
-      accessibilityLiveRegion="polite"
-    >
-      {/* A long one, as a copy's refusal naming many pages, scrolls within the notice. */}
-      <ScrollView style={styles.message}>
-        <Text style={[styles.text, failed && styles.failed]}>
-          {error ?? (busy ? words.manage.puttingBack : message)}
-        </Text>
-      </ScrollView>
-      {notice.undo && (
-        <Button
-          testID="notice-undo"
-          quiet
-          busy={busy}
-          label={words.manage.undo}
-          onPress={() => notice.undo && void undo(notice, notice.undo)}
-        />
-      )}
-      <Pressable
-        testID="notice-dismiss"
-        accessibilityRole="button"
-        accessibilityLabel={words.manage.dismiss}
-        disabled={busy}
-        onPress={() => show(null)}
-        hitSlop={12}
-      >
-        <Ionicons name="close" size={20} color={colors.muted} />
-      </Pressable>
-    </View>
+    // Above the tab bar iOS draws over the screen; a page's own bar, whose
+    // height is asked for (`above`), counts the phone's edge itself.
+    <ClearOfBars bottom={above === 0} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <View style={styles.room} pointerEvents="box-none">
+        <View
+          testID="notice"
+          style={[styles.bar, { bottom: space.medium + above }]}
+          accessibilityRole={failed ? 'alert' : 'summary'}
+          accessibilityLiveRegion="polite"
+        >
+          {/* A long one, as a copy's refusal naming many pages, scrolls within the notice. */}
+          <ScrollView style={styles.message}>
+            <Text style={[styles.text, failed && styles.failed]}>
+              {error ?? (busy ? words.manage.puttingBack : message)}
+            </Text>
+          </ScrollView>
+          {notice.undo && (
+            <Button
+              testID="notice-undo"
+              quiet
+              busy={busy}
+              label={words.manage.undo}
+              onPress={() => notice.undo && void undo(notice, notice.undo)}
+            />
+          )}
+          <Pressable
+            testID="notice-dismiss"
+            accessibilityRole="button"
+            accessibilityLabel={words.manage.dismiss}
+            disabled={busy}
+            onPress={() => show(null)}
+            hitSlop={12}
+          >
+            <Ionicons name="close" size={20} color={colors.muted} />
+          </Pressable>
+        </View>
+      </View>
+    </ClearOfBars>
   );
 }
 
 const useStyles = themed((colors) => ({
+  room: { flex: 1 },
   bar: {
     position: 'absolute',
     left: space.medium,

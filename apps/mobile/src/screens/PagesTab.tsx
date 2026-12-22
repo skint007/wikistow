@@ -181,6 +181,8 @@ import { useReaderComments } from './PageComments';
 import { CommentsScreen } from './CommentsScreen';
 import { AgentActivityCard } from './AgentActivityCard';
 import { stackTitle } from './stack-header';
+import { underTabBar } from './tab-bar';
+import { aboveTabBar } from './tab-screen';
 import type { PhoneMeaning } from '../meaning';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
@@ -357,6 +359,9 @@ export type PagesParams = {
 
 const Stack = createNativeStackNavigator<PagesParams>();
 
+/** The lists run under the tab bar, and the page has its own bar in its place (#1518). */
+const layout = aboveTabBar('Places', 'Tree', 'Comments', 'Trash', 'Page');
+
 /** What New comments reads (#1259): the server, and each space's tree as the tab loads it. */
 export const newComments = (tools: PagesTools, queries: QueryClient) => ({
   tools,
@@ -378,6 +383,7 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
   return (
     <Tools value={tools}>
       <Stack.Navigator
+        screenLayout={layout}
         screenOptions={{
           ...stackTitle,
           headerTintColor: colors.primary,
@@ -1097,6 +1103,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     <Loaded query={query}>
       {() => (
         <ScrollView
+          {...underTabBar}
           testID="tree"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.list}

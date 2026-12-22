@@ -10,6 +10,7 @@ import { isolated, openedName, shown, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { commentTime } from './CommentsSheet';
+import { underTabBar } from './tab-bar';
 import type { PagesParams, PagesTools } from './PagesTab';
 
 type Row = commentOperations.NewComment;
@@ -116,7 +117,7 @@ export function CommentsScreen({
         });
   const queries = useQueryClient();
   return (
-    <ScrollView testID="new-comments-list" contentContainerStyle={styles.list}>
+    <ScrollView {...underTabBar} testID="new-comments-list" contentContainerStyle={styles.list}>
       <Text style={styles.description}>{said.newDescription}</Text>
       {!online && <Text style={styles.note}>{said.needsConnection}</Text>}
       {online && query.isPending && <ActivityIndicator color={colors.primary} />}

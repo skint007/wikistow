@@ -1,5 +1,5 @@
 // The app's icons (#1500): Lucide's outline set, the web's own, drawn with
-// react-native-svg. One set for the tab bar and the page's bar, outlines
+// react-native-svg. One set for Android's tab bar and the page's bar, outlines
 // only: a chosen tab shows in the primary colour, not filled. Import each
 // glyph by its own path (`lucide-react-native/icons/<name>`), so the app
 // carries only those it shows, and draw it with `Icon`.
