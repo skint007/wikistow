@@ -140,6 +140,7 @@ export function wordsFor(language: string): Words {
     picks: { ...en.picks, ...catalog.picks },
     recovery: { ...en.recovery, ...catalog.recovery },
     spaceHome: { ...en.spaceHome, ...catalog.spaceHome },
+    meaning: { ...en.meaning, ...catalog.meaning },
   };
 }
 

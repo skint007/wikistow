@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { meaningModule } from '../web/meaning.ts';
 import { workshopLibrary } from '../web/workshop-library.ts';
 import { splitPalettes } from './src/plugins/shadow-tokens';
 
@@ -204,7 +205,8 @@ const oneFile = {
         name === PLUGIN_FRAME ||
         name === READER_PLUGINS ||
         name === WORKSHOP_BUILD ||
-        name === WORKSHOP_REFERENCE
+        name === WORKSHOP_REFERENCE ||
+        name === MEANING_PAGE
       )
         continue;
       if (file.type === 'chunk') {
@@ -474,6 +476,97 @@ const workshopBuild = {
   },
 };
 
+/** Search by meaning's page, beside the editor's: the app runs the model in it (#1269). */
+const MEANING_PAGE = 'meaning.html';
+
+/**
+ * Search by meaning's page (`src/meaning-page.ts`, #1269): the web's model
+ * (`packages/ui/src/meaning/embed-core.ts`), with ONNX Runtime Web's
+ * WebAssembly build and the tokenizer's settings (`virtual:meaning-model`,
+ * as the web's build makes it), in one file the app loads into a hidden
+ * WebView of its own, as the phone's engine has no WebAssembly. Its policy
+ * lets it load nothing and compile only WebAssembly; the WebAssembly is in
+ * the page, gzipped, and the model comes from the app.
+ */
+const ORT_WASM_URL = 'new URL("ort-wasm-simd-threaded.wasm",import.meta.url)';
+const noWasmFile = {
+  name: 'wikistow-meaning-no-wasm-file',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (!id.includes('onnxruntime-web') || !code.includes('ort-wasm-simd-threaded.wasm'))
+      return null;
+    // Where the runtime would fetch its WebAssembly, which it is handed instead
+    // (`wasmBinary`): no file of the build, so the page doesn't carry it twice more.
+    const found = code.split(ORT_WASM_URL).length - 1;
+    if (found !== 2)
+      throw new Error(`${id} names its WebAssembly ${found} times, not twice as expected`);
+    return code.replaceAll(
+      ORT_WASM_URL,
+      'new URL("ort-wasm-simd-threaded.wasm","https://meaning.wikistow.invalid/")',
+    );
+  },
+};
+
+const meaningPage = {
+  name: 'wikistow-meaning-page',
+  async generateBundle(this: {
+    emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string;
+  }) {
+    const { build } = await import('vite-plus');
+    const config: Record<string, unknown> = {
+      configFile: false,
+      logLevel: 'warn',
+      plugins: [meaningModule, noWasmFile],
+      mode: 'production',
+      define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+      resolve: { alias: { '@': ui('src') } },
+      build: {
+        write: false,
+        lib: {
+          entry: fileURLToPath(new URL('src/meaning-page.ts', import.meta.url)),
+          formats: ['es'],
+          fileName: () => 'meaning-page.js',
+        },
+        rollupOptions: { output: { codeSplitting: false } },
+      },
+    };
+    const built = await build(config as never);
+    const outputs = (Array.isArray(built) ? built : [built]) as {
+      output: { type: string; fileName: string; code?: string }[];
+    }[];
+    const files = outputs.flatMap((each) => each.output);
+    const chunks = files.filter((each) => each.type === 'chunk');
+    const [chunk] = chunks;
+    if (chunks.length !== 1 || chunk?.code === undefined)
+      throw new Error('The meaning page built as more than one script');
+    const others = files.filter((each) => each.type !== 'chunk');
+    if (others.length > 0 || chunk.code.includes('data:application/wasm'))
+      throw new Error(`The meaning page would carry more than its script and WebAssembly`);
+    const require = createRequire(ui('package.json'));
+    const wasm = gzipSync(
+      readFileSync(require.resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')),
+      {
+        level: 9,
+      },
+    ).toString('base64');
+    const script = (code: string, module = false) =>
+      `<script${module ? ' type="module"' : ''}>${code.replaceAll('</script', '<\\/script')}</script>`;
+    const page = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; form-action 'none'; frame-src 'none'" />
+    <title>WikiStow search by meaning</title>
+    ${script(`window.WIKISTOW_ORT = ${JSON.stringify(wasm)};`)}
+    ${script(chunk.code.replaceAll('__VITE_PRELOAD__', 'void 0'), true)}
+  </head>
+  <body></body>
+</html>
+`;
+    this.emitFile({ type: 'asset', fileName: MEANING_PAGE, source: page });
+  },
+};
+
 /** The SDK reference the workshop's model reads (`sdk_reference`), beside the editor's page (#1272). */
 const WORKSHOP_REFERENCE = 'workshop-reference.txt';
 
@@ -584,6 +677,7 @@ export default {
     readerPlugins,
     workshopBuild,
     workshopReference,
+    meaningPage,
     oneFile,
   ],
   define: {

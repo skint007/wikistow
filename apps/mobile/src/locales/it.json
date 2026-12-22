@@ -2814,5 +2814,15 @@
     "switchSpace": "Cambia spazio",
     "openFolder": "Apri cartella",
     "pageCount": "Pagine: {{count}}"
+  },
+  "meaning": {
+    "name": "Cerca per significato",
+    "explanation": "Trova pagine vicine per significato a ciò che cerchi, sotto le pagine che ne contengono le parole. Indicizza le tue pagine in background su questo dispositivo, e nulla di ciò che cerchi o scrivi lo lascia. Disattivarla elimina quell’indice.",
+    "does": "Trova le pagine per ciò che significano, non solo per le loro parole",
+    "doesDownload": "Trova le pagine per ciò che significano, non solo per le loro parole. Scarica 35 MB una volta.",
+    "everyPage": "Richiede «Conserva offline» su «Tutte le pagine»: reindicizzare a ogni sessione richiederebbe minuti.",
+    "progress": "Per significato: {{done}} su {{total}} pagine finora",
+    "indexed": "Pagine indicizzate: {{total}}",
+    "byMeaning": "Per significato"
   }
 }

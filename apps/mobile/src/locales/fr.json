@@ -2814,5 +2814,15 @@
     "switchSpace": "Changer d’espace",
     "openFolder": "Ouvrir le dossier",
     "pageCount": "Pages : {{count}}"
+  },
+  "meaning": {
+    "name": "Recherche par le sens",
+    "explanation": "Trouve les pages proches par le sens de ce que vous cherchez, sous les pages qui en contiennent les mots. Vos pages sont indexées en arrière-plan sur cet appareil, et rien de ce que vous cherchez ou écrivez ne le quitte. Le désactiver supprime cet index.",
+    "does": "Trouve les pages par ce qu’elles veulent dire, pas seulement par leurs mots",
+    "doesDownload": "Trouve les pages par ce qu’elles veulent dire, pas seulement par leurs mots. Télécharge 35 Mo une fois.",
+    "everyPage": "Nécessite « Garder hors ligne » sur « Toutes les pages » : réindexer à chaque session prendrait plusieurs minutes.",
+    "progress": "Par le sens : {{done}} sur {{total}} pages pour l’instant",
+    "indexed": "Pages indexées : {{total}}",
+    "byMeaning": "Par le sens"
   }
 }

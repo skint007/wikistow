@@ -2,6 +2,7 @@
 // the phone as the web searches them (the client library's `PageIndex`).
 // Kept apart from the screen, so it runs in Node's tests.
 import type { Marked, searchOperations } from '@wikistow/client';
+import type { MeaningHit } from '@wikistow/client/meaning-search';
 
 type PageIndex = searchOperations.PageIndex;
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -84,6 +85,39 @@ export function found(
       inDraft: doc.draft,
     };
   });
+}
+
+/**
+ * A page found by meaning, as a result shows it, as the web's search does:
+ * no word marked, and the start of the passage that matched, or of the
+ * page while its passages are another version's (`current`), cut to a
+ * snippet by `snippetOf` (`passageSnippet`).
+ */
+export function foundByMeaning(
+  { page, passage, current }: MeaningHit,
+  words: FoundWords,
+  snippetOf: (text: string, start: number) => string,
+): Found {
+  const { doc } = page;
+  return {
+    spaceId: doc.spaceId,
+    pageId: doc.pageId,
+    title:
+      page.title.trim() === ''
+        ? { text: words.untitled, highlights: [] }
+        : { text: shown(page.title), highlights: [] },
+    indexedTitle: page.title,
+    place: doc.path
+      .map((name) => (name === null ? words.unreadableFolder : shown(name)))
+      .join(' / '),
+    snippet: () => ({
+      text: shown(snippetOf(page.text, current ? passage.start : 0)),
+      highlights: [],
+    }),
+    draft: doc.draft && !doc.restored,
+    unpublished: doc.unpublished,
+    inDraft: doc.draft,
+  };
 }
 
 /**

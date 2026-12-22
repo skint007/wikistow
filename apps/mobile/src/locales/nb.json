@@ -2814,5 +2814,15 @@
     "switchSpace": "Bytt område",
     "openFolder": "Åpne mappe",
     "pageCount": "Sider: {{count}}"
+  },
+  "meaning": {
+    "name": "Søk etter betydning",
+    "explanation": "Finner sider som ligger nær det du søker etter i betydning, under sidene med ordene. Sidene dine indekseres i bakgrunnen på denne enheten, og ingenting du søker etter eller skriver, forlater den. Slår du det av, slettes indeksen.",
+    "does": "Finner sider etter hva de betyr, ikke bare etter ordene",
+    "doesDownload": "Finner sider etter hva de betyr, ikke bare etter ordene. Laster ned 35 MB én gang.",
+    "everyPage": "Krever «Behold for frakoblet bruk» på «Alle sider»: å indeksere på nytt hver økt ville tatt minutter.",
+    "progress": "Etter betydning: {{done}} av {{total}} sider så langt",
+    "indexed": "Sider indeksert: {{total}}",
+    "byMeaning": "Etter betydning"
   }
 }

@@ -32,6 +32,7 @@ import {
 } from './src/device';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { forgetShares } from './src/shares-in';
+import { forgetMeaningModel } from './src/meaning';
 import { RecoveryScreen } from './src/screens/RecoveryScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
@@ -57,11 +58,13 @@ import { catalogFor, ShownLanguage, wordsFor } from './src/words';
 
 /** The link that opens the checks in place of the app (docs/mobile.md). */
 const CHECKS_LINK = 'wikistow://checks';
+/** The link that measures search by meaning in place of the app (docs/mobile.md). */
+const MEANING_CHECK_LINK = 'wikistow://checks/meaning';
 
 type Showing =
   | { screen: 'starting' }
   /** `run` counts the times the checks' link was opened: each runs them afresh. */
-  | { screen: 'checks'; run: number }
+  | { screen: 'checks'; run: number; meaning: boolean }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
   | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; keptFor?: string; notSent?: boolean }
   /** `id` names the screen: a session whose cookie the server replaced is still the same one. */
@@ -115,6 +118,9 @@ export default function App() {
       forgetKept: (byServer) => {
         // What other apps shared and the phone hasn't saved goes too (#1046).
         forgetShares();
+        // And search by meaning's model, as a browser's sign-out forgets it
+        // (ADR 0016, decision 3); its vectors are among what's kept (#1269).
+        if (!byServer) forgetMeaningModel();
         return byServer ? kept.forgetMe() : kept.forgetAll();
       },
       tellServer: (session) =>
@@ -132,7 +138,7 @@ export default function App() {
     void (async () => {
       const opened = await openedBy();
       if (opened?.startsWith(CHECKS_LINK)) {
-        setShowing({ screen: 'checks', run: 0 });
+        setShowing({ screen: 'checks', run: 0, meaning: opened.startsWith(MEANING_CHECK_LINK) });
         return;
       }
       // libsodium makes the sign-in's random bytes, so it is loaded first;
@@ -157,7 +163,11 @@ export default function App() {
     // The checks' link, while the app is running.
     return onLink((link) => {
       if (link.startsWith(CHECKS_LINK)) {
-        setShowing((now) => ({ screen: 'checks', run: now.screen === 'checks' ? now.run + 1 : 0 }));
+        setShowing((now) => ({
+          screen: 'checks',
+          run: now.screen === 'checks' ? now.run + 1 : 0,
+          meaning: link.startsWith(MEANING_CHECK_LINK),
+        }));
       }
     });
     // All three are made once, so this runs once.
@@ -233,7 +243,9 @@ export default function App() {
       <ShownLanguage value={language}>
         <SafeAreaProvider style={[styles.app, { backgroundColor: colors.background }]}>
           {showing.screen === 'starting' && <Starting />}
-          {showing.screen === 'checks' && <ChecksScreen key={showing.run} />}
+          {showing.screen === 'checks' && (
+            <ChecksScreen key={showing.run} meaning={showing.meaning} />
+          )}
           {showing.screen === 'sign-in' && (
             <SignInScreen
               words={words}

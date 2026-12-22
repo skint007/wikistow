@@ -286,6 +286,13 @@ export const sessionSecret = secretText(KEYS.session);
  */
 export const keepChoice = secretText(KEYS.keep);
 
+/**
+ * **Search by meaning** on this phone (#1269): `'1'` while on, anything
+ * else (none chosen) for off, as the web's default in a browser. A choice
+ * of the phone's, as the cost is the phone's, kept with the other choices.
+ */
+export const meaningChoice = secretText(KEYS.meaning);
+
 /** How the vault locks by itself, when idle and on leaving the app (`vault-keys.ts`). */
 export const autoLockChoice = secretText(KEYS.autoLock);
 
