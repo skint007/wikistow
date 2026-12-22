@@ -95,7 +95,7 @@ import {
 } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { carryAsked, noteAsked, noteSpaceRefused } from '../space-refusals';
-import { PageBar } from './PageBar';
+import { PageBar, usePageBarRoom } from './PageBar';
 import { symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
 import { pageHeaderOptions } from './PageHeader';
@@ -181,6 +181,8 @@ import { useReaderComments } from './PageComments';
 import { CommentsScreen } from './CommentsScreen';
 import { AgentActivityCard } from './AgentActivityCard';
 import { stackTitle } from './stack-header';
+import { underTabBar } from './tab-bar';
+import { aboveTabBar } from './tab-screen';
 import type { PhoneMeaning } from '../meaning';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
@@ -357,6 +359,9 @@ export type PagesParams = {
 
 const Stack = createNativeStackNavigator<PagesParams>();
 
+/** The lists run under the tab bar, and the page has its own bar in its place (#1518). */
+const layout = aboveTabBar('Places', 'Tree', 'Comments', 'Trash', 'Page');
+
 /** What New comments reads (#1259): the server, and each space's tree as the tab loads it. */
 export const newComments = (tools: PagesTools, queries: QueryClient) => ({
   tools,
@@ -378,6 +383,7 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
   return (
     <Tools value={tools}>
       <Stack.Navigator
+        screenLayout={layout}
         screenOptions={{
           ...stackTitle,
           headerTintColor: colors.primary,
@@ -659,6 +665,7 @@ export function Loaded<T>({
   children,
   hidden = false,
   unchecked = false,
+  endRoom = 0,
 }: {
   query: UseQueryResult<T>;
   children: (data: T) => ReactNode;
@@ -670,6 +677,8 @@ export function Loaded<T>({
    * checked again, until that fails.
    */
   unchecked?: boolean;
+  /** How much of the screen's end a bar covers, as a page's own (`usePageBarRoom`). */
+  endRoom?: number;
 }) {
   const styles = useStyles();
   const failure = useSignedOutBy(query);
@@ -691,7 +700,11 @@ export function Loaded<T>({
   )
     return <Loading />;
   return (
-    <ScrollView contentContainerStyle={styles.middle}>
+    <ScrollView
+      {...underTabBar}
+      contentInset={{ bottom: endRoom }}
+      contentContainerStyle={styles.middle}
+    >
       <OfflineNote retry={false} />
       <Failed failure={failure ?? 'failed'} retry={retry} />
     </ScrollView>
@@ -1097,6 +1110,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     <Loaded query={query}>
       {() => (
         <ScrollView
+          {...underTabBar}
           testID="tree"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.list}
@@ -2283,6 +2297,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const [drawn, setDrawn] = useState(0);
   const scrollTo = aim.go;
   const headerHeight = useHeaderHeight();
+  const barRoom = usePageBarRoom();
   // Find on page, and the page's contents, from the page's menu.
   const [finding, setFinding] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
@@ -2726,7 +2741,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               {openedState && <StatePills pills={statePills(words, openedState)} padded />}
             </>
           )}
-          <Loaded query={query} hidden={gone} unchecked={unchecked}>
+          <Loaded query={query} hidden={gone} unchecked={unchecked} endRoom={barRoom}>
             {(page) => (
               <View style={styles.grow}>
                 <OfflineNote />
@@ -2777,6 +2792,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     key={drawn}
                     ref={body}
                     testID="page-body"
+                    // The page runs under its bar, and ends above it (#1518).
+                    {...(barRoom > 0 && { contentInset: { bottom: barRoom } })}
                     style={styles.reader}
                     source={{ html: document.html }}
                     // Every address goes through `follow`: the WebView opens one
@@ -2806,7 +2823,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     })}
                   />
                 ) : (
-                  <ScrollView contentContainerStyle={styles.page}>
+                  <ScrollView
+                    contentContainerStyle={styles.page}
+                    contentInset={{ bottom: barRoom }}
+                  >
                     <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
                       {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
                     </Text>

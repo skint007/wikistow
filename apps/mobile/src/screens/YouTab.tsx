@@ -45,6 +45,8 @@ import { WorkshopBuilders, WorkshopChatScreen } from './WorkshopChatScreen';
 import { WorkshopReviewScreen, WorkshopShareScreen } from './WorkshopPeople';
 import { WorkshopDraftScreen, WorkshopScreen } from './WorkshopScreens';
 import { stackTitle } from './stack-header';
+import { underTabBar } from './tab-bar';
+import { aboveTabBar } from './tab-screen';
 
 export type YouParams = {
   Home: undefined;
@@ -100,6 +102,9 @@ export type YouTools = {
 
 const Stack = createNativeStackNavigator<YouParams>();
 
+/** The tab's own list runs under the tab bar (#1518). */
+const layout = aboveTabBar('Home');
+
 /**
  * The You tab: `home` is its settings; the rest are pushed over them. The
  * plugins' screens load as the Pages tab's lists do, with its tools (`pages`).
@@ -140,6 +145,7 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
   return (
     <PagesToolsContext value={pages}>
       <Stack.Navigator
+        screenLayout={layout}
         screenOptions={{
           ...stackTitle,
           headerTintColor: colors.primary,
@@ -245,6 +251,7 @@ function YouScreen({ children }: { children: ReactNode }) {
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
+        {...underTabBar}
         testID="you"
         contentContainerStyle={styles.you}
         keyboardShouldPersistTaps="handled"

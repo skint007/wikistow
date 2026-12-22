@@ -25,6 +25,7 @@ import {
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { CommentsSheet, usePageComments } from './CommentsSheet';
+import { usePageBarRoom } from './PageBar';
 import type { PagesTools } from './PagesTab';
 
 /** What the page's Comment action reads (`PageActions`): the page, its count, and how to open the sheet. */
@@ -296,8 +297,10 @@ function CommentOnSelection({
 }) {
   const colors = useColors();
   const styles = useStyles();
+  const room = usePageBarRoom();
   return (
-    <View style={styles.float} pointerEvents="box-none">
+    // Above the page's bar, where that floats over the page (#1518).
+    <View style={[styles.float, { bottom: space.small + room }]} pointerEvents="box-none">
       <Pressable
         testID="comment-on-selection"
         accessibilityRole="button"
@@ -320,7 +323,6 @@ const useStyles = themed((colors) => ({
     position: 'absolute',
     left: 0,
     right: 0,
-    bottom: space.small,
     alignItems: 'center',
   },
   button: {

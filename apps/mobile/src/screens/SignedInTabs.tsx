@@ -1,4 +1,3 @@
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   DarkTheme,
   DefaultTheme,
@@ -15,6 +14,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactElement,
   type ReactNode,
 } from 'react';
 import { Alert, AppState } from 'react-native';
@@ -28,7 +28,8 @@ import { RecordReads } from '../record-reads';
 import { ApiError } from '@wikistow/client/api';
 import { StatusBar } from 'expo-status-bar';
 import { ColorsContext, fonts, useColors, type Colors } from '../theme';
-import { NewTabButton, newTabLabel, TAB_ICONS, tabIcon } from './tab-bar';
+import { createTabs, TAB_ORDER, tabListeners, tabOptions, tabsOptions } from './tab-bar';
+import type { TabName } from './tab-names';
 import { PluginThemesContext, usePluginThemeColors } from './plugin-themes';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
@@ -44,6 +45,7 @@ import {
 } from './PagesTab';
 import { useResumePicks } from './resumed-picks';
 import { pageTabBar } from './page-tab-bar';
+import { stackTitle } from './stack-header';
 import { SearchTab } from './SearchTab';
 import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
@@ -371,7 +373,7 @@ export type TabParams = {
   You: undefined;
 };
 
-const Tab = createBottomTabNavigator<TabParams>();
+const Tab = createTabs<TabParams>();
 
 // Each palette's tabs and headers, made once, on React Navigation's light or dark base.
 const THEMES = new Map<Colors, Theme>();
@@ -398,7 +400,7 @@ function navigationTheme(colors: Colors): Theme {
 
 /**
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
- * Pages, Search, New (#1240) and You. Everything
+ * Pages, Search, You and New (#1240), in each system's order (#1518). Everything
  * loaded is held for this open vault only: locking draws the locked screen
  * in its place, and the cache of what was loaded is emptied.
  */
@@ -746,6 +748,100 @@ export function SignedInTabs({
     () => pages.connection.get().online,
   );
   const agentTools = useMemo(() => ({ pages, you: youTools }), [pages, youTools]);
+  // Each tab, drawn in the order its system's bar has them (`TAB_ORDER`).
+  const screens: Record<TabName, ReactElement> = {
+    Pages: (
+      <Tab.Screen
+        key="Pages"
+        name="Pages"
+        options={({ route }) => ({
+          // Hidden while a page is open, its own bar in its place (#1502).
+          ...pageTabBar(route),
+          ...tabOptions('Pages', words.pages.tab),
+          headerShown: false,
+        })}
+      >
+        {() => (
+          // Adding an assistant (#1274) asks for a recent sign-in, as the You tab's screens do.
+          <AgentToolsProvider value={agentTools}>
+            <PagesTab tools={pages} />
+          </AgentToolsProvider>
+        )}
+      </Tab.Screen>
+    ),
+    New: (
+      <Tab.Screen
+        key="New"
+        name="New"
+        options={{
+          ...tabOptions('New', words.newTab.tab),
+          ...stackTitle,
+          headerShown: true,
+        }}
+      >
+        {({ navigation }) => (
+          <NewTab
+            tools={pages}
+            opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
+          />
+        )}
+      </Tab.Screen>
+    ),
+    You: (
+      <Tab.Screen
+        key="You"
+        name="You"
+        options={{
+          ...tabOptions('You', words.pages.you),
+          // Its own stack draws the header (`YouTab`).
+          headerShown: false,
+        }}
+      >
+        {() => (
+          <YouTab
+            tools={youTools}
+            pages={pages}
+            home={
+              <>
+                <WaitingChanges tools={pages} />
+                <ShowPropertiesCard words={pages.words} />
+                <KeepForOffline tools={pages} every={every} choose={chooseKeep} progress={progress}>
+                  <SearchByMeaningCard
+                    words={pages.words}
+                    meaning={meaning}
+                    every={every}
+                    on={meaningOn === true}
+                    choose={chooseMeaning}
+                  />
+                </KeepForOffline>
+                <WhatsNewRow words={pages.words} openInBrowser={pages.openInBrowser} />
+                {you}
+              </>
+            }
+          />
+        )}
+      </Tab.Screen>
+    ),
+    Search: (
+      <Tab.Screen
+        key="Search"
+        name="Search"
+        options={{
+          ...tabOptions('Search', words.search.title),
+          // The field at the top stands for a title (#1503).
+          headerShown: false,
+        }}
+      >
+        {({ navigation, route }) => (
+          <SearchTab
+            tools={pages}
+            navigation={navigation}
+            asked={route.params as { query: string; asked: number } | undefined}
+          />
+        )}
+      </Tab.Screen>
+    ),
+  };
   return (
     <ColorsContext value={colors}>
       <PluginThemesContext value={pluginThemes}>
@@ -754,106 +850,15 @@ export function SignedInTabs({
           <AccessChanged.Provider value={accessChanged}>
             <NavigationContainer theme={navigationTheme(colors)} ref={navigation}>
               <Tab.Navigator
+                screenListeners={tabListeners}
                 screenOptions={{
-                  tabBarActiveTintColor: colors.primary,
-                  tabBarInactiveTintColor: colors.muted,
+                  ...tabsOptions(colors),
                   headerStyle: { backgroundColor: colors.background },
                   headerTitleStyle: { color: colors.foreground },
                   headerShadowVisible: false,
                 }}
               >
-                <Tab.Screen
-                  name="Pages"
-                  options={({ route }) => ({
-                    // Hidden while a page is open, its own bar in its place (#1502).
-                    ...pageTabBar(route),
-                    title: words.pages.tab,
-                    headerShown: false,
-                    tabBarButtonTestID: 'tab-pages',
-                    tabBarIcon: tabIcon(TAB_ICONS.Pages),
-                  })}
-                >
-                  {() => (
-                    // Adding an assistant (#1274) asks for a recent sign-in, as the You tab's screens do.
-                    <AgentToolsProvider value={agentTools}>
-                      <PagesTab tools={pages} />
-                    </AgentToolsProvider>
-                  )}
-                </Tab.Screen>
-                <Tab.Screen
-                  name="Search"
-                  options={{
-                    title: words.search.title,
-                    // The field at the top stands for a title (#1503).
-                    headerShown: false,
-                    tabBarButtonTestID: 'tab-search',
-                    tabBarIcon: tabIcon(TAB_ICONS.Search),
-                  }}
-                >
-                  {({ navigation, route }) => (
-                    <SearchTab
-                      tools={pages}
-                      navigation={navigation}
-                      asked={route.params as { query: string; asked: number } | undefined}
-                    />
-                  )}
-                </Tab.Screen>
-                <Tab.Screen
-                  name="New"
-                  options={{
-                    title: words.newTab.tab,
-                    tabBarButtonTestID: 'tab-new',
-                    // A raised round button, with no label (`tab-bar.tsx`).
-                    ...newTabLabel(words.newTab.tab),
-                    tabBarButton: NewTabButton,
-                  }}
-                >
-                  {({ navigation }) => (
-                    <NewTab
-                      tools={pages}
-                      opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
-                    />
-                  )}
-                </Tab.Screen>
-                <Tab.Screen
-                  name="You"
-                  options={{
-                    title: words.pages.you,
-                    // Its own stack draws the header (`YouTab`).
-                    headerShown: false,
-                    tabBarButtonTestID: 'tab-you',
-                    tabBarIcon: tabIcon(TAB_ICONS.You),
-                  }}
-                >
-                  {() => (
-                    <YouTab
-                      tools={youTools}
-                      pages={pages}
-                      home={
-                        <>
-                          <WaitingChanges tools={pages} />
-                          <ShowPropertiesCard words={pages.words} />
-                          <KeepForOffline
-                            tools={pages}
-                            every={every}
-                            choose={chooseKeep}
-                            progress={progress}
-                          >
-                            <SearchByMeaningCard
-                              words={pages.words}
-                              meaning={meaning}
-                              every={every}
-                              on={meaningOn === true}
-                              choose={chooseMeaning}
-                            />
-                          </KeepForOffline>
-                          <WhatsNewRow words={pages.words} openInBrowser={pages.openInBrowser} />
-                          {you}
-                        </>
-                      }
-                    />
-                  )}
-                </Tab.Screen>
+                {TAB_ORDER.map((tab) => screens[tab])}
               </Tab.Navigator>
               {/* The assistant's chat for the session, and its Merge… over every tab (#1274). */}
               <AssistantHost tools={pages} />

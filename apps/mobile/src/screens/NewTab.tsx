@@ -38,6 +38,7 @@ import { checkedNow, checkedUnder } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
 import { loadPlaces, pathText, placeKey } from './places';
+import { underTabBar } from './tab-bar';
 
 type Making = 'page' | 'folder' | 'template';
 
@@ -131,7 +132,7 @@ export function NewTab({ tools, opened }: { tools: PagesTools; opened: (made: Ma
     { making: 'template', label: words.newTab.newFromTemplate, icon: 'copy-outline' },
   ];
   return (
-    <ScrollView testID="new" contentContainerStyle={styles.list}>
+    <ScrollView {...underTabBar} testID="new" contentContainerStyle={styles.list}>
       <View style={styles.group}>
         {choices.map((choice, index) => {
           // From a template copies what the server has, as on the web.
@@ -353,6 +354,7 @@ function MakeForm({
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
+        {...underTabBar}
         testID="new-form"
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"

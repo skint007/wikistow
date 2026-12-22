@@ -59,6 +59,7 @@ import { useOwnerStanding, useLive } from './sharing-parts';
 import { useSpaceMenu } from './SpaceScreens';
 import { PlaceTile, SpaceSwitcher } from './SpaceSwitcher';
 import { showPlace, useLastPlace } from './space-place';
+import { ClearOfBars, underTabBar } from './tab-bar';
 import { TreeItem } from './TreeItem';
 import { TreeSheet } from './tree-sheet';
 
@@ -221,6 +222,7 @@ export function SpaceHome({ navigation, route }: Props) {
           menu={bareMenu}
         />
         <ScrollView
+          {...underTabBar}
           contentContainerStyle={sheet.middle}
           refreshControl={
             <Refresh refreshing={asking || listsRefreshing} refresh={() => void ask(lists)} />
@@ -270,8 +272,11 @@ const answered = (query: { status: string; dataUpdatedAt: number; errorUpdatedAt
 /** The screen, below the status bar: the Pages tab draws this one's top bar itself. */
 function Screen({ children }: { children: React.ReactNode }) {
   const sheet = useStyles();
-  const insets = useSafeAreaInsets();
-  return <View style={[sheet.screen, { paddingTop: insets.top }]}>{children}</View>;
+  return (
+    <ClearOfBars top style={sheet.screen}>
+      {children}
+    </ClearOfBars>
+  );
 }
 
 function EmptyText({ text }: { text: string }) {
@@ -568,6 +573,7 @@ function PlaceTree({
           lists' failure, Waiting for you) stays in reach, and a pull or
           Try again loads the lists again with the tree. */}
       <ScrollView
+        {...underTabBar}
         testID="tree"
         contentContainerStyle={sheet.list}
         keyboardShouldPersistTaps="handled"

@@ -13,7 +13,16 @@ import {
 } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { arranged, BAR, fitted, type PageAction } from '../page-actions';
+import {
+  aroundGlass,
+  aroundSolid,
+  arranged,
+  BAR,
+  fitted,
+  FLOAT,
+  type PageAction,
+} from '../page-actions';
+import { GLASS, GlassView } from './glass';
 import { Icon, ICON_SIZE } from './icons';
 import { useNoticeLift } from './Notice';
 import { GLYPHS } from './page-glyphs';
@@ -22,6 +31,26 @@ import type { Words } from '../words';
 
 /** A menu row's glyph, beside its label at the sheet's text size. */
 const MENU_ICON = 20;
+
+/**
+ * How far a label on glass grows with the phone's text size: as far as its
+ * pill holds. As on the system's bars, which grow theirs no more than this,
+ * holding an item shows it large instead.
+ */
+const LABEL_GROWS = GLASS ? { maxFontSizeMultiplier: 1.6 } : {};
+
+/** How far up the bar floats, over the phone's `bottom` inset. */
+const floatBottom = (bottom: number) => Math.max(FLOAT.edge, bottom - 13);
+
+/**
+ * How much of the page's end the bar covers: on glass it floats over the
+ * page, which runs under it and needs that much more room at its end.
+ * None where the bar has the screen's bottom to itself.
+ */
+export function usePageBarRoom(): number {
+  const { bottom } = useSafeAreaInsets();
+  return GLASS ? floatBottom(bottom) + FLOAT.height + space.small : 0;
+}
 
 /** A press on an action that waits says why, as the web's hint does, rather than doing nothing. */
 function press(action: PageAction) {
@@ -40,6 +69,10 @@ function press(action: PageAction) {
  * measured as drawn, and its item made at least as wide: the icons that
  * don't fit beside it go to the top of the menu (`fitted`, #1488), so it
  * isn't shrunk, nor cut short but where it is too wide for the bar alone.
+ *
+ * Where the phone draws Liquid Glass (iOS 26 on, #1518) the bar floats over
+ * the page: the icons in one pill, and Edit apart in its own, tinted in the
+ * primary colour. The page runs under both (`usePageBarRoom`).
  */
 export function PageBar({
   actions,
@@ -63,7 +96,13 @@ export function PageBar({
   // Each label's width as drawn, by its text, and the bar's own.
   const [labelWidths, setLabelWidths] = useState<Readonly<Record<string, number>>>({});
   const [room, setRoom] = useState(0);
-  const fit = fitted(given.bar, given.menu, (label) => labelWidths[label], room);
+  const fit = fitted(
+    given.bar,
+    given.menu,
+    (label) => labelWidths[label],
+    room,
+    GLASS ? aroundGlass : aroundSolid,
+  );
   const { bar, menu } = fit ?? given;
   // The notice above the tab bar sits above this bar while its page is in front.
   const focused = useIsFocused();
@@ -120,12 +159,70 @@ export function PageBar({
     });
   }, [navigation, hasMenu, menuBusy, open, words, colors, styles]);
   if (bar.length === 0 && !hasMenu) return null;
+  const widthOf = (action: PageAction) => {
+    const width = fit?.widths.get(action.id) ?? 0;
+    return GLASS && !action.primary ? Math.min(width, FLOAT.icon) : width;
+  };
+  const item = (action: PageAction) => (
+    <Pressable
+      key={action.id}
+      testID={`page-${action.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={action.spoken ?? action.label}
+      accessibilityHint={action.waits ?? undefined}
+      accessibilityState={{
+        disabled: !!action.waits || !!action.disabled,
+        busy: !!action.busy,
+      }}
+      accessibilityShowsLargeContentViewer={GLASS}
+      accessibilityLargeContentTitle={action.label}
+      onPress={() => press(action)}
+      style={({ pressed }) => [
+        styles.item,
+        action.primary ? [styles.primary, GLASS && styles.onGlass] : styles.icon,
+        fit ? { flexGrow: 0, width: widthOf(action) } : !action.primary && styles.grows,
+        (pressed || action.waits || action.disabled) && styles.dimmed,
+      ]}
+    >
+      {action.busy ? (
+        <ActivityIndicator color={action.primary ? colors.onPrimary : colors.foreground} />
+      ) : (
+        <View>
+          <Icon
+            icon={GLYPHS[action.icon]}
+            size={action.primary ? BAR.icon : ICON_SIZE}
+            color={action.primary ? colors.onPrimary : colors.foreground}
+          />
+          {action.fresh && <View style={styles.dot} testID={`page-${action.id}-new`} />}
+          {/* Beside the icon: the icons have no label to say it. */}
+          {action.count !== undefined && (
+            <Text style={styles.count} testID={`page-${action.id}-count`}>
+              {action.count}
+            </Text>
+          )}
+        </View>
+      )}
+      {/* The others' labels are spoken (`accessibilityLabel`), not drawn. */}
+      {action.primary && (
+        <Text {...LABEL_GROWS} numberOfLines={1} style={[styles.label, styles.primaryLabel]}>
+          {action.label}
+        </Text>
+      )}
+    </Pressable>
+  );
   return (
     <View
-      style={[styles.bar, { paddingBottom: 6 + bottom }, bar.length === 0 && styles.empty]}
+      style={
+        GLASS
+          ? [styles.floating, { bottom: floatBottom(bottom) }]
+          : [styles.bar, { paddingBottom: 6 + bottom }, bar.length === 0 && styles.empty]
+      }
+      // The page between and around the pills is still the page's to touch.
+      pointerEvents={GLASS ? 'box-none' : 'auto'}
       testID="page-bar"
       onLayout={({ nativeEvent }) => {
-        setHeight(nativeEvent.layout.height);
+        const { height: drawn } = nativeEvent.layout;
+        setHeight(GLASS && drawn > 0 ? drawn + floatBottom(bottom) : drawn);
         setRoom(nativeEvent.layout.width);
       }}
     >
@@ -140,6 +237,7 @@ export function PageBar({
           (label) => (
             <Text
               key={label}
+              {...LABEL_GROWS}
               numberOfLines={1}
               style={styles.label}
               onLayout={({ nativeEvent }) => {
@@ -152,53 +250,34 @@ export function PageBar({
           ),
         )}
       </View>
-      {bar.map((action) => (
-        <Pressable
-          key={action.id}
-          testID={`page-${action.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={action.spoken ?? action.label}
-          accessibilityHint={action.waits ?? undefined}
-          accessibilityState={{
-            disabled: !!action.waits || !!action.disabled,
-            busy: !!action.busy,
-          }}
-          onPress={() => press(action)}
-          style={({ pressed }) => [
-            styles.item,
-            action.primary ? styles.primary : styles.icon,
-            fit
-              ? { flexGrow: 0, width: fit.widths.get(action.id) ?? 0 }
-              : !action.primary && styles.grows,
-            (pressed || action.waits || action.disabled) && styles.dimmed,
-          ]}
-        >
-          {action.busy ? (
-            <ActivityIndicator color={action.primary ? colors.onPrimary : colors.foreground} />
-          ) : (
-            <View>
-              <Icon
-                icon={GLYPHS[action.icon]}
-                size={action.primary ? BAR.icon : ICON_SIZE}
-                color={action.primary ? colors.onPrimary : colors.foreground}
-              />
-              {action.fresh && <View style={styles.dot} testID={`page-${action.id}-new`} />}
-              {/* Beside the icon: the icons have no label to say it. */}
-              {action.count !== undefined && (
-                <Text style={styles.count} testID={`page-${action.id}-count`}>
-                  {action.count}
-                </Text>
-              )}
-            </View>
+      {!GLASS ? (
+        bar.map(item)
+      ) : (
+        <>
+          {bar.some(({ primary }) => !primary) && (
+            <GlassView style={styles.pill} colorScheme={colors.scheme} isInteractive>
+              {bar.filter(({ primary }) => !primary).map(item)}
+            </GlassView>
           )}
-          {/* The others' labels are spoken (`accessibilityLabel`), not drawn. */}
-          {action.primary && (
-            <Text numberOfLines={1} style={[styles.label, styles.primaryLabel]}>
-              {action.label}
-            </Text>
-          )}
-        </Pressable>
-      ))}
+          <View
+            style={[styles.between, bar.every(({ primary }) => primary) && styles.alone]}
+            pointerEvents="none"
+          />
+          {bar
+            .filter(({ primary }) => primary)
+            .map((action) => (
+              <GlassView
+                key={action.id}
+                style={[styles.pill, styles.shrinks]}
+                colorScheme={colors.scheme}
+                tintColor={colors.primary}
+                isInteractive
+              >
+                {item(action)}
+              </GlassView>
+            ))}
+        </>
+      )}
       <Modal
         visible={open}
         transparent
@@ -289,6 +368,28 @@ const useStyles = themed((colors) => ({
     borderTopColor: colors.border,
     backgroundColor: colors.card,
   },
+  // On glass: over the page's end, and beneath the keyboard, not pushed up by it.
+  floating: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: FLOAT.edge,
+  },
+  pill: {
+    height: FLOAT.height,
+    borderRadius: FLOAT.height / 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: FLOAT.inset,
+  },
+  between: { flexGrow: 1, minWidth: BAR.gap },
+  // No icons beside Edit: no gap, and Edit cut short before it leaves the screen.
+  alone: { minWidth: 0 },
+  shrinks: { flexShrink: 1 },
+  // Edit's colour is its glass's, whose whole height it takes.
+  onGlass: { backgroundColor: 'transparent', minHeight: FLOAT.height },
   // Only the menu's sheet: nothing drawn but the phone's edge.
   empty: { paddingTop: 0, borderTopWidth: 0 },
   item: {
