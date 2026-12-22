@@ -249,13 +249,16 @@ export function PageBar({
               {bar.filter(({ primary }) => !primary).map(item)}
             </GlassView>
           )}
-          <View style={styles.between} pointerEvents="none" />
+          <View
+            style={[styles.between, bar.every(({ primary }) => primary) && styles.alone]}
+            pointerEvents="none"
+          />
           {bar
             .filter(({ primary }) => primary)
             .map((action) => (
               <GlassView
                 key={action.id}
-                style={styles.pill}
+                style={[styles.pill, styles.shrinks]}
                 colorScheme={colors.scheme}
                 tintColor={colors.primary}
                 isInteractive
@@ -372,6 +375,9 @@ const useStyles = themed((colors) => ({
     paddingHorizontal: FLOAT.inset,
   },
   between: { flexGrow: 1, minWidth: BAR.gap },
+  // No icons beside Edit: no gap, and Edit cut short before it leaves the screen.
+  alone: { minWidth: 0 },
+  shrinks: { flexShrink: 1 },
   // Edit's colour is its glass's, whose whole height it takes.
   onGlass: { backgroundColor: 'transparent', minHeight: FLOAT.height },
   // Only the menu's sheet: nothing drawn but the phone's edge.
