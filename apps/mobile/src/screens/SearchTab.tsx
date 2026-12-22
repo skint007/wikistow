@@ -587,7 +587,6 @@ export function SearchTab({
       {/* Below a plugin's view, in a list of its own, as the web keeps it (ADR 0016). */}
       {replaced && (byMeaning.hits.length > 0 || byMeaning.progress) && (
         <ScrollView
-          {...foundList}
           style={styles.meaningApart}
           keyboardShouldPersistTaps="handled"
           testID="search-by-meaning-apart"
