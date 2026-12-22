@@ -75,6 +75,23 @@ export const menuPlaces = (header: Header): string =>
     ),
   );
 
+const MOVED = new Map<string, { places: string; count: number }>();
+
+/**
+ * How many times the places in `screen`'s menus have changed, now that
+ * they are `places`: how far on they go (`menuItems`). By the screen's
+ * route, whose key is never used again, not by the part of it that gives
+ * the header: that is drawn afresh as the Pages tab's first screen shows
+ * another space, while a menu opened for the one before may still be open.
+ */
+export function timesMoved(screen: string, places: string): number {
+  const before = MOVED.get(screen);
+  if (before?.places === places) return before.count;
+  const count = before ? before.count + 1 : 0;
+  MOVED.set(screen, { places, count });
+  return count;
+}
+
 /** Takes a place in a menu, and nothing else (`useNativeHeader`). */
 const NEVER_SHOWN: NativeStackHeaderItemMenuAction = {
   type: 'action',

@@ -3,7 +3,14 @@ import { useHeaderHeight } from '@react-navigation/elements';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -314,6 +321,13 @@ function MakeForm({
   // Where Create was asked for, the keyboard's key or the button at the
   // form's end: what went wrong is said there, where the person looks.
   const [askedAt, setAskedAt] = useState<'title' | 'end'>('end');
+  // The title may be scrolled far above by then, the keyboard still up.
+  const form = useRef<ComponentRef<typeof ScrollView>>(null);
+  const titleAt = useRef(0);
+  useEffect(() => {
+    if (problem !== null && askedAt === 'title')
+      form.current?.scrollTo({ y: Math.max(0, titleAt.current - space.medium) });
+  }, [problem, askedAt]);
   const create = (from: 'title' | 'end') => {
     const typed = nameOf(name);
     if (!place || typed === null) return;
@@ -360,6 +374,7 @@ function MakeForm({
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
+        ref={form}
         {...underTabBar}
         automaticallyAdjustKeyboardInsets
         testID="new-form"
@@ -375,7 +390,12 @@ function MakeForm({
         </Text>
         {/* First, so it is in view with the keyboard up, however many places there are (#1522). */}
         {making !== 'template' && (
-          <>
+          <View
+            style={styles.titled}
+            onLayout={({ nativeEvent }) => {
+              titleAt.current = nativeEvent.layout.y;
+            }}
+          >
             <Text style={styles.label}>
               {making === 'folder' ? words.newTab.name : words.newTab.title}
             </Text>
@@ -395,7 +415,7 @@ function MakeForm({
               accessibilityLabel={making === 'folder' ? words.newTab.name : words.newTab.title}
             />
             {problem && askedAt === 'title' && <Problem>{problem}</Problem>}
-          </>
+          </View>
         )}
         <Text style={styles.label}>{words.newTab.where}</Text>
         {places === null ? (
@@ -798,6 +818,7 @@ function FillTemplate({
 
 const useStyles = themed((colors) => ({
   list: { padding: space.medium, gap: space.small },
+  titled: { gap: space.small },
   group: {
     backgroundColor: colors.card,
     borderRadius: 12,

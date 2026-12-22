@@ -6,11 +6,13 @@ import type {
   NativeStackHeaderItem,
   NativeStackNavigationOptions,
 } from '@react-navigation/native-stack';
+import { useRoute } from '@react-navigation/native';
 import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Alert, Platform } from 'react-native';
 import {
   menuItems,
   menuPlaces,
+  timesMoved,
   type Header,
   type HeaderItem,
   type SymbolName,
@@ -91,12 +93,11 @@ export function useNativeHeader(
   now.current = header;
   const shows = shownBy(header);
   const places = menuPlaces(header);
-  const moved = useRef({ places, count: 0 });
+  const { key: screen } = useRoute();
   const tint = colors.foreground;
   useEffect(() => {
     if (!NATIVE_HEADER) return;
-    if (moved.current.places !== places) moved.current = { places, count: moved.current.count + 1 };
-    const { count } = moved.current;
+    const count = timesMoved(screen, places);
     const items = (side: 'left' | 'right') =>
       (now.current[side] ?? []).map((item) => drawn(item, side, now, tint, count));
     const left = items('left');
@@ -107,7 +108,7 @@ export function useNativeHeader(
       unstable_headerRightItems: () => right,
     });
     // `shows` stands for the header, whose functions differ at every draw.
-  }, [navigation, shows, places, tint]);
+  }, [navigation, screen, shows, places, tint]);
   // Gone, as at a sign-out: its buttons go with it.
   useEffect(() => {
     if (!NATIVE_HEADER) return;

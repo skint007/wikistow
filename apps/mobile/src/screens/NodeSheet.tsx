@@ -15,6 +15,7 @@ import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { failureText, type Acting } from './node-actions';
+import { showNotice } from './Notice';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
 
@@ -98,8 +99,9 @@ export function NodeSheet({
   /** More actions: the space's own at its top, or Open folder (`ExtraItem`). */
   extra?: readonly ExtraItem[];
   /**
-   * Chosen already, in iOS's header menu (#1518): done at once, or its form
-   * shown, and the list of actions never.
+   * Chosen already, in iOS's header menu (#1518): done at once, unseen, a
+   * failure said in the notice (`Notice`), or its form shown; the list of
+   * actions never.
    */
   start?: Action | undefined;
   offered: readonly Offered[];
@@ -166,6 +168,15 @@ export function NodeSheet({
       );
       if (!gone.current) close();
     } catch (error) {
+      if (start !== undefined && step === 'actions') {
+        // Run unseen: said in the notice, as another sheet may be open by
+        // now, or the screen left, and this one is done with.
+        const text = failureText(tools, error);
+        if (text === null) tools.signedOut();
+        else showNotice({ ctx: tools.ctx, message: text, failed: true });
+        if (!gone.current) close();
+        return;
+      }
       if (gone.current) return;
       const text = failureText(tools, error);
       if (text === null) tools.signedOut();
@@ -210,14 +221,16 @@ export function NodeSheet({
     if (allowed(start)) pick(start);
     else close();
   });
-  // Chosen in the header's menu, the list isn't shown behind it: only its
-  // form, or what went wrong.
+  // Chosen in the header's menu, the list isn't shown behind it: only its form.
   const listed = step === 'actions' && start === undefined;
+
+  // Running unseen: nothing is drawn, nor kept over the screen.
+  if (!listed && step === 'actions') return null;
 
   const title = isolated(shown(currentName));
   return (
     <Modal
-      visible={listed || step !== 'actions' || problem !== null}
+      visible
       transparent
       animationType="slide"
       onRequestClose={() => {
@@ -235,11 +248,6 @@ export function NodeSheet({
           style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
         >
           <ScrollView contentContainerStyle={styles.lines} keyboardShouldPersistTaps="handled">
-            {step === 'actions' && !listed && (
-              <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
-                {title}
-              </Text>
-            )}
             {listed && (
               <>
                 <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
@@ -340,7 +348,7 @@ export function NodeSheet({
             )}
             {problem && <Problem>{problem}</Problem>}
           </ScrollView>
-          {!listed && (
+          {step !== 'actions' && (
             <View style={styles.actions}>
               <Button
                 quiet
@@ -360,15 +368,13 @@ export function NodeSheet({
                   }}
                 />
               ) : (
-                step === 'delete' && (
-                  <Button
-                    testID="node-delete-confirm"
-                    busy={busy}
-                    disabled={kind === null}
-                    label={words.manage.deleteButton}
-                    onPress={() => void go('delete')}
-                  />
-                )
+                <Button
+                  testID="node-delete-confirm"
+                  busy={busy}
+                  disabled={kind === null}
+                  label={words.manage.deleteButton}
+                  onPress={() => void go('delete')}
+                />
               )}
             </View>
           )}
