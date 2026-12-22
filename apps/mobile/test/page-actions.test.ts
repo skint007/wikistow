@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { arranged, BAR, fitted, ORDER, type PageAction } from '../src/page-actions.ts';
+import {
+  aroundGlass,
+  arranged,
+  BAR,
+  fitted,
+  FLOAT,
+  ORDER,
+  type PageAction,
+} from '../src/page-actions.ts';
 
 const action = (id: string, place: PageAction['place'], order: number): PageAction => ({
   id,
@@ -150,6 +158,20 @@ describe('fitted', () => {
     const least = fitted(bar, menu, measured, less - BAR.target - BAR.gap - 1);
     expect(ids(least?.bar ?? [])).toEqual(['edit']);
     expect(ids(least?.menu ?? [])).toEqual(['history', 'comment', 'share', 'publish', 'rename']);
+  });
+
+  it('on glass, counts two pills and the gap between them, not a gap between icons', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Редактировать']);
+    const on = (width: number) => ids(fitted(bar, menu, measured, width, aroundGlass)?.bar ?? []);
+    const all = 2 * FLOAT.edge + 4 * FLOAT.inset + 3 * BAR.target + primary(115) + BAR.gap;
+    expect(on(all)).toEqual(['history', 'comment', 'share', 'edit']);
+    expect(on(all - 1)).toEqual(['comment', 'share', 'edit']);
+    // An icon moved gives back its width alone, until its pill goes with the last.
+    const one = all - 2 * BAR.target;
+    expect(on(one)).toEqual(['comment', 'edit']);
+    expect(on(one - 1)).toEqual(['edit']);
+    // Edit alone has neither the icons' pill nor a gap beside it.
+    expect(aroundGlass(0, 1)).toBe(2 * FLOAT.edge + 2 * FLOAT.inset);
   });
 
   it('never moves the primary action, which a bar too narrow for it cuts short', () => {

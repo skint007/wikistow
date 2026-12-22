@@ -502,12 +502,17 @@ export function SearchTab({
         {!replaced && (
           <View style={[styles.fill, surface && styles.over]}>
             {indexing?.state === 'failed' ? (
-              <View style={styles.note}>
+              // It scrolls, so a long error's Try again is in reach above the keyboard.
+              <ScrollView
+                {...foundList}
+                contentContainerStyle={styles.note}
+                keyboardShouldPersistTaps="handled"
+              >
                 <Problem>
                   {filled(words.search.indexFailed, { error: isolated(indexing.why) })}
                 </Problem>
                 <Button label={words.search.tryAgain} onPress={tools.index.build} />
-              </View>
+              </ScrollView>
             ) : indexing?.state !== 'ready' ? (
               <View style={styles.note}>
                 <ActivityIndicator color={colors.primary} />
@@ -582,6 +587,7 @@ export function SearchTab({
       {/* Below a plugin's view, in a list of its own, as the web keeps it (ADR 0016). */}
       {replaced && (byMeaning.hits.length > 0 || byMeaning.progress) && (
         <ScrollView
+          {...foundList}
           style={styles.meaningApart}
           keyboardShouldPersistTaps="handled"
           testID="search-by-meaning-apart"

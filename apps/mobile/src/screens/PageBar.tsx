@@ -13,7 +13,15 @@ import {
 } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { arranged, BAR, fitted, type PageAction } from '../page-actions';
+import {
+  aroundGlass,
+  aroundSolid,
+  arranged,
+  BAR,
+  fitted,
+  FLOAT,
+  type PageAction,
+} from '../page-actions';
 import { GLASS, GlassView } from './glass';
 import { Icon, ICON_SIZE } from './icons';
 import { useNoticeLift } from './Notice';
@@ -23,21 +31,6 @@ import type { Words } from '../words';
 
 /** A menu row's glyph, beside its label at the sheet's text size. */
 const MENU_ICON = 20;
-
-/**
- * The bar on glass (#1518): as high as a touch needs with room around it,
- * and as far from the screen's edges as the system's tab bar, whose place
- * it takes.
- */
-const FLOAT = {
-  height: 52,
-  /** From the screen's sides, and its bottom on a phone with a home indicator. */
-  edge: 21,
-  /** Inside the icons' pill, at each end. */
-  inset: 4,
-  /** An icon's width in the pill, where there is room. */
-  icon: 58,
-} as const;
 
 /** How far up the bar floats, over the phone's `bottom` inset. */
 const floatBottom = (bottom: number) => Math.max(FLOAT.edge, bottom - 13);
@@ -96,13 +89,12 @@ export function PageBar({
   // Each label's width as drawn, by its text, and the bar's own.
   const [labelWidths, setLabelWidths] = useState<Readonly<Record<string, number>>>({});
   const [room, setRoom] = useState(0);
-  // On glass, what is around the items is wider than the solid bar's edges.
-  const around = 2 * (FLOAT.edge + FLOAT.inset - BAR.edge);
   const fit = fitted(
     given.bar,
     given.menu,
     (label) => labelWidths[label],
-    GLASS && room > 0 ? Math.max(1, room - around) : room,
+    room,
+    GLASS ? aroundGlass : aroundSolid,
   );
   const { bar, menu } = fit ?? given;
   // The notice above the tab bar sits above this bar while its page is in front.

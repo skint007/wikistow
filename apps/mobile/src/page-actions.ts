@@ -163,6 +163,37 @@ export const BAR = {
 } as const;
 
 /**
+ * The bar on glass (#1518), which floats over the page: the icons in one
+ * pill, and the primary item apart in its own.
+ */
+export const FLOAT = {
+  /** A pill's height: what a touch needs, with room around it. */
+  height: 52,
+  /**
+   * From the screen's sides, and its bottom on a phone with a home
+   * indicator: as far as the system's tab bar, whose place it takes.
+   */
+  edge: 21,
+  /** Inside a pill, at each end. */
+  inset: 4,
+  /** An icon's width in its pill, where there is room. */
+  icon: 58,
+} as const;
+
+/** What the bar takes besides its items, with so many `icons` and `primaries` on it. */
+export type Around = (icons: number, primaries: number) => number;
+
+/** The solid bar's: its edges, and a gap between every two items. */
+export const aroundSolid: Around = (icons, primaries) =>
+  2 * BAR.edge + BAR.gap * Math.max(0, icons + primaries - 1);
+
+/** On glass: the screen's edges, each pill's ends, and a gap between the pills. */
+export const aroundGlass: Around = (icons, primaries) => {
+  const pills = (icons > 0 ? 1 : 0) + primaries;
+  return 2 * FLOAT.edge + 2 * FLOAT.inset * pills + BAR.gap * Math.max(0, pills - 1);
+};
+
+/**
  * The bar's actions that go to the "…" menu first when the primary one's
  * label doesn't fit beside them (#1488), by ID. Anything else on the bar
  * goes after them, from the left; the primary action, Edit, never goes.
@@ -201,6 +232,7 @@ export function fitted(
   menu: readonly PageAction[],
   labelWidth: (label: string) => number | undefined,
   room: number,
+  around: Around = aroundSolid,
 ): Fitted | null {
   if (!(room > 0)) return null;
   const widths = new Map<string, number>();
@@ -217,9 +249,10 @@ export function fitted(
   const moved = new Set<string>();
   // The "…" is the header's (#1502): the bar holds its own items alone.
   const needs = () =>
-    2 * BAR.edge +
-    staying.reduce((sum, { id }) => sum + (widths.get(id) ?? 0), 0) +
-    BAR.gap * Math.max(0, staying.length - 1);
+    around(
+      staying.filter(({ primary }) => !primary).length,
+      staying.filter(({ primary }) => primary).length,
+    ) + staying.reduce((sum, { id }) => sum + (widths.get(id) ?? 0), 0);
   const rank = ({ id }: PageAction) => {
     const at = GIVES_WAY.indexOf(id);
     return at === -1 ? GIVES_WAY.length : at;

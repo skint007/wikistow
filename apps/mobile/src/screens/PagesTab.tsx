@@ -665,6 +665,7 @@ export function Loaded<T>({
   children,
   hidden = false,
   unchecked = false,
+  endRoom = 0,
 }: {
   query: UseQueryResult<T>;
   children: (data: T) => ReactNode;
@@ -676,6 +677,8 @@ export function Loaded<T>({
    * checked again, until that fails.
    */
   unchecked?: boolean;
+  /** How much of the screen's end a bar covers, as a page's own (`usePageBarRoom`). */
+  endRoom?: number;
 }) {
   const styles = useStyles();
   const failure = useSignedOutBy(query);
@@ -697,7 +700,11 @@ export function Loaded<T>({
   )
     return <Loading />;
   return (
-    <ScrollView contentContainerStyle={styles.middle}>
+    <ScrollView
+      {...underTabBar}
+      contentInset={{ bottom: endRoom }}
+      contentContainerStyle={styles.middle}
+    >
       <OfflineNote retry={false} />
       <Failed failure={failure ?? 'failed'} retry={retry} />
     </ScrollView>
@@ -2734,7 +2741,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               {openedState && <StatePills pills={statePills(words, openedState)} padded />}
             </>
           )}
-          <Loaded query={query} hidden={gone} unchecked={unchecked}>
+          <Loaded query={query} hidden={gone} unchecked={unchecked} endRoom={barRoom}>
             {(page) => (
               <View style={styles.grow}>
                 <OfflineNote />
