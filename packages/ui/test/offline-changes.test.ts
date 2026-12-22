@@ -6,10 +6,10 @@ import {
   type queueOperations,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { discardSeen, followQueue, onSent, publishTryOf } from '../src/data/offline-changes.ts';
-import { searchIndexKey, treeQuery } from '../src/data/queries.ts';
+import { searchIndexKey, trashQuery, treeQuery } from '../src/data/queries.ts';
 
 vi.mock(import('../src/data/content-changed.ts'), () => ({
   contentChanged: vi.fn(async () => {}),
@@ -65,6 +65,27 @@ describe('following the queue', () => {
     expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId });
     expect(keepChanged).toHaveBeenCalledWith(ctx, { spaces: [spaceId] });
     expect(sessions).toEqual([]);
+  });
+
+  it('loads the trash again when a delete lands during its first load (#1497)', async () => {
+    const queryClient = new QueryClient();
+    // The Trash page's first load, read on the server before the delete landed.
+    const answers = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+    let loads = 0;
+    const trash = new QueryObserver(queryClient, {
+      queryKey: trashQuery(ctx).queryKey,
+      queryFn: () => answers[loads++]!.promise as never,
+      retry: false,
+    });
+    const stop = trash.subscribe(() => {});
+    expect(loads).toBe(1);
+    followQueue(queryClient, ctx, { kind: 'sent', spaceId });
+    answers[0]!.resolve(['Old notes']);
+    await vi.waitFor(() => expect(loads).toBe(2));
+    answers[1]!.resolve(['Old notes', 'Bread']);
+    await vi.waitFor(() => expect(trash.getCurrentResult().data).toEqual(['Old notes', 'Bread']));
+    expect(trash.getCurrentResult().error).toBeNull();
+    stop();
   });
 });
 

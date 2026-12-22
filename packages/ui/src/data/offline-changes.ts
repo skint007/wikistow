@@ -21,7 +21,14 @@ import { PLAIN } from '../vault/store';
 import { connection, useConnection } from './connection';
 import { contentChanged } from './content-changed';
 import { keepChanged, pageOpened } from './keeper';
-import { pageQuery, queueOf, searchIndexChanged, trashQuery, treeQuery } from './queries';
+import {
+  invalidateAfresh,
+  pageQuery,
+  queueOf,
+  searchIndexChanged,
+  trashQuery,
+  treeQuery,
+} from './queries';
 
 // Changes made offline (ADR 0009, decision 7), as the app makes, follows and sends them.
 
@@ -181,7 +188,9 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   }
   if (event.kind === 'sent') {
     void contentChanged(queryClient, ctx, { spaceId: event.spaceId });
-    void queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey });
+    // A delete that landed while the trash loaded for the first time, read
+    // before it, loads it again: an invalidation alone keeps a first load (#1497).
+    void invalidateAfresh(queryClient, trashQuery(ctx).queryKey);
     // What went, as a draft that landed for a change discarded meanwhile
     // (#1125), is what the pages kept for offline show next. The draft
     // sessions hear nothing: none of them takes it as its base.
