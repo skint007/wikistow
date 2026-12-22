@@ -1,10 +1,12 @@
 // How fast search by meaning runs on this phone (#1269), opened by the link
 // `wikistow://checks/meaning` (docs/mobile.md#search-by-meaning): the model
 // in its page, made to index about 200 pages of real text, cut and embedded
-// as the queue cuts and embeds a person's pages, and then asked a query. It
-// needs no account: the pages are the app's own changelog, cut into 200,
-// and the model comes from the files search by meaning downloaded, or else
-// from Hugging Face at its pinned revision, into the app's cache.
+// as the queue cuts and embeds a person's pages, and then asked a query. The
+// pages are the app's own changelog, cut into 200. The model is the one
+// search by meaning downloaded from the person's server, so the check asks
+// nobody else for it (ADR 0016, decision 3); only a development build, with
+// none downloaded, fetches it from Hugging Face at its pinned revision, into
+// the app's cache.
 import { estimateTokens, meaningPassages, nearestPages, quantizeVector } from '@wikistow/client';
 import { Embedder } from '@wikistow/client/meaning-search';
 import { Directory, Paths } from 'expo-file-system';
@@ -45,6 +47,10 @@ export async function meaningSpeed(report: Report, host: MeaningHost, folder?: D
     fromHuggingFace,
     folder ?? new Directory(Paths.cache, 'meaning-check'),
   );
+  if (!own.here && !__DEV__) {
+    report('meaning FAILED: turn on Search by meaning under You first, which downloads the model');
+    return;
+  }
   const files = own.here ? own : checkFiles;
   host.files = () => files;
   const embedder = new Embedder({ keep: true, start: host.start, idleMs: 10 * 60_000 });

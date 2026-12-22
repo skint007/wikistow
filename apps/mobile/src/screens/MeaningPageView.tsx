@@ -71,6 +71,8 @@ export function MeaningPageView({ host }: { host: MeaningHost }) {
         onMessage={({ nativeEvent }) => host.heard(key, nativeEvent.data)}
         // Nothing but the page itself loads.
         onShouldStartLoadWithRequest={({ url }) => url === MEANING_BASE || url === 'about:blank'}
+        // A page that couldn't load fails its run, as one whose process went.
+        onError={() => host.gone(key)}
         onContentProcessDidTerminate={() => host.gone(key)}
         onRenderProcessGone={() => host.gone(key)}
         setSupportMultipleWindows={false}

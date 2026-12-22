@@ -446,6 +446,9 @@ export function SignedInTabs({
   // The choice, as read from the phone (every page until it says otherwise),
   // and the pages opened in this session, which `opened` keeps.
   const [every, setEvery] = useState(true);
+  // Whether the choice is known, read or made: search by meaning, which
+  // needs Every page, waits for it rather than take the default (#1269).
+  const [everyKnown, setEveryKnown] = useState(false);
   const scope = useRef<'every' | 'opened'>('every');
   // Pages opened that the phone doesn't keep yet, for the next pass to
   // keep (`opened`); one kept already is marked opened at once.
@@ -458,6 +461,7 @@ export function SignedInTabs({
           const all = value !== '0';
           scope.current = all ? 'every' : 'opened';
           setEvery(all);
+          setEveryKnown(true);
         },
         () => {},
       ),
@@ -645,10 +649,12 @@ export function SignedInTabs({
   // Every page; where it is off, or every page isn't kept, the vectors kept
   // go, and where it is off, the model's files too.
   useEffect(() => {
-    if (meaningOn === null) return;
-    meaning.set(meaningOn && every);
-    if (!meaningOn || !every) meaning.forget({ model: !meaningOn });
-  }, [meaning, meaningOn, every]);
+    // It runs only once both choices are known to be on; a choice known to
+    // be off deletes what it has, whatever the other is.
+    meaning.set(meaningOn === true && everyKnown && every);
+    if (meaningOn === false) meaning.forget({ model: true });
+    else if (everyKnown && !every) meaning.forget({ model: false });
+  }, [meaning, meaningOn, every, everyKnown]);
   const chooseMeaning = useCallback(async (on: boolean) => {
     await meaningChoice.write(on ? '1' : '0');
     setMeaningOn(on);
@@ -659,6 +665,7 @@ export function SignedInTabs({
       await keepChoice.write(all ? '1' : '0');
       scope.current = all ? 'every' : 'opened';
       setEvery(all);
+      setEveryKnown(true);
       keeper.changed(given.ctx);
     },
     [keeper, given.ctx],

@@ -1,6 +1,6 @@
 import { Embedder, type EmbedAnswer, type PageAsk } from '@wikistow/client/meaning-worker';
-import { describe, expect, it } from 'vite-plus/test';
-import { MeaningHost, vectorOf, type HostFiles } from '../src/meaning-host';
+import { describe, expect, it, vi } from 'vite-plus/test';
+import { MeaningHost, READY_MS, vectorOf, type HostFiles } from '../src/meaning-host';
 
 /** Base64url of a vector's bytes, as the page sends them. */
 const encoded = (values: number[]) =>
@@ -175,5 +175,26 @@ describe('search by meaning’s page on the phone (#1269)', () => {
     expect(page.said.map((asked) => (asked.op === 'file' ? asked.part : asked.op))).toEqual([
       'model-1',
     ]);
+  });
+
+  it('fails a run whose page never says it is ready, so the queue tries again later', () => {
+    vi.useFakeTimers();
+    try {
+      const host = new MeaningHost(() => files());
+      let failed = 0;
+      host.start({ answer: () => {}, failed: () => (failed += 1) });
+      vi.advanceTimersByTime(READY_MS - 1);
+      expect(failed).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(failed).toBe(1);
+      expect(host.shown()).toBeNull();
+      // One that says so in time isn't failed.
+      host.start({ answer: () => {}, failed: () => (failed += 1) });
+      drawn(host).answer({ op: 'ready' });
+      vi.advanceTimersByTime(READY_MS * 2);
+      expect(failed).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

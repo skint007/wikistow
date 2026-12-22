@@ -41,6 +41,13 @@ export function vectorOf(text: string): Float32Array {
   return new Float32Array(bytes.buffer);
 }
 
+/**
+ * How long a page started has to say it is ready: one that can't start its
+ * WebAssembly, or whose script fails first, never says so, and the run
+ * fails as a stopped worker's does, which the queue tries again later.
+ */
+export const READY_MS = 30_000;
+
 /** A start: what it was told, the view once drawn, and what waits for the page. */
 type Run = {
   key: number;
@@ -50,6 +57,8 @@ type Run = {
   waiting: string[];
   /** The loads under way that downloaded the files, whose answers say so. */
   downloaded: Set<number>;
+  /** Fails the run if the page doesn't say it is ready in time. */
+  waitingReady: ReturnType<typeof setTimeout> | null;
 };
 
 /**
@@ -88,7 +97,15 @@ export class MeaningHost {
   readonly start: StartWorker = (heard) => {
     this.#run?.heard.failed();
     const key = ++this.#keys;
-    const run: Run = { key, heard, view: null, ready: false, waiting: [], downloaded: new Set() };
+    const run: Run = {
+      key,
+      heard,
+      view: null,
+      ready: false,
+      waiting: [],
+      downloaded: new Set(),
+      waitingReady: setTimeout(() => this.gone(key), READY_MS),
+    };
     this.#run = run;
     this.heap = 0;
     this.#show({ key });
@@ -105,6 +122,7 @@ export class MeaningHost {
       },
       terminate: () => {
         if (!current()) return;
+        if (run.waitingReady) clearTimeout(run.waitingReady);
         this.#run = null;
         run.view = null;
         run.waiting = [];
@@ -167,6 +185,8 @@ export class MeaningHost {
       return;
     }
     if (said.op === 'ready') {
+      if (run.waitingReady) clearTimeout(run.waitingReady);
+      run.waitingReady = null;
       run.ready = true;
       this.#flush(run);
       return;
@@ -197,6 +217,7 @@ export class MeaningHost {
   gone(key: number) {
     const run = this.#run;
     if (run?.key !== key) return;
+    if (run.waitingReady) clearTimeout(run.waitingReady);
     this.#run = null;
     run.view = null;
     run.waiting = [];

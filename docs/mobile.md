@@ -555,7 +555,7 @@ You's **Plugins** has **Plugin workshop** (#1272), the web's workshop page as sc
 
 ### How fast it is
 
-The link `wikistow://checks/meaning` measures it on the phone it opens on (`src/meaning-check.ts`), in place of the app, as `wikistow://checks` runs the checks. It indexes 200 pages of real text, the app's own changelog cut into 200, cut into passages and embedded as the queue does but without its rests, then asks five queries. It needs no account: it uses the model's files search by meaning downloaded, or else downloads them from Hugging Face at their pinned revision into the app's cache, and deletes that copy after. It writes each step's time on the screen (and to the log, on lines that start `WS1014`), and how much memory the model's runtime held.
+The link `wikistow://checks/meaning` measures it on the phone it opens on (`src/meaning-check.ts`), in place of the app, as `wikistow://checks` runs the checks. It indexes 200 pages of real text, the app's own changelog cut into 200, cut into passages and embedded as the queue does but without its rests, then asks five queries. It uses the model search by meaning downloaded from the person's server, so turn that on first and let it download; it asks nobody else for the model (ADR 0016, decision 3). Only a development build with none downloaded fetches it from Hugging Face at its pinned revision, into the app's cache, and deletes that copy after. It writes each step's time on the screen (and to the log, on lines that start `WS1014`), and how much memory the model's runtime held.
 
 ```sh
 adb shell am start -a android.intent.action.VIEW -d wikistow://checks/meaning dev.skint007.wikistow
