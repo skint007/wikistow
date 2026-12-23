@@ -28,9 +28,11 @@ permissions:
   contents: read
 
 # A pull request's newer push replaces its older run. Every other run has a
-# group of its own, so each main commit finishes and gets its image.
+# group of its own, so each main commit finishes and gets its image. So has a
+# run tried again (mac-retry.yml): in the pull request's, it could take the
+# place of a newer push's.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -185,7 +187,15 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, windows-2025, macos-15]
     name: clip-host (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
+    # GitHub is often short of Apple silicon. A pull request's second try, and
+    # each second one after, asks for a Mac of the project's own
+    # (docs/testing.md#a-mac-of-your-own), for a branch of this repository only.
+    runs-on: >-
+      ${{ matrix.runner == 'macos-15' &&
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(fromJSON('["2", "4", "6"]'), github.run_attempt) &&
+        format('wikistow-mac-{0}', github.run_id) || matrix.runner }}
     defaults:
       run:
         shell: bash
@@ -569,7 +579,14 @@ jobs:
           - arch: x64
             runner: macos-15-intel
     name: macos-app (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    # As clip-host's. The app a release ships is never built there: its run
+    # isn't a pull request's.
+    runs-on: >-
+      ${{ matrix.runner == 'macos-15' &&
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(fromJSON('["2", "4", "6"]'), github.run_attempt) &&
+        format('wikistow-mac-{0}', github.run_id) || matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
