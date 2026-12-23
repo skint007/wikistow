@@ -163,9 +163,20 @@ standing() {
       else "waiting" end' <<<"$jobs"
 }
 
+# Runners of ours whose VM is gone, which GitHub wouldn't take away while it
+# still counted their job as running.
+sweep() {
+  gh api "repos/$REPO/actions/runners?per_page=100" 2>/dev/null |
+    jq -r '.runners[] | select((.name | startswith("mac-")) and .status == "offline") | .id' |
+    while read -r each; do
+      gh api -X DELETE "repos/$REPO/actions/runners/$each" >/dev/null 2>&1
+    done
+}
+
 run_job() {
   local run=$1 free made name runner jit watch code began idle
   drop_vm "$JOB_VM"
+  sweep
   free=$(df -g "$HOME" | awk 'NR == 2 { print $4 }')
   [ "$free" -ge "$MIN_FREE_GB" ] || { say "only $free GB free, not starting"; return 1; }
   [[ $(pmset -g batt) == *'AC Power'* ]] || { say 'on battery, not starting'; return 1; }
