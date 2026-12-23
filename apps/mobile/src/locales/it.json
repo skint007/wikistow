@@ -605,7 +605,7 @@
     "computer": "Computer, collegato il {{day}}",
     "phone": "Telefono, collegato il {{day}}",
     "here": "Questo telefono",
-    "hereNote": "Disconnetti questo telefono con Esci, qui sotto.",
+    "hereNote": "Disconnetti questo telefono con Esci, in Tu.",
     "signOut": "Disconnetti",
     "reauthTitle": "Conferma che sei tu",
     "reauthPassword": "Questa modifica richiede un accesso recente. Inserisci la password per continuare.",

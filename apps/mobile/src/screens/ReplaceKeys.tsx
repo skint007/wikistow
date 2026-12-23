@@ -26,7 +26,7 @@ import type { RotationOutcome } from '../replace-keys';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { dayOf, Hint, LabelledField, SettingRow } from './settings-parts';
+import { dayOf, Hint, LabelledField, SettingRow, useLeaveEmpty } from './settings-parts';
 import { securityMessage } from './SignInSettings';
 import { AfterRotation, useFinishing, useOwned, type OwnedNamed } from './AfterRotation';
 import { leftToFinish, ownedGroups } from '@wikistow/client/sharing-model';
@@ -58,7 +58,10 @@ export function ReplaceKeysRow({
   const close = () => setShownNow(false);
   // What is left of moving the shares to the new keys (#1262).
   const left = leftToFinish(useFinishing(rotation, online).data);
-  if (!canRotate && !retired) return null;
+  const none = !canRotate && !retired;
+  // The server stopped offering it while its screen was open.
+  useLeaveEmpty('row-replace-keys', installation.data !== undefined && none);
+  if (none) return null;
   return (
     <>
       <SettingRow

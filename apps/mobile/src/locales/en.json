@@ -605,7 +605,7 @@
     "computer": "Computer, signed in {{day}}",
     "phone": "Phone, signed in {{day}}",
     "here": "This phone",
-    "hereNote": "Sign this phone out with Sign out below.",
+    "hereNote": "Sign this phone out with Sign out, under You.",
     "signOut": "Sign out",
     "reauthTitle": "Confirm it’s you",
     "reauthPassword": "This change needs a recent sign-in. Enter your password to continue.",

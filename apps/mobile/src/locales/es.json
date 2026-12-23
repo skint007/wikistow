@@ -605,7 +605,7 @@
     "computer": "Ordenador, sesión iniciada el {{day}}",
     "phone": "Teléfono, sesión iniciada el {{day}}",
     "here": "Este teléfono",
-    "hereNote": "Cierra la sesión de este teléfono con Cerrar sesión, más abajo.",
+    "hereNote": "Cierra la sesión de este teléfono con Cerrar sesión, en Tú.",
     "signOut": "Cerrar sesión",
     "reauthTitle": "Confirma que eres tú",
     "reauthPassword": "Este cambio necesita un inicio de sesión reciente. Escribe tu contraseña para continuar.",

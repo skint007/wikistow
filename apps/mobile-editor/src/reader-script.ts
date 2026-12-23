@@ -127,13 +127,17 @@ document.addEventListener(
 
 // A picture drawn smaller than it is opens alone (#1527). One in a link
 // follows it, and one in a section's summary opens the section.
-document.addEventListener('click', (event) => {
-  const picture = event.target instanceof HTMLImageElement ? event.target : null;
-  if (!picture?.matches('img[data-picture], .diagram img')) return;
-  if (picture.closest('a[href], button, label, summary')) return;
+const pictureAt = (target: EventTarget | null): HTMLImageElement | null => {
+  const picture = target instanceof HTMLImageElement ? target : null;
+  if (!picture?.matches('img[data-picture], .diagram img')) return null;
+  if (picture.closest('a[href], button, label, summary')) return null;
   const { width, height } = picture.getBoundingClientRect();
   const natural = { width: picture.naturalWidth, height: picture.naturalHeight };
-  if (!drawnSmaller(natural, { width, height })) return;
+  return drawnSmaller(natural, { width, height }) ? picture : null;
+};
+document.addEventListener('click', (event) => {
+  const picture = pictureAt(event.target);
+  if (!picture) return;
   const id = picture.getAttribute('data-picture');
   post({ type: 'picture', ...(id === null ? { src: picture.src } : { id }), alt: picture.alt });
 });
@@ -340,11 +344,13 @@ reader.wikistowShowPassage = (key) => {
 };
 
 // A tap on an underlined passage, nothing selected and not on a link,
-// opens its thread, as a click does on the web.
+// opens its thread, as a click does on the web. A picture in one that opens
+// alone does only that: the words around it open the thread.
 document.addEventListener('click', (event) => {
   if (underlined.length === 0 || !getSelection()?.isCollapsed) return;
   if (event.target instanceof Element && event.target.closest('a, button, input, label, summary'))
     return;
+  if (pictureAt(event.target)) return;
   const at = pointAt(event.clientX, event.clientY);
   const hit = at && underlined.find(({ range }) => range.isPointInRange(at.node, at.offset));
   if (hit) post({ type: 'passage', key: hit.key });

@@ -605,7 +605,7 @@
     "computer": "Computer, angemeldet am {{day}}",
     "phone": "Telefon, angemeldet am {{day}}",
     "here": "Dieses Telefon",
-    "hereNote": "Melde dieses Telefon unten mit „Abmelden“ ab.",
+    "hereNote": "Melde dieses Telefon mit „Abmelden“ unter „Du“ ab.",
     "signOut": "Abmelden",
     "reauthTitle": "Bestätige, dass du es bist",
     "reauthPassword": "Diese Änderung braucht eine frische Anmeldung. Gib dein Passwort ein, um fortzufahren.",

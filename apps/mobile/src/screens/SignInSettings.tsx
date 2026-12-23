@@ -345,8 +345,6 @@ export function HeldTwoFactor({ shown, children }: { shown: boolean; children: R
 }
 
 function SignInSection({ tools }: { tools: SecurityTools }) {
-  const { words } = tools;
-  const w = words.security;
   const { withReauth, prompt } = useReauth(tools);
   return (
     <SettingsSection testID="sign-in-settings">
@@ -544,7 +542,12 @@ function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Re
         ? w.twoFactorOn
         : w.twoFactorOff;
   return (
-    <SettingRow name={w.twoFactor} state={stateText} testID="row-two-factor">
+    <SettingRow
+      name={w.twoFactor}
+      state={stateText}
+      problem={state.error ? securityMessage(words, state.error) : null}
+      testID="row-two-factor"
+    >
       {/* Whatever the status does: codes just issued are shown until You is left. */}
       {codes && (
         <View style={styles.box} testID="backup-codes">
@@ -838,6 +841,7 @@ function Passkeys({ tools }: { tools: SecurityTools }) {
               ? w.passkeysNone
               : filled(w.passkeysCount, { number: (count ?? 0).toLocaleString() })
       }
+      problem={list.error ? securityMessage(words, list.error) : null}
       testID="row-passkeys"
     >
       <Hint>{w.passkeysNote}</Hint>
@@ -930,6 +934,7 @@ function Apps({ tools }: { tools: SecurityTools }) {
               ? w.appsNone
               : filled(w.appsCount, { number: (count ?? 0).toLocaleString() })
       }
+      problem={list.error ? securityMessage(words, list.error) : null}
       testID="row-apps"
     >
       <Hint>{w.appsNote}</Hint>

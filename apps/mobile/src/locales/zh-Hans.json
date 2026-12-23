@@ -605,7 +605,7 @@
     "computer": "电脑，登录于 {{day}}",
     "phone": "手机，登录于 {{day}}",
     "here": "这部手机",
-    "hereNote": "用下方的“退出登录”让这部手机退出。",
+    "hereNote": "用“你”中的“退出登录”让这部手机退出。",
     "signOut": "退出登录",
     "reauthTitle": "确认是你本人",
     "reauthPassword": "此更改需要最近登录过。请输入密码以继续。",

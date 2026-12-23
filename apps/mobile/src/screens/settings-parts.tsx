@@ -4,7 +4,7 @@
 // it. A group is drawn the same on both screens; where it is drawn
 // (`SettingsPlace`) says whether its rows are listed or one of them is open.
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { createContext, use, useEffect, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -39,13 +39,17 @@ export function Listed({ children }: { children: ReactNode }) {
   return useOpenRow() === null ? children : null;
 }
 
-/** Leave `row`'s own screen once there is nothing more on it (`empty`). */
+/**
+ * Leave `row`'s own screen once there is nothing more on it (`empty`), or,
+ * where that came while another tab was shown, once it is shown again.
+ */
 export function useLeaveEmpty(row: string, empty: boolean) {
   const navigation = useNavigation();
   const here = useOpenRow() === row;
+  const focused = useIsFocused();
   useEffect(() => {
-    if (here && empty && navigation.isFocused() && navigation.canGoBack()) navigation.goBack();
-  }, [here, empty, navigation]);
+    if (here && empty && focused && navigation.canGoBack()) navigation.goBack();
+  }, [here, empty, focused, navigation]);
 }
 
 /** A group's rows on one card, with a quiet note under it; or its open row alone. */
@@ -75,11 +79,14 @@ export function SettingsSection({
 export function SettingRow({
   name,
   state,
+  problem,
   children,
   testID,
 }: {
   name: string;
   state?: ReactNode;
+  /** What went wrong with it, said over its form too: the list, which has its state, is a screen back. */
+  problem?: string | null;
   children?: ReactNode;
   testID: string;
 }) {
@@ -92,7 +99,18 @@ export function SettingRow({
   useEffect(() => {
     if (here) navigation.setOptions({ title: name });
   }, [here, name, navigation]);
-  if (here) return <View style={styles.open}>{children}</View>;
+  if (here) {
+    return (
+      <View style={styles.open}>
+        {problem && (
+          <Text style={styles.problem} accessibilityRole="alert" testID={`${testID}-problem`}>
+            {problem}
+          </Text>
+        )}
+        {children}
+      </View>
+    );
+  }
   if (row !== null) return null;
   return (
     <Pressable

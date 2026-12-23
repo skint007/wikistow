@@ -605,7 +605,7 @@
     "computer": "Datamaskin, pålogget {{day}}",
     "phone": "Telefon, pålogget {{day}}",
     "here": "Denne telefonen",
-    "hereNote": "Logg av denne telefonen med Logg av nedenfor.",
+    "hereNote": "Logg av denne telefonen med Logg av, under Deg.",
     "signOut": "Logg av",
     "reauthTitle": "Bekreft at det er deg",
     "reauthPassword": "Denne endringen krever en nylig pålogging. Skriv inn passordet ditt for å fortsette.",

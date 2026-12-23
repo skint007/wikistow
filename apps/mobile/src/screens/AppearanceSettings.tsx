@@ -57,7 +57,12 @@ export function AppearanceSettings({
   ];
   return (
     <SettingsSection testID="appearance-settings">
-      <SettingRow name={w.language} state={languageState} testID="row-language">
+      <SettingRow
+        name={w.language}
+        state={languageState}
+        problem={shown.unsaved !== null ? w.languageUnsaved : null}
+        testID="row-language"
+      >
         <Hint>{w.languageExplanation}</Hint>
         <Choices
           label={w.language}
