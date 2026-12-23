@@ -3,7 +3,14 @@ import { useHeaderHeight } from '@react-navigation/elements';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+} from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -311,9 +318,20 @@ function MakeForm({
     }
   };
 
-  const create = () => {
+  // Where Create was asked for, the keyboard's key or the button at the
+  // form's end: what went wrong is said there, where the person looks.
+  const [askedAt, setAskedAt] = useState<'title' | 'end'>('end');
+  // The title may be scrolled far above by then, the keyboard still up.
+  const form = useRef<ComponentRef<typeof ScrollView>>(null);
+  const titleAt = useRef(0);
+  useEffect(() => {
+    if (problem !== null && askedAt === 'title')
+      form.current?.scrollTo({ y: Math.max(0, titleAt.current - space.medium) });
+  }, [problem, askedAt]);
+  const create = (from: 'title' | 'end') => {
     const typed = nameOf(name);
     if (!place || typed === null) return;
+    setAskedAt(from);
     const spaceId = place.spaceId as SpaceId;
     const writer = library.pageWriter(ctx, () => live(toolsNow.current));
     // Sent at once, as the web's dialog sends it: nothing is awaited between
@@ -350,11 +368,15 @@ function MakeForm({
     // the You tab does: the last field and Create stay in reach.
     <KeyboardAvoidingView
       style={styles.grow}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      behavior="height"
+      // iOS's form scrolls the field typed in above the keyboard itself (#1522).
+      enabled={Platform.OS !== 'ios'}
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
+        ref={form}
         {...underTabBar}
+        automaticallyAdjustKeyboardInsets
         testID="new-form"
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
@@ -366,6 +388,35 @@ function MakeForm({
           {note}
           {!online && making !== 'template' ? ` ${words.newTab.savedHere}` : ''}
         </Text>
+        {/* First, so it is in view with the keyboard up, however many places there are (#1522). */}
+        {making !== 'template' && (
+          <View
+            style={styles.titled}
+            onLayout={({ nativeEvent }) => {
+              titleAt.current = nativeEvent.layout.y;
+            }}
+          >
+            <Text style={styles.label}>
+              {making === 'folder' ? words.newTab.name : words.newTab.title}
+            </Text>
+            <TextInput
+              testID="new-name"
+              style={styles.input}
+              value={name}
+              onChangeText={(text) => {
+                noteActivity();
+                setName(text);
+              }}
+              maxLength={NAME_LIMIT}
+              editable={!busy}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={() => create('title')}
+              accessibilityLabel={making === 'folder' ? words.newTab.name : words.newTab.title}
+            />
+            {problem && askedAt === 'title' && <Problem>{problem}</Problem>}
+          </View>
+        )}
         <Text style={styles.label}>{words.newTab.where}</Text>
         {places === null ? (
           <ActivityIndicator color={colors.primary} />
@@ -420,31 +471,13 @@ function MakeForm({
           )
         ) : (
           <>
-            <Text style={styles.label}>
-              {making === 'folder' ? words.newTab.name : words.newTab.title}
-            </Text>
-            <TextInput
-              testID="new-name"
-              style={styles.input}
-              value={name}
-              onChangeText={(text) => {
-                noteActivity();
-                setName(text);
-              }}
-              maxLength={NAME_LIMIT}
-              editable={!busy}
-              autoFocus
-              returnKeyType="done"
-              onSubmitEditing={create}
-              accessibilityLabel={making === 'folder' ? words.newTab.name : words.newTab.title}
-            />
-            {problem && <Problem>{problem}</Problem>}
+            {problem && askedAt === 'end' && <Problem>{problem}</Problem>}
             <Button
               testID="new-create"
               label={making === 'folder' ? words.newTab.folderSubmit : words.newTab.pageSubmit}
               busy={busy}
               disabled={!place || nameOf(name) === null}
-              onPress={create}
+              onPress={() => create('end')}
             />
           </>
         )}
@@ -785,6 +818,7 @@ function FillTemplate({
 
 const useStyles = themed((colors) => ({
   list: { padding: space.medium, gap: space.small },
+  titled: { gap: space.small },
   group: {
     backgroundColor: colors.card,
     borderRadius: 12,

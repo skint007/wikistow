@@ -49,6 +49,7 @@ import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
+import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import { editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, useShownLanguage } from '../words';
@@ -1153,12 +1154,39 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     [queries, spaceId],
   );
 
+  // iOS's own buttons (#1518), once the editor has opened on the draft.
+  useNativeHeader(navigation, {
+    right:
+      openedIn === drawn
+        ? [
+            ...(merging === null
+              ? [
+                  {
+                    kind: 'button' as const,
+                    key: 'cover',
+                    label: `${words.looks.icon}, ${words.looks.banner}`,
+                    symbol: 'photo' as const,
+                    run: () => setCoverOpen(true),
+                  },
+                ]
+              : []),
+            {
+              kind: 'button',
+              key: 'find',
+              label: words.reader.find,
+              symbol: 'magnifyingglass',
+              run: () => post({ type: 'find' }),
+            },
+          ]
+        : [],
+  });
   useEffect(() => {
     navigation.setOptions({
       title: words.edit.edit,
       // Find on page, with replace, as the web's editor has it (`FindBar`):
       // once the editor has opened on the draft and can take it.
       headerRight: () =>
+        !NATIVE_HEADER &&
         openedIn === drawn && (
           <View style={styles.headerButtons}>
             {/* The page's emoji and banner, as the web's draft view changes them (#1244):

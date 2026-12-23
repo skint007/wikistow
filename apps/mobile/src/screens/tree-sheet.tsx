@@ -3,7 +3,7 @@
 // folder's own screen both show it.
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { FolderId, SpaceId } from '@wikistow/contracts';
-import type { RunAction } from '../manage';
+import type { Action, RunAction } from '../manage';
 import { ManageSheet, type Target } from './ManageSheet';
 import type { ExtraItem } from './NodeSheet';
 import type { PagesParams, PagesTools } from './PagesTab';
@@ -15,6 +15,7 @@ export function TreeSheet({
   spaceId,
   target,
   extra,
+  start,
   filtered,
   close,
   done,
@@ -24,6 +25,8 @@ export function TreeSheet({
   spaceId: SpaceId;
   target: Target;
   extra?: readonly ExtraItem[];
+  /** Chosen already, in iOS's header menu (`NodeSheet`). */
+  start?: Action | undefined;
   /** A row's sheet while **Filter pages** hides the rows around it (#1245). */
   filtered: boolean;
   close: () => void;
@@ -35,6 +38,7 @@ export function TreeSheet({
       tools={tools}
       target={target}
       {...(extra && { extra })}
+      start={start}
       close={close}
       filtered={filtered}
       moveTo={(acting, copy) => navigation.push('Move', { ...acting, ...(copy && { copy }) })}

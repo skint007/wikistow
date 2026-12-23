@@ -5,6 +5,7 @@ import {
   BAR,
   fitted,
   FLOAT,
+  menuSections,
   ORDER,
   type PageAction,
 } from '../src/page-actions.ts';
@@ -186,5 +187,41 @@ describe('fitted', () => {
     const widths = fitted(bar, menu, measured, room)?.widths;
     expect(widths?.get('history')).toBeCloseTo(widths?.get('comment') ?? 0);
     expect(2 * BAR.edge + (widths?.get('history') ?? 0) * 2 + BAR.gap).toBeCloseTo(room);
+  });
+});
+
+describe('the menu in groups', () => {
+  const at = (id: keyof typeof ORDER): PageAction => ({
+    id,
+    label: id,
+    icon: 'list',
+    place: 'menu',
+    order: ORDER[id],
+    run: () => {},
+  });
+
+  it('keeps the menu’s order, with what is alike together and Delete alone at the end', () => {
+    const menu = arranged(
+      (
+        ['delete', 'inBrowser', 'plugins', 'export', 'rename', 'move', 'find', 'publish'] as const
+      ).map(at),
+    ).menu;
+    expect(menuSections(menu).map((section) => section.map(({ id }) => id))).toEqual([
+      ['publish'],
+      ['find'],
+      ['rename', 'move'],
+      ['export', 'inBrowser'],
+      ['plugins'],
+      ['delete'],
+    ]);
+  });
+
+  it('puts what the bar gave up first, and leaves out groups with nothing in them', () => {
+    expect(
+      menuSections([at('history'), at('publish'), at('delete')]).map((section) =>
+        section.map(({ id }) => id),
+      ),
+    ).toEqual([['history', 'publish'], ['delete']]);
+    expect(menuSections([])).toEqual([]);
   });
 });

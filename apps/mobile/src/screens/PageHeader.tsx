@@ -4,6 +4,7 @@ import { Platform, Pressable, Text } from 'react-native';
 import { themed, useColors } from '../theme';
 import type { Words } from '../words';
 import { isolated } from '../pages';
+import { TITLE_GROWS } from './stack-header';
 
 /**
  * The page screen's header (#1502): a back chevron, then where the page is,
@@ -57,7 +58,13 @@ function PagePlace({ path }: { path: readonly string[] }) {
   const styles = useStyles();
   if (path.length === 0) return null;
   return (
-    <Text testID="page-place" style={styles.place} numberOfLines={1} ellipsizeMode="head">
+    <Text
+      testID="page-place"
+      style={styles.place}
+      numberOfLines={1}
+      ellipsizeMode="head"
+      {...(Platform.OS === 'ios' && { maxFontSizeMultiplier: TITLE_GROWS })}
+    >
       {/* Each name isolated, so names in right-to-left scripts keep their order. */}
       {path.map(isolated).join(' / ')}
     </Text>
