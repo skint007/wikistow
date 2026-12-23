@@ -7,19 +7,14 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
+  useState,
   type ReactNode,
 } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { space, themed } from '../theme';
+import { BottomSheet } from './bottom-sheet';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
 
 /** What a page's sheet is given: the page as it opened, and the screen's tools. */
@@ -53,7 +48,11 @@ export function useMounted() {
 }
 
 /** How a sheet inside a `SheetHost` closes, as the host's backdrop and the system's back ask. */
-const HostLeave = createContext<{ current: () => void } | null>(null);
+const HostLeave = createContext<{
+  leave: { current: () => void };
+  /** The step drawn now mustn't be closed: a swipe down doesn't either. */
+  hold: (held: boolean) => void;
+} | null>(null);
 
 /**
  * One native sheet that stays shown while what is drawn in it changes, as
@@ -63,13 +62,13 @@ const HostLeave = createContext<{ current: () => void } | null>(null);
  * step, as `PageBar` waits for its menu to go for.
  */
 export function SheetHost({ children }: { children: ReactNode }) {
-  const styles = useStyles();
   const leave = useRef(() => {});
+  const [held, hold] = useState(false);
+  const host = useMemo(() => ({ leave, hold }), []);
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={() => leave.current()}>
-      <Pressable style={styles.backdrop} accessible={false} onPress={() => leave.current()} />
-      <HostLeave.Provider value={leave}>{children}</HostLeave.Provider>
-    </Modal>
+    <BottomSheet close={() => leave.current()} held={held}>
+      <HostLeave.Provider value={host}>{children}</HostLeave.Provider>
+    </BottomSheet>
   );
 }
 
@@ -112,10 +111,12 @@ export function Sheet({
   const host = useContext(HostLeave);
   // The host's backdrop and back go by the step drawn now, as it is held now.
   useLayoutEffect(() => {
-    if (host) host.current = leave;
+    if (!host) return;
+    host.leave.current = leave;
+    host.hold(held);
   });
-  const frame = (
-    <View style={styles.sheet} testID={testID} accessibilityViewIsModal>
+  const inside = (
+    <>
       <View style={styles.header}>
         {/* A long page name, at a large text size, mustn't push the choices
             off the sheet: three lines, and all of it read out. */}
@@ -144,17 +145,20 @@ export function Sheet({
         {children}
       </ScrollView>
       {footer && <View style={styles.footer}>{footer}</View>}
-    </View>
+    </>
   );
-  if (host) return frame;
+  // The host's sheet is as tall as the step in it.
+  if (host) {
+    return (
+      <View testID={testID} style={styles.step}>
+        {inside}
+      </View>
+    );
+  }
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={leave}>
-      <KeyboardAvoidingView style={styles.frame} behavior="padding" enabled={typed}>
-        {/* Close, below, is what a screen reader offers: the backdrop isn't read twice. */}
-        <Pressable style={styles.backdrop} accessible={false} onPress={leave} />
-        {frame}
-      </KeyboardAvoidingView>
-    </Modal>
+    <BottomSheet close={onClose} held={held} typed={typed} testID={testID}>
+      {inside}
+    </BottomSheet>
   );
 }
 
@@ -210,21 +214,12 @@ export const useSheetStyles = themed((colors) => ({
 }));
 
 const useStyles = themed((colors) => ({
-  frame: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
-  sheet: {
-    maxHeight: '85%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingBottom: space.large,
-  },
+  step: { flexShrink: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.small,
     paddingHorizontal: space.edge,
-    paddingTop: space.medium,
     paddingBottom: space.small,
   },
   title: { flex: 1, fontSize: 20, fontWeight: '800', color: colors.foreground },

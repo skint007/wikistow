@@ -5,20 +5,14 @@
 // sheet, as iOS can refuse a second sheet over the first.
 import { Ionicons } from '@expo/vector-icons';
 import type { SpaceId } from '@wikistow/contracts';
-import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { isolated, type PlaceRow } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
+import { BottomSheet } from './bottom-sheet';
+import { HOLD_MENU, HoldMenu } from './context-menu';
+import { ACTION_SYMBOLS } from './native-header';
 import type { PagesTools } from './PagesTab';
 import { Picture } from './Picture';
 import { actionLabel, useSpaceOrder } from './SpaceScreens';
@@ -66,85 +60,86 @@ export function SpaceSwitcher({
 }) {
   const styles = useStyles();
   const colors = useColors();
-  const insets = useSafeAreaInsets();
   const { words } = tools;
   // The space whose Move up and Move down show, from a long press on its row.
   const [ordering, setOrdering] = useState<PlaceRow | null>(null);
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={close}>
-      <View style={styles.backdrop}>
-        <Pressable style={styles.grow} accessibilityLabel={words.edit.cancel} onPress={close} />
-        <View
-          testID="space-switcher-sheet"
-          style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
-          accessibilityViewIsModal
-          // A screen reader's escape closes it, as the backdrop it can't reach does.
-          onAccessibilityEscape={close}
-        >
-          {ordering ? (
-            <OrderStep tools={tools} row={ordering} done={() => setOrdering(null)} failed={close} />
-          ) : (
-            <ScrollView contentContainerStyle={styles.lines}>
-              <Text style={styles.section} accessibilityRole="header">
-                {words.pages.spaces}
-              </Text>
-              {spaces?.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
-              {spaces?.map((row) => (
-                <PlaceLine
-                  key={row.key}
-                  row={row}
-                  current={
-                    !!current &&
-                    row.spaceId === current.spaceId &&
-                    row.folderId === current.folderId
-                  }
-                  onPress={() => pick(row)}
-                  onLongPress={() => setOrdering(row)}
-                  actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
-                />
-              ))}
-              {shared.length > 0 && (
-                <Text style={styles.section} accessibilityRole="header">
-                  {words.pages.shared}
-                </Text>
-              )}
-              {shared.map((row) => (
-                <PlaceLine
-                  key={row.key}
-                  row={row}
-                  current={
-                    !!current &&
-                    row.spaceId === current.spaceId &&
-                    row.folderId === current.folderId
-                  }
-                  onPress={() => pick(row)}
-                />
-              ))}
-              {loading && (
-                <ActivityIndicator
-                  style={styles.line}
-                  color={colors.primary}
-                  accessibilityLabel={words.pages.loading}
-                />
-              )}
-              <Pressable
-                testID="places-new-space"
-                accessibilityRole="button"
-                onPress={newSpace}
-                style={({ pressed }) => [styles.line, styles.newSpace, pressed && styles.pressed]}
+    <BottomSheet
+      close={close}
+      closeLabel={words.edit.cancel}
+      testID="space-switcher-sheet"
+      style={styles.sheet}
+    >
+      {ordering ? (
+        <OrderStep tools={tools} row={ordering} done={() => setOrdering(null)} failed={close} />
+      ) : (
+        <ScrollView contentContainerStyle={styles.lines}>
+          <Text style={styles.section} accessibilityRole="header">
+            {words.pages.spaces}
+          </Text>
+          {spaces?.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
+          {spaces?.map((row) => {
+            const line = (
+              <PlaceLine
+                row={row}
+                current={
+                  !!current && row.spaceId === current.spaceId && row.folderId === current.folderId
+                }
+                onPress={() => pick(row)}
+                onLongPress={() => setOrdering(row)}
+                actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
+              />
+            );
+            return HOLD_MENU ? (
+              <OrderMenu
+                key={row.key}
+                tools={tools}
+                row={row}
+                open={() => pick(row)}
+                failed={close}
               >
-                <View style={[styles.tile, styles.addTile]}>
-                  <Ionicons name="add" size={22} color={colors.primary} />
-                </View>
-                <Text style={[styles.name, { color: colors.primary }]}>
-                  {words.spaces.newSpace}
-                </Text>
-              </Pressable>
-            </ScrollView>
+                {line}
+              </OrderMenu>
+            ) : (
+              <Fragment key={row.key}>{line}</Fragment>
+            );
+          })}
+          {shared.length > 0 && (
+            <Text style={styles.section} accessibilityRole="header">
+              {words.pages.shared}
+            </Text>
           )}
-        </View>
-      </View>
-    </Modal>
+          {shared.map((row) => (
+            <PlaceLine
+              key={row.key}
+              row={row}
+              current={
+                !!current && row.spaceId === current.spaceId && row.folderId === current.folderId
+              }
+              onPress={() => pick(row)}
+            />
+          ))}
+          {loading && (
+            <ActivityIndicator
+              style={styles.line}
+              color={colors.primary}
+              accessibilityLabel={words.pages.loading}
+            />
+          )}
+          <Pressable
+            testID="places-new-space"
+            accessibilityRole="button"
+            onPress={newSpace}
+            style={({ pressed }) => [styles.line, styles.newSpace, pressed && styles.pressed]}
+          >
+            <View style={[styles.tile, styles.addTile]}>
+              <Ionicons name="add" size={22} color={colors.primary} />
+            </View>
+            <Text style={[styles.name, { color: colors.primary }]}>{words.spaces.newSpace}</Text>
+          </Pressable>
+        </ScrollView>
+      )}
+    </BottomSheet>
   );
 }
 
@@ -179,7 +174,8 @@ function PlaceLine({
             : [{ name: 'activate' }, { name: 'longpress', label: actionsLabel }],
         onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) =>
           nativeEvent.actionName === 'longpress' ? onLongPress() : onPress(),
-        onLongPress,
+        // iOS's own menu opens for the hold (`OrderMenu`).
+        onLongPress: HOLD_MENU ? undefined : onLongPress,
       })}
       onPress={onPress}
       style={({ pressed }) => [styles.line, (pressed || current) && styles.pressed]}
@@ -197,6 +193,44 @@ function PlaceLine({
       </View>
       {current && <Ionicons name="checkmark" size={20} color={colors.primary} />}
     </Pressable>
+  );
+}
+
+/** The same on iOS, in the menu a press and hold on the space's row opens (#1518). */
+function OrderMenu({
+  tools,
+  row,
+  open,
+  failed,
+  children,
+}: {
+  tools: PagesTools;
+  row: PlaceRow;
+  open: () => void;
+  /** A move refused: the switcher goes, so the notice saying so isn't behind it. */
+  failed: () => void;
+  children: ReactNode;
+}) {
+  const { offers, move } = useSpaceOrder(tools, row.spaceId as SpaceId);
+  const sections = () => [
+    offers.flatMap(({ action, held }) =>
+      action === 'moveUp' || action === 'moveDown'
+        ? [
+            {
+              key: action,
+              label: actionLabel(tools.words, action),
+              symbol: ACTION_SYMBOLS[action],
+              why: held && tools.words.manage.needsConnection,
+              run: () => void move(action).then((moved) => moved || failed()),
+            },
+          ]
+        : [],
+    ),
+  ];
+  return (
+    <HoldMenu scope={row.key} open={open} sections={sections}>
+      {children}
+    </HoldMenu>
   );
 }
 
@@ -267,16 +301,8 @@ function OrderStep({
 }
 
 const useStyles = themed((colors) => ({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
   grow: { flex: 1 },
-  sheet: {
-    maxHeight: '80%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: space.small,
-    paddingTop: space.small,
-  },
+  sheet: { paddingHorizontal: space.small },
   lines: { gap: 2, paddingBottom: space.small },
   section: {
     fontSize: 13,

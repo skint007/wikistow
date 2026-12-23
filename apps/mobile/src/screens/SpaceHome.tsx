@@ -21,7 +21,6 @@ import {
 } from 'react';
 import {
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   Text,
@@ -29,7 +28,6 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { noteActivity } from '../activity';
 import { keptPlace, type Shown } from '../current-place';
 import {
@@ -44,7 +42,7 @@ import {
 import { space, themed, useColors } from '../theme';
 import type { Action } from '../manage';
 import { titleTrust } from '../trust-checked';
-import { treeRows } from '../tree-rows';
+import { treeRows, type TreeRow } from '../tree-rows';
 import { filled } from '../words';
 import { AgentActivityCard } from './AgentActivityCard';
 import { useNewComments } from './CommentsScreen';
@@ -52,7 +50,8 @@ import { useManage, type Target } from './ManageSheet';
 import type { HeaderItem } from '../header-menu';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import type { ExtraItem } from './NodeSheet';
-import { placeSections, runsUnseen } from './place-menu';
+import { BottomSheet } from './bottom-sheet';
+import { placeSections, rowOffers, runsUnseen } from './place-menu';
 import { OwnerConfirm } from './OwnerConfirm';
 import {
   Failed,
@@ -651,6 +650,21 @@ function PlaceTree({
       ? [openFolder(at.acting.id as FolderId, at.acting.name, false)]
       : [];
   };
+  /** What a row's press and hold acts on. */
+  const rowTarget = (row: TreeRow): Target => ({
+    kind: 'node',
+    acting: { spaceId, id: row.id, kind: row.kind, name: row.name, parentId: row.parentId },
+  });
+  const rowMenu = (row: TreeRow) => {
+    const at = rowTarget(row);
+    return placeSections({
+      words,
+      extra: extraFor(at),
+      offered: rowOffers(manage.offersFor(at), filter.trim() !== ''),
+      kind: row.kind,
+      choose: (action) => openSheet(at, action),
+    });
+  };
   return (
     <>
       <TopBar
@@ -768,18 +782,8 @@ function PlaceTree({
                 spaceId={spaceId}
                 inPlace
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
-                onLongPress={() =>
-                  openSheet({
-                    kind: 'node',
-                    acting: {
-                      spaceId,
-                      id: row.id,
-                      kind: row.kind,
-                      name: row.name,
-                      parentId: row.parentId,
-                    },
-                  })
-                }
+                onLongPress={() => openSheet(rowTarget(row))}
+                menu={() => rowMenu(row)}
                 onPress={() => {
                   // A filter shows the folders around its matches open whatever was
                   // chosen: a tap then changes nothing, here or once it's cleared.
@@ -933,41 +937,31 @@ function MenuSheet({
   close: () => void;
 }) {
   const sheet = useStyles();
-  const insets = useSafeAreaInsets();
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={close}>
-      <View style={sheet.backdrop}>
+    <BottomSheet
+      close={close}
+      closeLabel={tools.words.edit.cancel}
+      testID="node-sheet"
+      style={sheet.sheet}
+    >
+      <Text style={sheet.sheetTitle} accessibilityRole="header" numberOfLines={2}>
+        {isolated(shown(title))}
+      </Text>
+      {items.map((item) => (
         <Pressable
-          style={sheet.grow}
-          accessibilityLabel={tools.words.edit.cancel}
-          onPress={close}
-        />
-        <View
-          testID="node-sheet"
-          style={[sheet.sheet, { paddingBottom: insets.bottom + space.medium }]}
-          accessibilityViewIsModal
-          onAccessibilityEscape={close}
+          key={item.key}
+          testID={`space-${item.key}`}
+          accessibilityRole="button"
+          onPress={() => {
+            close();
+            item.onPress();
+          }}
+          style={({ pressed }) => [sheet.item, pressed && sheet.pressed]}
         >
-          <Text style={sheet.sheetTitle} accessibilityRole="header" numberOfLines={2}>
-            {isolated(shown(title))}
-          </Text>
-          {items.map((item) => (
-            <Pressable
-              key={item.key}
-              testID={`space-${item.key}`}
-              accessibilityRole="button"
-              onPress={() => {
-                close();
-                item.onPress();
-              }}
-              style={({ pressed }) => [sheet.item, pressed && sheet.pressed]}
-            >
-              <Text style={sheet.itemText}>{item.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-    </Modal>
+          <Text style={sheet.itemText}>{item.label}</Text>
+        </Pressable>
+      ))}
+    </BottomSheet>
   );
 }
 
@@ -1026,15 +1020,7 @@ const useStyles = themed((colors) => ({
   },
   filter: { flex: 1, paddingVertical: 9, fontSize: 16, color: colors.foreground },
   empty: { fontSize: 15, color: colors.muted, textAlign: 'center', padding: space.large },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
-  sheet: {
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: space.medium,
-    paddingTop: space.medium,
-    gap: space.small,
-  },
+  sheet: { paddingHorizontal: space.medium, gap: space.small },
   sheetTitle: {
     fontSize: 17,
     fontWeight: '700',

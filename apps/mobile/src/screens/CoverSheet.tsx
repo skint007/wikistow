@@ -8,12 +8,12 @@ import type { BannerChoice, BannerPreset, CoverChanges, ShownCover } from '@wiki
 import type { IconMediaType } from '@wikistow/client/pictures';
 import { symbolWords } from '@wikistow/client/symbols';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { PRESET_COLOURS, PRESET_NAMES } from '../cover';
 import type { ReadyImage } from '../image-prep';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
+import { BottomSheet } from './bottom-sheet';
 import { EmojiSheet } from './EmojiSheet';
 import type { ImageChoice } from './ImageTab';
 import { Button, Problem } from './parts';
@@ -198,7 +198,6 @@ export function CoverSheet({
   // The palette's own band, as the reader draws it in the palette shown.
   const { cover: themeColours } = useColors();
   const w = words.looks;
-  const insets = useSafeAreaInsets();
   const [picking, setPicking] = useState(false);
   const { banner } = cover;
   const symbol = cover.symbol?.name ?? null;
@@ -207,136 +206,132 @@ export function CoverSheet({
   const chosen = banner.kind === 'preset' ? banner.name : banner.kind === 'theme' ? 'theme' : null;
   const setBanner = (next: BannerChoice | null) => change({ banner: next });
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        {/* Each choice is in the draft at once, as the web's: Close, never Cancel. */}
-        <Pressable style={styles.grow} accessibilityLabel={words.files.close} onPress={onClose} />
-        <View
-          testID="cover-sheet"
-          style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
-          accessibilityViewIsModal
+    // Each choice is in the draft at once, as the web's: Close, never Cancel.
+    <BottomSheet
+      close={onClose}
+      closeLabel={words.files.close}
+      testID="cover-sheet"
+      style={styles.sheet}
+    >
+      <View style={styles.header}>
+        <Text style={styles.title} accessibilityRole="header">
+          {w.icon}
+        </Text>
+        <Pressable
+          testID="cover-close"
+          accessibilityRole="button"
+          onPress={onClose}
+          style={styles.close}
         >
-          <View style={styles.header}>
-            <Text style={styles.title} accessibilityRole="header">
-              {w.icon}
-            </Text>
-            <Pressable
-              testID="cover-close"
-              accessibilityRole="button"
-              onPress={onClose}
-              style={styles.close}
-            >
-              <Text style={styles.closeLabel}>{words.files.close}</Text>
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.body}>
-            <View style={styles.line}>
-              <Pressable
-                testID="cover-emoji"
-                accessibilityRole="button"
-                accessibilityLabel={
-                  cover.icon
-                    ? w.changeImage
-                    : drawnSymbol
-                      ? filled(words.symbols.change, { name: symbolWords(drawnSymbol) })
-                      : cover.emoji
-                        ? filled(w.changeEmoji, { emoji: cover.emoji })
-                        : w.addEmoji
-                }
-                onPress={() => setPicking(true)}
-                style={({ pressed }) => [styles.pick, pressed && styles.dimmed]}
-              >
-                <View style={styles.badge}>
-                  <Picture
-                    image={shownImage}
-                    symbol={drawnSymbol}
-                    size={38}
-                    emoji={<Text style={styles.badgeEmoji}>{cover.emoji ?? '+'}</Text>}
-                  />
-                </View>
-              </Pressable>
-              {cover.icon && (
-                <Button
-                  testID="cover-remove-image"
-                  quiet
-                  label={w.imageRemove}
-                  onPress={() => change({ icon: null })}
-                />
-              )}
-            </View>
-            <Text style={styles.title} accessibilityRole="header">
-              {w.banner}
-            </Text>
-            <View style={styles.swatches}>
-              {(['theme', ...PRESET_NAMES] as const).map((name) => (
-                <Pressable
-                  key={name}
-                  testID={`cover-banner-${name}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={presetLabel(words, name)}
-                  accessibilityState={{ selected: chosen === name }}
-                  // The one chosen already changes nothing, so the draft isn't
-                  // touched; it still counts as chosen over an upload under way.
-                  onPress={() =>
-                    chosen === name
-                      ? choseAgain('banner')
-                      : setBanner(name === 'theme' ? { kind: 'theme' } : { kind: 'preset', name })
-                  }
-                  style={styles.choice}
-                >
-                  <View style={[styles.ring, chosen === name && styles.ringChosen]}>
-                    <Swatch colours={name === 'theme' ? themeColours : PRESET_COLOURS[name]} />
-                  </View>
-                  <Text style={styles.choiceName}>{presetLabel(words, name)}</Text>
-                </Pressable>
-              ))}
-            </View>
-            {banner.kind === 'image' && (
-              <>
-                <Stepper
-                  testID="cover-focal"
-                  label={w.focal}
-                  value={banner.focal}
-                  text={filled(w.focalValue, { n: String(banner.focal) })}
-                  onChange={(focal) => setBanner(imageBanner(banner, { focal }))}
-                />
-                <Stepper
-                  testID="cover-height"
-                  label={w.height}
-                  value={banner.height ?? 0}
-                  text={filled(w.heightValue, { n: String(banner.height ?? 0) })}
-                  onChange={(height) => setBanner(imageBanner(banner, { height }))}
-                />
-                <Stepper
-                  testID="cover-fade"
-                  label={w.fade}
-                  value={banner.fade ?? 0}
-                  text={filled(w.fadeValue, { n: String(banner.fade ?? 0) })}
-                  onChange={(fade) => setBanner(imageBanner(banner, { fade }))}
-                />
-              </>
-            )}
-            <View style={styles.line}>
-              <Button
-                testID="cover-upload-banner"
-                label={bannerBusy ? w.bannerEncrypting : w.bannerUpload}
-                busy={bannerBusy}
-                onPress={() => void uploadBanner()}
-              />
-              {banner.kind !== 'theme' && (
-                <Button
-                  testID="cover-remove-banner"
-                  quiet
-                  label={w.bannerRemove}
-                  onPress={() => setBanner(null)}
-                />
-              )}
-            </View>
-            {bannerProblem ? <Problem>{bannerProblem}</Problem> : null}
-            <Text style={styles.note}>{w.bannerNote}</Text>
-          </ScrollView>
-        </View>
+          <Text style={styles.closeLabel}>{words.files.close}</Text>
+        </Pressable>
       </View>
+      <ScrollView contentContainerStyle={styles.body}>
+        <View style={styles.line}>
+          <Pressable
+            testID="cover-emoji"
+            accessibilityRole="button"
+            accessibilityLabel={
+              cover.icon
+                ? w.changeImage
+                : drawnSymbol
+                  ? filled(words.symbols.change, { name: symbolWords(drawnSymbol) })
+                  : cover.emoji
+                    ? filled(w.changeEmoji, { emoji: cover.emoji })
+                    : w.addEmoji
+            }
+            onPress={() => setPicking(true)}
+            style={({ pressed }) => [styles.pick, pressed && styles.dimmed]}
+          >
+            <View style={styles.badge}>
+              <Picture
+                image={shownImage}
+                symbol={drawnSymbol}
+                size={38}
+                emoji={<Text style={styles.badgeEmoji}>{cover.emoji ?? '+'}</Text>}
+              />
+            </View>
+          </Pressable>
+          {cover.icon && (
+            <Button
+              testID="cover-remove-image"
+              quiet
+              label={w.imageRemove}
+              onPress={() => change({ icon: null })}
+            />
+          )}
+        </View>
+        <Text style={styles.title} accessibilityRole="header">
+          {w.banner}
+        </Text>
+        <View style={styles.swatches}>
+          {(['theme', ...PRESET_NAMES] as const).map((name) => (
+            <Pressable
+              key={name}
+              testID={`cover-banner-${name}`}
+              accessibilityRole="button"
+              accessibilityLabel={presetLabel(words, name)}
+              accessibilityState={{ selected: chosen === name }}
+              // The one chosen already changes nothing, so the draft isn't
+              // touched; it still counts as chosen over an upload under way.
+              onPress={() =>
+                chosen === name
+                  ? choseAgain('banner')
+                  : setBanner(name === 'theme' ? { kind: 'theme' } : { kind: 'preset', name })
+              }
+              style={styles.choice}
+            >
+              <View style={[styles.ring, chosen === name && styles.ringChosen]}>
+                <Swatch colours={name === 'theme' ? themeColours : PRESET_COLOURS[name]} />
+              </View>
+              <Text style={styles.choiceName}>{presetLabel(words, name)}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {banner.kind === 'image' && (
+          <>
+            <Stepper
+              testID="cover-focal"
+              label={w.focal}
+              value={banner.focal}
+              text={filled(w.focalValue, { n: String(banner.focal) })}
+              onChange={(focal) => setBanner(imageBanner(banner, { focal }))}
+            />
+            <Stepper
+              testID="cover-height"
+              label={w.height}
+              value={banner.height ?? 0}
+              text={filled(w.heightValue, { n: String(banner.height ?? 0) })}
+              onChange={(height) => setBanner(imageBanner(banner, { height }))}
+            />
+            <Stepper
+              testID="cover-fade"
+              label={w.fade}
+              value={banner.fade ?? 0}
+              text={filled(w.fadeValue, { n: String(banner.fade ?? 0) })}
+              onChange={(fade) => setBanner(imageBanner(banner, { fade }))}
+            />
+          </>
+        )}
+        <View style={styles.line}>
+          <Button
+            testID="cover-upload-banner"
+            label={bannerBusy ? w.bannerEncrypting : w.bannerUpload}
+            busy={bannerBusy}
+            onPress={() => void uploadBanner()}
+          />
+          {banner.kind !== 'theme' && (
+            <Button
+              testID="cover-remove-banner"
+              quiet
+              label={w.bannerRemove}
+              onPress={() => setBanner(null)}
+            />
+          )}
+        </View>
+        {bannerProblem ? <Problem>{bannerProblem}</Problem> : null}
+        <Text style={styles.note}>{w.bannerNote}</Text>
+      </ScrollView>
       {picking && (
         <EmojiSheet
           words={words}
@@ -360,21 +355,12 @@ export function CoverSheet({
           onClose={() => setPicking(false)}
         />
       )}
-    </Modal>
+    </BottomSheet>
   );
 }
 
 const useStyles = themed((colors) => ({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
-  grow: { flex: 1 },
-  sheet: {
-    maxHeight: '85%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: space.medium,
-    paddingTop: space.medium,
-  },
+  sheet: { paddingHorizontal: space.medium },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   title: { flex: 1, fontSize: 17, fontWeight: '700', color: colors.foreground },
   close: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.small },

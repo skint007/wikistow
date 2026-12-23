@@ -75,7 +75,7 @@ import {
   type Unnamed,
 } from '../pages';
 import { headerButtons, space, themed, themeStyle, tokensCss, useColors } from '../theme';
-import { treeRows } from '../tree-rows';
+import { treeRows, type TreeRow } from '../tree-rows';
 import { noteActivity } from '../activity';
 import { filled, useShownLanguage, type Words } from '../words';
 import { FolderCellSheet, FolderTable, LayoutSwitch, useFolderView } from './FolderTable';
@@ -126,7 +126,7 @@ import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import type { Action } from '../manage';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import type { ExtraItem } from './NodeSheet';
-import { placeSections, runsUnseen } from './place-menu';
+import { placeSections, rowOffers, runsUnseen } from './place-menu';
 import { ShareScreen, ShareTreeButton, useShareRoot } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
 import { ExportScreen } from './ExportScreen';
@@ -1103,6 +1103,21 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       openSheet(headerNow.current, action);
     },
   });
+  /** What a row's press and hold acts on. */
+  const rowTarget = (row: TreeRow): Target => ({
+    kind: 'node',
+    acting: { spaceId, id: row.id, kind: row.kind, name: row.name, parentId: row.parentId },
+  });
+  const rowMenu = (row: TreeRow) => {
+    const at = rowTarget(row);
+    return placeSections({
+      words,
+      extra: [],
+      offered: rowOffers(manage.offersFor(at), filtering.trim() !== ''),
+      kind: row.kind,
+      choose: (action) => openSheet(at, action),
+    });
+  };
   useNativeHeader(navigation, {
     right: [
       ...(runsUnseen(sheetOpen?.start)
@@ -1268,18 +1283,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 spaceId={spaceId}
                 inPlace={false}
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
-                onLongPress={() =>
-                  openSheet({
-                    kind: 'node',
-                    acting: {
-                      spaceId,
-                      id: row.id,
-                      kind: row.kind,
-                      name: row.name,
-                      parentId: row.parentId,
-                    },
-                  })
-                }
+                onLongPress={() => openSheet(rowTarget(row))}
+                menu={() => rowMenu(row)}
                 onPress={() =>
                   row.kind === 'folder'
                     ? navigation.push('Tree', { spaceId, folderId: row.id, title: row.name })

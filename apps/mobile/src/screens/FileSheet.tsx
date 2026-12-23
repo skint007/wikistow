@@ -17,17 +17,9 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, Platform, ScrollView, Text, View } from 'react-native';
 import { FileSheet, type Written } from '../file-sheet';
+import { BottomSheet } from './bottom-sheet';
 import type { ExportSink } from '../transfer';
 import { fileName } from '../reader';
 import { space, themed, useColors } from '../theme';
@@ -323,48 +315,38 @@ export function useFileSheet(
   return {
     open: openFile,
     sheet: (
-      <Modal
+      <BottomSheet
         visible={open}
-        transparent
-        animationType="slide"
-        onRequestClose={() => sheet.close()}
+        close={() => sheet.close()}
         onDismiss={Platform.OS === 'ios' ? handOut : undefined}
+        testID="file-sheet"
+        style={styles.sheet}
       >
-        <Pressable style={styles.backdrop} accessible={false} onPress={() => sheet.close()} />
-        <View style={styles.sheet} testID="file-sheet">
-          {/* What it says scrolls, however long the name and large the text: Close stays on screen. */}
-          <ScrollView style={styles.said} contentContainerStyle={styles.saidInside}>
-            <Text style={styles.name} accessibilityRole="header">
-              {name}
-            </Text>
-            {body}
-          </ScrollView>
-          <View style={styles.buttons}>
-            {state?.state === 'ready' && (
-              <Button testID="file-sheet-share" label={words.files.share} onPress={share} />
-            )}
-            <Button
-              testID="file-sheet-close"
-              label={words.files.close}
-              quiet
-              onPress={() => sheet.close()}
-            />
-          </View>
+        {/* What it says scrolls, however long the name and large the text: Close stays on screen. */}
+        <ScrollView style={styles.said} contentContainerStyle={styles.saidInside}>
+          <Text style={styles.name} accessibilityRole="header">
+            {name}
+          </Text>
+          {body}
+        </ScrollView>
+        <View style={styles.buttons}>
+          {state?.state === 'ready' && (
+            <Button testID="file-sheet-share" label={words.files.share} onPress={share} />
+          )}
+          <Button
+            testID="file-sheet-close"
+            label={words.files.close}
+            quiet
+            onPress={() => sheet.close()}
+          />
         </View>
-      </Modal>
+      </BottomSheet>
     ),
   };
 }
 
 const useStyles = themed((colors) => ({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: {
-    maxHeight: '85%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingTop: space.medium,
-    paddingBottom: space.large,
     paddingHorizontal: space.edge,
     gap: space.medium,
   },

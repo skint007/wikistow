@@ -1,5 +1,6 @@
-// What a folder's or space's "…" lists on iOS, in the header's own menu
-// (#1518): the entries its sheet lists on Android (`NodeSheet`), in groups.
+// What a folder's or space's "…" lists on iOS, in the header's own menu,
+// and a press and hold on a row (#1518): the entries their sheet lists on
+// Android (`NodeSheet`), in groups.
 import type { Action, Offered } from '../manage';
 import type { Words } from '../words';
 import type { MenuEntry, SymbolName } from '../header-menu';
@@ -34,6 +35,13 @@ const PLACE: ReadonlySet<string> = new Set([
  */
 export const runsUnseen = (start: Action | undefined): boolean =>
   start === 'sortByName' || start === 'moveUp' || start === 'moveDown';
+
+/**
+ * What a row's own menu offers: while **Filter pages** hides the rows
+ * around it, nothing that would step past rows not shown (#1245).
+ */
+export const rowOffers = (offered: readonly Offered[], filtered: boolean): readonly Offered[] =>
+  filtered ? offered.filter(({ action }) => action !== 'moveUp' && action !== 'moveDown') : offered;
 
 export function placeSections({
   words,
