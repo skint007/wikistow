@@ -483,9 +483,11 @@ function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Re
     enabled: tools.online,
   });
   const { recheck } = tools;
+  // Once, by the list, which stays under the row's own screen, not by both.
+  const listed = useOpenRow() === null;
   useEffect(() => {
-    if (state.error) heard(recheck, state.error);
-  }, [state.error, recheck]);
+    if (listed && state.error) heard(recheck, state.error);
+  }, [listed, state.error, recheck]);
   // Kept while You is shown, not with this screen: going back, by a slip of
   // the thumb too, loses neither a setup under way nor codes not yet saved.
   const [setup, setSetup] = useTabState<TwoFactorSetup | null>('two-factor-setup', null);
@@ -756,20 +758,22 @@ function Passkeys({ tools }: { tools: SecurityTools }) {
       ),
   });
   const { recheck } = tools;
+  const listed = useOpenRow() === null;
   useEffect(() => {
-    if (list.error) heard(recheck, list.error);
-  }, [list.error, recheck]);
+    if (listed && list.error) heard(recheck, list.error);
+  }, [listed, list.error, recheck]);
   // One added in the browser shows once the person is back.
   useEffect(() => {
+    if (!listed) return undefined;
     const listening = AppState.addEventListener('change', (now) => {
       if (now === 'active') void queries.invalidateQueries({ queryKey: PASSKEYS });
     });
     return () => listening.remove();
-  }, [queries]);
+  }, [listed, queries]);
   // Kept while You is shown: one at a time, and its failure said, after going back too.
   const [removing, setRemoving] = useTabState<string | null>('passkey-removing', null);
   const [problem, setProblem] = useTabState<string | null>('passkey-problem', null);
-  const [noBrowser, setNoBrowser] = useState(false);
+  const [noBrowser, setNoBrowser] = useTabState('passkey-no-browser', false);
   const remove = async (id: string) => {
     // What it changes is the server's: offline it waits, as on the web.
     if (removing || !tools.online) return;
@@ -861,9 +865,10 @@ function Apps({ tools }: { tools: SecurityTools }) {
   const api = securityApi(tools.session, tools.send);
   const list = useQuery({ queryKey: APPS, queryFn: () => listApps(api), enabled: tools.online });
   const { recheck } = tools;
+  const listed = useOpenRow() === null;
   useEffect(() => {
-    if (list.error) heard(recheck, list.error);
-  }, [list.error, recheck]);
+    if (listed && list.error) heard(recheck, list.error);
+  }, [listed, list.error, recheck]);
   // Kept while You is shown, as a passkey's removal is.
   const [ending, setEnding] = useTabState<string | null>('app-ending', null);
   const [problem, setProblem] = useTabState<string | null>('app-problem', null);

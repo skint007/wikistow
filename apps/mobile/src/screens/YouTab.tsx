@@ -480,7 +480,8 @@ function YouList({ tools, pages, you, keep }: Omit<YouProps, 'offline'>) {
         <LinkRow
           testID="account-server"
           label={words.account.server}
-          value={you.server.replace(/^https:\/\//, '')}
+          // Whole, however long: nothing else says it here.
+          detail={you.server}
           icon={ICONS.server}
         />
       </SettingsSection>
