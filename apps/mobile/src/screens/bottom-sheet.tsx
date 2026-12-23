@@ -18,11 +18,8 @@ export type BottomSheetProps = {
   close: () => void;
   /** Not to be closed now, as while what it does runs. */
   held?: boolean;
-  /**
-   * What the backdrop says to a screen reader; none where the sheet has a
-   * button of its own that closes it.
-   */
-  closeLabel?: string;
+  /** What the backdrop says to a screen reader, where it is read out. */
+  closeLabel?: string | undefined;
   /** Holds a field to type in: it rises with the keyboard. */
   typed?: boolean;
   /** As tall as the screen allows whatever it holds, as a list to search. */
@@ -31,7 +28,9 @@ export type BottomSheetProps = {
   onDismiss?: (() => void) | undefined;
   testID?: string;
   role?: 'menu';
-  /** For what the sheet holds, as its padding; never its background. */
+  /** How dark what is behind it goes, on Android; iOS's own does that itself. */
+  dim?: number;
+  /** What it holds, and Android's height and padding; iOS's own has those of the system. */
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 };
@@ -45,6 +44,7 @@ export function BottomSheet({
   onDismiss,
   testID,
   role,
+  dim = 0.4,
   style,
   children,
 }: BottomSheetProps) {
@@ -63,7 +63,7 @@ export function BottomSheet({
     >
       <KeyboardAvoidingView style={styles.frame} behavior="padding" enabled={typed}>
         <Pressable
-          style={styles.backdrop}
+          style={[styles.backdrop, { backgroundColor: `rgba(0, 0, 0, ${dim})` }]}
           {...(closeLabel ? { accessibilityLabel: closeLabel } : { accessible: false })}
           onPress={leave}
         />
@@ -83,7 +83,7 @@ export function BottomSheet({
 
 const useStyles = themed((colors) => ({
   frame: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
+  backdrop: { flex: 1 },
   sheet: {
     maxHeight: '85%',
     backgroundColor: colors.card,

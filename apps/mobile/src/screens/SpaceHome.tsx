@@ -1020,7 +1020,7 @@ const useStyles = themed((colors) => ({
   },
   filter: { flex: 1, paddingVertical: 9, fontSize: 16, color: colors.foreground },
   empty: { fontSize: 15, color: colors.muted, textAlign: 'center', padding: space.large },
-  sheet: { paddingHorizontal: space.medium, gap: space.small },
+  sheet: { maxHeight: undefined, paddingHorizontal: space.medium, gap: space.small },
   sheetTitle: {
     fontSize: 17,
     fontWeight: '700',

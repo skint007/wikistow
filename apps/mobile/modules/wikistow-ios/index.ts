@@ -20,8 +20,16 @@ export const NativeContextMenu: ComponentType<
     fill?: ColorValue;
     onChoose: (event: NativeSyntheticEvent<{ key: string; scope: string }>) => void;
     onOpenItem: (event: NativeSyntheticEvent<{ scope: string }>) => void;
+    /** A pointer came over it, before any click. */
+    onHover: () => void;
   }
 > = requireNativeView('WikistowIos', 'ContextMenu');
 
-export const NativeSheet: ComponentType<ViewProps & { height: number; dark: boolean }> =
-  requireNativeView('WikistowIos', 'Sheet');
+export const NativeSheet: ComponentType<
+  ViewProps & {
+    height: number;
+    dark: boolean;
+    /** How much of its height can be seen, over the safe area and the keyboard. */
+    onRoom: (event: NativeSyntheticEvent<{ height: number }>) => void;
+  }
+> = requireNativeView('WikistowIos', 'Sheet');

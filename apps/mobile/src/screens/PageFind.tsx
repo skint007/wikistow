@@ -39,7 +39,13 @@ export function ContentsSheet({
   }, [open, go]);
   const top = Math.min(...headings.map((heading) => heading.level));
   return (
-    <BottomSheet visible={open} close={close} testID="page-contents-sheet">
+    <BottomSheet
+      visible={open}
+      close={close}
+      testID="page-contents-sheet"
+      dim={0.3}
+      style={styles.sheet}
+    >
       <Text style={styles.title} accessibilityRole="header">
         {words.reader.contents}
       </Text>
@@ -170,6 +176,7 @@ export function FindBar({
 }
 
 const useStyles = themed((colors) => ({
+  sheet: { maxHeight: '70%', paddingBottom: space.large },
   title: {
     fontSize: 13,
     fontWeight: '700',

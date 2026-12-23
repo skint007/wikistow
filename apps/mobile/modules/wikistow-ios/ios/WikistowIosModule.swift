@@ -8,7 +8,7 @@ public final class WikistowIosModule: Module {
 
     View(ContextMenuView.self) {
       ViewName("ContextMenu")
-      Events("onChoose", "onOpenItem")
+      Events("onChoose", "onOpenItem", "onHover")
 
       Prop("scope") { (view, scope: String) in view.scope = scope }
       Prop("sections") { (view, sections: [[MenuEntry]]) in view.sections = sections }
@@ -17,6 +17,7 @@ public final class WikistowIosModule: Module {
 
     View(SheetView.self) {
       ViewName("Sheet")
+      Events("onRoom")
 
       Prop("height") { (view, height: Double) in view.height = height }
       Prop("dark") { (view, dark: Bool) in view.dark = dark }

@@ -8,6 +8,12 @@ import { useColors } from '../theme';
 
 export const HOLD_MENU = true;
 
+/**
+ * A row's own long press here: nothing, as the menu is the system's. Given
+ * all the same, so that a hold on a row with no menu isn't taken for a tap.
+ */
+export const heldRow = (_sheet: (() => void) | undefined) => () => {};
+
 const NONE: readonly (readonly NativeMenuEntry[])[] = [];
 
 export function HoldMenu({
@@ -46,7 +52,7 @@ export function HoldMenu({
       fill={colors.card}
       onTouchStart={ready}
       // A pointer's secondary click, on an iPad, comes with no touch first.
-      onPointerEnter={ready}
+      onHover={ready}
       onChoose={({ nativeEvent: chosen }) => {
         if (chosen.scope !== now.current.scope) return;
         // As it stands now: the menu may have been open a while.

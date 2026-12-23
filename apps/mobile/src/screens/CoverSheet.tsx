@@ -8,7 +8,7 @@ import type { BannerChoice, BannerPreset, CoverChanges, ShownCover } from '@wiki
 import type { IconMediaType } from '@wikistow/client/pictures';
 import { symbolWords } from '@wikistow/client/symbols';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { PRESET_COLOURS, PRESET_NAMES } from '../cover';
 import type { ReadyImage } from '../image-prep';
 import { space, themed, useColors } from '../theme';
@@ -209,7 +209,8 @@ export function CoverSheet({
     // Each choice is in the draft at once, as the web's: Close, never Cancel.
     <BottomSheet
       close={onClose}
-      closeLabel={words.files.close}
+      // iOS's has the button alone.
+      closeLabel={Platform.OS === 'ios' ? undefined : words.files.close}
       testID="cover-sheet"
       style={styles.sheet}
     >

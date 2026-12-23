@@ -19,10 +19,18 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
 
   let onChoose = EventDispatcher()
   let onOpenItem = EventDispatcher()
+  let onHover = EventDispatcher()
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     addInteraction(UIContextMenuInteraction(delegate: self))
+    // A pointer's secondary click opens the menu with no touch before it,
+    // which is when the entries are asked for otherwise.
+    addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered)))
+  }
+
+  @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
+    if recognizer.state == .began { onHover([:]) }
   }
 
   func contextMenuInteraction(

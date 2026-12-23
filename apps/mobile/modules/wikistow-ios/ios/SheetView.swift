@@ -2,8 +2,9 @@ import ExpoModulesCore
 import UIKit
 
 /// Put in a React Native `Modal` shown as a page sheet, makes the sheet as
-/// tall as what it holds, with the system's grabber and background. React
-/// Native shows the sheet, and knows no size for it but the whole screen.
+/// tall as what it holds, with the system's grabber and background, and says
+/// how much of it can be seen. React Native shows the sheet, and knows no
+/// size for it but the whole screen.
 final class SheetView: ExpoView {
   /// What the sheet holds, in points, the safe area below it left out.
   var height: Double = 0 {
@@ -16,9 +17,55 @@ final class SheetView: ExpoView {
 
   private static let own = UISheetPresentationController.Detent.Identifier("content")
 
+  /// The height that can be seen: over the safe area, and the keyboard.
+  let onRoom = EventDispatcher()
+  private var room: CGFloat = -1
+  private var keyboard: CGRect?
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    for name in [
+      UIResponder.keyboardDidShowNotification, UIResponder.keyboardDidChangeFrameNotification,
+      UIResponder.keyboardWillHideNotification,
+    ] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(keyboardMoved), name: name, object: nil)
+    }
+  }
+
+  @objc private func keyboardMoved(_ note: Notification) {
+    let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+    keyboard = note.name == UIResponder.keyboardWillHideNotification ? nil : end
+    measure()
+  }
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
     apply(animated: false)
+    measure()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    measure()
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    measure()
+  }
+
+  private func measure() {
+    guard let window, bounds.height > 0 else { return }
+    var covered = safeAreaInsets.bottom
+    if let keyboard {
+      let over = convert(window.convert(keyboard, from: nil), from: window)
+      covered = max(covered, bounds.maxY - over.minY)
+    }
+    let now = max(0, (bounds.height - covered).rounded(.down))
+    if now == room { return }
+    room = now
+    onRoom(["height": now])
   }
 
   private var controller: UIViewController? {

@@ -11,11 +11,11 @@ import { isolated, type PlaceRow } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { BottomSheet } from './bottom-sheet';
-import { HOLD_MENU, HoldMenu } from './context-menu';
+import { heldRow, HOLD_MENU, HoldMenu } from './context-menu';
 import { ACTION_SYMBOLS } from './native-header';
 import type { PagesTools } from './PagesTab';
 import { Picture } from './Picture';
-import { actionLabel, useSpaceOrder } from './SpaceScreens';
+import { actionLabel, useSpaceOrder, useSpaceOrders } from './SpaceScreens';
 
 /** A place's tile: its image, else its icon, else its emoji or initials, as the spaces list drew it. */
 export function PlaceTile({ row, size }: { row: PlaceRow; size: number }) {
@@ -61,6 +61,7 @@ export function SpaceSwitcher({
   const styles = useStyles();
   const colors = useColors();
   const { words } = tools;
+  const orders = useSpaceOrders(tools);
   // The space whose Move up and Move down show, from a long press on its row.
   const [ordering, setOrdering] = useState<PlaceRow | null>(null);
   return (
@@ -94,6 +95,7 @@ export function SpaceSwitcher({
               <OrderMenu
                 key={row.key}
                 tools={tools}
+                orders={orders}
                 row={row}
                 open={() => pick(row)}
                 failed={close}
@@ -175,7 +177,7 @@ function PlaceLine({
         onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) =>
           nativeEvent.actionName === 'longpress' ? onLongPress() : onPress(),
         // iOS's own menu opens for the hold (`OrderMenu`).
-        onLongPress: HOLD_MENU ? undefined : onLongPress,
+        onLongPress: heldRow(onLongPress),
       })}
       onPress={onPress}
       style={({ pressed }) => [styles.line, (pressed || current) && styles.pressed]}
@@ -199,21 +201,23 @@ function PlaceLine({
 /** The same on iOS, in the menu a press and hold on the space's row opens (#1518). */
 function OrderMenu({
   tools,
+  orders,
   row,
   open,
   failed,
   children,
 }: {
   tools: PagesTools;
+  orders: ReturnType<typeof useSpaceOrders>;
   row: PlaceRow;
   open: () => void;
   /** A move refused: the switcher goes, so the notice saying so isn't behind it. */
   failed: () => void;
   children: ReactNode;
 }) {
-  const { offers, move } = useSpaceOrder(tools, row.spaceId as SpaceId);
+  const spaceId = row.spaceId as SpaceId;
   const sections = () => [
-    offers.flatMap(({ action, held }) =>
+    orders.offers(spaceId).flatMap(({ action, held }) =>
       action === 'moveUp' || action === 'moveDown'
         ? [
             {
@@ -221,7 +225,7 @@ function OrderMenu({
               label: actionLabel(tools.words, action),
               symbol: ACTION_SYMBOLS[action],
               why: held && tools.words.manage.needsConnection,
-              run: () => void move(action).then((moved) => moved || failed()),
+              run: () => void orders.move(spaceId, action).then((moved) => moved || failed()),
             },
           ]
         : [],
@@ -302,7 +306,7 @@ function OrderStep({
 
 const useStyles = themed((colors) => ({
   grow: { flex: 1 },
-  sheet: { paddingHorizontal: space.small },
+  sheet: { maxHeight: '80%', paddingHorizontal: space.small, paddingTop: space.small },
   lines: { gap: 2, paddingBottom: space.small },
   section: {
     fontSize: 13,

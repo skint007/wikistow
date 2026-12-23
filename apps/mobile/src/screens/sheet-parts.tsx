@@ -62,11 +62,12 @@ const HostLeave = createContext<{
  * step, as `PageBar` waits for its menu to go for.
  */
 export function SheetHost({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   const leave = useRef(() => {});
   const [held, hold] = useState(false);
   const host = useMemo(() => ({ leave, hold }), []);
   return (
-    <BottomSheet close={() => leave.current()} held={held}>
+    <BottomSheet close={() => leave.current()} held={held} dim={0.3} style={styles.sheet}>
       <HostLeave.Provider value={host}>{children}</HostLeave.Provider>
     </BottomSheet>
   );
@@ -156,7 +157,14 @@ export function Sheet({
     );
   }
   return (
-    <BottomSheet close={onClose} held={held} typed={typed} testID={testID}>
+    <BottomSheet
+      close={onClose}
+      held={held}
+      typed={typed}
+      testID={testID}
+      dim={0.3}
+      style={styles.sheet}
+    >
       {inside}
     </BottomSheet>
   );
@@ -214,6 +222,7 @@ export const useSheetStyles = themed((colors) => ({
 }));
 
 const useStyles = themed((colors) => ({
+  sheet: { paddingBottom: space.large },
   step: { flexShrink: 1 },
   header: {
     flexDirection: 'row',

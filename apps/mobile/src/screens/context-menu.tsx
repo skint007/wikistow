@@ -6,6 +6,9 @@ import type { MenuEntry } from '../header-menu';
 /** Whether a press and hold opens the system's menu, in place of a sheet. */
 export const HOLD_MENU = false;
 
+/** What a long press on a row does: opens its sheet. */
+export const heldRow = (sheet: (() => void) | undefined) => sheet;
+
 export function HoldMenu({
   children,
 }: {

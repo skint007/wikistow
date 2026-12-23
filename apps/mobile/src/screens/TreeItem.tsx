@@ -13,7 +13,7 @@ import type { TreeRow } from '../tree-rows';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import type { MenuEntry } from '../header-menu';
-import { HOLD_MENU, HoldMenu } from './context-menu';
+import { heldRow, HoldMenu } from './context-menu';
 import { usePageIcon } from './page-icon';
 import type { PagesTools } from './PagesTab';
 import { Picture, SymbolIcon } from './Picture';
@@ -88,7 +88,7 @@ export function TreeItem({
           nativeEvent.actionName === 'longpress' ? onLongPress() : onPress()
         }
         onPress={onPress}
-        onLongPress={HOLD_MENU ? undefined : onLongPress}
+        onLongPress={heldRow(onLongPress)}
         style={({ pressed }) => [
           styles.row,
           // Under an open folder, as the web's tree indents it. Only so far,

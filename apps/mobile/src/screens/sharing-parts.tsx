@@ -490,6 +490,8 @@ export function useSheet(
       onDismiss={runChosen}
       role="menu"
       testID="sharing-sheet"
+      dim={0.3}
+      style={styles.sheet}
     >
       <ScrollView>
         {open?.title ? <Text style={styles.sheetTitle}>{open.title}</Text> : null}
@@ -1777,6 +1779,7 @@ export const useStyles = themed((colors) => ({
     gap: space.small,
     paddingVertical: space.small,
   },
+  sheet: { maxHeight: '70%', paddingTop: space.small, paddingBottom: space.large },
   sheetTitle: {
     fontSize: 13,
     color: colors.muted,

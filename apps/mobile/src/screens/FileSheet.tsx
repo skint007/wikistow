@@ -320,6 +320,7 @@ export function useFileSheet(
         close={() => sheet.close()}
         onDismiss={Platform.OS === 'ios' ? handOut : undefined}
         testID="file-sheet"
+        dim={0.3}
         style={styles.sheet}
       >
         {/* What it says scrolls, however long the name and large the text: Close stays on screen. */}
@@ -347,6 +348,7 @@ export function useFileSheet(
 
 const useStyles = themed((colors) => ({
   sheet: {
+    paddingBottom: space.large,
     paddingHorizontal: space.edge,
     gap: space.medium,
   },

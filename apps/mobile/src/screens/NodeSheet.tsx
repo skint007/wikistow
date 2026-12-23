@@ -395,10 +395,7 @@ function ExtraLine({ item, busy, close }: { item: ExtraItem; busy: boolean; clos
 
 const useStyles = themed((colors) => ({
   grow: { flex: 1 },
-  sheet: {
-    paddingHorizontal: space.medium,
-    gap: space.medium,
-  },
+  sheet: { maxHeight: '80%', paddingHorizontal: space.medium, gap: space.medium },
   lines: { gap: space.small },
   title: { fontSize: 17, fontWeight: '700', color: colors.foreground, marginBottom: space.small },
   item: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.small },

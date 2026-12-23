@@ -100,7 +100,8 @@ export function EmojiSheet({
   return (
     <BottomSheet
       close={onClose}
-      closeLabel={words.edit.cancel}
+      // iOS's has Cancel alone.
+      closeLabel={Platform.OS === 'ios' ? undefined : words.edit.cancel}
       typed
       tall
       testID="emoji-sheet"

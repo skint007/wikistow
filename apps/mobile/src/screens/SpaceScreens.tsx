@@ -836,13 +836,28 @@ export function useSpaceOrder(
   /** False where it was refused, and the old order put back, the notice saying so. */
   move: (action: 'moveUp' | 'moveDown') => Promise<boolean>;
 } {
+  const orders = useSpaceOrders(tools);
+  return {
+    offers: orders.offers(spaceId),
+    waiting: orders.waiting(spaceId),
+    move: (action) => orders.move(spaceId, action),
+  };
+}
+
+/** The same for all of the spaces at once, each worked out as it is asked for. */
+export function useSpaceOrders(tools: PagesTools): {
+  offers: (spaceId: SpaceId) => readonly SpaceOffer[];
+  waiting: (spaceId: SpaceId) => boolean;
+  move: (spaceId: SpaceId, action: 'moveUp' | 'moveDown') => Promise<boolean>;
+} {
   const queries = useQueryClient();
   const { homeId, asking } = useHomeSpace(tools);
   const offline = useOffline(tools);
-  const spaces = queries.getQueryData<Space[]>(SPACES_KEY) ?? [];
-  const index = spaces.findIndex((each) => each.id === spaceId);
-  const offers =
-    index < 0
+  const listed = () => queries.getQueryData<Space[]>(SPACES_KEY) ?? [];
+  const offers = (spaceId: SpaceId) => {
+    const spaces = listed();
+    const index = spaces.findIndex((each) => each.id === spaceId);
+    return index < 0
       ? []
       : orderOffers({
           index,
@@ -850,11 +865,13 @@ export function useSpaceOrder(
           homeFirst: homeId === undefined ? null : spaces[0]?.id === homeId,
           offline,
         });
+  };
   // While the home space is being asked, the sheet waits for it: nothing
   // moves to or from the first place until it is known.
   // A failed ask leaves it unknown: what doesn't touch the first place is offered.
-  const waiting = asking && !offline && index >= 0;
-  const move = async (action: 'moveUp' | 'moveDown') => {
+  const waiting = (spaceId: SpaceId) =>
+    asking && !offline && listed().some((each) => each.id === spaceId);
+  const move = async (spaceId: SpaceId, action: 'moveUp' | 'moveDown') => {
     const step = action === 'moveUp' ? -1 : 1;
     const before = queries.getQueryData<Space[]>(SPACES_KEY);
     const from = before?.findIndex((each) => each.id === spaceId) ?? -1;
