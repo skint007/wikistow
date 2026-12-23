@@ -46,7 +46,6 @@
     "withCheck": "Mit {{check}} entsperren",
     "prompt": "Entsperre deinen WikiStow-Tresor",
     "recover": "Passphrase vergessen? Verwende deinen Wiederherstellungsschlüssel im Browser.",
-    "open": "Dein Tresor ist offen.",
     "lock": "Tresor sperren",
     "notKept": "Dieses Telefon konnte den Schlüssel hinter {{check}} nicht speichern. Gib nächstes Mal deine Passphrase ein.",
     "notForgotten": "Dieses Telefon konnte den Schlüssel hinter {{check}} nicht vergessen. Versuch es noch einmal.",
@@ -155,6 +154,7 @@
     "leaveEditor": "Du bearbeitest gerade eine Seite. Verlasse zuerst den Editor und öffne dann diese."
   },
   "keep": {
+    "title": "Offline und Suche",
     "name": "Für offline behalten",
     "explanation": "Jede Seite oder nur die Seiten, die du hier öffnest. Seiten bleiben auf diesem Gerät lesbar, nachdem jemand deinen Zugriff entfernt hat, bis die App wieder online ist.",
     "every": "Jede Seite",
@@ -551,8 +551,6 @@
   },
   "security": {
     "title": "Anmeldung",
-    "note": "Wie du dich anmeldest, und wo du angemeldet bist",
-    "open": "Öffnen",
     "close": "Schließen",
     "loading": "Wird geladen…",
     "loadFailed": "Konnte nicht geladen werden. Versuche es erneut.",
@@ -654,7 +652,6 @@
   },
   "vaultKeys": {
     "title": "Tresor und Schlüssel",
-    "note": "Deinen Tresor sperren, und die Schlüssel, die ihn öffnen",
     "idle": "Bei Inaktivität sperren",
     "idleNote": "Sperrt den Tresor, wenn niemand WikiStow verwendet. Was du tippst, wird vorher gespeichert.",
     "idleOff": "Aus",
@@ -673,7 +670,7 @@
     "changePassphrase": "Passphrase ändern",
     "changing": "Wird geändert…",
     "changed": "Deine Passphrase ist geändert, und deine anderen Geräte sind abgemeldet.",
-    "changedForgot": "Deine Passphrase ist geändert, und deine anderen Geräte sind abgemeldet. Dieses Telefon entsperrt nicht mehr mit {{check}}: Schalte es unter deinem geöffneten Tresor wieder ein.",
+    "changedForgot": "Deine Passphrase ist geändert, und deine anderen Geräte sind abgemeldet. Dieses Telefon entsperrt nicht mehr mit {{check}}: Schalte es unter „Tresor und Schlüssel“ wieder ein.",
     "stale": "Dein Tresor hat sich inzwischen auf einem anderen Gerät geändert, deshalb wurde deine Passphrase nicht geändert. Sperre deinen Tresor, entsperre ihn mit der Passphrase, die er jetzt verlangt, und versuche es erneut.",
     "signedOut": "Du wurdest abgemeldet, deshalb wurde deine Passphrase hier nicht geändert. Wenn du sie auf einem anderen Gerät geändert hast, melde dich wieder an und entsperre mit dieser.",
     "unknown": "Der Server hat nicht geantwortet, daher weiß WikiStow nicht, ob deine Passphrase geändert wurde. Lass deinen Tresor offen und ändere sie erneut, sobald du wieder online bist.",
@@ -1550,7 +1547,6 @@
   },
   "you": {
     "title": "Konto",
-    "note": "Wie andere dich sehen, und deine E-Mail-Adresse",
     "name": "Name",
     "nameExplanation": "Andere sehen ihn, wenn sie etwas mit dir teilen. Niemand sonst auf diesem Server kann denselben Namen verwenden.",
     "nameLabel": "Neuer Name",
@@ -1593,12 +1589,10 @@
   },
   "look": {
     "title": "Darstellung",
-    "note": "Wie WikiStow aussieht, und seine Sprache",
     "language": "Sprache",
     "languageExplanation": "Die Sprache, in der WikiStow seine Menüs, Schaltflächen und Meldungen zeigt, auf jedem Gerät, auf dem du dich anmeldest. System verwendet die Sprache deines Geräts. Deine Seiten bleiben in der Sprache, in der du sie geschrieben hast.",
     "languageSystem": "System",
     "languageSystemState": "Folgt deinem Gerät: {{language}}",
-    "languageState": "Folgt deinem Konto, auf jedem Gerät",
     "languageUnsaved": "Nur auf diesem Gerät: Die Wahl konnte nicht in deinem Konto gespeichert werden.",
     "languageRetry": "Erneut versuchen",
     "machine": "Maschinell übersetzt.",
@@ -1606,7 +1600,6 @@
     "improve": "Hilf mit, sie zu verbessern",
     "palette": "Farbschema",
     "paletteExplanation": "Hell, Mitternachtsschiefer, Warme Kohle oder OLED-Schwarz, oder was dein System verwendet. Es folgt deinem Konto, auf jedem Gerät.",
-    "paletteState": "Folgt deinem Konto, auf jedem Gerät",
     "system": "System",
     "light": "Hell",
     "slate": "Mitternachtsschiefer",

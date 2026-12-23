@@ -5,8 +5,11 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  createContext,
+  use,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -44,7 +47,15 @@ import { sessionFetch, type Session } from '../session';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { dayOf, Hint, LabelledField, Notice, SettingRow, SettingsSection } from './settings-parts';
+import {
+  dayOf,
+  Hint,
+  LabelledField,
+  Notice,
+  SettingRow,
+  SettingsSection,
+  useOpenRow,
+} from './settings-parts';
 import { shown } from '../pages';
 
 /** What the sign-in settings need from the account screen. */
@@ -285,14 +296,52 @@ export function useReauth(tools: SecurityTools): {
 }
 
 /**
- * The sign-in settings, under You. Drawn only while You is shown: leaving
- * it drops everything typed, a two-factor setup's key and new backup codes,
- * and a prompt still asking (which answers no), all at once, and nothing
- * that answers after shows anywhere. The changes under way go on, one at a
- * time (`turns`), and the section drawn again joins them.
+ * The sign-in settings, under You. An open row is drawn only while its
+ * screen is shown: leaving it drops everything typed and a prompt still
+ * asking (which answers no), and nothing that answers after shows
+ * anywhere. A two-factor setup's key and new backup codes stay until You is
+ * left (`HeldTwoFactor`). The changes under way go on, one at a time
+ * (`turns`), and the row opened again joins them.
  */
 export function SignInSettings({ tools }: { tools: SecurityTools }) {
-  return useIsFocused() ? <SignInSection tools={tools} /> : null;
+  const listed = useOpenRow() === null;
+  return useIsFocused() || listed ? <SignInSection tools={tools} /> : null;
+}
+
+/** A two-factor setup under way, and backup codes just issued. */
+type TwoFactorHeld = { setup: TwoFactorSetup | null; codes: string[] | null };
+const NONE_HELD: TwoFactorHeld = { setup: null, codes: null };
+const HeldContext = createContext<{
+  held: TwoFactorHeld;
+  /** Counts the times You was left: an answer from before the last is dropped. */
+  visit: () => number;
+  change: (visit: number, next: Partial<TwoFactorHeld>) => void;
+}>({ held: NONE_HELD, visit: () => 0, change: () => {} });
+
+/**
+ * Keeps what Two-factor sign-in shows once while You is `shown`, so going
+ * back to the list, by a slip of the thumb too, loses neither a setup under
+ * way nor codes not yet saved. Another tab takes them away at once.
+ */
+export function HeldTwoFactor({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const [held, setHeld] = useState(NONE_HELD);
+  const visits = useRef(0);
+  useEffect(() => {
+    if (shown) return;
+    visits.current += 1;
+    setHeld(NONE_HELD);
+  }, [shown]);
+  const value = useMemo(
+    () => ({
+      held: shown ? held : NONE_HELD,
+      visit: () => visits.current,
+      change: (visit: number, next: Partial<TwoFactorHeld>) => {
+        if (visit === visits.current) setHeld((now) => ({ ...now, ...next }));
+      },
+    }),
+    [held, shown],
+  );
+  return <HeldContext value={value}>{children}</HeldContext>;
 }
 
 function SignInSection({ tools }: { tools: SecurityTools }) {
@@ -300,7 +349,7 @@ function SignInSection({ tools }: { tools: SecurityTools }) {
   const w = words.security;
   const { withReauth, prompt } = useReauth(tools);
   return (
-    <SettingsSection title={w.title} note={w.note} testID="sign-in-settings">
+    <SettingsSection testID="sign-in-settings">
       <ChangePassword tools={tools} />
       <TwoFactor tools={tools} withReauth={withReauth} />
       <Passkeys tools={tools} />
@@ -358,13 +407,7 @@ function ChangePassword({ tools }: { tools: SecurityTools }) {
   const w = tools.words.security;
   const guard = useGuard(tools.turns.password);
   return (
-    <SettingRow
-      name={w.password}
-      state={w.passwordState}
-      testID="row-password"
-      openLabel={w.open}
-      closeLabel={w.close}
-    >
+    <SettingRow name={w.password} state={w.passwordState} testID="row-password">
       <PasswordForm tools={tools} guard={guard} />
     </SettingRow>
   );
@@ -483,11 +526,12 @@ function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Re
   useEffect(() => {
     if (state.error) heard(recheck, state.error);
   }, [state.error, recheck]);
-  // Kept while You is shown, so a setup under way and new backup codes stay
-  // if the row is closed before they're finished or saved. Leaving You takes
-  // the section away, and them with it (`SignInSettings`).
-  const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
-  const [codes, setCodes] = useState<string[] | null>(null);
+  // Kept while You is shown (`HeldTwoFactor`), not with this screen.
+  const { held, visit, change } = use(HeldContext);
+  const { setup, codes } = held;
+  const [mine] = useState(visit);
+  const setSetup = (next: TwoFactorSetup | null) => change(mine, { setup: next });
+  const setCodes = (next: string[] | null) => change(mine, { codes: next });
   const guard = useGuard(tools.turns.twoFactor);
   const enabled = state.data === true;
   const stateText = state.isPending
@@ -500,13 +544,7 @@ function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Re
         ? w.twoFactorOn
         : w.twoFactorOff;
   return (
-    <SettingRow
-      name={w.twoFactor}
-      state={stateText}
-      testID="row-two-factor"
-      openLabel={w.open}
-      closeLabel={w.close}
-    >
+    <SettingRow name={w.twoFactor} state={stateText} testID="row-two-factor">
       {/* Whatever the status does: codes just issued are shown until You is left. */}
       {codes && (
         <View style={styles.box} testID="backup-codes">
@@ -801,8 +839,6 @@ function Passkeys({ tools }: { tools: SecurityTools }) {
               : filled(w.passkeysCount, { number: (count ?? 0).toLocaleString() })
       }
       testID="row-passkeys"
-      openLabel={w.open}
-      closeLabel={w.close}
     >
       <Hint>{w.passkeysNote}</Hint>
       <Offline tools={tools} />
@@ -895,8 +931,6 @@ function Apps({ tools }: { tools: SecurityTools }) {
               : filled(w.appsCount, { number: (count ?? 0).toLocaleString() })
       }
       testID="row-apps"
-      openLabel={w.open}
-      closeLabel={w.close}
     >
       <Hint>{w.appsNote}</Hint>
       <Offline tools={tools} />

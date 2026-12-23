@@ -22,7 +22,7 @@ import { ActivityIndicator, AppState, Platform, Switch, Text, TextInput, View } 
 import { securityApi } from '../account-security';
 import { PROBE_MS, type Connection } from '../connection';
 import type { SecretText, Session } from '../session';
-import { InTheme, space, themed, useColors } from '../theme';
+import { space, themed, useColors } from '../theme';
 import {
   checkKept,
   forget,
@@ -78,7 +78,7 @@ import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
 import { keepEditsBeforeLock, settleEdits } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
-import { Hint, Notice as NoticeLine } from './settings-parts';
+import { Hint, Notice as NoticeLine, SwitchRow } from './settings-parts';
 import { onActivity } from '../activity';
 import { finishLanded, HeldRotation, sameKeyring, type RotationOutcome } from '../replace-keys';
 
@@ -200,7 +200,19 @@ type State =
  */
 export interface VaultFrame {
   locked(card: ReactNode): ReactNode;
-  open(vault: OpenVault, card: ReactNode): ReactNode;
+  open(vault: OpenVault, parts: VaultParts): ReactNode;
+}
+
+/** What the You tab shows of the open vault (#1526), each where it belongs. */
+export interface VaultParts {
+  /** What the vault has to say, such as what a passphrase change came to; null for nothing. */
+  notices: ReactNode;
+  /** The face or finger switch, where the phone has a check. */
+  remember: ReactNode;
+  /** **Lock vault**, which waits (`busy`) for a key change in flight. */
+  lock: { busy: boolean; run: () => void };
+  /** The recent-sign-in prompt of the vault's own changes: over the whole tab. */
+  prompt: ReactNode;
 }
 
 /** What the open app works with. */
@@ -1819,47 +1831,41 @@ export function VaultPanel({
           },
         },
       },
-      // Drawn in the palette where it shows: under You, a plugin theme's (#1270).
-      <InTheme use={useStyles}>
-        {(styles) => (
-          <View style={styles.card}>
-            <Text testID="vault-open" style={styles.title}>
-              {words.unlock.open}
-            </Text>
-            {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
-            {said &&
-              (said.tone === 'problem' ? (
-                <Problem>{said.text}</Problem>
-              ) : (
-                <NoticeLine testID="vault-change-outcome">{said.text}</NoticeLine>
-              ))}
-            {check && (
-              <Remember
-                testID="remember-open"
-                label={filled(words.unlock.remember, { check: checkName })}
-                value={state.remembered}
-                disabled={state.busy || landedOn.current === open}
-                onChange={(on) => void setRemembered(on)}
-              />
-            )}
-            <Button
-              testID="lock"
-              quiet
-              label={words.unlock.lock}
-              // Waits for a key change in flight, as a lock by itself does.
-              busy={lockingByHand}
-              onPress={() => {
-                if (lockingByHand) return;
-                setLockingByHand(true);
-                void lockWhenQuiet(() =>
-                  settleEdits(() => askToDrop(words, words.edit.lockUnsaved)),
-                ).finally(() => setLockingByHand(false));
-              }}
-            />
-            {!rotationScreen && prompt}
-          </View>
-        )}
-      </InTheme>,
+      {
+        notices:
+          state.notice || said ? (
+            <>
+              {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
+              {said &&
+                (said.tone === 'problem' ? (
+                  <Problem>{said.text}</Problem>
+                ) : (
+                  <NoticeLine testID="vault-change-outcome">{said.text}</NoticeLine>
+                ))}
+            </>
+          ) : null,
+        remember: check && (
+          <SwitchRow
+            testID="remember-open"
+            name={filled(words.unlock.remember, { check: checkName })}
+            value={state.remembered}
+            disabled={state.busy || landedOn.current === open}
+            onChange={(on) => void setRemembered(on)}
+          />
+        ),
+        lock: {
+          // Waits for a key change in flight, as a lock by itself does.
+          busy: lockingByHand,
+          run: () => {
+            if (lockingByHand) return;
+            setLockingByHand(true);
+            void lockWhenQuiet(() =>
+              settleEdits(() => askToDrop(words, words.edit.lockUnsaved)),
+            ).finally(() => setLockingByHand(false));
+          },
+        },
+        prompt: rotationScreen ? null : prompt,
+      },
     );
     return (
       // Every touch in the open app counts as someone using it (`AutoLock`):

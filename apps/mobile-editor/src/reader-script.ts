@@ -27,7 +27,9 @@
 // { type: 'went', id } for a link to a heading of the page followed, and
 // { type: 'left' } once the person touches the page, or goes elsewhere
 // in it, after being sent to a heading (`reader-heading.ts` in the app),
-// and { type: 'tick', offset, checked, at } as a task's box is tapped.
+// { type: 'tick', offset, checked, at } as a task's box is tapped, and
+// { type: 'picture', id | src, alt } for a tap on a picture drawn smaller
+// than it is: the attachment it is, or a diagram's own image.
 // Each names the read the document was made from (`read`).
 //
 // Passages are read from the page's own text by the web's rules
@@ -37,6 +39,7 @@ import { findQuote, quoteAt, type QuoteText } from '@wikistow/client/passages';
 import { offsetsOf, pointAt, rangeOf, readOwnText, selectedIn } from '@/comments/own-text';
 import type { FindSession } from '@/page/find/findable';
 import { pageText } from '@/page/find/page-text';
+import { drawnSmaller } from './reader-pictures';
 import { openSectionsAround } from './reader-sections';
 
 type Reader = {
@@ -121,6 +124,19 @@ document.addEventListener(
   },
   true,
 );
+
+// A picture drawn smaller than it is opens alone (#1527). One in a link
+// follows it, and one in a section's summary opens the section.
+document.addEventListener('click', (event) => {
+  const picture = event.target instanceof HTMLImageElement ? event.target : null;
+  if (!picture?.matches('img[data-picture], .diagram img')) return;
+  if (picture.closest('a[href], button, label, summary')) return;
+  const { width, height } = picture.getBoundingClientRect();
+  const natural = { width: picture.naturalWidth, height: picture.naturalHeight };
+  if (!drawnSmaller(natural, { width, height })) return;
+  const id = picture.getAttribute('data-picture');
+  post({ type: 'picture', ...(id === null ? { src: picture.src } : { id }), alt: picture.alt });
+});
 
 const copied = new Map<Element, ReturnType<typeof setTimeout>>();
 reader.wikistowCopied = (at, said) => {

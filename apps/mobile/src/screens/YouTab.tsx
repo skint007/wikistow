@@ -1,25 +1,28 @@
-// The You tab as a stack (#1267): its settings on the first screen, and the
-// screens it opens, such as Administration's, the plugins' (#1271) and
-// the agents' (#1266), pushed over them, as the web's Settings and admin
-// pages are pages of their own.
-import { Ionicons } from '@expo/vector-icons';
+// The You tab as a stack (#1267), laid out as Apple's Settings is (#1526):
+// its first screen is a short list, the account on top, and every row opens
+// a screen of its own: a group of settings, whose rows open theirs, or a
+// screen such as the agents' (#1266).
 import { useHeaderHeight } from '@react-navigation/elements';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import {
   createNativeStackNavigator,
   type NativeStackNavigationProp,
 } from '@react-navigation/native-stack';
+import Bot from 'lucide-react-native/icons/bot';
+import CloudDownload from 'lucide-react-native/icons/cloud-download';
+import KeyRound from 'lucide-react-native/icons/key-round';
+import Lock from 'lucide-react-native/icons/lock';
+import Megaphone from 'lucide-react-native/icons/megaphone';
+import Palette from 'lucide-react-native/icons/palette';
+import Puzzle from 'lucide-react-native/icons/puzzle';
+import Server from 'lucide-react-native/icons/server';
+import ShieldUser from 'lucide-react-native/icons/shield-user';
+import Sparkles from 'lucide-react-native/icons/sparkles';
+import UserRound from 'lucide-react-native/icons/user-round';
 import type { ShareId, SpaceId } from '@wikistow/contracts';
 import { useMemo, useState, type ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
 import { AdminAccountsScreen } from './AdminAccounts';
@@ -32,7 +35,8 @@ import { AgentKeysScreen, AgentRevokeScreen } from './AgentRevokeScreen';
 import { AgentsScreen } from './AgentsScreen';
 import { AiSettingsSection } from './AiSettings';
 import type { OneAtATime } from '../account-security';
-import type { SecurityTools } from './SignInSettings';
+import { Avatar } from './AccountSettings';
+import { HeldTwoFactor, type SecurityTools } from './SignInSettings';
 import { PagesToolsContext, type PagesTools } from './PagesTab';
 import {
   AboutPluginScreen,
@@ -41,6 +45,18 @@ import {
   PluginPaneScreen,
   ServerScreen,
 } from './PluginScreens';
+import {
+  LinkRow,
+  Listed,
+  SettingsPlaceProvider,
+  SettingsSection,
+  type RowIcon,
+  type SettingsPlace,
+} from './settings-parts';
+import { ShowPropertiesCard } from './ShowPropertiesCard';
+import type { VaultParts } from './VaultPanel';
+import { WaitingChanges } from './WaitingChanges';
+import { WhatsNewRow } from './WhatsNew';
 import { WorkshopBuilders, WorkshopChatScreen } from './WorkshopChatScreen';
 import { WorkshopReviewScreen, WorkshopShareScreen } from './WorkshopPeople';
 import { WorkshopDraftScreen, WorkshopScreen } from './WorkshopScreens';
@@ -48,8 +64,31 @@ import { stackTitle } from './stack-header';
 import { underTabBar } from './tab-bar';
 import { aboveTabBar } from './tab-screen';
 
+/** The groups of settings on the tab's first screen, each a screen of rows. */
+export type SettingsGroup =
+  | 'account'
+  | 'signIn'
+  | 'vault'
+  | 'appearance'
+  | 'offline'
+  | 'ai'
+  | 'plugins'
+  | 'admin';
+
+/** What the tab's first screen shows, and the groups' settings, from the account screen. */
+export type YouHome = Pick<VaultParts, 'notices' | 'prompt' | 'lock'> & {
+  account: { name: string; email: string; avatar: string | null };
+  server: string;
+  signOut: { label: string; busy: boolean; run: () => void };
+  sections: Record<'account' | 'signIn' | 'vault' | 'appearance', ReactNode>;
+};
+
 export type YouParams = {
   Home: undefined;
+  /** A group of settings (#1526): its rows, listed. */
+  Settings: { group: SettingsGroup };
+  /** One of a group's rows, open: what changes that setting, alone. */
+  Setting: { group: SettingsGroup; row: string; name: string };
   /** Administration's screens (#1267), for an administrator. */
   AdminAccounts: undefined;
   AdminInvitations: undefined;
@@ -102,22 +141,24 @@ export type YouTools = {
 
 const Stack = createNativeStackNavigator<YouParams>();
 
-/** The tab's own list runs under the tab bar (#1518). */
-const layout = aboveTabBar('Home');
+/** The tab's own lists run under the tab bar (#1518). */
+const layout = aboveTabBar('Home', 'Settings');
 
-/**
- * The You tab: `home` is its settings; the rest are pushed over them. The
- * plugins' screens load as the Pages tab's lists do, with its tools (`pages`).
- */
-export function YouTab({
-  tools,
-  pages,
-  home,
-}: {
+type YouProps = {
   tools: YouTools;
   pages: PagesTools;
-  home: ReactNode;
-}) {
+  you: YouHome;
+  /** The Offline and search group, and which pages it keeps, as its row says. */
+  offline: ReactNode;
+  keep: string;
+};
+
+/**
+ * The You tab. The plugins' screens load as the Pages tab's lists do, with
+ * its tools (`pages`).
+ */
+export function YouTab(props: YouProps) {
+  const { tools, pages } = props;
   const agentTools = useMemo(() => ({ pages, you: tools }), [pages, tools]);
   // The shares given new keys from each revocation's screens, for as long as the tab is.
   const [rotatedIds, setRotatedIds] = useState<ReadonlySet<string>>(new Set());
@@ -132,16 +173,29 @@ export function YouTab({
   return (
     <AgentToolsProvider value={agentTools}>
       <RotatedProvider value={rotated}>
-        <YouStack tools={tools} pages={pages} home={home} />
+        {/* The tab's own focus: whichever of its screens shows. */}
+        <HeldTwoFactor shown={useIsFocused()}>
+          <YouStack {...props} />
+        </HeldTwoFactor>
       </RotatedProvider>
     </AgentToolsProvider>
   );
 }
 
-function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; home: ReactNode }) {
+function YouStack({ tools, pages, you, offline, keep }: YouProps) {
   const colors = useColors();
   const { words } = tools;
   const w = words.plugins;
+  const titles: Record<SettingsGroup, string> = groupTitles(words);
+  const groups: Record<SettingsGroup, ReactNode> = {
+    ...you.sections,
+    appearance: <AppearanceGroup words={words}>{you.sections.appearance}</AppearanceGroup>,
+    offline,
+    ai: <AiSettingsSection tools={pages} you={tools} />,
+    plugins: <PluginRows words={words} />,
+    // Nothing once the server says the account administers it no more.
+    admin: tools.admin ? <AdminRows words={words} /> : null,
+  };
   return (
     <PagesToolsContext value={pages}>
       <Stack.Navigator
@@ -157,12 +211,41 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
       >
         <Stack.Screen name="Home" options={{ title: words.pages.you }}>
           {() => (
-            <YouScreen>
-              <AgentsRow words={words} />
-              <AiSettingsSection tools={pages} you={tools} />
-              {tools.admin && <AdminRows words={words} />}
-              {home}
+            <YouScreen testID="you">
+              <YouList tools={tools} pages={pages} you={you} keep={keep} />
             </YouScreen>
+          )}
+        </Stack.Screen>
+        <Stack.Screen
+          name="Settings"
+          options={({ route }) => ({ title: titles[route.params.group] })}
+        >
+          {({ route, navigation }) => {
+            const { group } = route.params;
+            return (
+              <SettingsList
+                open={(row, name) => navigation.navigate('Setting', { group, row, name })}
+              >
+                <YouScreen testID={`you-${group}-screen`}>{groups[group]}</YouScreen>
+              </SettingsList>
+            );
+          }}
+        </Stack.Screen>
+        {/* The row names the screen itself, once it is drawn (`SettingRow`). */}
+        <Stack.Screen
+          name="Setting"
+          options={({ route }) => ({
+            title: route.params.name,
+            // Only the arrow: a group's name beside it pushed the row's off centre.
+            headerBackButtonDisplayMode: 'minimal',
+          })}
+        >
+          {({ route }) => (
+            <OpenSetting row={route.params.row}>
+              <YouScreen testID="you-setting" underBar={false}>
+                {groups[route.params.group]}
+              </YouScreen>
+            </OpenSetting>
           )}
         </Stack.Screen>
         <Stack.Screen name="AdminAccounts" options={{ title: words.admin.accounts }}>
@@ -230,18 +313,39 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
           options={{ title: words.agents.cardRotate }}
         />
       </Stack.Navigator>
+      {you.prompt}
       {/* Outside the screens, which pause a WebView they cover (#1272). */}
       <WorkshopBuilders />
     </PagesToolsContext>
   );
 }
 
+/** A group's rows, each opening its own screen. */
+function SettingsList({ open, children }: { open: SettingsPlace['open']; children: ReactNode }) {
+  return <SettingsPlaceProvider value={{ row: null, open }}>{children}</SettingsPlaceProvider>;
+}
+
+/** One of a group's rows, open. */
+function OpenSetting({ row, children }: { row: string; children: ReactNode }) {
+  const place = useMemo<SettingsPlace>(() => ({ row, open: () => {} }), [row]);
+  return <SettingsPlaceProvider value={place}>{children}</SettingsPlaceProvider>;
+}
+
 /**
- * The You tab's settings: their fields are typed in, so the keyboard takes
- * its room from the tab, below the header, which the window doesn't give on
- * its own on Android's edge-to-edge screens; the field typed in stays in view.
+ * A screen of settings: fields are typed in, so the keyboard takes its room
+ * from it, below the header, which the window doesn't give on its own on
+ * Android's edge-to-edge screens; the field typed in stays in view.
  */
-function YouScreen({ children }: { children: ReactNode }) {
+function YouScreen({
+  children,
+  testID,
+  underBar = true,
+}: {
+  children: ReactNode;
+  testID: string;
+  /** Whether it runs under iOS's tab bar, as the lists do (`layout`). */
+  underBar?: boolean;
+}) {
   const styles = useStyles();
   const headerHeight = useHeaderHeight();
   return (
@@ -251,8 +355,8 @@ function YouScreen({ children }: { children: ReactNode }) {
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
-        {...underTabBar}
-        testID="you"
+        {...(underBar && underTabBar)}
+        testID={testID}
         contentContainerStyle={styles.you}
         keyboardShouldPersistTaps="handled"
       >
@@ -262,51 +366,160 @@ function YouScreen({ children }: { children: ReactNode }) {
   );
 }
 
-/** Agents (#1266), as the web's rail has them, for everyone. */
-function AgentsRow({ words }: { words: Words }) {
+/** Each group's name: its screen's title and its row's. */
+const groupTitles = (words: Words): Record<SettingsGroup, string> => ({
+  account: words.you.title,
+  signIn: words.security.title,
+  vault: words.vaultKeys.title,
+  appearance: words.look.title,
+  offline: words.keep.title,
+  ai: words.assistant.settingsTitle,
+  plugins: words.plugins.title,
+  admin: words.admin.title,
+});
+
+// Each tile dark enough for the white icon on it, in every palette.
+const ICONS = {
+  signIn: { glyph: UserRound, tile: '#2f6fde' },
+  vault: { glyph: KeyRound, tile: '#2c7d3f' },
+  lock: { glyph: Lock, tile: '#5f6368' },
+  appearance: { glyph: Palette, tile: '#c2417c' },
+  offline: { glyph: CloudDownload, tile: '#1f7a8c' },
+  agents: { glyph: Bot, tile: '#7a4fd0' },
+  ai: { glyph: Sparkles, tile: '#b4540a' },
+  plugins: { glyph: Puzzle, tile: '#4b57c9' },
+  admin: { glyph: ShieldUser, tile: '#b3362b' },
+  whatsNew: { glyph: Megaphone, tile: '#8a6400' },
+  server: { glyph: Server, tile: '#5f6368' },
+} satisfies Record<string, RowIcon>;
+
+/**
+ * The tab's first screen: what waits for the person, the account, then a
+ * row for each group, and Sign out at the end.
+ */
+function YouList({ tools, pages, you, keep }: Omit<YouProps, 'offline'>) {
+  const colors = useColors();
   const styles = useStyles();
   const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
+  const { words } = tools;
+  const titles = groupTitles(words);
+  const { account } = you;
+  const row = (group: Exclude<SettingsGroup, 'account'>, value?: string) => (
+    <LinkRow
+      testID={`you-${group}`}
+      label={titles[group]}
+      icon={ICONS[group]}
+      {...(value && { value })}
+      onPress={() => navigation.navigate('Settings', { group })}
+    />
+  );
   return (
-    <View style={styles.rows}>
-      <ScreenRow
-        testID="you-agents"
-        label={words.agents.screenTitle}
-        onPress={() => navigation.navigate('Agents')}
-        last
-      />
-    </View>
+    <>
+      <WaitingChanges tools={pages} />
+      {you.notices}
+      <SettingsSection>
+        <Pressable
+          testID="you-account"
+          accessibilityRole="button"
+          accessibilityLabel={`${titles.account}, ${account.name}, ${account.email}`}
+          onPress={() => navigation.navigate('Settings', { group: 'account' })}
+          style={({ pressed }) => [styles.account, pressed && styles.pressed]}
+        >
+          <Avatar name={account.name} source={account.avatar} size={56} />
+          <View style={styles.accountText}>
+            <Text testID="account-name" style={styles.name}>
+              {account.name}
+            </Text>
+            <Text testID="account-email" style={styles.email}>
+              {account.email}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </Pressable>
+      </SettingsSection>
+      <SettingsSection>
+        {row('signIn')}
+        {row('vault')}
+        <LinkRow
+          testID="lock"
+          label={words.unlock.lock}
+          icon={ICONS.lock}
+          action
+          busy={you.lock.busy}
+          onPress={you.lock.run}
+        />
+      </SettingsSection>
+      <SettingsSection>
+        {row('appearance')}
+        {row('offline', keep)}
+      </SettingsSection>
+      <SettingsSection>
+        <LinkRow
+          testID="you-agents"
+          label={words.agents.screenTitle}
+          icon={ICONS.agents}
+          onPress={() => navigation.navigate('Agents')}
+        />
+        {row('ai')}
+        {row('plugins')}
+      </SettingsSection>
+      {tools.admin && <SettingsSection>{row('admin')}</SettingsSection>}
+      <SettingsSection>
+        <WhatsNewRow words={words} openInBrowser={pages.openInBrowser} icon={ICONS.whatsNew} />
+        <LinkRow
+          testID="account-server"
+          label={words.account.server}
+          value={you.server.replace(/^https:\/\//, '')}
+          icon={ICONS.server}
+        />
+      </SettingsSection>
+      <SettingsSection>
+        <LinkRow
+          testID="sign-out"
+          label={you.signOut.label}
+          action
+          busy={you.signOut.busy}
+          onPress={you.signOut.run}
+        />
+      </SettingsSection>
+    </>
+  );
+}
+
+/** Appearance, with **Show properties**, how pages look too, under its rows. */
+function AppearanceGroup({ words, children }: { words: Words; children: ReactNode }) {
+  return (
+    <>
+      {children}
+      <Listed>
+        <ShowPropertiesCard words={words} />
+      </Listed>
+    </>
   );
 }
 
 /** Administration, as the web's admin pages' tabs: accounts, invitations and the server's settings. */
 function AdminRows({ words }: { words: Words }) {
-  const styles = useStyles();
   const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
   const w = words.admin;
   return (
-    <View style={styles.section} testID="admin">
-      <Text style={styles.sectionTitle} accessibilityRole="header">
-        {w.title}
-      </Text>
-      <View style={styles.rows}>
-        <ScreenRow
-          testID="admin-accounts"
-          label={w.accounts}
-          onPress={() => navigation.navigate('AdminAccounts')}
-        />
-        <ScreenRow
-          testID="admin-invitations"
-          label={w.invitations}
-          onPress={() => navigation.navigate('AdminInvitations')}
-        />
-        <ScreenRow
-          testID="admin-settings"
-          label={w.settings}
-          onPress={() => navigation.navigate('AdminSettings')}
-          last
-        />
-      </View>
-    </View>
+    <SettingsSection testID="admin">
+      <LinkRow
+        testID="admin-accounts"
+        label={w.accounts}
+        onPress={() => navigation.navigate('AdminAccounts')}
+      />
+      <LinkRow
+        testID="admin-invitations"
+        label={w.invitations}
+        onPress={() => navigation.navigate('AdminInvitations')}
+      />
+      <LinkRow
+        testID="admin-settings"
+        label={w.settings}
+        onPress={() => navigation.navigate('AdminSettings')}
+      />
+    </SettingsSection>
   );
 }
 
@@ -314,101 +527,50 @@ function AdminRows({ words }: { words: Words }) {
  * Plugins, as the web's Settings group of that name: Installed, Catalog and
  * This server, and the plugin workshop, which Build and test opens there.
  */
-export function PluginRows({ words }: { words: Words }) {
-  const styles = useStyles();
+function PluginRows({ words }: { words: Words }) {
   const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
   const w = words.plugins;
   return (
-    <View style={styles.section} testID="plugins">
-      <Text style={styles.sectionTitle} accessibilityRole="header">
-        {w.title}
-      </Text>
-      <View style={styles.rows}>
-        <ScreenRow
-          testID="plugins-installed-row"
-          label={w.installed}
-          detail={w.installedRow}
-          onPress={() => navigation.navigate('PluginsInstalled')}
-        />
-        <ScreenRow
-          testID="plugins-catalog-row"
-          label={w.catalog}
-          detail={w.catalogRow}
-          onPress={() => navigation.navigate('PluginsCatalog')}
-        />
-        <ScreenRow
-          testID="plugins-server-row"
-          label={w.thisServer}
-          detail={w.thisServerRow}
-          onPress={() => navigation.navigate('PluginsServer')}
-        />
-        <ScreenRow
-          testID="plugins-workshop-row"
-          label={words.workshop.title}
-          detail={words.workshop.row}
-          onPress={() => navigation.navigate('Workshop')}
-          last
-        />
-      </View>
-    </View>
-  );
-}
-
-/** A row that opens a screen of its own. */
-export function ScreenRow({
-  label,
-  detail,
-  onPress,
-  testID,
-  last = false,
-}: {
-  label: string;
-  detail?: string;
-  onPress: () => void;
-  testID: string;
-  last?: boolean;
-}) {
-  const colors = useColors();
-  const styles = useStyles();
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={detail ? `${label}, ${detail}` : label}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, !last && styles.divided, pressed && styles.pressed]}
-    >
-      <View style={styles.rowText}>
-        <Text style={styles.rowName}>{label}</Text>
-        {detail ? <Text style={styles.detail}>{detail}</Text> : null}
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-    </Pressable>
+    <SettingsSection testID="plugins">
+      <LinkRow
+        testID="plugins-installed-row"
+        label={w.installed}
+        detail={w.installedRow}
+        onPress={() => navigation.navigate('PluginsInstalled')}
+      />
+      <LinkRow
+        testID="plugins-catalog-row"
+        label={w.catalog}
+        detail={w.catalogRow}
+        onPress={() => navigation.navigate('PluginsCatalog')}
+      />
+      <LinkRow
+        testID="plugins-server-row"
+        label={w.thisServer}
+        detail={w.thisServerRow}
+        onPress={() => navigation.navigate('PluginsServer')}
+      />
+      <LinkRow
+        testID="plugins-workshop-row"
+        label={words.workshop.title}
+        detail={words.workshop.row}
+        onPress={() => navigation.navigate('Workshop')}
+      />
+    </SettingsSection>
   );
 }
 
 const useStyles = themed((colors) => ({
   fill: { flex: 1 },
-  you: { padding: space.edge, gap: space.medium },
-  section: { gap: space.small },
-  sectionTitle: { fontSize: 20, fontWeight: '800', color: colors.foreground },
-  rows: {
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
-  },
-  row: {
+  you: { paddingHorizontal: space.medium, paddingVertical: space.medium, gap: space.large },
+  account: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.small,
+    gap: space.medium,
     padding: space.medium,
-    minHeight: 56,
   },
-  divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  pressed: { opacity: 0.7 },
-  rowText: { flex: 1, gap: 2 },
-  rowName: { fontSize: 16, fontWeight: '700', color: colors.foreground },
-  detail: { fontSize: 14, color: colors.muted },
+  pressed: { backgroundColor: colors.border },
+  accountText: { flex: 1, gap: 2 },
+  name: { fontSize: 20, fontWeight: '700', color: colors.foreground },
+  email: { fontSize: 14, color: colors.muted },
 }));

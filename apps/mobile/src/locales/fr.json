@@ -46,7 +46,6 @@
     "withCheck": "Déverrouiller avec {{check}}",
     "prompt": "Déverrouillez votre coffre WikiStow",
     "recover": "Phrase secrète oubliée ? Utilisez votre clé de récupération dans votre navigateur.",
-    "open": "Votre coffre est ouvert.",
     "lock": "Verrouiller le coffre",
     "notKept": "Ce téléphone n’a pas pu garder la clé protégée par {{check}}. Saisissez votre phrase secrète la prochaine fois.",
     "notForgotten": "Ce téléphone n’a pas pu oublier la clé protégée par {{check}}. Réessayez.",
@@ -155,6 +154,7 @@
     "leaveEditor": "Vous modifiez une page. Quittez d’abord l’éditeur, puis ouvrez celle-ci."
   },
   "keep": {
+    "title": "Hors ligne et recherche",
     "name": "Garder hors ligne",
     "explanation": "Toutes les pages, ou seulement celles que vous ouvrez ici. Les pages restent lisibles sur cet appareil après qu’on vous en a retiré l’accès, jusqu’à ce que l’application soit de nouveau en ligne.",
     "every": "Toutes les pages",
@@ -551,8 +551,6 @@
   },
   "security": {
     "title": "Connexion",
-    "note": "Comment vous vous connectez, et où vous êtes connecté",
-    "open": "Ouvrir",
     "close": "Fermer",
     "loading": "Chargement…",
     "loadFailed": "Chargement impossible. Réessayez.",
@@ -654,7 +652,6 @@
   },
   "vaultKeys": {
     "title": "Coffre et clés",
-    "note": "Verrouiller votre coffre, et les clés qui l’ouvrent",
     "idle": "Verrouiller en cas d’inactivité",
     "idleNote": "Verrouille le coffre quand personne n’utilise WikiStow. Ce que vous tapez est enregistré d’abord.",
     "idleOff": "Désactivé",
@@ -673,7 +670,7 @@
     "changePassphrase": "Modifier la phrase secrète",
     "changing": "Modification…",
     "changed": "Votre phrase secrète est modifiée, et vos autres appareils sont déconnectés.",
-    "changedForgot": "Votre phrase secrète est changée et vos autres appareils sont déconnectés. Ce téléphone ne déverrouille plus avec {{check}} : réactivez-le sous votre coffre ouvert.",
+    "changedForgot": "Votre phrase secrète est changée et vos autres appareils sont déconnectés. Ce téléphone ne déverrouille plus avec {{check}} : réactivez-le dans Coffre et clés.",
     "stale": "Votre coffre a changé entre-temps sur un autre appareil, donc votre phrase secrète n’a pas changé. Verrouillez votre coffre, déverrouillez-le avec la phrase secrète qu’il demande maintenant, et réessayez.",
     "signedOut": "Vous avez été déconnecté, donc votre phrase secrète n’a pas changé ici. Si vous l’avez modifiée sur un autre appareil, reconnectez-vous et déverrouillez avec celle-là.",
     "unknown": "Le serveur n’a pas répondu, donc WikiStow ne peut pas savoir si votre phrase secrète a changé. Gardez votre coffre ouvert et, une fois de nouveau en ligne, modifiez-la encore.",
@@ -1550,7 +1547,6 @@
   },
   "you": {
     "title": "Compte",
-    "note": "Comment les autres vous voient, et votre adresse e-mail",
     "name": "Nom",
     "nameExplanation": "Les autres le voient quand ils partagent avec vous. Personne d’autre sur ce serveur ne peut utiliser le même nom.",
     "nameLabel": "Nouveau nom",
@@ -1593,12 +1589,10 @@
   },
   "look": {
     "title": "Apparence",
-    "note": "L’aspect de WikiStow, et sa langue",
     "language": "Langue",
     "languageExplanation": "La langue dans laquelle WikiStow affiche ses menus, boutons et messages, sur tous les appareils où vous vous connectez. Système utilise la langue de votre appareil. Vos pages restent dans la langue où vous les avez écrites.",
     "languageSystem": "Système",
     "languageSystemState": "Suit votre appareil : {{language}}",
-    "languageState": "Suit votre compte, sur tous vos appareils",
     "languageUnsaved": "Sur cet appareil uniquement : ce choix n’a pas pu être enregistré dans votre compte.",
     "languageRetry": "Réessayer",
     "machine": "Traduction automatique.",
@@ -1606,7 +1600,6 @@
     "improve": "Aidez à l’améliorer",
     "palette": "Palette",
     "paletteExplanation": "Clair, Ardoise nocturne, Charbon chaud ou Noir OLED, ou celle qu’utilise votre système. Elle suit votre compte, sur tous vos appareils.",
-    "paletteState": "Suit votre compte, sur tous vos appareils",
     "system": "Système",
     "light": "Clair",
     "slate": "Ardoise nocturne",

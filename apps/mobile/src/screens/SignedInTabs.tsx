@@ -54,13 +54,11 @@ import { DiagramFrameView } from './DiagramFrameView';
 import { PhonePlugins, type PluginTools } from '../plugins';
 import { pluginPagesTools } from './plugin-pages';
 import { pluginFrameText } from './page-plugins';
-import { useConfirm, WaitingChanges } from './WaitingChanges';
+import { useConfirm } from './WaitingChanges';
 
 /** How long a plugin's trash question waits before it takes a tap, as the web's (`SETTLE_MS`). */
 const TRASH_SETTLE_MS = 600;
-import { WhatsNewRow } from './WhatsNew';
 import { KeepForOffline } from './KeepForOffline';
-import { ShowPropertiesCard } from './ShowPropertiesCard';
 import { ShareSheet } from './ShareSheet';
 import { onShared } from '../../modules/wikistow-share';
 import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
@@ -74,7 +72,7 @@ import { RestoreNotice } from './RestoreNotice';
 import { forgetOpenedFiles } from './FileSheet';
 import { AgentToolsProvider } from './agent-parts';
 import { AssistantHost } from './AssistantMerge';
-import { YouTab, type YouTools } from './YouTab';
+import { YouTab, type YouHome, type YouTools } from './YouTab';
 import { useTicksSession } from './reading-ticks-hook';
 
 /** What following the server needs besides the tab's tools. */
@@ -413,7 +411,8 @@ export function SignedInTabs({
 }: {
   pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams' | 'plugins' | 'meaning'>;
   following: Following;
-  you: ReactNode;
+  /** The account, the vault and their settings, for the You tab. */
+  you: YouHome;
   /** What the You tab's own screens need, such as Administration's (`YouTab`). */
   youTools: YouTools;
   /** Shown over the tabs, with their access refresh (`AccessChanged`), as a decline's owed warnings. */
@@ -801,22 +800,18 @@ export function SignedInTabs({
           <YouTab
             tools={youTools}
             pages={pages}
-            home={
-              <>
-                <WaitingChanges tools={pages} />
-                <ShowPropertiesCard words={pages.words} />
-                <KeepForOffline tools={pages} every={every} choose={chooseKeep} progress={progress}>
-                  <SearchByMeaningCard
-                    words={pages.words}
-                    meaning={meaning}
-                    every={every}
-                    on={meaningOn === true}
-                    choose={chooseMeaning}
-                  />
-                </KeepForOffline>
-                <WhatsNewRow words={pages.words} openInBrowser={pages.openInBrowser} />
-                {you}
-              </>
+            you={you}
+            keep={every ? words.keep.every : words.keep.opened}
+            offline={
+              <KeepForOffline tools={pages} every={every} choose={chooseKeep} progress={progress}>
+                <SearchByMeaningCard
+                  words={pages.words}
+                  meaning={meaning}
+                  every={every}
+                  on={meaningOn === true}
+                  choose={chooseMeaning}
+                />
+              </KeepForOffline>
             }
           />
         )}

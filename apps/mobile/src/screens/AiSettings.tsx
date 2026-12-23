@@ -49,63 +49,57 @@ function AiRow({
       }),
   });
   const lib = library.assistant;
+  const name = !data?.enabled
+    ? w.settingsOff
+    : data.style === 'anthropic'
+      ? w.styleAnthropic
+      : w.styleOpenai;
+  if (error) return <Problem>{w.statusFailed}</Problem>;
+  if (!data) return null;
   return (
-    <SettingsSection title={w.settingsTitle} testID="ai-settings">
-      {error ? (
+    <View style={parts.stack} testID="ai-settings">
+      <SettingsSection>
         <SettingRow
           testID="ai-provider"
-          name={w.settingsTitle}
-          state={w.statusFailed}
-          openLabel={words.security.open}
-          closeLabel={words.security.close}
+          name={name}
+          state={
+            data.enabled
+              ? filled(w.settingsState, {
+                  model: data.model,
+                  host: data.host,
+                  tokens: data.maxOutputTokens.toLocaleString(),
+                })
+              : w.settingsOffState
+          }
         />
-      ) : !data ? null : !data.enabled ? (
-        <SettingRow
-          testID="ai-provider"
-          name={w.settingsOff}
-          state={w.settingsOffState}
-          openLabel={words.security.open}
-          closeLabel={words.security.close}
-        />
-      ) : (
-        <SettingRow
-          testID="ai-provider"
-          name={data.style === 'anthropic' ? w.styleAnthropic : w.styleOpenai}
-          state={filled(w.settingsState, {
-            model: data.model,
-            host: data.host,
-            tokens: data.maxOutputTokens.toLocaleString(),
-          })}
-          openLabel={words.security.open}
-          closeLabel={words.security.close}
-        >
-          <View style={parts.stack}>
-            {check.isPending && <Hint>{w.checking}</Hint>}
-            {check.data?.ok && !check.isPending && (
-              <Notice testID="ai-connected">{w.connected}</Notice>
-            )}
-            {check.data && !check.data.ok && !check.isPending && (
-              <Problem>
-                {failureText(
-                  w,
-                  check.data.code,
-                  lib.failureDetail(check.data.code, check.data.detail),
-                )}
-              </Problem>
-            )}
-            {check.error && <Problem>{words.authErrors.generic}</Problem>}
-            <Button
-              testID="ai-check"
-              quiet
-              label={w.check}
-              busy={check.isPending}
-              onPress={() => check.mutate()}
-            />
-            <Line muted>{filled(w.disclosureWhere, { host: data.host })}</Line>
-            <Line muted>{w.disclosureKept}</Line>
-          </View>
-        </SettingRow>
+      </SettingsSection>
+      {data.enabled && (
+        <>
+          {check.isPending && <Hint>{w.checking}</Hint>}
+          {check.data?.ok && !check.isPending && (
+            <Notice testID="ai-connected">{w.connected}</Notice>
+          )}
+          {check.data && !check.data.ok && !check.isPending && (
+            <Problem>
+              {failureText(
+                w,
+                check.data.code,
+                lib.failureDetail(check.data.code, check.data.detail),
+              )}
+            </Problem>
+          )}
+          {check.error && <Problem>{words.authErrors.generic}</Problem>}
+          <Button
+            testID="ai-check"
+            quiet
+            label={w.check}
+            busy={check.isPending}
+            onPress={() => check.mutate()}
+          />
+          <Line muted>{filled(w.disclosureWhere, { host: data.host })}</Line>
+          <Line muted>{w.disclosureKept}</Line>
+        </>
       )}
-    </SettingsSection>
+    </View>
   );
 }

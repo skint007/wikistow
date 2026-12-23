@@ -46,7 +46,6 @@
     "withCheck": "Unlock with {{check}}",
     "prompt": "Unlock your WikiStow vault",
     "recover": "Forgot your passphrase? Use your recovery key in your browser.",
-    "open": "Your vault is open.",
     "lock": "Lock vault",
     "notKept": "This phone couldn’t keep the key behind {{check}}. Enter your passphrase next time.",
     "notForgotten": "This phone couldn’t forget the key behind {{check}}. Try again.",
@@ -155,6 +154,7 @@
     "leaveEditor": "You’re editing a page. Leave the editor first, then open this one."
   },
   "keep": {
+    "title": "Offline and search",
     "name": "Keep for offline",
     "explanation": "Every page, or only the pages you open here. Pages stay readable on this device after someone removes your access, until the app is back online.",
     "every": "Every page",
@@ -551,8 +551,6 @@
   },
   "security": {
     "title": "Sign-in",
-    "note": "How you sign in, and where you are signed in",
-    "open": "Open",
     "close": "Close",
     "loading": "Loading…",
     "loadFailed": "Couldn’t load this. Try again.",
@@ -654,7 +652,6 @@
   },
   "vaultKeys": {
     "title": "Vault and keys",
-    "note": "Locking your vault, and the keys that open it",
     "idle": "Lock when idle",
     "idleNote": "Locks the vault with nobody using WikiStow. Typing is saved first.",
     "idleOff": "Off",
@@ -673,7 +670,7 @@
     "changePassphrase": "Change passphrase",
     "changing": "Changing…",
     "changed": "Your passphrase is changed, and your other devices are signed out.",
-    "changedForgot": "Your passphrase is changed, and your other devices are signed out. This phone no longer unlocks with {{check}}: turn it on again under your open vault.",
+    "changedForgot": "Your passphrase is changed, and your other devices are signed out. This phone no longer unlocks with {{check}}: turn it on again in Vault and keys.",
     "stale": "Your vault changed on another device meanwhile, so your passphrase didn’t change. Lock your vault, unlock it with the passphrase it takes now, and try again.",
     "signedOut": "You were signed out, so your passphrase didn’t change here. If you changed it on another device, sign in again and unlock with that one.",
     "unknown": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Keep your vault open, and once you’re back online, change it again.",
@@ -1550,7 +1547,6 @@
   },
   "you": {
     "title": "Account",
-    "note": "How people see you, and your email",
     "name": "Name",
     "nameExplanation": "People see it when they share with you. Nobody else on this server can use the same name.",
     "nameLabel": "New name",
@@ -1593,12 +1589,10 @@
   },
   "look": {
     "title": "Appearance",
-    "note": "How WikiStow looks, and its language",
     "language": "Language",
     "languageExplanation": "The language WikiStow shows its menus, buttons and messages in, on every device you sign in on. System uses your device’s language. Your pages stay in the language you wrote them in.",
     "languageSystem": "System",
     "languageSystemState": "Follows your device: {{language}}",
-    "languageState": "Follows your account, on every device",
     "languageUnsaved": "Shown on this device only: it couldn’t be saved to your account.",
     "languageRetry": "Try again",
     "machine": "Translated by machine.",
@@ -1606,7 +1600,6 @@
     "improve": "Help improve it",
     "palette": "Palette",
     "paletteExplanation": "Light, Midnight slate, Warm charcoal or OLED black, or whichever your system uses. It follows your account, on every device.",
-    "paletteState": "Follows your account, on every device",
     "system": "System",
     "light": "Light",
     "slate": "Midnight slate",

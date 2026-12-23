@@ -46,7 +46,6 @@
     "withCheck": "Lås opp med {{check}}",
     "prompt": "Lås opp WikiStow-hvelvet ditt",
     "recover": "Glemt passordfrasen? Bruk gjenopprettingsnøkkelen i nettleseren.",
-    "open": "Hvelvet ditt er åpent.",
     "lock": "Lås hvelvet",
     "notKept": "Denne telefonen klarte ikke å ta vare på nøkkelen bak {{check}}. Skriv inn passordfrasen neste gang.",
     "notForgotten": "Denne telefonen klarte ikke å glemme nøkkelen bak {{check}}. Prøv igjen.",
@@ -155,6 +154,7 @@
     "leaveEditor": "Du redigerer en side. Gå ut av redigeringen først, og åpne så denne."
   },
   "keep": {
+    "title": "Frakoblet og søk",
     "name": "Behold for frakoblet bruk",
     "explanation": "Alle sider, eller bare sidene du åpner her. Sidene kan fortsatt leses på denne enheten etter at noen fjerner tilgangen din, til appen er på nett igjen.",
     "every": "Alle sider",
@@ -551,8 +551,6 @@
   },
   "security": {
     "title": "Pålogging",
-    "note": "Hvordan du logger på, og hvor du er pålogget",
-    "open": "Åpne",
     "close": "Lukk",
     "loading": "Laster inn…",
     "loadFailed": "Kunne ikke lastes inn. Prøv igjen.",
@@ -654,7 +652,6 @@
   },
   "vaultKeys": {
     "title": "Hvelv og nøkler",
-    "note": "Låse hvelvet ditt, og nøklene som åpner det",
     "idle": "Lås ved inaktivitet",
     "idleNote": "Låser hvelvet når ingen bruker WikiStow. Det du skriver, lagres først.",
     "idleOff": "Av",
@@ -673,7 +670,7 @@
     "changePassphrase": "Endre passordfrase",
     "changing": "Endrer …",
     "changed": "Passordfrasen er endret, og de andre enhetene dine er logget av.",
-    "changedForgot": "Passordfrasen er endret, og de andre enhetene dine er logget av. Denne telefonen låser ikke lenger opp med {{check}}: slå det på igjen under det åpne hvelvet.",
+    "changedForgot": "Passordfrasen er endret, og de andre enhetene dine er logget av. Denne telefonen låser ikke lenger opp med {{check}}: slå det på igjen under Hvelv og nøkler.",
     "stale": "Hvelvet ble endret på en annen enhet i mellomtiden, så passordfrasen ble ikke endret. Lås hvelvet, lås det opp med passordfrasen det krever nå, og prøv igjen.",
     "signedOut": "Du ble logget av, så passordfrasen ble ikke endret her. Har du endret den på en annen enhet, logger du på igjen og låser opp med den.",
     "unknown": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Hold hvelvet åpent, og endre den igjen når du er på nett igjen.",
@@ -1550,7 +1547,6 @@
   },
   "you": {
     "title": "Konto",
-    "note": "Hvordan andre ser deg, og e-postadressen din",
     "name": "Navn",
     "nameExplanation": "Andre ser det når de deler med deg. Ingen andre på denne serveren kan bruke det samme navnet.",
     "nameLabel": "Nytt navn",
@@ -1593,12 +1589,10 @@
   },
   "look": {
     "title": "Utseende",
-    "note": "Hvordan WikiStow ser ut, og språket",
     "language": "Språk",
     "languageExplanation": "Språket WikiStow viser menyer, knapper og meldinger på, på alle enheter du logger på. System bruker språket på enheten din. Sidene dine forblir på språket du skrev dem på.",
     "languageSystem": "System",
     "languageSystemState": "Følger enheten din: {{language}}",
-    "languageState": "Følger kontoen din, på alle enheter",
     "languageUnsaved": "Vises bare på denne enheten: valget kunne ikke lagres på kontoen din.",
     "languageRetry": "Prøv igjen",
     "machine": "Maskinoversatt.",
@@ -1606,7 +1600,6 @@
     "improve": "Hjelp til med å forbedre den",
     "palette": "Fargepalett",
     "paletteExplanation": "Lys, Midnattsskifer, Varm kull eller OLED-svart, eller den systemet ditt bruker. Den følger kontoen din, på alle enheter.",
-    "paletteState": "Følger kontoen din, på alle enheter",
     "system": "System",
     "light": "Lys",
     "slate": "Midnattsskifer",

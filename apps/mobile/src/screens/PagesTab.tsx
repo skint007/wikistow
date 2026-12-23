@@ -19,6 +19,7 @@ import type {
 } from '@wikistow/client';
 import { coverImages, coverShown } from '../cover';
 import { shownImages } from '../page-images';
+import { pictureTapped } from '../picture';
 import { FolderLookScreen } from './LookScreens';
 import { AssistantScreen } from './AssistantScreen';
 import { AddAssistantScreen } from './AddAssistantScreen';
@@ -96,6 +97,7 @@ import {
 import { useTrustNow } from './trust-now';
 import { carryAsked, noteAsked, noteSpaceRefused } from '../space-refusals';
 import { PageBar, usePageBarRoom } from './PageBar';
+import { usePictureView } from './PictureView';
 import { symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
 import { pageHeaderOptions } from './PageHeader';
@@ -2394,6 +2396,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [opened, pageId],
   );
   const fileSheet = useFileSheet(tools, shownFiles);
+  // A picture tapped, alone over the page (#1527), while the page shows.
+  const pictures = usePictureView(words, opened?.kind === 'page' && !gone && !unchecked);
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
@@ -2640,6 +2644,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         return;
       }
       if (aim.said(message)) return;
+      const picture = opened?.kind === 'page' && pictureTapped(message, opened.images);
+      if (picture) {
+        pictures.open(picture);
+        return;
+      }
       if (!pluginHeard(message)) comments.said(message);
     },
     tick: ticks.tap,
@@ -2975,6 +2984,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       />
       {asking}
       {fileSheet.sheet}
+      {pictures.view}
       <ContentsSheet
         headings={headings}
         open={contents}

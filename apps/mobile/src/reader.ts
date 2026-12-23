@@ -866,7 +866,13 @@ export function pageDocument(
     const width = node.properties['width'];
     return element(
       'img',
-      { src: shown, alt: alt || file.name, ...(typeof width === 'number' && { width }) },
+      {
+        src: shown,
+        alt: alt || file.name,
+        ...(typeof width === 'number' && { width }),
+        // Which one a tap on it opens alone (`picture.ts`, #1527).
+        dataPicture: file.id,
+      },
       [],
     );
   };
@@ -1502,6 +1508,8 @@ p, ul, ol, blockquote, pre, table, dl { margin: 0 0 1em; }
 a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
 .unresolved { color: var(--muted-foreground); text-decoration: underline dotted; }
 img { max-width: 100%; height: auto; border-radius: 8px; }
+/* iOS gives a tap only to what looks pressable. */
+img[data-picture], .diagram img { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .not-loaded, .file { color: var(--muted-foreground); font-style: italic; }
 a.file { color: var(--primary); font-style: normal; }
 code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--border); padding: 0.1em 0.3em; border-radius: 4px; }

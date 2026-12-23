@@ -16,7 +16,7 @@ import { Connection } from '../connection';
 import type { PhoneKept } from '../kept';
 import type { PagesLibrary } from '../pages';
 import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
-import { InTheme, space, themed, useColors } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
@@ -28,7 +28,6 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { SignInSettings, type SecurityTools } from './SignInSettings';
 import { VaultSettings } from './VaultSettings';
 import { VaultPanel, type VaultTools } from './VaultPanel';
-import { PluginRows } from './YouTab';
 import { OpenKeyChanges } from '../vault-keys';
 
 /**
@@ -322,66 +321,62 @@ export function AccountScreen({
       : null;
   // As the server last said: Administration needs it to answer, so it shows only then (#1267).
   const admin = who?.state === 'signed-in' && who.me.account.role === 'admin';
-  // Drawn in the palette where they show: under You, a plugin theme's (#1270).
   const accountCard = account && (
-    <InTheme use={useStyles}>
-      {(styles) => (
-        <View style={[styles.card, styles.accountCard]}>
-          <Avatar
-            name={account.name}
-            source={account.avatar === null ? null : avatarAddress(session.server, account.avatar)}
-            size={48}
-          />
-          <View style={styles.accountText}>
-            <Text testID="account-name" style={styles.name}>
-              {account.name}
-            </Text>
-            <Text testID="account-email" style={styles.detail}>
-              {account.email}
-            </Text>
-          </View>
-        </View>
-      )}
-    </InTheme>
+    <View style={[styles.card, styles.accountCard]}>
+      <Avatar
+        name={account.name}
+        source={account.avatar === null ? null : avatarAddress(session.server, account.avatar)}
+        size={48}
+      />
+      <View style={styles.accountText}>
+        <Text testID="account-name" style={styles.name}>
+          {account.name}
+        </Text>
+        <Text testID="account-email" style={styles.detail}>
+          {account.email}
+        </Text>
+      </View>
+    </View>
   );
   const serverCard = (
-    <InTheme use={useStyles}>
-      {(styles) => (
-        <View style={styles.card}>
-          <Text style={styles.label}>{words.account.server}</Text>
-          <Text testID="account-server" style={styles.detail}>
-            {session.server}
-          </Text>
-        </View>
-      )}
-    </InTheme>
+    <View style={styles.card}>
+      <Text style={styles.label}>{words.account.server}</Text>
+      <Text testID="account-server" style={styles.detail}>
+        {session.server}
+      </Text>
+    </View>
   );
+  const signOutRow = {
+    // A passphrase being changed goes first, and says what came of it.
+    busy: leaving || keyChanging,
+    label: leaving ? words.account.signingOut : words.account.signOut,
+    run: () => {
+      // Held from the press, so no change starts while the person is asked.
+      const release = openChanges.holdForLeaving();
+      if (!release) return;
+      void settleEdits(
+        () => askToDrop(words, words.edit.leaveUnsaved),
+        // Changes waiting on this phone go with what's kept: asked first,
+        // as the web asks, and before the editor lets go of its text.
+        async () => {
+          const waiting = await kept.changesNotSent();
+          return (
+            waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
+          );
+        },
+      ).then(
+        (go) => (go ? signOut() : release()),
+        () => release(),
+      );
+    },
+  };
   const signOutButton = (
     <Button
       testID="sign-out"
       quiet
-      // A passphrase being changed goes first, and says what came of it.
-      busy={leaving || keyChanging}
-      label={leaving ? words.account.signingOut : words.account.signOut}
-      onPress={() => {
-        // Held from the press, so no change starts while the person is asked.
-        const release = openChanges.holdForLeaving();
-        if (!release) return;
-        void settleEdits(
-          () => askToDrop(words, words.edit.leaveUnsaved),
-          // Changes waiting on this phone go with what's kept: asked first,
-          // as the web asks, and before the editor lets go of its text.
-          async () => {
-            const waiting = await kept.changesNotSent();
-            return (
-              waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
-            );
-          },
-        ).then(
-          (go) => (go ? signOut() : release()),
-          () => release(),
-        );
-      }}
+      busy={signOutRow.busy}
+      label={signOutRow.label}
+      onPress={signOutRow.run}
     />
   );
   /** The screen before the vault is open, with `vaultCard` in it once there is an account. */
@@ -457,7 +452,7 @@ export function AccountScreen({
       openChanges={openChanges}
       frame={{
         locked: lockedScreen,
-        open: (open, vaultCard) => {
+        open: (open, parts) => {
           // What the settings under You, and the You tab's own screens, ask the server with.
           const openSecurity = openTools(open.confirmed);
           return library ? (
@@ -487,29 +482,41 @@ export function AccountScreen({
                   />
                 )
               }
-              you={
-                <>
-                  {accountCard}
-                  {vaultCard}
-                  <AccountSettings tools={openSecurity} account={account} />
-                  <VaultSettings
-                    words={words}
-                    keys={open.keys}
-                    online={online}
-                    server={session.server}
-                  />
-                  <SignInSettings tools={openSecurity} />
-                  <AppearanceSettings
-                    words={words}
-                    look={look}
-                    phoneLanguage={phoneLanguage}
-                    openInBrowser={vault.openInBrowser}
-                  />
-                  <PluginRows words={words} />
-                  {serverCard}
-                  {signOutButton}
-                </>
-              }
+              you={{
+                account: {
+                  name: account.name,
+                  email: account.email,
+                  avatar:
+                    account.avatar === null ? null : avatarAddress(session.server, account.avatar),
+                },
+                server: session.server,
+                notices: parts.notices,
+                prompt: parts.prompt,
+                lock: parts.lock,
+                signOut: signOutRow,
+                sections: {
+                  account: <AccountSettings tools={openSecurity} account={account} />,
+                  vault: (
+                    <VaultSettings
+                      words={words}
+                      keys={open.keys}
+                      online={online}
+                      server={session.server}
+                      remember={parts.remember}
+                      notices={parts.notices}
+                    />
+                  ),
+                  signIn: <SignInSettings tools={openSecurity} />,
+                  appearance: (
+                    <AppearanceSettings
+                      words={words}
+                      look={look}
+                      phoneLanguage={phoneLanguage}
+                      openInBrowser={vault.openInBrowser}
+                    />
+                  ),
+                },
+              }}
               youTools={{
                 words,
                 security: openSecurity,

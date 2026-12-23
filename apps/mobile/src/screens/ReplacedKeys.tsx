@@ -26,7 +26,7 @@ import { isolated, openedName, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { Hint, SettingRow } from './settings-parts';
+import { Hint, SettingRow, useLeaveEmpty } from './settings-parts';
 import { securityMessage } from './SignInSettings';
 
 /** How the phone names someone: their label in the person's own record, else by fingerprint. */
@@ -67,6 +67,8 @@ export function ReplacedKeysRow({ words, rotation }: { words: Words; rotation: R
   // The follow on screen stays there, through a decline that takes it out of
   // the record, until the person closes it.
   const [open, setOpen] = useState<FollowedEntry | null>(null);
+  // The last one seen, there is nothing more on the row's screen.
+  useLeaveEmpty('row-replaced-keys', follows?.length === 0 && open === null);
   return (
     <>
       {follows && follows.length > 0 && (
@@ -74,8 +76,6 @@ export function ReplacedKeysRow({ words, rotation }: { words: Words; rotation: R
           name={w.name}
           state={filled(w.toCheck, { count: follows.length.toLocaleString() })}
           testID="row-replaced-keys"
-          openLabel={words.security.open}
-          closeLabel={words.security.close}
         >
           <Hint>{w.explanation}</Hint>
           <View accessibilityLabel={w.peopleLabel} style={styles.list}>

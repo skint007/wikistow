@@ -86,7 +86,10 @@ export function Avatar({
           onError={() => setFailed(source)}
         />
       ) : (
-        <Text style={[styles.initials, { fontSize: size * 0.4 }]}>{initials(name)}</Text>
+        // The circle keeps its size, so its letters do too.
+        <Text allowFontScaling={false} style={[styles.initials, { fontSize: size * 0.4 }]}>
+          {initials(name)}
+        </Text>
       )}
     </View>
   );
@@ -140,24 +143,12 @@ export function AccountSettings({
   const w = tools.words.you;
   const { withReauth, prompt } = useReauth(tools);
   return (
-    <SettingsSection title={w.title} note={w.note} testID="account-settings">
-      <SettingRow
-        name={w.name}
-        state={account.name}
-        testID="row-name"
-        openLabel={tools.words.security.open}
-        closeLabel={tools.words.security.close}
-      >
+    <SettingsSection testID="account-settings">
+      <SettingRow name={w.name} state={account.name} testID="row-name">
         <NameForm tools={tools} current={account.name} />
       </SettingRow>
       <AvatarRow tools={tools} account={account} />
-      <SettingRow
-        name={w.email}
-        state={account.email}
-        testID="row-email"
-        openLabel={tools.words.security.open}
-        closeLabel={tools.words.security.close}
-      >
+      <SettingRow name={w.email} state={account.email} testID="row-email">
         <EmailForm tools={tools} current={account.email} withReauth={withReauth} />
       </SettingRow>
       {prompt}
@@ -393,13 +384,7 @@ function AvatarRow({ tools, account }: { tools: SecurityTools; account: ShownAcc
 
   const state = chosen ? w.avatarPreviewing : account.avatar ? w.avatarPicture : w.avatarInitial;
   return (
-    <SettingRow
-      name={w.avatar}
-      state={state}
-      testID="row-avatar"
-      openLabel={words.security.open}
-      closeLabel={words.security.close}
-    >
+    <SettingRow name={w.avatar} state={state} testID="row-avatar">
       <View style={styles.avatarLine}>
         <Avatar name={account.name} source={chosen?.uri ?? saved} size={72} />
         {chosen && (

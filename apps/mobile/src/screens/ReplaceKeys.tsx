@@ -69,8 +69,6 @@ export function ReplaceKeysRow({
           retired && left !== null && left > 0 ? words.ownerWork.stateUnfinished : w.stateReady
         }
         testID="row-replace-keys"
-        openLabel={words.security.open}
-        closeLabel={words.security.close}
       >
         <Hint>{w.explanation}</Hint>
         {!online && <Hint>{filled(words.vaultKeys.offline, { server })}</Hint>}
