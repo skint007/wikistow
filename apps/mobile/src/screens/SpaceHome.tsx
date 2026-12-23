@@ -40,6 +40,7 @@ import {
   type PlaceRow,
 } from '../pages';
 import { space, themed, useColors } from '../theme';
+import type { Action } from '../manage';
 import { titleTrust } from '../trust-checked';
 import { treeRows, type TreeRow } from '../tree-rows';
 import { filled } from '../words';
@@ -81,7 +82,7 @@ import { showPlace, useLastPlace } from './space-place';
 import { TITLE_GROWS } from './stack-header';
 import { ClearOfBars, underTabBar } from './tab-bar';
 import { TreeItem } from './TreeItem';
-import { TreeSheet, useTreeSheet } from './tree-sheet';
+import { TreeSheet } from './tree-sheet';
 
 type Props = NativeStackScreenProps<PagesParams, 'Places'>;
 
@@ -499,11 +500,19 @@ function PlaceTree({
   // or the place itself, from the "…".
   // With "start", an action chosen for it in iOS's header menu, which the
   // sheet starts at: kept together, so it is never done to another.
-  const { sheetOpen, openSheet, closeSheet } = useTreeSheet();
+  const [sheetOpen, setSheetOpen] = useState<{ target: Target; start?: Action } | null>(null);
   const target = sheetOpen?.target ?? null;
+  // One at a time: while an action chosen in the menu still runs, unseen,
+  // nothing else opens over it.
+  const openSheet = useCallback(
+    (at: Target | null, start?: Action) =>
+      at && setSheetOpen((now) => now ?? { target: at, ...(start && { start }) }),
+    [],
+  );
   const manage = useManage(tools, spaceId);
   // The "…" while the tree can't be shown, as offline with nothing kept: what needs no tree.
   const [bare, setBare] = useState(false);
+  const closeSheet = useCallback(() => setSheetOpen(null), []);
   const standing = useOwnerStanding(tools, spaceId, tree);
   const online = useLive(tools);
   const [filter, setFilter] = useState('');
@@ -647,6 +656,9 @@ function PlaceTree({
     acting: { spaceId, id: row.id, kind: row.kind, name: row.name, parentId: row.parentId },
   });
   const rowMenu = (row: TreeRow) => {
+    // One at a time (`openSheet`): none is offered till what runs unseen ends,
+    // most often before a hold is long enough to open the menu.
+    if (runsUnseen(sheetOpen?.start)) return [];
     const at = rowTarget(row);
     return placeSections({
       words,
@@ -811,8 +823,6 @@ function PlaceTree({
       )}
       {target && (
         <TreeSheet
-          // Afresh for each choice, on the same row too.
-          key={sheetOpen?.id}
           tools={tools}
           navigation={navigation}
           spaceId={spaceId}

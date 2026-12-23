@@ -115,7 +115,7 @@ import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
 import { RenamePageScreen } from './RenamePageScreen';
 import { useManage, type Target } from './ManageSheet';
-import { TreeSheet, useTreeSheet } from './tree-sheet';
+import { TreeSheet } from './tree-sheet';
 import { TreeItem } from './TreeItem';
 import { SpaceHome } from './SpaceHome';
 import { NoticeBar } from './Notice';
@@ -123,6 +123,7 @@ import { replaceOwn } from './own-route';
 import { useMovedPlaces } from './moved-places';
 import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
+import type { Action } from '../manage';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import type { ExtraItem } from './NodeSheet';
 import { placeSections, rowOffers, runsUnseen } from './place-menu';
@@ -990,8 +991,16 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // (#1241), or the folder shown here, or the top, from the header's "…" (#1300).
   // With "start", an action chosen for it in iOS's header menu, which the
   // sheet starts at: kept together, so it is never done to another.
-  const { sheetOpen, openSheet, closeSheet } = useTreeSheet();
+  const [sheetOpen, setSheetOpen] = useState<{ target: Target; start?: Action } | null>(null);
   const target = sheetOpen?.target ?? null;
+  // One at a time: while an action chosen in the menu still runs, unseen,
+  // nothing else opens over it.
+  const openSheet = useCallback(
+    (at: Target | null, start?: Action) =>
+      at && setSheetOpen((now) => now ?? { target: at, ...(start && { start }) }),
+    [],
+  );
+  const closeSheet = useCallback(() => setSheetOpen(null), []);
   const manage = useManage(tools, spaceId);
   // Who may manage the space's members and groups (#1261), as the web's space menu.
   const standing = useOwnerStanding(tools, spaceId, shownData(query));
@@ -1100,6 +1109,9 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     acting: { spaceId, id: row.id, kind: row.kind, name: row.name, parentId: row.parentId },
   });
   const rowMenu = (row: TreeRow) => {
+    // One at a time (`openSheet`): none is offered till what runs unseen ends,
+    // most often before a hold is long enough to open the menu.
+    if (runsUnseen(sheetOpen?.start)) return [];
     const at = rowTarget(row);
     return placeSections({
       words,
@@ -1334,8 +1346,6 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   );
   const sheet = target ? (
     <TreeSheet
-      // Afresh for each choice, on the same row too.
-      key={sheetOpen?.id}
       tools={tools}
       navigation={navigation}
       spaceId={spaceId}
@@ -2998,6 +3008,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
  * Pull down to load again. What the scroll view gives it is passed on: on
  * Android the scroll view puts itself inside its refresh control, as the
  * control's child, and a control that dropped it would show no list at all.
+ *
+ * Its spinner shows for a pull alone. A list loads again by itself too, as
+ * after each Move up, and the spinner then pushed the rows down from under
+ * the finger.
  */
 export function Refresh({
   refreshing,
@@ -3008,11 +3022,21 @@ export function Refresh({
   'refreshing' | 'onRefresh'
 >) {
   const colors = useColors();
+  const [pulled, setPulled] = useState(false);
+  // Until the load the pull began ends; one that began none, as offline, ends at once.
+  useEffect(() => {
+    if (!pulled || refreshing) return undefined;
+    const ended = setTimeout(() => setPulled(false), 400);
+    return () => clearTimeout(ended);
+  }, [pulled, refreshing]);
   return (
     <RefreshControl
       {...given}
-      refreshing={refreshing}
-      onRefresh={refresh}
+      refreshing={pulled}
+      onRefresh={() => {
+        setPulled(true);
+        refresh();
+      }}
       tintColor={colors.primary}
       colors={[colors.primary]}
     />

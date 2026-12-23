@@ -853,6 +853,14 @@ function inTurn<T>(ctx: object, save: () => Promise<T>): Promise<T> {
   return turn;
 }
 
+/** Once no save of the order is under way, those made meanwhile too. */
+async function allSaved(ctx: object): Promise<void> {
+  for (let seen: unknown; seen !== saves.get(ctx);) {
+    seen = saves.get(ctx);
+    await Promise.resolve(seen).catch(() => {});
+  }
+}
+
 /** The same for all of the spaces at once, each worked out as it is asked for. */
 export function useSpaceOrders(tools: PagesTools): {
   offers: (spaceId: SpaceId) => readonly SpaceOffer[];
@@ -895,14 +903,15 @@ export function useSpaceOrders(tools: PagesTools): {
         ),
       );
     } catch (error) {
-      // Moved again since, that order stays till the list is read again, below.
+      // Moved again since, that order stays till the list is read again.
       if (queries.getQueryData(SPACES_KEY) === put) queries.setQueryData(SPACES_KEY, before);
       if (error instanceof ApiError && error.code === 'unauthenticated') {
         tools.signedOut();
         return false;
       }
       showNotice({ ctx: tools.ctx, message: tools.words.spaces.orderFailed, failed: true });
-      void queries.invalidateQueries({ queryKey: SPACES_KEY });
+      // Read again once those made after it are saved, or it would miss them.
+      void allSaved(tools.ctx).then(() => queries.invalidateQueries({ queryKey: SPACES_KEY }));
       return false;
     }
     return true;
