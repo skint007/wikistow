@@ -252,6 +252,16 @@ serve() {
   done
 }
 
+# Stops the agent, and waits until it has: it ends its VM first, and launchd
+# refuses another of its name until then.
+stop_agent() {
+  launchctl bootout "gui/$(id -u)/$AGENT" 2>/dev/null
+  for _ in $(seq 1 60); do
+    launchctl print "gui/$(id -u)/$AGENT" >/dev/null 2>&1 || return 0
+    sleep 1
+  done
+}
+
 install_agent() {
   local plist=$HOME/Library/LaunchAgents/$AGENT.plist own=$HOME/.local/libexec/mac-runner.sh
   mkdir -p "$LOGS" "$(dirname "$own")" "$(dirname "$plist")"
@@ -271,12 +281,13 @@ install_agent() {
   <key>StandardErrorPath</key><string>$LOGS/serve.log</string>
 </dict></plist>
 PLIST
-  launchctl bootout "gui/$(id -u)/$AGENT" 2>/dev/null
-  launchctl bootstrap "gui/$(id -u)" "$plist" && say "installed: $own"
+  stop_agent
+  launchctl bootstrap "gui/$(id -u)" "$plist" || die "launchd didn't take it"
+  say "installed: $own"
 }
 
 uninstall() {
-  launchctl bootout "gui/$(id -u)/$AGENT" 2>/dev/null
+  stop_agent
   rm -f "$HOME/Library/LaunchAgents/$AGENT.plist" "$HOME/.local/libexec/mac-runner.sh"
   drop_vm "$JOB_VM"
   tart delete "$GOLDEN" 2>/dev/null
