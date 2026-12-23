@@ -5,11 +5,8 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  createContext,
-  use,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -56,6 +53,7 @@ import {
   SettingsSection,
   useOpenRow,
 } from './settings-parts';
+import { useTabState } from './tab-held';
 import { shown } from '../pages';
 
 /** What the sign-in settings need from the account screen. */
@@ -300,48 +298,12 @@ export function useReauth(tools: SecurityTools): {
  * screen is shown: leaving it drops everything typed and a prompt still
  * asking (which answers no), and nothing that answers after shows
  * anywhere. A two-factor setup's key and new backup codes stay until You is
- * left (`HeldTwoFactor`). The changes under way go on, one at a time
+ * left (`useTabState`), and so does a passkey or an app being removed. The changes under way go on, one at a time
  * (`turns`), and the row opened again joins them.
  */
 export function SignInSettings({ tools }: { tools: SecurityTools }) {
   const listed = useOpenRow() === null;
   return useIsFocused() || listed ? <SignInSection tools={tools} /> : null;
-}
-
-/** A two-factor setup under way, and backup codes just issued. */
-type TwoFactorHeld = { setup: TwoFactorSetup | null; codes: string[] | null };
-const NONE_HELD: TwoFactorHeld = { setup: null, codes: null };
-const HeldContext = createContext<{
-  held: TwoFactorHeld;
-  /** Counts the times You was left: an answer from before the last is dropped. */
-  visit: () => number;
-  change: (visit: number, next: Partial<TwoFactorHeld>) => void;
-}>({ held: NONE_HELD, visit: () => 0, change: () => {} });
-
-/**
- * Keeps what Two-factor sign-in shows once while You is `shown`, so going
- * back to the list, by a slip of the thumb too, loses neither a setup under
- * way nor codes not yet saved. Another tab takes them away at once.
- */
-export function HeldTwoFactor({ shown, children }: { shown: boolean; children: ReactNode }) {
-  const [held, setHeld] = useState(NONE_HELD);
-  const visits = useRef(0);
-  useEffect(() => {
-    if (shown) return;
-    visits.current += 1;
-    setHeld(NONE_HELD);
-  }, [shown]);
-  const value = useMemo(
-    () => ({
-      held: shown ? held : NONE_HELD,
-      visit: () => visits.current,
-      change: (visit: number, next: Partial<TwoFactorHeld>) => {
-        if (visit === visits.current) setHeld((now) => ({ ...now, ...next }));
-      },
-    }),
-    [held, shown],
-  );
-  return <HeldContext value={value}>{children}</HeldContext>;
 }
 
 function SignInSection({ tools }: { tools: SecurityTools }) {
@@ -524,12 +486,10 @@ function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Re
   useEffect(() => {
     if (state.error) heard(recheck, state.error);
   }, [state.error, recheck]);
-  // Kept while You is shown (`HeldTwoFactor`), not with this screen.
-  const { held, visit, change } = use(HeldContext);
-  const { setup, codes } = held;
-  const [mine] = useState(visit);
-  const setSetup = (next: TwoFactorSetup | null) => change(mine, { setup: next });
-  const setCodes = (next: string[] | null) => change(mine, { codes: next });
+  // Kept while You is shown, not with this screen: going back, by a slip of
+  // the thumb too, loses neither a setup under way nor codes not yet saved.
+  const [setup, setSetup] = useTabState<TwoFactorSetup | null>('two-factor-setup', null);
+  const [codes, setCodes] = useTabState<string[] | null>('two-factor-codes', null);
   const guard = useGuard(tools.turns.twoFactor);
   const enabled = state.data === true;
   const stateText = state.isPending
@@ -806,8 +766,9 @@ function Passkeys({ tools }: { tools: SecurityTools }) {
     });
     return () => listening.remove();
   }, [queries]);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  // Kept while You is shown: one at a time, and its failure said, after going back too.
+  const [removing, setRemoving] = useTabState<string | null>('passkey-removing', null);
+  const [problem, setProblem] = useTabState<string | null>('passkey-problem', null);
   const [noBrowser, setNoBrowser] = useState(false);
   const remove = async (id: string) => {
     // What it changes is the server's: offline it waits, as on the web.
@@ -903,8 +864,9 @@ function Apps({ tools }: { tools: SecurityTools }) {
   useEffect(() => {
     if (list.error) heard(recheck, list.error);
   }, [list.error, recheck]);
-  const [ending, setEnding] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  // Kept while You is shown, as a passkey's removal is.
+  const [ending, setEnding] = useTabState<string | null>('app-ending', null);
+  const [problem, setProblem] = useTabState<string | null>('app-problem', null);
   const signOut = async (id: string) => {
     if (ending || !tools.online) return;
     setEnding(id);

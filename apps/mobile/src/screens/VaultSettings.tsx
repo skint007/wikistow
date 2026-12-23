@@ -8,10 +8,8 @@ import { IDLE_DELAYS } from '../vault-keys';
 import { filled, type Words } from '../words';
 import type { VaultKeysTools } from './VaultPanel';
 import { useIsFocused } from '@react-navigation/native';
-import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { PassphraseForm } from './VaultForms';
-import { reloadApps } from './SignInSettings';
 import { ReplaceKeysRow } from './ReplaceKeys';
 import { ReplacedKeysRow } from './ReplacedKeys';
 import { Problem } from './parts';
@@ -24,6 +22,7 @@ import {
   SwitchRow,
   useOpenRow,
 } from './settings-parts';
+import { useTabState } from './tab-held';
 
 /**
  * You → Vault and keys. An open row is drawn only while its screen is shown,
@@ -60,13 +59,8 @@ function VaultSection({
   // leaving You, mid-send neither starts a second change nor loses what the
   // first came to.
   const sending = keys.passphrase;
-  // A change signs the other devices out: the list of them is loaded again.
-  const queries = useQueryClient();
-  const { landed } = keys;
-  useEffect(() => {
-    if (landed > 0) void reloadApps(queries);
-  }, [landed, queries]);
-  const [notKept, setNotKept] = useState(false);
+  // Said on the list too, when the person went back before the phone answered.
+  const [notKept, setNotKept] = useTabState('lock-not-kept', false);
   const chooseLock = async (choice: typeof lockChoice) =>
     setNotKept(!(await keys.chooseLock(choice)));
   const delayText = (minutes: number | null) =>

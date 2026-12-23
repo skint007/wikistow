@@ -20,7 +20,8 @@ import ShieldUser from 'lucide-react-native/icons/shield-user';
 import Sparkles from 'lucide-react-native/icons/sparkles';
 import UserRound from 'lucide-react-native/icons/user-round';
 import type { ShareId, SpaceId } from '@wikistow/contracts';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { space, themed, useColors } from '../theme';
@@ -36,7 +37,7 @@ import { AgentsScreen } from './AgentsScreen';
 import { AiSettingsSection } from './AiSettings';
 import type { OneAtATime } from '../account-security';
 import { Avatar } from './AccountSettings';
-import { HeldTwoFactor, type SecurityTools } from './SignInSettings';
+import { reloadApps, type SecurityTools } from './SignInSettings';
 import { PagesToolsContext, type PagesTools } from './PagesTab';
 import {
   AboutPluginScreen,
@@ -52,7 +53,9 @@ import {
   SettingsSection,
   type RowIcon,
   type SettingsPlace,
+  useLeave,
 } from './settings-parts';
+import { HeldByTab } from './tab-held';
 import { ShowPropertiesCard } from './ShowPropertiesCard';
 import type { VaultParts } from './VaultPanel';
 import { WaitingChanges } from './WaitingChanges';
@@ -79,6 +82,8 @@ export type SettingsGroup =
 export type YouHome = Pick<VaultParts, 'notices' | 'prompt' | 'lock'> & {
   account: { name: string; email: string; avatar: string | null };
   server: string;
+  /** How many key changes landed on the open vault (`VaultKeysTools`). */
+  landed: number;
   signOut: { label: string; busy: boolean; run: () => void };
   sections: Record<'account' | 'signIn' | 'vault' | 'appearance', ReactNode>;
 };
@@ -174,9 +179,9 @@ export function YouTab(props: YouProps) {
     <AgentToolsProvider value={agentTools}>
       <RotatedProvider value={rotated}>
         {/* The tab's own focus: whichever of its screens shows. */}
-        <HeldTwoFactor shown={useIsFocused()}>
+        <HeldByTab shown={useIsFocused()}>
           <YouStack {...props} />
-        </HeldTwoFactor>
+        </HeldByTab>
       </RotatedProvider>
     </AgentToolsProvider>
   );
@@ -186,6 +191,13 @@ function YouStack({ tools, pages, you, offline, keep }: YouProps) {
   const colors = useColors();
   const { words } = tools;
   const w = words.plugins;
+  // A key change signs the other devices out: the list of them is loaded
+  // again, whichever screen the person went to meanwhile.
+  const queries = useQueryClient();
+  const { landed } = you;
+  useEffect(() => {
+    if (landed > 0) void reloadApps(queries);
+  }, [landed, queries]);
   const titles: Record<SettingsGroup, string> = groupTitles(words);
   const groups: Record<SettingsGroup, ReactNode> = {
     ...you.sections,
@@ -193,8 +205,7 @@ function YouStack({ tools, pages, you, offline, keep }: YouProps) {
     offline,
     ai: <AiSettingsSection tools={pages} you={tools} />,
     plugins: <PluginRows words={words} />,
-    // Nothing once the server says the account administers it no more.
-    admin: tools.admin ? <AdminRows words={words} /> : null,
+    admin: <AdminRows words={words} admin={tools.admin} />,
   };
   return (
     <PagesToolsContext value={pages}>
@@ -499,9 +510,12 @@ function AppearanceGroup({ words, children }: { words: Words; children: ReactNod
 }
 
 /** Administration, as the web's admin pages' tabs: accounts, invitations and the server's settings. */
-function AdminRows({ words }: { words: Words }) {
+function AdminRows({ words, admin }: { words: Words; admin: boolean }) {
   const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
   const w = words.admin;
+  // Once the server says the account administers it no more, there is nothing here.
+  useLeave(!admin);
+  if (!admin) return null;
   return (
     <SettingsSection testID="admin">
       <LinkRow

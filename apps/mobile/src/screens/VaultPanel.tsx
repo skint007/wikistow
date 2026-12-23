@@ -182,9 +182,9 @@ type State =
 
   /**
    * `said`: what the last passphrase change on this open vault came to, once
-   * it landed or may have: said on the vault's own card, which stays in
-   * sight above Sign out and goes with the vault. Kept as the outcome, so
-   * the card says it in the words the switch beside it agrees with (#1324).
+   * it landed or may have: said at the top of You and of Vault and keys
+   * (`VaultParts`), and goes with the vault. Kept as the outcome, so it is
+   * said in the words the face or finger switch agrees with (#1324).
    */
   | {
       kind: 'open';

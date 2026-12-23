@@ -490,6 +490,7 @@ export function AccountScreen({
                     account.avatar === null ? null : avatarAddress(session.server, account.avatar),
                 },
                 server: session.server,
+                landed: open.keys.landed,
                 notices: parts.notices,
                 prompt: parts.prompt,
                 lock: parts.lock,

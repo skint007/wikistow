@@ -39,17 +39,21 @@ export function Listed({ children }: { children: ReactNode }) {
   return useOpenRow() === null ? children : null;
 }
 
-/**
- * Leave `row`'s own screen once there is nothing more on it (`empty`), or,
- * where that came while another tab was shown, once it is shown again.
- */
+/** Leave `row`'s own screen once there is nothing more on it (`empty`). */
 export function useLeaveEmpty(row: string, empty: boolean) {
+  useLeave(useOpenRow() === row && empty);
+}
+
+/**
+ * Leave this screen once `over`, or, where that came while another tab or
+ * screen was in front, once it is shown again.
+ */
+export function useLeave(over: boolean) {
   const navigation = useNavigation();
-  const here = useOpenRow() === row;
   const focused = useIsFocused();
   useEffect(() => {
-    if (here && empty && focused && navigation.canGoBack()) navigation.goBack();
-  }, [here, empty, focused, navigation]);
+    if (over && focused && navigation.canGoBack()) navigation.goBack();
+  }, [over, focused, navigation]);
 }
 
 /** A group's rows on one card, with a quiet note under it; or its open row alone. */

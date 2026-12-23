@@ -58,7 +58,8 @@ export function ReplaceKeysRow({
   const close = () => setShownNow(false);
   // What is left of moving the shares to the new keys (#1262).
   const left = leftToFinish(useFinishing(rotation, online).data);
-  const none = !canRotate && !retired;
+  // Its dialog, once open, says itself that the server stopped offering it: only Close closes it.
+  const none = !canRotate && !retired && !shownNow;
   // The server stopped offering it while its screen was open.
   useLeaveEmpty('row-replace-keys', installation.data !== undefined && none);
   if (none) return null;
