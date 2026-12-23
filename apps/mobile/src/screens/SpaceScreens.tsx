@@ -5,7 +5,13 @@
 import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { noteActivity } from '../activity';
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { SpaceId } from '@wikistow/contracts';
 import { iconAddress } from '@wikistow/client/pictures';
@@ -844,24 +850,14 @@ export function useSpaceOrder(
   };
 }
 
-const saves = new WeakMap<object, Promise<unknown>>();
+/** Saving the order of the spaces, all of it at once: one at a time (`useSpaceOrders`). */
+const SPACE_ORDER = ['space-order'];
 
-/** Each save of the order writes all of it: one at a time, so the last one made is the last to land. */
-function inTurn<T>(ctx: object, save: () => Promise<T>): Promise<T> {
-  const turn = (saves.get(ctx) ?? Promise.resolve()).then(save, save);
-  saves.set(ctx, turn);
-  return turn;
-}
-
-/** Once no save of the order is under way, those made meanwhile too. */
-async function allSaved(ctx: object): Promise<void> {
-  for (let seen: unknown; seen !== saves.get(ctx);) {
-    seen = saves.get(ctx);
-    await Promise.resolve(seen).catch(() => {});
-  }
-}
-
-/** The same for all of the spaces at once, each worked out as it is asked for. */
+/**
+ * The same for all of the spaces at once, each worked out as it is asked
+ * for. While a move is being saved none is offered: another would save its
+ * order over the first's, or go back to one that never was.
+ */
 export function useSpaceOrders(tools: PagesTools): {
   offers: (spaceId: SpaceId) => readonly SpaceOffer[];
   waiting: (spaceId: SpaceId) => boolean;
@@ -870,11 +866,21 @@ export function useSpaceOrders(tools: PagesTools): {
   const queries = useQueryClient();
   const { homeId, asking } = useHomeSpace(tools);
   const offline = useOffline(tools);
+  const saving = useIsMutating({ mutationKey: SPACE_ORDER }) > 0;
+  const { mutateAsync: save } = useMutation({
+    mutationKey: SPACE_ORDER,
+    networkMode: 'always',
+    mutationFn: (order: readonly Space[]) =>
+      tools.library.spaces.saveSpaceOrder(
+        tools.ctx,
+        order.map((each) => each.id),
+      ),
+  });
   const listed = () => queries.getQueryData<Space[]>(SPACES_KEY) ?? [];
   const offers = (spaceId: SpaceId) => {
     const spaces = listed();
     const index = spaces.findIndex((each) => each.id === spaceId);
-    return index < 0
+    return index < 0 || saving
       ? []
       : orderOffers({
           index,
@@ -887,31 +893,25 @@ export function useSpaceOrders(tools: PagesTools): {
   // moves to or from the first place until it is known.
   // A failed ask leaves it unknown: what doesn't touch the first place is offered.
   const waiting = (spaceId: SpaceId) =>
-    asking && !offline && listed().some((each) => each.id === spaceId);
+    (saving || (asking && !offline)) && listed().some((each) => each.id === spaceId);
   const move = async (spaceId: SpaceId, action: 'moveUp' | 'moveDown') => {
     const step = action === 'moveUp' ? -1 : 1;
     const before = queries.getQueryData<Space[]>(SPACES_KEY);
     const from = before?.findIndex((each) => each.id === spaceId) ?? -1;
     if (!before || from < 0 || !live(tools)) return true;
+    if (queries.isMutating({ mutationKey: SPACE_ORDER }) > 0) return true;
     const after = moved(before, from, step < 0 ? from - 1 : from + 2);
-    const put = queries.setQueryData(SPACES_KEY, after);
+    queries.setQueryData(SPACES_KEY, after);
     try {
-      await inTurn(tools.ctx, () =>
-        tools.library.spaces.saveSpaceOrder(
-          tools.ctx,
-          after.map((each) => each.id),
-        ),
-      );
+      await save(after);
     } catch (error) {
-      // Moved again since, that order stays till the list is read again.
-      if (queries.getQueryData(SPACES_KEY) === put) queries.setQueryData(SPACES_KEY, before);
+      queries.setQueryData(SPACES_KEY, before);
       if (error instanceof ApiError && error.code === 'unauthenticated') {
         tools.signedOut();
         return false;
       }
       showNotice({ ctx: tools.ctx, message: tools.words.spaces.orderFailed, failed: true });
-      // Read again once those made after it are saved, or it would miss them.
-      void allSaved(tools.ctx).then(() => queries.invalidateQueries({ queryKey: SPACES_KEY }));
+      void queries.invalidateQueries({ queryKey: SPACES_KEY });
       return false;
     }
     return true;

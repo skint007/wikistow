@@ -716,7 +716,7 @@ function PlaceTree({
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <Refresh
-            refreshing={query.isRefetching || asking || listsRefreshing}
+            refreshing={query.isFetching || asking || listsRefreshing}
             refresh={() => void ask(reloadAll)}
           />
         }

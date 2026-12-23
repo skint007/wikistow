@@ -1238,7 +1238,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <Refresh
-              refreshing={query.isRefetching || asking}
+              refreshing={query.isFetching || asking}
               refresh={() => void ask(() => void query.refetch())}
             />
           }
@@ -3023,17 +3023,28 @@ export function Refresh({
 >) {
   const colors = useColors();
   const [pulled, setPulled] = useState(false);
-  // Until the load the pull began ends; one that began none, as offline, ends at once.
+  // Until the load the pull began ends, not one that begins by itself after
+  // it; a pull that began none, as offline, ends at once.
+  const loading = useRef(false);
   useEffect(() => {
-    if (!pulled || refreshing) return undefined;
-    const ended = setTimeout(() => setPulled(false), 400);
-    return () => clearTimeout(ended);
+    if (!pulled) return undefined;
+    if (refreshing) {
+      loading.current = true;
+      return undefined;
+    }
+    if (loading.current) {
+      setPulled(false);
+      return undefined;
+    }
+    const none = setTimeout(() => setPulled(false), 400);
+    return () => clearTimeout(none);
   }, [pulled, refreshing]);
   return (
     <RefreshControl
       {...given}
       refreshing={pulled}
       onRefresh={() => {
+        loading.current = false;
         setPulled(true);
         refresh();
       }}
