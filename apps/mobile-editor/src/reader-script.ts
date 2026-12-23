@@ -27,7 +27,9 @@
 // { type: 'went', id } for a link to a heading of the page followed, and
 // { type: 'left' } once the person touches the page, or goes elsewhere
 // in it, after being sent to a heading (`reader-heading.ts` in the app),
-// and { type: 'tick', offset, checked, at } as a task's box is tapped.
+// { type: 'tick', offset, checked, at } as a task's box is tapped, and
+// { type: 'picture', id | src, alt } for a tap on a picture drawn smaller
+// than it is: the attachment it is, or a diagram's own image.
 // Each names the read the document was made from (`read`).
 //
 // Passages are read from the page's own text by the web's rules
@@ -37,6 +39,7 @@ import { findQuote, quoteAt, type QuoteText } from '@wikistow/client/passages';
 import { offsetsOf, pointAt, rangeOf, readOwnText, selectedIn } from '@/comments/own-text';
 import type { FindSession } from '@/page/find/findable';
 import { pageText } from '@/page/find/page-text';
+import { drawnSmaller } from './reader-pictures';
 import { openSectionsAround } from './reader-sections';
 
 type Reader = {
@@ -121,6 +124,23 @@ document.addEventListener(
   },
   true,
 );
+
+// A picture drawn smaller than it is opens alone (#1527). One in a link
+// follows it, and one in a section's summary opens the section.
+const pictureAt = (target: EventTarget | null): HTMLImageElement | null => {
+  const picture = target instanceof HTMLImageElement ? target : null;
+  if (!picture?.matches('img[data-picture], .diagram img')) return null;
+  if (picture.closest('a[href], button, label, summary')) return null;
+  const { width, height } = picture.getBoundingClientRect();
+  const natural = { width: picture.naturalWidth, height: picture.naturalHeight };
+  return drawnSmaller(natural, { width, height }) ? picture : null;
+};
+document.addEventListener('click', (event) => {
+  const picture = pictureAt(event.target);
+  if (!picture) return;
+  const id = picture.getAttribute('data-picture');
+  post({ type: 'picture', ...(id === null ? { src: picture.src } : { id }), alt: picture.alt });
+});
 
 const copied = new Map<Element, ReturnType<typeof setTimeout>>();
 reader.wikistowCopied = (at, said) => {
@@ -324,11 +344,13 @@ reader.wikistowShowPassage = (key) => {
 };
 
 // A tap on an underlined passage, nothing selected and not on a link,
-// opens its thread, as a click does on the web.
+// opens its thread, as a click does on the web. A picture in one that opens
+// alone does only that: the words around it open the thread.
 document.addEventListener('click', (event) => {
   if (underlined.length === 0 || !getSelection()?.isCollapsed) return;
   if (event.target instanceof Element && event.target.closest('a, button, input, label, summary'))
     return;
+  if (pictureAt(event.target)) return;
   const at = pointAt(event.clientX, event.clientY);
   const hit = at && underlined.find(({ range }) => range.isPointInRange(at.node, at.offset));
   if (hit) post({ type: 'passage', key: hit.key });

@@ -4,15 +4,14 @@
 // And the plugins' themes, chosen on this phone only (#1270), as the web's
 // Plugin themes row.
 import { accountRoutes } from '@wikistow/contracts';
-import { Ionicons } from '@expo/vector-icons';
 import { useSyncExternalStore } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
 import languages from '../../../../packages/ui/src/locales/languages.json';
 import type { LanguageChoice, Look } from '../look';
-import { PALETTES, paletteFor, space, themed, useColors, type ThemeChoice } from '../theme';
+import { PALETTES, paletteFor, themed, type ThemeChoice } from '../theme';
 import { catalogFor, filled, type Words } from '../words';
 import { Button } from './parts';
-import { Hint, SettingRow, SettingsSection } from './settings-parts';
+import { Choices, Hint, SettingRow, SettingsSection, useLeaveEmpty } from './settings-parts';
 import { leavePluginTheme, usePluginThemes } from './plugin-themes';
 
 /** Where someone who reads a language well learns to improve its translation. */
@@ -41,8 +40,7 @@ export function AppearanceSettings({
   const pluginThemes = usePluginThemes();
   const using = pluginThemes?.using ?? null;
   const t = words.pluginThemes;
-  const open = words.security.open;
-  const close = words.security.close;
+  useLeaveEmpty('row-plugin-themes', pluginThemes?.themes.length === 0);
   const shownLanguage = catalogFor(shown.language === 'system' ? phoneLanguage : shown.language);
   const machine = languages.find((each) => each.code === shownLanguage)?.machine ?? false;
   const languageState =
@@ -50,7 +48,7 @@ export function AppearanceSettings({
       ? w.languageUnsaved
       : shown.language === 'system'
         ? filled(w.languageSystemState, { language: nameOf(shownLanguage) })
-        : w.languageState;
+        : nameOf(shown.language);
   const options: { value: LanguageChoice; label: string }[] = [
     { value: 'system', label: w.languageSystem },
     ...SHIPPED.filter((each) => accountRoutes.LANGUAGES.some((code) => code === each.code)).map(
@@ -58,13 +56,12 @@ export function AppearanceSettings({
     ),
   ];
   return (
-    <SettingsSection title={w.title} note={w.note} testID="appearance-settings">
+    <SettingsSection testID="appearance-settings">
       <SettingRow
         name={w.language}
         state={languageState}
+        problem={shown.unsaved !== null ? w.languageUnsaved : null}
         testID="row-language"
-        openLabel={open}
-        closeLabel={close}
       >
         <Hint>{w.languageExplanation}</Hint>
         <Choices
@@ -94,13 +91,7 @@ export function AppearanceSettings({
           </>
         )}
       </SettingRow>
-      <SettingRow
-        name={w.palette}
-        state={w.paletteState}
-        testID="row-palette"
-        openLabel={open}
-        closeLabel={close}
-      >
+      <SettingRow name={w.palette} state={using ? using.name : w[shown.theme]} testID="row-palette">
         <Hint>{w.paletteExplanation}</Hint>
         {using && (
           <>
@@ -118,7 +109,7 @@ export function AppearanceSettings({
           options={accountRoutes.THEMES.map((choice) => ({
             value: choice,
             label: w[choice],
-            swatch: choice,
+            before: <Swatch choice={choice} />,
           }))}
           value={shown.theme}
           choose={(choice) => {
@@ -136,8 +127,6 @@ export function AppearanceSettings({
           name={t.label}
           state={using ? filled(t.inUse, { name: using.name }) : t.state}
           testID="row-plugin-themes"
-          openLabel={open}
-          closeLabel={close}
         >
           <Choices
             label={t.label}
@@ -163,58 +152,6 @@ export function AppearanceSettings({
   );
 }
 
-/** One of several, as a list of radio buttons. */
-function Choices<T extends string>({
-  label,
-  options,
-  value,
-  choose,
-  again = false,
-  testID,
-}: {
-  label: string;
-  options: { value: T; label: string; swatch?: ThemeChoice; detail?: string }[];
-  value: T;
-  choose: (value: T) => void;
-  /** Whether the one chosen can be pressed again. */
-  again?: boolean;
-  testID: string;
-}) {
-  const colors = useColors();
-  const styles = useStyles();
-  return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.choices}>
-      {options.map((option) => {
-        const on = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            testID={`${testID}-${option.value}`}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
-            accessibilityLabel={option.detail ? `${option.label}, ${option.detail}` : option.label}
-            onPress={() => {
-              if (!on || again) choose(option.value);
-            }}
-            style={({ pressed }) => [styles.choice, pressed && styles.pressed]}
-          >
-            <Ionicons
-              name={on ? 'radio-button-on' : 'radio-button-off'}
-              size={22}
-              color={on ? colors.primary : colors.muted}
-            />
-            {option.swatch && <Swatch choice={option.swatch} />}
-            <View style={styles.choiceText}>
-              <Text style={styles.choiceLabel}>{option.label}</Text>
-              {option.detail && <Text style={styles.choiceDetail}>{option.detail}</Text>}
-            </View>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 /** A palette's background with its accent, as the web's swatch; System's is Light and Midnight slate. */
 function Swatch({ choice }: { choice: ThemeChoice }) {
   const styles = useStyles();
@@ -234,17 +171,6 @@ function Swatch({ choice }: { choice: ThemeChoice }) {
 }
 
 const useStyles = themed((colors) => ({
-  choices: { gap: 2 },
-  choice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.small,
-    minHeight: 48,
-  },
-  pressed: { opacity: 0.7 },
-  choiceText: { flex: 1 },
-  choiceLabel: { fontSize: 16, color: colors.foreground },
-  choiceDetail: { fontSize: 13, color: colors.muted },
   swatch: {
     flexDirection: 'row',
     width: 32,

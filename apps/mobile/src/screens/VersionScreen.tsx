@@ -18,6 +18,7 @@ import { coverImages, coverShown } from '../cover';
 import { symbolWords } from '@wikistow/client/symbols';
 import { symbolMarkup } from './Picture';
 import { shownImages } from '../page-images';
+import { pictureTapped } from '../picture';
 import { filled } from '../words';
 import { pageAddress, shown } from '../pages';
 import {
@@ -36,6 +37,7 @@ import { checkedNow, checkedUnder } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { useFileSheet } from './FileSheet';
 import { live, Loaded, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { usePictureView } from './PictureView';
 import { Problem } from './parts';
 import { followReaderLink } from './reader-links';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
@@ -282,8 +284,14 @@ export function VersionScreen({
   const { onMessage } = usePartsIn(view, parts, document?.html ?? null, drawn, {
     read: body?.read.mark ?? null,
     ready: () => aim.drawn(),
-    said: (message) => void aim.said(message),
+    said: (message) => {
+      if (aim.said(message) || !body) return;
+      const picture = pictureTapped(message, body.images);
+      if (picture) pictures.open(picture);
+    },
   });
+  // A picture tapped, alone over the version (#1527), while it shows.
+  const pictures = usePictureView(words, body !== null);
   const fileSheet = useFileSheet(
     tools,
     body ? { spaceId, pageId, audience: 'published', files: body.files } : null,
@@ -440,6 +448,7 @@ export function VersionScreen({
         }
       </Loaded>
       {fileSheet.sheet}
+      {pictures.view}
     </View>
   );
 }
