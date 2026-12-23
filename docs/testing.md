@@ -101,11 +101,11 @@ GitHub is often short of Apple silicon runners: it gives up on a job after about
 
 - The script itself decides what runs: only the CI of a pull request from a branch of this repository. A runner is made once that run was checked, for one job.
 - GitHub gives a runner to any job that asks for its label, which anyone can read. So before a job's first step the VM checks which run the job is of, and halts if it isn't the one the script checked: none of that job runs. The check is the runner's own [pre-job script](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/run-scripts), which a workflow can't change or reach.
-- The VM reaches public addresses only. [Softnet](https://github.com/openai/softnet) refuses the Mac itself, its network and Tailscale, and the VM doesn't start without it. No folder, clipboard or key of the Mac's is shared with it.
+- The VM reaches public addresses only. [Softnet](https://github.com/openai/softnet) refuses the Mac itself, every private address, so the network it is on, and Tailscale, and the VM doesn't start without it. No folder, clipboard or key of the Mac's is shared with it.
 - The Mac's GitHub sign-in stays outside the VM, which is given a sign-in that works for one job.
 - The repository asks for approval before any outside contributor's workflows run (Settings → Actions → General).
 
-**Set one up**, on a Mac with Apple silicon and about 45 GB free, with `gh` signed in as an owner:
+**Set one up**, on a Mac with Apple silicon and about 45 GB free, on a network with private addresses, as a home's is, with `gh` signed in as an owner:
 
 ```sh
 brew trust --formula openai/tools/softnet && brew trust --formula openai/tools/tart

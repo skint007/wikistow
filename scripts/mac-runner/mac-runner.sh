@@ -5,10 +5,8 @@
 # this Mac or its network.
 #
 #   mac-runner.sh prepare    make the VM each job's is cloned from, or make it again
-#   mac-runner.sh serve      wait for jobs and run them, one at a time (launchd)
-#   mac-runner.sh once       run the job waiting now, if there is one
-#   mac-runner.sh install    keep `serve` running at login
-#   mac-runner.sh uninstall  stop it, and delete its VMs
+#   mac-runner.sh install    wait for jobs and run them, one at a time, from login on
+#   mac-runner.sh uninstall  stop that, and delete its VMs
 #
 # It needs Apple silicon, `tart` and `gh` (signed in as an owner of the
 # repository), and a copy of `softnet` that root owns in $SOFTNET_DIR.
@@ -73,6 +71,7 @@ drop_vm() {
 prepare() {
   mkdir -p "$LOGS"
   has oci "$IMAGE" || tart pull "$IMAGE" || die "couldn't pull $IMAGE"
+  trap 'drop_vm "$GOLDEN.new"; exit 1' TERM INT HUP
   drop_vm "$GOLDEN.new"
   tart clone "$IMAGE" "$GOLDEN.new" || die "couldn't clone $IMAGE"
   tart set "$GOLDEN.new" --cpu 4 --memory 8192
@@ -258,6 +257,8 @@ once() {
 }
 
 serve() {
+  # One only: another would take the VM from under the first's job.
+  [ "${XPC_SERVICE_NAME:-}" = "$AGENT" ] || die 'launchd starts this: mac-runner.sh install'
   mkdir -p "$LOGS"
   trap 'drop_vm "$JOB_VM"; exit 0' TERM INT
   # Left by a restart mid-job.
@@ -318,10 +319,9 @@ uninstall() {
 
 case "${1:-}" in
   prepare) prepare ;;
-  serve) serve ;;
-  once) once ;;
+  serve) serve ;; # launchd's
   install) install_agent ;;
   uninstall) uninstall ;;
   settle | take) "$1" ;; # for itself, by `alone`
-  *) sed -n '2,12p' "$0"; exit 2 ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
 esac
