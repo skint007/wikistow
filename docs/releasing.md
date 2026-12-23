@@ -9,7 +9,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 
 ## What CI does
 
-`.github/workflows/ci.yml` runs on every pull request and push to `main` on GitHub-hosted runners. Pull-request jobs (including forks) get a read-only token, no secrets, and publish nothing.
+`.github/workflows/ci.yml` runs on every pull request and push to `main` on GitHub-hosted runners. A pull request's Apple silicon jobs may use [a Mac of our own](testing.md#a-mac-of-your-own) when GitHub has none free. Pull-request jobs (including forks) get a read-only token, no secrets, and publish nothing.
 
 | Job | Scope |
 | --- | --- |
