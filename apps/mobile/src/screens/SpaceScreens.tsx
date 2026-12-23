@@ -844,6 +844,15 @@ export function useSpaceOrder(
   };
 }
 
+const saves = new WeakMap<object, Promise<unknown>>();
+
+/** Each save of the order writes all of it: one at a time, so the last one made is the last to land. */
+function inTurn<T>(ctx: object, save: () => Promise<T>): Promise<T> {
+  const turn = (saves.get(ctx) ?? Promise.resolve()).then(save, save);
+  saves.set(ctx, turn);
+  return turn;
+}
+
 /** The same for all of the spaces at once, each worked out as it is asked for. */
 export function useSpaceOrders(tools: PagesTools): {
   offers: (spaceId: SpaceId) => readonly SpaceOffer[];
@@ -877,14 +886,17 @@ export function useSpaceOrders(tools: PagesTools): {
     const from = before?.findIndex((each) => each.id === spaceId) ?? -1;
     if (!before || from < 0 || !live(tools)) return true;
     const after = moved(before, from, step < 0 ? from - 1 : from + 2);
-    queries.setQueryData(SPACES_KEY, after);
+    const put = queries.setQueryData(SPACES_KEY, after);
     try {
-      await tools.library.spaces.saveSpaceOrder(
-        tools.ctx,
-        after.map((each) => each.id),
+      await inTurn(tools.ctx, () =>
+        tools.library.spaces.saveSpaceOrder(
+          tools.ctx,
+          after.map((each) => each.id),
+        ),
       );
     } catch (error) {
-      queries.setQueryData(SPACES_KEY, before);
+      // Moved again since, that order stays till the list is read again, below.
+      if (queries.getQueryData(SPACES_KEY) === put) queries.setQueryData(SPACES_KEY, before);
       if (error instanceof ApiError && error.code === 'unauthenticated') {
         tools.signedOut();
         return false;

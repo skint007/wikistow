@@ -3,11 +3,39 @@
 // folder's own screen both show it.
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { FolderId, SpaceId } from '@wikistow/contracts';
+import { useCallback, useMemo, useState } from 'react';
 import type { Action, RunAction } from '../manage';
+import { closed, opened, type Turn } from '../sheet-turns';
 import { ManageSheet, type Target } from './ManageSheet';
 import type { ExtraItem } from './NodeSheet';
+import { runsUnseen } from './place-menu';
 import type { PagesParams, PagesTools } from './PagesTab';
 import { shareTitle } from './ShareScreen';
+
+/** What the sheet is open on, and an action chosen for it already: kept together, so it is never done to another. */
+type SheetAt = { target: Target; start?: Action };
+
+/**
+ * The sheet of a tree's screen, one at a time. What is chosen in a menu
+ * while an action chosen before still runs, unseen, goes next (`sheet-turns.ts`).
+ */
+export function useTreeSheet(): {
+  sheetOpen: (SheetAt & { id: number }) | null;
+  openSheet: (at: Target | null, start?: Action) => void;
+  closeSheet: () => void;
+} {
+  const [turn, setTurn] = useState<Turn<SheetAt> | null>(null);
+  const openSheet = useCallback((target: Target | null, start?: Action) => {
+    if (!target) return;
+    const at = { target, ...(start && { start }) };
+    setTurn((now) => opened(now, at, (each) => runsUnseen(each.start)));
+  }, []);
+  // The one drawn now: closed again as it goes, it takes nothing from the next.
+  const id = turn?.id ?? null;
+  const closeSheet = useCallback(() => id !== null && setTurn((now) => closed(now, id)), [id]);
+  const sheetOpen = useMemo(() => turn && { id: turn.id, ...turn.at }, [turn]);
+  return { sheetOpen, openSheet, closeSheet };
+}
 
 export function TreeSheet({
   tools,
