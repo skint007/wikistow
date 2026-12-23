@@ -15,8 +15,10 @@
 #
 # The repository is public, and a pull request may change the workflow, so
 # what decides which jobs run here is here: only a pull request's CI run from
-# a branch of the repository itself. Each run's jobs ask for a label with the
-# run's own ID, and a runner exists only for a run checked here, for one job.
+# a branch of the repository itself. GitHub matches a runner to a job by its
+# label alone, which any workflow can ask for, so the VM asks once more which
+# run its job is of, before any of the job runs, and halts at any but the one
+# checked here (`job-started.sh`, below).
 set -uo pipefail
 
 REPO=${MAC_RUNNER_REPO:-skint007/wikistow}
@@ -29,6 +31,8 @@ AGENT=dev.wikistow.mac-runner
 LOGS=$HOME/Library/Logs/mac-runner
 MIN_FREE_GB=10
 JOB_MINUTES=30
+# How long a runner waits for its job, which may have been cancelled meanwhile.
+IDLE_MINUTES=5
 # Softnet lets a VM reach public addresses and this Mac's end of its network:
 # that end too is refused, with every private and carrier (Tailscale) address.
 BLOCKED=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16
@@ -83,11 +87,27 @@ sudo networksetup -listallnetworkservices | tail -n +2 | while read -r each; do
   sudo networksetup -setdnsservers "$each" 1.1.1.1 9.9.9.9
 done
 sudo launchctl disable system/com.openssh.sshd
-mkdir -p ~/actions-runner && cd ~/actions-runner
+mkdir -p ~/actions-runner
+cd ~/actions-runner
 curl -fsSL --retry 5 -o runner.tar.gz \
   "https://github.com/actions/runner/releases/download/v$1/actions-runner-osx-arm64-$1.tar.gz"
 echo "$2  runner.tar.gz" | shasum -a 256 -c -
-tar xzf runner.tar.gz && rm runner.tar.gz
+tar xzf runner.tar.gz
+rm runner.tar.gz
+[ -x bin/Runner.Listener ] && [ -x run.sh ] || exit 1
+# The runner starts this before a job's first step, with nothing of the
+# workflow's own in its environment, and waits for it. It never returns to a
+# job of another run: a failed one would still run its `if: always()` steps.
+cat >job-started.sh <<'HOOK'
+#!/bin/bash
+if [ -s "$HOME/approved-run" ] && [ "${GITHUB_RUN_ID:-}" = "$(<"$HOME/approved-run")" ]; then
+  exit 0
+fi
+echo 'This runner is for another run.'
+sudo -n /sbin/halt -q
+while :; do sleep 60; done
+HOOK
+chmod 755 job-started.sh
 lipo -info /bin/ls >/dev/null
 sync
 VM
@@ -98,9 +118,20 @@ VM
   tart stop "$GOLDEN.new"
   wait "$vm_pid" 2>/dev/null
   vm_pid=
-  tart delete "$GOLDEN" >/dev/null 2>&1
-  tart rename "$GOLDEN.new" "$GOLDEN" || die "couldn't keep the VM"
+  # Whole from here on, whatever stops this: `settle` ends it, now or later.
+  tart delete "$GOLDEN.ready" >/dev/null 2>&1
+  tart rename "$GOLDEN.new" "$GOLDEN.ready" || die "couldn't keep the VM"
+  settle || die "couldn't put the VM in place"
   say "ready, with runner $version"
+}
+
+# Puts a VM that `prepare` finished in place of the one before it.
+settle() {
+  if has local "$GOLDEN.ready"; then
+    tart delete "$GOLDEN" >/dev/null 2>&1
+    tart rename "$GOLDEN.ready" "$GOLDEN" || return 1
+  fi
+  has local "$GOLDEN"
 }
 
 # The first run with a job waiting for this Mac: its ID, or nothing.
@@ -119,33 +150,68 @@ waiting() {
   done
 }
 
+# How the runner `$2` of the run `$1` stands: `waiting` for its job,
+# `running` it, or `over`, once GitHub ended the job, or the run.
+standing() {
+  local jobs state
+  state=$(gh api "repos/$REPO/actions/runs/$1" --jq .status 2>/dev/null) || { echo unknown; return; }
+  jobs=$(gh api "repos/$REPO/actions/runs/$1/jobs?per_page=100" 2>/dev/null) || { echo unknown; return; }
+  jq -r --arg name "$2" --arg state "$state" '
+    [.jobs[] | select(.runner_name == $name) | .status] as $own
+    | if ($own | length) > 0 then (if $own[0] == "completed" then "over" else "running" end)
+      elif $state == "completed" then "over"
+      else "waiting" end' <<<"$jobs"
+}
+
 run_job() {
-  local run=$1 free made runner jit watch code
+  local run=$1 free made name runner jit watch code began idle
+  drop_vm "$JOB_VM"
   free=$(df -g "$HOME" | awk 'NR == 2 { print $4 }')
   [ "$free" -ge "$MIN_FREE_GB" ] || { say "only $free GB free, not starting"; return 1; }
   [[ $(pmset -g batt) == *'AC Power'* ]] || { say 'on battery, not starting'; return 1; }
-  drop_vm "$JOB_VM"
-  tart clone "$GOLDEN" "$JOB_VM" || return 1
+  settle && tart clone "$GOLDEN" "$JOB_VM" || return 1
   if ! start_vm "$JOB_VM"; then
     say "the VM didn't start"
     drop_vm "$JOB_VM"
     return 1
   fi
-  # A runner for one job of this run, whose sign-in works once.
+  # What its check before the job goes by, there before GitHub can give it one.
+  if ! tart exec "$JOB_VM" /bin/bash -c \
+    "printf %s '$run' >~/approved-run && [ -x ~/actions-runner/job-started.sh ]"; then
+    drop_vm "$JOB_VM"
+    return 1
+  fi
+  # A runner for one job, whose sign-in works once.
+  name=mac-$run-$(date +%s)
   made=$(gh api -X POST "repos/$REPO/actions/runners/generate-jitconfig" \
-    -f name="mac-$run-$(date +%s)" -F runner_group_id=1 -f work_folder=_work \
+    -f name="$name" -F runner_group_id=1 -f work_folder=_work \
     -f "labels[]=$LABEL-$run") || { drop_vm "$JOB_VM"; return 1; }
   runner=$(jq -r .runner.id <<<"$made")
   jit=$(jq -r .encoded_jit_config <<<"$made")
   say "run $run: started"
   tart exec -i "$JOB_VM" /bin/bash -lc \
-    'read -r jit; cd ~/actions-runner && exec ./run.sh --jitconfig "$jit"' \
+    'read -r jit; cd ~/actions-runner || exit 1
+     export ACTIONS_RUNNER_HOOK_JOB_STARTED=$PWD/job-started.sh
+     exec ./run.sh --jitconfig "$jit"' \
     <<<"$jit" >>"$LOGS/jobs.log" 2>&1 &
   watch=$!
+  # Until its job is over: by itself, or as GitHub has it, when what the job
+  # left running keeps the VM busy. By the clock, which goes on in sleep.
   code="out of time"
-  for _ in $(seq 1 $((JOB_MINUTES * 12))); do
-    kill -0 "$watch" 2>/dev/null || { wait "$watch"; code=$?; break; }
-    sleep 5
+  began=$(date +%s)
+  idle=$began
+  while [ $(($(date +%s) - began)) -lt $((JOB_MINUTES * 60)) ]; do
+    for _ in 1 2 3; do
+      kill -0 "$watch" 2>/dev/null || { wait "$watch"; code=$?; break 2; }
+      sleep 5
+    done
+    case $(standing "$run" "$name") in
+      over) sleep 15; code='ended by GitHub'; break ;;
+      running) idle=$(date +%s) ;;
+      waiting)
+        [ $(($(date +%s) - idle)) -lt $((IDLE_MINUTES * 60)) ] || { code='no job came'; break; }
+        ;;
+    esac
   done
   kill "$watch" 2>/dev/null
   drop_vm "$JOB_VM"
@@ -164,7 +230,9 @@ once() {
 serve() {
   mkdir -p "$LOGS"
   trap 'drop_vm "$JOB_VM"; exit 0' TERM INT
-  has local "$GOLDEN" || die "no VM yet: mac-runner.sh prepare"
+  # Left by a restart mid-job.
+  drop_vm "$JOB_VM"
+  settle || die "no VM yet: mac-runner.sh prepare"
   say "waiting for $REPO's jobs"
   while :; do
     once || sleep 120
@@ -201,6 +269,8 @@ uninstall() {
   rm -f "$HOME/Library/LaunchAgents/$AGENT.plist" "$HOME/.local/libexec/mac-runner.sh"
   drop_vm "$JOB_VM"
   tart delete "$GOLDEN" 2>/dev/null
+  tart delete "$GOLDEN.ready" 2>/dev/null
+  tart delete "$GOLDEN.new" 2>/dev/null
   tart delete "$IMAGE" 2>/dev/null
   say "gone, but for tart, and softnet in $SOFTNET_DIR"
 }

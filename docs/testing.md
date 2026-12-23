@@ -92,14 +92,15 @@ Most flaky tests are flaky from the day they're written: 78% in one study ([Luo 
 GitHub is often short of Apple silicon runners: it gives up on a job after about 15 minutes, before any of it ran, and `CI passed` fails with it. `clip-host (macos-15)` and `macos-app (arm64)` then run on a Mac of the project's own.
 
 - **The first try is always GitHub's.** `Mac retry` (`.github/workflows/mac-retry.yml`) tries the run again when the only jobs that failed are these two and GitHub had no runner for them. A job that ran and failed is left alone.
-- **Every second try asks for our Mac**, and the one after for GitHub's again. If our Mac is off, the job waits: cancel the run and choose **Re-run failed jobs**, which goes back to GitHub.
+- **Tries 2, 4 and 6 ask for our Mac**, the others for GitHub's. It is tried again by itself up to try 6. If our Mac is off, the job waits: cancel the run and choose **Re-run failed jobs**, which goes back to GitHub.
 - **Only for pull requests from this repository's own branches.** `main`, releases and forks stay on GitHub's machines, so the Mac app a release ships is never built on ours.
 
 [`scripts/mac-runner/mac-runner.sh`](../scripts/mac-runner/mac-runner.sh) runs on that Mac. While the Mac is on mains power with 10 GB free, it looks for a waiting job every 30 seconds and runs one at a time, each in a macOS VM ([Tart](https://tart.run)) made for it and deleted after.
 
 **What keeps the Mac safe.** The repository is public, and a pull request can change the workflows it runs, so nothing here relies on them:
 
-- The script itself decides what runs: only the CI of a pull request from a branch of this repository. Each run's jobs ask for a label with the run's ID, and a runner with it exists only once that run was checked, for one job.
+- The script itself decides what runs: only the CI of a pull request from a branch of this repository. A runner is made once that run was checked, for one job.
+- GitHub gives a runner to any job that asks for its label, which anyone can read. So before a job's first step the VM checks which run the job is of, and halts if it isn't the one the script checked: none of that job runs. The check is the runner's own [pre-job script](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/run-scripts), which a workflow can't change or reach.
 - The VM reaches public addresses only. [Softnet](https://github.com/openai/softnet) refuses the Mac itself, its network and Tailscale, and the VM doesn't start without it. No folder, clipboard or key of the Mac's is shared with it.
 - The Mac's GitHub sign-in stays outside the VM, which is given a sign-in that works for one job.
 - The repository asks for approval before any outside contributor's workflows run (Settings → Actions → General).
@@ -116,7 +117,7 @@ scripts/mac-runner/mac-runner.sh prepare   # downloads macOS, about 25 GB
 scripts/mac-runner/mac-runner.sh install   # runs at login from now on
 ```
 
-Its log is in `~/Library/Logs/mac-runner`. Run `prepare` again now and then for a newer macOS and runner, and `install` again after the script changes. `uninstall` removes it and its VMs.
+Its log is in `~/Library/Logs/mac-runner`. Run `prepare` again now and then for a newer runner, and both again after the script changes. For a newer macOS, run `uninstall` first, which removes the runner, its VMs and the downloaded image.
 
 ## Prune and measure
 

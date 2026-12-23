@@ -31,12 +31,13 @@ jobs:
       RUN: ${{ github.event.workflow_run.id }}
       ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
       SHA: ${{ github.event.workflow_run.head_sha }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
     steps:
       - run: |
-          # A run a newer push replaced: trying it again would stop the newer one.
-          open=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" \
-            --jq "any(.[]; .state == \"open\" and .head.sha == \"$SHA\")")
-          [ "$open" = true ] || { echo 'No open pull request is at this commit.'; exit 0; }
+          # A run a newer push replaced has nothing left to say.
+          open=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="${GH_REPO%%/*}:$BRANCH" \
+            --jq '.[].head.sha')
+          grep -qx "$SHA" <<<"$open" || { echo "The branch's pull request isn't at this commit."; exit 0; }
           failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .name != "CI passed")
               | "\(.id) \(.conclusion) \(.steps | length) \(.name)"')
@@ -52,5 +53,8 @@ jobs:
               exit 0
             fi
           done <<<"$failed"
+          # Tried again by hand meanwhile: that try's own end is looked at next.
+          now=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"')
+          [ "$now" = "$ATTEMPT completed" ] || { echo 'It is being tried again already.'; exit 0; }
           gh api -X POST "repos/$GH_REPO/actions/runs/$RUN/rerun-failed-jobs"
           echo "GitHub had no Mac: trying again."
