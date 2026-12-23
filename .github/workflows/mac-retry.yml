@@ -1,7 +1,7 @@
 # Tries a pull request's Mac jobs again when GitHub had no Mac for them: it
 # gives up on a job after about 15 minutes, with nothing run. The next try
-# asks for a Mac of the project's own (docs/testing.md#a-mac-of-your-own), and
-# the one after that for GitHub's again. A job that ran and failed is left.
+# asks for a Mac of the project's own (docs/testing.md#a-mac-of-your-own), but
+# for the Intel job, and the one after that for GitHub's again. A job that ran and failed is left.
 #
 # This file is always main's, whatever the pull request changes.
 name: Mac retry
@@ -38,13 +38,14 @@ jobs:
           open=$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="${GH_REPO%%/*}:$BRANCH" \
             --jq '.[].head.sha')
           grep -qx "$SHA" <<<"$open" || { echo "The branch's pull request isn't at this commit."; exit 0; }
+          # `CI passed` only says whether the others passed.
           failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .name != "CI passed")
               | "\(.id) \(.conclusion) \(.steps | length) \(.name)"')
           [ -n "$failed" ] || { echo 'No job failed.'; exit 0; }
           while read -r id conclusion steps name; do
             case "$name" in
-              'macos-app (arm64)' | 'clip-host (macos-15)') ;;
+              'macos-app (arm64)' | 'macos-app (x64)' | 'clip-host (macos-15)') ;;
               *) echo "$name failed."; exit 0 ;;
             esac
             said=$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '[.[].message] | join(" ")')

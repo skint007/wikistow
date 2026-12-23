@@ -91,7 +91,7 @@ Most flaky tests are flaky from the day they're written: 78% in one study ([Luo 
 
 GitHub is often short of Apple silicon runners: it gives up on a job after about 15 minutes, before any of it ran, and `CI passed` fails with it. `clip-host (macos-15)` and `macos-app (arm64)` then run on a Mac of the project's own.
 
-- **The first try is always GitHub's.** `Mac retry` (`.github/workflows/mac-retry.yml`) tries the run again when the only jobs that failed are these two and GitHub had no runner for them. A job that ran and failed is left alone.
+- **The first try is always GitHub's.** `Mac retry` (`.github/workflows/mac-retry.yml`) tries the run again when the only jobs that failed are these two, or the Intel one, and GitHub had no runner for them. Our Mac can't run the Intel job, which always asks for GitHub's. A job that ran and failed is left alone.
 - **Tries 2, 4 and 6 ask for our Mac**, the others for GitHub's. It is tried again by itself up to try 6. If our Mac is off, the job waits: cancel the run and choose **Re-run failed jobs**, which goes back to GitHub.
 - **Only for pull requests from this repository's own branches.** `main`, releases and forks stay on GitHub's machines, so the Mac app a release ships is never built on ours.
 

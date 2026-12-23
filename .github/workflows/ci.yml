@@ -28,11 +28,12 @@ permissions:
   contents: read
 
 # A pull request's newer push replaces its older run. Every other run has a
-# group of its own, so each main commit finishes and gets its image. A run
-# tried again waits for a newer one rather than stopping it (mac-retry.yml).
+# group of its own, so each main commit finishes and gets its image. So has a
+# run tried again (mac-retry.yml): in the pull request's, it could take the
+# place of a newer push's.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.run_attempt == '1' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   POSTGRES_ADMIN_URL: postgres://wikistow:wikistow@postgres:5432/postgres

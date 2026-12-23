@@ -42,6 +42,10 @@ export TART_NO_AUTO_PRUNE=1
 say() { echo "$(date '+%F %T') $*"; }
 die() { say "$*" >&2; exit 1; }
 
+# GitHub's answer, or none within half a minute: a request the Mac slept
+# through would otherwise hold everything up.
+api() { timeout 30 gh api "$@" 2>/dev/null; }
+
 has() { grep -qx -- "$2" <<<"$(tart list --quiet --source "$1")"; }
 
 vm_pid=
@@ -100,12 +104,16 @@ rm runner.tar.gz
 # job of another run: a failed one would still run its `if: always()` steps.
 cat >job-started.sh <<'HOOK'
 #!/bin/bash
+# The runner starts it with `bash -e`: nothing that fails here may end it.
+set +e
 if [ -s "$HOME/approved-run" ] && [ "${GITHUB_RUN_ID:-}" = "$(<"$HOME/approved-run")" ]; then
   exit 0
 fi
 echo 'This runner is for another run.'
-sudo -n /sbin/halt -q
-while :; do sleep 60; done
+while :; do
+  sudo -n /sbin/halt -q
+  sleep 20
+done
 HOOK
 chmod 755 job-started.sh
 lipo -info /bin/ls >/dev/null
@@ -121,9 +129,15 @@ VM
   # Whole from here on, whatever stops this: `settle` ends it, now or later.
   tart delete "$GOLDEN.ready" >/dev/null 2>&1
   tart rename "$GOLDEN.new" "$GOLDEN.ready" || die "couldn't keep the VM"
-  settle || die "couldn't put the VM in place"
+  alone settle || die "couldn't put the VM in place"
   say "ready, with runner $version"
 }
+
+# `settle` or `take`, one at a time: `prepare` runs beside the agent.
+alone() { mkdir -p "$LOGS" && lockf -k -t 300 "$LOGS/golden.lock" /bin/bash "$0" "$1"; }
+
+# Clones the VM for a job.
+take() { settle && tart clone "$GOLDEN" "$JOB_VM"; }
 
 # Puts a VM that `prepare` finished in place of the one before it.
 settle() {
@@ -138,12 +152,12 @@ settle() {
 waiting() {
   local status run
   for status in queued in_progress; do
-    gh api "repos/$REPO/actions/runs?event=pull_request&status=$status&per_page=50" 2>/dev/null |
+    api "repos/$REPO/actions/runs?event=pull_request&status=$status&per_page=50" |
       jq -r --arg repo "$REPO" '.workflow_runs[]
         | select(.head_repository.full_name == $repo and .path == ".github/workflows/ci.yml"
             and .run_attempt > 1) | .id'
   done | while read -r run; do
-    gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" 2>/dev/null |
+    api "repos/$REPO/actions/runs/$run/jobs?per_page=100" |
       jq -e --arg label "$LABEL-$run" \
         'any(.jobs[]; .status == "queued" and (.labels | index($label)))' >/dev/null &&
       echo "$run" && break
@@ -151,11 +165,11 @@ waiting() {
 }
 
 # How the runner `$2` of the run `$1` stands: `waiting` for its job,
-# `running` it, or `over`, once GitHub ended the job, or the run.
+# `running` it, `over`, once GitHub ended the job or the run, or `unknown`.
 standing() {
   local jobs state
-  state=$(gh api "repos/$REPO/actions/runs/$1" --jq .status 2>/dev/null) || { echo unknown; return; }
-  jobs=$(gh api "repos/$REPO/actions/runs/$1/jobs?per_page=100" 2>/dev/null) || { echo unknown; return; }
+  state=$(api "repos/$REPO/actions/runs/$1" --jq .status) || { echo unknown; return; }
+  jobs=$(api "repos/$REPO/actions/runs/$1/jobs?per_page=100") || { echo unknown; return; }
   jq -r --arg name "$2" --arg state "$state" '
     [.jobs[] | select(.runner_name == $name) | .status] as $own
     | if ($own | length) > 0 then (if $own[0] == "completed" then "over" else "running" end)
@@ -166,10 +180,12 @@ standing() {
 # Runners of ours whose VM is gone, which GitHub wouldn't take away while it
 # still counted their job as running.
 sweep() {
-  gh api "repos/$REPO/actions/runners?per_page=100" 2>/dev/null |
-    jq -r '.runners[] | select((.name | startswith("mac-")) and .status == "offline") | .id' |
+  api "repos/$REPO/actions/runners?per_page=100" |
+    jq -r --arg label "$LABEL-" '.runners[]
+      | select(.status == "offline" and (.name | test("^mac-[0-9]+-[0-9]+$"))
+          and any(.labels[]; .name | startswith($label))) | .id' |
     while read -r each; do
-      gh api -X DELETE "repos/$REPO/actions/runners/$each" >/dev/null 2>&1
+      api -X DELETE "repos/$REPO/actions/runners/$each" >/dev/null
     done
 }
 
@@ -180,7 +196,7 @@ run_job() {
   free=$(df -g "$HOME" | awk 'NR == 2 { print $4 }')
   [ "$free" -ge "$MIN_FREE_GB" ] || { say "only $free GB free, not starting"; return 1; }
   [[ $(pmset -g batt) == *'AC Power'* ]] || { say 'on battery, not starting'; return 1; }
-  settle && tart clone "$GOLDEN" "$JOB_VM" || return 1
+  alone take || return 1
   if ! start_vm "$JOB_VM"; then
     say "the VM didn't start"
     drop_vm "$JOB_VM"
@@ -194,7 +210,7 @@ run_job() {
   fi
   # A runner for one job, whose sign-in works once.
   name=mac-$run-$(date +%s)
-  made=$(gh api -X POST "repos/$REPO/actions/runners/generate-jitconfig" \
+  made=$(api -X POST "repos/$REPO/actions/runners/generate-jitconfig" \
     -f name="$name" -F runner_group_id=1 -f work_folder=_work \
     -f "labels[]=$LABEL-$run") || { drop_vm "$JOB_VM"; return 1; }
   runner=$(jq -r .runner.id <<<"$made")
@@ -211,23 +227,26 @@ run_job() {
   code="out of time"
   began=$(date +%s)
   idle=$began
-  while [ $(($(date +%s) - began)) -lt $((JOB_MINUTES * 60)) ]; do
+  while :; do
     for _ in 1 2 3; do
       kill -0 "$watch" 2>/dev/null || { wait "$watch"; code=$?; break 2; }
       sleep 5
     done
+    # Before asking GitHub anything: the Mac may have slept past it.
+    [ $(($(date +%s) - began)) -lt $((JOB_MINUTES * 60)) ] || break
     case $(standing "$run" "$name") in
       over) sleep 15; code='ended by GitHub'; break ;;
       running) idle=$(date +%s) ;;
-      waiting)
-        [ $(($(date +%s) - idle)) -lt $((IDLE_MINUTES * 60)) ] || { code='no job came'; break; }
+      # No job yet, or no word from GitHub.
+      *)
+        [ $(($(date +%s) - idle)) -lt $((IDLE_MINUTES * 60)) ] || { code='nothing heard'; break; }
         ;;
     esac
   done
   kill "$watch" 2>/dev/null
   drop_vm "$JOB_VM"
   # Gone by itself once it ran its job; left over if it never got one.
-  gh api -X DELETE "repos/$REPO/actions/runners/$runner" >/dev/null 2>&1
+  api -X DELETE "repos/$REPO/actions/runners/$runner" >/dev/null
   say "run $run: over ($code)"
 }
 
@@ -243,7 +262,7 @@ serve() {
   trap 'drop_vm "$JOB_VM"; exit 0' TERM INT
   # Left by a restart mid-job.
   drop_vm "$JOB_VM"
-  settle || die "no VM yet: mac-runner.sh prepare"
+  alone settle || die "no VM yet: mac-runner.sh prepare"
   say "waiting for $REPO's jobs"
   while :; do
     once || sleep 120
@@ -303,5 +322,6 @@ case "${1:-}" in
   once) once ;;
   install) install_agent ;;
   uninstall) uninstall ;;
+  settle | take) "$1" ;; # for itself, by `alone`
   *) sed -n '2,12p' "$0"; exit 2 ;;
 esac
