@@ -13,33 +13,32 @@ import { changelogReleases } from '../changelog';
 import { space, themed, useColors } from '../theme';
 import { categoryText, listedFor, releaseDay, type Listed } from '../whats-new';
 import { filled, type Words } from '../words';
+import { LinkRow, type RowIcon } from './settings-parts';
 
 // A build between releases adds its commit, as `0.5.0+5b9e5ec4`.
 const installed = version.split('+')[0];
 
-/** The You tab's row that opens What's new, beside the app's version. */
+/** The You tab's row that opens What's new, with the app's version. */
 export function WhatsNewRow({
   words,
   openInBrowser,
+  icon,
 }: {
   words: Words;
   openInBrowser: (url: string) => Promise<void>;
+  icon: RowIcon;
 }) {
-  const styles = useStyles();
-  const colors = useColors();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Pressable
+      {/* The version too, for reports. */}
+      <LinkRow
         testID="whats-new"
-        accessibilityRole="button"
+        label={words.whatsNew.title}
+        value={version}
+        icon={icon}
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-      >
-        <Ionicons name="sparkles-outline" size={20} color={colors.primary} />
-        <Text style={styles.rowText}>{words.whatsNew.title}</Text>
-        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-      </Pressable>
+      />
       {open && (
         <WhatsNew words={words} openInBrowser={openInBrowser} close={() => setOpen(false)} />
       )}

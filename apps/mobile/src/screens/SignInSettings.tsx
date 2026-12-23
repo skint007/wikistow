@@ -44,7 +44,16 @@ import { sessionFetch, type Session } from '../session';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { dayOf, Hint, LabelledField, Notice, SettingRow, SettingsSection } from './settings-parts';
+import {
+  dayOf,
+  Hint,
+  LabelledField,
+  Notice,
+  SettingRow,
+  SettingsSection,
+  useOpenRow,
+} from './settings-parts';
+import { useTabState } from './tab-held';
 import { shown } from '../pages';
 
 /** What the sign-in settings need from the account screen. */
@@ -285,22 +294,22 @@ export function useReauth(tools: SecurityTools): {
 }
 
 /**
- * The sign-in settings, under You. Drawn only while You is shown: leaving
- * it drops everything typed, a two-factor setup's key and new backup codes,
- * and a prompt still asking (which answers no), all at once, and nothing
- * that answers after shows anywhere. The changes under way go on, one at a
- * time (`turns`), and the section drawn again joins them.
+ * The sign-in settings, under You. An open row is drawn only while its
+ * screen is shown: leaving it drops everything typed and a prompt still
+ * asking (which answers no), and nothing that answers after shows
+ * anywhere. A two-factor setup's key and new backup codes stay until You is
+ * left (`useTabState`), and so does a passkey or an app being removed. The changes under way go on, one at a time
+ * (`turns`), and the row opened again joins them.
  */
 export function SignInSettings({ tools }: { tools: SecurityTools }) {
-  return useIsFocused() ? <SignInSection tools={tools} /> : null;
+  const listed = useOpenRow() === null;
+  return useIsFocused() || listed ? <SignInSection tools={tools} /> : null;
 }
 
 function SignInSection({ tools }: { tools: SecurityTools }) {
-  const { words } = tools;
-  const w = words.security;
   const { withReauth, prompt } = useReauth(tools);
   return (
-    <SettingsSection title={w.title} note={w.note} testID="sign-in-settings">
+    <SettingsSection testID="sign-in-settings">
       <ChangePassword tools={tools} />
       <TwoFactor tools={tools} withReauth={withReauth} />
       <Passkeys tools={tools} />
@@ -358,13 +367,7 @@ function ChangePassword({ tools }: { tools: SecurityTools }) {
   const w = tools.words.security;
   const guard = useGuard(tools.turns.password);
   return (
-    <SettingRow
-      name={w.password}
-      state={w.passwordState}
-      testID="row-password"
-      openLabel={w.open}
-      closeLabel={w.close}
-    >
+    <SettingRow name={w.password} state={w.passwordState} testID="row-password">
       <PasswordForm tools={tools} guard={guard} />
     </SettingRow>
   );
@@ -480,14 +483,15 @@ function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Re
     enabled: tools.online,
   });
   const { recheck } = tools;
+  // Once, by the list, which stays under the row's own screen, not by both.
+  const listed = useOpenRow() === null;
   useEffect(() => {
-    if (state.error) heard(recheck, state.error);
-  }, [state.error, recheck]);
-  // Kept while You is shown, so a setup under way and new backup codes stay
-  // if the row is closed before they're finished or saved. Leaving You takes
-  // the section away, and them with it (`SignInSettings`).
-  const [setup, setSetup] = useState<TwoFactorSetup | null>(null);
-  const [codes, setCodes] = useState<string[] | null>(null);
+    if (listed && state.error) heard(recheck, state.error);
+  }, [listed, state.error, recheck]);
+  // Kept while You is shown, not with this screen: going back, by a slip of
+  // the thumb too, loses neither a setup under way nor codes not yet saved.
+  const [setup, setSetup] = useTabState<TwoFactorSetup | null>('two-factor-setup', null);
+  const [codes, setCodes] = useTabState<string[] | null>('two-factor-codes', null);
   const guard = useGuard(tools.turns.twoFactor);
   const enabled = state.data === true;
   const stateText = state.isPending
@@ -503,9 +507,8 @@ function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Re
     <SettingRow
       name={w.twoFactor}
       state={stateText}
+      problem={state.error ? securityMessage(words, state.error) : null}
       testID="row-two-factor"
-      openLabel={w.open}
-      closeLabel={w.close}
     >
       {/* Whatever the status does: codes just issued are shown until You is left. */}
       {codes && (
@@ -755,19 +758,22 @@ function Passkeys({ tools }: { tools: SecurityTools }) {
       ),
   });
   const { recheck } = tools;
+  const listed = useOpenRow() === null;
   useEffect(() => {
-    if (list.error) heard(recheck, list.error);
-  }, [list.error, recheck]);
+    if (listed && list.error) heard(recheck, list.error);
+  }, [listed, list.error, recheck]);
   // One added in the browser shows once the person is back.
   useEffect(() => {
+    if (!listed) return undefined;
     const listening = AppState.addEventListener('change', (now) => {
       if (now === 'active') void queries.invalidateQueries({ queryKey: PASSKEYS });
     });
     return () => listening.remove();
-  }, [queries]);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [noBrowser, setNoBrowser] = useState(false);
+  }, [listed, queries]);
+  // Kept while You is shown: one at a time, and its failure said, after going back too.
+  const [removing, setRemoving] = useTabState<string | null>('passkey-removing', null);
+  const [problem, setProblem] = useTabState<string | null>('passkey-problem', null);
+  const [noBrowser, setNoBrowser] = useTabState('passkey-no-browser', false);
   const remove = async (id: string) => {
     // What it changes is the server's: offline it waits, as on the web.
     if (removing || !tools.online) return;
@@ -800,9 +806,8 @@ function Passkeys({ tools }: { tools: SecurityTools }) {
               ? w.passkeysNone
               : filled(w.passkeysCount, { number: (count ?? 0).toLocaleString() })
       }
+      problem={list.error ? securityMessage(words, list.error) : null}
       testID="row-passkeys"
-      openLabel={w.open}
-      closeLabel={w.close}
     >
       <Hint>{w.passkeysNote}</Hint>
       <Offline tools={tools} />
@@ -860,11 +865,13 @@ function Apps({ tools }: { tools: SecurityTools }) {
   const api = securityApi(tools.session, tools.send);
   const list = useQuery({ queryKey: APPS, queryFn: () => listApps(api), enabled: tools.online });
   const { recheck } = tools;
+  const listed = useOpenRow() === null;
   useEffect(() => {
-    if (list.error) heard(recheck, list.error);
-  }, [list.error, recheck]);
-  const [ending, setEnding] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+    if (listed && list.error) heard(recheck, list.error);
+  }, [listed, list.error, recheck]);
+  // Kept while You is shown, as a passkey's removal is.
+  const [ending, setEnding] = useTabState<string | null>('app-ending', null);
+  const [problem, setProblem] = useTabState<string | null>('app-problem', null);
   const signOut = async (id: string) => {
     if (ending || !tools.online) return;
     setEnding(id);
@@ -894,9 +901,8 @@ function Apps({ tools }: { tools: SecurityTools }) {
               ? w.appsNone
               : filled(w.appsCount, { number: (count ?? 0).toLocaleString() })
       }
+      problem={list.error ? securityMessage(words, list.error) : null}
       testID="row-apps"
-      openLabel={w.open}
-      closeLabel={w.close}
     >
       <Hint>{w.appsNote}</Hint>
       <Offline tools={tools} />

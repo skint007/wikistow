@@ -1,9 +1,9 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Alert, Switch, Text, View } from 'react-native';
+import { Alert } from 'react-native';
 import type { PhoneMeaning } from '../meaning';
 import { meaningState } from '../meaning-state';
-import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
+import { SettingRow, SettingsSection, SwitchRow } from './settings-parts';
 
 /**
  * **Search by meaning** under You, beside **Keep for offline**, as the
@@ -26,8 +26,6 @@ export function SearchByMeaningCard({
   on: boolean;
   choose: (on: boolean) => Promise<void>;
 }) {
-  const colors = useColors();
-  const styles = useStyles();
   const status = useSyncExternalStore(meaning.subscribe, meaning.status);
   const [busy, setBusy] = useState(false);
   const change = (next: boolean) => {
@@ -38,39 +36,24 @@ export function SearchByMeaningCard({
       .finally(() => setBusy(false));
   };
   return (
-    <View style={styles.card} testID="search-by-meaning">
-      <View style={styles.row}>
-        <Text style={styles.label}>{words.meaning.name}</Text>
-        {every && (
-          <Switch
-            testID="search-by-meaning-switch"
-            accessibilityLabel={words.meaning.name}
-            value={on}
-            disabled={busy}
-            onValueChange={change}
-            trackColor={{ true: colors.primary, false: colors.border }}
-          />
-        )}
-      </View>
-      <Text style={styles.detail} testID="search-by-meaning-state">
-        {meaningState(words, { every, on, status })}
-      </Text>
-      {every && <Text style={styles.hint}>{words.meaning.explanation}</Text>}
-    </View>
+    <SettingsSection testID="search-by-meaning" {...(every && { note: words.meaning.explanation })}>
+      {every ? (
+        <SwitchRow
+          testID="search-by-meaning-switch"
+          name={words.meaning.name}
+          note={meaningState(words, { every, on, status })}
+          value={on}
+          disabled={busy}
+          onChange={change}
+        />
+      ) : (
+        // Nothing to change until every page is kept: said, with no switch.
+        <SettingRow
+          testID="search-by-meaning"
+          name={words.meaning.name}
+          state={meaningState(words, { every, on, status })}
+        />
+      )}
+    </SettingsSection>
   );
 }
-
-const useStyles = themed((colors) => ({
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: space.medium,
-    gap: space.small,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
-  label: { flex: 1, fontSize: 15, color: colors.foreground },
-  detail: { fontSize: 15, color: colors.foreground },
-  hint: { fontSize: 13, lineHeight: 18, color: colors.muted },
-}));
