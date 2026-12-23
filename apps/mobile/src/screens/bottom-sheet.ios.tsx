@@ -59,7 +59,8 @@ export function BottomSheet({
         style={styles.fill}
         height={tall ? most : wanted}
         dark={colors.scheme === 'dark'}
-        onRoom={({ nativeEvent }) => setRoom(nativeEvent.height)}
+        // As it goes, what it says would stay for the next time it opens.
+        onRoom={({ nativeEvent }) => visible && setRoom(nativeEvent.height)}
       >
         {/* The app's text is in its palette's colours, which the glass alone
             doesn't keep readable over a bright picture, as the system's are. */}
@@ -76,6 +77,7 @@ export function BottomSheet({
           accessibilityViewIsModal
           onAccessibilityEscape={leave}
           onLayout={({ nativeEvent }) => {
+            if (!visible) return;
             const height = Math.ceil(nativeEvent.layout.height);
             // Held to the room there is, it says nothing of what it would take.
             if (height < limit || limit === most) setWanted(height);

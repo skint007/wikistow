@@ -9,11 +9,14 @@ struct MenuEntry: Record {
 }
 
 /// A row that iOS lifts, with its menu, on a press and hold, or a secondary
-/// click on an iPad. The menu is the one given as it opens, and stays that:
-/// a choice names its entry and what it was opened for, never a place.
+/// click on an iPad. An open menu follows what is given, as when the app
+/// learns meanwhile what may be done. A choice names its entry and what the
+/// menu was opened for, never a place.
 final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
   var scope = ""
-  var sections: [[MenuEntry]] = []
+  var sections: [[MenuEntry]] = [] {
+    didSet { follow() }
+  }
   /// Behind the row as it is lifted, as a row draws no background of its own.
   var fill: UIColor?
 
@@ -21,9 +24,13 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
   let onOpenItem = EventDispatcher()
   let onHover = EventDispatcher()
 
+  private lazy var interaction = UIContextMenuInteraction(delegate: self)
+  /// What the menu on screen was opened for, while one is.
+  private var openFor: String?
+
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
-    addInteraction(UIContextMenuInteraction(delegate: self))
+    addInteraction(interaction)
     // A pointer's secondary click opens the menu with no touch before it,
     // which is when the entries are asked for otherwise.
     addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered)))
@@ -37,25 +44,37 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     _ interaction: UIContextMenuInteraction,
     configurationForMenuAtLocation location: CGPoint
   ) -> UIContextMenuConfiguration? {
-    let given = sections.filter { !$0.isEmpty }
-    if given.isEmpty { return nil }
+    if sections.allSatisfy(\.isEmpty) { return nil }
     let scope = scope
     return UIContextMenuConfiguration(identifier: scope as NSString, previewProvider: nil) {
-      [weak self] _ in
-      UIMenu(
-        children: given.map { section in
-          UIMenu(
-            options: .displayInline,
-            children: section.map { entry in
-              UIAction(
-                title: entry.label,
-                image: entry.symbol.flatMap { UIImage(systemName: $0) },
-                attributes: entry.destructive ? .destructive : []
-              ) { _ in
-                self?.onChoose(["key": entry.key, "scope": scope])
-              }
-            })
-        })
+      [weak self] _ in self?.menu(for: scope)
+    }
+  }
+
+  private func menu(for scope: String) -> UIMenu {
+    UIMenu(
+      children: sections.filter { !$0.isEmpty }.map { section in
+        UIMenu(
+          options: .displayInline,
+          children: section.map { entry in
+            UIAction(
+              title: entry.label,
+              image: entry.symbol.flatMap { UIImage(systemName: $0) },
+              attributes: entry.destructive ? .destructive : []
+            ) { [weak self] _ in
+              self?.onChoose(["key": entry.key, "scope": scope])
+            }
+          })
+      })
+  }
+
+  /// The menu on screen, with the entries given now, for the same row.
+  private func follow() {
+    guard let openFor, openFor == scope else { return }
+    if sections.allSatisfy(\.isEmpty) {
+      interaction.dismissMenu()
+    } else {
+      interaction.updateVisibleMenu { [weak self] shown in self?.menu(for: openFor) ?? shown }
     }
   }
 
@@ -85,7 +104,16 @@ final class ContextMenuView: ExpoView, UIContextMenuInteractionDelegate {
     willDisplayMenuFor configuration: UIContextMenuConfiguration,
     animator: (any UIContextMenuInteractionAnimating)?
   ) {
+    openFor = configuration.identifier as? String
     cancelPress()
+  }
+
+  func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    willEndFor configuration: UIContextMenuConfiguration,
+    animator: (any UIContextMenuInteractionAnimating)?
+  ) {
+    openFor = nil
   }
 
   /// A tap on the lifted row opens it, as in the system's apps.

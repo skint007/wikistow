@@ -28,7 +28,11 @@ export type BottomSheetProps = {
   onDismiss?: (() => void) | undefined;
   testID?: string;
   role?: 'menu';
-  /** How dark what is behind it goes, on Android; iOS's own does that itself. */
+  /**
+   * How dark what is over the sheet goes, on Android, behind its corners
+   * not; none given, all that is behind it goes darker. iOS's own does that
+   * itself.
+   */
   dim?: number;
   /** What it holds, and Android's height and padding; iOS's own has those of the system. */
   style?: StyleProp<ViewStyle>;
@@ -44,7 +48,7 @@ export function BottomSheet({
   onDismiss,
   testID,
   role,
-  dim = 0.4,
+  dim,
   style,
   children,
 }: BottomSheetProps) {
@@ -61,9 +65,13 @@ export function BottomSheet({
       onRequestClose={leave}
       onDismiss={onDismiss}
     >
-      <KeyboardAvoidingView style={styles.frame} behavior="padding" enabled={typed}>
+      <KeyboardAvoidingView
+        style={[styles.frame, dim === undefined && styles.dimmed]}
+        behavior="padding"
+        enabled={typed}
+      >
         <Pressable
-          style={[styles.backdrop, { backgroundColor: `rgba(0, 0, 0, ${dim})` }]}
+          style={[styles.frame, dim !== undefined && { backgroundColor: `rgba(0, 0, 0, ${dim})` }]}
           {...(closeLabel ? { accessibilityLabel: closeLabel } : { accessible: false })}
           onPress={leave}
         />
@@ -83,7 +91,7 @@ export function BottomSheet({
 
 const useStyles = themed((colors) => ({
   frame: { flex: 1 },
-  backdrop: { flex: 1 },
+  dimmed: { backgroundColor: 'rgba(0, 0, 0, 0.4)' },
   sheet: {
     maxHeight: '85%',
     backgroundColor: colors.card,

@@ -1,7 +1,7 @@
 // The menu a press and hold on a row opens, as in the system's apps
 // (#1518): iOS lifts the row, dims the rest, and lists what may be done to
 // it on glass (`modules/wikistow-ios`).
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { MenuEntry } from '../header-menu';
 import { NativeContextMenu, type NativeMenuEntry } from '../../modules/wikistow-ios';
 import { useColors } from '../theme';
@@ -15,6 +15,9 @@ export const HOLD_MENU = true;
 export const heldRow = (_sheet: (() => void) | undefined) => () => {};
 
 const NONE: readonly (readonly NativeMenuEntry[])[] = [];
+
+/** The row last touched, or come over by a pointer: the only one whose entries are kept up. */
+let asked: object | null = null;
 
 export function HoldMenu({
   scope,
@@ -36,15 +39,30 @@ export function HoldMenu({
   now.current = { scope, sections, open };
   // As the finger lands, half a second before the menu could open: a list of
   // many rows works out none until then.
-  const ready = () =>
-    setShown(
-      sections().map((section) =>
-        section
-          // Apple hides what can't be done now, where a "…" says why.
-          .filter((entry) => !entry.why && !entry.off)
-          .map(({ key, label, symbol, destructive }) => ({ key, label, symbol, destructive })),
-      ),
+  const worked = () =>
+    sections().map((section) =>
+      section
+        // Apple hides what can't be done now, where a "…" says why.
+        .filter((entry) => !entry.why && !entry.off)
+        .map(({ key, label, symbol, destructive }) => ({ key, label, symbol, destructive })),
     );
+  const ready = () => {
+    asked = now;
+    setShown(worked());
+  };
+  // From then on they follow the app, as when it learns that the person may
+  // delete: before the menu opens, and in the menu as it is open.
+  useEffect(() => {
+    if (asked !== now) return;
+    const next = worked();
+    if (JSON.stringify(next) !== JSON.stringify(shown)) setShown(next);
+  });
+  useEffect(
+    () => () => {
+      if (asked === now) asked = null;
+    },
+    [],
+  );
   return (
     <NativeContextMenu
       scope={scope}

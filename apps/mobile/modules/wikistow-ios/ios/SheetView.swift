@@ -59,8 +59,12 @@ final class SheetView: ExpoView {
     guard let window, bounds.height > 0 else { return }
     var covered = safeAreaInsets.bottom
     if let keyboard {
-      let over = convert(window.convert(keyboard, from: nil), from: window)
-      covered = max(covered, bounds.maxY - over.minY)
+      let shown = window.convert(keyboard, from: nil)
+      let over = convert(shown, from: window)
+      // Only the keyboard at the bottom: an iPad's may float, over the sheet
+      // or beside it, where the person moves it out of the way.
+      let docked = shown.width >= window.bounds.width - 1 && shown.maxY >= window.bounds.maxY - 1
+      if docked && over.intersects(bounds) { covered = max(covered, bounds.maxY - over.minY) }
     }
     let now = max(0, (bounds.height - covered).rounded(.down))
     if now == room { return }
