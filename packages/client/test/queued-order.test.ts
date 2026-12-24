@@ -191,6 +191,41 @@ describe('withQueued and a waiting move that would loop', () => {
     expect(placesOf(shown)).toEqual({ a: 'b', b: null, 'in-a': 'a' });
   });
 
+  const madeIn = (id: string, parentId: string | null, at: number) =>
+    ({
+      kind: 'folder',
+      id: FolderId.parse(id),
+      spaceId,
+      parentId: parentId === null ? null : FolderId.parse(parentId),
+      metadata: { name: id },
+      head: `${id}-name`,
+      failure: null,
+      at,
+    }) as unknown as queueOperations.QueueEntry;
+
+  it('shows a move that goes only after the folders made offline above it are made', () => {
+    // `b` leaves `a` first, as `a` waits for `f`, and `f` for `g`, made last.
+    const loaded = treeOf(named('a', null), named('b', 'a'));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      madeIn('f', 'g', 1),
+      moveTo('a', 'f', 2),
+      moveTo('b', null, 3),
+      madeIn('g', 'b', 4),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: 'f', b: null, f: 'g', g: 'b', 'in-a': 'a' });
+  });
+
+  it('shows folders made offline that went into each other, and what was moved into them', () => {
+    // As two tabs that each moved one of them leave them.
+    const loaded = treeOf(named('a', null), named('c', null));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      moveTo('c', 'y', 1),
+      madeIn('x', 'y', 2),
+      madeIn('y', 'x', 3),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: null, c: 'y', x: 'y', y: null, 'in-a': 'a' });
+  });
+
   it('keeps the server’s place for a folder made offline that the server has already', () => {
     // Made at the top as its answer was lost, then someone moved `b` into it.
     const made = {

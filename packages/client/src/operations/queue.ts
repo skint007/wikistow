@@ -4028,28 +4028,44 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const parents = new Map<string, string | null>(
     [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
   );
-  // One the server has already, as when the answer that made it was lost, is
-  // listed where the server has it.
-  for (const entry of here) {
-    if (madeOffline(entry) && !listed.has(entry.id)) parents.set(entry.id, parentOf(entry));
-  }
-  // Whether `at` is `id`, or in it, with the moves applied so far. No loop is
-  // ever added below, so this ends.
-  const within = (at: string | null | undefined, id: string): boolean => {
-    for (let node = at; node != null; node = parents.get(node)) if (node === id) return true;
+  // Whether `at` is `id`, or in it, with what was placed so far.
+  const within = (at: string | null, id: string): boolean => {
+    for (let node: string | null | undefined = at; node != null; node = parents.get(node)) {
+      if (node === id) return true;
+    }
     return false;
   };
-  // Only one on its way, into a place the tree has: a stopped one shows
-  // where the server has it. So does one whose destination went inside it
-  // meanwhile, as moved there on another device: sent, it is refused (#1307).
+  // What waits is placed in the order `#sendAll` sends it: the first whose
+  // folder is made already, each time. Nothing is ever placed inside itself,
+  // so `parents` never holds a loop, whatever the server or another tab moved
+  // meanwhile (#1307).
+  const waiting = here.filter(
+    (entry): entry is QueuedFolder | QueuedPage | QueuedMove =>
+      // One the server has already, as when the answer that made it was
+      // lost, is listed where the server has it.
+      (madeOffline(entry) && !listed.has(entry.id)) ||
+      // Only a move on its way: a stopped one shows where the server has it.
+      (entry.kind === 'move' && entry.failure === null && listed.has(entry.id)),
+  );
+  const unmade = new Set<string>(waiting.filter(madeOffline).map((entry) => entry.id));
   const moved = new Map<string, QueuedMove>();
-  for (const entry of here) {
-    const { id } = entry;
-    if (entry.kind !== 'move' || entry.failure !== null || !listed.has(id)) continue;
-    if (entry.parentId !== null && !parents.has(entry.parentId)) continue;
-    if (within(entry.parentId, id)) continue;
-    moved.set(id, entry);
-    parents.set(id, entry.parentId);
+  while (waiting.length > 0) {
+    const ready = waiting.findIndex((entry) => !unmade.has(listedIn(entry) ?? ''));
+    // None is, as folders made here went into each other: the first of those.
+    const [entry] = waiting.splice(ready < 0 ? waiting.findIndex(madeOffline) : ready, 1);
+    if (!entry) break;
+    const parentId = listedIn(entry) ?? null;
+    const loops = within(parentId, entry.id);
+    if (madeOffline(entry)) {
+      unmade.delete(entry.id);
+      // At the top, where the person can move it, as the server has it nowhere.
+      parents.set(entry.id, loops ? null : parentId);
+    } else if (!loops && (parentId === null || parents.has(parentId))) {
+      // Into a place the tree has. One whose destination is inside it by now
+      // stays where the server has it: sent so, it is refused.
+      moved.set(entry.id, entry);
+      parents.set(entry.id, parentId);
+    }
   }
   // In its new place, and where it goes there: where the person put it, or
   // where the server will, at the end of a folder with an order of its own.
@@ -4097,12 +4113,14 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   for (const entry of here) {
     if (listed.has(entry.id) || !madeOffline(entry)) continue;
     if (entry.kind === 'folder') {
-      const region = regionUnder(entry.parentId);
+      // As placed above.
+      const parentId = FolderId.nullable().parse(parents.get(entry.id) ?? null);
+      const region = regionUnder(parentId);
       if (!region) continue;
       // Made here: by name until the server places it (`placeAtEnd`).
       folders.push({
         id: entry.id,
-        parentId: entry.parentId,
+        parentId,
         permissionVersion: 0,
         position: null,
         metadata: {
