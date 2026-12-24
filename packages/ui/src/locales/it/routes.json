@@ -341,6 +341,7 @@
     "emptyAllTitle": "Svuotare il cestino?",
     "purgeBody": "Viene eliminato con tutto ciò che conteneva, ogni versione e ogni allegato. Non si può annullare.",
     "emptyBody": "Tutto ciò che contiene viene eliminato, con ogni versione e ogni allegato. Non si può annullare.",
+    "serverTooOld": "Questo server ha bisogno di un aggiornamento perché l’app possa svuotare il suo cestino, quindi non è stato eliminato nulla. Puoi ancora eliminare per sempre ogni elemento.",
     "deleteForGood": "Elimina per sempre",
     "aFolder": "Una cartella",
     "aPage": "Una pagina",

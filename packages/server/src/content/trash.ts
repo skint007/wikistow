@@ -410,25 +410,38 @@ async function purgeHeld(tx: Database, row: { spaceId: string; nodeId: string })
 }
 
 /**
- * Delete for good everything in the trash of `spaceId`, or of every space
- * the caller owns, one item at a time. How many items went.
+ * Empty trash: delete for good the items `which` names, one at a time, of
+ * the spaces the caller owns; an item gone from the trash meanwhile, or of
+ * another space, is passed over. An app from before `trashIds` names a
+ * space instead, or null for every space the caller owns, whose whole trash
+ * goes. How many items went.
  */
 export async function emptyTrash(
   db: Database,
   store: BlobStore,
-  input: { accountId: string; spaceId: string | null },
+  input: {
+    accountId: string;
+    which: { trashIds: readonly string[] } | { spaceId: string | null };
+  },
 ): Promise<number> {
+  const { which } = input;
   const identity = await requireIdentity(db, input.accountId);
   const owned = await ownedSpaces(db, identity.id);
-  const spaceIds = input.spaceId === null ? owned : owned.filter((id) => id === input.spaceId);
-  if (input.spaceId !== null && spaceIds.length === 0) {
-    await requireSpaceOwner(db, input.accountId, { spaceId: input.spaceId, nodeId: null });
+  const spaceId = 'spaceId' in which ? which.spaceId : null;
+  const spaceIds = spaceId === null ? owned : owned.filter((id) => id === spaceId);
+  if (spaceId !== null && spaceIds.length === 0) {
+    await requireSpaceOwner(db, input.accountId, { spaceId, nodeId: null });
   }
   if (spaceIds.length === 0) return 0;
   const rows = await db
     .select({ id: trash.id })
     .from(trash)
-    .where(inArray(trash.spaceId, spaceIds))
+    .where(
+      and(
+        inArray(trash.spaceId, spaceIds),
+        'trashIds' in which ? inArray(trash.id, [...which.trashIds]) : undefined,
+      ),
+    )
     .orderBy(trash.deletedAt);
   let removed = 0;
   for (const { id } of rows) {

@@ -112,6 +112,10 @@ describe('refusalText', () => {
     expect(refusalText(new ApiError(409, 'region-mismatch', 'moved'), [], words)).toBe(
       words.trash.regionChanged,
     );
+    // A server from before Empty trash named its items (#1288).
+    expect(refusalText(new ApiError(400, 'invalid-request', 'what?'), [], words)).toBe(
+      words.trash.serverTooOld,
+    );
     expect(refusalText(new ApiError(500, 'internal', 'down'), [], words)).toBeNull();
     expect(refusalText(new Error('no answer'), [], words)).toBeNull();
   });

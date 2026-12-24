@@ -341,6 +341,7 @@
     "emptyAllTitle": "Esvaziar a lixeira?",
     "purgeBody": "Será apagado com tudo o que havia nele, cada versão e cada anexo. Isso não pode ser desfeito.",
     "emptyBody": "Tudo o que há nela será apagado, com cada versão e cada anexo. Isso não pode ser desfeito.",
+    "serverTooOld": "Este servidor precisa de uma atualização para que o app possa esvaziar a lixeira, então nada foi apagado. Você ainda pode apagar cada item para sempre.",
     "deleteForGood": "Apagar para sempre",
     "aFolder": "Uma pasta",
     "aPage": "Uma página",

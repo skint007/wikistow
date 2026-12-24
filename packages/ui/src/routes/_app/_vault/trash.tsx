@@ -30,8 +30,8 @@ export const Route = createFileRoute('/_app/_vault/trash')({ component: Trash })
 type Entry = trashOperations.TrashEntry;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// What can't be restored, in this app's words.
-function restoreMessage(error: unknown, entries: readonly Entry[], t: TFunction<'routes'>) {
+// What couldn't be restored or deleted, in this app's words.
+function refusedMessage(error: unknown, entries: readonly Entry[], t: TFunction<'routes'>) {
   if (error instanceof ApiError && error.code === 'region-mismatch') {
     const folder = entries.find((entry) => entry.nodeId === error.detail.nodeIds?.[0]);
     if (folder)
@@ -40,6 +40,9 @@ function restoreMessage(error: unknown, entries: readonly Entry[], t: TFunction<
         : t('trash.restoreFolderFirst', { title: folder.title });
     return t('trash.regionChanged');
   }
+  // Empty trash alone sends a body to misread: a server from before it named
+  // its items refuses it, deleting nothing (#1288).
+  if (error instanceof ApiError && error.code === 'invalid-request') return t('trash.serverTooOld');
   return errorMessage(error);
 }
 
@@ -54,12 +57,18 @@ function Trash() {
   const queryClient = useQueryClient();
   const { data: entries, error: readError } = useQuery(trashQuery(ctx));
   const { data: spaces } = useQuery(spacesQuery(ctx));
-  const { busy, error, run } = useAction((caught) => restoreMessage(caught, entries ?? [], t));
+  const { busy, error, run } = useAction((caught) => refusedMessage(caught, entries ?? [], t));
   const [done, setDone] = useState<string | null>(null);
   // What Delete for good or Empty trash asks about first.
   const [asking, setAsking] = useState<
-    { kind: 'item'; entry: Entry } | { kind: 'space'; spaceId: SpaceId | null } | null
+    | { kind: 'item'; entry: Entry }
+    // The items it names are those listed as it was asked, however the list
+    // loads again meanwhile (#1288).
+    | { kind: 'space'; spaceId: SpaceId | null; trashIds: string[] }
+    | null
   >(null);
+  const askEmpty = (spaceId: SpaceId | null, shown: readonly Entry[]) =>
+    setAsking({ kind: 'space', spaceId, trashIds: shown.map((entry) => entry.trashId) });
 
   const spaceName = (spaceId: SpaceId) => {
     const metadata = spaces?.find((space) => space.id === spaceId)?.metadata;
@@ -95,9 +104,9 @@ function Trash() {
         ? t('trash.purgedUntitled')
         : t('trash.purged', { title: entry.title });
     }, []);
-  const empty = (spaceId: SpaceId | null) =>
+  const empty = (trashIds: readonly string[]) =>
     act(async () => {
-      const removed = await trashOperations.emptyTrash(ctx, spaceId);
+      const removed = await trashOperations.emptyTrash(ctx, trashIds);
       return t('trash.emptied', { count: removed });
     }, []);
 
@@ -112,11 +121,7 @@ function Trash() {
             </p>
           </div>
           {bySpace.size > 0 && (
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => setAsking({ kind: 'space', spaceId: null })}
-            >
+            <Button variant="outline" disabled={busy} onClick={() => askEmpty(null, entries ?? [])}>
               {t('trash.empty')}
             </Button>
           )}
@@ -142,7 +147,7 @@ function Trash() {
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onClick={() => setAsking({ kind: 'space', spaceId })}
+                  onClick={() => askEmpty(spaceId, inSpace)}
                 >
                   {t('trash.emptySpace')}
                 </Button>
@@ -208,7 +213,7 @@ function Trash() {
                 const now = asking;
                 setAsking(null);
                 if (now?.kind === 'item') void purge(now.entry);
-                else if (now) void empty(now.spaceId);
+                else if (now) void empty(now.trashIds);
               }}
             >
               {t('trash.deleteForGood')}

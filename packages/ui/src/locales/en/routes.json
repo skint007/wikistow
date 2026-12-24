@@ -337,6 +337,7 @@
     "emptyAllTitle": "Empty the trash?",
     "purgeBody": "It is deleted with everything that was in it, every version and attachment. It can’t be undone.",
     "emptyBody": "Everything in it is deleted, with every version and attachment. It can’t be undone.",
+    "serverTooOld": "This server needs an update before the app can empty its trash, so nothing was deleted. You can still delete each item for good.",
     "deleteForGood": "Delete for good",
     "aFolder": "A folder",
     "aPage": "A page",

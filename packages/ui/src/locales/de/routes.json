@@ -337,6 +337,7 @@
     "emptyAllTitle": "Papierkorb leeren?",
     "purgeBody": "Es wird mit allem gelöscht, was darin war, mit jeder Version und jedem Anhang. Das kann nicht rückgängig gemacht werden.",
     "emptyBody": "Alles darin wird gelöscht, mit jeder Version und jedem Anhang. Das kann nicht rückgängig gemacht werden.",
+    "serverTooOld": "Dieser Server braucht ein Update, bevor die App seinen Papierkorb leeren kann, daher wurde nichts gelöscht. Du kannst jedes Element weiterhin einzeln endgültig löschen.",
     "deleteForGood": "Endgültig löschen",
     "aFolder": "Ein Ordner",
     "aPage": "Eine Seite",

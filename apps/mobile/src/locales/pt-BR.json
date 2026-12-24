@@ -208,6 +208,7 @@
     "emptySpaceTitle": "Esvaziar a lixeira de “{{name}}”?",
     "purgeBody": "Será apagado com tudo o que havia nele, cada versão e cada anexo. Isso não pode ser desfeito.",
     "emptyBody": "Tudo o que há nela será apagado, com cada versão e cada anexo. Isso não pode ser desfeito.",
+    "serverTooOld": "Este servidor precisa de uma atualização para que o app possa esvaziar a lixeira, então nada foi apagado. Você ainda pode apagar cada item para sempre.",
     "restoreFolderFirst": "Restaure primeiro “{{title}}”: ela continha a pasta compartilhada onde isto estava.",
     "restoreFolderFirstUntitled": "Restaure primeiro aquela pasta: ela continha a pasta compartilhada onde isto estava.",
     "regionChanged": "Quem pode ver onde estava mudou desde que foi apagado, então não pode voltar para lá.",

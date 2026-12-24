@@ -289,11 +289,25 @@ export const purgeTrash = {
   response: z.strictObject({ ok: z.literal(true) }),
 } as const satisfies RouteDef;
 
-/** Delete for good everything in the trash of one space the caller owns, or of all of them. */
+/** How many items one Empty trash names at most; an app with more sends the rest after. */
+export const MAX_EMPTIED = 10_000;
+
+/**
+ * Empty trash (space owners): delete for good the items `trashIds` names,
+ * those the person saw when they were asked. What is no longer in the trash,
+ * or isn't the caller's to delete, is passed over. An app from before
+ * `trashIds` sends `spaceId` instead: everything in that space's trash as
+ * the request comes, or, with null, in all of the caller's. Never both, and
+ * an app that has `trashIds` sends no `spaceId`: a server from before them
+ * needs one, so it refuses the request rather than emptying everything (#1288).
+ */
 export const emptyTrash = {
   method: 'POST',
   path: '/api/trash/empty',
-  body: z.object({ spaceId: SpaceId.nullable() }),
+  body: z.union([
+    z.strictObject({ trashIds: z.array(TrashId).max(MAX_EMPTIED) }),
+    z.object({ spaceId: SpaceId.nullable(), trashIds: z.never().optional() }),
+  ]),
   response: z.strictObject({ removed: z.number().int() }),
 } as const satisfies RouteDef;
 

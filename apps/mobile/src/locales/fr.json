@@ -208,6 +208,7 @@
     "emptySpaceTitle": "Vider la corbeille de « {{name}} » ?",
     "purgeBody": "Il est supprimé avec tout ce qu’il contenait, chaque version et chaque pièce jointe. C’est irréversible.",
     "emptyBody": "Tout ce qu’elle contient est supprimé, avec chaque version et chaque pièce jointe. C’est irréversible.",
+    "serverTooOld": "Ce serveur doit être mis à jour pour que l’application puisse vider sa corbeille, rien n’a donc été supprimé. Vous pouvez toujours supprimer définitivement chaque élément.",
     "restoreFolderFirst": "Restaurez d’abord « {{title}} » : il contenait le dossier partagé où se trouvait cet élément.",
     "restoreFolderFirstUntitled": "Restaurez d’abord ce dossier : il contenait le dossier partagé où se trouvait cet élément.",
     "regionChanged": "Les personnes qui peuvent voir son ancien emplacement ont changé depuis sa suppression, il ne peut donc pas y retourner.",

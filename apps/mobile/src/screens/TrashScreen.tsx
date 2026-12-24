@@ -195,14 +195,16 @@ export function TrashScreen({ route, tools }: Props) {
   };
 
   const empty = async () => {
+    // What the list shows as it asks, however it loads again meanwhile:
+    // nothing deleted since goes with it (#1288).
+    const trashIds = rows.map((row) => row.trashId);
     // The space as its tree names it now, as another owner may have renamed it.
     const tree = queries.getQueryData<Tree>(['tree', spaceId]);
     const name = (tree && placeName(tree, null, unnamed)) ?? title;
     const question = filled(words.trash.emptySpaceTitle, { name: isolated(name) });
     if (!(await confirmed(question, words.trash.emptyBody, words.trash.deleteForGood))) return;
-    // The server's Empty, as the web's, for everything in the space's trash (#1288).
     await act({ action: 'empty', spaceId }, async () => {
-      await library.trash.empty(ctx, spaceId);
+      await library.trash.empty(ctx, trashIds);
       return words.trash.emptied;
     });
   };

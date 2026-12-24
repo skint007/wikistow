@@ -208,6 +208,7 @@
     "emptySpaceTitle": "Svuotare il cestino di «{{name}}»?",
     "purgeBody": "Viene eliminato con tutto ciò che conteneva, ogni versione e ogni allegato. Non si può annullare.",
     "emptyBody": "Tutto ciò che contiene viene eliminato, con ogni versione e ogni allegato. Non si può annullare.",
+    "serverTooOld": "Questo server ha bisogno di un aggiornamento perché l’app possa svuotare il suo cestino, quindi non è stato eliminato nulla. Puoi ancora eliminare per sempre ogni elemento.",
     "restoreFolderFirst": "Ripristina prima «{{title}}»: conteneva la cartella condivisa in cui si trovava questo elemento.",
     "restoreFolderFirstUntitled": "Ripristina prima quella cartella: conteneva la cartella condivisa in cui si trovava questo elemento.",
     "regionChanged": "Chi può vedere dove si trovava è cambiato da quando è stato eliminato, quindi non può tornare lì.",

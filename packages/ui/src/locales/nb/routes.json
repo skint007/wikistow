@@ -337,6 +337,7 @@
     "emptyAllTitle": "Tømme papirkurven?",
     "purgeBody": "Det slettes med alt som lå i det, hver versjon og hvert vedlegg. Dette kan ikke angres.",
     "emptyBody": "Alt i den slettes, med hver versjon og hvert vedlegg. Dette kan ikke angres.",
+    "serverTooOld": "Denne serveren trenger en oppdatering før appen kan tømme papirkurven, så ingenting ble slettet. Du kan fortsatt slette hvert element for godt.",
     "deleteForGood": "Slett for godt",
     "aFolder": "En mappe",
     "aPage": "En side",

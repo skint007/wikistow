@@ -208,6 +208,7 @@
     "emptySpaceTitle": "Empty the trash of “{{name}}”?",
     "purgeBody": "It is deleted with everything that was in it, every version and attachment. It can’t be undone.",
     "emptyBody": "Everything in it is deleted, with every version and attachment. It can’t be undone.",
+    "serverTooOld": "This server needs an update before the app can empty its trash, so nothing was deleted. You can still delete each item for good.",
     "restoreFolderFirst": "Restore “{{title}}” first: it held the shared folder this was in.",
     "restoreFolderFirstUntitled": "Restore “that folder” first: it held the shared folder this was in.",
     "regionChanged": "Who can see where it was changed since it was deleted, so it can’t go back there.",

@@ -341,6 +341,7 @@
     "emptyAllTitle": "Vider la corbeille ?",
     "purgeBody": "Il est supprimé avec tout ce qu’il contenait, chaque version et chaque pièce jointe. C’est irréversible.",
     "emptyBody": "Tout ce qu’elle contient est supprimé, avec chaque version et chaque pièce jointe. C’est irréversible.",
+    "serverTooOld": "Ce serveur doit être mis à jour pour que l’application puisse vider sa corbeille, rien n’a donc été supprimé. Vous pouvez toujours supprimer définitivement chaque élément.",
     "deleteForGood": "Supprimer définitivement",
     "aFolder": "Un dossier",
     "aPage": "Une page",
