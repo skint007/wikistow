@@ -14,6 +14,7 @@ import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface
 import type { Found } from '../src/page/find/match.ts';
 import { loadSyntaxNodes, transformer, writingLiterals } from '../src/page/editor/visual/config.ts';
 import { fidelityOf, withLf, writesAsShown } from '../src/page/editor/visual/fidelity.ts';
+import { MARKDOWN_MARK, markOf } from '../src/page/editor/visual/copy-marks.ts';
 import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
 import { Writer } from '../src/page/editor/visual/writer.ts';
 // The app's stylesheet brings it; without it, spaces typed at a line's end collapse.
@@ -935,6 +936,53 @@ describe('the visual surface', () => {
         expect(await m.handle.take?.('---\n\nAfter\n')).toBe(true);
       });
       await expect.poll(() => m.handle.read()).toBe(`---\n\n${long}After\n`);
+    });
+
+    it.each([
+      ['an empty code block', '```js\n```\n', (text: string) => `\`\`\`js\n${text}\n\`\`\`\n`],
+      [
+        'code with text in it',
+        '```js\nrun()\n```\n',
+        (text: string) => `\`\`\`js\n${text}run()\n\`\`\`\n`,
+      ],
+    ])(
+      'puts long text pasted as only its text where another made its place %s meanwhile (#1238)',
+      async (_what, theirs, now) => {
+        const m = await mount('Mine\n');
+        m.dom.focus();
+        selectText(m, 'Mine');
+        const long = `---\n\n${'x'.repeat(1_100)}`;
+        paste(m, { 'text/plain': long });
+        await act(async () => {
+          expect(await m.handle.take?.(theirs)).toBe(true);
+        });
+        await expect.poll(() => m.handle.read()).toBe(now(long));
+      },
+    );
+
+    it('puts long Markdown another tab dragged as only its text where the person made its place code meanwhile (#1238)', async () => {
+      const m = await mount('Mine\n');
+      const long = `---\n\n${'x'.repeat(1_100)}`;
+      const data = new DataTransfer();
+      data.setData('text/plain', long);
+      data.setData('text/html', `<hr data-copied="0123456789abcdef"><p>${'x'.repeat(1_100)}</p>`);
+      data.setData(MARKDOWN_MARK, markOf(long) ?? '');
+      const box = m.dom.querySelector('p')?.getBoundingClientRect();
+      if (!box) throw new Error('No paragraph');
+      m.dom.querySelector('p')?.dispatchEvent(
+        new DragEvent('drop', {
+          dataTransfer: data,
+          clientX: box.left + 1,
+          clientY: box.top + box.height / 2,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      const view = viewOf(m.dom);
+      const code = view.state.schema.nodes['code_block'];
+      if (!code) throw new Error('No code block');
+      act(() => view.dispatch(view.state.tr.setBlockType(1, 1, code, { language: 'js' })));
+      await expect.poll(() => m.handle.read()).toBe(`\`\`\`js\n${long}Mine\n\`\`\`\n`);
     });
 
     it('attaches files, and puts their Markdown where they landed', async () => {

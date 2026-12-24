@@ -311,6 +311,13 @@ function dropIn(tr: Transaction, at: number, slice: Slice): Transaction {
   );
 }
 
+/** Whether `$at` is in code, where text pasted is only its text, never Markdown. */
+const inCode = ($at: ResolvedPos) => !!$at.parent.type.spec.code;
+
+/** `text` as ProseMirror pastes or drops it in code. */
+const codeSlice = (doc: Node, text: string) =>
+  new Slice(Fragment.from(doc.type.schema.text(text.replace(/\r\n?/g, '\n'))), 0, 0);
+
 type HeldRange = { from: number; to: number };
 
 /**
@@ -1123,7 +1130,9 @@ export const pasting = (
 
     // Text pasted as Markdown that may be slow to read, put where it was
     // pasted once it's checked (`keptChecked`): as Markdown if it can be,
-    // else as `html` would be, or as its text.
+    // else as `html` would be, or as its text; in code, if another's change
+    // put its place there meanwhile, only as its text, as `handlePaste` and
+    // a plugin's `insert` put it in there (#1238).
     const checkedPaste = (view: EditorView, text: string, html: string, whole = false) => {
       const { selection } = view.state;
       const pending: Pending = isPlace(selection)
@@ -1139,6 +1148,7 @@ export const pasting = (
         const pending = held.get(doc);
         if (destroyed || !view.dom.isConnected || !pending) return;
         view.dispatch(tr.setSelection(pendingIn(doc, pending)));
+        if (inCode(view.state.selection.$from)) return view.pasteText(text);
         const pasted = markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
         else if (html) view.pasteHTML(html);
@@ -1149,7 +1159,8 @@ export const pasting = (
 
     // Markdown another tab dragged that may be slow to read, dropped at
     // `at` once it's checked (`keptChecked`): as Markdown if it can be, else
-    // as ProseMirror read its HTML (`slice`).
+    // as ProseMirror read its HTML (`slice`); in code by then, only its text,
+    // as ProseMirror drops there.
     const checkedDrop = (view: EditorView, text: string, at: number, slice: Slice) => {
       const spot = new WeakMap([[view.state.doc, at]]);
       spots.add(spot);
@@ -1158,7 +1169,9 @@ export const pasting = (
         const { doc, tr } = view.state;
         const where = spot.get(doc);
         if (destroyed || !view.dom.isConnected || where === undefined) return;
-        const dropped = markdownPaste(view, text, kept, where) ?? dropIn(tr, where, slice);
+        const dropped = inCode(doc.resolve(where))
+          ? dropIn(tr, where, codeSlice(doc, text))
+          : (markdownPaste(view, text, kept, where) ?? dropIn(tr, where, slice));
         view.focus();
         view.dispatch(dropped.scrollIntoView());
       });
@@ -1214,7 +1227,7 @@ export const pasting = (
           const data = event.clipboardData;
           const text = data?.getData('text/plain') ?? '';
           const html = data?.getData('text/html') ?? '';
-          const markdown = !view.state.selection.$from.parent.type.spec.code && text;
+          const markdown = !inCode(view.state.selection.$from) && text;
           // Markdown another of this browser's WikiStow tabs copied, whose
           // HTML this one can't vouch for, is read as the Markdown it is;
           // if it can't go in, the HTML is read, as it would be unmarked.
@@ -1241,7 +1254,7 @@ export const pasting = (
           // drag within the page is ProseMirror's to move or copy.
           const $pos = view.state.doc.resolve(pos);
           const marked = !view.dragging && !!data && fromAnotherTab(data);
-          if (files.length === 0 && data && marked && !$pos.parent.type.spec.code) {
+          if (files.length === 0 && data && marked && !inCode($pos)) {
             const markdown = data.getData('text/plain');
             if (markdown.length >= BLOCK_TIMED) {
               checkedDrop(view, markdown, pos, slice);
@@ -1315,7 +1328,7 @@ export const pasting = (
         // but with its blocks whole (`sliceOf`), so a block it inserts after
         // some text stays a block.
         const insert: Insert = (markdown) => {
-          if (view.state.selection.$from.parent.type.spec.code) view.pasteText(markdown);
+          if (inCode(view.state.selection.$from)) view.pasteText(markdown);
           else if (markdown.length >= BLOCK_TIMED) checkedPaste(view, markdown, '', true);
           else {
             const tr = markdownPaste(view, markdown, keptHere(markdown), undefined, true);
