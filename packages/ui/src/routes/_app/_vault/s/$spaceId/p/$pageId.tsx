@@ -1144,7 +1144,7 @@ function PageBody({
       info.canPublish && {
         command: unpublishPage,
         title: t('page.unpublish'),
-        waiting: waitsFor('server'),
+        waiting: waitsFor('unpublish'),
         run: () => setUnpublishing(true),
       },
     model.actions.detach && {
@@ -1362,7 +1362,7 @@ function PageBody({
                     </DropdownMenuItem>
                   )}
                   {publishedHead && info.canPublish && (
-                    <DropdownMenuItem {...here.select('server', () => setUnpublishing(true))}>
+                    <DropdownMenuItem {...here.select('unpublish', () => setUnpublishing(true))}>
                       {t('page.unpublish')}
                     </DropdownMenuItem>
                   )}
@@ -1471,7 +1471,7 @@ function PageBody({
                 className="underline underline-offset-2 hover:text-foreground"
                 onClick={() =>
                   void act(async () => {
-                    await queueChoices(ctx)?.discard(publishWaiting);
+                    await queueChoices(ctx)?.cancelPublish(page.pageId);
                   })
                 }
               >

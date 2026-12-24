@@ -76,6 +76,7 @@
   "errors": {
     "generic": "Etwas ist schiefgegangen. Versuch es noch einmal.",
     "notKept": "Das ist nicht auf diesem Gerät gespeichert und kann erst angezeigt werden, wenn du wieder online bist.",
+    "publishSending": "Die Seite wird möglicherweise gerade veröffentlicht, daher lässt sich das jetzt nicht mehr abbrechen. Sobald sie veröffentlicht ist, kannst du die Veröffentlichung aufheben.",
     "pageNotFound": "Diese Seite gibt es nicht, oder sie wurde nicht mit dir geteilt.",
     "pageNotKeptEveryPage": "Diese Seite ist nicht auf diesem Gerät gespeichert. Um jede Seite offline zu behalten, ändere in den Einstellungen „{{setting}}“.",
     "pageNotKept": "Diese Seite ist noch nicht auf diesem Gerät gespeichert. Sie öffnet sich, sobald du wieder online bist.",
