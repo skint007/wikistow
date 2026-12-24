@@ -402,6 +402,8 @@
     },
     "title": "Öffentlicher Link für „<name/>“",
     "checking": "Öffentlicher Link wird gesucht…",
+    "unchecked": "Es konnte nicht geprüft werden, ob diese Seite einen öffentlichen Link hat. {{why}}",
+    "tryAgain": "Erneut versuchen",
     "unpublished": "Diese Seite ist nicht mehr veröffentlicht, daher hat sie keinen öffentlichen Link. Veröffentliche sie, um sie wieder zu teilen.",
     "close": "Schließen",
     "cancel": "Abbrechen",

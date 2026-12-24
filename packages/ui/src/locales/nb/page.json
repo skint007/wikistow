@@ -402,6 +402,8 @@
     },
     "title": "Offentlig lenke til «<name/>»",
     "checking": "Ser etter en offentlig lenke …",
+    "unchecked": "Kunne ikke sjekke om denne siden har en offentlig lenke. {{why}}",
+    "tryAgain": "Prøv igjen",
     "unpublished": "Denne siden er ikke publisert lenger, så den har ingen offentlig lenke. Publiser den for å dele den igjen.",
     "close": "Lukk",
     "cancel": "Avbryt",

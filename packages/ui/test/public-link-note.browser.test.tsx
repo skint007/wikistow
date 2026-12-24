@@ -81,12 +81,13 @@ const treeSays = (revisionId: string) =>
 const note = () =>
   [...document.querySelectorAll('[role="note"]')].map((n) => n.textContent).join('\n');
 const update = async () => {
-  const found = [...document.querySelectorAll('button')].find(
-    (b) => b.textContent?.trim() === 'Update public page',
-  );
-  if (!found) throw new Error('No Update public page button');
-  await pollActing(() => found.disabled).toBe(false);
-  await act(async () => found.click());
+  const found = () =>
+    [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Update public page',
+    );
+  // Gone while the links load again.
+  await pollActing(() => found()?.disabled).toBe(false);
+  await act(async () => found()?.click());
 };
 
 it('refuses a version whose note isn’t the one shown', async () => {
@@ -108,6 +109,8 @@ it('refuses a version whose note isn’t the one shown', async () => {
     act(() => root.unmount());
     container.remove();
   };
+  // Its public copy is out of date, once the links have loaded.
+  await pollActing(note).not.toBe('');
   const before = note();
 
   // A newer version than the tree knew of shows other pages' values: refused, and noted.

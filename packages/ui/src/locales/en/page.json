@@ -402,6 +402,8 @@
     },
     "title": "Public link for “<name/>”",
     "checking": "Checking for a public link…",
+    "unchecked": "Couldn’t check whether this page has a public link. {{why}}",
+    "tryAgain": "Try again",
     "unpublished": "This page isn’t published any more, so it has no public link. Publish it to share it again.",
     "close": "Close",
     "cancel": "Cancel",
