@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { publicLinksQuery, treeQuery } from '../src/data/queries.ts';
+import { publicLinksQuery, revisionQuery, treeQuery } from '../src/data/queries.ts';
 import { PublicLinkDialog } from '../src/page/public-link.tsx';
 import { vaultStore } from '../src/vault/store.ts';
 import { pollActing } from './acting.ts';
@@ -109,12 +109,17 @@ it('refuses a version whose note isn’t the one shown', async () => {
 
   // Another person publishes one that lists pages instead, and the tree hears of it.
   fake.published = 'r4';
+  // Already opened, so the dialog has its text as soon as it hears of it.
+  await queryClient.fetchQuery(revisionQuery(ctx, page, 'published', 'r4' as RevisionId));
   await act(async () => treeSays('r4'));
-  await pollActing(
-    () =>
-      queryClient.getQueryCache().findAll({ predicate: (q) => q.queryKey.includes('r4') })[0]?.state
-        .status,
-  ).toBe('success');
+  await pollActing(() =>
+    queryClient
+      .getQueryCache()
+      .find({
+        queryKey: revisionQuery(ctx, page, 'published', 'r4' as RevisionId).queryKey,
+      })
+      ?.getObserversCount(),
+  ).toBe(1);
   expect(note()).toBe(values);
   await update();
   await pollActing(note).not.toBe(values);

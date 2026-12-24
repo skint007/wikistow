@@ -147,6 +147,8 @@ it('lets a reply that failed be cancelled', async () => {
   await press('Reply…');
   await act(async () => userEvent.keyboard('In April.'));
   await press('Reply');
+  expect(fake.sent).toHaveLength(1);
+  expect(button('Cancel')?.disabled).toBe(true);
   await act(async () => fake.sent[0]?.fail(new ApiError(0, 'network', 'No answer')));
 
   await pollActing(() => button('Cancel')?.disabled).toBe(false);
