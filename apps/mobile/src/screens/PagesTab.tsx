@@ -2383,7 +2383,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const letGo = (entry: queueOperations.QueuedPublish | null) => {
     if (!entry) return;
     void (async () => {
-      await tools.ctx.keptContent?.queue.discard(entry);
+      const queue = tools.ctx.keptContent?.queue;
+      // One that stopped goes nowhere: it is only let go of.
+      if (entry.failure) await queue?.discard(entry);
+      else await queue?.cancelPublish(entry.id);
     })()
       .catch((error: unknown) => Alert.alert(letGoMessage(words, error)))
       .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));

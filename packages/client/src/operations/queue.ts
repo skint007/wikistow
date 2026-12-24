@@ -2256,6 +2256,12 @@ export class OfflineQueue {
    * publishes that draft without it.
    */
   async discard(key: QueueKey, { version }: { version?: number } = {}): Promise<void> {
+    await this.#discard(key, { version });
+  }
+
+  // `discard` itself. Whether the change was still there: one gone already
+  // was let go of before, or sent.
+  async #discard(key: QueueKey, { version }: { version?: number | undefined } = {}) {
     const entry = await this.#store.queueExclusive(async () => {
       const entry = await this.#keyed(key);
       if (version !== undefined && entry?.kind === 'page' && entry.version !== version) {
@@ -2270,11 +2276,22 @@ export class OfflineQueue {
       else if (entry) await this.#remove(entry);
       return entry;
     });
-    if (!entry) return;
+    if (!entry) return false;
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: key.id });
     if (entry.kind === 'page') {
       this.#emit({ kind: 'discarded', spaceId: entry.spaceId, pageId: entry.id });
     }
+    return true;
+  }
+
+  /**
+   * Cancel a page's publish waiting here, as the person chose, before it is
+   * sent. Refused (`PublishSending`) once its request may have gone, and
+   * where it isn't there any more, as it may have been sent just before
+   * (#1310): cancelled, it is known never to go.
+   */
+  async cancelPublish(pageId: PageId): Promise<void> {
+    if (!(await this.#discard({ kind: 'publish', id: pageId }))) throw new PublishSending();
   }
 
   /**
@@ -2984,7 +3001,11 @@ export class OfflineQueue {
             await this.#store.queueExclusive(async () => {
               const publish = await this.#publishAsSent(entry, held);
               if (!publish) throw new TryWithdrawn();
-              await this.#write({ ...publish, sending });
+              // One this device couldn't record waits, unsent, for the next
+              // send, as one it couldn't read: it is no refusal of the server's.
+              await this.#write({ ...publish, sending }).catch((error: unknown) => {
+                throw new QueueReadFailed({ cause: error });
+              });
             });
             held = sending;
           },
@@ -3791,7 +3812,13 @@ export type QueueReader = Pick<
  */
 export type QueueChoices = Pick<
   OfflineQueue,
-  'retry' | 'retryPublish' | 'discard' | 'saveAsNewPage' | 'renameOnTop' | 'undoTicked'
+  | 'retry'
+  | 'retryPublish'
+  | 'discard'
+  | 'cancelPublish'
+  | 'saveAsNewPage'
+  | 'renameOnTop'
+  | 'undoTicked'
 >;
 
 /**

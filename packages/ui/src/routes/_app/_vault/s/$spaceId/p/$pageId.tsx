@@ -1471,7 +1471,7 @@ function PageBody({
                 className="underline underline-offset-2 hover:text-foreground"
                 onClick={() =>
                   void act(async () => {
-                    await queueChoices(ctx)?.discard(publishWaiting);
+                    await queueChoices(ctx)?.cancelPublish(page.pageId);
                   })
                 }
               >

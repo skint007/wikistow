@@ -4984,7 +4984,7 @@ describe('moves and publishes made offline', () => {
 
   it('cancel a publish being got ready, sending nothing of it, and never one whose request went (#1310)', async () => {
     const cancel = (queue: Awaited<ReturnType<typeof device>>['queue'], page: pages.PageRef) =>
-      queue.discard({ kind: 'publish', id: page.pageId });
+      queue.cancelPublish(page.pageId);
     const early = await device();
     await early.queue.publish({ page: early.page, title: 'Plan', draftHead: early.based });
     const ready = meeting(early, linksPath(early.page), () => cancel(early.queue, early.page));
@@ -5002,6 +5002,8 @@ describe('moves and publishes made offline', () => {
     expect(going.met()).toBe(true);
     expect(await late.queue.entries()).toEqual([]);
     expect(await published(late.ctx, late.page)).toMatchObject({ count: 1 });
+    // Pressed just after it went, as before the page shows that: not cancelled either.
+    await expect(cancel(late.queue, late.page)).rejects.toBeInstanceOf(PublishSending);
 
     // Its answer lost, it may be on the server: only the next send says.
     const { ctx, queue, page, based, losing } = await device();
@@ -5051,6 +5053,26 @@ describe('moves and publishes made offline', () => {
     await again.queue.discard({ kind: 'publish', id: page.pageId });
     expect(await again.queue.entries()).toEqual([]);
     expect(await published(ctx, page)).toBeNull();
+  });
+
+  it('keep a publish whose try this device couldn’t record waiting, unsent, to go next (#1310)', async () => {
+    const on = await device();
+    const { store, ctx, queue, page, based } = on;
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    const write = store.queue.write;
+    const failing = meeting(on, linksPath(page), async () => {
+      store.queue.write = async () => {
+        store.queue.write = write;
+        throw new Error('Storage failed');
+      };
+    });
+    expect(await queue.send(failing.ctx)).toBe('offline');
+    expect(failing.asked).not.toContain(publishPath(page));
+    expect(await queue.entries()).toMatchObject([
+      { kind: 'publish', failure: null, sending: null },
+    ]);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await published(ctx, page)).toMatchObject({ count: 1 });
   });
 
   it('send no publish of a page deleted here while the publish was got ready (#1310)', async () => {
