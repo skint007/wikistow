@@ -9,7 +9,7 @@
 // discard left as the publication (`draftRestored`) still counts as
 // changed: the server's word on it is for display only, so the rename only
 // says why differently (#983). What a rename says is each app's own.
-import { ApiError } from './api/client.ts';
+import { ApiError, outcomeUnknown } from './api/client.ts';
 import { withoutChange, withoutLiveState } from './change.ts';
 import { withoutLinkTable, type ReadWikilinks } from './link-table.ts';
 import {
@@ -226,9 +226,12 @@ function inKeyOrder(value: unknown): string {
 }
 
 /**
- * The server's side of `renamePage` for `page`; `wrote` is told before
- * anything is sent that may land, `publicLink` looks the page's links up
- * afresh, and `read` reads the draft's wikilinks as the app's saves do.
+ * The server's side of `renamePage` for `page`; `wrote` is told once the
+ * save landed, or its request failed in a way that leaves unknown whether
+ * it did: not of a failure before that request went, as while it reads
+ * where to write, nor of a refusal, after which nothing of the rename is
+ * on the server (#1350). `publicLink` looks the page's links up afresh, and
+ * `read` reads the draft's wikilinks as the app's saves do.
  */
 export function renameOperations(
   ctx: ClientContext,
@@ -253,7 +256,6 @@ export function renameOperations(
     saveDraft: async (basedOn, title) => {
       const draft = opened.get(basedOn);
       if (!draft) throw new Error('That draft wasn’t opened here');
-      wrote();
       const written = await saveDraft(ctx, {
         page,
         basedOn: RevisionId.parse(basedOn),
@@ -261,11 +263,14 @@ export function renameOperations(
         payload: { ...draft.payload, title },
         ...(read && { read }),
         renames: false,
+        requestFailed: (error) => {
+          if (outcomeUnknown(error)) wrote();
+        },
       });
+      wrote();
       return written.revisionId;
     },
     publish: async ({ draftHead, publishedHead }) => {
-      wrote();
       await publishPage(ctx, page, {
         expected: {
           draftHead: RevisionId.parse(draftHead),
