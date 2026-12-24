@@ -33,7 +33,7 @@ import { OwnerDialog, type OwnerAction } from '../sharing/owner-dialog';
 import { askAgain, type OwnerStanding } from '../sharing/owner-standing';
 import { peopleQuery } from '../sharing/people';
 import { useClient } from '../vault/store';
-import { needsConnection, useNeedsConnection } from './availability';
+import { needsConnection, useAvailability, useNeedsConnection } from './availability';
 import { useT } from '../i18n';
 import { shellEnglish } from '../lib/shell-text';
 import { SpaceIcon, SpaceLookDialog } from './space-look';
@@ -94,6 +94,8 @@ export function SpaceHeader({
   const moveSpace = use(SpaceMoveOpener);
   // Everything in the space's menu needs the server (ADR 0009, decision 8).
   const needs = useNeedsConnection();
+  // What waits here for the space's top: an order of it, which Sort by name goes after.
+  const top = useAvailability().of(spaceId);
   const deletable = owner && homeId !== undefined && homeId !== spaceId;
   const satisfies = requirementsHere({ owner });
   const waiting = needs.offline ? needsConnection() : null;
@@ -207,7 +209,7 @@ export function SpaceHeader({
             </DropdownMenuItem>
           )}
           {onSortByName && (
-            <DropdownMenuItem {...needs.select(onSortByName)}>
+            <DropdownMenuItem {...top.select('sort', onSortByName)}>
               <ArrowDownAZ strokeWidth={1.75} /> {t('spaceHeader.sortByName')}
             </DropdownMenuItem>
           )}

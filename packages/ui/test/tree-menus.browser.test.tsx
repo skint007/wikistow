@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { availability, type Waiting } from '../src/shell/availability.ts';
+import { availability, sendsFirst, type Waiting } from '../src/shell/availability.ts';
 import { FolderMenu, folderActions, pageActions, type PageInfo } from '../src/shell/tree-menus.tsx';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -67,6 +67,16 @@ it('holds each item as its kind says, for a folder made offline', async () => {
   expect(ran).toEqual([]);
   act(() => item('New page here').click());
   expect(ran).toEqual(['new page']);
+});
+
+it('holds Sort by name while a change to the folder, such as its order, waits (#1304)', async () => {
+  const { ran, item } = await openMenu('changed');
+  expect(item('Sort by name').dataset['hint']).toBe(sendsFirst());
+  act(() => item('Sort by name').click());
+  expect(ran).toEqual([]);
+  // The next reorder adds to the one waiting.
+  act(() => item('Move up').click());
+  expect(ran).toEqual(['move up']);
 });
 
 it('offers every action online for a folder the server has', async () => {
