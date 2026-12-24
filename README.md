@@ -157,6 +157,7 @@ node apps/desktop/scripts/asar.ts
 | Guide | Covers |
 | --- | --- |
 | [Desktop app](docs/desktop.md) | Installing, updating, removing, browser clipping, desktop dev |
+| [Privacy](PRIVACY.md) | What the desktop app stores, what it sends, and where |
 | [Operations](docs/operations.md) | Image tags, first admin, HTTP/2, mail, AI provider, backup & restore |
 | [Releasing](docs/releasing.md) | Versioning, betas, changelog rules, CI publishing, repo settings |
 | [Testing](docs/testing.md) | Where a test goes, flaky tests, quarantine, burn-in |

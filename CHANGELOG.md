@@ -4,6 +4,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### Releases and packaging
+
+- The desktop app has a privacy policy, `PRIVACY.md`: what the server can read, what goes to GitHub, Google and sites you clip from, and what stays on the computer. The winget manifest links it as `PrivacyUrl` (#1570).
+
 ## 0.41.0 - 2026-12-24
 
 ### Highlights
