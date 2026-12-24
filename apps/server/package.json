@@ -14,15 +14,15 @@
     "build": "vp pack"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.7",
+    "@better-auth/passkey": "1.7.16",
     "@better-auth/utils": "0.4.2",
     "@hono/node-server": "2.1.6",
     "@wikistow/contracts": "workspace:*",
     "@wikistow/plugin-sdk": "workspace:*",
     "@wikistow/server": "workspace:*",
-    "better-auth": "1.7.7",
+    "better-auth": "1.7.16",
     "drizzle-orm": "0.45.3",
-    "hono": "4.13.16",
+    "hono": "4.13.26",
     "nodemailer": "10.1.4",
     "zod": "^4.6.5"
   },
