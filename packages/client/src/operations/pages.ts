@@ -9,7 +9,7 @@ import {
   type SpaceId,
 } from '@wikistow/contracts';
 import type { z } from 'zod';
-import { ApiError } from '../api/client.ts';
+import { ApiError, outcomeUnknown } from '../api/client.ts';
 import {
   CHANGE_NAMESPACE,
   changeOf,
@@ -1618,9 +1618,11 @@ export async function restorePublished(
      * Called just before the save is sent, each time it is sealed, with
      * what it restores once saved and a way to send that exact save again:
      * the same bytes, revision ID and `Idempotency-Key`. Never called when
-     * it fails before it is sent.
+     * it fails before it is sent. Called with null once the server refused
+     * the save, as before it is sealed again with newer keys: nothing sent
+     * may land any more.
      */
-    onSend?: (sent: SentRestore) => void;
+    onSend?: (sent: SentRestore | null) => void;
   } = {},
 ): Promise<Written> {
   const generation = ctx.revisions.generation;
@@ -1695,7 +1697,12 @@ export async function restorePublished(
       restore: restoredOf({ revisionId: commit.revision.record.revisionId, payload: restored }),
       sendAgain: async (signal) => restoredOf(await send(signal)),
     });
-    return send();
+    try {
+      return await send();
+    } catch (error) {
+      if (!outcomeUnknown(error)) onSend?.(null);
+      throw error;
+    }
   });
   return restoredOf(written);
 }

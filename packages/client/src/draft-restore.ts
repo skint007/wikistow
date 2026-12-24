@@ -113,9 +113,10 @@ const BUSY = new Set(['rate-limited', 'account-rate-limited']);
 export async function settledRestore(
   ctx: ClientContext,
   connection: RestoreConnection,
-  save: (onSend: (sent: SentRestore) => void) => Promise<Written>,
+  save: (onSend: (sent: SentRestore | null) => void) => Promise<Written>,
   check: () => Promise<void>,
 ): Promise<Written> {
+  // Null again once the server refused it, as when it is then sealed with newer keys.
   let sent: SentRestore | null = null;
   try {
     return await save((each) => (sent = each));
