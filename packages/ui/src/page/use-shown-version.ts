@@ -1,5 +1,6 @@
 import {
   checkedUnder,
+  CryptoError,
   type ClientContext,
   type pageOperations,
   type RevisionId,
@@ -57,18 +58,27 @@ export function useShownVersion(
     error !== null &&
     onScreen !== null &&
     onScreen.revisionId !== revisionId;
+  // One that shows nothing meanwhile, as what was on screen was checked
+  // before trust narrowed, is tried again too, but not one refused (#1554).
+  const recheckFailed =
+    view === 'published' &&
+    error !== null &&
+    last !== null &&
+    onScreen === null &&
+    !(error instanceof CryptoError);
+  const retries = newerFailed || recheckFailed;
   // Failures counted from this run of them, as the query counts them all.
   const [failedBefore, setFailedBefore] = useState(errorUpdateCount);
-  if (!newerFailed && failedBefore !== errorUpdateCount) setFailedBefore(errorUpdateCount);
+  if (!retries && failedBefore !== errorUpdateCount) setFailedBefore(errorUpdateCount);
   const failures = errorUpdateCount - failedBefore;
   useEffect(() => {
-    if (!newerFailed) return;
+    if (!retries) return;
     const timer = setTimeout(
       () => void openAgain(),
       Math.min(5000 * 2 ** Math.max(0, failures - 1), 60_000),
     );
     return () => clearTimeout(timer);
-  }, [newerFailed, failures, openAgain]);
+  }, [retries, failures, openAgain]);
   return {
     revision: newerFailed ? onScreen.revision : loaded,
     revisionId: view === 'published' ? (onScreen?.revisionId ?? revisionId) : revisionId,

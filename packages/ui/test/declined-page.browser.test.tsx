@@ -1,4 +1,5 @@
 import {
+  CryptoError,
   generateIdentity,
   IdentityId,
   InstallationId,
@@ -82,6 +83,8 @@ let ctx: ClientContext;
 /** Whose key signed each version, and what opening one waits for. */
 let signedBy: Map<string, typeof sam>;
 let gate: Promise<void> | null;
+/** What opening one fails with, for a server that doesn't answer. */
+let failing: Error | null;
 /** The versions opened, in order. */
 let asked: string[];
 let publishedHead: RevisionId;
@@ -93,6 +96,7 @@ beforeEach(() => {
     [V2, sam],
   ]);
   gate = null;
+  failing = null;
   asked = [];
   publishedHead = V1;
   ctx = {
@@ -109,7 +113,9 @@ beforeEach(() => {
     const by = signedBy.get(id)!;
     asked.push(id);
     await gate;
-    if (trust.opensNoMore(by.id, by.keyVersion, keyHash(by))) throw new Error('refused');
+    if (failing) throw failing;
+    if (trust.opensNoMore(by.id, by.keyVersion, keyHash(by)))
+      throw new CryptoError('unknown-identity', 'refused');
     return {
       revisionId: id,
       region: OWNER_REGION,
@@ -244,6 +250,45 @@ it('shows a page again that a key still trusted signed', async () => {
   await expect.poll(() => text(container)).toContain(TEXT);
   await act(async () => trust.declineKey(sam));
   await expect.poll(() => text(container)).toContain(TEXT);
+});
+
+it('tries again a page the server failed to give as it was checked again', async () => {
+  signedBy.set(V1, self.public);
+  const { container } = await mount();
+  await expect.poll(() => text(container)).toContain(TEXT);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    failing = new Error('Busy just now');
+    await act(async () => {
+      trust.declineKey(sam);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(text(container)).toContain('Busy just now');
+    expect(text(container)).not.toContain(TEXT);
+    failing = null;
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_100)));
+  } finally {
+    vi.useRealTimers();
+  }
+  await expect.poll(() => text(container)).toContain(TEXT);
+});
+
+it('asks no more for a page that is refused', async () => {
+  const { container } = await mount();
+  await expect.poll(() => text(container)).toContain(TEXT);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => {
+      trust.declineKey(sam);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(text(container)).toContain('refused');
+    const before = asked.length;
+    await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
+    expect(asked).toHaveLength(before);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('keeps no earlier version up while a newer one is refused, once its key is declined', async () => {

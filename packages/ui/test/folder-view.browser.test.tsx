@@ -31,6 +31,7 @@ import { revisionQuery, searchProgressKey, treeQuery } from '../src/data/queries
 import { FolderView } from '../src/folder/folder-view.tsx';
 import type { SaveProperty } from '../src/folder/use-cell-edits.ts';
 import { PLAIN, vaultStore } from '../src/vault/store.ts';
+import { settle } from './settle.ts';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -340,6 +341,7 @@ describe('a folder’s view', () => {
     // As a contact's key declined, or followed to a new one: each row's version is checked again.
     const other = generateIdentity({ id: IdentityId.parse('someone'), kind: 'human' }).public;
     await act(async () => ctx.trust.declineKey(other));
+    await settle(20, { act: true });
     expect(add()).toBe(field);
     expect(field.value).toBe('din');
   });

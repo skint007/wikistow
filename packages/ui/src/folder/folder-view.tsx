@@ -34,8 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { usePageIndex } from '../data/page-index';
-import { keepSameRevision, treeQuery } from '../data/queries';
-import { useRevisionQuery } from '../data/trust-now';
+import { revisionQuery, treeQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { folderPath, foldersById } from '../lib/folder-paths';
 import { ValueField } from '../page/property-rows';
@@ -513,15 +512,19 @@ function useShownRevision(
 ) {
   const ctx = useClient();
   const shown = shownVersion(entry.revisionId, own);
-  const { data } = useQuery({
-    ...useRevisionQuery(
+  // As checked when the row was first drawn, so a cell being typed in stays.
+  // Its values are the search index's, which goes by whom the app trusts on
+  // its own (#1559); a row drawn afresh is checked under who is trusted then.
+  const [trustAt] = useState(() => ctx.trust.narrowed);
+  const { data } = useQuery(
+    revisionQuery(
       ctx,
       { spaceId, pageId: entry.pageId },
       draft ? 'draft' : 'published',
       shown.revisionId,
+      trustAt,
     ),
-    placeholderData: keepSameRevision(shown.revisionId),
-  });
+  );
   const payload = data?.opened.kind === 'current' ? data.opened.payload : null;
   return { shown, payload, links: payload ? linkTableOf(payload) : EMPTY_LINKS };
 }
