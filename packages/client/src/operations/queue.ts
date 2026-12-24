@@ -4028,17 +4028,19 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const parents = new Map<string, string | null>(
     [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
   );
-  // Whether `at` is `id`, or in it, with what was placed so far.
-  const within = (at: string | null, id: string): boolean => {
-    for (let node: string | null | undefined = at; node != null; node = parents.get(node)) {
-      if (node === id) return true;
+  // Whether `at`, or a folder it is in, is one `found` finds, with what was
+  // placed so far. Each folder once, as the server may give a tree with a loop (A2).
+  const under = (at: string | null | undefined, found: (id: string) => boolean): boolean => {
+    const seen = new Set<string>();
+    for (let node = at; node != null && !seen.has(node); node = parents.get(node)) {
+      if (found(node)) return true;
+      seen.add(node);
     }
     return false;
   };
   // What waits is placed in the order `#sendAll` sends it: the first whose
-  // folder is made already, each time. Nothing is ever placed inside itself,
-  // so `parents` never holds a loop, whatever the server or another tab moved
-  // meanwhile (#1307).
+  // folder is made already, each time, and nothing inside itself, whatever
+  // another device moved meanwhile (#1307).
   const waiting = here.filter(
     (entry): entry is QueuedFolder | QueuedPage | QueuedMove =>
       // One the server has already, as when the answer that made it was
@@ -4049,20 +4051,22 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   );
   const unmade = new Set<string>(waiting.filter(madeOffline).map((entry) => entry.id));
   const moved = new Map<string, QueuedMove>();
-  while (waiting.length > 0) {
+  for (;;) {
     const ready = waiting.findIndex((entry) => !unmade.has(listedIn(entry) ?? ''));
-    // None is, as folders made here went into each other: the first of those.
-    const [entry] = waiting.splice(ready < 0 ? waiting.findIndex(madeOffline) : ready, 1);
+    // None is: folders made here went into each other, from two tabs, and
+    // are never sent (#1547). They aren't listed, nor what goes in them.
+    const [entry] = ready < 0 ? [] : waiting.splice(ready, 1);
     if (!entry) break;
     const parentId = listedIn(entry) ?? null;
-    const loops = within(parentId, entry.id);
     if (madeOffline(entry)) {
       unmade.delete(entry.id);
-      // At the top, where the person can move it, as the server has it nowhere.
-      parents.set(entry.id, loops ? null : parentId);
-    } else if (!loops && (parentId === null || parents.has(parentId))) {
+      parents.set(entry.id, parentId);
+    } else if (
       // Into a place the tree has. One whose destination is inside it by now
       // stays where the server has it: sent so, it is refused.
+      (parentId === null || parents.has(parentId)) &&
+      !under(parentId, (id) => id === entry.id)
+    ) {
       moved.set(entry.id, entry);
       parents.set(entry.id, parentId);
     }
@@ -4111,16 +4115,14 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const folders: Tree['folders'] = [];
   const pages: Tree['pages'] = [];
   for (const entry of here) {
-    if (listed.has(entry.id) || !madeOffline(entry)) continue;
+    if (listed.has(entry.id) || !madeOffline(entry) || unmade.has(entry.id)) continue;
     if (entry.kind === 'folder') {
-      // As placed above.
-      const parentId = FolderId.nullable().parse(parents.get(entry.id) ?? null);
-      const region = regionUnder(parentId);
+      const region = regionUnder(entry.parentId);
       if (!region) continue;
       // Made here: by name until the server places it (`placeAtEnd`).
       folders.push({
         id: entry.id,
-        parentId,
+        parentId: entry.parentId,
         permissionVersion: 0,
         position: null,
         metadata: {
@@ -4157,8 +4159,7 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const deleted = new Set<string>(
     here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
   );
-  const kept = (id: string | null | undefined): boolean =>
-    id == null || (!deleted.has(id) && kept(parents.get(id)));
+  const kept = (id: string): boolean => !under(id, (node) => deleted.has(node));
   return {
     ...tree,
     folders: [

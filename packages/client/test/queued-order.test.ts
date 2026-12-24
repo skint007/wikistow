@@ -215,15 +215,25 @@ describe('withQueued and a waiting move that would loop', () => {
     expect(placesOf(shown)).toEqual({ a: 'f', b: null, f: 'g', g: 'b', 'in-a': 'a' });
   });
 
-  it('shows folders made offline that went into each other, and what was moved into them', () => {
-    // As two tabs that each moved one of them leave them.
+  it('shows the rest of the tree beside folders made offline that went into each other', () => {
+    // As two tabs that each moved one of them leave them (#1547).
     const loaded = treeOf(named('a', null), named('c', null));
     const shown = queueOperations.withQueued(loaded, spaceId, [
       moveTo('c', 'y', 1),
       madeIn('x', 'y', 2),
       madeIn('y', 'x', 3),
+      madeIn('z', 'a', 4),
     ]);
-    expect(placesOf(shown)).toEqual({ a: null, c: 'y', x: 'y', y: null, 'in-a': 'a' });
+    expect(placesOf(shown)).toEqual({ a: null, c: null, z: 'a', 'in-a': 'a' });
+  });
+
+  it('ends on a tree the server gives with a loop in it', () => {
+    const loaded = treeOf(named('a', null), named('b', 'c'), named('c', 'b'));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      moveTo('a', 'b', 1),
+      moveTo('c', null, 2),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: 'b', b: 'c', c: null, 'in-a': 'a' });
   });
 
   it('keeps the server’s place for a folder made offline that the server has already', () => {
