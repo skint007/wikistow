@@ -55,7 +55,9 @@ export interface KeptStore {
   /**
    * Run `work` with no other user changing the queue meanwhile. Apart from
    * `exclusive`, which the keeper holds for as long as it runs, so a change
-   * saved offline never waits for it. Not reentrant.
+   * saved offline never waits for more of it than the writing of one space,
+   * which the keeper takes this for within its own turn. Whoever holds this
+   * never asks for `exclusive`. Not reentrant.
    */
   queueExclusive<T>(work: () => Promise<T>): Promise<T>;
   /**

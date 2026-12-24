@@ -40,9 +40,14 @@ export const useKeeping = () =>
     () => keeping,
   );
 
-/** For each session: what changed since the keeper last ran, and whether it runs. */
+/**
+ * For each session: what changed since the keeper last ran, what a run
+ * couldn't keep as what's kept couldn't be read for now, which goes with the
+ * next change (#1552), and whether it runs.
+ */
 type Following = {
   spaces: Set<SpaceId> | 'all' | null;
+  missed: Set<SpaceId> | 'all' | null;
   opened: pageOperations.PageRef[];
   timer: ReturnType<typeof setTimeout> | null;
   running: boolean;
@@ -72,12 +77,13 @@ export function pageOpened(ctx: ClientContext, page: pageOperations.PageRef) {
   const before = kept?.page(page.spaceId, page.pageId);
   if (!kept || before?.opened) return;
   const ref = { spaceId: page.spaceId, pageId: page.pageId };
-  // A page kept already only needs marking; a page not kept is listed.
-  void (before ? kept.markOpened(ref) : Promise.resolve(false))
-    .then((marked) => {
+  // A page kept already only needs marking; a page not kept, or that couldn't
+  // be marked for now, is listed.
+  void (before ? kept.markOpened(ref).catch(() => false) : Promise.resolve(false)).then(
+    (marked) => {
       if (!marked) note(ctx, [], [ref]);
-    })
-    .catch(() => {});
+    },
+  );
 }
 
 function note(
@@ -88,12 +94,11 @@ function note(
   if (!ctx.keptContent || ctx.keptContent.closed) return;
   let state = following.get(ctx);
   if (!state) {
-    state = { spaces: null, opened: [], timer: null, running: false };
+    state = { spaces: null, missed: null, opened: [], timer: null, running: false };
     following.set(ctx, state);
   }
-  if (spaces === 'all' || state.spaces === 'all') state.spaces = 'all';
-  else if (spaces.length > 0 || opened.length > 0) {
-    state.spaces = new Set([...(state.spaces ?? []), ...spaces]);
+  if (spaces === 'all' || spaces.length > 0 || opened.length > 0) {
+    state.spaces = together(state.spaces, spaces);
   }
   state.opened.push(...opened);
   if (state.running) return;
@@ -104,14 +109,23 @@ function note(
   }, GATHER_MS);
 }
 
+/** Both, as spaces to keep. */
+const together = (
+  a: Iterable<SpaceId> | 'all' | null,
+  b: Iterable<SpaceId> | 'all' | null,
+): Set<SpaceId> | 'all' =>
+  a === 'all' || b === 'all' ? 'all' : new Set([...(a ?? []), ...(b ?? [])]);
+
 async function run(ctx: ClientContext, state: Following) {
   const { onDisk } = await keptStore();
   state.running = true;
   try {
     while (state.spaces !== null) {
-      const spaces = state.spaces === 'all' ? 'all' : [...state.spaces];
+      const due = together(state.spaces, state.missed);
+      const spaces = due === 'all' ? due : [...due];
       const opened = state.opened;
       state.spaces = null;
+      state.missed = null;
       state.opened = [];
       // Without a keyring, only what this launch opens is kept.
       const scope = onDisk && keepEveryPage().get() ? 'every' : 'opened';
@@ -122,13 +136,14 @@ async function run(ctx: ClientContext, state: Following) {
           opened,
           onProgress: (progress) => report({ progress }),
         });
-      } catch {
+      } catch (error) {
         // Locked: nothing more to keep for this session. Access changed:
         // `refreshAccess` noted every space, which the next turn keeps.
         // Anything else, as no answer, waits for the next change, which
         // keeps the pages just opened too.
         if (ctx.keptContent?.closed) return;
         state.opened.push(...opened);
+        if (error instanceof keptOperations.KeptReadFailed) state.missed = due;
       }
     }
   } finally {

@@ -10,6 +10,7 @@ import {
   IdentityId,
   InstallationId,
   keptOperations,
+  keptSealer,
   keyHash,
   memoryKeptStore,
   MemoryKeyVersionMarks,
@@ -352,6 +353,194 @@ describe('keeping pages for offline', () => {
     await expect(keeping).rejects.toBeInstanceOf(keptOperations.KeepingStopped);
     // Only the space list, written before it stopped.
     expect(await store.items.list()).toHaveLength(1);
+  });
+
+  /**
+   * `store`, whose items a test can make fail to be read for now: `held`
+   * says which, by name, and whether a read of one throws or answers as if
+   * it weren't there.
+   */
+  const holding = (store: KeptStore) => {
+    const held = { names: new Set<string>(), as: 'throws' as 'throws' | 'missing' };
+    const items: KeptStore['items'] = {
+      ...store.items,
+      read: async (name) => {
+        if (!held.names.has(name)) return store.items.read(name);
+        if (held.as === 'missing') return null;
+        throw new Error('Held by another program');
+      },
+    };
+    return { held, store: { ...store, items } };
+  };
+  const names = async (store: KeptStore) =>
+    (await store.items.list()).map((item) => item.name).sort();
+
+  for (const what of ['the index', 'a space'] as const) {
+    for (const as of ['throws', 'missing'] as const) {
+      it(`lets nothing go while ${what} can’t be read for a moment, its read ${as === 'throws' ? 'failing' : 'answering nothing'} (#1552)`, async () => {
+        const identity = person();
+        const { held, store } = holding(memoryKeptStore());
+        held.as = as;
+        const server = fakeServer(identity);
+        const spaceId = newId(SpaceId);
+        const other = newId(SpaceId);
+        const recipes = server.addPage(spaceId, 'Recipes');
+        server.addPage(other, 'Elsewhere');
+        await keptOperations.keep(await session(identity, store), {
+          scope: 'every',
+          source: server.source,
+        });
+        const before = await names(store);
+        const item = keptSealer({ identity, installationId }).name(
+          what === 'the index' ? 'index' : `space ${spaceId}`,
+        );
+
+        // Held as the session opens, and as the keeper then runs for another space.
+        held.names.add(item);
+        const ctx = await session(identity, store);
+        const run = () =>
+          keptOperations.keep(ctx, { scope: 'every', source: server.source, spaces: [other] });
+        await expect(run()).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
+        // Nor does whatever lets go outside a run (the phone's `changeResolved`).
+        await ctx.keptContent?.collect();
+        expect(await names(store)).toEqual(before);
+
+        // Read again: all of it is still kept, and nothing is downloaded anew.
+        held.names.clear();
+        const { versions } = server.asked;
+        await run();
+        expect(await names(store)).toEqual(before);
+        expect(ctx.keptContent?.page(spaceId, recipes.pageId)?.versions).toHaveLength(2);
+        expect(server.asked.versions).toBe(versions);
+      });
+    }
+  }
+
+  it('a run that can’t read what’s kept leaves what the session has as it was (#1552)', async () => {
+    const identity = person();
+    const { held, store } = holding(memoryKeptStore());
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const recipes = server.addPage(spaceId, 'Recipes');
+    const ctx = await session(identity, store);
+    const keep = () => keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    await keep();
+    held.names.add(keptSealer({ identity, installationId }).name(`space ${spaceId}`));
+    await expect(keep()).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
+    expect(ctx.keptContent?.hasVersion(recipes.draft.revisionId)).toBe(true);
+  });
+
+  for (const what of ['the index', 'a space'] as const) {
+    it(`keeps afresh what ${what}, damaged or gone, named (#1552)`, async () => {
+      const identity = person();
+      const store = memoryKeptStore();
+      const server = fakeServer(identity);
+      const spaceId = newId(SpaceId);
+      server.addPage(spaceId, 'Recipes');
+      const ctx = await session(identity, store);
+      const keep = () => keptOperations.keep(ctx, { scope: 'every', source: server.source });
+      await keep();
+      const before = await names(store);
+      const item = keptSealer({ identity, installationId }).name(
+        what === 'the index' ? 'index' : `space ${spaceId}`,
+      );
+      for (const damage of [
+        () => store.items.write(item, utf8('damaged')),
+        () => store.items.remove([item]),
+      ]) {
+        await damage();
+        const { versions } = server.asked;
+        await keep();
+        expect(server.asked.versions).toBe(versions + 2);
+        expect(await names(store)).toEqual(before);
+      }
+    });
+  }
+
+  for (const what of ['listed again', 'no longer listed', 'closed to this person'] as const) {
+    it(`keeps what a change saved while the server was asked is based on, its space ${what} (#1553)`, async () => {
+      const identity = person();
+      const store = memoryKeptStore();
+      const server = fakeServer(identity);
+      const spaceId = newId(SpaceId);
+      const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+      const ctx = await session(identity, store);
+      await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+
+      // Someone else saves a newer draft, or the space goes, and as the
+      // keeper asks the server, a change goes into the queue on the draft before.
+      if (what === 'listed again') server.saveDraft(spaceId, pageId, 'Theirs');
+      const save = () =>
+        ctx.keptContent?.queue.saveDraft({
+          page: { spaceId, pageId },
+          basedOn: draft.revisionId,
+          region: { kind: 'owner' },
+          payload: newPayload({ title: 'Mine', markdown: 'Mine' }),
+          seen: null,
+        });
+      await keptOperations.keep(ctx, {
+        scope: 'every',
+        source: {
+          ...server.source,
+          spaces: async () => {
+            const listed = await server.source.spaces();
+            if (what !== 'no longer listed') return listed;
+            await save();
+            return { ...listed, ids: [] };
+          },
+          tree: async (id) => {
+            const tree = await server.source.tree(id);
+            await save();
+            return what === 'closed to this person' ? null : tree;
+          },
+        },
+      });
+      const later = await session(identity, store);
+      expect(later.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+      expect(await later.keptContent?.blob(draft.blobHash)).not.toBeNull();
+
+      // Resolved, the next run lets it go.
+      const entry = await ctx.keptContent?.queue.entry(pageId);
+      if (entry) await ctx.keptContent?.queue.discard(entry);
+      if (what !== 'listed again') server.trees.delete(spaceId);
+      await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+      expect(ctx.keptContent?.hasVersion(draft.revisionId)).toBe(false);
+    });
+  }
+
+  it('lets go of nothing a change that can’t be read for now may need (#1552)', async () => {
+    const identity = person();
+    const memory = memoryKeptStore();
+    let fails = false;
+    const store: KeptStore = {
+      ...memory,
+      queue: {
+        ...memory.queue,
+        read: async (name) => {
+          if (fails) throw new Error('Held by another program');
+          return memory.queue.read(name);
+        },
+      },
+    };
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+    const ctx = await session(identity, store);
+    const keep = () => keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    await keep();
+    await ctx.keptContent?.queue.saveDraft({
+      page: { spaceId, pageId },
+      basedOn: draft.revisionId,
+      region: { kind: 'owner' },
+      payload: newPayload({ title: 'Mine', markdown: 'Mine' }),
+      seen: null,
+    });
+    server.saveDraft(spaceId, pageId, 'Theirs');
+    fails = true;
+    await expect(keep()).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
+    fails = false;
+    await keep();
+    expect(ctx.keptContent?.hasVersion(draft.revisionId)).toBe(true);
   });
 
   it('reads what is kept with no server: trees, page info and search (step 3)', async () => {

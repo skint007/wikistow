@@ -186,6 +186,20 @@ const KeptVersionJson = z.strictObject({
   signer: z.string().optional(),
 });
 
+/**
+ * Something kept here is there but couldn't be read for now, as when another
+ * program holds its file (#1552). Nothing is let go of as if it weren't kept:
+ * the read, and the keeper's run that needed it, fails instead. An item that
+ * is missing, or that reads but doesn't open, as damaged, isn't this: it
+ * counts as nothing kept, and the keeper keeps it afresh.
+ */
+export class KeptReadFailed extends Error {
+  constructor(options?: ErrorOptions) {
+    super('Something kept on this device couldn’t be read just now', options);
+    this.name = 'KeptReadFailed';
+  }
+}
+
 /** How much the reader's downloads for pages not kept yet may hold, at most. */
 const RECENT_BYTES = 32 * 1024 * 1024;
 
@@ -337,6 +351,9 @@ export class KeptContent {
   // about to keep it, so they aren't downloaded twice. Memory only.
   #recent = new Map<string, Uint8Array>();
   #recentBytes = 0;
+  // Whether the index, or a space it names, couldn't be read when last tried,
+  // so what's in memory may lack what the store still keeps.
+  #unread = false;
   #closed = false;
 
   private constructor(store: KeptStore, sealer: KeptSealer, installationId: InstallationId) {
@@ -345,29 +362,61 @@ export class KeptContent {
     this.queue = new OfflineQueue(store, sealer, installationId);
   }
 
-  /** What `store` keeps for this person on this server. Nothing readable counts as nothing kept. */
+  /**
+   * What `store` keeps for this person on this server. What can't be read for
+   * now is left out, for the session to open all the same; until a `reload`
+   * reads it, nothing is let go of (`collect`) and the index isn't written.
+   */
   static async open(
     store: KeptStore,
     who: { identity: PrivateIdentity; installationId: InstallationId },
   ): Promise<KeptContent> {
     const kept = new KeptContent(store, keptSealer(who), who.installationId);
-    await kept.reload();
+    const { list, spaces } = await kept.#load();
+    kept.#take(list, spaces);
     // Before anything is written: files no queued change names, long enough (#1049).
     await kept.queue.reclaim().catch(() => {});
     return kept;
   }
 
-  /** Read the index of what's kept again, as another tab may have changed it. */
+  /**
+   * Read the index of what's kept again, as another tab may have changed it.
+   * If it, or a space it names, can't be read for now, throws
+   * `KeptReadFailed`, and what's in memory stays as it was.
+   */
   async reload(): Promise<void> {
-    const index = await this.#readJson(INDEX, KeptIndexJson);
+    const { list, spaces, failed } = await this.#load();
+    if (failed) throw failed;
+    this.#take(list, spaces);
+  }
+
+  // The index and each space it names, as the store has them, and the first
+  // failure to read one, if any: what was read is then only part of it.
+  async #load() {
+    const failures: KeptReadFailed[] = [];
+    const read = async <T>(what: string, schema: z.ZodType<T, unknown>) => {
+      try {
+        return this.#parse(await this.#readOrFail(what), schema);
+      } catch (error) {
+        if (!(error instanceof KeptReadFailed)) throw error;
+        failures.push(error);
+        return null;
+      }
+    };
+    const index = await read(INDEX, KeptIndexJson);
     const spaces = new Map<SpaceId, KeptSpace>();
     for (const spaceId of index?.spaces ?? []) {
-      const json = await this.#readJson(spaceItem(spaceId), KeptSpaceJson);
+      const json = await read(spaceItem(spaceId), KeptSpaceJson);
       if (!json) continue;
       const pages = new Map(json.pages.map((page) => [page.pageId, page]));
       spaces.set(spaceId, { listedAt: json.listedAt, tree: json.tree, pages });
     }
-    this.#list = index?.list ?? null;
+    this.#unread = failures.length > 0;
+    return { list: index?.list ?? null, spaces, failed: failures[0] };
+  }
+
+  #take(list: KeptSpaceList | null, spaces: Map<SpaceId, KeptSpace>) {
+    this.#list = list;
     this.#spaces = spaces;
     this.#reindex();
   }
@@ -608,10 +657,12 @@ export class KeptContent {
 
   /**
    * Delete every item the index no longer names: versions and blobs let go
-   * of, items another run wrote and never named, a space dropped.
+   * of, items another run wrote and never named, a space dropped. Nothing
+   * while what the store keeps couldn't be read whole (`KeptReadFailed`), as
+   * what couldn't be read isn't named here.
    */
   async collect(): Promise<void> {
-    if (this.#closed) return;
+    if (this.#closed || this.#unread) return;
     const name = (what: string) => this.#sealer.name(what);
     const named = new Set([name(INDEX)]);
     for (const spaceId of this.#spaces.keys()) named.add(name(spaceItem(spaceId)));
@@ -649,6 +700,8 @@ export class KeptContent {
   }
 
   async #writeIndex() {
+    // It would leave out the spaces that couldn't be read.
+    if (this.#unread) throw new KeptReadFailed();
     const json = { spaces: [...this.#spaces.keys()], list: this.#list };
     await this.#writeBytes(INDEX, utf8(JSON.stringify(json)));
   }
@@ -659,6 +712,26 @@ export class KeptContent {
     await this.store.items.write(name, this.#sealer.seal(name, plaintext));
   }
 
+  // An item's bytes, opened, or null if it isn't there, or is damaged. One
+  // there that can't be read for now throws `KeptReadFailed`, as does one
+  // listed that reads as missing, as some stores answer a failed read.
+  async #readOrFail(what: string): Promise<Uint8Array | null> {
+    const name = this.#sealer.name(what);
+    let sealed: Uint8Array | null;
+    let there = true;
+    try {
+      sealed = await this.store.items.read(name);
+      if (!sealed) there = (await this.store.items.list()).some((item) => item.name === name);
+    } catch (error) {
+      throw new KeptReadFailed({ cause: error });
+    }
+    if (sealed) return this.#sealer.open(name, sealed);
+    if (there) throw new KeptReadFailed();
+    return null;
+  }
+
+  // As `#readOrFail`, for a reader that goes to the server for what it can't
+  // have here: one that can't be read counts as not kept.
   async #readBytes(what: string): Promise<Uint8Array | null> {
     const name = this.#sealer.name(what);
     const sealed = await this.store.items.read(name).catch(() => null);
@@ -666,7 +739,12 @@ export class KeptContent {
   }
 
   async #readJson<T>(what: string, schema: z.ZodType<T, unknown>): Promise<T | null> {
-    const plaintext = await this.#readBytes(what);
+    return this.#parse(await this.#readBytes(what), schema);
+  }
+
+  // What `plaintext` holds, or null if there is none, or it isn't what
+  // `schema` takes, as an item from an older format.
+  #parse<T>(plaintext: Uint8Array | null, schema: z.ZodType<T, unknown>): T | null {
     if (!plaintext) return null;
     try {
       return schema.parse(JSON.parse(decodeUtf8(plaintext, 'kept item')));
@@ -753,8 +831,9 @@ const CHUNK = 100;
  *
  * Runs with nothing else changing what's kept (`KeptStore.exclusive`). Stops
  * with `KeepingStopped` if the vault locks, access changes (the revision
- * cache is cleared) or `signal` aborts, and with the server's error if a
- * request fails; what it kept by then stays. Does nothing without
+ * cache is cleared) or `signal` aborts, with `KeptReadFailed` if what's kept,
+ * or a change queued, can't be read for now, and with the server's error if
+ * a request fails; what it kept by then stays. Does nothing without
  * `ctx.keptContent`.
  */
 export async function keep(
@@ -785,16 +864,28 @@ export async function keep(
   };
   await kept.store.exclusive(async () => {
     await kept.reload();
-    const bases = await kept.queue.bases();
     live();
-    // What a queued change needs of `before`, a space as kept: those pages,
-    // with only the versions their changes are based on.
-    const needed = (before: KeptSpace | undefined) =>
-      [...(before?.pages.values() ?? [])].flatMap((page) => {
-        const base = bases.get(page.pageId);
-        const versions = page.versions.filter((version) => version.id === base);
-        return versions.length > 0 ? [{ ...page, versions }] : [];
+    // Write a space, or let go of it, with the pages of it as kept that
+    // queued changes need, each with only the version its change is based on.
+    // Read in the queue's own turn, held until the space is written, so a
+    // change saved while the server was asked counts (#1553). Nothing in
+    // `write` may ask the server: a change being saved waits for it.
+    const holdingBases = (spaceId: SpaceId, write: (needed: KeptPage[]) => Promise<void>) =>
+      kept.store.queueExclusive(async () => {
+        const bases = await kept.queue.bases().catch((error: unknown) => {
+          throw new KeptReadFailed({ cause: error });
+        });
+        live();
+        const before = [...(kept.space(spaceId)?.pages.values() ?? [])];
+        const needed = before.flatMap((page) => {
+          const base = bases.get(page.pageId);
+          const versions = page.versions.filter((version) => version.id === base);
+          return versions.length > 0 ? [{ ...page, versions }] : [];
+        });
+        await write(needed);
       });
+    const letGo = (spaceId: SpaceId) =>
+      holdingBases(spaceId, (needed) => letGoOf(kept, spaceId, needed));
     let ids: SpaceId[];
     if (spaces === 'all') {
       const listed = await source.spaces();
@@ -802,7 +893,7 @@ export async function keep(
       await kept.keepList(listed.list);
       ids = listed.ids;
       for (const spaceId of kept.spaceIds()) {
-        if (!ids.includes(spaceId)) await letGoOf(kept, spaceId, needed(kept.space(spaceId)));
+        if (!ids.includes(spaceId)) await letGo(spaceId);
       }
     } else {
       ids = [...new Set([...spaces, ...opened.map((page) => page.spaceId)])];
@@ -812,7 +903,7 @@ export async function keep(
       const tree = await source.tree(spaceId);
       live();
       if (!tree) {
-        await letGoOf(kept, spaceId, needed(kept.space(spaceId)));
+        await letGo(spaceId);
         continue;
       }
       const openedHere = new Set(opened.filter((p) => p.spaceId === spaceId).map((p) => p.pageId));
@@ -837,15 +928,16 @@ export async function keep(
         progress.pages += chunk.length;
         onProgress?.({ ...progress });
       }
-      // A queued change's base stays, beside the page's heads now.
-      for (const page of needed(kept.space(spaceId))) {
-        const now = pages.get(page.pageId);
-        const versions = now?.versions ?? [];
-        const missing = page.versions.filter((v) => !versions.some((kept) => kept.id === v.id));
-        pages.set(page.pageId, { ...page, ...now, versions: [...versions, ...missing] });
-      }
-      live();
-      await kept.keepSpace(spaceId, { listedAt: new Date().toISOString(), tree, pages });
+      await holdingBases(spaceId, async (needed) => {
+        // A queued change's base stays, beside the page's heads now.
+        for (const page of needed) {
+          const now = pages.get(page.pageId);
+          const versions = now?.versions ?? [];
+          const missing = page.versions.filter((v) => !versions.some((kept) => kept.id === v.id));
+          pages.set(page.pageId, { ...page, ...now, versions: [...versions, ...missing] });
+        }
+        await kept.keepSpace(spaceId, { listedAt: new Date().toISOString(), tree, pages });
+      });
     }
     live();
     await kept.collect();

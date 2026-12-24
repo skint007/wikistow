@@ -622,21 +622,20 @@ export function SignedInTabs({
       },
       // As the web's: a page kept already is marked opened, kept so,
       // whatever the choice, across sessions; one not kept is kept by the
-      // next pass (`opened`).
+      // next pass (`opened`), as is one that couldn't be marked for now.
       pageOpened: (page) => {
         const kept = given.ctx.keptContent;
         const before = kept?.page(page.spaceId, page.pageId);
         if (!kept || before?.opened) return;
-        void (before ? kept.markOpened(page) : Promise.resolve(false))
-          .then((marked) => {
-            if (marked) return;
-            const known = pending.current.some(
-              (each) => each.spaceId === page.spaceId && each.pageId === page.pageId,
-            );
-            if (!known) pending.current = [...pending.current, page];
-            keeper.changed(given.ctx, [page.spaceId]);
-          })
-          .catch(() => {});
+        const marking = before ? kept.markOpened(page).catch(() => false) : Promise.resolve(false);
+        void marking.then((marked) => {
+          if (marked) return;
+          const known = pending.current.some(
+            (each) => each.spaceId === page.spaceId && each.pageId === page.pageId,
+          );
+          if (!known) pending.current = [...pending.current, page];
+          keeper.changed(given.ctx, [page.spaceId]);
+        });
       },
     }),
     [given, keeper, kept, index, diagrams, plugins, meaning],

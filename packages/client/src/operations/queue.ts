@@ -3794,11 +3794,12 @@ export class OfflineQueue {
 
   /**
    * The versions the queue's drafts are based on, by page: the keeper keeps
-   * them, with their files, until their change is resolved (decision 3).
+   * them, with their files, until their change is resolved (decision 3). A
+   * change that can't be read for now fails it, never counting as none.
    */
   async bases(): Promise<Map<PageId, RevisionId>> {
     const bases = new Map<PageId, RevisionId>();
-    for (const entry of await this.entries()) {
+    for (const entry of await this.#entries()) {
       if (entry.kind === 'page' && entry.basedOn) bases.set(entry.id, entry.basedOn);
     }
     return bases;
