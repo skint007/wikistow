@@ -1,4 +1,12 @@
-import type { ClientContext, PageId, RevisionId, SpaceId, UnlockedVault } from '@wikistow/client';
+import {
+  type ClientContext,
+  InstallationId,
+  type PageId,
+  type RevisionId,
+  type SpaceId,
+  TrustStore,
+  type UnlockedVault,
+} from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -47,7 +55,9 @@ vi.mock('@wikistow/client', async (importOriginal) => {
   };
 });
 
-const ctx = {} as ClientContext;
+const ctx = {
+  trust: new TrustStore(InstallationId.parse('test-installation')),
+} as ClientContext;
 const page = { spaceId: 'garden' as SpaceId, pageId: 'seeds' as PageId };
 const VALUES = 'Sow by `=[[Beans]].due`.';
 const LISTS = '```wikistow-query\n```';
