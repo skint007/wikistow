@@ -58,14 +58,15 @@ export function HistorySheet({
   });
   const changeOf = (version: Version) => changes.data?.get(version.revisionId) ?? null;
   // The publication the page shows, as the web's `showing`: in the draft
-  // view none, when the newest counts as shown.
+  // view none, when the newest counts as shown, but on a page unpublished
+  // with a draft, whose versions all open on their own screen (#1331).
   const showing =
     opened?.audience === 'published' ? (opened.heads.publishedHead ?? opened.lastPublished) : null;
-  const isShowing = (version: Version, index: number) =>
-    showing === version.revisionId || (showing === null && index === 0);
   // The publication the page has now, which History may not list yet when
   // someone published since it opened.
   const publication = opened?.heads.publishedHead ?? opened?.lastPublished ?? null;
+  const isShowing = (version: Version, index: number) =>
+    showing === version.revisionId || (showing === null && index === 0 && publication !== null);
   /**
    * As the web's View: the page's own publication on the page, any other on
    * its own screen. Only History's newest that the page names too: a page

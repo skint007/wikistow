@@ -85,8 +85,11 @@ export function HistorySheet({
     placeholderData: keepChecked(trustNow),
   });
   const changeOf = (version: Version) => changes?.get(version.revisionId) ?? null;
+  // An unpublished page opens on its draft, so none of its versions is the
+  // page itself: each is opened by its address, the newest too (#1331).
+  const onDraft = unpublished && info?.heads.draftHead !== null;
   const isCurrent = (version: Version) =>
-    showing === version.revisionId || (showing === null && version === shown[0]);
+    showing === version.revisionId || (showing === null && !onDraft && version === shown[0]);
   // Readers lost the versions below this one when the page was unpublished.
   const readersStart = (version: Version) =>
     readersFrom !== null && readersFrom > 1 && version.publishedSeq === readersFrom;
@@ -214,7 +217,9 @@ export function HistorySheet({
                         size="sm"
                         variant={current ? 'secondary' : 'outline'}
                         disabled={current}
-                        onClick={() => view(index === 0 ? undefined : version.revisionId)}
+                        onClick={() =>
+                          view(index === 0 && !onDraft ? undefined : version.revisionId)
+                        }
                       >
                         {current ? t('history.showing') : t('history.view')}
                       </Button>

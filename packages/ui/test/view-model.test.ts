@@ -27,3 +27,42 @@ describe('a draft a discard left as the publication (#945)', () => {
     expect(showsDraftChanges({ draftChanges: false, draftRestored: false })).toBe(false);
   });
 });
+
+describe('a version of an unpublished page (#1331)', () => {
+  const unpublished: PageHeads = {
+    draftHead: 'd2',
+    publishedHead: null,
+    publishedCount: 3,
+    draftChanges: false,
+  };
+  const at = (requested: { view?: 'draft' | 'published'; rev?: string }, viewer = editor) =>
+    pageViewModel({ viewer, heads: unpublished, requested });
+
+  it('shows the version its address names, with the draft a pill away', () => {
+    expect(at({ rev: 'p1' })).toMatchObject({
+      found: true,
+      view: 'published',
+      revision: 'p1',
+      older: true,
+      pills: [
+        { kind: 'draft', label: 'Draft', current: false },
+        { kind: 'not-published', label: 'Unpublished' },
+      ],
+      actions: { edit: true, publish: false, done: false, detach: false },
+    });
+  });
+
+  it('shows the draft when it is asked for, or no version is', () => {
+    for (const requested of [
+      {},
+      { view: 'published' as const },
+      { view: 'draft' as const, rev: 'p1' },
+    ])
+      expect(at(requested)).toMatchObject({ view: 'draft', revision: 'd2' });
+  });
+
+  it('stays hidden from readers', () => {
+    const reader = { role: 'reader', canPublish: false } as const;
+    expect(at({ rev: 'p1' }, reader as never)).toEqual({ found: false });
+  });
+});
