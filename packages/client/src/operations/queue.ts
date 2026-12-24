@@ -1819,6 +1819,10 @@ export class OfflineQueue {
           failure: null,
           at: this.#at(),
         });
+      } else if (waiting.failure === null) {
+        // Pressed again, on a folder shown while a move that stopped holds
+        // its delete back: it goes with what is seen in it (`heldByMove`).
+        await this.#write({ ...waiting, at: this.#at() });
       }
       if (order) await this.#remove(order);
       if (publish?.kind === 'publish') await this.#handOver(publish, change);
@@ -2646,7 +2650,7 @@ export class OfflineQueue {
       case 'rename':
         return this.#sendRename(ctx, entry);
       case 'delete':
-        return this.#sendDelete(ctx, entry);
+        return this.#sendDelete(ctx, entry, entries);
       case 'move':
         return this.#sendMove(ctx, entry);
       case 'publish':
@@ -2865,7 +2869,29 @@ export class OfflineQueue {
     this.#emit({ kind: 'sent', spaceId: entry.spaceId });
   }
 
-  async #sendDelete(ctx: ClientContext, entry: QueuedDelete): Promise<'offline' | void> {
+  async #sendDelete(
+    ctx: ClientContext,
+    entry: QueuedDelete,
+    entries: readonly QueueEntry[],
+  ): Promise<'offline' | 'held' | void> {
+    // What a move that stopped was to take out of it, still in it on the
+    // server, which only its tree says: it waits until the person settles
+    // that move (#1535). Any change to the queue starts the next send.
+    if (mayHoldDelete(entry, entries).length > 0) {
+      try {
+        const { folders, pages } = await loadStructure(ctx, entry.spaceId);
+        const parents = new Map<string, string | null>(
+          [...folders, ...pages].map((node) => [node.id, node.parentId]),
+        );
+        if (heldByMove(entry, entries, parents)) return 'held';
+      } catch (error) {
+        const failure = failureOf(error);
+        if (!failure) return 'offline';
+        // Refused for now: it waits, never sent without knowing.
+        if (refusedForNow(error)) return 'held';
+        return this.#stop(entry, failure);
+      }
+    }
     // Recorded before its request, as its answer may be lost.
     const tried = await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
@@ -3743,13 +3769,13 @@ export class OfflineQueue {
       // A move's failure, as into a folder found gone, only for that move:
       // one made again since goes where it says, in the next round (#1183).
       if (current.kind === 'move' && current.at !== entry.at) return;
-      if (
-        current.kind === 'folder' ||
-        current.kind === 'delete' ||
-        current.kind === 'move' ||
-        current.kind === 'order'
-      ) {
+      if (current.kind === 'folder' || current.kind === 'delete' || current.kind === 'order') {
         return this.#write({ ...current, failure });
+      }
+      // From when it stopped, so a delete made since is told from one made
+      // while its item still showed where it was to go (`heldByMove`).
+      if (current.kind === 'move') {
+        return this.#write({ ...current, failure, at: this.#at() });
       }
       if (current.kind === 'rename' || current.kind === 'publish') {
         return this.#write({ ...current, failure, sending: null });
@@ -4104,6 +4130,49 @@ function reads(metadata: NodeMetadata, changes: FolderChanges): boolean {
 export const renamedMetadata = (entry: QueuedRename): NodeMetadata =>
   reviseMetadata({ kind: 'current', metadata: entry.base.metadata }, entry.changes);
 
+/**
+ * The moves that may hold `entry`, a folder's delete, back: those in its
+ * space that stopped after it was made, so its maker saw their items out of
+ * the folder. One made since, or pressed again, was made with them seen
+ * where the server has them.
+ */
+const mayHoldDelete = (entry: QueuedDelete, entries: readonly QueueEntry[]): QueuedMove[] =>
+  entries.filter(
+    (other): other is QueuedMove =>
+      other.kind === 'move' &&
+      other.failure !== null &&
+      other.spaceId === entry.spaceId &&
+      other.at > entry.at &&
+      entry.node === 'folder',
+  );
+
+/**
+ * Whether a move that stopped holds `entry`, a folder's delete, back
+ * (`mayHoldDelete`): its item is still in that folder, or under it, by
+ * `parents`, where the server has each item, and was to leave it. The
+ * sender and `withQueued` both go by it, so the folder shows, with the item
+ * in it to be moved again, while its delete waits (#1535).
+ */
+function heldByMove(
+  entry: QueuedDelete,
+  entries: readonly QueueEntry[],
+  parents: ReadonlyMap<string, string | null>,
+): boolean {
+  const inside = (id: string | null): boolean => {
+    const seen = new Set<string>();
+    let node = id;
+    while (node !== null && !seen.has(node)) {
+      if (node === entry.id) return true;
+      seen.add(node);
+      node = parents.get(node) ?? null;
+    }
+    return false;
+  };
+  return mayHoldDelete(entry, entries).some(
+    (move) => move.id !== entry.id && inside(move.id) && !inside(move.parentId),
+  );
+}
+
 type Tree = Awaited<ReturnType<typeof loadTree>>;
 
 /**
@@ -4113,7 +4182,8 @@ type Tree = Awaited<ReturnType<typeof loadTree>>;
  * it, as their draft is that entry while it waits, folders renamed with
  * their new name and look, pages and folders moved in their new place,
  * unless that is inside them by now, and without what was deleted, nor what
- * is in it.
+ * is in it, but for a folder whose delete a stopped move holds back
+ * (`heldByMove`).
  */
 export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly QueueEntry[]): Tree {
   const here = entries.filter((entry) => entry.spaceId === spaceId);
@@ -4260,7 +4330,9 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     ),
   );
   const deleted = new Set<string>(
-    here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
+    here.flatMap((entry) =>
+      entry.kind === 'delete' && !heldByMove(entry, here, server) ? [entry.id] : [],
+    ),
   );
   const kept = (id: string): boolean =>
     !deleted.has(id) && ![...above(id).folders].some((folder) => deleted.has(folder));

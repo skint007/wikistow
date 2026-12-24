@@ -15,6 +15,7 @@ import {
   positionBetween,
   positionsBetween,
   PublishSending,
+  queueOperations,
   QueueReadFailed,
   replaceKeysOperations as replaceKeys,
   FolderId as FolderIdSchema,
@@ -3986,6 +3987,129 @@ describe('moves and publishes made offline', () => {
     expect(await queue.entries()).toEqual([]);
     expect(await parentNow(ctx, spaceId, page.pageId)).toBeNull();
     expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+  });
+
+  it('hold a folder’s delete while a refused move leaves its page in it, until the person settles it (#1535)', async () => {
+    for (const then of ['moved again', 'dismissed', 'deleted again'] as const) {
+      const { ctx, queue, spaceId, page } = await device();
+      const folder = (name: string, parentId: FolderId | null = null) =>
+        spaces.createFolder(ctx, { spaceId, parentId, name });
+      const old = await folder('Old');
+      const inner = await folder('Inner', old);
+      const to = await folder('To');
+      const unrelated = await folder('Unrelated');
+      const preview = await moves.previewMove(ctx, {
+        spaceId,
+        nodeId: page.pageId,
+        parentId: inner,
+      });
+      await moves.moveNode(ctx, { preview });
+      const toMove = { spaceId, id: page.pageId, node: 'page', name: 'Plan' } as const;
+      const toDelete = { spaceId, id: old, node: 'folder', name: 'Old' } as const;
+      await queue.move({ ...toMove, parentId: to });
+      await queue.delete(toDelete);
+      await queue.delete({ spaceId, id: unrelated, node: 'folder', name: 'Unrelated' });
+      // Meanwhile someone deletes where it goes.
+      await pages.deleteNode(ctx, { spaceId, nodeId: to });
+
+      const shown = async () => {
+        const tree = await spaces.loadTree(ctx, spaceId);
+        const { folders, pages: there } = queueOperations.withQueued(
+          tree,
+          spaceId,
+          await queue.entries(),
+        );
+        return [...folders, ...there].map((node) => node.id);
+      };
+      for (let again = 0; again < 2; again += 1) {
+        expect(await queue.send(ctx)).toBe('sent');
+        expect(await queue.entries()).toMatchObject([
+          { kind: 'delete', id: old, failure: null },
+          { kind: 'move', failure: { kind: 'gone' } },
+        ]);
+        expect(await parentNow(ctx, spaceId, page.pageId)).toBe(inner);
+        expect(await parentNow(ctx, spaceId, unrelated)).toBeUndefined();
+        // Shown, to be moved again from where it is.
+        expect(await shown()).toEqual(expect.arrayContaining([old, inner, page.pageId]));
+      }
+
+      if (then === 'moved again') await queue.move({ ...toMove, parentId: null });
+      else if (then === 'dismissed') await queue.discard({ kind: 'move', id: page.pageId });
+      else await queue.delete(toDelete);
+      expect(await shown()).not.toContain(old);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect((await queue.entries()).filter((entry) => entry.kind === 'delete')).toEqual([]);
+      expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+      expect(await parentNow(ctx, spaceId, page.pageId)).toBe(
+        then === 'moved again' ? null : undefined,
+      );
+    }
+  });
+
+  it('send a folder’s delete past a refused move that was to stay in it, or go into it (#1535)', async () => {
+    const { ctx, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const shared = await spaces.createFolder(ctx, { spaceId, parentId: old, name: 'Shared' });
+    const within = await pages.createPage(ctx, { spaceId, parentId: old, title: 'Within' });
+    await sharing.shareFolder(ctx, {
+      preview: await sharing.previewShare(ctx, { spaceId, rootId: shared }),
+      people: [],
+    });
+    for (const [id, name] of [
+      [within, 'Within'],
+      [page.pageId, 'Plan'],
+    ] as const) {
+      await queue.move({ spaceId, id, node: 'page', name, parentId: shared });
+    }
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entries()).map((entry) => [entry.kind, entry.failure?.kind])).toEqual([
+      ['move', 'refused'],
+      ['move', 'refused'],
+    ]);
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBeNull();
+  });
+
+  it('keep a folder’s delete waiting while the tree can’t be read to tell what is in it (#1535)', async () => {
+    const { ctx, person, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    for (const [answer, outcome] of [
+      [null, 'offline'],
+      [429, 'sent'],
+      [503, 'sent'],
+    ] as const) {
+      // The tree is refused once the move has stopped, for the delete's own look.
+      const blind: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const stopped = (await queue.entries()).some(
+              (entry) => entry.kind === 'move' && entry.failure,
+            );
+            if (!stopped || new URL(url, 'http://app').pathname !== tree) {
+              return person.browser.fetch(url, init);
+            }
+            if (answer === null) throw new TypeError('No answer');
+            const error = { code: answer === 429 ? 'rate-limited' : 'internal', message: 'Later' };
+            return Response.json({ error }, { status: answer });
+          },
+        }),
+      };
+      expect(await queue.send(blind)).toBe(outcome);
+      expect(await queue.entries()).toMatchObject([
+        { kind: 'delete', failure: null },
+        { kind: 'move', failure: { kind: 'gone' } },
+      ]);
+      expect(await parentNow(ctx, spaceId, page.pageId)).toBe(old);
+    }
   });
 
   it('stop a move across a shared folder’s edge, or into a folder gone meanwhile', async () => {
