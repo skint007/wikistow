@@ -4,6 +4,42 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.41.0-beta.3 - 2026-12-24
+
+### Highlights
+
+#### Fixes
+
+- Trash opened just as the app comes back online no longer misses a page or folder you deleted while offline.
+
+#### Maintenance
+
+- The server runs better-auth 1.7.16, which handles signing in, and Hono 4.13.26.
+
+### Changes
+
+#### App
+
+- The trash loads again when a delete made offline is sent during its first load, instead of keeping the list read before it. (#1517)
+
+#### Server
+
+- better-auth and its passkey plugin 1.7.16, and Hono 4.13.26. A passkey that didn't check the person is still refused, now by the plugin, with a more general message. (#1533)
+
+#### Phone apps
+
+The phone apps aren't released yet: they ship once their store accounts are ready.
+
+- iOS shows the system's tab bar and search, with the page's bar on glass. **New** is between **Pages** and **You**. (#1523)
+- iOS's own buttons and menus in the headers. New page and New folder ask for the title or name first, on Android too. (#1525)
+- **You** is a short list of setting groups, each with its own screen, and a tap on a picture or diagram opens it larger. (#1528)
+- iOS's own menus on a press and hold, and its own sheets. The tree's refresh spinner shows only for a pull, on both systems. (#1531)
+- WikiStow's own icon, in layers on iOS and adaptive on Android. (#1532)
+
+#### Development
+
+- CI tries a pull request's Mac jobs again when GitHub had no Mac for them, on a Mac of the project's own for the Apple silicon ones. (#1530)
+
 ## 0.41.0-beta.2 - 2026-12-22
 
 ### Highlights
