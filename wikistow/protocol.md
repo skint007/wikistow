@@ -1539,7 +1539,7 @@ On conflict, the client fetches the newer record, verifies it, and **re-applies 
 
 **Confirmed writes.** Adding a co-owner again at a rotated key (section 4.6), following a rotation (held when the served pin is the followed key or a later key on a valid chain from it; any other no-op means it didn't happen, and the key is a key change, or first sight, section 8.3, where the newer record holds no pin or label for the ID) and declining a followed key (section 4.6), adding an agent to `revokedAgents`, adding a share to an agent's `shares` or a group to its `groups`, or changing their `drafts`, and adding an owner to `removedOwners` are confirmed ("become an owner" and "remove a rotated owner", which would be too, are not built, section 4.6): the client writes the version, re-reads the record, and goes on only if the served version holds the change (section 9).
 
-**When to write.** Clients write the record when they pin, confirm, decline, rename or unpin a key, or follow a rotation; enroll, rename, grant, change the role of, or revoke an agent; accept, add or remove an owner; and approve, update, change the access of, turn on or off, or remove a library plugin. The CLI never writes it.
+**When to write.** Clients write the record when they pin, confirm, decline, rename or unpin a key, or follow a rotation; enroll, rename, grant, change the role of, or revoke an agent; accept, add or remove an owner; and approve, update, change the access of, turn on or off, or remove a library plugin. The CLI never writes it. When a write fails, its library plugin changes are dropped before the next one: the app says they failed, and never makes them later unasked (#1386).
 
 ---
 
