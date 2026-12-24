@@ -23,7 +23,8 @@ export function nameOf(typed: string): string | null {
  * so it is shown before anything goes over it; else it saves.
  */
 export function renameWay(typed: string, shown: string, now: string): 'done' | 'changed' | 'save' {
-  if (typed === shown || typed === now) return 'done';
+  // As typed, trimmed (`nameOf`): a name with spaces around it, left alone, stays.
+  if (typed === shown.trim() || typed === now) return 'done';
   return shown === now ? 'save' : 'changed';
 }
 

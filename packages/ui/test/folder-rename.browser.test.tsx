@@ -19,21 +19,19 @@ const SPACE = 's-home' as SpaceId;
 const FOLDER = 'f-beds' as FolderId;
 
 /** The server's part: the folder's name, and the version it is at. */
-const server = vi.hoisted(() => ({ name: '', version: 1, tint: 'blue' }));
+const server = vi.hoisted(() => ({ name: '', version: 1, tint: 'blue', deleted: false }));
 const tree = () => ({
   space: null,
   shares: [],
   pages: [],
-  folders: [
-    {
-      id: 'f-beds',
-      parentId: null,
-      metadata: {
-        head: `v${server.version}`,
-        opened: { kind: 'current', metadata: { name: server.name, tint: server.tint } },
-      },
+  folders: (server.deleted ? [] : [0]).map(() => ({
+    id: 'f-beds',
+    parentId: null,
+    metadata: {
+      head: `v${server.version}`,
+      opened: { kind: 'current', metadata: { name: server.name, tint: server.tint } },
     },
-  ],
+  })),
 });
 vi.mock('@wikistow/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@wikistow/client')>();
@@ -58,7 +56,7 @@ vi.mock('../src/data/offline-changes', async (importOriginal) => ({
 
 const ctx = { api: { call: () => new Promise(() => {}) } } as unknown as ClientContext;
 vaultStore.unlock(ctx, { accountId: 'account' } as unknown as UnlockedVault);
-beforeEach(() => Object.assign(server, { name: 'Beds', version: 1, tint: 'blue' }));
+beforeEach(() => Object.assign(server, { name: 'Beds', version: 1, tint: 'blue', deleted: false }));
 
 const unmounts: (() => void)[] = [];
 afterEach(() => {
@@ -132,6 +130,23 @@ it('shows a second rename made before the next Save too', async () => {
   expect(server.name).toBe('Cold frames');
   await save();
   await expect.poll(() => server.name).toBe('Flower beds');
+});
+
+it('keeps what was typed while the folder is deleted and put back', async () => {
+  const { closed, loadsAgain } = await open();
+  await name().fill('Flower beds');
+  theirs({ name: 'Raised beds' });
+  await save();
+  await expect.element(title('Raised beds')).toBeVisible();
+  server.deleted = true;
+  await loadsAgain();
+  await expect.element(name()).not.toBeInTheDocument();
+  server.deleted = false;
+  await loadsAgain();
+  await expect.element(name()).toHaveValue('Flower beds');
+  await save();
+  await expect.poll(() => closed.mock.calls).toEqual([[false]]);
+  expect(server.name).toBe('Flower beds');
 });
 
 it('leaves someone’s rename alone when the name wasn’t edited', async () => {

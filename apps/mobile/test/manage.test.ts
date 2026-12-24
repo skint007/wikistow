@@ -441,6 +441,7 @@ describe('renameWay', () => {
   it('changes nothing where the name was left, or is that already', () => {
     expect(renameWay('Beds', 'Beds', 'Beds')).toBe('done');
     expect(renameWay('Beds', 'Beds', 'Raised beds')).toBe('done');
+    expect(renameWay('Beds', ' Beds ', ' Beds ')).toBe('done');
     expect(renameWay('Raised beds', 'Beds', 'Raised beds')).toBe('done');
   });
 });

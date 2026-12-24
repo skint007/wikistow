@@ -72,11 +72,11 @@ function RenameForm({
   // tree may load someone's rename behind the form: a save never goes over a
   // name the title didn't show (#1303).
   const [shown, setShown] = useState(opened?.name ?? null);
-  const [startedAt, setStartedAt] = useState(shown);
-  if (shown === null && opened) {
-    setShown(opened.name);
-    setStartedAt(opened.name);
-  }
+  if (shown === null && opened) setShown(opened.name);
+  // What the person typed, null until they do. Kept here, not in the input,
+  // which goes while the folder can't be shown, as when it is deleted and
+  // put back.
+  const [typed, setTyped] = useState<string | null>(null);
   const { busy, error, setError, run } = useTreeChange({
     stale: t('folderRename.stale'),
     // The title shows what the other change made it; what was typed stays.
@@ -101,11 +101,13 @@ function RenameForm({
     );
   }
 
-  async function save(form: FormData) {
-    const name = form.get('name');
-    if (!loaded || !opened || typeof name !== 'string' || !name.trim()) return;
+  async function save() {
+    if (!loaded || !opened) return;
     // Left as it was shown, or what someone made it already: nothing to change.
-    if (name.trim() === shown || name.trim() === opened.name) return onDone();
+    if (typed === null) return onDone();
+    const name = typed.trim();
+    if (!name) return;
+    if (name === shown || name === opened.name) return onDone();
     if (shown !== opened.name) {
       setShown(opened.name);
       setError(t('folderRename.stale'));
@@ -117,7 +119,7 @@ function RenameForm({
         spaceId,
         folderId,
         current: loaded,
-        changes: { name: name.trim() },
+        changes: { name },
       });
       // Search shows each page's folders. One waiting on this device shows from the queue.
       if (saved === 'saved') await contentChanged(queryClient, ctx, { spaceId });
@@ -148,7 +150,8 @@ function RenameForm({
           required
           autoFocus
           maxLength={200}
-          defaultValue={startedAt ?? opened.name}
+          value={typed ?? shown ?? opened.name}
+          onChange={(event) => setTyped(event.currentTarget.value)}
           onFocus={(event) => event.currentTarget.select()}
         />
       </div>
