@@ -30,6 +30,8 @@ const TABLE: Record<ActionKind, [string, string, string, string, string, string]
   restore: /*                 */ [OK, HELD, HELD, NEEDS, NEEDS, NEEDS],
   drag: /*                    */ [OK, OK, OK, OK, OK, OK],
   reorder: /*                 */ [OK, OK, HELD, OK, OK, HELD],
+  // An order of the folder waiting here goes first (#1304).
+  sort: /*                    */ [OK, HELD, HELD, NEEDS, NEEDS, NEEDS],
   into: /*                    */ [OK, OK, HELD, OK, OK, HELD],
   // Offline, an offline draft and its publish (#695).
   tick: /*                    */ [OK, HELD, HELD, OK, HELD, HELD],
