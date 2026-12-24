@@ -4170,6 +4170,82 @@ describe('moves and publishes made offline', () => {
     expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
   });
 
+  it('send a delete made as the folder made offline it went into is dropped, whatever the clock was set to (#1535)', async () => {
+    const { person, store, ctx, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    // The move stops with the clock an hour ahead, then set right as the app opens again.
+    const back = clockAhead(60 * 60_000);
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    expect(await queue.send(ctx).finally(back)).toBe('sent');
+    const session = await openSession(person.api, person.vault, { content: store });
+    const reopened = session.keptContent?.queue;
+    if (!reopened) throw new Error('The session keeps nothing');
+    // Old, the page seen in it, goes into a folder made offline, which is deleted.
+    const made = await reopened.newFolder({
+      spaceId,
+      parentId: null,
+      metadata: newFolderMetadata('Made'),
+    });
+    await reopened.move({ spaceId, id: old, node: 'folder', name: 'Old', parentId: made.id });
+    await reopened.delete({ spaceId, id: made.id, node: 'folder', name: 'Made' });
+    expect(await reopened.send(session)).toBe('sent');
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+  });
+
+  it('wait as long as the longest asked for, where a held delete and a publish both do (#1535)', async () => {
+    const { ctx, person, queue, spaceId, page, based } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const inside = await pages.createPage(ctx, { spaceId, parentId: old, title: 'Inside' });
+    const ref = await pages.uploadAttachment(ctx, page, {
+      name: 'a.txt',
+      mediaType: 'text/plain',
+      bytes: utf8('a'),
+    });
+    await pages.saveDraft(ctx, {
+      page,
+      basedOn: based,
+      payload: { ...newPayload({ title: 'Plan', markdown: 'with a file' }), attachments: [ref] },
+    });
+    const draftHead = (await pages.loadPage(ctx, page.pageId)).heads.draftHead!;
+    await queue.move({ spaceId, id: inside, node: 'page', name: 'Inside', parentId: to });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await queue.publish({ page, title: 'Plan', draftHead });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    const limited = (after: string) =>
+      Response.json(
+        { error: { code: 'rate-limited', message: 'Later' } },
+        { status: 429, headers: { 'retry-after': after } },
+      );
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    let looks = 0;
+    const busy: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          const stopped = (await queue.entries()).some(
+            (entry) => entry.kind === 'move' && entry.failure,
+          );
+          // The delete's own look, not the publish's reading of links.
+          if (stopped && at === tree && looks++ === 0) return limited('30');
+          if (init?.method === 'PUT' && at.endsWith('/blobs')) return limited('1');
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(busy)).toEqual({ later: 30_000 });
+    expect((await queue.entries()).map((entry) => entry.kind)).toEqual([
+      'delete',
+      'publish',
+      'move',
+    ]);
+  });
+
   it('send a delete that stopped once it is pressed again (#1535)', async () => {
     const on = await device();
     const { ctx, queue, spaceId } = on;

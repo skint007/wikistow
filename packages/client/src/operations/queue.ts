@@ -1079,8 +1079,13 @@ export class OfflineQueue {
   // first decides whether the delete waits (`mayHoldDelete`). Only from
   // within `queueExclusive`, before any write.
   async #atAfterAll() {
-    for (const { at } of await this.#entries()) this.#last = Math.max(this.#last, at);
+    this.#pastAll(await this.#entries());
     return this.#at();
+  }
+
+  // The times given from here on (`#at`) are later than every one of `entries`.
+  #pastAll(entries: readonly QueueEntry[]) {
+    for (const { at } of entries) this.#last = Math.max(this.#last, at);
   }
 
   // The entry under `name`, or null if there's none, or it can't be opened
@@ -1781,6 +1786,7 @@ export class OfflineQueue {
       const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
         const entries = await this.#entries();
+        this.#pastAll(entries);
         const parents = new Map<string, FolderId | null>(
           entries.flatMap((entry) => (madeOffline(entry) ? [[entry.id, parentOf(entry)]] : [])),
         );
@@ -2649,7 +2655,8 @@ export class OfflineQueue {
         continue;
       }
       // The server's limit: what is left goes once it has passed (#1111).
-      if (typeof sent === 'object') return sent;
+      // Never before what this run left to go again either.
+      if (typeof sent === 'object') return { later: Math.max(sent.later, again ?? 0) };
       if (sent === 'held') holding.add(next.id);
     }
     return 'sent';
