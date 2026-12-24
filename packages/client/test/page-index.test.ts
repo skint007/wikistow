@@ -400,6 +400,31 @@ describe('a kept index', () => {
     expect(openKept(ctx, sealKept(ctx, times, '1.0.0'), '1.0.0')).toEqual(times);
   });
 
+  it('keeps whose key signed each version, or that none is checked (#1345)', () => {
+    const [doc] = page(home, 'bread', [], '');
+    const index = new PageIndex();
+    const by = [
+      { authorId: IdentityId.parse('sam'), keyVersion: 2, signer: 'sam-k2' },
+      // Kept before keys were noted, and text this person wrote here.
+      { authorId: IdentityId.parse('sam'), keyVersion: 1 },
+      null,
+    ];
+    for (const [i, signed] of by.entries()) {
+      const id = `bread-${i}`;
+      index.addText(
+        { ...doc, pageId: PageId.parse(id), revisionId: RevisionId.parse(`${id}-r1`) },
+        { title: id, text: 'B', signed },
+      );
+    }
+    const kept = keptPages(index);
+    expect([...kept.values()].map(({ signed }) => signed)).toEqual(by);
+    expect(openKept(ctx, sealKept(ctx, kept, '1.0.0'), '1.0.0')).toEqual(kept);
+    // And an index derived from it, where the page moved.
+    const [first] = index.pages();
+    const moved = index.with([[{ ...first!.doc, path: ['Elsewhere'] }]]);
+    expect(moved.pages().find(({ title }) => title === 'bread-0')?.signed).toEqual(by[0]);
+  });
+
   it('keeps each page’s heading names, which a page kept before them opens without', () => {
     const [soup] = page(home, 'soup', [], '');
     const held = new PageIndex();
@@ -422,7 +447,7 @@ describe('a kept index', () => {
     expect(next.headings(home, doc.pageId)).toEqual(['B']);
   });
 
-  it('opens as nothing when kept before headings, their names, properties, links or times were, even by the same build', () => {
+  it('opens as nothing when kept before headings, their names, properties, links, times or signers were, even by the same build', () => {
     // As `sealKept` seals, with the rows an earlier build wrote.
     const seal = (rows: unknown[][]) =>
       sealOnDevice(
@@ -432,17 +457,18 @@ describe('a kept index', () => {
         utf8(JSON.stringify(rows)),
       );
     const row = ['bean-soup-r1', home, 'bean-soup', 'Bean soup', 'text'];
-    expect(openKept(ctx, seal([[...row, [0], ['A'], [], [], null]]), '1.0.0')?.size).toBe(1);
+    expect(openKept(ctx, seal([[...row, [0], ['A'], [], [], null, null]]), '1.0.0')?.size).toBe(1);
+    expect(openKept(ctx, seal([[...row, [0], ['A'], [], [], null]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, [0], [], [], null]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, [0], [], []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, [], []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([row]), '1.0.0')).toBeNull();
-    expect(openKept(ctx, seal([[...row, [-1], [], [], [], null]]), '1.0.0')).toBeNull();
+    expect(openKept(ctx, seal([[...row, [-1], [], [], [], null, null]]), '1.0.0')).toBeNull();
     expect(
       openKept(
         ctx,
-        seal([[...row, [], [], [{ key: 'a', type: 'map', value: 1 }], [], null]]),
+        seal([[...row, [], [], [{ key: 'a', type: 'map', value: 1 }], [], null, null]]),
         '1.0.0',
       ),
     ).toBeNull();

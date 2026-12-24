@@ -59,11 +59,13 @@ import {
   keyTargetFor,
   newNodeTarget,
   openServedRevision,
+  signedBy,
   treeTarget,
   withFreshKeys,
   type OpenedRevision,
 } from './records.ts';
 import type { ClientContext } from './session.ts';
+import { opensNoMore } from '../trust.ts';
 import { loadTree } from './spaces.ts';
 
 type PageSummary = z.output<typeof structureRoutes.PageSummary>;
@@ -507,19 +509,18 @@ export async function fetchRevisions(
   // Held here without the time wanted, to ask for again (`timed`).
   const untimed = new Map<RevisionId, OpenedRevision>();
   // What was checked before is taken only while its author's key isn't
-  // known to open no more (`TrustStore.opensNoMore`, #1348), judged as it
+  // known to open no more (`opensNoMore`, #1348), judged as it
   // is taken, so a decline merged while the batch loads counts. One that
   // is fails as it would from the server, which serves the same signed
   // record: nothing is asked, so offline the others still open.
-  const opensNoMore = ({ record, signer }: OpenedRevision) =>
-    ctx.trust.opensNoMore(record.authorId, record.authorKeyVersion, signer);
+  const refused = (opened: OpenedRevision) => opensNoMore(ctx, signedBy(opened));
   const declined = (revisionId: RevisionId) =>
     new CryptoError(
       'unknown-identity',
       `The key that signed revision ${revisionId} is one this person declined`,
     );
   const stillHeld = (opened: OpenedRevision) => {
-    if (opensNoMore(opened)) throw declined(opened.record.revisionId);
+    if (refused(opened)) throw declined(opened.record.revisionId);
     return opened;
   };
   const refuse = (revisionId: RevisionId) =>
@@ -533,7 +534,7 @@ export async function fetchRevisions(
   const generation = ctx.revisions.generation;
   for (const [revisionId, expected] of wanted) {
     const cached = fresh ? undefined : ctx.revisions.get({ spaceId, revisionId, ...expected });
-    if (cached && opensNoMore(cached)) refuse(revisionId);
+    if (cached && refused(cached)) refuse(revisionId);
     else if (cached) held(cached);
   }
   // Then from the device, where it keeps them (ADR 0009), into memory too.
@@ -549,7 +550,7 @@ export async function fetchRevisions(
     );
     for (const opened of found) {
       if (!opened) continue;
-      if (opensNoMore(opened)) {
+      if (refused(opened)) {
         refuse(opened.record.revisionId);
         continue;
       }

@@ -1,5 +1,6 @@
 import {
   estimateTokens,
+  IdentityId,
   meaningBytes,
   PageId,
   readMeaningBytes,
@@ -33,6 +34,8 @@ type Page = {
   updated?: string;
   /** A draft readers don't see, which this person can edit. */
   draft?: boolean;
+  /** The key hash of the key that signed it. */
+  signer?: string;
 };
 
 /** How the word index lists `page`. */
@@ -53,6 +56,9 @@ const textOf = (page: Page) => ({
   text: page.text,
   headings: [...page.text.matchAll(/^# /gm)].map(({ index }) => index),
   updated: page.updated ?? '2026-11-13T10:00:00.000Z',
+  ...(page.signer !== undefined && {
+    signed: { authorId: IdentityId.parse('sam'), keyVersion: 1, signer: page.signer },
+  }),
 });
 
 /** A word index holding `pages`, each as the index reduces it. */
@@ -97,6 +103,8 @@ function fakeWork() {
   };
   const state = {
     busy: false,
+    /** The keys declined, by key hash. */
+    declined: new Set<string>(),
     /** Reading the kept file fails. */
     unreadable: false,
     failNext: false,
@@ -137,6 +145,10 @@ function fakeWork() {
     file: async () => state.file,
     seal: meaningBytes,
     open: readMeaningBytes,
+    refusing:
+      () =>
+      ({ signer }) =>
+        signer !== undefined && state.declined.has(signer),
     busy: () => state.busy,
     idle: async () => {},
   };
@@ -716,6 +728,50 @@ describe('MeaningIndexer', () => {
     await settle(1);
     // Only the section that changed.
     expect(fake.embedded).toHaveLength(3);
+  });
+
+  for (const rebuilt of [true, false]) {
+    it(`a version whose author’s key is declined stands in for no newer draft, the index ${rebuilt ? 'built afresh' : 'updated'} (#1345)`, async () => {
+      const fake = fakeWork();
+      const indexer = new MeaningIndexer(fake.work);
+      const signed = { ...beach, signer: 'sam-k2' };
+      indexer.indexChanged(wordIndex([signed, boiler]));
+      await settle();
+      const beaches = () =>
+        indexer
+          .nearest([1, 0, 0, 0], 5)
+          .filter(({ score, pageId }) => pageId === beach.pageId && score > 0).length;
+      expect(beaches()).toBe(1);
+      fake.state.declined.add('sam-k2');
+      if (rebuilt) indexer.indexGone();
+      // Someone still trusted saved over it: its own words say no beach.
+      const draft = { ...beach, revisionId: 'beach-d1', text: 'Soup.', title: 'Soup', draft: true };
+      indexer.indexChanged(wordIndex([draft, boiler]));
+      // While the draft waits out its pause, and off the device at once.
+      expect(beaches()).toBe(0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect([...fake.writes.at(-1)!.keys()]).toEqual([rev('boiler-1')]);
+    });
+  }
+
+  it('nor does one first seen this session under a change waiting on this device (#1345)', async () => {
+    const fake = fakeWork();
+    const signed = { ...beach, signer: 'sam-k2' };
+    const before = new MeaningIndexer(fake.work);
+    before.indexChanged(wordIndex([signed]));
+    await settle();
+    await before.flush();
+    before.stop();
+    // The next session, with its vectors kept, and a change typed over it.
+    const indexer = new MeaningIndexer(fake.work);
+    const typed = { ...beach, text: 'Typed at the beach.', draft: true };
+    indexer.indexChanged(typedOver(wordIndex([signed]), typed));
+    await vi.advanceTimersByTimeAsync(0);
+    fake.state.declined.add('sam-k2');
+    indexer.indexGone();
+    const draft = { ...beach, revisionId: 'beach-d1', text: 'Soup.', title: 'Soup', draft: true };
+    indexer.indexChanged(wordIndex([draft]));
+    expect(indexer.nearest([1, 0, 0, 0], 5)).toEqual([]);
   });
 
   it('a draft embedded under a partial index between two rebuilds lets the version before go', async () => {

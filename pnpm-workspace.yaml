@@ -6,7 +6,7 @@ packages:
 overrides:
   vite: npm:@voidzero-dev/vite-plus-core@1.5.1
   vitest: 5.1.0
-  'vite@8': 8.3.4
+  'vite@8': 8.3.7
   # The browser tests run in the Playwright 1.63 image, with its browsers.
   playwright: 1.63.0
   # Security fixes their parents' ranges don't reach yet: remark-math's

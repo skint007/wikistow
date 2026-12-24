@@ -1,5 +1,6 @@
 import {
   FolderId,
+  IdentityId,
   PageId,
   RevisionId,
   sharingRoutes,
@@ -17,6 +18,7 @@ import { headingSource, type HeadingSource } from '../markdown/heading-source.ts
 import { parseWikilink } from '../markdown/wikilink.ts';
 import { foldPropertyName, type PropertyData } from '../markdown/properties.ts';
 import type { PagePayload } from '../payload.ts';
+import { refusing, type SignedBy } from '../trust.ts';
 import {
   hasTag,
   HeadingNames,
@@ -27,7 +29,7 @@ import {
   type IndexedText,
 } from '../search.ts';
 import { shownVersions } from './pages.ts';
-import type { LoadedMetadata, OpenedRevision } from './records.ts';
+import { signedBy, type LoadedMetadata, type OpenedRevision } from './records.ts';
 import type { ClientContext } from './session.ts';
 import { loadStructure } from './spaces.ts';
 
@@ -325,6 +327,8 @@ export class PageIndex extends SearchIndex<SearchPage> {
         properties: text.properties ?? [],
         links: text.links ?? [],
         updated: text.updated ?? null,
+        // A change typed over a version keeps whose key signed that one.
+        signed: text.signed ?? (typed ? kept?.signed : null) ?? null,
       };
       if (content ? typed : kept !== undefined && typedOver.has(kept)) typedOver.add(page);
       const { title, properties, links, updated } = page;
@@ -348,6 +352,16 @@ export class PageIndex extends SearchIndex<SearchPage> {
     );
     next.#read = followed(read, removed, added);
     return next;
+  }
+
+  /**
+   * An index like this one without the pages `gone` says, or this index
+   * itself if it says none. By what it holds, not by page ID, so a page a
+   * tree listed twice goes each time.
+   */
+  without(gone: (page: Readonly<IndexedPage<SearchPage>>) => boolean): PageIndex {
+    const removed = this.pages().filter(gone);
+    return removed.length === 0 ? this : this.derive(removed, [], { compact: true });
   }
 
   protected override order(a: SearchPage, b: SearchPage): number {
@@ -536,7 +550,8 @@ export const nameOf = (loaded: LoadedMetadata | null) =>
  *
  * A page whose shown version is in `kept`, as an earlier index read it
  * (`keptPages`), is indexed from there without being opened; a version's
- * content never changes. Others come from the revision cache where they can.
+ * content never changes. A page whose version's author's key opens no more
+ * is left out, wherever it was read from (`withoutRefused`). Others come from the revision cache where they can.
  * With `readLinks`, each page also keeps its links (`indexedLinks`), for
  * `PageIndex.linksTo`, read with it; without, none, as search needs none.
  * With `readHeadings`, it keeps how to read its headings' names, which
@@ -600,7 +615,18 @@ export async function indexSpaces(
     reads: { readLinks, readHeadings, named },
     each: (doc, content) => content && index.addText(doc, content),
   });
-  return index;
+  return withoutRefused(ctx, index);
+}
+
+/**
+ * `index` without the pages it holds in a version whose author's key opens
+ * no more, as after **Not them?** (`opensNoMore`, #1345). Asked last of all,
+ * as an index is given, so it covers what an earlier index read, what this
+ * one held, and what it read before a decline that came as it was built.
+ */
+function withoutRefused(ctx: ClientContext, index: PageIndex): PageIndex {
+  const refused = refusing(ctx);
+  return index.without(({ signed }) => refused(signed));
 }
 
 /**
@@ -649,7 +675,8 @@ export type SavedVersion = {
  * held of it (`PageIndex.with`). A space gone, or failing its checks, is
  * dropped; with `'all'`, so is one no longer listed as held or shared.
  * Only the versions `index` doesn't hold are opened, or holds without the
- * time the server took them, which is asked for (`timed`), and only the
+ * time the server took them, which is asked for (`timed`), or whose
+ * author's key opens no more, which are refused so and go, and only the
  * pages that changed, or took their time, are indexed again, so if nothing
  * did, `index` is returned itself. Stops with `IndexAbandoned` as `indexSpaces` does.
  *
@@ -761,7 +788,7 @@ export async function updateIndex(
     ]);
   }
   live();
-  return index.with(pages, { spaces: all ? 'all' : ids });
+  return withoutRefused(ctx, index.with(pages, { spaces: all ? 'all' : ids }));
 }
 
 /**
@@ -798,6 +825,7 @@ async function waitingOver(
         updated: given
           ? (given.updated ?? null)
           : (index.page(doc.spaceId, doc.pageId)?.updated ?? null),
+        ...(given && 'signed' in given && { signed: given.signed ?? null }),
         waiting: true,
       },
     ]);
@@ -986,6 +1014,7 @@ export type KeptPages = ReadonlyMap<
     properties: readonly Readonly<PropertyData>[];
     links: readonly Readonly<IndexedLink>[];
     updated: string | null;
+    signed: Readonly<SignedBy> | null;
   }
 >;
 
@@ -995,7 +1024,7 @@ export const keptPages = (index: SearchIndex<SearchPage>): KeptPages =>
     index
       .pages()
       .filter((page) => !typedOver.has(page))
-      .map(({ doc, title, text, headings, headingNames, properties, links, updated }) => [
+      .map(({ doc, title, text, headings, headingNames, properties, links, updated, signed }) => [
         doc.revisionId,
         {
           spaceId: doc.spaceId,
@@ -1008,6 +1037,7 @@ export const keptPages = (index: SearchIndex<SearchPage>): KeptPages =>
           properties,
           links,
           updated,
+          signed,
         },
       ]),
   );
@@ -1020,6 +1050,8 @@ const KeptProperty = z.object({
 }) satisfies z.ZodType<PropertyData>;
 // A link as kept: its key, and the page its table entry names, or null.
 const KeptLink = z.tuple([z.string(), PageId.nullable()]);
+// Whose key signed the version (`SignedBy`): the author, their key version, and the key's hash or null.
+const KeptSigned = z.tuple([IdentityId, z.number().int(), z.string().nullable()]);
 const KeptJson = z.array(
   z.tuple([
     RevisionId,
@@ -1032,6 +1064,7 @@ const KeptJson = z.array(
     z.array(KeptProperty),
     z.array(KeptLink),
     z.iso.datetime().nullable(),
+    KeptSigned.nullable(),
   ]),
 );
 
@@ -1040,8 +1073,8 @@ const KeptJson = z.array(
 // another account or server's. They are bound to the app's `build` too:
 // another build may reduce pages differently (`searchText`), so its file
 // opens as nothing and every page is read again. So does one kept before
-// headings, their names (#1355), properties, links or times were (its rows
-// have a field fewer), whatever its build.
+// headings, their names (#1355), properties, links, times or signers (#1345)
+// were (its rows have a field fewer), whatever its build.
 const KEPT_KEY = 'search-index-key/v1';
 const keptAd = (ctx: ClientContext, build: string) =>
   canonical('search-index/v1', [ctx.installationId, ctx.identity.public.id, build]);
@@ -1066,6 +1099,7 @@ export function sealKept(ctx: ClientContext, kept: KeptPages, build: string): Ui
     page.properties,
     page.links.map(({ key, pageId }) => [key, pageId]),
     page.updated,
+    page.signed && [page.signed.authorId, page.signed.keyVersion, page.signed.signer ?? null],
   ]);
   return sealOnDevice(ctx.identity, KEPT_KEY, keptAd(ctx, build), utf8(JSON.stringify(json)));
 }
@@ -1089,6 +1123,7 @@ export function openKept(ctx: ClientContext, sealed: Uint8Array, build: string):
           properties,
           links,
           updated,
+          signed,
         ]) => [
           id,
           {
@@ -1101,6 +1136,11 @@ export function openKept(ctx: ClientContext, sealed: Uint8Array, build: string):
             properties,
             links: links.map(([key, target]) => ({ key, pageId: target })),
             updated,
+            signed: signed && {
+              authorId: signed[0],
+              keyVersion: signed[1],
+              ...(signed[2] !== null && { signer: signed[2] }),
+            },
           },
         ],
       ),
@@ -1131,7 +1171,7 @@ async function contentOf(
   const content = await contentOfPayload(version.opened.payload, reads, names);
   return {
     revisionId,
-    content: { ...content, updated: version.createdAt },
+    content: { ...content, updated: version.createdAt, signed: signedBy(version) },
   };
 }
 

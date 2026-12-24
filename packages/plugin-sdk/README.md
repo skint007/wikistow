@@ -131,7 +131,7 @@ All calls pass plain data, enforce granted page access, and run the app's own op
 | `index(spaceId)` | Read | Every readable page in a space with properties (no body text), sorted by title, from the local search index. Optional on older apps (`host.pages.index?.`). |
 | `query(opts)` | Read | Runs `{ spaceId, from?, where?, sort?, limit? }` over `index` rows like a `wikistow-query` block (`limit` 1-500, default 100). Optional on older apps (`host.pages.query?.`). |
 | `create`, `createFolder`, `move` | Write | Create pages/folders or move items. |
-| `saveDraft` | Write | Saves one draft; requires `base` revision and fails with `conflict` if a newer revision exists (never merged). |
+| `saveDraft` | Write | Saves one draft; requires `base` revision and fails with `conflict` if a newer revision exists (never merged), or `unsupported` while the person's own draft edits wait unsent on their device (read again once they are sent). |
 | `saveDrafts(changes)` | Write | Batch-saves up to 500 drafts (`BATCH_LIMIT`) at ~1/s as 1 of the plugin's 30 writes/minute. Optional on older apps (`host.pages.saveDrafts?.`). |
 | `trash(pages)` | Write + owner | Moves up to 500 pages to Trash after one user confirmation; 1 write. Optional on older apps (`host.pages.trash?.`). |
 | `relink(moves)` | Write | Rewrites body `[[...]]` wikilinks for up to 100 moves (`RELINK_LIMIT`) in one space; 1 write. Optional on older apps (`host.pages.relink?.`). |

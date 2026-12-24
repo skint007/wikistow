@@ -286,6 +286,22 @@ describe('a search index', () => {
     expect((await search.updateIndex(bob.ctx, index, { spaces: 'all' })).size).toBe(0);
   });
 
+  it('drops what a key declined since signed, as it is updated, the rest not opened again (#1345)', async () => {
+    const { alice, ed, lib } = await shared();
+    await pages.editDraft(ed.ctx, lib.page, { markdown: `ed’s words ${DRAFT_ONLY}` });
+    const index = await search.indexSpaces(alice.ctx);
+    expect(found(index, DRAFT_ONLY)).toEqual([lib.page.pageId]);
+    alice.ctx.trust.declineKey(ed.vault.identity.public);
+    const asked = calls(alice.ctx);
+    const next = await search.updateIndex(alice.ctx, index, { spaces: [lib.spaceId] });
+    expect(found(next, DRAFT_ONLY)).toEqual([]);
+    expect(next.page(lib.spaceId, lib.page.pageId)).toBeUndefined();
+    expect(next.page(lib.spaceId, lib.beside.pageId)).toBeDefined();
+    // Refused from the copy in memory: the same signed record isn't asked for.
+    expect(asked).not.toContain('/api/revisions/batch');
+    expect(held(next)).toEqual(held(await search.indexSpaces(alice.ctx)));
+  });
+
   it('drops a space deleted, and an editor’s draft another replaced, as it is updated', async () => {
     const { alice, ed, lib } = await shared();
     let index = await search.indexSpaces(ed.ctx);

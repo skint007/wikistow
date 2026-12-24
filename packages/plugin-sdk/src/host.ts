@@ -209,7 +209,10 @@ export interface Pages {
   createFolder(parent: FolderRef, name: string): Promise<FolderRef>;
   /**
    * Save a new draft on top of `base`, the revision read. Fails with
-   * `conflict` if someone saved since; nothing is merged or retried.
+   * `conflict` if someone saved since; nothing is merged or retried. Fails
+   * with `unsupported` while the person's own edits of the draft wait on
+   * their device, not sent yet: read the page again once they are, and save
+   * on that revision.
    */
   saveDraft(page: PageRef, change: PageChange & { base: string }): Promise<PageVersion>;
   /**

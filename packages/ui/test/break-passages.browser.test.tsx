@@ -95,6 +95,24 @@ function across(root: Element, first: string, last: string) {
   return range;
 }
 
+describe('a passage over a table’s cells', () => {
+  const TABLE = 'Before\n\n| A | B |\n| - | - |\n| One | Two |\n| Three | Four |\n\nAfter\n';
+
+  it('reads the same with raw HTML on the page as without', async () => {
+    const plain = await read(TABLE);
+    const raw = await read(`${TABLE}\n${DETAILS}`);
+    const [plainQuote, rawQuote] = [plain, raw].map((body) => {
+      const own = readOwnText(body);
+      const offsets = offsetsOf(own, across(body, 'Two', 'Three'));
+      return offsets && quoteAt(own.text, offsets.from, offsets.to);
+    });
+    if (plainQuote?.kind !== 'quote' || rawQuote?.kind !== 'quote') throw new Error('No quote');
+    expect(rawQuote.quote.exact).toBe(plainQuote.quote.exact);
+    expect(rawQuote.quote.prefix).toBe(plainQuote.quote.prefix);
+    expect(findQuote(readOwnText(raw).text, plainQuote.quote)).not.toBeNull();
+  });
+});
+
 describe('a passage over a line break', () => {
   it('reads the same with raw HTML on the page as without', async () => {
     const plain = await read(BREAK);
