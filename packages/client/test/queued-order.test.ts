@@ -246,6 +246,17 @@ describe('withQueued and a waiting move that would loop', () => {
     expect(placesOf(shown)).toEqual({ a: null, b: 'c', c: 'a', 'in-a': 'a' });
   });
 
+  it('tries a move again once a later one that fits made room for it', () => {
+    // Another device put `b` inside `a`, and `d` inside `c`: `a` fits only once `b` left it.
+    const loaded = treeOf(named('a', null), named('b', 'a'), named('c', null), named('d', 'c'));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      moveTo('a', 'b', 1),
+      moveTo('b', 'c', 2),
+      moveTo('c', 'd', 3),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: 'b', b: 'c', c: null, d: 'c', 'in-a': 'a' });
+  });
+
   it('shows a move into a folder whose own move went into a loop', () => {
     const loaded = treeOf(named('a', null), named('c', null));
     const shown = queueOperations.withQueued(loaded, spaceId, [
@@ -287,7 +298,7 @@ describe('withQueued and a waiting move that would loop', () => {
   });
 
   it('keeps the server’s place for a folder made offline that the server has already', () => {
-    // Made at the top as its answer was lost, then someone moved `b` into it.
+    // Made in `b`, its answer lost, then someone moved it to the top, and `b` into it.
     const made = {
       kind: 'folder',
       id: FolderId.parse('a'),
