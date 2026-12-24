@@ -3930,6 +3930,24 @@ describe('moves and publishes made offline', () => {
     expect(await parentNow(ctx, spaceId, page.pageId)).toBe(archive);
   });
 
+  it('keep a page moved out of a folder deleted online before the move went (#1306)', async () => {
+    const { ctx, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: null });
+
+    const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => true });
+    expect(await writer.deleteNode({ spaceId, nodeId: old, node: 'folder', name: 'Old' })).toBe(
+      'waiting',
+    );
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBeNull();
+    // The folder went, on its own.
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+  });
+
   it('stop a move across a shared folder’s edge, or into a folder gone meanwhile', async () => {
     const { ctx, queue, spaceId, page } = await device();
     const shared = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Shared' });

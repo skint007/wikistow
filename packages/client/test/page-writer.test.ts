@@ -864,6 +864,48 @@ describe('the page writer', () => {
     expect(await queue.entries()).toEqual([]);
   });
 
+  it('sends a folder’s delete behind a move waiting in its space, online too (#1306)', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const spaceId = newId(SpaceId);
+    const folder = { spaceId, nodeId: newId(FolderId), node: 'folder', name: 'Trips' } as const;
+    const moving = { id: newId(PageId), node: 'page', name: 'Lisbon', parentId: null } as const;
+
+    // Another space's move, and a page's delete, which has nothing in it, change nothing.
+    await queue.move({ spaceId: newId(SpaceId), ...moving });
+    expect(await writer.deleteNode(folder)).toBe('trashed');
+    await queue.move({ spaceId, ...moving, id: newId(PageId) });
+    expect(await writer.deleteNode({ ...folder, nodeId: newId(PageId), node: 'page' })).toBe(
+      'trashed',
+    );
+    expect(calls()).toEqual(['deleteNode', 'deleteNode']);
+
+    expect(await writer.deleteNode(folder)).toBe('waiting');
+    expect(calls()).toHaveLength(2);
+    expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['move', 'move', 'delete']);
+  });
+
+  it('puts no folder in the trash while it can’t read whether a move waits (#1306)', async () => {
+    const { writer, queue, calls, kept } = await writerOn('online');
+    const spaceId = newId(SpaceId);
+    await queue.move({
+      spaceId,
+      id: newId(PageId),
+      node: 'page',
+      name: 'Lisbon',
+      parentId: null,
+    });
+    const [listed] = await kept.store.queue.list();
+    const read = kept.store.queue.read;
+    kept.store.queue.read = async (name) => {
+      if (name === listed?.name) throw new Error('Storage failed');
+      return read.call(kept.store.queue, name);
+    };
+    await expect(
+      writer.deleteNode({ spaceId, nodeId: newId(FolderId), node: 'folder', name: 'Trips' }),
+    ).rejects.toBeInstanceOf(QueueReadFailed);
+    expect(calls()).toEqual([]);
+  });
+
   it('says the region the server made a page in, and none for one made here (#1095)', async () => {
     const spaceId = newId(SpaceId);
     const input = { spaceId, parentId: null, title: 'Lisbon', markdown: 'Hi' };
