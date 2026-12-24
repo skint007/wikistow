@@ -19,24 +19,27 @@ const same = (a: Heading[], b: Heading[]) =>
  * it's drawn: the body is read in a worker and shown once it's back.
  */
 export function useHeadings(root: HTMLElement | null): Heading[] {
-  const [headings, setHeadings] = useState<Heading[]>([]);
+  // With the body they were read from: another's, or one gone, as one checked
+  // under keys trusted no more, aren't this one's (#1554).
+  const [read, setRead] = useState<{ root: HTMLElement; headings: Heading[] } | null>(null);
   useEffect(() => {
     if (!root) return;
-    const read = () => {
+    const readNow = () => {
       const next = Array.from(root.querySelectorAll(HEADINGS), (element) => ({
         id: element.id,
         text: element.textContent?.trim() ?? '',
         level: Number(element.tagName.slice(1)),
       }));
-      setHeadings((shown) => (same(shown, next) ? shown : next));
+      setRead((shown) =>
+        shown?.root === root && same(shown.headings, next) ? shown : { root, headings: next },
+      );
     };
-    read();
-    const observer = new MutationObserver(read);
+    readNow();
+    const observer = new MutationObserver(readNow);
     observer.observe(root, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, [root]);
-  // With the body gone, as one checked under keys trusted no more, so are its headings (#1554).
-  return root ? headings : NO_HEADINGS;
+  return read && read.root === root ? read.headings : NO_HEADINGS;
 }
 
 const NO_HEADINGS: Heading[] = [];

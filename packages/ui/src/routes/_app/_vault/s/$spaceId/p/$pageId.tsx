@@ -575,7 +575,7 @@ function PageBody({
   // and links are sealed for readers (#695).
   const { data: changeBase } = useQuery({
     ...useRevisionQuery(ctx, page, 'draft', change?.basedOn ?? RevisionId.parse(model.revision)),
-    enabled: !!change?.basedOn,
+    enabled: model.view === 'published' && !!change?.basedOn,
   });
   // Prepared as the flush prepares it, so their formats compare alike.
   const basePayload = useMemo(
@@ -1595,7 +1595,10 @@ function PageBody({
         )}
         {/* A page made offline has no version to fail to open, though one read
               of the queue from before it was made may have tried. */}
-        {error && !change?.newPage && <Missing message={errorMessage(error)} />}
+        {/* Nor does a draft the editor holds, which it opened already. */}
+        {error && !change?.newPage && draftFrom === null && (
+          <Missing message={errorMessage(error)} />
+        )}
         {opened?.kind === 'newer-format' && <Missing message={t('page.newerFormat')} />}
         {keptNote && draftFrom?.queued && (
           <p role="status" className="text-sm text-muted-foreground">

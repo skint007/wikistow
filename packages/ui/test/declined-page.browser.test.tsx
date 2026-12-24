@@ -31,7 +31,9 @@ import { pageQuery, refreshAccess, treeQuery } from '../src/data/queries.ts';
 import { AppPluginsContext, startAppPlugins } from '../src/plugins/app-plugins.ts';
 import { PluginsContext } from '../src/plugins/runtime.ts';
 import { Route as PageRoute } from '../src/routes/_app/_vault/s/$spaceId/p/$pageId.tsx';
+import { useHeadings } from '../src/page/table-of-contents.tsx';
 import { vaultStore } from '../src/vault/store.ts';
+import { settle } from './settle.ts';
 
 // The page screen once the person declines the key that signed the page
 // (#1554), mounted for real over a trust store that is the client's own: its
@@ -80,6 +82,8 @@ let ctx: ClientContext;
 /** Whose key signed each version, and what opening one waits for. */
 let signedBy: Map<string, typeof sam>;
 let gate: Promise<void> | null;
+/** The versions opened, in order. */
+let asked: string[];
 let publishedHead: RevisionId;
 beforeEach(() => {
   trust = new TrustStore(installationId);
@@ -89,6 +93,7 @@ beforeEach(() => {
     [V2, sam],
   ]);
   gate = null;
+  asked = [];
   publishedHead = V1;
   ctx = {
     installationId,
@@ -102,6 +107,7 @@ beforeEach(() => {
   } as unknown as ClientContext;
   server.open = async (id) => {
     const by = signedBy.get(id)!;
+    asked.push(id);
     await gate;
     if (trust.opensNoMore(by.id, by.keyVersion, keyHash(by))) throw new Error('refused');
     return {
@@ -112,7 +118,7 @@ beforeEach(() => {
         kind: 'current',
         payload: newPayload({
           title: 'Planting plan',
-          markdown: `## Beans\n\n${TEXT} ${id === V1 ? 'One.' : 'Two.'}\n\n## Peas\n\nIn March.`,
+          markdown: `## ${id === V1 ? 'Beans' : 'Squash'}\n\n${TEXT} ${id === V1 ? 'One.' : 'Two.'}\n\n## Peas\n\nIn March.`,
         }),
       },
     };
@@ -245,14 +251,49 @@ it('keeps no earlier version up while a newer one is refused, once its key is de
   const { container, queries } = await mount();
   await expect.poll(() => text(container)).toContain('One.');
   // The newer version still opening: the one before stays (#820).
-  gate = new Promise(() => {});
+  let release = () => {};
+  gate = new Promise((resolve) => (release = resolve));
   publishedHead = V2;
   await act(async () => {
     await queries.invalidateQueries({ queryKey: pageQuery(ctx, PAGE).queryKey });
   });
+  await expect.poll(() => asked).toContain(V2);
   expect(text(container)).toContain('One.');
   act(() => trust.declineKey(sam));
   expect(text(container)).not.toContain(TEXT);
+  // Refused, the newer one doesn't bring the one before back either.
+  await act(async () => release());
+  await expect.poll(() => text(container)).toContain('refused');
+  expect(text(container)).not.toContain(TEXT);
+});
+
+it('never gives a body the headings of the one before it', async () => {
+  const body = (heading: string) => {
+    const element = document.createElement('div');
+    element.innerHTML = `<div class="page-body"><h2 id="${heading}">${heading}</h2></div>`;
+    return element;
+  };
+  const drawn: string[] = [];
+  function Contents({ root }: { root: HTMLElement | null }) {
+    drawn.push(
+      useHeadings(root)
+        .map(({ text }) => text)
+        .join(),
+    );
+    return null;
+  }
+  const root = createRoot(document.createElement('div'));
+  unmounts.push(() => act(() => root.unmount()));
+  const first = body('Beans');
+  await act(async () => root.render(<Contents root={first} />));
+  expect(drawn.at(-1)).toBe('Beans');
+  // Gone as its key is declined, then the next version's drawn.
+  drawn.length = 0;
+  await act(async () => root.render(<Contents root={null} />));
+  const next = body('Squash');
+  await act(async () => root.render(<Contents root={next} />));
+  expect(drawn.at(-1)).toBe('Squash');
+  expect(drawn).not.toContain('Beans');
 });
 
 it('takes away what History says a version changed', async () => {
@@ -289,5 +330,7 @@ it('keeps what is typed in the editor open on it', async () => {
   expect(field.isConnected).toBe(true);
   expect(field.textContent).toContain('And water them.');
   // Nor does the version it opened on, refused now, say so over it.
+  // A short wait, not a signal: it isn't opened again, so nothing tells.
+  await settle(20, { act: true });
   expect(text(container)).not.toContain('refused');
 });

@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { usePageIndex } from '../data/page-index';
-import { treeQuery } from '../data/queries';
+import { keepSameRevision, treeQuery } from '../data/queries';
 import { useRevisionQuery } from '../data/trust-now';
 import { errorMessage } from '../errors';
 import { folderPath, foldersById } from '../lib/folder-paths';
@@ -513,14 +513,15 @@ function useShownRevision(
 ) {
   const ctx = useClient();
   const shown = shownVersion(entry.revisionId, own);
-  const { data } = useQuery(
-    useRevisionQuery(
+  const { data } = useQuery({
+    ...useRevisionQuery(
       ctx,
       { spaceId, pageId: entry.pageId },
       draft ? 'draft' : 'published',
       shown.revisionId,
     ),
-  );
+    placeholderData: keepSameRevision(shown.revisionId),
+  });
   const payload = data?.opened.kind === 'current' ? data.opened.payload : null;
   return { shown, payload, links: payload ? linkTableOf(payload) : EMPTY_LINKS };
 }

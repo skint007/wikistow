@@ -242,6 +242,16 @@ export const keepChecked =
     query && checkedUnder(query.queryKey.at(-1) as number, trustNow) ? previous : undefined;
 
 /**
+ * For a folder's rows, whose values are the search index's: the version a
+ * row had stays while that same one is checked again, so a cell being typed
+ * in stays drawn. One refused then goes, and the row reads as the index has it.
+ */
+export const keepSameRevision =
+  (revisionId: RevisionId) =>
+  <T>(previous: T | undefined, query: { queryKey: QueryKey } | undefined): T | undefined =>
+    query?.queryKey.at(-2) === revisionId ? previous : undefined;
+
+/**
  * The space's pages with a public link that this person can see, for the
  * markers, with the link's id only where they can publish the page (ADR
  * 0005). Loads again with the tree when the server says it changed, which

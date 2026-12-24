@@ -1,4 +1,6 @@
 import {
+  generateIdentity,
+  IdentityId,
   InstallationId,
   newPayload,
   propertyData,
@@ -326,6 +328,20 @@ describe('a folder’s view', () => {
     await expect
       .poll(() => document.activeElement?.getAttribute('aria-label'))
       .toBe('Add to Tags of Tomato soup');
+  });
+
+  it('keeps what is typed into a list while whom the app trusts narrows', async () => {
+    const { container } = await mount([SOUP]);
+    const add = () =>
+      container.querySelector<HTMLInputElement>('input[aria-label="Add to Tags of Tomato soup"]');
+    const field = add()!;
+    await userEvent.click(field);
+    await userEvent.keyboard('din');
+    // As a contact's key declined, or followed to a new one: each row's version is checked again.
+    const other = generateIdentity({ id: IdentityId.parse('someone'), kind: 'human' }).public;
+    await act(async () => ctx.trust.declineKey(other));
+    expect(add()).toBe(field);
+    expect(field.value).toBe('din');
   });
 
   it('saves edits to one page in turn, each on the one before, keeping the keyboard where it went', async () => {
