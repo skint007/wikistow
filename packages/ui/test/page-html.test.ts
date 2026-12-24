@@ -60,6 +60,13 @@ describe('a page’s HTML', () => {
       /<(script|iframe|form|button|picture|source)\b|style=|onclick|onerror/,
     );
   });
+
+  // The first clients could write half a character, and such a page still opens.
+  it('renders with broken characters side by side in it', () => {
+    const html = render('<div>Cut \udc00\udc00 off</div>\n');
+    expect(html).toContain('<div>Cut ');
+    expect(html).toContain(' off</div>');
+  });
 });
 
 describe('a hard break', () => {
