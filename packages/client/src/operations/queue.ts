@@ -2554,9 +2554,8 @@ export class OfflineQueue {
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
-      const entries = (await this.#entries()).filter(
-        (entry) => !holding.has(entry.id) || entry.kind === 'folder',
-      );
+      const all = await this.#entries();
+      const entries = all.filter((entry) => !holding.has(entry.id) || entry.kind === 'folder');
       const folders = new Map(
         entries.flatMap((entry) => (entry.kind === 'folder' ? [[entry.id, entry]] : [])),
       );
@@ -2566,7 +2565,8 @@ export class OfflineQueue {
       const publishes = new Map(
         entries.flatMap((entry) => (entry.kind === 'publish' ? [[entry.id, entry]] : [])),
       );
-      const moving = entries.some((entry) => entry.kind === 'move' && entry.failure === null);
+      // The moves waiting, those of pages held back in this run too (#1543).
+      const moving = all.filter((entry) => entry.kind === 'move' && entry.failure === null);
       let next: QueueEntry | undefined;
       for (const entry of entries) {
         if (entry.failure) continue;
@@ -2582,9 +2582,17 @@ export class OfflineQueue {
         // person, as its draft goes first, and a publish while the page's draft does.
         const held = entries.some((other) => other.id === entry.id && other.failure);
         if (entry.kind === 'delete' && held) continue;
-        // A delete waits for the moves waiting too: one made again goes in
-        // its new order, and may take its item out of what is deleted.
-        if (entry.kind === 'delete' && moving) continue;
+        // A folder's delete waits for the moves waiting in its space too: one
+        // made again goes in its new order, and may take its item out of what
+        // is deleted. A page's holds nothing, so it waits for its own only,
+        // not for as long as another page is held back.
+        const waitsForMove =
+          entry.kind === 'delete' &&
+          moving.some(
+            (move) =>
+              move.id === entry.id || (entry.node === 'folder' && move.spaceId === entry.spaceId),
+          );
+        if (waitsForMove) continue;
         if (entry.kind === 'publish' && drafts.get(entry.id)?.failure) continue;
         // A publish goes between its draft as it stood and what was typed
         // after, which waits for it while it is stopped too (#1117).

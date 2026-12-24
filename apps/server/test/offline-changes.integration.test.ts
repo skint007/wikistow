@@ -3949,6 +3949,45 @@ describe('moves and publishes made offline', () => {
     expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
   });
 
+  it('keep a page moved out of a deleted folder while a live session holds the move back (#1543)', async () => {
+    const { ctx, queue, spaceId, page, head, payload } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    const other = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' });
+    const elsewhere = await spaces.createSpace(ctx, { name: 'Elsewhere' });
+    const unrelated = await spaces.createFolder(ctx, {
+      spaceId: elsewhere,
+      parentId: null,
+      name: 'Unrelated',
+    });
+    await queue.saveDraft({
+      page,
+      basedOn: (await head())!,
+      region: null,
+      payload: payload('typed offline'),
+      seen: null,
+    });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: null });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await queue.delete({ spaceId, id: other, node: 'page', name: 'Other' });
+    await queue.delete({ spaceId: elsewhere, id: unrelated, node: 'folder', name: 'Unrelated' });
+
+    // The page is in a live session: its draft waits, its move behind it, and
+    // so the delete of the folder it is still in. What it can't touch goes.
+    expect(await queue.send(ctx, { held: async (id) => id === page.pageId })).toBe('sent');
+    expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['page', 'move', 'delete']);
+    expect(await parentNow(ctx, spaceId, old)).toBeNull();
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBe(old);
+    expect(await parentNow(ctx, spaceId, other)).toBeUndefined();
+    expect(await parentNow(ctx, elsewhere, unrelated)).toBeUndefined();
+
+    expect(await queue.send(ctx, { held: async () => false })).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBeNull();
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+  });
+
   it('stop a move across a shared folder’s edge, or into a folder gone meanwhile', async () => {
     const { ctx, queue, spaceId, page } = await device();
     const shared = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Shared' });
