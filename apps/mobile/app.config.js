@@ -63,12 +63,17 @@ module.exports = {
     ],
     version,
     orientation: 'portrait',
+    // The web's W on its orange (`apps/web/public/favicon.svg`). iOS draws its
+    // own from layers, below; this is for what asks for a flat one.
     icon: './assets/icon.png',
     // The palette follows the account's choice, or the phone's light or dark
     // for System (#1263, src/theme.ts).
     userInterfaceStyle: 'automatic',
     ios: {
       bundleIdentifier: APP_ID,
+      // An Icon Composer document (docs/mobile.md): iOS puts its own light and
+      // glass on the W, and makes the dark, tinted and clear ones from it.
+      icon: './assets/AppIcon.icon',
       infoPlist: {
         // The languages the app has (src/locales). iOS gives an app the
         // person's language only if the app lists it here, and English
@@ -87,7 +92,7 @@ module.exports = {
     android: {
       package: APP_ID,
       adaptiveIcon: {
-        backgroundColor: '#E6F4FE',
+        backgroundColor: '#C8461A',
         foregroundImage: './assets/android-icon-foreground.png',
         backgroundImage: './assets/android-icon-background.png',
         monochromeImage: './assets/android-icon-monochrome.png',

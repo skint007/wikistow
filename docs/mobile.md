@@ -44,6 +44,8 @@ A React Native app, made with [Expo](https://docs.expo.dev), that uses `packages
 
 The `android` and `ios` folders are generated from `app.config.js` and aren't kept in the repository. Change the config, not those folders. Once they exist, a build uses them as they are, so after the config or the version changes, make them again with `npx expo prebuild --clean`. A package with native code, such as `react-native-svg` and `expo-image-manipulator` (#1363), or `expo-glass-effect` (#1518), needs a new build too: an app built before it shows a red box naming the native module it can't find, as Metro's JavaScript can't add one.
 
+**The icon** is the web's W on its orange (`apps/web/public/favicon.svg`). iOS has it in layers (`assets/AppIcon.icon`, #1518): the W is a shape alone and the orange a fill behind it, and the system puts its light and glass on them and makes the dark, tinted and clear icons. Open it in Icon Composer, which comes with Xcode, or edit `icon.json`, whose colours for dark are the ones marked so. Android has a foreground, a background and a one-colour layer of its own (`assets/android-icon-*.png`), the W small enough for any mask. `assets/icon.png` is the flat one.
+
 ## What you need
 
 - **Android:** the Android SDK with the platform, build tools, NDK and an emulator image that the build asks for, and a current Java. Android Studio brings its own (`jbr`), which works, and installs the SDK when it first opens. Set `ANDROID_HOME` to the SDK and `JAVA_HOME` to that Java.
