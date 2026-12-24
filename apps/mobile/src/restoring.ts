@@ -73,7 +73,8 @@ async function mayRestore(steps: RestoreSteps, words: Words): Promise<void> {
  * The published version `publishedId` restored as the draft from outside
  * any live session, under its own revision ID, on top of `basedOn` if
  * given, else the draft head as it is when the save is made. `check` runs
- * first, and again before each resend of a save whose answer was lost.
+ * first, again once the save is sealed, just before it goes (#1311), and
+ * before each resend of a save whose answer was lost.
  */
 async function restoreOutside(
   ctx: ClientContext,
@@ -96,6 +97,7 @@ async function restoreOutside(
       library.restorePublished(ctx, page, publishedId, {
         revisionId,
         ...(basedOn && { basedOn }),
+        beforeSend: check,
         onSend,
       }),
     check,

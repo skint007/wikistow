@@ -44,6 +44,8 @@ function server() {
       draftRestored: false,
     },
     others: false,
+    /** Runs while a restore works out its links and seals its files again, before it is sent. */
+    whileSealing: null as (() => void) | null,
     /** Each restore sent: what, on top of what, under which ID. */
     restored: [] as { publishedId: string; basedOn: string | undefined; revisionId: string }[],
     /** How each restore's save ends: answered, or its answer lost, saved or not. */
@@ -82,10 +84,13 @@ function server() {
       options: {
         basedOn?: string;
         revisionId: string;
+        beforeSend?: () => Promise<void>;
         onSend?: (sent: { restore: unknown; sendAgain: () => Promise<unknown> }) => void;
       },
     ) => {
       const { revisionId } = options;
+      state.whileSealing?.();
+      await options.beforeSend?.();
       state.restored.push({ publishedId, basedOn: options.basedOn, revisionId });
       const restore = { revisionId };
       options.onSend?.({
@@ -194,6 +199,16 @@ describe('discarding', () => {
     const failed = discardChanges(ctx, library, page, told, steps(), words);
     await expect(failed).rejects.toBeInstanceOf(RestoreWaits);
     await expect(failed).rejects.toThrow(words.pageDiscard.othersEditing);
+    expect(state.restored).toEqual([]);
+  });
+
+  it('writes nothing when anyone joins while it is sealed, before it is sent (#1311)', async () => {
+    const { state, library, ctx } = server();
+    const told = (await library.describeDiscard(ctx, page))!;
+    state.whileSealing = () => (state.others = true);
+    await expect(discardChanges(ctx, library, page, told, steps(), words)).rejects.toThrow(
+      words.pageDiscard.othersEditing,
+    );
     expect(state.restored).toEqual([]);
   });
 

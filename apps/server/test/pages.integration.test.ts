@@ -373,6 +373,40 @@ describe('a page, end to end over HTTP', () => {
     expect(await headNow()).toBe(written.revisionId);
   });
 
+  it('asks once a restore is sealed, just before it is sent, whether it may still go (#1311)', async () => {
+    const alice = await personWithVault(t);
+    const page = await pageOf(alice);
+    const photo = await pages.uploadAttachment(alice.ctx, page, {
+      name: 'photo.jpg',
+      mediaType: 'image/jpeg',
+      bytes: bytes('photo'),
+    });
+    await pages.editDraft(alice.ctx, page, { attachments: [photo] });
+    const { revisionId: published } = await pages.publishPage(alice.ctx, page);
+    await pages.editDraft(alice.ctx, page, { markdown: 'Changed.', attachments: [] });
+    const headNow = async () => (await pages.loadPage(alice.ctx, page.pageId)).heads.draftHead;
+    const before = await headNow();
+
+    // Refused then, nothing is sent, and it throws what the caller did.
+    const steps: string[] = [];
+    const refused = pages.restorePublished(alice.ctx, page, published, {
+      shape: (restored) => (steps.push('sealed'), restored),
+      beforeSend: async () => {
+        steps.push('asked');
+        throw new Error('Someone joined');
+      },
+      onSend: () => steps.push('sent'),
+    });
+    await expect(refused).rejects.toThrow('Someone joined');
+    expect(steps).toEqual(['sealed', 'asked']);
+    expect(await headNow()).toBe(before);
+
+    const written = await pages.restorePublished(alice.ctx, page, published, {
+      beforeSend: async () => expect(await headNow()).toBe(before),
+    });
+    expect(await headNow()).toBe(written.revisionId);
+  });
+
   it('shows titles in the tree: drafts for editors, publications for readers', async () => {
     const alice = await personWithVault(t);
     const carol = await personWithVault(t);

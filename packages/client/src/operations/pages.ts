@@ -1591,6 +1591,7 @@ export async function restorePublished(
     basedOn,
     revisionId: given,
     shape,
+    beforeSend,
     onSend,
   }: {
     read?: ReadWikilinks;
@@ -1604,6 +1605,15 @@ export async function restorePublished(
      * text as its document then holds it (protocol section 5.10, **Restoring**).
      */
     shape?: (restored: PagePayload) => PagePayload;
+    /**
+     * Asked whether the save may still go once it is sealed, just before
+     * each time it is sent for the first time (#1311): working out links and
+     * sealing files again can take a while, and someone may start editing
+     * meanwhile. Throwing sends nothing, and the restore throws that. A save
+     * sent again (`onSend`'s `sendAgain`) isn't asked about here: nothing
+     * is prepared in between, so its caller asks (`settledRestore`'s `check`).
+     */
+    beforeSend?: () => Promise<void>;
     /**
      * Called just before the save is sent, each time it is sealed, with
      * what it restores once saved and a way to send that exact save again:
@@ -1680,6 +1690,7 @@ export async function restorePublished(
       cacheWritten(ctx, commit, restored, generation);
       return { ...result, payload: restored };
     };
+    await beforeSend?.();
     onSend?.({
       restore: restoredOf({ revisionId: commit.revision.record.revisionId, payload: restored }),
       sendAgain: async (signal) => restoredOf(await send(signal)),
