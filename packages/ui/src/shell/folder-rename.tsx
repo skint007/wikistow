@@ -1,5 +1,6 @@
 import type { FolderId, SpaceId } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { submitData } from '@/components/form/submit';
 import { Button } from '@/components/ui/button';
 import {
@@ -63,15 +64,30 @@ function RenameForm({
   const { t } = useT('shell');
   const ctx = useClient();
   const queryClient = useQueryClient();
-  // Read from the tree each time, so a save after a refusal is based on what it reloaded.
   const { data: tree } = useQuery(treeQuery(ctx, spaceId));
   const loaded = tree?.folders.find((f) => f.id === folderId)?.metadata;
   const opened = loaded?.opened.kind === 'current' ? loaded.opened.metadata : null;
   const offline = useOffline();
-  const { busy, error, run } = useTreeChange({
-    // The title shows what the other change made it; what was typed stays.
+  // The folder's name as this form last showed it, from when it opened. The
+  // tree may load someone's rename behind the form: a save never goes over a
+  // name the title didn't show (#1303).
+  const [shown, setShown] = useState(opened?.name ?? null);
+  const [startedAt, setStartedAt] = useState(shown);
+  if (shown === null && opened) {
+    setShown(opened.name);
+    setStartedAt(opened.name);
+  }
+  const { busy, error, setError, run } = useTreeChange({
     stale: t('folderRename.stale'),
-    reload: () => queryClient.invalidateQueries({ queryKey: treeQuery(ctx, spaceId).queryKey }),
+    // The title shows what the other change made it; what was typed stays.
+    reload: async () => {
+      const query = treeQuery(ctx, spaceId);
+      await queryClient.invalidateQueries({ queryKey: query.queryKey });
+      const now = queryClient
+        .getQueryData(query.queryKey)
+        ?.folders.find((f) => f.id === folderId)?.metadata;
+      if (now?.opened.kind === 'current') setShown(now.opened.metadata.name);
+    },
   });
 
   if (!loaded || !opened) {
@@ -87,8 +103,14 @@ function RenameForm({
 
   async function save(form: FormData) {
     const name = form.get('name');
-    if (!loaded || typeof name !== 'string' || !name.trim()) return;
-    if (name.trim() === opened?.name) return onDone();
+    if (!loaded || !opened || typeof name !== 'string' || !name.trim()) return;
+    // Left as it was shown, or what someone made it already: nothing to change.
+    if (name.trim() === shown || name.trim() === opened.name) return onDone();
+    if (shown !== opened.name) {
+      setShown(opened.name);
+      setError(t('folderRename.stale'));
+      return;
+    }
     await run(async () => {
       // Only the name: the emoji, colour, image and anything else stay as they are.
       const saved = await pageWriter(ctx).renameFolder({
@@ -110,7 +132,7 @@ function RenameForm({
           <Trans
             t={t}
             i18nKey="folderRename.title"
-            components={{ 1: <NameTag text={opened.name} /> }}
+            components={{ 1: <NameTag text={shown ?? opened.name} /> }}
           />
         </DialogTitle>
         <DialogDescription>
@@ -126,7 +148,7 @@ function RenameForm({
           required
           autoFocus
           maxLength={200}
-          defaultValue={opened.name}
+          defaultValue={startedAt ?? opened.name}
           onFocus={(event) => event.currentTarget.select()}
         />
       </div>

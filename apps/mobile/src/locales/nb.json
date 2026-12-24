@@ -531,6 +531,7 @@
     "deleteMadeMoved": "Den ble laget på denne enheten og er ikke sendt ennå, så den forsvinner for godt, med det som ble laget i den. Det du flyttet inn i den, havner i papirkurven.",
     "deleteButton": "Flytt til papirkurven",
     "changed": "Noen endret dette mens du arbeidet, så ingenting ble endret. Se en gang til.",
+    "renameStale": "Noen endret denne mappen i mellomtiden, så ingenting ble endret. Lagre igjen for å gi den nytt navn.",
     "gone": "Den siden eller mappen finnes ikke lenger.",
     "trashed": "Flyttet «{{name}}» til papirkurven.",
     "sorted": "Sorterte «{{name}}» etter navn.",

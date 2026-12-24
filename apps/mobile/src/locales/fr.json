@@ -531,6 +531,7 @@
     "deleteMadeMoved": "Il a été créé sur cet appareil et n’est pas encore envoyé, il disparaît donc définitivement, avec ce qui y a été créé. Ce que vous y avez déplacé va dans la corbeille.",
     "deleteButton": "Mettre à la corbeille",
     "changed": "Quelqu’un a modifié ceci pendant que vous travailliez : rien n’a été changé. Regardez à nouveau.",
+    "renameStale": "Quelqu’un a modifié ce dossier entre-temps : rien n’a été changé. Enregistrez à nouveau pour le renommer.",
     "gone": "Cette page ou ce dossier n’existe plus.",
     "trashed": "« {{name}} » déplacé dans la corbeille.",
     "sorted": "« {{name}} » trié par nom.",

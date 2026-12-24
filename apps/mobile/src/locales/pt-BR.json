@@ -531,6 +531,7 @@
     "deleteMadeMoved": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com o que foi criado nele. O que você moveu para ele vai para a lixeira.",
     "deleteButton": "Mover para a lixeira",
     "changed": "Alguém mudou isto enquanto você trabalhava, então nada foi alterado. Confira de novo.",
+    "renameStale": "Alguém mudou esta pasta nesse meio-tempo, então nada foi alterado. Salve de novo para renomeá-la.",
     "gone": "Essa página ou pasta não existe mais.",
     "trashed": "“{{name}}” movido para a lixeira.",
     "sorted": "“{{name}}” ordenado por nome.",

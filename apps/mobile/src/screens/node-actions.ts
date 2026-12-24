@@ -9,13 +9,14 @@ import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import {
   moveRoute,
   ordered,
+  renameWay,
   waitingFor,
   type Destination,
   type Entry,
   type Shown,
 } from '../manage';
 import { chosenText, saidText, unreadableText, type Chosen } from '../moves';
-import { isolated, shown as shownText, shownChildren, type Tree } from '../pages';
+import { isolated, openedName, shown as shownText, shownChildren, type Tree } from '../pages';
 import { unreadableIn } from '../sharing';
 import { filled } from '../words';
 import { showNotice, type Notice } from './Notice';
@@ -49,6 +50,15 @@ export type Here = {
 /** Something changed meanwhile, so nothing happened: the tree loads again. */
 export class Changed extends Error {}
 
+/** Someone changed the folder meanwhile, so it wasn't renamed: its name now, to show before the next Save. */
+export class Renamed extends Error {
+  readonly to: string;
+  constructor(to: string) {
+    super('The folder changed meanwhile');
+    this.to = to;
+  }
+}
+
 /** Another action in the trash still runs: nothing was sent. */
 class Busy extends Error {}
 
@@ -62,6 +72,7 @@ const stale = (error: unknown) =>
 /** What a failure says in the person's words; null once the session ended (the caller signs out). */
 export function failureText(tools: PagesTools, error: unknown): string | null {
   if (error instanceof ApiError && error.code === 'unauthenticated') return null;
+  if (error instanceof Renamed) return tools.words.manage.renameStale;
   if (error instanceof Changed || stale(error)) return tools.words.manage.changed;
   if (error instanceof ApiError && error.code === 'not-found') return tools.words.manage.gone;
   if (error instanceof ApiError && error.code === 'forbidden') return tools.words.trash.forbidden;
@@ -119,15 +130,24 @@ function placeName(here: Here, parentId: FolderId | null): string {
 
 /**
  * Rename a folder (the web's `FolderRenameDialog`): only its name, on top
- * of its metadata as the tree shows it; on the server, or waiting here.
- * Someone's change meanwhile is `Changed`: nothing changed, the tree loads
- * again, and the person saves again.
+ * of its metadata as the tree has it; on the server, or waiting here.
+ * `shown` is its name as the form last showed it: someone's rename since,
+ * in the tree already or refused by the server, is `Renamed`, naming what
+ * they made it. Nothing changed then, and the form shows that name before
+ * the person saves again (#1303).
  */
-export async function renameFolder(here: Here, acting: Acting, name: string): Promise<void> {
-  // On the folder as the tree has it now, as the web's rename reads it each time (#1303).
+export async function renameFolder(
+  here: Here,
+  acting: Acting,
+  name: string,
+  shown: string,
+): Promise<void> {
   const folder = here.tree.folders.find((each) => each.id === acting.id);
   if (!folder?.metadata || folder.metadata.opened.kind !== 'current') throw new Changed();
-  if (folder.metadata.opened.metadata.name === name) return;
+  const now = folder.metadata.opened.metadata.name;
+  const way = renameWay(name, shown, now);
+  if (way === 'done') return;
+  if (way === 'changed') throw new Renamed(now);
   try {
     await writer(here.tools).renameFolder({
       spaceId: acting.spaceId,
@@ -138,7 +158,11 @@ export async function renameFolder(here: Here, acting: Acting, name: string): Pr
   } catch (error) {
     if (stale(error)) {
       await reload(here, acting.spaceId);
-      throw new Changed();
+      const tree = here.queries.getQueryData<Tree>(['tree', acting.spaceId]);
+      const theirs = openedName(
+        tree?.folders.find((each) => each.id === acting.id)?.metadata ?? null,
+      );
+      throw theirs === null ? new Changed() : new Renamed(theirs);
     }
     throw error;
   }

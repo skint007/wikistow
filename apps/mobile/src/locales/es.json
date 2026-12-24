@@ -531,6 +531,7 @@
     "deleteMadeMoved": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con lo que se creó en él. Lo que moviste a él va a la papelera.",
     "deleteButton": "Mover a la papelera",
     "changed": "Alguien cambió esto mientras trabajabas, así que no se cambió nada. Vuelve a mirarlo.",
+    "renameStale": "Alguien cambió esta carpeta mientras tanto, así que no se cambió nada. Vuelve a guardar para cambiarle el nombre.",
     "gone": "Esa página o carpeta ya no está.",
     "trashed": "Se movió «{{name}}» a la papelera.",
     "sorted": "Se ordenó «{{name}}» por nombre.",

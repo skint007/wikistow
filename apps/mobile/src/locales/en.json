@@ -531,6 +531,7 @@
     "deleteMadeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with what was made in it. What you moved into it goes to the trash.",
     "deleteButton": "Move to trash",
     "changed": "Someone changed this while you were working, so nothing changed. Look again.",
+    "renameStale": "Someone changed this folder meanwhile, so nothing changed. Save again to rename it.",
     "gone": "That page or folder isn’t there any more.",
     "trashed": "Moved “{{name}}” to the trash.",
     "sorted": "Sorted “{{name}}” by name.",
