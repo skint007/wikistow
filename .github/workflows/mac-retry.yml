@@ -13,10 +13,12 @@ permissions: {}
 
 jobs:
   retry:
+    # Cancelled too: that is how GitHub ends a job it had no Mac for, and it may
+    # end the run the same way when nothing failed.
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.conclusion == 'failure' &&
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
       github.event.workflow_run.run_attempt < 6
     runs-on: ubuntu-24.04
     permissions:
@@ -31,12 +33,8 @@ jobs:
       SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - run: |
-          # Macs are scarce, and a newer commit's own run covers this one.
-          newest=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
-          [ "$newest" = "$SHA" ] || { echo "main has moved on from this commit."; exit 0; }
-          # `CI passed` only says whether the others passed.
           failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .name != "CI passed")
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
               | "\(.id) \(.conclusion) \(.steps | length) \(.name)"')
           [ -n "$failed" ] || { echo 'No job failed.'; exit 0; }
           while read -r id conclusion steps name; do
@@ -53,5 +51,11 @@ jobs:
           # Tried again by hand meanwhile: that try's own end is looked at next.
           now=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"')
           [ "$now" = "$ATTEMPT completed" ] || { echo 'It is being tried again already.'; exit 0; }
-          gh api -X POST "repos/$GH_REPO/actions/runs/$RUN/rerun-failed-jobs"
+          # Macs are scarce, and a newer commit's own run covers this one.
+          newest=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          [ "$newest" = "$SHA" ] || { echo "main has moved on from this commit."; exit 0; }
+          # If GitHub counts none of them as failed, one of them by itself: the
+          # end of that try brings this back for the next.
+          gh api -X POST "repos/$GH_REPO/actions/runs/$RUN/rerun-failed-jobs" ||
+            gh api -X POST "repos/$GH_REPO/actions/jobs/${failed%% *}/rerun"
           echo "GitHub had no Mac: trying again."
