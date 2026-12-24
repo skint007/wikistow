@@ -393,6 +393,28 @@ export function pagesFor(caller: EditingCaller, app: PagesApp): HostPages {
   };
 
   /**
+   * Save `change` of `page` through the editor if it is open there, else on
+   * the server, by `sending`. Refused while a change of it waits on this
+   * device, which would come after this one, as a conflict (#1393).
+   */
+  const saveHere = async (
+    ctx: ClientContext,
+    page: PageRef,
+    base: string,
+    change: PageChange,
+    sending = ctx,
+  ): Promise<PageVersion> => {
+    const open = await caller.open(page, base, change);
+    if (open) return open;
+    if (await waitingHere(ctx, page.pageId))
+      throw new PluginError(
+        'unsupported',
+        'This page has changes saved on this device only. Try again once they are sent.',
+      );
+    return saveOn(caller, sending, page, base, change);
+  };
+
+  /**
    * Each of `saves` saved as `saveDraft` saves it, in turn, at the pace of
    * every batch (`batchTurn`), waiting out the server's own limits, each
    * result saying how it went. Each is checked against the plugin's access
@@ -415,15 +437,7 @@ export function pagesFor(caller: EditingCaller, app: PagesApp): HostPages {
           // Turned off while it waited its turn: nothing more is saved.
           if (!caller.live()) throw unloaded();
           await recheck(page);
-          const open = await caller.open(page, base, change);
-          if (open) return open;
-          // Its change waiting here would come after this one, as a conflict.
-          if (await waitingHere(ctx, page.pageId))
-            throw new PluginError(
-              'unsupported',
-              'This page has changes saved on this device only. Try again once they are sent.',
-            );
-          return saveOn(caller, waiting, page, base, change);
+          return saveHere(ctx, page, base, change, waiting);
         });
         results.push({ page, ok: true, version });
       } catch (error) {
@@ -580,7 +594,7 @@ export function pagesFor(caller: EditingCaller, app: PagesApp): HostPages {
     saveDraft: guarded(async (ctx, ref, { base, ...change }) => {
       await require(ctx, SpaceId.parse(ref.spaceId), PageId.parse(ref.pageId), 'write');
       write();
-      return (await caller.open(ref, base, change)) ?? saveOn(caller, ctx, ref, base, change);
+      return saveHere(ctx, ref, base, change);
     }),
 
     saveDrafts: guarded(async (ctx, changes) => {
