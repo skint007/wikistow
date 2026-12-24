@@ -9,7 +9,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 
 ## What CI does
 
-`.github/workflows/ci.yml` runs on every pull request and push to `main` on GitHub-hosted runners. A pull request's Apple silicon jobs may use [a Mac of our own](testing.md#a-mac-of-your-own) when GitHub has none free. Pull-request jobs (including forks) get a read-only token, no secrets, and publish nothing.
+`.github/workflows/ci.yml` runs on every pull request and push to `main` on GitHub-hosted runners. The [Mac jobs](testing.md#mac-jobs) skip pull requests. Pull-request jobs (including forks) get a read-only token, no secrets, and publish nothing.
 
 | Job | Scope |
 | --- | --- |
@@ -17,7 +17,8 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `test` | Client and unit tests |
 | `test-integration` | Integration tests against Postgres 17, including backup and restore drill, over 2 runners |
 | `test-browser` | Protocol vectors and editor surfaces in Chromium |
-| `clip-host` | Web clipper [helper](#the-clippers-helper) vetted and tested against a fake app on Linux, Windows, and macOS |
+| `clip-host` | Web clipper [helper](#the-clippers-helper) vetted and tested against a fake app on Linux and Windows |
+| `clip-host-mac` | The same on macOS. Skipped on pull requests, and not part of `CI passed` |
 | `mobile-android` | The [phone app](mobile.md) built for Android as it ships and run on an emulator, where every [check](mobile.md#the-checks) it makes must pass. The only job that compiles the app's C++. Skipped on a PR whose every changed file is on the list in `scripts/phone-changed.ts` of places the app takes nothing from |
 | `build` | Server, CLI, web, and desktop bundles; `app.asar`; clipper helper for every OS; [browser extension](#the-browser-extension). Committed route tree must not change |
 | `clipper` | Mozilla `web-ext lint` on Firefox build, source-zip reproducibility check, and Chromium tests against a fake native host |
@@ -25,8 +26,8 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `e2e` | Web app browser tests against built pages across 4 runners (live tests plus 3 shards) |
 | `burn-in` | On a PR, each new or changed web e2e spec 5 times with no retries, in parts of up to five specs ([testing](testing.md#burn-in)); skipped when none changed |
 | `e2e-desktop` | Desktop app tests under a virtual display with GNOME Keyring |
-| `macos-app` | Builds [Mac app](#the-mac-app) for Apple silicon (`macos-15`) and Intel (`macos-15-intel`) and starts each |
-| `CI passed` | Gate job requiring every job above, and `changed-specs`, which finds burn-in's specs and whether the phone app changed. `burn-in` may be skipped only when `changed-specs` found no spec, and `mobile-android` only when it found every changed file on that list. Require this single status check on `main` |
+| `macos-app` | Builds [Mac app](#the-mac-app) for Apple silicon (`macos-15`) and Intel (`macos-15-intel`) and starts each. Skipped on pull requests, and not part of `CI passed` |
+| `CI passed` | Gate job requiring every job above but the two Mac ones, and `changed-specs`, which finds burn-in's specs and whether the phone app changed. `burn-in` may be skipped only when `changed-specs` found no spec, and `mobile-android` only when it found every changed file on that list. Require this single status check on `main` |
 | `flaky` | Lists tests that passed only on retry in the run's summary ([testing](testing.md#flaky-tests)). Not part of `CI passed` |
 | `flaky-issues` | On a push to `main` only, files or updates an issue for each flaky test, one run at a time. Not part of `CI passed` |
 
@@ -39,14 +40,14 @@ Pushes to `main` and release tags run four additional packaging jobs (skipped on
 | `windows-packages` | Builds Windows x64 and arm64 installers ([below](#the-windows-installers)) |
 | `windows-packages-check` | Installs each on matching Windows architecture, launches the app, and uninstalls |
 
-After a push to `main` passes (including packages), the `image` job publishes `ghcr.io/skint007/wikistow:sha-<8-char-commit>` (immutable) and moves `:main` to the newest build for test servers. If packaging fails, nothing publishes.
+After a push to `main` passes (including packages, but not the Mac jobs), the `image` job publishes `ghcr.io/skint007/wikistow:sha-<8-char-commit>` (immutable) and moves `:main` to the newest build for test servers. If packaging fails, nothing publishes.
 
 <details>
 <summary>Job permissions and credential boundaries</summary>
 
 | Job / Workflow | Permissions / Credentials | Blast radius |
 | --- | --- | --- |
-| `image` | Package write + repo write | Only job that writes container images |
+| `image`, `release-image` | Package write + repo read | Only jobs that write container images |
 | `flaky-issues` | Repo read + issues write | Files and comments on `flaky` issues, only on a push to `main`. The release workflow grants CI issues write so the job's permissions are valid there; for a tag it doesn't run |
 | `github-release` | Repo write | Creates GitHub Releases and uploads assets |
 | `electron-patch.yml` | Repo read + issues write | Opens Electron patch reminder issues, and creates the next release's milestone when it has none |
@@ -146,7 +147,7 @@ git push origin v0.3.0
 ### 3. Automated release pipeline (`.github/workflows/release.yml`)
 
 1. **`verify`:** Checks that the tag matches the source version, the commit is on `main` or a `release/` branch, Electron is the newest patch of its major, and every release in commit history (including this one) has a changelog entry dated its tag day.
-2. **`ci` & `image`:** Runs all CI jobs including desktop packages. Publishes `ghcr.io/skint007/wikistow:<version>`, plus `:<major>.<minor>` (stable), `:latest` (stable from `main`), and `:beta` (any release from `main`).
+2. **`ci` & `release-image`:** Runs all CI jobs including desktop packages and the Mac app. If all pass, publishes `ghcr.io/skint007/wikistow:<version>`, plus `:<major>.<minor>` (stable), `:latest` (stable from `main`), and `:beta` (any release from `main`).
 3. **`github-release`:** Creates the GitHub Release from changelog notes with [desktop downloads](#the-desktop-downloads), [CLI downloads](#the-cli-downloads), and `SHA256SUMS`.
 4. **Package channels:**
    - Stable from `main`: `aur` (`wikistow-desktop-bin`, `wikistow-cli-bin`), `homebrew` (tap cask), `winget` (PR to `microsoft/winget-pkgs`), and `packages` (`.deb`/`.rpm` to apt/dnf repos).
@@ -164,7 +165,7 @@ node scripts/board.ts ship <version>
 <details>
 <summary>Failure recovery and maintenance branches (release/*)</summary>
 
-- **Failure before `image` (`verify` or CI):** Nothing was published. Delete the tag, fix the cause, and re-tag. If the UTC date changed, update the changelog date via PR and tag that merge.
+- **Failure before `release-image` (`verify` or CI):** Nothing was published. Delete the tag, fix the cause, and re-tag. If the UTC date changed, update the changelog date via PR and tag that merge.
 - **Transient or downstream job failure:** Use **Re-run failed jobs** on the same workflow run to reuse its build. Never move a tag that has already published artifacts; cut a new version instead.
 - **Patching an older release:** Branch `release/<major>.<minor>` from its tag, merge the fix, version bump, and changelog entry via PR into that branch, and tag there. The image gets `<version>` and `<major>.<minor>` tags (no `:latest`, no `sha-` tag), the GitHub Release is not marked latest, and AUR packages remain on the newest `main` release.
 
@@ -424,7 +425,7 @@ scripts/windows-packages.sh "$(node ../../scripts/version.ts)" out/windows-packa
 
 - **Pipeline:** Fetches darwin Electron at the pinned `apps/desktop/package.json` version (verified against npm package checksums), renames it to `WikiStow.app`, places tested `app.asar`, `install-source`, and `packaging/wikistow-desktop.icns` in `Resources`, places the clipper helper beside the executable in `MacOS`, and sets `Info.plist` (app name, `io.github.skint007.wikistow`, release version, `wikistow` URL scheme). Because editing breaks Electron's signature and Apple silicon refuses unsigned code, it ad-hoc signs the helper and then the app (`codesign --sign -`).
 - **Signing:** No Apple Developer ID or notarization, so Gatekeeper prompts users to allow it on first launch ([desktop](desktop.md#the-first-time-it-opens)).
-- **Verification:** CI's `macos-app` job runs on every pull request on matching architecture runners, verifies app and helper architectures, and runs Playwright without a server (`MAC_APP`, `e2e/packed.spec.ts`) checking pages, menu bar, Keychain secret store, absence of custom window buttons, and clipper helper socket communication. Releases publish the two resulting zips; raising Electron updates the Mac app automatically.
+- **Verification:** CI's `macos-app` job runs on every push to `main` and every release on matching architecture runners, verifies app and helper architectures, and runs Playwright without a server (`MAC_APP`, `e2e/packed.spec.ts`) checking pages, menu bar, Keychain secret store, absence of custom window buttons, and clipper helper socket communication. Releases publish the two resulting zips; raising Electron updates the Mac app automatically.
 
 ## The Homebrew cask
 
