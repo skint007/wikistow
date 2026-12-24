@@ -478,9 +478,10 @@ const writing = new WeakMap<ClientContext['contacts'], Promise<unknown>>();
  * Write the pins this session made, any changes queued in `ctx.contacts`,
  * and `changes`, as the next version of the contacts record (section 8.6).
  * With `holds` the write is confirmed (`writeContacts`); with `confirm`, it
- * is confirmed to hold every change it wrote. If it fails, every change
- * stays queued for the next write but a plugin's (`PluginChange`): the
- * person who made it was told it failed, so it isn't made later (#1386).
+ * is confirmed to hold every change it wrote. If it fails, its plugin
+ * changes (`PluginChange`) are dropped, as the person was told they failed
+ * (#1386). The others stay queued for the next write, unless their caller
+ * takes them out (`follow.ts`).
  *
  * A pin the record already holds at other keys, as when another device saw
  * the person first, can never be written: it is dropped, the trust store
