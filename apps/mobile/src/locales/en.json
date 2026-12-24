@@ -241,6 +241,7 @@
     "unpublish": "Unpublish…",
     "publishWaits": "Publish waits to be sent",
     "cancel": "Cancel",
+    "publishSending": "This may already be publishing, so it can’t be cancelled now. Once it’s published, you can unpublish the page.",
     "needsConnection": "Needs the connection",
     "unpublishTitle": "Unpublish “{{name}}”?",
     "unpublishDescription": "Readers lose access to the page and its published history.",

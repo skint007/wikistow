@@ -1,3 +1,4 @@
+import { PublishSending } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
 import { doneOn, runningOn, startOn } from '../src/page-running.ts';
@@ -6,6 +7,7 @@ import {
   LinkedPage,
   NeedsConnection,
   publishDraft,
+  letGoMessage,
   publishFailedText,
   publishMessage,
   unpublishMessage,
@@ -82,6 +84,11 @@ describe('what a failure says', () => {
     expect(publishMessage(words, refused('stale-head'))).toBe(words.pagePublish.staleHead);
     expect(publishMessage(words, refused('storage-full'))).toBe(words.pagePublish.storageFull);
     expect(publishMessage(words, new Error('other'))).toBe(words.pagePublish.generic);
+  });
+
+  it('says a Publish on its way can’t be cancelled, by the client’s name for it (#1310)', () => {
+    expect(letGoMessage(words, new PublishSending())).toBe(words.pagePublish.publishSending);
+    expect(letGoMessage(words, new Error('other'))).toBe(words.pagePublish.generic);
   });
 
   it('says a refused Unpublish as the web’s unpublish dialog does', () => {

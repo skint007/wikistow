@@ -241,6 +241,7 @@
     "unpublish": "Avpubliser…",
     "publishWaits": "Publisering venter på å bli sendt",
     "cancel": "Avbryt",
+    "publishSending": "Siden er kanskje allerede i ferd med å bli publisert, så det kan ikke avbrytes nå. Når den er publisert, kan du avpublisere den.",
     "needsConnection": "Trenger tilkobling",
     "unpublishTitle": "Avpublisere «{{name}}»?",
     "unpublishDescription": "Leserne mister tilgangen til siden og den publiserte historikken.",

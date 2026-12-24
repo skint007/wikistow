@@ -57,8 +57,16 @@ export const copyMessage = (error: unknown, copy: boolean, tried: boolean | 'dro
 
 const UNPUBLISH_REFUSED = ['stale-head', 'permission-version', 'forbidden', 'not-found'] as const;
 
+/**
+ * Unpublish refused, unsent, for a Publish of the page waiting on this
+ * device, which would publish it again after (#1313): `message` is the hint
+ * its control shows then.
+ */
+export class PublishFirst extends Error {}
+
 /** A short message for a failed unpublish. */
 export function unpublishMessage(error: unknown): string {
+  if (error instanceof PublishFirst) return error.message;
   if (error instanceof ApiError)
     return has(UNPUBLISH_REFUSED, error.code)
       ? say(`unpublish.${error.code}`)

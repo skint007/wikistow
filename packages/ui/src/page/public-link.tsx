@@ -21,7 +21,8 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { installationQuery } from '../api';
 import { errorMessage } from '../errors';
-import { publicLinksQuery, revisionQuery, treeQuery } from '../data/queries';
+import { publicLinksQuery, treeQuery } from '../data/queries';
+import { useRevisionQuery } from '../data/trust-now';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { i18n, useT } from '../i18n';
 import { useClient } from '../vault/store';
@@ -85,7 +86,7 @@ function FromOtherPages({ markdown }: { markdown: string | null | undefined }) {
 function usePublishedMarkdown(page: pageOperations.PageRef, head: RevisionId | null | undefined) {
   const ctx = useClient();
   const { data, isError } = useQuery({
-    ...revisionQuery(ctx, page, 'published', head ?? ('' as RevisionId)),
+    ...useRevisionQuery(ctx, page, 'published', head ?? ('' as RevisionId)),
     enabled: !!head,
   });
   if (head === undefined) return { markdown: null, settled: false };
@@ -167,13 +168,14 @@ function LinkSteps({
   const opened = usePublishedMarkdown(page, publishedHead);
   // A version opened to upload that the note hadn't been worked out from, once shown.
   const [seen, setSeen] = useState<{ revisionId: RevisionId; markdown: string } | null>(null);
-  const published =
-    seen && (seen.revisionId !== publishedHead || opened.markdown === null)
-      ? { markdown: seen.markdown, settled: true }
-      : opened;
-  // The note was worked out from this version: the one opened, or one refused before.
+  const showsSeen = !!seen && (seen.revisionId !== publishedHead || opened.markdown === null);
+  const published = showsSeen ? { markdown: seen.markdown, settled: true } : opened;
+  // The note on screen was worked out from this version: only the one it
+  // shows, so a version published meanwhile never goes up under another's note.
   const noted = (revisionId: RevisionId) =>
-    seen?.revisionId === revisionId || (revisionId === publishedHead && opened.markdown !== null);
+    showsSeen
+      ? seen.revisionId === revisionId
+      : revisionId === publishedHead && opened.markdown !== null;
   const refresh = useRefreshLinks(page);
   const { busy, error, run } = useAction(publicLinkMessage);
   // What's running, said as it goes.

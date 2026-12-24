@@ -21,7 +21,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
-import { atFurtherJoin, sharedPage } from './support/live.ts';
+import { atFurtherJoin, losingLeave, sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { type Person } from './support/sharing.ts';
 
@@ -1380,8 +1380,9 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
   /**
    * A window whose file change has its further join's first `kind` message
    * refused, as by a server asking it to slow down; as it waits to send it
-   * again, the page moves to another region. `sent` lists the seq of each
-   * such message sent.
+   * again, the page moves to another region. Its leave is lost, so its
+   * further join is still there. `sent` lists the seq of each such message
+   * sent.
    */
   async function refusedOnce(kind: 'update' | 'saved') {
     const { owner, page } = await sharedPage(t);
@@ -1411,6 +1412,7 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
         return api.call(route, ...args);
       }) as typeof api.call;
       ports.ctx = { ...ports.ctx, api: { ...api, call } };
+      ports.live = { ...ports.live, fetch: losingLeave(owner.browser.fetch) };
     });
     type(mine, 'Typed.\n');
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
@@ -1433,8 +1435,7 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
 
   it('sends a Saved notice again after such a stop, as its change is in', async () => {
     const { went, sent } = await refusedOnce('saved');
-    // Its further join still there: in process, the stopped window's leave
-    // never reaches the server, as a `keepalive` body can't be sent.
+    // Its further join is still there, so the notice goes in.
     expect(went).toBe(true);
     expect(sent).toEqual([3, 3]);
   });

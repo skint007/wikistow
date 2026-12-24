@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ComponentType 
 import { createPortal } from 'react-dom';
 import { useNotKept } from '../data/connection';
 import { useT } from '../i18n';
-import { pageQuery, revisionQuery, treeQuery } from '../data/queries';
+import { pageQuery, treeQuery } from '../data/queries';
+import { useRevisionQuery } from '../data/trust-now';
 import { Markdown } from '../page/markdown';
 import { useClient } from '../vault/store';
 import type { PluginLocation } from './location';
@@ -116,7 +117,7 @@ function InVersion({
   const ctx = useClient();
   const ref = { spaceId: page.spaceId, pageId: page.pageId };
   const { data: revision, isPending } = useQuery(
-    revisionQuery(ctx, ref, named.audience, named.revision),
+    useRevisionQuery(ctx, ref, named.audience, named.revision),
   );
   if (isPending) return null;
   // One that can't be read draws without its files.

@@ -478,8 +478,10 @@ const writing = new WeakMap<ClientContext['contacts'], Promise<unknown>>();
  * Write the pins this session made, any changes queued in `ctx.contacts`,
  * and `changes`, as the next version of the contacts record (section 8.6).
  * With `holds` the write is confirmed (`writeContacts`); with `confirm`, it
- * is confirmed to hold every change it wrote. If it fails, every change
- * stays queued for the next write.
+ * is confirmed to hold every change it wrote. If it fails, its plugin
+ * changes (`PluginChange`) are dropped, as the person was told they failed
+ * (#1386). The others stay queued for the next write, unless their caller
+ * takes them out (`follow.ts`).
  *
  * A pin the record already holds at other keys, as when another device saw
  * the person first, can never be written: it is dropped, the trust store
@@ -638,13 +640,21 @@ async function writeQueued(
           ? await withoutConflictingPins(ctx, all).catch(() => null)
           : null;
       if (!kept) {
-        ctx.contacts.pending = [...all, ...ctx.contacts.pending];
+        ctx.contacts.pending = [
+          ...all.filter((change) => !isPluginChange(change)),
+          ...ctx.contacts.pending,
+        ];
         throw error;
       }
       all = kept;
     }
   }
 }
+
+const isPluginChange = (change: ContactsChange) =>
+  change.kind === 'plugin-approve' ||
+  change.kind === 'plugin-change' ||
+  change.kind === 'plugin-remove';
 
 // The changes left once every pin the stored record disagrees with is
 // dropped, with the book and trust store reloaded from that record; or

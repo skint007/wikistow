@@ -1,5 +1,7 @@
 import {
   agentOperations,
+  checkedNow,
+  checkedUnder,
   groupOperations,
   keptOperations,
   movedOperations,
@@ -196,6 +198,12 @@ export async function loadPageInfo(ctx: ClientContext, pageId: PageId) {
  * Revision content never changes; write regions must be opened fresh. It is
  * kept per page, so another page's revision named in `?rev=` is fetched (and
  * refused) rather than shown from the cache.
+ *
+ * It is kept per `trustAt` too, what this app trusts as it is asked for
+ * (`TrustStore.narrowed`), so once that narrows, as after **Not them?**,
+ * nothing gets what was checked before: it is opened again, and one that is
+ * refused, or doesn't load, has no text to show (#1554, `checkedNow`). What
+ * draws a version asks with `useRevisionQuery`, which hears of it.
  */
 export const revisionQuery = (
   ctx: ClientContext,
@@ -203,14 +211,18 @@ export const revisionQuery = (
   /** Which version the view expects; one from the other audience is refused. */
   audience: 'draft' | 'published',
   revisionId: RevisionId,
+  trustAt: number = ctx.trust.narrowed,
 ) =>
   queryOptions({
-    queryKey: [PLAIN, 'revision', page.spaceId, page.pageId, audience, revisionId],
+    queryKey: [PLAIN, 'revision', page.spaceId, page.pageId, audience, revisionId, trustAt],
     // Kept versions open from the device, online and offline, before the
     // server is asked; offline, one that isn't kept is `NotKept`.
     queryFn: async () => {
       try {
-        return await pageOperations.openRevisionOf(ctx, page, audience, revisionId);
+        return await checkedNow(
+          () => ctx.trust,
+          () => pageOperations.openRevisionOf(ctx, page, audience, revisionId),
+        );
       } catch (error) {
         if (!connection.get().online && noAnswer(error)) throw new keptOperations.NotKept();
         throw error;
@@ -218,6 +230,16 @@ export const revisionQuery = (
     },
     staleTime: Infinity,
   });
+
+/**
+ * `keepPreviousData` for a query kept per what this app trusts, the last of
+ * its key (`revisionQuery`, `versionChangesQuery`): the version before stays
+ * while the next opens, but not one checked before trust last narrowed.
+ */
+export const keepChecked =
+  (trustNow: number) =>
+  <T>(previous: T | undefined, query: { queryKey: QueryKey } | undefined): T | undefined =>
+    query && checkedUnder(query.queryKey.at(-1) as number, trustNow) ? previous : undefined;
 
 /**
  * The space's pages with a public link that this person can see, for the
@@ -276,16 +298,22 @@ export const historyQuery = (ctx: ClientContext, page: pageOperations.PageRef) =
 
 /**
  * What each of the page's published versions `ids` changed while reading
- * (ADR 0008). The versions never change, so neither does this.
+ * (ADR 0008). The versions never change, so neither does this, but for
+ * whose are trusted: kept per `trustAt`, as `revisionQuery` is.
  */
 export const versionChangesQuery = (
   ctx: ClientContext,
   page: pageOperations.PageRef,
   ids: readonly RevisionId[],
+  trustAt: number = ctx.trust.narrowed,
 ) =>
   queryOptions({
-    queryKey: [PLAIN, 'version-changes', page.pageId, ids],
-    queryFn: () => pageOperations.versionChanges(ctx, page, ids),
+    queryKey: [PLAIN, 'version-changes', page.pageId, ids, trustAt],
+    queryFn: () =>
+      checkedNow(
+        () => ctx.trust,
+        () => pageOperations.versionChanges(ctx, page, ids),
+      ),
     staleTime: Infinity,
   });
 

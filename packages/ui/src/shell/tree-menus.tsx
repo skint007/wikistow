@@ -94,7 +94,7 @@ export function folderActions({
     action(shellText('treeMenu.newFolder'), 'new-folder', editing?.onNewFolder),
     action(shellText('treeMenu.rename'), 'rename', editing?.onRename),
     action(shellText('treeMenu.restyle'), 'rename', editing?.onRestyle),
-    action(shellText('treeMenu.sortByName'), 'server', editing?.onSortByName),
+    action(shellText('treeMenu.sortByName'), 'sort', editing?.onSortByName),
     ...orderingActions(editing?.ordering ?? null),
     action(shellText('treeMenu.move'), 'move', editing?.onMove),
     action(shellText('treeMenu.copy'), 'copy', editing?.onCopy),
@@ -171,7 +171,7 @@ export function pageActions(
     ),
     action(
       shellText('treeMenu.unpublish'),
-      'server',
+      'unpublish',
       when(info.heads.publishedHead !== null && info.canPublish, 'unpublish'),
     ),
     action(shellText('treeMenu.deletePage'), 'delete', when(deleter, 'delete'), true),

@@ -28,7 +28,8 @@ import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { meQuery } from '../api';
 import { contentChanged } from '../data/content-changed';
-import { pageQuery, revisionQuery } from '../data/queries';
+import { pageQuery } from '../data/queries';
+import { useRevisionQuery } from '../data/trust-now';
 import { errorMessage } from '../errors';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { useClient } from '../vault/store';
@@ -222,7 +223,7 @@ function FillTemplate({
   const latest = heads ? (heads.draftHead ?? heads.publishedHead) : undefined;
   const audience = heads?.draftHead ? 'draft' : 'published';
   const version = useQuery({
-    ...revisionQuery(ctx, { spaceId, pageId: page.id }, audience, latest ?? head),
+    ...useRevisionQuery(ctx, { spaceId, pageId: page.id }, audience, latest ?? head),
     enabled: Boolean(latest),
   });
   const [typed, setTyped] = useState<Record<string, string>>({});

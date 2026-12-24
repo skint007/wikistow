@@ -5,11 +5,13 @@ import {
   newContactsPayloads,
   newId,
   openSession,
+  pluginOperations,
   saveContacts,
   sealContacts,
   SpaceId,
   type ContactsChange,
 } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { directoryEntry } from '@wikistow/client/testing';
 import { contactsRoutes } from '@wikistow/contracts';
 import { schema } from '@wikistow/server';
@@ -86,6 +88,44 @@ describe('the contacts record', () => {
     expect(alice.ctx.contacts.pending).toEqual([]);
     const { shared } = (await openSession(alice.api, alice.vault)).contacts.book.payloads;
     expect(shared.spaceOwners.map((entry) => entry.spaceId)).toContain(accepted);
+  });
+
+  it('doesn’t make a plugin change that failed later, with the next write (#1386)', async () => {
+    const alice = await personWithVault(t);
+    const bob = await personWithVault(t);
+    const hash = 'a'.repeat(64);
+    for (const id of ['dusk', 'tally']) {
+      await pluginOperations.approvePlugin(alice.ctx, { id, hash, access: [] });
+    }
+    // The next write of her record is refused once, as with too many requests.
+    let refusals = 1;
+    const busy = {
+      ...alice.ctx,
+      api: {
+        ...alice.ctx.api,
+        call: (...args: Parameters<typeof alice.api.call>) =>
+          args[0] === contactsRoutes.putContacts && refusals-- > 0
+            ? Promise.reject(new ApiError(429, 'rate-limited', 'Slow down'))
+            : alice.ctx.api.call(...args),
+      },
+    } as typeof alice.ctx;
+    // A key pinned meanwhile goes in the same write, and does wait for the next.
+    alice.ctx.trust.use(directoryEntry(bob.vault.identity.public, 'Bob'));
+    // The write after it was asked for already, so nothing of the first may be left to it.
+    const removing = pluginOperations.removePlugin(busy, 'dusk');
+    const turningOff = pluginOperations.setPluginEnabled(busy, 'tally', false);
+    await expect(removing).rejects.toMatchObject({ status: 429 });
+    await turningOff;
+
+    expect(alice.ctx.contacts.pending).toEqual([]);
+    const later = await openSession(alice.api, alice.vault);
+    expect(
+      pluginOperations.listPluginApprovals(later).map(({ id, enabled }) => ({ id, enabled })),
+    ).toEqual([
+      { id: 'dusk', enabled: true },
+      { id: 'tally', enabled: false },
+    ]);
+    expect(later.trust.check(bob.vault.identity.public).kind).toBe('pinned');
   });
 
   it('is refused when someone else signs it, or it doesn’t follow the current one', async () => {

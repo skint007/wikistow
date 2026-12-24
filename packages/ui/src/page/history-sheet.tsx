@@ -1,5 +1,5 @@
 import type { pageOperations, ClientContext, RevisionId } from '@wikistow/client';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Fragment, useState } from 'react';
 import { Trans } from 'react-i18next';
@@ -12,7 +12,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AgentName, agentPersonName } from '../agents/agent-name';
-import { historyQuery, pageQuery, versionChangesQuery } from '../data/queries';
+import { historyQuery, keepChecked, pageQuery, versionChangesQuery } from '../data/queries';
+import { useTrustNow } from '../data/trust-now';
 import { errorMessage } from '../errors';
 import { useAvailability } from '../shell/availability';
 import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from './restore-draft';
@@ -72,14 +73,16 @@ export function HistorySheet({
   const [unfolded, setUnfolded] = useState<ReadonlySet<RevisionId>>(new Set());
   const shown = versions?.slice(0, listed) ?? [];
   // Only the versions listed are opened, each once.
+  const trustNow = useTrustNow(ctx);
   const { data: changes } = useQuery({
     ...versionChangesQuery(
       ctx,
       page,
       shown.map((version) => version.revisionId),
+      trustNow,
     ),
     enabled: open && shown.length > 0,
-    placeholderData: keepPreviousData,
+    placeholderData: keepChecked(trustNow),
   });
   const changeOf = (version: Version) => changes?.get(version.revisionId) ?? null;
   const isCurrent = (version: Version) =>
