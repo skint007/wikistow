@@ -8,11 +8,14 @@
 // the Page and Version screens use it, and every title the phone shows
 // from a version goes by it too (#1463).
 import { replaceEqualDeep, type Query, type QueryClient } from '@tanstack/react-query';
-import { checkedUnder, type TrustStore } from '@wikistow/client';
+import type { TrustStore } from '@wikistow/client';
+import { checkedUnder } from '@wikistow/client/trust-checked';
 import type { Tree } from './pages';
 
-// The rule itself is the client's, the web's too (#1554).
-export { checkedNow, checkedUnder } from '@wikistow/client';
+// The rule itself is the client's, the web's too (#1554). By its own path:
+// screens load this as the app starts, before libsodium is ready, and the
+// whole client library can't load until then (`sodium.ts`).
+export { checkedNow, checkedUnder } from '@wikistow/client/trust-checked';
 
 /** The session's trust store as it is now: confirming an offline unlock replaces it whole. */
 type Trust = () => Pick<TrustStore, 'narrowed'>;
