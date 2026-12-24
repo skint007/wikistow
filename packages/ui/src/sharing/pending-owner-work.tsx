@@ -109,16 +109,17 @@ export function useWorkAfterFollows(
  * At every unlock (protocol section 9.4): the client's `agentWork`, which
  * seals to this person's agents the key versions they lack and counts what
  * the note shows. A failure is kept as this app's message, for the note to
- * show; it is tried again at the next unlock.
+ * show; it is tried again at the next unlock, or sooner if it was `early`:
+ * run after the owner work had failed (`useAgentWork`).
  */
-const agentWorkQuery = (ctx: ClientContext) =>
+const agentWorkQuery = (ctx: ClientContext, early: boolean) =>
   queryOptions({
     queryKey: [PLAIN, 'agent-work'],
     queryFn: async () => {
       try {
-        return { failed: null, ...(await agentOperations.agentWork(ctx)) };
+        return { failed: null, early, ...(await agentOperations.agentWork(ctx)) };
       } catch (error) {
-        return { failed: agentMessage(error), offRecord: 0, toConfirm: 0 };
+        return { failed: agentMessage(error), early, offRecord: 0, toConfirm: 0 };
       }
     },
     staleTime: Infinity,
@@ -129,17 +130,21 @@ const agentWorkQuery = (ctx: ClientContext) =>
  * succeeded or not (#1390): one after the other, and never while the owner
  * work is worked out again after failing. Only when `ready`, as a
  * connection that dropped fails the owner work, and would fail this one
- * for the rest of the unlock.
+ * for the rest of the unlock. What failed them both may pass, as a server
+ * error does: failed after the owner work failed, it is tried once more
+ * when that succeeds.
  */
 export function useAgentWork(
   ctx: ClientContext,
   ready: boolean,
-  work: { isFetched: boolean; isFetching: boolean },
+  work: { isFetched: boolean; isFetching: boolean; isSuccess: boolean },
 ) {
-  const { data } = useQuery({
-    ...agentWorkQuery(ctx),
-    enabled: ready && work.isFetched && !work.isFetching,
-  });
+  const settled = ready && work.isFetched && !work.isFetching;
+  const { data, refetch } = useQuery({ ...agentWorkQuery(ctx, !work.isSuccess), enabled: settled });
+  const again = settled && work.isSuccess && !!data?.failed && data.early;
+  useEffect(() => {
+    if (again) void refetch({ cancelRefetch: false });
+  }, [again, refetch]);
   return data;
 }
 

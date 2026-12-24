@@ -30,8 +30,9 @@ const fake = vi.hoisted(() => ({
   follows: [] as unknown[],
   /** Answers a space's shares, as held. */
   shares: null as null | Promise<never[]>,
-  /** How often the agent work ran. */
+  /** How often the agent work ran, and how often it fails first. */
   agentWork: 0,
+  agentWorkFails: 0,
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -67,7 +68,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
     agentOperations: {
       ...actual.agentOperations,
       agentWork: async () => {
-        fake.agentWork++;
+        if (++fake.agentWork <= fake.agentWorkFails) throw new Error('500');
         return { offRecord: 0, toConfirm: 0 };
       },
     },
@@ -88,6 +89,7 @@ afterEach(() => {
   fake.follows = [];
   fake.shares = null;
   fake.agentWork = 0;
+  fake.agentWorkFails = 0;
 });
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -306,10 +308,13 @@ describe('the agent work', () => {
   async function note(client: QueryClient) {
     function Note({ ready }: { ready: boolean }) {
       const work = useQuery({ ...pendingOwnerWorkQuery(ctx, client), enabled: ready });
-      useAgentWork(ctx, ready, work);
-      return null;
+      const agents = useAgentWork(ctx, ready, work);
+      return (
+        <p>{`${ready ? 'online' : 'offline'}, ${work.status}, ${agents ? (agents.failed ? 'failed' : 'done') : 'none'}`}</p>
+      );
     }
-    const root = createRoot(document.createElement('div'));
+    const container = document.createElement('div');
+    const root = createRoot(container);
     unmounts.push(() => act(() => root.unmount()));
     const show = (ready: boolean) =>
       act(async () =>
@@ -320,9 +325,10 @@ describe('the agent work', () => {
         ),
       );
     await show(true);
-    return show;
+    /** What is on screen: the connection, the owner work and the agent work. */
+    const said = () => container.textContent;
+    return { show, said };
   }
-  const ownerWork = (client: QueryClient) => client.getQueryState([PLAIN, 'pending-owner-work']);
   /** The space list, held until it is answered or refused. */
   const held = () => {
     let settle = { answer: () => {}, fail: () => {} };
@@ -337,24 +343,45 @@ describe('the agent work', () => {
     const client = newClient();
     const spaces = held();
     fake.spaceLoads = [spaces.load];
-    await note(client);
+    const { said } = await note(client);
     await vi.waitFor(() => expect(fake.spacesLoaded).toBe(1));
     expect(fake.agentWork).toBe(0);
 
     await act(async () => spaces.fail());
-    await vi.waitFor(() => expect(fake.agentWork).toBe(1));
-    expect(ownerWork(client)?.status).toBe('error');
+    await vi.waitFor(() => expect(said()).toBe('online, error, done'));
+    expect(fake.agentWork).toBe(1);
+  });
+
+  it('runs once more when it failed too, and the owner work then succeeds', async () => {
+    const client = newClient();
+    fake.spaceLoads = [() => Promise.reject(new Error('500'))];
+    fake.agentWorkFails = 5;
+    const { said } = await note(client);
+    await vi.waitFor(() => expect(said()).toBe('online, error, failed'));
+    expect(fake.agentWork).toBe(1);
+
+    // The server is well again, as the person comes back to the tab.
+    const back = () =>
+      act(() => client.refetchQueries({ queryKey: [PLAIN, 'pending-owner-work'] }));
+    await back();
+    await vi.waitFor(() => expect(fake.agentWork).toBe(2));
+    // Failed after the owner work succeeded: it waits for the next unlock.
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+    await back();
+    await act(async () => {});
+    expect(fake.agentWork).toBe(2);
+    expect(said()).toBe('online, success, failed');
   });
 
   it('waits for the connection, and the owner work again, after a dropped one', async () => {
     const client = newClient();
     const [dropped, again] = [held(), held()];
     fake.spaceLoads = [dropped.load, again.load];
-    const show = await note(client);
+    const { show, said } = await note(client);
     await vi.waitFor(() => expect(fake.spacesLoaded).toBe(1));
     await show(false);
     await act(async () => dropped.fail());
-    await vi.waitFor(() => expect(ownerWork(client)?.status).toBe('error'));
+    await vi.waitFor(() => expect(said()).toBe('offline, error, none'));
     expect(fake.agentWork).toBe(0);
 
     await show(true);

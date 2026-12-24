@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   agentAccessLabel,
   agentMessage,
+  agentWorkAgain,
   agentWorkNote,
   agentWorkStarts,
   ago,
@@ -100,6 +101,17 @@ describe('agentWorkStarts', () => {
     expect(failed.starts()).toBe(true);
     for (const { stop } of [going, answered, failed]) stop();
     queries.clear();
+  });
+});
+
+describe('agentWorkAgain', () => {
+  it('runs once more when it failed after the owner work did, and that has succeeded since', () => {
+    const failed = new Error('500');
+    expect(agentWorkAgain({ failed, early: true }, true)).toBe(true);
+    expect(agentWorkAgain({ failed, early: true }, false)).toBe(false);
+    expect(agentWorkAgain({ failed, early: false }, true)).toBe(false);
+    expect(agentWorkAgain({ offRecord: 0, toConfirm: 0 }, true)).toBe(false);
+    expect(agentWorkAgain(undefined, true)).toBe(false);
   });
 });
 
