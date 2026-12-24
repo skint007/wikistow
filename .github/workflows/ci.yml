@@ -74,7 +74,14 @@ jobs:
   # The CLI's suite builds its bundle into a directory of its own and runs it there.
   # The restore drill runs scripts/backup.sh and restore.sh, which need the
   # Postgres client at the service's major version; trixie's is 17.
+  # Whole files over two runners, each with its own database. A file's tests
+  # run one after another, so none can end before its longest file.
   test-integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    name: test-integration (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     container: *node_image
     services:
@@ -93,8 +100,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends postgresql-client-17
-      - run: ./node_modules/.bin/vp test --project integration
+      - run: ./node_modules/.bin/vp test --project integration --shard="$SHARD"
         env:
+          SHARD: ${{ matrix.shard }}
           TEST_DATABASE_URL: ${{ env.POSTGRES_ADMIN_URL }}
 
   # The protocol vectors again, in real Chromium, so browser and Node must
@@ -219,7 +227,11 @@ jobs:
   # compiles its C++ (packages/sodium-native) or runs it: the unit tests
   # stand in for the native module. Not in the Node image, as the runner has
   # the Android SDK and the emulator needs its KVM.
+  # On a pull request, only when it changes something the app is built from
+  # (scripts/phone-changed.ts).
   mobile-android:
+    needs: changed-specs
+    if: needs.changed-specs.outputs.phone == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -415,11 +427,13 @@ jobs:
   # the merge commit against its first parent, the base branch; files in
   # e2e itself, not below it. `parts` is burn-in's matrix, from
   # scripts/burn-in.ts: up to five specs a part, of one project each. An
-  # empty list for any other run, or when no spec changed.
+  # empty list for any other run, or when no spec changed. `phone` is whether
+  # mobile-android runs, from scripts/phone-changed.ts: always for any other run.
   changed-specs:
     runs-on: ubuntu-24.04
     outputs:
       parts: ${{ steps.parts.outputs.parts }}
+      phone: ${{ steps.phone.outputs.phone }}
     steps:
       - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -438,6 +452,15 @@ jobs:
             git -c core.quotePath=false diff --name-only --diff-filter=d HEAD^1 HEAD -- ':(glob)apps/web/e2e/*.spec.ts' | node scripts/burn-in.ts
           else
             echo 'parts=[]' >> "$GITHUB_OUTPUT"
+          fi
+      # Deleted files too, and a moved one by both its names.
+      - id: phone
+        run: |
+          set -o pipefail
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | node scripts/phone-changed.ts
+          else
+            echo 'phone=true' >> "$GITHUB_OUTPUT"
           fi
 
   # Burn-in (docs/testing.md#burn-in): each changed spec five times over, with
@@ -826,16 +849,21 @@ jobs:
       ]
     runs-on: ubuntu-24.04
     steps:
-      # Every job passed. Burn-in may be skipped, but only when changed-specs
-      # passed and found no spec to burn in.
+      # Every job passed. Two may be skipped, but only when changed-specs
+      # passed and said so: burn-in with no spec to burn in, and
+      # mobile-android with nothing of the phone app's changed.
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$NEEDS" | jq -e '
-            (.["changed-specs"].result == "success" and .["changed-specs"].outputs.parts == "[]") as $none
+            .["changed-specs"] as $changed
+            | ($changed.result == "success" and $changed.outputs.parts == "[]") as $none
+            | ($changed.result == "success" and $changed.outputs.phone == "false") as $elsewhere
             | to_entries
-            | all(.value.result == "success" or (.key == "burn-in" and .value.result == "skipped" and $none))'
+            | all(.value.result == "success"
+                or (.key == "burn-in" and .value.result == "skipped" and $none)
+                or (.key == "mobile-android" and .value.result == "skipped" and $elsewhere))'
 
   # The server image, from the tested build, on a push to main or a release
   # tag. A main push is tagged `sha-` and the commit's first 8 characters,
