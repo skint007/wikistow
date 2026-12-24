@@ -41,6 +41,17 @@ import { shareLibrary, type Person } from './sharing.ts';
 
 type Page = { spaceId: SpaceId; pageId: PageId };
 
+/**
+ * `send`, with an app's leave lost on the way, as when its network drops:
+ * its join is still there for the server.
+ */
+export const losingLeave =
+  (send: Person['browser']['fetch']): Person['browser']['fetch'] =>
+  async (url, init) => {
+    if (url.endsWith('/leave')) throw new TypeError('Failed to fetch');
+    return send(url, init);
+  };
+
 /** An owner's library, its folder shared with an editor: the page the live tests edit together. */
 export async function sharedPage(t: TestApp) {
   const [owner, editor] = await Promise.all([personWithVault(t), personWithVault(t)]);

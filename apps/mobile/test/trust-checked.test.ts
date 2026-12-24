@@ -1,12 +1,11 @@
 // What the Page and Version screens show of signed text once whom the
-// phone trusts narrows (#1348): a load overtaken by a narrowing runs
-// again, and the pages on screen load again as it narrows.
+// phone trusts narrows (#1348): the pages on screen load again as it
+// narrows. The rule for one load is the client's (`trust-checked.test.ts` there).
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   askedUnder,
   checkedList,
-  checkedNow,
   checkedOf,
   checkedUnder,
   givenUpOnNarrowing,
@@ -31,40 +30,6 @@ function trust() {
     },
   };
 }
-
-describe('a load of signed text', () => {
-  it('ends checked under the keys trusted as it returns', async () => {
-    const store = trust();
-    const began: number[] = [];
-    const loaded = await checkedNow(
-      () => store,
-      async (trustAt) => {
-        began.push(trustAt);
-        // Narrowed while the first load ran, after its check.
-        if (began.length === 1) store.narrow();
-        return trustAt;
-      },
-    );
-    expect(began).toEqual([0, 1]);
-    expect(loaded).toBe(1);
-    expect(checkedUnder(loaded, store.narrowed)).toBe(true);
-    expect(checkedUnder(0, store.narrowed)).toBe(false);
-  });
-
-  it('fails as its load does, whatever trust did meanwhile', async () => {
-    const store = trust();
-    const busy = new Error('429');
-    await expect(
-      checkedNow(
-        () => store,
-        async () => {
-          store.narrow();
-          throw busy;
-        },
-      ),
-    ).rejects.toBe(busy);
-  });
-});
 
 describe('the pages on screen', () => {
   it('load again as trust narrows, and nothing else does', async () => {

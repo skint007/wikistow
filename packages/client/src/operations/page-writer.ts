@@ -267,6 +267,8 @@ export type PageWriter = {
    * to (`'waiting'`), or drop it with what's in it if it was made offline and
    * isn't sent yet (`'dropped'`). `dropChanges` drops the page's draft
    * waiting here first, which otherwise goes before, into the trash with it.
+   * A folder waits online too while a move in its space does, as one that
+   * takes something out of it (`OfflineQueue.movesWaiting`, #1306).
    */
   deleteNode(input: {
     spaceId: SpaceId;
@@ -306,7 +308,7 @@ export type PageWriter = {
  * offline (`isOnline`), and online too while what it writes on has a
  * change waiting, so it goes after: the page itself for a draft or a
  * file, the folder it goes in for a new page or folder, the folder or
- * page renamed or deleted.
+ * page renamed or deleted, and, for a folder deleted, any move in its space.
  */
 export function createPageWriter({
   queue,
@@ -627,7 +629,10 @@ export function createPageWriter({
     async deleteNode({ spaceId, nodeId, node, name, dropChanges = false }) {
       const own = dropChanges ? await queue?.entry(nodeId) : null;
       if (own?.kind === 'page' && !own.newPage) await queue?.discard(own);
-      const device = await onDevice(nodeId);
+      const device =
+        (await onDevice(nodeId)) ??
+        // A folder's goes after the moves waiting, which may take something out of it.
+        (node === 'folder' && (await queue?.movesWaiting(spaceId)) ? queue : null);
       if (device) return device.delete({ spaceId, id: nodeId, node, name });
       try {
         await server.deleteNode({ spaceId, nodeId });

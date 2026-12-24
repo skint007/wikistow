@@ -1,9 +1,13 @@
 import {
+  generateIdentity,
+  IdentityId,
+  InstallationId,
   newPayload,
   propertyData,
   RevisionId,
   searchOperations,
   splitFrontmatter,
+  TrustStore,
   type ClientContext,
   type FolderId,
   type PageId,
@@ -27,6 +31,7 @@ import { revisionQuery, searchProgressKey, treeQuery } from '../src/data/queries
 import { FolderView } from '../src/folder/folder-view.tsx';
 import type { SaveProperty } from '../src/folder/use-cell-edits.ts';
 import { PLAIN, vaultStore } from '../src/vault/store.ts';
+import { settle } from './settle.ts';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -39,6 +44,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const ctx = {
   installationId: 'install',
   identity: { boxSecretKey: new Uint8Array(32) },
+  trust: new TrustStore(InstallationId.parse('test-installation')),
   revisions: { generation: 0, get: () => undefined },
   api: { call: () => new Promise(() => {}) },
 } as unknown as ClientContext;
@@ -323,6 +329,26 @@ describe('a folder’s view', () => {
     await expect
       .poll(() => document.activeElement?.getAttribute('aria-label'))
       .toBe('Add to Tags of Tomato soup');
+  });
+
+  it('keeps what is typed into a list while whom the app trusts narrows', async () => {
+    const { container, queryClient } = await mount([SOUP]);
+    const add = () =>
+      container.querySelector<HTMLInputElement>('input[aria-label="Add to Tags of Tomato soup"]');
+    const field = add()!;
+    await userEvent.click(field);
+    await userEvent.keyboard('din');
+    // As a contact's key declined, or followed to a new one, and the row then drawn again:
+    // it keeps the version it was drawn with.
+    const other = generateIdentity({ id: IdentityId.parse('someone'), kind: 'human' }).public;
+    await act(async () => {
+      ctx.trust.declineKey(other);
+      queryClient.setQueryData(treeQuery(ctx, SPACE).queryKey, treeOf([SOUP], 'editor') as never);
+      queryClient.setQueryData([PLAIN, 'search-index'], indexOf([SOUP]));
+    });
+    await settle(20, { act: true });
+    expect(add()).toBe(field);
+    expect(field.value).toBe('din');
   });
 
   it('saves edits to one page in turn, each on the one before, keeping the keyboard where it went', async () => {

@@ -1397,7 +1397,9 @@ async function checksOut(
  * opened as `draft`, so it isn't fetched again: it counts only if it is
  * this page's draft `expected.draftHead`. `copies` are copies of its
  * attachments the caller sealed for readers from the files themselves and
- * uploaded, by attachment ID (`resealAll`).
+ * uploaded, by attachment ID (`resealAll`). `sending` runs before each try
+ * of its request, once all before it is done: a throw leaves it unsent.
+ * `requestFailed` hears each try fail.
  */
 export async function publishPage(
   ctx: ClientContext,
@@ -1410,6 +1412,8 @@ export async function publishPage(
     revisionId: sent,
     draft: given,
     copies,
+    sending,
+    requestFailed,
   }: {
     expected?: {
       draftHead: RevisionId;
@@ -1422,6 +1426,8 @@ export async function publishPage(
     revisionId?: RevisionId;
     draft?: OpenedRevision;
     copies?: ReadonlyMap<AttachmentRef['id'], AttachmentRef>;
+    sending?: () => Promise<void>;
+    requestFailed?: (error: unknown) => void;
   } = {},
 ): Promise<Written> {
   const generation = ctx.revisions.generation;
@@ -1493,10 +1499,16 @@ export async function publishPage(
       target: seen === undefined ? target : { ...target, permissionVersion: seen },
       revisionId,
     });
-    const result = await ctx.api.call(pageRoutes.publish, {
-      params: { pageId: page.pageId },
-      body: { ...commit, expectedPublishedHead: heads.publishedHead },
-    });
+    await sending?.();
+    const result = await ctx.api
+      .call(pageRoutes.publish, {
+        params: { pageId: page.pageId },
+        body: { ...commit, expectedPublishedHead: heads.publishedHead },
+      })
+      .catch((error: unknown) => {
+        requestFailed?.(error);
+        throw error;
+      });
     cacheWritten(ctx, commit, payload, generation);
     return { ...result, payload };
   });

@@ -175,7 +175,7 @@ const renameMessage = (caught: unknown) =>
  * Rename `page` to `title`: in the editor of its draft view, if this tab
  * shows one; else on this device offline, or online after the page's
  * other changes made while reading (`inTurn`), falling back to the device
- * when the server doesn't answer before anything was sent.
+ * when the server doesn't answer before the save was sent.
  */
 async function rename(
   ctx: ClientContext,
@@ -214,7 +214,7 @@ async function rename(
   return renamed;
 }
 
-/** The server's side of `renamePage`; `wrote` is told before anything is sent that may land. */
+/** The server's side of `renamePage`; `wrote` is told once its save landed or may have (`renameOperations`). */
 function onlineOperations(
   ctx: ClientContext,
   queryClient: QueryClient,
