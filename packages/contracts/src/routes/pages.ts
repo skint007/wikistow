@@ -289,13 +289,17 @@ export const purgeTrash = {
   response: z.strictObject({ ok: z.literal(true) }),
 } as const satisfies RouteDef;
 
-/** How many items one Empty trash names at most; an app with more sends the rest after. */
-export const MAX_EMPTIED = 10_000;
+/**
+ * How many items one Empty trash names at most: what a request's 1 MB holds.
+ * With more, the app names the first of its list, and the rest stay listed.
+ */
+export const MAX_EMPTIED = 25_000;
 
 /**
  * Empty trash (space owners): delete for good the items `trashIds` names,
- * those the person saw when they were asked. What is no longer in the trash,
- * or isn't the caller's to delete, is passed over. An app from before
+ * those the person saw when they were asked, each with everything under it,
+ * what was deleted from there before it included. What is no longer in the
+ * trash, or isn't the caller's to delete, is passed over. An app from before
  * `trashIds` sends `spaceId` instead: everything in that space's trash as
  * the request comes, or, with null, in all of the caller's. Never both, and
  * an app that has `trashIds` sends no `spaceId`: a server from before them

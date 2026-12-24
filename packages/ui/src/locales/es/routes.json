@@ -340,7 +340,7 @@
     "emptySpaceTitle": "¿Vaciar la papelera de «<name/>»?",
     "emptyAllTitle": "¿Vaciar la papelera?",
     "purgeBody": "Se borra con todo lo que contenía, cada versión y cada adjunto. No se puede deshacer.",
-    "emptyBody": "Se borra todo lo que contiene, con cada versión y cada adjunto. No se puede deshacer.",
+    "emptyBody": "Se borra todo lo que aparece ahora en ella, con cada versión y cada adjunto. No se puede deshacer.",
     "serverTooOld": "Este servidor necesita una actualización para que la app pueda vaciar su papelera, así que no se ha borrado nada. Aún puedes borrar cada elemento para siempre.",
     "deleteForGood": "Borrar para siempre",
     "aFolder": "Una carpeta",
