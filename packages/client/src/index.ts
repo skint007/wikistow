@@ -110,6 +110,7 @@ export * as pageMerge from './merge/index.ts';
 export * from './operations/page-writer.ts';
 export {
   QueueClosed,
+  PublishSending,
   QueueReadFailed,
   type KeptLive,
   type QueuedPage,

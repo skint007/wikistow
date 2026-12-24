@@ -241,6 +241,7 @@
     "unpublish": "Dépublier…",
     "publishWaits": "La publication attend d’être envoyée",
     "cancel": "Annuler",
+    "publishSending": "La page est peut-être déjà en cours de publication, l’annulation n’est donc plus possible. Une fois la page publiée, vous pourrez la dépublier.",
     "needsConnection": "Nécessite la connexion",
     "unpublishTitle": "Dépublier « {{name}} » ?",
     "unpublishDescription": "Les lecteurs perdent l’accès à la page et à son historique publié.",

@@ -75,6 +75,16 @@ export function publishFailedText(words: Words, failure: QueueFailure): string {
   return `${said.publishNotSent} ${failure.message}`.trim();
 }
 
+/**
+ * Why a Publish waiting here wasn't let go of: one that may already be on
+ * its way to readers isn't cancelled (`PublishSending`, #1310), told by its
+ * name, as the client's root loads only once libsodium is ready.
+ */
+export const letGoMessage = (words: Words, error: unknown): string =>
+  error instanceof Error && error.name === 'PublishSending'
+    ? words.pagePublish.publishSending
+    : words.pagePublish.generic;
+
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : null);
 
 /** Why Publish failed, in the phone's words, as the web says it (`errorMessage`). */

@@ -1,6 +1,7 @@
 import {
   draftLinkTargets,
   pageOperations,
+  PublishSending,
   type ClientContext,
   type DraftWriter,
   type KeptLive,
@@ -242,7 +243,13 @@ export function appPorts(
       const publish = entries.find((entry) => entry.kind === 'publish');
       // One on its way is the server's to take or refuse.
       if (!publish || publish.sending || !choices) return false;
-      await choices.discard({ kind: 'publish', id: page.pageId });
+      try {
+        await choices.discard({ kind: 'publish', id: page.pageId });
+      } catch (error) {
+        // On its way since it was read.
+        if (error instanceof PublishSending) return false;
+        throw error;
+      }
       return true;
     },
     async openDraft(revisionId) {

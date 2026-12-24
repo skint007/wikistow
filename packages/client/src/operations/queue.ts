@@ -784,6 +784,17 @@ export class QueueReadFailed extends Error {
   }
 }
 
+/**
+ * A queued Publish whose own request may have gone already, which `discard`
+ * doesn't let go of: it may reach readers all the same (#1310).
+ */
+export class PublishSending extends Error {
+  constructor() {
+    super('This may already be publishing, so it can’t be cancelled now');
+    this.name = 'PublishSending';
+  }
+}
+
 /** What `OfflineQueue.saveDraft` saves. */
 type DraftSave = {
   page: PageRef;
@@ -2238,6 +2249,9 @@ export class OfflineQueue {
   /**
    * Forget a change, as the person chose: with `version`, only the page's
    * change as it was then, never one saved into since, as in another tab.
+   * Not a publish whose own request may have gone (`publishUnderWay`,
+   * `PublishSending`): one still to save its draft first goes, as nothing
+   * publishes that draft without it.
    */
   async discard(key: QueueKey, { version }: { version?: number } = {}): Promise<void> {
     const entry = await this.#store.queueExclusive(async () => {
@@ -2245,6 +2259,7 @@ export class OfflineQueue {
       if (version !== undefined && entry?.kind === 'page' && entry.version !== version) {
         throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
       }
+      if (entry?.kind === 'publish' && publishUnderWay(entry)) throw new PublishSending();
       // Read before anything is written.
       const publish = entry?.kind === 'page' ? await this.#publish(entry.id) : null;
       if (entry?.kind === 'publish') await this.#handOver(entry);
@@ -2917,6 +2932,13 @@ export class OfflineQueue {
     // it: one pressed again while it went holds none, its own to send, and
     // is never stopped for the one it took the place of (#1156, #1195).
     const stop = (failure: QueueFailure) => this.#stopPublishAsSent(recorded, failure, sending);
+    // Whether its request may have gone, before this round, or as its own
+    // answers in this one say. Known not to have, its try goes, so the
+    // person can cancel it while nothing is on its way (#1310).
+    let unsure = entry.sending !== null;
+    const waits = async () => {
+      if (!unsure) await this.#unrecordPublish(recorded, sending.revisionId);
+    };
     // Its files, sealed again for readers, may pass the server's upload
     // limit. It isn't waited out here: a publish withdrawn or replaced
     // meanwhile would still upload its files, which count against the
@@ -2959,14 +2981,29 @@ export class OfflineQueue {
           // The entry as recorded: one published again meanwhile says what it ticked, or nothing.
           ...(recorded.change && { change: recorded.change }),
           ...(read && { read }),
+          // Its files up, maybe after a while: sent only if still this try,
+          // not one published again, or its page deleted here, meanwhile.
+          sending: async () => {
+            const still = await this.#store.queueExclusive(() =>
+              this.#publishAsSent(recorded, sending),
+            );
+            if (this.#closed) throw new QueueClosed();
+            if (!still) throw new TryWithdrawn();
+          },
+          requestFailed: (error) => {
+            unsure = mayStillHaveLanded(unsure, error);
+          },
         });
       }
     } catch (error) {
-      // Its request never went: it waits as it is, under its ID.
+      // What took its place is the next round's.
+      if (error instanceof TryWithdrawn) return;
       const later = error instanceof ApiError && error.code === 'rate-limited' ? limited : null;
-      if (later !== null) return { later };
       const failure = failureOf(error);
-      if (!failure) return 'offline';
+      if (later !== null || !failure) {
+        await waits();
+        return later !== null ? { later } : 'offline';
+      }
       return stop(failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
     }
     await this.#store.queueExclusive(async () => {
@@ -3911,6 +3948,13 @@ const publishesFirst = (publish: QueuedPublish | undefined, change: QueuedPage):
  */
 const typedAfter = (publish: QueuedPublish, change: QueuedPage): boolean =>
   publish.draft !== null && publish.draft.version < change.version && change.sending === null;
+
+/**
+ * Whether `publish`'s own request may be on its way to readers, or have
+ * landed, its answer lost: it holds a try, with no draft left to save first.
+ */
+const publishUnderWay = (publish: QueuedPublish): boolean =>
+  publish.failure === null && publish.draft === null && publish.sending !== null;
 
 /**
  * Whether `publish`, stopped, may go if the person tries it again: its

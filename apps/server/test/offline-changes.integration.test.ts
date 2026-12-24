@@ -14,6 +14,7 @@ import {
   openSession,
   positionBetween,
   positionsBetween,
+  PublishSending,
   QueueReadFailed,
   replaceKeysOperations as replaceKeys,
   FolderId as FolderIdSchema,
@@ -1355,8 +1356,8 @@ describe('changes made offline', () => {
       const [publish, ...rest] = await queue.entries();
       expect(rest, when).toEqual([]);
       expect(publish, when).toMatchObject({ kind: 'publish', failure: null });
-      const recorded = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
-      expect(recorded, when).toBeDefined();
+      // Its request never went, so it holds no try, and can be cancelled (#1310).
+      expect(publish, when).toMatchObject({ sending: null });
       expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead, when).toBeNull();
 
       // Meanwhile, the person withdraws it, or the page is published online
@@ -1377,8 +1378,8 @@ describe('changes made offline', () => {
       }
       const { heads } = await pages.loadPage(ctx, page.pageId);
       if (when === 'waited') {
-        // Under the ID it was recorded with, its files sealed again.
-        expect(heads.publishedHead, when).toBe(recorded);
+        // Its files sealed again.
+        expect(heads.publishedCount, when).toBe(1);
         expect(asked, when).toHaveLength(2);
         expect(await queue.entries(), when).toEqual([]);
         const opened = await pages.openRevisionOf(ctx, page, 'published', heads.publishedHead!);
@@ -4949,6 +4950,100 @@ describe('moves and publishes made offline', () => {
       message: expect.stringContaining('public link'),
     });
     expect((await published(ctx, page))?.count).toBe(1);
+  });
+
+  /** `ctx`, running `then` once, as its first request to `path` goes, answered as `answer` says. */
+  const meeting = (
+    { ctx, person }: Pick<Awaited<ReturnType<typeof device>>, 'ctx' | 'person'>,
+    path: string,
+    then: () => Promise<void>,
+    answer: (real: () => Promise<Response>) => Promise<Response> = (real) => real(),
+  ) => {
+    const asked: string[] = [];
+    let met = false;
+    const meets: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          asked.push(at);
+          const real = () => person.browser.fetch(url, init);
+          if (at !== path || met) return real();
+          met = true;
+          await then();
+          return answer(real);
+        },
+      }),
+    };
+    return { ctx: meets, asked, met: () => met };
+  };
+  const publishPath = (page: pages.PageRef) =>
+    pageRoutes.publish.path.replace(':pageId', page.pageId);
+  const linksPath = (page: pages.PageRef) =>
+    publicLinkRoutes.list.path.replace(':spaceId', page.spaceId);
+
+  it('never let go of a publish on its way, from before its request until its answer is known (#1310)', async () => {
+    for (const path of [linksPath, publishPath]) {
+      const on = await device();
+      const { queue, page, based } = on;
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      const cancelling = meeting(on, path(page), async () => {
+        await expect(queue.discard({ kind: 'publish', id: page.pageId })).rejects.toBeInstanceOf(
+          PublishSending,
+        );
+      });
+      expect(await queue.send(cancelling.ctx)).toBe('sent');
+      expect(cancelling.met()).toBe(true);
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(on.ctx, page)).toMatchObject({ count: 1 });
+    }
+
+    // Its answer lost, it may be on the server: only the next send says.
+    const { ctx, queue, page, based, losing } = await device();
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    expect(await queue.send(losing(publishPath(page)))).toBe('offline');
+    await expect(queue.discard({ kind: 'publish', id: page.pageId })).rejects.toBeInstanceOf(
+      PublishSending,
+    );
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ count: 1 });
+  });
+
+  it('let go of a publish whose request never went, or was refused as signed out (#1310)', async () => {
+    const lost = () => Promise.reject(new TypeError('Lost'));
+    const signedOut = async () =>
+      Response.json({ error: { code: 'unauthenticated', message: 'Sign in' } }, { status: 401 });
+    for (const [path, answer] of [
+      [linksPath, lost],
+      [publishPath, signedOut],
+    ] as const) {
+      const on = await device();
+      const { ctx, queue, page, based } = on;
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      const failing = meeting(on, path(page), async () => {}, answer);
+      expect(await queue.send(failing.ctx)).toBe('offline');
+      expect(failing.met()).toBe(true);
+      expect(await queue.entries()).toMatchObject([
+        { kind: 'publish', failure: null, sending: null },
+      ]);
+      await queue.discard({ kind: 'publish', id: page.pageId });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await published(ctx, page)).toBeNull();
+    }
+  });
+
+  it('send no publish of a page deleted here while the publish was got ready (#1310)', async () => {
+    const on = await device();
+    const { queue, page, based, spaceId } = on;
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    const deleting = meeting(on, linksPath(page), async () => {
+      await queue.delete({ spaceId, id: page.pageId, node: 'page', name: 'Plan' });
+    });
+    expect(await queue.send(deleting.ctx)).toBe('sent');
+    expect(deleting.met()).toBe(true);
+    expect(deleting.asked).not.toContain(publishPath(page));
+    expect(await queue.entries()).toEqual([]);
   });
 
   it('leave a publish pressed again while the one it replaced is refused as it is, to publish next (#1156, #1195)', async () => {

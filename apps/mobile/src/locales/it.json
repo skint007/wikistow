@@ -241,6 +241,7 @@
     "unpublish": "Annulla pubblicazione…",
     "publishWaits": "La pubblicazione aspetta di essere inviata",
     "cancel": "Annulla",
+    "publishSending": "La pagina potrebbe essere già in corso di pubblicazione, quindi ora non si può annullare. Una volta pubblicata, puoi annullarne la pubblicazione.",
     "needsConnection": "Serve la connessione",
     "unpublishTitle": "Annullare la pubblicazione di “{{name}}”?",
     "unpublishDescription": "I lettori perdono l’accesso alla pagina e alla sua cronologia pubblicata.",
