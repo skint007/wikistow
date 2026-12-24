@@ -294,7 +294,7 @@ jobs:
           path: |
             ~/.cache/ccache
             ~/.gradle/caches/build-cache-1
-          key: android-compiled-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.js', 'apps/mobile/modules/**', 'packages/sodium-native/libsodium.json', 'packages/sodium-native/cpp/**', 'packages/sodium-native/android/**') }}
+          key: android-compiled-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.js', 'apps/mobile/modules/*/android/**', 'packages/sodium-native/package.json', 'packages/sodium-native/libsodium.json', 'packages/sodium-native/src/NativeWikistowSodium.ts', 'packages/sodium-native/cpp/**', 'packages/sodium-native/android/**') }}
           restore-keys: android-compiled-${{ runner.os }}-
       # ANDROID_HOME is the runner's own. Its default Java is older than the
       # Android build takes.
