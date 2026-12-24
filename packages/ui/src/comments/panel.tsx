@@ -811,7 +811,8 @@ function CommentBox({
       <ErrorLine error={error} />
       <div className="flex justify-end gap-2">
         {onCancel && (
-          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          // Not while sending: the box would go, and come back as if nothing were on its way.
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
             {t('common.cancel')}
           </Button>
         )}

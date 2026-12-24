@@ -76,6 +76,7 @@
   "errors": {
     "generic": "Noe gikk galt. Prøv igjen.",
     "notKept": "Dette er ikke lagret på denne enheten, så det kan ikke vises før du er tilkoblet igjen.",
+    "publishSending": "Siden er kanskje allerede i ferd med å bli publisert, så det kan ikke avbrytes nå. Når den er publisert, kan du avpublisere den.",
     "pageNotFound": "Denne siden finnes ikke, eller den er ikke delt med deg.",
     "pageNotKeptEveryPage": "Denne siden er ikke lagret på denne enheten. For å ha alle sider frakoblet, endre «{{setting}}» i Innstillinger.",
     "pageNotKept": "Denne siden er ikke lagret på denne enheten ennå, så den åpnes når du er tilkoblet igjen.",

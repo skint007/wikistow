@@ -241,6 +241,7 @@
     "unpublish": "公開を取り消す…",
     "publishWaits": "公開は送信待ちです",
     "cancel": "キャンセル",
+    "publishSending": "すでに公開中の可能性があるため、今はキャンセルできません。公開された後で、ページの公開を取り消せます。",
     "needsConnection": "接続が必要です",
     "unpublishTitle": "「{{name}}」の公開を取り消しますか？",
     "unpublishDescription": "閲覧者はこのページとその公開履歴にアクセスできなくなります。",

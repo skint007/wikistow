@@ -512,12 +512,17 @@ function useShownRevision(
 ) {
   const ctx = useClient();
   const shown = shownVersion(entry.revisionId, own);
+  // As checked when the row was first drawn, so a cell being typed in stays.
+  // Its values are the search index's, which goes by whom the app trusts on
+  // its own (#1559); a row drawn afresh is checked under who is trusted then.
+  const [trustAt] = useState(() => ctx.trust.narrowed);
   const { data } = useQuery(
     revisionQuery(
       ctx,
       { spaceId, pageId: entry.pageId },
       draft ? 'draft' : 'published',
       shown.revisionId,
+      trustAt,
     ),
   );
   const payload = data?.opened.kind === 'current' ? data.opened.payload : null;

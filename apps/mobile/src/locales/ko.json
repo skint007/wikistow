@@ -241,6 +241,7 @@
     "unpublish": "게시 취소…",
     "publishWaits": "게시가 전송을 기다리는 중",
     "cancel": "취소",
+    "publishSending": "이미 게시 중일 수 있어 지금은 취소할 수 없습니다. 게시된 뒤에 페이지 게시를 취소할 수 있습니다.",
     "needsConnection": "연결이 필요합니다",
     "unpublishTitle": "'{{name}}'의 게시를 취소할까요?",
     "unpublishDescription": "독자는 이 페이지와 게시 기록에 접근할 수 없게 됩니다.",
