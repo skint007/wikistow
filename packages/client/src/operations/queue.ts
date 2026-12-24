@@ -4028,49 +4028,51 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const parents = new Map<string, string | null>(
     [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
   );
-  // Whether `at`, or a folder it is in, is one `found` finds, with what was
-  // placed so far. Each folder once, as the server may give a tree with a loop (A2).
-  const under = (at: string | null | undefined, found: (id: string) => boolean): boolean => {
-    const seen = new Set<string>();
-    for (let node = at; node != null && !seen.has(node); node = parents.get(node)) {
-      if (found(node)) return true;
-      seen.add(node);
-    }
-    return false;
-  };
-  // What waits is placed in the order `#sendAll` sends it: the first whose
-  // folder is made already, each time, and nothing inside itself, whatever
-  // another device moved meanwhile (#1307).
-  const waiting = here.filter(
-    (entry): entry is QueuedFolder | QueuedPage | QueuedMove =>
-      // One the server has already, as when the answer that made it was
-      // lost, is listed where the server has it.
-      (madeOffline(entry) && !listed.has(entry.id)) ||
-      // Only a move on its way: a stopped one shows where the server has it.
-      (entry.kind === 'move' && entry.failure === null && listed.has(entry.id)),
-  );
-  const unmade = new Set<string>(waiting.filter(madeOffline).map((entry) => entry.id));
-  const moved = new Map<string, QueuedMove>();
-  for (;;) {
-    const ready = waiting.findIndex((entry) => !unmade.has(listedIn(entry) ?? ''));
-    // None is: folders made here went into each other, from two tabs, and
-    // are never sent (#1547). They aren't listed, nor what goes in them.
-    const [entry] = ready < 0 ? [] : waiting.splice(ready, 1);
-    if (!entry) break;
-    const parentId = listedIn(entry) ?? null;
-    if (madeOffline(entry)) {
-      unmade.delete(entry.id);
-      parents.set(entry.id, parentId);
-    } else if (
-      // Into a place the tree has. One whose destination is inside it by now
-      // stays where the server has it: sent so, it is refused.
-      (parentId === null || parents.has(parentId)) &&
-      !under(parentId, (id) => id === entry.id)
-    ) {
-      moved.set(entry.id, entry);
-      parents.set(entry.id, parentId);
-    }
+  const server = new Map(parents);
+  // One the server has already, as when the answer that made it was lost, is
+  // listed where the server has it.
+  for (const entry of here) {
+    if (madeOffline(entry) && !listed.has(entry.id)) parents.set(entry.id, parentOf(entry));
   }
+  // Only one on its way, into a place the tree has: a stopped one shows
+  // where the server has it.
+  const moved = new Map<string, QueuedMove>();
+  for (const entry of here) {
+    const { id } = entry;
+    if (entry.kind !== 'move' || entry.failure !== null || !listed.has(id)) continue;
+    if (entry.parentId !== null && !parents.has(entry.parentId)) continue;
+    moved.set(id, entry);
+    parents.set(id, entry.parentId);
+  }
+  // The folders `id` is in, each once, and whether they end at the top: not
+  // where they go round, in a loop.
+  const above = (id: string) => {
+    const folders = new Set<string>();
+    let node = parents.get(id);
+    while (node != null && !folders.has(node)) {
+      folders.add(node);
+      node = parents.get(node);
+    }
+    return { folders, ends: node == null };
+  };
+  // A move whose destination is inside its item by now, as another device
+  // moved it there meanwhile, would make a loop (#1307): the item stays where
+  // the server has it, the last moved first, as that one is sent last, and refused.
+  const putBack = (stays: (id: string) => boolean) => {
+    for (;;) {
+      const last = [...moved.values()]
+        .filter((entry) => stays(entry.id))
+        .reduce<QueuedMove | null>((a, b) => (a && a.at > b.at ? a : b), null);
+      if (!last) return;
+      moved.delete(last.id);
+      parents.set(last.id, server.get(last.id) ?? null);
+    }
+  };
+  putBack((id) => above(id).folders.has(id));
+  // Loops left hold no move: folders made here that two tabs moved into each
+  // other, never sent (#1547), or a server's own (A2). What was moved into
+  // one stays where the server has it, and what was made in one isn't listed.
+  putBack((id) => !above(id).ends);
   // In its new place, and where it goes there: where the person put it, or
   // where the server will, at the end of a folder with an order of its own.
   // Folders put in order here: their positions, by node, by folder (null: the top).
@@ -4115,7 +4117,7 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const folders: Tree['folders'] = [];
   const pages: Tree['pages'] = [];
   for (const entry of here) {
-    if (listed.has(entry.id) || !madeOffline(entry) || unmade.has(entry.id)) continue;
+    if (listed.has(entry.id) || !madeOffline(entry) || !above(entry.id).ends) continue;
     if (entry.kind === 'folder') {
       const region = regionUnder(entry.parentId);
       if (!region) continue;
@@ -4159,7 +4161,8 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const deleted = new Set<string>(
     here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
   );
-  const kept = (id: string): boolean => !under(id, (node) => deleted.has(node));
+  const kept = (id: string): boolean =>
+    !deleted.has(id) && ![...above(id).folders].some((folder) => deleted.has(folder));
   return {
     ...tree,
     folders: [

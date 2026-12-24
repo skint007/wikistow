@@ -227,6 +227,35 @@ describe('withQueued and a waiting move that would loop', () => {
     expect(placesOf(shown)).toEqual({ a: null, c: null, z: 'a', 'in-a': 'a' });
   });
 
+  it('puts back the later of two moves into each other, as two tabs can leave them', () => {
+    const loaded = treeOf(named('a', null), named('b', null));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      moveTo('a', 'b', 1),
+      moveTo('b', 'a', 2),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: 'b', b: null, 'in-a': 'a' });
+  });
+
+  it('shows a move into a folder made offline that was refused, in one moved out since', () => {
+    const loaded = treeOf(named('a', null), named('b', 'a'), named('c', null));
+    const refused = { ...madeIn('f', 'b', 1), failure: { kind: 'refused', message: 'Later' } };
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      refused as queueOperations.QueueEntry,
+      moveTo('a', 'f', 2),
+      moveTo('b', 'c', 3),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: 'f', b: 'c', c: null, f: 'b', 'in-a': 'a' });
+  });
+
+  it('shows the rest of a tree the server gives with a loop in it', () => {
+    const loaded = treeOf(named('a', null), named('b', 'c'), named('c', 'b'));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      moveTo('a', 'b', 1),
+      madeIn('d', null, 2),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: null, b: 'c', c: 'b', d: null, 'in-a': 'a' });
+  });
+
   it('ends on a tree the server gives with a loop in it', () => {
     const loaded = treeOf(named('a', null), named('b', 'c'), named('c', 'b'));
     const shown = queueOperations.withQueued(loaded, spaceId, [
