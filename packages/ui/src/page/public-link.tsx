@@ -6,7 +6,7 @@ import { publicLinkOperations, type pageOperations, type RevisionId } from '@wik
 import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Globe } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,7 +21,8 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { installationQuery } from '../api';
 import { errorMessage } from '../errors';
-import { publicLinksQuery, treeQuery } from '../data/queries';
+import { connection } from '../data/connection';
+import { dialogLinksQuery, publicLinksChanged, publicLinksQuery, treeQuery } from '../data/queries';
 import { useRevisionQuery } from '../data/trust-now';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { i18n, useT } from '../i18n';
@@ -102,8 +103,7 @@ function usePublishedMarkdown(page: pageOperations.PageRef, head: RevisionId | n
 function useRefreshLinks(page: pageOperations.PageRef) {
   const ctx = useClient();
   const queryClient = useQueryClient();
-  return () =>
-    queryClient.invalidateQueries({ queryKey: publicLinksQuery(ctx, page.spaceId).queryKey });
+  return () => publicLinksChanged(queryClient, publicLinksQuery(ctx, page.spaceId).queryKey);
 }
 
 /** The small globe that marks a page with a public link, in the tree and on the page. */
@@ -160,11 +160,11 @@ function LinkSteps({
 }) {
   const ctx = useClient();
   const { t } = useT('page');
-  // A link is offered, or offered to be turned on, only from an answer that
-  // has come and stands now: never from an earlier list while a check runs
-  // or after one failed, as the query keeps it then. A link turned off
-  // could be copied from it, and a public page be taken for private.
-  const links = useQuery({ ...publicLinksQuery(ctx, page.spaceId), refetchOnMount: 'always' });
+  // A link is offered, or offered to be turned on, only from this dialog's
+  // own answer, once it has come and stands: never from an earlier list
+  // while a check runs or after one failed. A link turned off could be
+  // copied from it, and a public page be taken for private.
+  const links = useQuery(dialogLinksQuery(ctx, page.spaceId, useId()));
   const listed = links.isSuccess && !links.isFetching ? links.data : undefined;
   // Unpublished while the dialog is open: it can have no link now.
   const { data: tree } = useQuery(treeQuery(ctx, page.spaceId));
@@ -253,7 +253,11 @@ function LinkSteps({
             {t('publicLink.close')}
           </Button>
           {failed && (
-            <Button disabled={busy} onClick={() => void links.refetch()}>
+            <Button
+              disabled={busy}
+              // Offline, asked whether the server is back first, as nothing goes until then.
+              onClick={() => void connection.check().then(() => links.refetch())}
+            >
               {t('publicLink.tryAgain')}
             </Button>
           )}

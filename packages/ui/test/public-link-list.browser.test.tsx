@@ -7,12 +7,13 @@ import {
   TrustStore,
   type UnlockedVault,
 } from '@wikistow/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, vi } from 'vite-plus/test';
 import { installationQuery } from '../src/api.ts';
-import { publicLinksQuery, treeQuery } from '../src/data/queries.ts';
+import { connection } from '../src/data/connection.ts';
+import { publicLinksChanged, publicLinksQuery, treeQuery } from '../src/data/queries.ts';
 import { PublicLinkDialog } from '../src/page/public-link.tsx';
 import { vaultStore } from '../src/vault/store.ts';
 import { pollActing } from './acting.ts';
@@ -55,6 +56,7 @@ const ctx = {
   trust: new TrustStore(InstallationId.parse('test-installation')),
 } as ClientContext;
 const page = { spaceId: 'garden' as SpaceId, pageId: 'seeds' as PageId };
+const LINKS = publicLinksQuery(ctx, page.spaceId).queryKey;
 const ON: Listed = [{ pageId: 'seeds', id: 'abc', live: true }];
 
 const queryClient = new QueryClient({
@@ -70,12 +72,12 @@ afterEach(() => {
 beforeAll(() => vaultStore.unlock(ctx, {} as UnlockedVault));
 
 /** The dialog, opened when the app had read `before` as the space's links. */
-async function open(before: Listed) {
+async function open(before?: Listed) {
   queryClient.setQueryData(installationQuery.queryKey, { origin: 'https://wiki.test' } as never);
   queryClient.setQueryData(treeQuery(ctx, page.spaceId).queryKey, {
     pages: [{ id: page.pageId, publishedHead: 'r1' as RevisionId }],
   } as never);
-  queryClient.setQueryData(publicLinksQuery(ctx, page.spaceId).queryKey, before as never);
+  if (before) queryClient.setQueryData(LINKS, before as never);
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -113,6 +115,50 @@ it('offers no link from an earlier list while it checks', async () => {
   await reply(0, (request) => request.answer([]));
   await pollActing(() => !!button('Turn on public link')).toBe(true);
   expect(address()).toBeUndefined();
+});
+
+it('offers no link from a list asked for before it opened', async () => {
+  // As the sidebar asks, slowly answered.
+  const stop = new QueryObserver(queryClient, publicLinksQuery(ctx, page.spaceId)).subscribe(
+    () => {},
+  );
+  expect(fake.asked).toHaveLength(1);
+  await open();
+  await pollActing(() => fake.asked.length).toBe(2);
+  await act(async () => fake.asked[0]!.answer(ON));
+  await pollActing(() => queryClient.getQueryData(LINKS)).toEqual(ON);
+  expect(address()).toBeUndefined();
+  expect(said()).toContain('Checking for a public link…');
+
+  await reply(1, (request) => request.answer([]));
+  await pollActing(() => !!button('Turn on public link')).toBe(true);
+  stop();
+});
+
+it('offers no link from its first list when the link changed before that came', async () => {
+  await open();
+  await pollActing(() => fake.asked.length).toBe(1);
+  // As the server's change notice does (`useTreeChanges`).
+  await act(() => {
+    void publicLinksChanged(queryClient, LINKS);
+    return Promise.resolve();
+  });
+  await pollActing(() => fake.asked.length).toBe(2);
+  await act(async () => fake.asked[0]!.answer(ON));
+  expect(address()).toBeUndefined();
+  await reply(1, (request) => request.answer([]));
+  await pollActing(() => !!button('Turn on public link')).toBe(true);
+});
+
+it('asks whether the server is back before it tries again', async () => {
+  await open([]);
+  connection.setProbe(async () => true);
+  connection.lost();
+  await reply(0, (request) => request.fail());
+  await press('Try again');
+  await reply(1, (request) => request.answer(ON));
+  expect(connection.get().online).toBe(true);
+  await pollActing(address).toBe('https://wiki.test/p/abc');
 });
 
 it('doesn’t offer to turn on a link it just turned on, when the links don’t load again', async () => {
