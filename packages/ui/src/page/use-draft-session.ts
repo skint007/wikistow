@@ -244,9 +244,9 @@ export function appPorts(
       // One on its way is the server's to take or refuse.
       if (!publish || publish.sending || !choices) return false;
       try {
-        await choices.discard({ kind: 'publish', id: page.pageId });
+        await choices.cancelPublish(page.pageId);
       } catch (error) {
-        // On its way since it was read.
+        // On its way, or sent, since it was read.
         if (error instanceof PublishSending) return false;
         throw error;
       }
