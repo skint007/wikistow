@@ -24,6 +24,7 @@ import { emptyProperties, joinPage } from '../properties';
 import { PropertiesEditor, type PropertyKeys } from '../properties-box';
 import type { Findable } from '../find/findable';
 import { useFindTarget } from '../find/find-bar';
+import type { Hold } from './hold';
 import { pastedFiles } from './pasted-files';
 import { PendingWork } from './pending-work';
 import { preloadSourceEditor, SourceEditor } from './source-editor';
@@ -159,6 +160,15 @@ export function PageEditor({
   // Text given that no editor shown holds yet, as the visual editor's
   // check of it runs: what the page holds until one does.
   const given = useRef<string | null>(null);
+  // Whether the visual editor can't show that text, in split, so its hold
+  // lasts until there's other text; and what waits for a hold to be over.
+  const stuck = useRef(false);
+  const waiters = useRef<((over: boolean) => void)[]>([]);
+  // The box the visual editor is in, out of reach while text is checked for
+  // it (`busy`), and whether the focus was in it then, to go back.
+  const visualBox = useRef<HTMLDivElement | null>(null);
+  const focusBack = useRef(false);
+  const here = useRef(false);
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // In split, the source editor beside the visual one, `surface`.
   const mirror = useRef<EditorSurfaceHandle | null>(null);
@@ -217,7 +227,7 @@ export function PageEditor({
     if (!handle) return;
     // In split, the source's text still being checked goes in once it is.
     if (modeNow.current !== 'split' || given.current === null) {
-      given.current = null;
+      release();
       // An edit the last surface reported as it went, after this one was drawn.
       if (handle.read() !== body.current) handle.replace(body.current);
     }
@@ -232,12 +242,52 @@ export function PageEditor({
     refind();
     if (handle && handle.read() !== body.current) handle.replace(body.current);
   });
+  /**
+   * Show the visual editor as busy and out of reach (`on`), as text given
+   * to it is checked off the page's thread: a key typed meanwhile would go
+   * nowhere, as it takes no edit. The focus goes back there after, unless
+   * the person went elsewhere.
+   */
+  const busy = (on: boolean) => {
+    const box = visualBox.current;
+    if (!box || box.inert === on) return;
+    const focused = document.activeElement;
+    if (on && focused instanceof HTMLElement && box.contains(focused)) {
+      focusBack.current = true;
+      focused.blur();
+    }
+    box.inert = on;
+    box.ariaBusy = on ? 'true' : null;
+    if (on || !focusBack.current) return;
+    focusBack.current = false;
+    if (!document.activeElement || document.activeElement === document.body)
+      surface.current?.focus();
+  };
+  /** Tell what waits for the visual editor's hold to be over that it is, or that it won't be (`Hold.over`). */
+  const tell = (over: boolean) => {
+    for (const waiter of waiters.current.splice(0)) waiter(over);
+  };
+  /** Hold `text` for the visual editor, which takes no edit until it has it. */
+  const holdFor = (text: string) => {
+    given.current = text;
+    stuck.current = false;
+  };
+  /** The visual editor has the text given: it takes edits again. */
+  const release = () => {
+    given.current = null;
+    stuck.current = false;
+    busy(false);
+    if (!liveHeld.current) tell(true);
+  };
   const setMode = (next: Shown) => {
     // The editor the page reads is going: text given now is for the next,
     // and a visual editor made next holds nothing back yet.
     if (mainOf(next) !== mainOf(modeNow.current)) {
       surface.current = null;
       liveHeld.current = false;
+      focusBack.current = false;
+      busy(false);
+      tell(false);
     }
     if (next !== 'split' && syncing.current) {
       clearTimeout(syncing.current.timer);
@@ -343,7 +393,7 @@ export function PageEditor({
    * and typing goes on in the source.
    */
   const syncVisual = (text: string, wait: number, now = false) => {
-    given.current = text;
+    holdFor(text);
     // Already on its way, it takes the newest text when it goes; but one
     // waiting to be read whole tries a block at a time first, again.
     const waiting = syncing.current;
@@ -384,7 +434,7 @@ export function PageEditor({
         tookTake.current = performance.now() - trying;
         lastShown.current = mine;
         if (given.current !== text) return;
-        given.current = null;
+        release();
         settle();
       };
       if (taking === true) return taken(++texts.current);
@@ -440,8 +490,14 @@ export function PageEditor({
             lastShown.current = mine;
             // Not yet made, it takes the page's text when it is.
             surface.current?.replace(text);
-            if (newest) settle();
+            if (newest) {
+              release();
+              settle();
+            }
           } else if (newest) {
+            stuck.current = true;
+            busy(false);
+            tell(false);
             setNote({ kind: 'held', reason: fidelity.reason });
             const focus = focusAt.current;
             focusAt.current = null;
@@ -451,6 +507,13 @@ export function PageEditor({
         onward(text);
       });
     };
+    // At once for text given as the person is there, so no key goes to the
+    // text it replaces.
+    if (now && wait === 0) {
+      run(true);
+      if (given.current !== null && !stuck.current) busy(true);
+      return;
+    }
     syncing.current = {
       timer: setTimeout(() => run(now), wait),
       run: () => run(true),
@@ -460,13 +523,15 @@ export function PageEditor({
 
   /**
    * In split, the source's text waiting for the visual editor, given now, as
-   * the person turns to it. It takes no key until it has it.
+   * the person turns to it. It's out of reach until it has it (`busy`).
    */
   const syncNow = () => {
     const waiting = syncing.current;
-    if (!waiting) return void (hurried.current ||= reading.current);
-    clearTimeout(waiting.timer);
-    waiting.run();
+    if (waiting) {
+      clearTimeout(waiting.timer);
+      waiting.run();
+    } else hurried.current ||= reading.current;
+    if (given.current !== null && !stuck.current) busy(true);
   };
 
   /**
@@ -488,8 +553,9 @@ export function PageEditor({
    * seconds, so it's given only text that passed. Meanwhile the page holds
    * `text`: shown at once while it's checked if `atOnce`, or if the visual
    * editor isn't there yet, as when turning to it; else the visual editor
-   * shows what it had, taking no edit (`holding`), and files uploaded
-   * meanwhile go after the text (`onFiles`).
+   * shows what it had, out of reach (`busy`), what was being pasted goes in
+   * after (`hold`), and files uploaded meanwhile go after the text
+   * (`onFiles`).
    */
   const give = (text: string, atOnce: boolean) => {
     // As the frontmatter alone changes, or a live session's binding put it in already.
@@ -500,7 +566,7 @@ export function PageEditor({
     // A cursor kept for the next editor was in other text.
     focusAt.current = null;
     body.current = text;
-    if (given.current !== null) given.current = text;
+    if (given.current !== null) holdFor(text);
     mirror.current?.replace(text);
     // In a live session, the visual editor takes `body` itself, by block
     // (ADR 0015 decision 3); once it's left, text given is checked as ever.
@@ -511,8 +577,8 @@ export function PageEditor({
       surface.current &&
       (modeNow.current === 'visual' || modeNow.current === 'split')
     ) {
-      given.current = null;
-      return surface.current.replace(text);
+      surface.current.replace(text);
+      return release();
     }
     // At once, as text typed in the source isn't, which is paced.
     if (modeNow.current === 'split') return syncVisual(text, 0, true);
@@ -522,16 +588,15 @@ export function PageEditor({
       else redraw();
       return;
     }
-    given.current = text;
+    holdFor(text);
     if (atOnce || !surface.current) return void show('visual', false);
     const ask = asked.current;
     const whole = () =>
       void check(text).then((fidelity) => {
         if (given.current !== text || ask !== asked.current) return;
         if (fidelity.visual) {
-          given.current = null;
           surface.current?.replace(text);
-          return;
+          return release();
         }
         asked.current++;
         setMode('source');
@@ -539,13 +604,14 @@ export function PageEditor({
       });
     // A block at a time if it can be; else checked whole first.
     const taking = surface.current.take?.(text) ?? false;
-    if (taking === true) return void (given.current = null);
+    if (taking === true) return release();
+    busy(true);
     if (taking === false) return whole();
     void taking
       .catch(() => false)
       .then((taken) => {
         if (given.current !== text || ask !== asked.current) return;
-        if (taken) given.current = null;
+        if (taken) release();
         else whole();
       });
   };
@@ -624,6 +690,7 @@ export function PageEditor({
             : null;
     if (modeNow.current === 'split') {
       liveHeld.current = true;
+      tell(false);
       return setNote(said(true));
     }
     if (modeNow.current !== 'visual') return;
@@ -639,6 +706,20 @@ export function PageEditor({
     liveHeld.current = false;
     if (modeNow.current === 'split') setNote(null);
   };
+  // What becomes of an edit the person began as the visual editor's hold did.
+  const hold: Hold = {
+    on: () => given.current !== null || liveHeld.current,
+    over() {
+      if (!hold.on()) return true;
+      if (liveHeld.current || stuck.current) return false;
+      return new Promise((resolve) => waiters.current.push(resolve));
+    },
+    // At the body's end, as files go, unless the page has closed.
+    lost: (markdown) => here.current && addAtEnd(markdown),
+    // In split, into the source at once: typed in before the visual editor
+    // reported it, the source's text would go over it.
+    placed: () => takeVisual(),
+  };
   // In a session, split's visual side takes the shared text from its
   // binding: the source's text waiting for it is the binding's to take. Out
   // of one, the split takes the source's text as it did.
@@ -649,7 +730,7 @@ export function PageEditor({
     if (syncing.current) clearTimeout(syncing.current.timer);
     syncing.current = null;
     if (given.current !== null) {
-      given.current = null;
+      release();
       if (shown === 'split') setNote(null);
     }
   }, [assist.live]);
@@ -668,12 +749,13 @@ export function PageEditor({
   });
 
   // The source's text still waiting goes nowhere once the editor has gone.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
       if (syncing.current) clearTimeout(syncing.current.timer);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const visualPassages = () => (given.current === null ? surface.current?.passages : undefined);
 
@@ -903,6 +985,7 @@ export function PageEditor({
           {mode !== 'source' && (
             <div
               key="visual"
+              ref={visualBox}
               // As the pointer comes, before a click, so a key typed there isn't left out.
               onPointerEnter={syncNow}
               onFocusCapture={(event) => {
@@ -912,7 +995,10 @@ export function PageEditor({
                 syncNow();
                 refind();
               }}
-              className={cn('min-h-0 min-w-0', mode === 'split' && note && 'opacity-60')}
+              className={cn(
+                'min-h-0 min-w-0 aria-busy:opacity-60',
+                mode === 'split' && note && 'opacity-60',
+              )}
             >
               {checking ? (
                 <BodyLoading text={body.current} />
@@ -923,7 +1009,7 @@ export function PageEditor({
                     assist.live && visualFrom.current !== null ? visualFrom.current : body.current
                   }
                   onUnfaithful={unfaithful}
-                  holding={() => given.current !== null || liveHeld.current}
+                  hold={hold}
                   onCantShow={cantShow}
                   onCanShow={canShow}
                   // Not over the source side's typing on its way to it, made

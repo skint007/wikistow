@@ -225,8 +225,14 @@ export class FormatWatch {
   // Whether the focus in the toolbar came there from the editor.
   #carried = false;
   readonly #listeners = new Set<() => void>();
+  // Whether the editor takes edits, or once it's known (`Hold.over`).
+  readonly #over: () => boolean | Promise<boolean>;
   // The selection shown while a form of the toolbar's has the focus (`hold`).
   readonly #held = new PluginKey<DecorationSet>();
+
+  constructor(over: () => boolean | Promise<boolean> = () => true) {
+    this.#over = over;
+  }
 
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -287,12 +293,20 @@ export class FormatWatch {
     this.#update(this.#view?.state ?? null);
   }
 
-  /** Run `command` on the editor, which then has the focus again. */
+  /**
+   * Run `command` on the editor, which then has the focus again: once it
+   * takes edits, if a form was open as text it was given began to be checked.
+   */
   run(command: Command) {
-    const view = this.#view;
-    if (!view) return;
-    command(view.state, view.dispatch, view);
-    view.focus();
+    const go = () => {
+      const view = this.#view;
+      if (!view) return;
+      command(view.state, view.dispatch, view);
+      view.focus();
+    };
+    const over = this.#over();
+    if (over instanceof Promise) void over.then(go);
+    else go();
   }
 
   focusEditor() {

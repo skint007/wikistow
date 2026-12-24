@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Found } from '../../find/match';
+import type { Hold } from '../hold';
 import type { EditorSurfaceProps } from '../surface';
 import { LinkCompletion } from './completion';
 import { CompletionListbox } from './completion-list';
@@ -213,8 +214,8 @@ export type VisualSurfaceProps = EditorSurfaceProps & {
    * that text, which `read` gives and the page must show in source mode.
    */
   onUnfaithful?: (markdown: string) => void;
-  /** Whether it takes no edit for now, as text it's to be given is checked. */
-  holding?: () => boolean;
+  /** When it takes no edit, as text it's to be given is checked, and what becomes of edits begun before. */
+  hold?: Hold;
   /**
    * In a live session (`live`), it can't show the shared `body`, which
    * those in `by` changed since it last could (null: the person, from
@@ -259,7 +260,7 @@ function Surface({
   onFiles,
   lineBreak,
   onUnfaithful,
-  holding,
+  hold,
   page,
   properties,
   setProperty,
@@ -284,7 +285,7 @@ function Surface({
     onFiles,
     lineBreak,
     onUnfaithful,
-    holding,
+    hold,
     page,
     properties,
     setProperty,
@@ -304,7 +305,7 @@ function Surface({
       onFiles,
       lineBreak,
       onUnfaithful,
-      holding,
+      hold,
       page,
       properties,
       setProperty,
@@ -686,7 +687,7 @@ function Surface({
         () => latest.current.otherPages ?? null,
       ),
   );
-  const [format] = useState(() => new FormatWatch());
+  const [format] = useState(() => new FormatWatch(() => latest.current.hold?.over() ?? true));
   // Who hears what Find on page finds, while it searches here.
   const findReport = useRef<((found: Found) => void) | null>(null);
   const [findable] = useState(() =>
@@ -851,7 +852,7 @@ function Surface({
         // Its arrow keys, while its list is open, before any other's.
         completion.plugin,
         ...visualPlugins(host, nodes),
-        held(() => latest.current.holding?.() ?? false),
+        held(() => latest.current.hold?.on() ?? false),
         reportEdits(surface.edit),
         pasting(
           () => latest.current.onFiles,
@@ -863,6 +864,7 @@ function Surface({
             else if (inserting.current === insert) inserting.current = null;
           },
           () => latest.current.onWork,
+          () => latest.current.hold,
         ),
         ...changeRules,
         unshownFootnotes,

@@ -44,6 +44,7 @@ import { fixTables, fixTablesKey } from '@milkdown/kit/prose/tables';
 import { $prose } from '@milkdown/kit/utils';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { pastedFiles } from '../pasted-files';
+import type { Hold } from '../hold';
 import { whenUploaded, type EditorSurfaceProps } from '../surface';
 import { fromAnotherTab, MARKDOWN_MARK, markOf } from './copy-marks';
 import { BLOCK_TIMED, checkFidelity, fidelityOf, withLf } from './fidelity';
@@ -971,7 +972,9 @@ export type Insert = (markdown: string) => void;
  * already is given a free one (`freshFootnotes`). A plugin's Markdown goes
  * in at the cursor by the `Insert` given to `inserts`, as pasted Markdown
  * does, but with its blocks whole. Each check under way goes to `working`,
- * as it starts, to settle once what it checked has gone in or not.
+ * as it starts, to settle once what it checked has gone in or not. What's
+ * checked while the editor takes no edit waits until it does, and goes to
+ * the page if it can't go in here any more (`Hold`).
  */
 export const pasting = (
   onFiles: () => EditorSurfaceProps['onFiles'],
@@ -979,6 +982,7 @@ export const pasting = (
   uploads?: (upload: Upload | null) => void,
   inserts?: (insert: Insert, live: boolean) => void,
   working?: () => EditorSurfaceProps['onWork'],
+  hold?: () => Hold | undefined,
 ) =>
   $prose((ctx) => {
     // Where text dropped being checked goes (`checkedDrop`), where files
@@ -1128,6 +1132,21 @@ export const pasting = (
         .then((fidelity) => fidelity.visual)
         .catch(() => false);
 
+    // Whether `view` takes `text`, checked, now: once any hold on it is over.
+    // If it never will, as it has gone or can't show the page's text, the
+    // page takes `text` instead.
+    const ready = async (view: EditorView, text: string) => {
+      const gone = () => destroyed || !view.dom.isConnected;
+      while (!gone()) {
+        const over = hold?.()?.over() ?? true;
+        if (over === true) return true;
+        // Given text again by the time this runs, it waits again.
+        if (!over || !(await over)) break;
+      }
+      hold?.()?.lost(text);
+      return false;
+    };
+
     // Text pasted as Markdown that may be slow to read, put where it was
     // pasted once it's checked (`keptChecked`): as Markdown if it can be,
     // else as `html` would be, or as its text; in code, if another's change
@@ -1142,17 +1161,20 @@ export const pasting = (
           : { bookmark: selection.getBookmark() };
       const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
-      const checking = keptChecked(text).then((kept) => {
+      const checking = keptChecked(text).then(async (kept) => {
+        const takes = await ready(view, text);
         selections.delete(held);
+        if (!takes) return;
         const { doc, tr } = view.state;
         const pending = held.get(doc);
-        if (destroyed || !view.dom.isConnected || !pending) return;
+        if (!pending) return;
         view.dispatch(tr.setSelection(pendingIn(doc, pending)));
-        if (inCode(view.state.selection.$from)) return view.pasteText(text);
-        const pasted = markdownPaste(view, text, kept, undefined, whole);
+        const code = inCode(view.state.selection.$from);
+        const pasted = code ? null : markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
-        else if (html) view.pasteHTML(html);
+        else if (html && !code) view.pasteHTML(html);
         else view.pasteText(text);
+        hold?.()?.placed();
       });
       working?.()?.(checking);
     };
@@ -1164,16 +1186,19 @@ export const pasting = (
     const checkedDrop = (view: EditorView, text: string, at: number, slice: Slice) => {
       const spot = new WeakMap([[view.state.doc, at]]);
       spots.add(spot);
-      const checking = keptChecked(text).then((kept) => {
+      const checking = keptChecked(text).then(async (kept) => {
+        const takes = await ready(view, text);
         spots.delete(spot);
+        if (!takes) return;
         const { doc, tr } = view.state;
         const where = spot.get(doc);
-        if (destroyed || !view.dom.isConnected || where === undefined) return;
+        if (where === undefined) return;
         const dropped = inCode(doc.resolve(where))
           ? dropIn(tr, where, codeSlice(doc, text))
           : (markdownPaste(view, text, kept, where) ?? dropIn(tr, where, slice));
         view.focus();
         view.dispatch(dropped.scrollIntoView());
+        hold?.()?.placed();
       });
       working?.()?.(checking);
     };
