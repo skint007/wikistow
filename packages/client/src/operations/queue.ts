@@ -1179,6 +1179,21 @@ export class OfflineQueue {
     return read.filter((entry) => entry !== null).sort((a, b) => a.at - b.at);
   }
 
+  /**
+   * Whether a move in `spaceId` waits to be sent, for a folder's delete
+   * pressed online, which then goes into the queue, to be sent after it, as
+   * one made offline is: the move may take its item out of the folder, or
+   * into it, and nothing on this device says which folder the server has an
+   * item in (#1306). Not a move that
+   * stopped: its item is shown where the server has it. An entry that can't
+   * be read for now fails it (`QueueReadFailed`), never counting as none.
+   */
+  async movesWaiting(spaceId: SpaceId): Promise<boolean> {
+    return (await this.#entries()).some(
+      (entry) => entry.kind === 'move' && entry.spaceId === spaceId && entry.failure === null,
+    );
+  }
+
   // The entry under `key`, or null.
   async #keyed(key: QueueKey): Promise<QueueEntry | null> {
     const entry = await this.#read(this.#entryName(key));
