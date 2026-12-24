@@ -69,7 +69,11 @@ export function useShownVersion(
   const retries = newerFailed || recheckFailed;
   // Failures counted from this run of them, as the query counts them all.
   const [failedBefore, setFailedBefore] = useState(errorUpdateCount);
-  if (!retries && failedBefore !== errorUpdateCount) setFailedBefore(errorUpdateCount);
+  // The run ends as one opens, not as each try starts, which has no error
+  // meanwhile; another version's count starts afresh.
+  const opened = loaded !== undefined && !isPlaceholderData;
+  if (opened ? failedBefore !== errorUpdateCount : failedBefore > errorUpdateCount)
+    setFailedBefore(errorUpdateCount);
   const failures = errorUpdateCount - failedBefore;
   useEffect(() => {
     if (!retries) return;

@@ -332,15 +332,20 @@ describe('a folder’s view', () => {
   });
 
   it('keeps what is typed into a list while whom the app trusts narrows', async () => {
-    const { container } = await mount([SOUP]);
+    const { container, queryClient } = await mount([SOUP]);
     const add = () =>
       container.querySelector<HTMLInputElement>('input[aria-label="Add to Tags of Tomato soup"]');
     const field = add()!;
     await userEvent.click(field);
     await userEvent.keyboard('din');
-    // As a contact's key declined, or followed to a new one: each row's version is checked again.
+    // As a contact's key declined, or followed to a new one, and the row then drawn again:
+    // it keeps the version it was drawn with.
     const other = generateIdentity({ id: IdentityId.parse('someone'), kind: 'human' }).public;
-    await act(async () => ctx.trust.declineKey(other));
+    await act(async () => {
+      ctx.trust.declineKey(other);
+      queryClient.setQueryData(treeQuery(ctx, SPACE).queryKey, treeOf([SOUP], 'editor') as never);
+      queryClient.setQueryData([PLAIN, 'search-index'], indexOf([SOUP]));
+    });
     await settle(20, { act: true });
     expect(add()).toBe(field);
     expect(field.value).toBe('din');

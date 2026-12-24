@@ -113,7 +113,12 @@ beforeEach(() => {
     const by = signedBy.get(id)!;
     asked.push(id);
     await gate;
-    if (failing) throw failing;
+    // After a while, as a server's answer comes, so the wait for it is drawn too.
+    if (failing) {
+      const error = failing;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      throw error;
+    }
     if (trust.opensNoMore(by.id, by.keyVersion, keyHash(by)))
       throw new CryptoError('unknown-identity', 'refused');
     return {
@@ -265,8 +270,18 @@ it('tries again a page the server failed to give as it was checked again', async
     });
     expect(text(container)).toContain('Busy just now');
     expect(text(container)).not.toContain(TEXT);
+    // After 5 s, then 10 s, then 20 s: a busy server is asked less and less.
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const before = asked.length;
+    await pass(5_000);
+    expect(asked).toHaveLength(before + 1);
+    await pass(8_000);
+    expect(asked).toHaveLength(before + 1);
+    await pass(3_000);
+    expect(asked).toHaveLength(before + 2);
     failing = null;
-    await act(async () => void (await vi.advanceTimersByTimeAsync(5_100)));
+    await pass(21_000);
+    expect(asked).toHaveLength(before + 3);
   } finally {
     vi.useRealTimers();
   }
