@@ -68,14 +68,17 @@ export type ActionKind =
   | 'picture'
   /** A page or folder put in the trash. */
   | 'delete'
+  /** Unpublish, which a Publish still waiting here would undo (#1313). */
+  | 'unpublish'
   /** Anything else that needs the server: sharing, Settings… */
   | 'server';
 
 /**
- * What waits on this device for an item: nothing, a change to it, or the
- * item itself, made offline, which the server doesn't know yet.
+ * What waits on this device for an item: nothing, a change to it, a
+ * Publish of it still to be sent (`publishing`, a change too), or the item
+ * itself, made offline, which the server doesn't know yet.
  */
-export type Waiting = 'none' | 'changed' | 'made';
+export type Waiting = 'none' | 'changed' | 'publishing' | 'made';
 
 /** Whether an action can run now, or the hint its control shows. */
 export type Availability = { allowed: true } | { allowed: false; hint: string };
@@ -84,9 +87,13 @@ export type Availability = { allowed: true } | { allowed: false; hint: string };
  * Each kind's rules: whether it runs offline, and what waits it holds for.
  * `made`: only the item made offline, as the server can't act on what it
  * doesn't have. `changed`: a change to it too, as acting on the draft the
- * server has would leave out the person's change.
+ * server has would leave out the person's change. `publishing`: the item
+ * made offline, or a Publish of it to be sent, not its other changes.
  */
-const RULES: Record<ActionKind, { offline: boolean; holds: 'never' | 'made' | 'changed' }> = {
+const RULES: Record<
+  ActionKind,
+  { offline: boolean; holds: 'never' | 'made' | 'publishing' | 'changed' }
+> = {
   // Made on this device offline (decision 7).
   open: { offline: true, holds: 'never' },
   'new-page': { offline: true, holds: 'never' },
@@ -125,7 +132,18 @@ const RULES: Record<ActionKind, { offline: boolean; holds: 'never' | 'made' | 'c
   'rename-page': { offline: true, holds: 'changed' },
   delete: { offline: true, holds: 'never' },
   picture: { offline: false, holds: 'changed' },
+  // Sent after it, a Publish waiting here would publish the page again. One
+  // that stopped goes nowhere, and a draft waiting changes nothing readers see.
+  unpublish: { offline: false, holds: 'publishing' },
   server: { offline: false, holds: 'made' },
+};
+
+/** What `waiting` counts as for each `holds`. */
+const HELD_BY: Record<(typeof RULES)[ActionKind]['holds'], readonly Waiting[]> = {
+  never: [],
+  made: ['made'],
+  publishing: ['made', 'publishing'],
+  changed: ['made', 'publishing', 'changed'],
 };
 
 /** Whether `kind` can run now on an item with `waiting`, `offline` or not. */
@@ -135,9 +153,8 @@ export function availability(
 ): Availability {
   const rule = RULES[kind];
   if (offline && !rule.offline) return { allowed: false, hint: needsConnection() };
-  const { holds } = rule;
-  const held = holds === 'changed' ? waiting !== 'none' : holds === 'made' && waiting === 'made';
-  if (held) return { allowed: false, hint: kind === 'chat-edit' ? chatSendsFirst() : sendsFirst() };
+  if (HELD_BY[rule.holds].includes(waiting))
+    return { allowed: false, hint: kind === 'chat-edit' ? chatSendsFirst() : sendsFirst() };
   return { allowed: true };
 }
 
@@ -182,14 +199,17 @@ type Entry = queueOperations.QueueEntry;
 export const waitingOf = (
   entries: readonly (
     | Pick<queueOperations.QueuedPage, 'kind' | 'newPage'>
-    | Pick<Exclude<Entry, queueOperations.QueuedPage>, 'kind'>
+    | Pick<queueOperations.QueuedPublish, 'kind' | 'failure'>
+    | Pick<Exclude<Entry, queueOperations.QueuedPage | queueOperations.QueuedPublish>, 'kind'>
   )[],
 ): Waiting =>
   entries.some((entry) => entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage))
     ? 'made'
-    : entries.length > 0
-      ? 'changed'
-      : 'none';
+    : entries.some((entry) => entry.kind === 'publish' && entry.failure === null)
+      ? 'publishing'
+      : entries.length > 0
+        ? 'changed'
+        : 'none';
 
 /** A control waiting, dimmed, saying why in its hint, and doing nothing. */
 const waitingProps = (hint: string) =>

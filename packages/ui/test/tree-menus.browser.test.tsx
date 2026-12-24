@@ -107,3 +107,15 @@ it('offers Rename… for a page to editors who can publish it, as a rename publi
   // A copy published from another page has no draft of its own to rename.
   expect(labels(info('editor', true, null))).not.toContain('Rename…');
 });
+
+it('holds Unpublish… for a page while a Publish of it waits (#1313)', () => {
+  const info = {
+    role: 'editor',
+    canPublish: true,
+    heads: { draftHead: 'd1', publishedHead: 'p1', draftChanges: true },
+  } as unknown as PageInfo;
+  const unpublish = pageActions(info, false, null, () => {}).find(
+    ({ label }) => label === 'Unpublish…',
+  );
+  expect(unpublish?.kind).toBe('unpublish');
+});
