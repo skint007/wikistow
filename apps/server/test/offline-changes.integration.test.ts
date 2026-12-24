@@ -4982,21 +4982,26 @@ describe('moves and publishes made offline', () => {
   const linksPath = (page: pages.PageRef) =>
     publicLinkRoutes.list.path.replace(':spaceId', page.spaceId);
 
-  it('never let go of a publish on its way, from before its request until its answer is known (#1310)', async () => {
-    for (const path of [linksPath, publishPath]) {
-      const on = await device();
-      const { queue, page, based } = on;
-      await queue.publish({ page, title: 'Plan', draftHead: based });
-      const cancelling = meeting(on, path(page), async () => {
-        await expect(queue.discard({ kind: 'publish', id: page.pageId })).rejects.toBeInstanceOf(
-          PublishSending,
-        );
-      });
-      expect(await queue.send(cancelling.ctx)).toBe('sent');
-      expect(cancelling.met()).toBe(true);
-      expect(await queue.entries()).toEqual([]);
-      expect(await published(on.ctx, page)).toMatchObject({ count: 1 });
-    }
+  it('cancel a publish being got ready, sending nothing of it, and never one whose request went (#1310)', async () => {
+    const cancel = (queue: Awaited<ReturnType<typeof device>>['queue'], page: pages.PageRef) =>
+      queue.discard({ kind: 'publish', id: page.pageId });
+    const early = await device();
+    await early.queue.publish({ page: early.page, title: 'Plan', draftHead: early.based });
+    const ready = meeting(early, linksPath(early.page), () => cancel(early.queue, early.page));
+    expect(await early.queue.send(ready.ctx)).toBe('sent');
+    expect(ready.met()).toBe(true);
+    expect(ready.asked).not.toContain(publishPath(early.page));
+    expect(await early.queue.entries()).toEqual([]);
+
+    const late = await device();
+    await late.queue.publish({ page: late.page, title: 'Plan', draftHead: late.based });
+    const going = meeting(late, publishPath(late.page), async () => {
+      await expect(cancel(late.queue, late.page)).rejects.toBeInstanceOf(PublishSending);
+    });
+    expect(await late.queue.send(going.ctx)).toBe('sent');
+    expect(going.met()).toBe(true);
+    expect(await late.queue.entries()).toEqual([]);
+    expect(await published(late.ctx, late.page)).toMatchObject({ count: 1 });
 
     // Its answer lost, it may be on the server: only the next send says.
     const { ctx, queue, page, based, losing } = await device();
@@ -5031,6 +5036,21 @@ describe('moves and publishes made offline', () => {
       expect(await queue.send(ctx)).toBe('sent');
       expect(await published(ctx, page)).toBeNull();
     }
+  });
+
+  it('cancel a publish whose session locked as it was got ready (#1310)', async () => {
+    const on = await device();
+    const { person, store, ctx, queue, page, based } = on;
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    const locking = meeting(on, linksPath(page), async () => queue.close());
+    expect(await queue.send(locking.ctx)).toBe('offline');
+    expect(locking.asked).not.toContain(publishPath(page));
+    // Unlocked again, still offline.
+    const again = (await openSession(person.api, person.vault, { content: store })).keptContent;
+    if (!again) throw new Error('The session keeps nothing');
+    await again.queue.discard({ kind: 'publish', id: page.pageId });
+    expect(await again.queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toBeNull();
   });
 
   it('send no publish of a page deleted here while the publish was got ready (#1310)', async () => {

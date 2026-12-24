@@ -1953,7 +1953,9 @@ export class OfflineQueue {
       ...(publishedOn && { publishedOn }),
       ...(ticked && { change: ticked }),
       failure: null,
-      at: before?.at ?? this.#at(),
+      // Its own, never that of one it takes the place of, which a send of
+      // that one tells them apart by (`#publishAsSent`).
+      at: this.#at(),
     });
   }
 
@@ -2921,24 +2923,19 @@ export class OfflineQueue {
     }
     const draftHead = entry.draftHead;
     if (!draftHead) return this.#stopPublishAsSent(entry, PUBLISH_CHANGED, entry.sending);
-    const recorded = entry.sending
-      ? entry
-      : await this.#recordPublish(entry, (now) => !now.draft && now.draftHead === draftHead);
-    if (!recorded?.sending) return;
-    // Published again meanwhile, with a draft of its own to save first: the next round sends it.
-    if (recorded.draft || recorded.draftHead !== draftHead) return;
-    const { sending } = recorded;
-    // Each stop from here is this try's only while the publish still holds
-    // it: one pressed again while it went holds none, its own to send, and
-    // is never stopped for the one it took the place of (#1156, #1195).
-    const stop = (failure: QueueFailure) => this.#stopPublishAsSent(recorded, failure, sending);
-    // Whether its request may have gone, before this round, or as its own
-    // answers in this one say. Known not to have, its try goes, so the
-    // person can cancel it while nothing is on its way (#1310).
+    // Its ID, recorded only right before its request goes: a try recorded
+    // says it may have gone, until its answer is known, so till then the
+    // person can cancel it (`discard`, #1310).
+    const sending = entry.sending ?? { revisionId: newId(RevisionId) };
+    // What the queue holds of it: the try as listed, then as recorded.
+    let held = entry.sending;
+    // Whether its request may have landed: gone before this round, then as
+    // each of its answers in this one says.
     let unsure = entry.sending !== null;
-    const waits = async () => {
-      if (!unsure) await this.#unrecordPublish(recorded, sending.revisionId);
-    };
+    // Each stop from here is this publish's only while it is still the one
+    // listed: one pressed again while it went is its own to send, and is
+    // never stopped for the one it took the place of (#1156, #1195).
+    const stop = (failure: QueueFailure) => this.#stopPublishAsSent(entry, failure, held);
     // Its files, sealed again for readers, may pass the server's upload
     // limit. It isn't waited out here: a publish withdrawn or replaced
     // meanwhile would still upload its files, which count against the
@@ -2967,7 +2964,7 @@ export class OfflineQueue {
       // Published already: by this, whose answer was lost.
       if (heads.publishedHead !== sending.revisionId) {
         // What was ticked publishes only over what it was ticked on (#695).
-        if (recorded.publishedOn && heads.publishedHead !== recorded.publishedOn) {
+        if (entry.publishedOn && heads.publishedHead !== entry.publishedOn) {
           return stop(TICKED_ON_CHANGED);
         }
         // Its public copy changes too, which the person checks online (ADR 0005).
@@ -2978,17 +2975,18 @@ export class OfflineQueue {
         await publishPage(limiting, page, {
           expected: { draftHead, publishedHead: heads.publishedHead },
           revisionId: sending.revisionId,
-          // The entry as recorded: one published again meanwhile says what it ticked, or nothing.
-          ...(recorded.change && { change: recorded.change }),
+          ...(entry.change && { change: entry.change }),
           ...(read && { read }),
-          // Its files up, maybe after a while: sent only if still this try,
-          // not one published again, or its page deleted here, meanwhile.
+          // Its files up, maybe after a while: sent only if it is still
+          // there, not cancelled, published again, or its page deleted here,
+          // meanwhile, and recorded in the same turn as that is read.
           sending: async () => {
-            const still = await this.#store.queueExclusive(() =>
-              this.#publishAsSent(recorded, sending),
-            );
-            if (this.#closed) throw new QueueClosed();
-            if (!still) throw new TryWithdrawn();
+            await this.#store.queueExclusive(async () => {
+              const publish = await this.#publishAsSent(entry, held);
+              if (!publish) throw new TryWithdrawn();
+              await this.#write({ ...publish, sending });
+            });
+            held = sending;
           },
           requestFailed: (error) => {
             unsure = mayStillHaveLanded(unsure, error);
@@ -3001,7 +2999,9 @@ export class OfflineQueue {
       const later = error instanceof ApiError && error.code === 'rate-limited' ? limited : null;
       const failure = failureOf(error);
       if (later !== null || !failure) {
-        await waits();
+        // Recorded, and known not to have landed, as refused as signed out,
+        // its try goes. Best effort: one left can't be cancelled till the next send.
+        if (held && !unsure) await this.#unrecordPublish(entry, held.revisionId).catch(() => {});
         return later !== null ? { later } : 'offline';
       }
       return stop(failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
@@ -3252,18 +3252,18 @@ export class OfflineQueue {
     if (tell) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
-  // `entry`'s publish while it is still the one sent: unstopped, of the
-  // same draft version, or on the same `draftHead`, and holding `sending`,
-  // the try it was sent under, or none yet. One published again meanwhile
-  // holds another try, or none, as its earlier try was handed to the page's
-  // change (`#handOver`), or dropped with no draft to save first. Only from
-  // within `queueExclusive`.
+  // `entry`'s publish while it is still the one sent: unstopped, pressed
+  // when it was (`at`), of the same draft version, or on the same
+  // `draftHead`, and holding `sending`, the try it was sent under, or none
+  // yet. One published again meanwhile is another (`#queuePublish`), its
+  // earlier try handed to the page's change (`#handOver`), or dropped with
+  // no draft to save first. Only from within `queueExclusive`.
   async #publishAsSent(
     entry: QueuedPublish,
     sending: QueuedPublish['sending'],
   ): Promise<QueuedPublish | null> {
     const publish = await this.#publish(entry.id);
-    if (!publish || publish.failure) return null;
+    if (!publish || publish.failure || publish.at !== entry.at) return null;
     if ((publish.draft?.version ?? null) !== (entry.draft?.version ?? null)) return null;
     if (publish.draftHead !== entry.draftHead) return null;
     return (publish.sending?.revisionId ?? null) === (sending?.revisionId ?? null) ? publish : null;
@@ -3290,8 +3290,8 @@ export class OfflineQueue {
     if (stopped) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
-  // Record what the next publish request sends, before it is sent; one that
-  // saves a draft first waits while a tab is in the page's live session.
+  // Record the try a publish's draft is saved under, before it is sent; it
+  // waits while a tab is in the page's live session.
   // The entry as recorded, which may have been published again since `entry` was read.
   // Only one still as `same` says, so a publish pressed meanwhile is recorded by the round that sends it.
   async #recordPublish(
