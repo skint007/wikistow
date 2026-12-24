@@ -295,18 +295,22 @@ export class FormatWatch {
 
   /**
    * Run `command` on the editor, which then has the focus again: once it
-   * takes edits, if a form was open as text it was given began to be checked.
+   * takes edits, if a form was open as text it was given began to be checked,
+   * and then with the focus only if the person hasn't gone elsewhere.
    */
   run(command: Command) {
-    const go = () => {
+    const go = (focus: boolean) => {
       const view = this.#view;
       if (!view) return;
       command(view.state, view.dispatch, view);
-      view.focus();
+      if (focus) view.focus();
     };
     const over = this.#over();
-    if (over instanceof Promise) void over.then(go);
-    else go();
+    if (!(over instanceof Promise)) return go(true);
+    void over.then((takes) => {
+      const focused = document.activeElement;
+      if (takes) go(!focused || focused === document.body);
+    });
   }
 
   focusEditor() {

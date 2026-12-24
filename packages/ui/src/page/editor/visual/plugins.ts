@@ -1186,6 +1186,8 @@ export const pasting = (
     const checkedDrop = (view: EditorView, text: string, at: number, slice: Slice) => {
       const spot = new WeakMap([[view.state.doc, at]]);
       spots.add(spot);
+      // Now, as the person drops it: they may be typing elsewhere once it's in.
+      view.focus();
       const checking = keptChecked(text).then(async (kept) => {
         const takes = await ready(view, text);
         spots.delete(spot);
@@ -1196,7 +1198,6 @@ export const pasting = (
         const dropped = inCode(doc.resolve(where))
           ? dropIn(tr, where, codeSlice(doc, text))
           : (markdownPaste(view, text, kept, where) ?? dropIn(tr, where, slice));
-        view.focus();
         view.dispatch(dropped.scrollIntoView());
         hold?.()?.placed();
       });

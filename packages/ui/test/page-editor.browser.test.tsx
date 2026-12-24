@@ -4,9 +4,10 @@ import { TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import * as Y from 'yjs';
 import { PageEditor } from '../src/page/editor/page-editor.tsx';
+import { checkFidelity } from '../src/page/editor/visual-editor.tsx';
 import type { LiveSource } from '../src/page/editor/source/live.ts';
 import type {
   EditorSurfaceHandle,
@@ -289,8 +290,10 @@ describe('the page editor', () => {
     const title = document.createElement('input');
     m.container.append(title);
     act(() => m.handle.replace(`Start\n\n${LONG}\n`));
+    expect(outOfReach(editor)).toBe(true);
     title.focus();
-    await expect.poll(() => outOfReach(editor)).toBe(false);
+    await expect.poll(() => editor.textContent).toBe(`Start${LONG}`);
+    expect(outOfReach(editor)).toBe(false);
     expect(document.activeElement).toBe(title);
   });
 
@@ -374,6 +377,72 @@ describe('the page editor', () => {
     act(() => field.form?.requestSubmit());
     await expect.poll(() => m.handle.read()).toContain('https://example.test/');
     expect(m.handle.read()).toContain(LONG);
+  });
+
+  it('leaves the focus where the person went once a waiting link is in (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    const title = document.createElement('input');
+    m.container.append(title);
+    act(() => m.container.querySelector<HTMLElement>('button[aria-label="Link"]')?.click());
+    const href = () => document.querySelector<HTMLInputElement>('input[id$="-link-href"]');
+    await expect.poll(href).not.toBeNull();
+    const field = href();
+    if (!field) throw new Error('No link form');
+    await userEvent.fill(field, 'https://example.test/');
+    act(() => m.handle.replace(`Start\n\n${LONG}\n`));
+    expect(outOfReach(editor)).toBe(true);
+    act(() => field.form?.requestSubmit());
+    await expect.poll(href).toBeNull();
+    title.focus();
+    await expect.poll(() => m.handle.read()).toContain('https://example.test/');
+    expect(document.activeElement).toBe(title);
+  });
+
+  it('turned to split while text given is checked, keeps a long paste and what is typed in the source (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    pasteIn(editor, LONG);
+    const given = 'y'.repeat(20_000);
+    act(() => m.handle.replace(`Start\n\n${given}\n`));
+    const button = [...m.container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Split',
+    );
+    act(() => button?.click());
+    await expect.poll(() => !!sourceView(m)).toBe(true);
+    act(() => sourceView(m)?.dispatch({ changes: { from: 0, insert: 'ABC' } }));
+    await m.handle.settled?.();
+    const all = `ABCStart\n\n${given}\n${LONG}\n`;
+    await expect.poll(() => m.handle.read()).toBe(all);
+    expect(sourceView(m)?.state.doc.toString()).toBe(all);
+    // The visual side has it all, and takes edits.
+    await expect.poll(() => visual(m)?.textContent).toContain(LONG);
+    const made = visual(m);
+    if (!made) throw new Error('No visual editor');
+    await expect.poll(() => outOfReach(made)).toBe(false);
+    const view = viewOf(made);
+    act(() => view.dispatch(view.state.tr.insertText('!', view.state.doc.content.size - 1)));
+    await expect.poll(() => m.handle.read()).toBe(`ABCStart\n\n${given}\n${LONG}!\n`);
+  });
+
+  it('leaves no long paste pending once the page has closed (#1308)', async () => {
+    const { m, editor } = await typingAfter('One', 'One\n', 'split');
+    const code = sourceView(m);
+    if (!code) throw new Error('No source editor');
+    // The source's text never goes in: the page closes while the paste waits for it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      pasteIn(editor, LONG);
+      const checked = checkFidelity('y'.repeat(1_100));
+      act(() => code.dispatch({ changes: { from: 3, insert: ' more' } }));
+      // Asked for after the paste's check, so that's over too.
+      await checked;
+      expect(m.handle.pending?.()).toBe(true);
+      const settled = m.handle.settled?.();
+      m.unmount();
+      mounted.splice(mounted.indexOf(m), 1);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('counts files being added as pending until their links are in', async () => {

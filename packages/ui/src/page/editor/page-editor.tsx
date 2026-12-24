@@ -317,6 +317,8 @@ export function PageEditor({
   const bodyNow = () => given.current ?? surface.current?.read() ?? body.current;
   const changed = (text = bodyNow()) => {
     body.current = text;
+    // Typed in the source as a visual editor's text is checked, it's the newest.
+    if (given.current !== null) given.current = text;
     onChange(joinPage(frontmatter.current, text));
   };
   const setFrontmatter = (block: string | null) => {
@@ -378,6 +380,8 @@ export function PageEditor({
       // editor opens on the text checked, and takes the rest in as it comes.
     } while (checked !== body.current && !liveNow.current);
     visualFrom.current = checked;
+    // The visual editor made next opens on it, with nothing more to wait for.
+    if (fidelity.visual) release();
     setMode(fidelity.visual ? next : 'source');
     setNote(fidelity.visual ? null : { kind: 'source', reason: fidelity.reason });
   };
@@ -711,7 +715,7 @@ export function PageEditor({
     on: () => given.current !== null || liveHeld.current,
     over() {
       if (!hold.on()) return true;
-      if (liveHeld.current || stuck.current) return false;
+      if (!here.current || liveHeld.current || stuck.current) return false;
       return new Promise((resolve) => waiters.current.push(resolve));
     },
     // At the body's end, as files go, unless the page has closed.
@@ -754,6 +758,8 @@ export function PageEditor({
     return () => {
       here.current = false;
       if (syncing.current) clearTimeout(syncing.current.timer);
+      syncing.current = null;
+      tell(false);
     };
   }, []);
 
