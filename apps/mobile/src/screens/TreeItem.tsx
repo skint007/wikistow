@@ -12,6 +12,8 @@ import { isolated } from '../pages';
 import type { TreeRow } from '../tree-rows';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
+import type { MenuEntry } from '../header-menu';
+import { heldRow, HoldMenu } from './context-menu';
 import { usePageIcon } from './page-icon';
 import type { PagesTools } from './PagesTab';
 import { Picture, SymbolIcon } from './Picture';
@@ -29,6 +31,7 @@ export function TreeItem({
   inPlace,
   onPress,
   onLongPress,
+  menu,
   publicLink = false,
 }: {
   tools: PagesTools;
@@ -43,6 +46,8 @@ export function TreeItem({
   onPress: () => void;
   /** Its sheet of actions (#1241), also a screen reader's action on the row. */
   onLongPress: () => void;
+  /** The same actions as iOS's own menu (`HoldMenu`), which a press and hold opens there. */
+  menu: () => readonly (readonly MenuEntry[])[];
   /** A page with a public link, which a globe marks (#1356). */
   publicLink?: boolean;
 }) {
@@ -60,106 +65,108 @@ export function TreeItem({
   const folder = row.kind === 'folder';
   const actionsLabel = filled(words.manage.actionsFor, { name: isolated(row.name) });
   return (
-    <Pressable
-      testID={`${row.kind}-${row.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={[
-        row.name,
-        ...(folder ? [filled(words.spaceHome.pageCount, { count: String(row.pages) })] : []),
-        ...(publicLink ? [words.pageLinks.marker] : []),
-        ...(row.onDevice ? [marks.onDevice] : []),
-        ...(row.draft ? [words.pageView.draft] : row.unpublished ? [marks.unpublished] : []),
-      ].join(', ')}
-      {...(folder && inPlace && { accessibilityState: { expanded: row.open } })}
-      // iOS reads an unlabelled `activate` out as an English action of its own:
-      // there the row's press stays the press, and only the sheet is added.
-      accessibilityActions={
-        Platform.OS === 'ios'
-          ? [{ name: 'longpress', label: actionsLabel }]
-          : [{ name: 'activate' }, { name: 'longpress', label: actionsLabel }]
-      }
-      onAccessibilityAction={({ nativeEvent }) =>
-        nativeEvent.actionName === 'longpress' ? onLongPress() : onPress()
-      }
-      onPress={onPress}
-      onLongPress={onLongPress}
-      style={({ pressed }) => [
-        styles.row,
-        // Under an open folder, as the web's tree indents it. Only so far,
-        // so a page deep down still has room for its name.
-        row.level > 0 && {
-          paddingStart: space.medium + Math.min(row.level, MOST_INDENTS) * INDENT,
-        },
-        pressed && styles.pressed,
-      ]}
-    >
-      {folder ? (
-        <View style={[styles.folderTile, { backgroundColor: colors.folder[row.tint] }]}>
-          <Picture
-            image={row.image}
-            symbol={row.symbol}
-            size={18}
-            emoji={<Text style={styles.folderEmoji}>{row.emoji}</Text>}
-          />
-        </View>
-      ) : (
-        <View style={styles.icon}>
-          {/* A page's image in a badge of the emoji's size. */}
-          <View style={pageImage !== null ? styles.pageImage : undefined}>
+    <HoldMenu scope={row.id} sections={menu} open={onPress}>
+      <Pressable
+        testID={`${row.kind}-${row.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={[
+          row.name,
+          ...(folder ? [filled(words.spaceHome.pageCount, { count: String(row.pages) })] : []),
+          ...(publicLink ? [words.pageLinks.marker] : []),
+          ...(row.onDevice ? [marks.onDevice] : []),
+          ...(row.draft ? [words.pageView.draft] : row.unpublished ? [marks.unpublished] : []),
+        ].join(', ')}
+        {...(folder && inPlace && { accessibilityState: { expanded: row.open } })}
+        // iOS reads an unlabelled `activate` out as an English action of its own:
+        // there the row's press stays the press, and only the sheet is added.
+        accessibilityActions={
+          Platform.OS === 'ios'
+            ? [{ name: 'longpress', label: actionsLabel }]
+            : [{ name: 'activate' }, { name: 'longpress', label: actionsLabel }]
+        }
+        onAccessibilityAction={({ nativeEvent }) =>
+          nativeEvent.actionName === 'longpress' ? onLongPress() : onPress()
+        }
+        onPress={onPress}
+        onLongPress={heldRow(onLongPress)}
+        style={({ pressed }) => [
+          styles.row,
+          // Under an open folder, as the web's tree indents it. Only so far,
+          // so a page deep down still has room for its name.
+          row.level > 0 && {
+            paddingStart: space.medium + Math.min(row.level, MOST_INDENTS) * INDENT,
+          },
+          pressed && styles.pressed,
+        ]}
+      >
+        {folder ? (
+          <View style={[styles.folderTile, { backgroundColor: colors.folder[row.tint] }]}>
             <Picture
-              image={pageImage}
+              image={row.image}
               symbol={row.symbol}
-              size={20}
-              emoji={
-                row.emoji ? (
-                  <Text style={styles.emoji}>{row.emoji}</Text>
-                ) : (
-                  <SymbolIcon
-                    name="file-text"
-                    size={20}
-                    colour={colors.muted}
-                    fallback={
-                      <Ionicons name="document-text-outline" size={20} color={colors.muted} />
-                    }
-                  />
-                )
-              }
+              size={18}
+              emoji={<Text style={styles.folderEmoji}>{row.emoji}</Text>}
             />
           </View>
-        </View>
-      )}
-      <View style={styles.title}>
-        <Text style={[styles.name, folder && styles.folderName]} numberOfLines={2}>
-          {row.name}
-        </Text>
-        {/* Nothing of it published yet, as the mockup's pill says (#1501). */}
-        {row.draft && (
-          <View testID={`draft-${row.id}`} style={styles.pill}>
-            <Text style={styles.pillText}>{words.pageView.draft}</Text>
+        ) : (
+          <View style={styles.icon}>
+            {/* A page's image in a badge of the emoji's size. */}
+            <View style={pageImage !== null ? styles.pageImage : undefined}>
+              <Picture
+                image={pageImage}
+                symbol={row.symbol}
+                size={20}
+                emoji={
+                  row.emoji ? (
+                    <Text style={styles.emoji}>{row.emoji}</Text>
+                  ) : (
+                    <SymbolIcon
+                      name="file-text"
+                      size={20}
+                      colour={colors.muted}
+                      fallback={
+                        <Ionicons name="document-text-outline" size={20} color={colors.muted} />
+                      }
+                    />
+                  )
+                }
+              />
+            </View>
           </View>
         )}
-      </View>
-      {publicLink && <PublicMarker id={row.id} label={words.pageLinks.marker} />}
-      {/* Saved on this phone, not sent yet, as the web's `OnDeviceMarker`. */}
-      {row.onDevice && (
-        <Ionicons
-          testID={`on-device-${row.id}`}
-          name="cloud-upload-outline"
-          size={16}
-          color={colors.muted}
-        />
-      )}
-      {/* Published, with changes readers don't see yet: the web's draft dot. */}
-      {row.unpublished && !row.draft && (
-        <View testID={`unpublished-${row.id}`} style={styles.draftDot} />
-      )}
-      {folder && (
-        <Text testID={`count-${row.id}`} style={styles.count}>
-          {row.pages}
-        </Text>
-      )}
-      {folder && !inPlace && <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
-    </Pressable>
+        <View style={styles.title}>
+          <Text style={[styles.name, folder && styles.folderName]} numberOfLines={2}>
+            {row.name}
+          </Text>
+          {/* Nothing of it published yet, as the mockup's pill says (#1501). */}
+          {row.draft && (
+            <View testID={`draft-${row.id}`} style={styles.pill}>
+              <Text style={styles.pillText}>{words.pageView.draft}</Text>
+            </View>
+          )}
+        </View>
+        {publicLink && <PublicMarker id={row.id} label={words.pageLinks.marker} />}
+        {/* Saved on this phone, not sent yet, as the web's `OnDeviceMarker`. */}
+        {row.onDevice && (
+          <Ionicons
+            testID={`on-device-${row.id}`}
+            name="cloud-upload-outline"
+            size={16}
+            color={colors.muted}
+          />
+        )}
+        {/* Published, with changes readers don't see yet: the web's draft dot. */}
+        {row.unpublished && !row.draft && (
+          <View testID={`unpublished-${row.id}`} style={styles.draftDot} />
+        )}
+        {folder && (
+          <Text testID={`count-${row.id}`} style={styles.count}>
+            {row.pages}
+          </Text>
+        )}
+        {folder && !inPlace && <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
+      </Pressable>
+    </HoldMenu>
   );
 }
 

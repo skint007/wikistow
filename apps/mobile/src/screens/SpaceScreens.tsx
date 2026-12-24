@@ -5,7 +5,13 @@
 import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { noteActivity } from '../activity';
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { SpaceId } from '@wikistow/contracts';
 import { iconAddress } from '@wikistow/client/pictures';
@@ -836,13 +842,45 @@ export function useSpaceOrder(
   /** False where it was refused, and the old order put back, the notice saying so. */
   move: (action: 'moveUp' | 'moveDown') => Promise<boolean>;
 } {
+  const orders = useSpaceOrders(tools);
+  return {
+    offers: orders.offers(spaceId),
+    waiting: orders.waiting(spaceId),
+    move: (action) => orders.move(spaceId, action),
+  };
+}
+
+/** Saving the order of the spaces, all of it at once: one at a time (`useSpaceOrders`). */
+const SPACE_ORDER = ['space-order'];
+
+/**
+ * The same for all of the spaces at once, each worked out as it is asked
+ * for. While a move is being saved none is offered: another would save its
+ * order over the first's, or go back to one that never was.
+ */
+export function useSpaceOrders(tools: PagesTools): {
+  offers: (spaceId: SpaceId) => readonly SpaceOffer[];
+  waiting: (spaceId: SpaceId) => boolean;
+  move: (spaceId: SpaceId, action: 'moveUp' | 'moveDown') => Promise<boolean>;
+} {
   const queries = useQueryClient();
   const { homeId, asking } = useHomeSpace(tools);
   const offline = useOffline(tools);
-  const spaces = queries.getQueryData<Space[]>(SPACES_KEY) ?? [];
-  const index = spaces.findIndex((each) => each.id === spaceId);
-  const offers =
-    index < 0
+  const saving = useIsMutating({ mutationKey: SPACE_ORDER }) > 0;
+  const { mutateAsync: save } = useMutation({
+    mutationKey: SPACE_ORDER,
+    networkMode: 'always',
+    mutationFn: (order: readonly Space[]) =>
+      tools.library.spaces.saveSpaceOrder(
+        tools.ctx,
+        order.map((each) => each.id),
+      ),
+  });
+  const listed = () => queries.getQueryData<Space[]>(SPACES_KEY) ?? [];
+  const offers = (spaceId: SpaceId) => {
+    const spaces = listed();
+    const index = spaces.findIndex((each) => each.id === spaceId);
+    return index < 0 || saving
       ? []
       : orderOffers({
           index,
@@ -850,22 +888,22 @@ export function useSpaceOrder(
           homeFirst: homeId === undefined ? null : spaces[0]?.id === homeId,
           offline,
         });
+  };
   // While the home space is being asked, the sheet waits for it: nothing
   // moves to or from the first place until it is known.
   // A failed ask leaves it unknown: what doesn't touch the first place is offered.
-  const waiting = asking && !offline && index >= 0;
-  const move = async (action: 'moveUp' | 'moveDown') => {
+  const waiting = (spaceId: SpaceId) =>
+    (saving || (asking && !offline)) && listed().some((each) => each.id === spaceId);
+  const move = async (spaceId: SpaceId, action: 'moveUp' | 'moveDown') => {
     const step = action === 'moveUp' ? -1 : 1;
     const before = queries.getQueryData<Space[]>(SPACES_KEY);
     const from = before?.findIndex((each) => each.id === spaceId) ?? -1;
     if (!before || from < 0 || !live(tools)) return true;
+    if (queries.isMutating({ mutationKey: SPACE_ORDER }) > 0) return true;
     const after = moved(before, from, step < 0 ? from - 1 : from + 2);
     queries.setQueryData(SPACES_KEY, after);
     try {
-      await tools.library.spaces.saveSpaceOrder(
-        tools.ctx,
-        after.map((each) => each.id),
-      );
+      await save(after);
     } catch (error) {
       queries.setQueryData(SPACES_KEY, before);
       if (error instanceof ApiError && error.code === 'unauthenticated') {

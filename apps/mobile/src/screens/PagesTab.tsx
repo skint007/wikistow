@@ -75,7 +75,7 @@ import {
   type Unnamed,
 } from '../pages';
 import { headerButtons, space, themed, themeStyle, tokensCss, useColors } from '../theme';
-import { treeRows } from '../tree-rows';
+import { treeRows, type TreeRow } from '../tree-rows';
 import { noteActivity } from '../activity';
 import { filled, useShownLanguage, type Words } from '../words';
 import { FolderCellSheet, FolderTable, LayoutSwitch, useFolderView } from './FolderTable';
@@ -126,7 +126,7 @@ import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import type { Action } from '../manage';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import type { ExtraItem } from './NodeSheet';
-import { placeSections, runsUnseen } from './place-menu';
+import { placeSections, rowOffers, runsUnseen } from './place-menu';
 import { ShareScreen, ShareTreeButton, useShareRoot } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
 import { ExportScreen } from './ExportScreen';
@@ -1103,6 +1103,24 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       openSheet(headerNow.current, action);
     },
   });
+  /** What a row's press and hold acts on. */
+  const rowTarget = (row: TreeRow): Target => ({
+    kind: 'node',
+    acting: { spaceId, id: row.id, kind: row.kind, name: row.name, parentId: row.parentId },
+  });
+  const rowMenu = (row: TreeRow) => {
+    // One at a time (`openSheet`): none is offered till what runs unseen ends,
+    // most often before a hold is long enough to open the menu.
+    if (runsUnseen(sheetOpen?.start)) return [];
+    const at = rowTarget(row);
+    return placeSections({
+      words,
+      extra: [],
+      offered: rowOffers(manage.offersFor(at), filtering.trim() !== ''),
+      kind: row.kind,
+      choose: (action) => openSheet(at, action),
+    });
+  };
   useNativeHeader(navigation, {
     right: [
       ...(runsUnseen(sheetOpen?.start)
@@ -1220,7 +1238,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <Refresh
-              refreshing={query.isRefetching || asking}
+              refreshing={query.isFetching || asking}
               refresh={() => void ask(() => void query.refetch())}
             />
           }
@@ -1268,18 +1286,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 spaceId={spaceId}
                 inPlace={false}
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
-                onLongPress={() =>
-                  openSheet({
-                    kind: 'node',
-                    acting: {
-                      spaceId,
-                      id: row.id,
-                      kind: row.kind,
-                      name: row.name,
-                      parentId: row.parentId,
-                    },
-                  })
-                }
+                onLongPress={() => openSheet(rowTarget(row))}
+                menu={() => rowMenu(row)}
                 onPress={() =>
                   row.kind === 'folder'
                     ? navigation.push('Tree', { spaceId, folderId: row.id, title: row.name })
@@ -3000,6 +3008,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
  * Pull down to load again. What the scroll view gives it is passed on: on
  * Android the scroll view puts itself inside its refresh control, as the
  * control's child, and a control that dropped it would show no list at all.
+ *
+ * Its spinner shows for a pull alone. A list loads again by itself too, as
+ * after each Move up, and the spinner then pushed the rows down from under
+ * the finger.
  */
 export function Refresh({
   refreshing,
@@ -3010,11 +3022,32 @@ export function Refresh({
   'refreshing' | 'onRefresh'
 >) {
   const colors = useColors();
+  const [pulled, setPulled] = useState(false);
+  // Until the load the pull began ends, not one that begins by itself after
+  // it; a pull that began none, as offline, ends at once.
+  const loading = useRef(false);
+  useEffect(() => {
+    if (!pulled) return undefined;
+    if (refreshing) {
+      loading.current = true;
+      return undefined;
+    }
+    if (loading.current) {
+      setPulled(false);
+      return undefined;
+    }
+    const none = setTimeout(() => setPulled(false), 400);
+    return () => clearTimeout(none);
+  }, [pulled, refreshing]);
   return (
     <RefreshControl
       {...given}
-      refreshing={refreshing}
-      onRefresh={refresh}
+      refreshing={pulled}
+      onRefresh={() => {
+        loading.current = false;
+        setPulled(true);
+        refresh();
+      }}
       tintColor={colors.primary}
       colors={[colors.primary]}
     />

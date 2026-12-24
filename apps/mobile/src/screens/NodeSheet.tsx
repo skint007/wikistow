@@ -1,19 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
-  ScrollView,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { nameOf, type Action, type Held, type Offered, type RunAction } from '../manage';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
+import { BottomSheet } from './bottom-sheet';
 import { failureText, type Acting } from './node-actions';
 import { showNotice } from './Notice';
 import { Button, Problem } from './parts';
@@ -131,7 +122,6 @@ export function NodeSheet({
 }) {
   const styles = useStyles();
   const { words } = tools;
-  const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>(start === 'rename' ? 'rename' : 'actions');
   const [name, setName] = useState(folderName ?? '');
   const [busy, setBusy] = useState(false);
@@ -229,158 +219,146 @@ export function NodeSheet({
 
   const title = isolated(shown(currentName));
   return (
-    <Modal
-      visible
-      transparent
-      animationType="slide"
-      onRequestClose={() => {
-        if (!busy) close();
-      }}
+    <BottomSheet
+      close={close}
+      held={busy}
+      closeLabel={words.edit.cancel}
+      typed
+      testID="node-sheet"
+      style={styles.sheet}
     >
-      <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
-        <Pressable
-          style={styles.grow}
-          accessibilityLabel={words.edit.cancel}
-          onPress={() => !busy && close()}
-        />
-        <View
-          testID="node-sheet"
-          style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
-        >
-          <ScrollView contentContainerStyle={styles.lines} keyboardShouldPersistTaps="handled">
-            {listed && (
-              <>
-                <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
-                  {title}
+      <ScrollView contentContainerStyle={styles.lines} keyboardShouldPersistTaps="handled">
+        {listed && (
+          <>
+            <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
+              {title}
+            </Text>
+            {extra
+              .filter((item) => item.first)
+              .map((item) => (
+                <ExtraLine key={item.key} item={item} busy={busy} close={close} />
+              ))}
+            {offered.map(({ action, held }) => (
+              <Pressable
+                key={action}
+                testID={`node-${action}`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: held !== null || busy }}
+                accessibilityHint={held ? heldText(words, held) : undefined}
+                disabled={held !== null || busy}
+                onPress={() => pick(action)}
+                style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+              >
+                <Text
+                  style={[
+                    styles.itemText,
+                    action === 'delete' && styles.destructive,
+                    held !== null && styles.off,
+                  ]}
+                >
+                  {actionName(words, action, acting.kind)}
                 </Text>
-                {extra
-                  .filter((item) => item.first)
-                  .map((item) => (
-                    <ExtraLine key={item.key} item={item} busy={busy} close={close} />
-                  ))}
-                {offered.map(({ action, held }) => (
-                  <Pressable
-                    key={action}
-                    testID={`node-${action}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: held !== null || busy }}
-                    accessibilityHint={held ? heldText(words, held) : undefined}
-                    disabled={held !== null || busy}
-                    onPress={() => pick(action)}
-                    style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-                  >
-                    <Text
-                      style={[
-                        styles.itemText,
-                        action === 'delete' && styles.destructive,
-                        held !== null && styles.off,
-                      ]}
-                    >
-                      {actionName(words, action, acting.kind)}
-                    </Text>
-                    {held && <Text style={styles.hint}>{heldText(words, held)}</Text>}
-                  </Pressable>
-                ))}
-                {extra
-                  .filter((item) => !item.first)
-                  .map((item) => (
-                    <ExtraLine key={item.key} item={item} busy={busy} close={close} />
-                  ))}
-              </>
-            )}
-            {step === 'rename' && (
-              <>
-                <Text style={styles.title} accessibilityRole="header">
-                  {filled(words.manage.renameTitle, { name: title })}
-                </Text>
-                <Text style={styles.hint}>
-                  {words.manage.renameNote}
-                  {offline ? ` ${words.manage.savedHere}` : ''}
-                </Text>
-                <TextInput
-                  testID="node-rename-name"
-                  style={styles.input}
-                  value={name}
-                  onChangeText={setName}
-                  maxLength={200}
-                  editable={!busy}
-                  autoFocus
-                  selectTextOnFocus
-                  accessibilityLabel={words.manage.name}
-                  returnKeyType="done"
-                  onSubmitEditing={() => {
-                    const typed = nameOf(name);
-                    if (typed !== null) void go('rename', typed);
-                  }}
+                {held && <Text style={styles.hint}>{heldText(words, held)}</Text>}
+              </Pressable>
+            ))}
+            {extra
+              .filter((item) => !item.first)
+              .map((item) => (
+                <ExtraLine key={item.key} item={item} busy={busy} close={close} />
+              ))}
+          </>
+        )}
+        {step === 'rename' && (
+          <>
+            <Text style={styles.title} accessibilityRole="header">
+              {filled(words.manage.renameTitle, { name: title })}
+            </Text>
+            <Text style={styles.hint}>
+              {words.manage.renameNote}
+              {offline ? ` ${words.manage.savedHere}` : ''}
+            </Text>
+            <TextInput
+              testID="node-rename-name"
+              style={styles.input}
+              value={name}
+              onChangeText={setName}
+              maxLength={200}
+              editable={!busy}
+              autoFocus
+              selectTextOnFocus
+              accessibilityLabel={words.manage.name}
+              returnKeyType="done"
+              onSubmitEditing={() => {
+                const typed = nameOf(name);
+                if (typed !== null) void go('rename', typed);
+              }}
+            />
+          </>
+        )}
+        {step === 'delete' && (
+          <>
+            <Text style={styles.title} accessibilityRole="header">
+              {filled(words.manage.deleteTitle, { name: title })}
+            </Text>
+            <Text style={styles.hint}>
+              {kind === null
+                ? ''
+                : kind === 'made'
+                  ? words.manage.deleteMade
+                  : kind === 'madeMoved'
+                    ? words.manage.deleteMadeMoved
+                    : offline
+                      ? words.manage.deleteOffline
+                      : words.manage.deleteNote}
+            </Text>
+            {/* As the web's dialog: changes saved here and not sent go first, or are dropped. */}
+            {kind !== null && dropOffered && (
+              <View style={styles.option}>
+                <Text style={[styles.hint, styles.grow]}>{words.manage.dropChanges}</Text>
+                <Switch
+                  testID="node-delete-drop"
+                  accessibilityLabel={words.manage.dropChanges}
+                  value={dropChanges}
+                  disabled={busy}
+                  onValueChange={setDropChanges}
                 />
-              </>
+              </View>
             )}
-            {step === 'delete' && (
-              <>
-                <Text style={styles.title} accessibilityRole="header">
-                  {filled(words.manage.deleteTitle, { name: title })}
-                </Text>
-                <Text style={styles.hint}>
-                  {kind === null
-                    ? ''
-                    : kind === 'made'
-                      ? words.manage.deleteMade
-                      : kind === 'madeMoved'
-                        ? words.manage.deleteMadeMoved
-                        : offline
-                          ? words.manage.deleteOffline
-                          : words.manage.deleteNote}
-                </Text>
-                {/* As the web's dialog: changes saved here and not sent go first, or are dropped. */}
-                {kind !== null && dropOffered && (
-                  <View style={styles.option}>
-                    <Text style={[styles.hint, styles.grow]}>{words.manage.dropChanges}</Text>
-                    <Switch
-                      testID="node-delete-drop"
-                      accessibilityLabel={words.manage.dropChanges}
-                      value={dropChanges}
-                      disabled={busy}
-                      onValueChange={setDropChanges}
-                    />
-                  </View>
-                )}
-              </>
-            )}
-            {problem && <Problem>{problem}</Problem>}
-          </ScrollView>
-          {step !== 'actions' && (
-            <View style={styles.actions}>
-              <Button
-                quiet
-                disabled={busy}
-                label={words.edit.cancel}
-                onPress={() => (problem || start !== undefined ? close() : setStep('actions'))}
-              />
-              {step === 'rename' ? (
-                <Button
-                  testID="node-rename-save"
-                  busy={busy}
-                  disabled={nameOf(name) === null}
-                  label={words.manage.save}
-                  onPress={() => {
-                    const typed = nameOf(name);
-                    if (typed !== null) void go('rename', typed);
-                  }}
-                />
-              ) : (
-                <Button
-                  testID="node-delete-confirm"
-                  busy={busy}
-                  disabled={kind === null}
-                  label={words.manage.deleteButton}
-                  onPress={() => void go('delete')}
-                />
-              )}
-            </View>
+          </>
+        )}
+        {problem && <Problem>{problem}</Problem>}
+      </ScrollView>
+      {step !== 'actions' && (
+        <View style={styles.actions}>
+          <Button
+            quiet
+            disabled={busy}
+            label={words.edit.cancel}
+            onPress={() => (problem || start !== undefined ? close() : setStep('actions'))}
+          />
+          {step === 'rename' ? (
+            <Button
+              testID="node-rename-save"
+              busy={busy}
+              disabled={nameOf(name) === null}
+              label={words.manage.save}
+              onPress={() => {
+                const typed = nameOf(name);
+                if (typed !== null) void go('rename', typed);
+              }}
+            />
+          ) : (
+            <Button
+              testID="node-delete-confirm"
+              busy={busy}
+              disabled={kind === null}
+              label={words.manage.deleteButton}
+              onPress={() => void go('delete')}
+            />
           )}
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      )}
+    </BottomSheet>
   );
 }
 
@@ -416,17 +394,8 @@ function ExtraLine({ item, busy, close }: { item: ExtraItem; busy: boolean; clos
 }
 
 const useStyles = themed((colors) => ({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
   grow: { flex: 1 },
-  sheet: {
-    maxHeight: '80%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: space.medium,
-    paddingTop: space.medium,
-    gap: space.medium,
-  },
+  sheet: { maxHeight: '80%', paddingHorizontal: space.medium, gap: space.medium },
   lines: { gap: space.small },
   title: { fontSize: 17, fontWeight: '700', color: colors.foreground, marginBottom: space.small },
   item: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.small },

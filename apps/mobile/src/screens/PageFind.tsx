@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { PageDocument } from '../reader';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
+import { BottomSheet } from './bottom-sheet';
 
 /** What Find on page found in the page, as the reader's script says (`wikistowFind`). */
 export type Found = { count: number; current: number | null };
@@ -38,45 +39,48 @@ export function ContentsSheet({
   }, [open, go]);
   const top = Math.min(...headings.map((heading) => heading.level));
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={close}>
-      <Pressable style={styles.backdrop} accessible={false} onPress={close} />
-      <View style={styles.sheet} testID="page-contents-sheet">
-        <Text style={styles.title} accessibilityRole="header">
-          {words.reader.contents}
-        </Text>
-        <ScrollView>
-          {headings.map((heading) => (
-            <Pressable
-              key={heading.id}
-              testID={`heading-${heading.id}`}
-              accessibilityRole="link"
-              onPress={() => {
-                chosen.current = heading.id;
-                close();
-              }}
-              style={({ pressed }) => [
-                styles.row,
-                { paddingStart: space.edge + (heading.level - top) * space.medium },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.heading, heading.level === top && styles.topHeading]}>
-                {heading.text}
-              </Text>
-            </Pressable>
-          ))}
-          {/* What a screen reader offers to leave: the backdrop isn't read. */}
+    <BottomSheet
+      visible={open}
+      close={close}
+      testID="page-contents-sheet"
+      dim={0.3}
+      style={styles.sheet}
+    >
+      <Text style={styles.title} accessibilityRole="header">
+        {words.reader.contents}
+      </Text>
+      <ScrollView>
+        {headings.map((heading) => (
           <Pressable
-            testID="page-contents-cancel"
-            accessibilityRole="button"
-            onPress={close}
-            style={({ pressed }) => [styles.row, styles.cancel, pressed && styles.pressed]}
+            key={heading.id}
+            testID={`heading-${heading.id}`}
+            accessibilityRole="link"
+            onPress={() => {
+              chosen.current = heading.id;
+              close();
+            }}
+            style={({ pressed }) => [
+              styles.row,
+              { paddingStart: space.edge + (heading.level - top) * space.medium },
+              pressed && styles.pressed,
+            ]}
           >
-            <Text style={styles.cancelLabel}>{words.edit.cancel}</Text>
+            <Text style={[styles.heading, heading.level === top && styles.topHeading]}>
+              {heading.text}
+            </Text>
           </Pressable>
-        </ScrollView>
-      </View>
-    </Modal>
+        ))}
+        {/* What a screen reader offers to leave: the backdrop isn't read. */}
+        <Pressable
+          testID="page-contents-cancel"
+          accessibilityRole="button"
+          onPress={close}
+          style={({ pressed }) => [styles.row, styles.cancel, pressed && styles.pressed]}
+        >
+          <Text style={styles.cancelLabel}>{words.edit.cancel}</Text>
+        </Pressable>
+      </ScrollView>
+    </BottomSheet>
   );
 }
 
@@ -172,15 +176,7 @@ export function FindBar({
 }
 
 const useStyles = themed((colors) => ({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
-  sheet: {
-    maxHeight: '70%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingTop: space.medium,
-    paddingBottom: space.large,
-  },
+  sheet: { maxHeight: '70%', paddingBottom: space.large },
   title: {
     fontSize: 13,
     fontWeight: '700',

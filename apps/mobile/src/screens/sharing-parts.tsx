@@ -44,7 +44,6 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   findNodeHandle,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -68,6 +67,7 @@ import {
 } from '../sharing';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
+import { BottomSheet } from './bottom-sheet';
 import { Button, Problem } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { onSpaceRefusals, spaceDrops, spaceRefused, spaceRefusalCount } from '../space-refusals';
@@ -484,44 +484,43 @@ export function useSheet(
     setOpen(null);
   }, []);
   const element = (
-    <Modal
+    <BottomSheet
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={() => setVisible(false)}
+      close={() => setVisible(false)}
       onDismiss={runChosen}
+      role="menu"
+      testID="sharing-sheet"
+      dim={0.3}
+      style={styles.sheet}
     >
-      <Pressable style={styles.backdrop} accessible={false} onPress={() => setVisible(false)} />
-      <View style={styles.sheet} accessibilityRole="menu" testID="sharing-sheet">
-        <ScrollView>
-          {open?.title ? <Text style={styles.sheetTitle}>{open.title}</Text> : null}
-          {open?.choices.map((choice) => (
-            <Pressable
-              key={choice.id}
-              testID={`sharing-choice-${choice.id}`}
-              accessibilityRole="menuitem"
-              onPress={() => {
-                chosen.current = choice;
-                setVisible(false);
-              }}
-              style={({ pressed }) => [styles.sheetRow, pressed && styles.pressedRow]}
-            >
-              <Text style={[styles.sheetLabel, choice.destructive && styles.destructive]}>
-                {choice.label}
-              </Text>
-            </Pressable>
-          ))}
+      <ScrollView>
+        {open?.title ? <Text style={styles.sheetTitle}>{open.title}</Text> : null}
+        {open?.choices.map((choice) => (
           <Pressable
-            testID="sharing-sheet-cancel"
-            accessibilityRole="button"
-            onPress={() => setVisible(false)}
-            style={({ pressed }) => [styles.sheetRow, styles.cancel, pressed && styles.pressedRow]}
+            key={choice.id}
+            testID={`sharing-choice-${choice.id}`}
+            accessibilityRole="menuitem"
+            onPress={() => {
+              chosen.current = choice;
+              setVisible(false);
+            }}
+            style={({ pressed }) => [styles.sheetRow, pressed && styles.pressedRow]}
           >
-            <Text style={styles.cancelLabel}>{words.edit.cancel}</Text>
+            <Text style={[styles.sheetLabel, choice.destructive && styles.destructive]}>
+              {choice.label}
+            </Text>
           </Pressable>
-        </ScrollView>
-      </View>
-    </Modal>
+        ))}
+        <Pressable
+          testID="sharing-sheet-cancel"
+          accessibilityRole="button"
+          onPress={() => setVisible(false)}
+          style={({ pressed }) => [styles.sheetRow, styles.cancel, pressed && styles.pressedRow]}
+        >
+          <Text style={styles.cancelLabel}>{words.edit.cancel}</Text>
+        </Pressable>
+      </ScrollView>
+    </BottomSheet>
   );
   return [element, show, close];
 }
@@ -1780,15 +1779,7 @@ export const useStyles = themed((colors) => ({
     gap: space.small,
     paddingVertical: space.small,
   },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
-  sheet: {
-    maxHeight: '70%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingTop: space.small,
-    paddingBottom: space.large,
-  },
+  sheet: { maxHeight: '70%', paddingTop: space.small, paddingBottom: space.large },
   sheetTitle: {
     fontSize: 13,
     color: colors.muted,

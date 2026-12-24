@@ -4,19 +4,11 @@
 // chosen (#1363). Picking closes it.
 import { EMOJI_GROUPS, parseGroups, searchEmoji, type EmojiEntry } from '@wikistow/client/emoji';
 import { useMemo, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
-  SectionList,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform, Pressable, SectionList, Text, TextInput, View } from 'react-native';
 import { noteActivity } from '../activity';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
+import { BottomSheet } from './bottom-sheet';
 import { IconGrid, type SymbolChoice } from './IconGrid';
 import { ImageTab, type ImageChoice } from './ImageTab';
 import { Button } from './parts';
@@ -90,7 +82,6 @@ export function EmojiSheet({
 }) {
   const styles = useStyles();
   const colors = useColors();
-  const insets = useSafeAreaInsets();
   const tabs: Tab[] = [
     'emoji',
     ...(symbol ? ['icons' as const] : []),
@@ -107,137 +98,131 @@ export function EmojiSheet({
     onClose();
   };
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
-        <Pressable style={styles.grow} accessibilityLabel={words.edit.cancel} onPress={onClose} />
-        <View
-          testID="emoji-sheet"
-          style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
-          accessibilityViewIsModal
+    <BottomSheet
+      close={onClose}
+      // iOS's has Cancel alone.
+      closeLabel={Platform.OS === 'ios' ? undefined : words.edit.cancel}
+      typed
+      tall
+      testID="emoji-sheet"
+      style={styles.sheet}
+    >
+      <View style={styles.header}>
+        <Text style={styles.title} accessibilityRole="header">
+          {tabs.length > 1 ? words.symbols.tabs : words.emoji.title}
+        </Text>
+        <Pressable
+          testID="emoji-close"
+          accessibilityRole="button"
+          onPress={onClose}
+          style={styles.close}
         >
-          <View style={styles.header}>
-            <Text style={styles.title} accessibilityRole="header">
-              {tabs.length > 1 ? words.symbols.tabs : words.emoji.title}
-            </Text>
+          <Text style={styles.closeLabel}>{words.edit.cancel}</Text>
+        </Pressable>
+      </View>
+      {tabs.length > 1 && (
+        <View style={styles.tabs} accessibilityRole="tablist">
+          {tabs.map((kind) => (
             <Pressable
-              testID="emoji-close"
-              accessibilityRole="button"
-              onPress={onClose}
-              style={styles.close}
+              key={kind}
+              testID={`picker-tab-${kind}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: kind === tab }}
+              onPress={() => setTab(kind)}
+              style={[styles.tab, kind === tab && styles.tabChosen]}
             >
-              <Text style={styles.closeLabel}>{words.edit.cancel}</Text>
+              <Text style={[styles.tabLabel, kind === tab && styles.tabLabelChosen]}>
+                {kind === 'emoji'
+                  ? words.symbols.tabEmoji
+                  : kind === 'icons'
+                    ? words.symbols.tabIcons
+                    : words.pictures.tabImage}
+              </Text>
             </Pressable>
-          </View>
-          {tabs.length > 1 && (
-            <View style={styles.tabs} accessibilityRole="tablist">
-              {tabs.map((kind) => (
-                <Pressable
-                  key={kind}
-                  testID={`picker-tab-${kind}`}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: kind === tab }}
-                  onPress={() => setTab(kind)}
-                  style={[styles.tab, kind === tab && styles.tabChosen]}
-                >
-                  <Text style={[styles.tabLabel, kind === tab && styles.tabLabelChosen]}>
-                    {kind === 'emoji'
-                      ? words.symbols.tabEmoji
-                      : kind === 'icons'
-                        ? words.symbols.tabIcons
-                        : words.pictures.tabImage}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
-          {symbol && tab === 'icons' ? (
-            <IconGrid words={words} choice={symbol} onDone={onClose} />
-          ) : image && tab === 'image' ? (
-            <ImageTab words={words} choice={image} onDone={onClose} />
-          ) : (
-            <>
-              <TextInput
-                testID="emoji-search"
-                style={styles.input}
-                value={query}
-                onChangeText={(text) => {
-                  // Typing is someone using the app, for locking when idle.
-                  noteActivity();
-                  setQuery(text);
-                }}
-                placeholder={words.emoji.search}
-                placeholderTextColor={colors.muted}
-                accessibilityLabel={words.emoji.search}
-                autoCorrect={false}
-                autoCapitalize="none"
-                returnKeyType="done"
-                // Enter picks the first match, as the web's search box does.
-                onSubmitEditing={() => first && pick(first.emoji)}
-              />
-              <SectionList
-                style={styles.list}
-                sections={sections}
-                keyExtractor={(row) => row.map((entry) => entry.emoji).join('')}
-                keyboardShouldPersistTaps="handled"
-                initialNumToRender={12}
-                stickySectionHeadersEnabled={false}
-                renderSectionHeader={({ section }) => (
-                  <Text style={styles.group} accessibilityRole="header">
-                    {section.title}
-                  </Text>
-                )}
-                renderItem={({ item }) => (
-                  <View style={styles.row}>
-                    {item.map((entry) => (
-                      <Pressable
-                        key={entry.emoji}
-                        testID={`emoji-${entry.emoji}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={entry.words}
-                        accessibilityState={{ selected: entry.emoji === current }}
-                        onPress={() => pick(entry.emoji)}
-                        style={({ pressed }) => [
-                          styles.cell,
-                          entry.emoji === current && styles.current,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <Text style={styles.emoji}>{entry.emoji}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
-                ListEmptyComponent={<Text style={styles.none}>{words.emoji.none}</Text>}
-              />
-              {current && onRemove && (
-                <Button
-                  testID="emoji-remove"
-                  quiet
-                  label={words.emoji.remove}
-                  onPress={() => {
-                    onRemove();
-                    onClose();
-                  }}
-                />
-              )}
-            </>
-          )}
+          ))}
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      )}
+      {symbol && tab === 'icons' ? (
+        <IconGrid words={words} choice={symbol} onDone={onClose} />
+      ) : image && tab === 'image' ? (
+        <ImageTab words={words} choice={image} onDone={onClose} />
+      ) : (
+        <>
+          <TextInput
+            testID="emoji-search"
+            style={styles.input}
+            value={query}
+            onChangeText={(text) => {
+              // Typing is someone using the app, for locking when idle.
+              noteActivity();
+              setQuery(text);
+            }}
+            placeholder={words.emoji.search}
+            placeholderTextColor={colors.muted}
+            accessibilityLabel={words.emoji.search}
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="done"
+            // Enter picks the first match, as the web's search box does.
+            onSubmitEditing={() => first && pick(first.emoji)}
+          />
+          <SectionList
+            style={styles.list}
+            sections={sections}
+            keyExtractor={(row) => row.map((entry) => entry.emoji).join('')}
+            keyboardShouldPersistTaps="handled"
+            initialNumToRender={12}
+            stickySectionHeadersEnabled={false}
+            renderSectionHeader={({ section }) => (
+              <Text style={styles.group} accessibilityRole="header">
+                {section.title}
+              </Text>
+            )}
+            renderItem={({ item }) => (
+              <View style={styles.row}>
+                {item.map((entry) => (
+                  <Pressable
+                    key={entry.emoji}
+                    testID={`emoji-${entry.emoji}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={entry.words}
+                    accessibilityState={{ selected: entry.emoji === current }}
+                    onPress={() => pick(entry.emoji)}
+                    style={({ pressed }) => [
+                      styles.cell,
+                      entry.emoji === current && styles.current,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.emoji}>{entry.emoji}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+            ListEmptyComponent={<Text style={styles.none}>{words.emoji.none}</Text>}
+          />
+          {current && onRemove && (
+            <Button
+              testID="emoji-remove"
+              quiet
+              label={words.emoji.remove}
+              onPress={() => {
+                onRemove();
+                onClose();
+              }}
+            />
+          )}
+        </>
+      )}
+    </BottomSheet>
   );
 }
 
 const useStyles = themed((colors) => ({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
-  grow: { flex: 1 },
   sheet: {
-    height: '75%',
-    backgroundColor: colors.card,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    // A list to search: iOS's is as tall as it can be (`tall`).
+    ...(Platform.OS !== 'ios' && { height: '75%' }),
     paddingHorizontal: space.medium,
-    paddingTop: space.medium,
     gap: space.small,
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.small },
