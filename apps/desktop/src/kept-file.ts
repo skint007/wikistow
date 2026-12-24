@@ -194,14 +194,15 @@ export function keptFolder(path: string) {
         for (const name of names) await rm(item(name), { force: true });
       }),
     /**
-     * Each item, with its size; none for a folder not made yet. One it
+     * Each item, with its size; none for a folder not made yet, and a folder
+     * that can't be listed for now fails, never reading as empty (#1552). One it
      * can't look at is listed all the same, its size unknown (0), rather
      * than left out, as a caller deciding what no item names would delete
      * what it names (#1049); reading it then fails as any read does.
      */
     list: () =>
       steps.after(async () => {
-        const names = await readdir(path).catch(() => []);
+        const names = (await readdir(path).catch(missingAsNull)) ?? [];
         const items = await Promise.all(
           names
             .filter((name) => !name.endsWith('.next'))

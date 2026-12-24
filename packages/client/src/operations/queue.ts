@@ -3795,12 +3795,23 @@ export class OfflineQueue {
   /**
    * The versions the queue's drafts are based on, by page: the keeper keeps
    * them, with their files, until their change is resolved (decision 3). A
-   * change that can't be read for now fails it, never counting as none.
+   * change that can't be read for now, one still listed that reads as
+   * missing too, fails it (`QueueReadFailed`), never counting as none.
    */
   async bases(): Promise<Map<PageId, RevisionId>> {
+    const { queue } = this.#store;
     const bases = new Map<PageId, RevisionId>();
-    for (const entry of await this.#entries()) {
-      if (entry.kind === 'page' && entry.basedOn) bases.set(entry.id, entry.basedOn);
+    try {
+      for (const { name } of await queue.list()) {
+        if (!name.startsWith(ENTRY)) continue;
+        const entry = await this.#read(name);
+        if (entry?.kind === 'page' && entry.basedOn) bases.set(entry.id, entry.basedOn);
+        // Damaged, gone since it was listed, or not read this time.
+        if (entry || (await queue.read(name))) continue;
+        if ((await queue.list()).some((item) => item.name === name)) throw new QueueReadFailed();
+      }
+    } catch (error) {
+      throw error instanceof QueueReadFailed ? error : new QueueReadFailed({ cause: error });
     }
     return bases;
   }

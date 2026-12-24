@@ -26,7 +26,7 @@ import { keptSealer, type KeptSealer, type KeptStore } from '../kept-store.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
 import { fetchRevisions, pageLabels, type PageRef, type Wanted } from './pages.ts';
-import { OfflineQueue, readListed, sealQueueAgain } from './queue.ts';
+import { OfflineQueue, QueueReadFailed, readListed, sealQueueAgain } from './queue.ts';
 import { sharedWithMe, type SharedItem } from './sharing.ts';
 import type { LoadedMetadata, OpenedRevision } from './records.ts';
 import { unreachable } from './search.ts';
@@ -545,6 +545,7 @@ export class KeptContent {
   /**
    * After an attachment of `page` was downloaded: keep its blob with each
    * kept version listing it (decision 1: other files are kept once opened).
+   * If what's kept can't be read for now, the keeper's next run keeps it.
    */
   async attachmentOpened(page: PageRef, blobHash: string, blob: Uint8Array): Promise<void> {
     const lacking = (versions: readonly KeptVersion[] | undefined) =>
@@ -558,7 +559,12 @@ export class KeptContent {
     if (!lacking(before.versions)) return;
     await this.store.exclusive(async () => {
       // As another tab may have kept more of the space meanwhile.
-      await this.reload();
+      try {
+        await this.reload();
+      } catch (error) {
+        this.#remember(blobHash, blob);
+        throw error;
+      }
       const space = this.#spaces.get(page.spaceId);
       const kept = space?.pages.get(page.pageId);
       if (!space || !kept) return;
@@ -870,11 +876,9 @@ export async function keep(
     // Read in the queue's own turn, held until the space is written, so a
     // change saved while the server was asked counts (#1553). Nothing in
     // `write` may ask the server: a change being saved waits for it.
-    const holdingBases = (spaceId: SpaceId, write: (needed: KeptPage[]) => Promise<void>) =>
-      kept.store.queueExclusive(async () => {
-        const bases = await kept.queue.bases().catch((error: unknown) => {
-          throw new KeptReadFailed({ cause: error });
-        });
+    const holdingBases = async (spaceId: SpaceId, write: (needed: KeptPage[]) => Promise<void>) => {
+      const written = kept.store.queueExclusive(async () => {
+        const bases = await kept.queue.bases();
         live();
         const before = [...(kept.space(spaceId)?.pages.values() ?? [])];
         const needed = before.flatMap((page) => {
@@ -884,6 +888,11 @@ export async function keep(
         });
         await write(needed);
       });
+      // The phone's `write` reads them again (`accessOf`), so it may fail so too.
+      await written.catch((error: unknown) => {
+        throw error instanceof QueueReadFailed ? new KeptReadFailed({ cause: error }) : error;
+      });
+    };
     const letGo = (spaceId: SpaceId) =>
       holdingBases(spaceId, (needed) => letGoOf(kept, spaceId, needed));
     let ids: SpaceId[];
