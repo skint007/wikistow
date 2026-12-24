@@ -1,5 +1,5 @@
 import { QueryObserver, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { openMeaningIndex, sealMeaningIndex, type ClientContext } from '@wikistow/client';
+import { openMeaningIndex, refusing, sealMeaningIndex, type ClientContext } from '@wikistow/client';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { desktop } from '../desktop';
 import { builtFromKept, onDraftSaved, searchIndexKey, searchIndexQuery } from '../data/queries';
@@ -63,6 +63,7 @@ export function startMeaningIndex(queryClient: QueryClient, ctx: ClientContext) 
       unlocked();
       return openMeaningIndex(ctx, sealed, MODEL_HASH);
     },
+    refusing: () => refusing(ctx),
     busy: () => OPENING.some((queryKey) => queryClient.isFetching({ queryKey }) > 0),
     idle,
   });
