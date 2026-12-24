@@ -34,7 +34,7 @@ export async function waitsOn(
         limit 1`)),
     ];
     if (waiter) return waiter.pid;
-    if (i > 500) throw new Error(`nothing waits for backend ${holder}`);
+    if (!settled && i > 500) throw new Error(`nothing waits for backend ${holder}`);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   return null;
