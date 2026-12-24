@@ -229,8 +229,9 @@ jobs:
   # compiles its C++ (packages/sodium-native) or runs it: the unit tests
   # stand in for the native module. Not in the Node image, as the runner has
   # the Android SDK and the emulator needs its KVM.
-  # On a pull request, only when it changes something the app is built from
-  # (scripts/phone-changed.ts).
+  # On a pull request, only when it changes the app itself
+  # (scripts/phone-changed.ts). What the app shares with the others is checked
+  # on main, after the merge.
   mobile-android:
     needs: changed-specs
     if: needs.changed-specs.outputs.phone == 'true'
@@ -879,7 +880,7 @@ jobs:
     steps:
       # Every job passed. Two may be skipped, but only when changed-specs
       # passed and said so: burn-in with no spec to burn in, and
-      # mobile-android with nothing of the phone app's changed.
+      # mobile-android with nothing of the phone app's own changed.
       - env:
           NEEDS: ${{ toJSON(needs) }}
         run: |

@@ -19,7 +19,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `test-browser` | Protocol vectors and editor surfaces in Chromium |
 | `clip-host` | Web clipper [helper](#the-clippers-helper) vetted and tested against a fake app on Linux and Windows |
 | `clip-host-mac` | The same on macOS. Skipped on pull requests, and not part of `CI passed` |
-| `mobile-android` | The [phone app](mobile.md) built for Android as it ships and run on an emulator, where every [check](mobile.md#the-checks) it makes must pass. The only job that compiles the app's C++. Skipped on a PR whose every changed file is on the list in `scripts/phone-changed.ts` of places the app takes nothing from |
+| `mobile-android` | The [phone app](mobile.md) built for Android as it ships and run on an emulator, where every [check](mobile.md#the-checks) it makes must pass. The only job that compiles the app's C++. On a PR, only when it changes the app itself (the list in `scripts/phone-changed.ts`). A change to what it shares, such as `packages/client`, is checked on `main` after the merge |
 | `build` | Server, CLI, web, and desktop bundles; `app.asar`; clipper helper for every OS; [browser extension](#the-browser-extension). Committed route tree must not change |
 | `clipper` | Mozilla `web-ext lint` on Firefox build, source-zip reproducibility check, and Chromium tests against a fake native host |
 | `smoke` | Server and CLI bundles run outside the workspace, matching container execution |
@@ -27,7 +27,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 | `burn-in` | On a PR, each new or changed web e2e spec 5 times with no retries, in parts of up to five specs ([testing](testing.md#burn-in)); skipped when none changed |
 | `e2e-desktop` | Desktop app tests under a virtual display with GNOME Keyring |
 | `macos-app` | Builds [Mac app](#the-mac-app) for Apple silicon (`macos-15`) and Intel (`macos-15-intel`) and starts each. Skipped on pull requests, and not part of `CI passed` |
-| `CI passed` | Gate job requiring every job above but the two Mac ones, and `changed-specs`, which finds burn-in's specs and whether the phone app changed. `burn-in` may be skipped only when `changed-specs` found no spec, and `mobile-android` only when it found every changed file on that list. Require this single status check on `main` |
+| `CI passed` | Gate job requiring every job above but the two Mac ones, and `changed-specs`, which finds burn-in's specs and whether the phone app changed. `burn-in` may be skipped only when `changed-specs` found no spec, and `mobile-android` only when it found nothing of the phone app's own changed. Require this single status check on `main` |
 | `flaky` | Lists tests that passed only on retry in the run's summary ([testing](testing.md#flaky-tests)). Not part of `CI passed` |
 | `flaky-issues` | On a push to `main` only, files or updates an issue for each flaky test, one run at a time. Not part of `CI passed` |
 
