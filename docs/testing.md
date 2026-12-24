@@ -3,7 +3,7 @@
 How WikiStow decides where a test goes, and what happens when a test is flaky. Scott chose these rules on 2026-12-03 (#842), from what companies that publish about it do and from the studies cited below.
 
 - **Where tests go:** [Test levels](#test-levels) · [Lowest level first](#lowest-level-first) · [Isolation](#isolation) · [Agent-written tests](#agent-written-tests)
-- **Flakes:** [Flaky tests](#flaky-tests) · [Quarantine](#quarantine) · [Fixing a flaky test](#fixing-a-flaky-test) · [Burn-in](#burn-in) · [A Mac of your own](#a-mac-of-your-own)
+- **Flakes:** [Flaky tests](#flaky-tests) · [Quarantine](#quarantine) · [Fixing a flaky test](#fixing-a-flaky-test) · [Burn-in](#burn-in) · [Mac jobs](#mac-jobs) · [A Mac of your own](#a-mac-of-your-own)
 - **Each release:** [Prune and measure](#prune-and-measure)
 
 ## Test levels
@@ -87,13 +87,18 @@ E2E_PORT=<port> ./node_modules/.bin/playwright test --repeat-each=5 --retries=0 
 
 Most flaky tests are flaky from the day they're written: 78% in one study ([Luo et al., 2014](https://mir.cs.illinois.edu/~marinov/publications/LuoETAL14FlakyTestsAnalysis.pdf)). Running a new test many times catches them before they join the suite; Shopify's mobile team gates new e2e tests the same way ([Shopify, 2026](https://shopify.engineering/mobile-e2e-testing)).
 
+## Mac jobs
+
+`clip-host-mac` and `macos-app` run on pushes to `main` and on releases, not on pull requests. GitHub is often short of Mac runners: it gives up on a job after about 15 minutes, before any of it ran, and that used to fail pull requests with nothing wrong in them.
+
+- **On `main`** they aren't part of `CI passed`, and the server image doesn't wait for them. A Mac job that ran and failed is a real break: fix it or revert it before the next release.
+- **`Mac retry`** (`.github/workflows/mac-retry.yml`) tries them again, up to try 6, when GitHub had no Mac for them and the commit is still `main`'s newest.
+- **A release needs them.** If one fails, neither the image nor the downloads are published. If GitHub had no Mac, choose **Re-run failed jobs** on the release's run.
+- **Changing something only a Mac tests?** Run them on your branch before merging: Actions → CI → **Run workflow**.
+
 ## A Mac of your own
 
-GitHub is often short of Apple silicon runners: it gives up on a job after about 15 minutes, before any of it ran, and `CI passed` fails with it. `clip-host (macos-15)` and `macos-app (arm64)` then run on a Mac of the project's own.
-
-- **The first try is always GitHub's.** `Mac retry` (`.github/workflows/mac-retry.yml`) tries the run again when the only jobs that failed are these two, or the Intel one, and GitHub had no runner for them. Our Mac can't run the Intel job, which always asks for GitHub's. A job that ran and failed is left alone.
-- **Tries 2, 4 and 6 ask for our Mac**, the others for GitHub's. It is tried again by itself up to try 6. If our Mac is off, the job waits: cancel the run and choose **Re-run failed jobs**, which goes back to GitHub.
-- **Only for pull requests from this repository's own branches.** `main`, releases and forks stay on GitHub's machines, so the Mac app a release ships is never built on ours.
+**It has nothing to run at present.** It takes only pull requests' jobs, and those no longer include [the Mac jobs](#mac-jobs). `main` and releases stay on GitHub's machines, so the Mac app a release ships is never built on ours.
 
 [`scripts/mac-runner/mac-runner.sh`](../scripts/mac-runner/mac-runner.sh) runs on that Mac. While the Mac is on mains power with 10 GB free, it looks for a waiting job every 30 seconds and runs one at a time, each in a macOS VM ([Tart](https://tart.run)) made for it and deleted after.
 

@@ -22,15 +22,15 @@ on:
         type: boolean
         default: false
 
-# Every job only reads, except the image job, which pushes to GHCR. Pull
-# requests, forks' included, never reach it.
+# Every job only reads, except the image jobs, which push to GHCR. Pull
+# requests, forks' included, never reach them.
 permissions:
   contents: read
 
 # A pull request's newer push replaces its older run. Every other run has a
 # group of its own, so each main commit finishes and gets its image. So has a
-# run tried again (mac-retry.yml): in the pull request's, it could take the
-# place of a newer push's.
+# run tried again: in the pull request's, it could take the place of a newer
+# push's.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -187,28 +187,20 @@ jobs:
 
   # The web clipper's helper on each system it ships for, against a fake
   # app: on Windows over a named pipe, read and written at once, with its
-  # owner checked; on a Mac with LOCAL_PEERCRED (docs/adr/0017-web-clipper.md).
+  # owner checked (docs/adr/0017-web-clipper.md). The Mac's is clip-host-mac.
   # The race detector needs a C compiler, which only Linux is sure to have.
   clip-host:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, windows-2025, macos-15]
+        runner: [ubuntu-24.04, windows-2025]
     name: clip-host (${{ matrix.runner }})
-    # GitHub is often short of Apple silicon. A pull request's second try, and
-    # each second one after, asks for a Mac of the project's own
-    # (docs/testing.md#a-mac-of-your-own), for a branch of this repository only.
-    runs-on: >-
-      ${{ matrix.runner == 'macos-15' &&
-        github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        contains(fromJSON('["2", "4", "6"]'), github.run_attempt) &&
-        format('wikistow-mac-{0}', github.run_id) || matrix.runner }}
-    defaults:
+    runs-on: ${{ matrix.runner }}
+    defaults: &clip_host_defaults
       run:
         shell: bash
         working-directory: apps/desktop/clip-host
-    steps:
+    steps: &clip_host_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -221,6 +213,16 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
       - run: go test -count=1 -timeout 3m $([ "$RUNNER_OS" = Linux ] && echo -race) ./...
+
+  # The helper on a Mac, with LOCAL_PEERCRED. Like macos-app, not for pull
+  # requests and not in `CI passed`: GitHub is often short of Macs, and gives
+  # up on a job after about 15 minutes with nothing run
+  # (docs/testing.md#mac-jobs).
+  clip-host-mac:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    defaults: *clip_host_defaults
+    steps: *clip_host_steps
 
   # The phone app (docs/mobile.md), built for Android as it ships and run on
   # an emulator, where it must pass every check it makes. Nothing else here
@@ -590,9 +592,11 @@ jobs:
   # The Mac app, one per kind of Mac, each built and started on its own: the
   # tested app.asar in Electron's darwin build, signed ad hoc
   # (scripts/macos-app.sh). The check starts the app it zipped, with no
-  # server: its pages, menu bar, Keychain and window buttons.
+  # server: its pages, menu bar, Keychain and window buttons. Not for pull
+  # requests, as clip-host-mac isn't.
   macos-app:
     needs: build
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -602,14 +606,7 @@ jobs:
           - arch: x64
             runner: macos-15-intel
     name: macos-app (${{ matrix.arch }})
-    # As clip-host's. The app a release ships is never built there: its run
-    # isn't a pull request's.
-    runs-on: >-
-      ${{ matrix.runner == 'macos-15' &&
-        github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        contains(fromJSON('["2", "4", "6"]'), github.run_attempt) &&
-        format('wikistow-mac-{0}', github.run_id) || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -827,6 +824,7 @@ jobs:
 
   # The one check branch protection needs. A job skipped because another
   # failed would count as passing, so this one runs regardless and looks.
+  # The Mac jobs aren't in it: on main they can fail for want of a Mac.
   passed:
     name: CI passed
     if: always()
@@ -845,7 +843,6 @@ jobs:
         changed-specs,
         burn-in,
         e2e-desktop,
-        macos-app,
       ]
     runs-on: ubuntu-24.04
     steps:
@@ -865,23 +862,20 @@ jobs:
                 or (.key == "burn-in" and .value.result == "skipped" and $none)
                 or (.key == "mobile-android" and .value.result == "skipped" and $elsewhere))'
 
-  # The server image, from the tested build, on a push to main or a release
-  # tag. A main push is tagged `sha-` and the commit's first 8 characters,
-  # which never moves, and `main`, which moves to the newest main build; a
-  # release with its version, and `beta` for any release from main
-  # (docs/releasing.md). It
-  # waits for the desktop packages too, so a release that can't ship them
-  # publishes nothing. The condition names each need: without a status
+  # The server image, from the tested build, on a push to main. It is tagged
+  # `sha-` and the commit's first 8 characters, which never moves, and `main`,
+  # which moves to the newest main build. It waits for the desktop packages
+  # too, but not for a Mac. The condition names each need: without a status
   # function GitHub adds success(), which also skips this job when `burn-in`,
   # behind `passed`, was skipped for having no specs to run (#913).
   image:
     needs: [passed, linux-packages-check, windows-packages-check]
-    if: ${{ !cancelled() && github.event_name == 'push' && needs.passed.result == 'success' && needs.linux-packages-check.result == 'success' && needs.windows-packages-check.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'branch' && needs.passed.result == 'success' && needs.linux-packages-check.result == 'success' && needs.windows-packages-check.result == 'success' }}
     runs-on: ubuntu-24.04
-    permissions:
+    permissions: &image_permissions
       contents: read
       packages: write
-    steps:
+    steps: &image_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -930,3 +924,15 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
+
+  # A release's server image, tagged with its version, and `beta` for any
+  # release from main (docs/releasing.md). It waits for the Mac jobs as well,
+  # so a release that can't ship the desktop app publishes nothing. A job of
+  # its own, as trying a Mac job again reruns every job that needs it, and on
+  # main that would publish the image a second time.
+  release-image:
+    needs: [passed, linux-packages-check, windows-packages-check, clip-host-mac, macos-app]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' && needs.passed.result == 'success' && needs.linux-packages-check.result == 'success' && needs.windows-packages-check.result == 'success' && needs.clip-host-mac.result == 'success' && needs.macos-app.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions: *image_permissions
+    steps: *image_steps
