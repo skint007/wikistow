@@ -574,10 +574,67 @@ describe('keeping pages for offline', () => {
     ).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
   });
 
+  it('keeps a file and marks a page opened while another space can’t be read (#1552)', async () => {
+    const identity = person();
+    const { held, store } = holding(memoryKeptStore());
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const other = newId(SpaceId);
+    const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+    server.addPage(other, 'Elsewhere');
+    const blob = async () => {
+      throw new Error('No answer');
+    };
+    const ctx = await session(identity, store);
+    await keptOperations.keep(ctx, { scope: 'every', source: { ...server.source, blob } });
+    held.names.add(keptSealer({ identity, installationId }).name(`space ${other}`));
+    const page = { spaceId, pageId };
+    await ctx.keptContent?.attachmentOpened(page, draft.blobHash, utf8('opened here'));
+    expect(await ctx.keptContent?.markOpened(page)).toBe(true);
+
+    // At once, for the next session: no run had to come first.
+    held.names.clear();
+    const later = await session(identity, store);
+    expect(await later.keptContent?.blob(draft.blobHash)).toEqual(utf8('opened here'));
+    expect(later.keptContent?.page(spaceId, pageId)?.opened).toBe(true);
+    expect(later.keptContent?.page(other, server.trees.get(other)![0]!.id)).toBeDefined();
+  });
+
+  it('keeps a page without an opened file the device can’t take, and the rest (#1552)', async () => {
+    const identity = person();
+    const memory = memoryKeptStore();
+    const { name } = keptSealer({ identity, installationId });
+    const refused = new Set<string>();
+    const store: KeptStore = {
+      ...memory,
+      items: {
+        ...memory.items,
+        write: async (item, sealed) => {
+          if (refused.has(item)) throw new Error('No room');
+          return memory.items.write(item, sealed);
+        },
+      },
+    };
+    const server = fakeServer(identity);
+    const [one, two] = [newId(SpaceId), newId(SpaceId)];
+    const { pageId, draft } = server.addPage(one, 'Recipes');
+    server.addPage(two, 'Elsewhere');
+    const ctx = await session(identity, store);
+    await ctx.keptContent?.attachmentOpened({ spaceId: one, pageId }, draft.blobHash, utf8('big'));
+    refused.add(name(`blob ${draft.blobHash}`));
+    await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    expect(ctx.keptContent?.spaceIds()).toEqual([one, two]);
+    expect(ctx.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+    // Room again: the next run keeps it.
+    refused.clear();
+    await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    expect(await ctx.keptContent?.blob(draft.blobHash)).toEqual(utf8('big'));
+  });
+
   // The keeper downloads images alone, so what was opened is all it has of
   // another file: held until a kept version names it, whatever fails first.
   for (const when of [
-    'what’s kept can’t be read',
+    'its space can’t be read',
     'the space can’t be written',
     'the keeper keeps its page, and can’t write the space',
   ] as const) {
@@ -602,11 +659,11 @@ describe('keeping pages for offline', () => {
       const early = when === 'the keeper keeps its page, and can’t write the space';
       if (!early) await keep();
 
-      const space = keptSealer({ identity, installationId }).name(`space ${other}`);
-      if (when === 'what’s kept can’t be read') held.names.add(space);
+      const space = keptSealer({ identity, installationId }).name(`space ${spaceId}`);
+      if (when === 'its space can’t be read') held.names.add(space);
       const keepSpace = kept.keepSpace.bind(kept);
       // As the phone's, which reads the queue again first (`accessOf`).
-      if (when !== 'what’s kept can’t be read') {
+      if (when !== 'its space can’t be read') {
         kept.keepSpace = async () => {
           throw new queueOperations.QueueReadFailed();
         };

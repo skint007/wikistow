@@ -313,6 +313,12 @@ export async function sealKeptAgain(
     }
   });
 }
+const keptSpaceOf = ({ listedAt, tree, pages }: z.output<typeof KeptSpaceJson>): KeptSpace => ({
+  listedAt,
+  tree,
+  pages: new Map(pages.map((page) => [page.pageId, page])),
+});
+
 const spaceItem = (spaceId: SpaceId) => `space ${spaceId}`;
 const versionItem = (revisionId: RevisionId) => `version ${revisionId}`;
 const blobItem = (blobHash: string) => `blob ${blobHash}`;
@@ -407,12 +413,22 @@ export class KeptContent {
     const spaces = new Map<SpaceId, KeptSpace>();
     for (const spaceId of index?.spaces ?? []) {
       const json = await read(spaceItem(spaceId), KeptSpaceJson);
-      if (!json) continue;
-      const pages = new Map(json.pages.map((page) => [page.pageId, page]));
-      spaces.set(spaceId, { listedAt: json.listedAt, tree: json.tree, pages });
+      if (json) spaces.set(spaceId, keptSpaceOf(json));
     }
     this.#unread = failures.length > 0;
     return { list: index?.list ?? null, spaces, failed: failures[0] };
+  }
+
+  /**
+   * `spaceId` read again, as another tab may have kept more of it, for a
+   * change to it alone: one space that can't be read for now never stops
+   * a change to another (#1552). Undefined if this session has none of it,
+   * or it is gone or damaged; throws `KeptReadFailed` if it can't be read.
+   */
+  async #spaceNow(spaceId: SpaceId): Promise<KeptSpace | undefined> {
+    if (!this.#spaces.has(spaceId)) return undefined;
+    const json = this.#parse(await this.#readOrFail(spaceItem(spaceId)), KeptSpaceJson);
+    return json ? keptSpaceOf(json) : undefined;
   }
 
   #take(list: KeptSpaceList | null, spaces: Map<SpaceId, KeptSpace>) {
@@ -549,8 +565,8 @@ export class KeptContent {
   /**
    * After an attachment of `page` was downloaded: keep its blob with each
    * kept version listing it (decision 1: other files are kept once opened).
-   * If that fails, as when what's kept can't be read for now, the keeper's
-   * next run keeps it.
+   * If that fails, as when the space can't be read for now, the keeper's
+   * next run over the space keeps it.
    */
   async attachmentOpened(page: PageRef, blobHash: string, blob: Uint8Array): Promise<void> {
     const lacking = (versions: readonly KeptVersion[] | undefined) =>
@@ -564,16 +580,15 @@ export class KeptContent {
     // A page, or a version, about to be kept: the keeper takes it from here (`opened`).
     if (!listed) return;
     await this.store.exclusive(async () => {
-      // As another tab may have kept more of the space meanwhile.
-      await this.reload();
-      const space = this.#spaces.get(page.spaceId);
+      const space = await this.#spaceNow(page.spaceId);
       const kept = space?.pages.get(page.pageId);
       if (!space || !kept) return;
       const listing = kept.versions.filter(
         (version) => version.files.includes(blobHash) && !version.blobs.includes(blobHash),
       );
       if (listing.length === 0) return;
-      if (!this.#blobs.has(blobHash)) await this.#writeBytes(blobItem(blobHash), blob);
+      // Whatever this session had: another tab may have let it go since.
+      await this.#writeBytes(blobItem(blobHash), blob);
       const versions = kept.versions.map((version) =>
         listing.includes(version) ? { ...version, blobs: [...version.blobs, blobHash] } : version,
       );
@@ -588,8 +603,7 @@ export class KeptContent {
    */
   async markOpened(page: PageRef): Promise<boolean> {
     return this.store.exclusive(async () => {
-      await this.reload();
-      const space = this.#spaces.get(page.spaceId);
+      const space = await this.#spaceNow(page.spaceId);
       const kept = space?.pages.get(page.pageId);
       if (!space || !kept) return false;
       if (kept.opened) return true;
@@ -1027,8 +1041,11 @@ async function keepPages(
       }
       // With any other file of its own opened here, just now or before.
       for (const blobHash of new Set(version.files)) {
-        const opened = kept.hasBlob(blobHash) ? undefined : kept.opened(blobHash);
-        if (opened) await kept.keepBlob(blobHash, opened);
+        // An image was tried above.
+        if (kept.hasBlob(blobHash) || version.images.includes(blobHash)) continue;
+        const opened = kept.opened(blobHash);
+        // Kept without it if it can't be written, as an image is: held for the next run.
+        if (opened) await kept.keepBlob(blobHash, opened).catch(() => {});
       }
       const blobs = [...new Set(version.files)].filter((blobHash) => kept.hasBlob(blobHash));
       versions.push({ ...version, blobs });
