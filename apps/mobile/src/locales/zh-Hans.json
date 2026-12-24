@@ -241,6 +241,7 @@
     "unpublish": "取消发布…",
     "publishWaits": "发布等待发送",
     "cancel": "取消",
+    "publishSending": "页面可能已经在发布中，现在无法取消。发布后，你可以取消发布该页面。",
     "needsConnection": "需要联网",
     "unpublishTitle": "要取消发布“{{name}}”吗？",
     "unpublishDescription": "读者将无法再访问此页面及其发布历史。",

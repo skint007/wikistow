@@ -77,6 +77,7 @@
   "errors": {
     "generic": "Qualcosa è andato storto. Riprova.",
     "notKept": "Questo non è conservato su questo dispositivo, quindi non si può mostrare finché non torni online.",
+    "publishSending": "La pagina potrebbe essere già in corso di pubblicazione, quindi ora non si può annullare. Una volta pubblicata, puoi annullarne la pubblicazione.",
     "pageNotFound": "Questa pagina non esiste, oppure non è stata condivisa con te.",
     "pageNotKeptEveryPage": "Questa pagina non è conservata su questo dispositivo. Per tenere ogni pagina offline, cambia «{{setting}}» nelle Impostazioni.",
     "pageNotKept": "Questa pagina non è ancora conservata su questo dispositivo, quindi si aprirà quando torni online.",

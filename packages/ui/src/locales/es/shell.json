@@ -77,6 +77,7 @@
   "errors": {
     "generic": "Algo salió mal. Inténtalo de nuevo.",
     "notKept": "Esto no está guardado en este dispositivo, así que no se puede mostrar hasta que vuelvas a estar en línea.",
+    "publishSending": "Puede que la página ya se esté publicando, así que ahora no se puede cancelar. Cuando esté publicada, puedes despublicarla.",
     "pageNotFound": "Esta página no existe o no se ha compartido contigo.",
     "pageNotKeptEveryPage": "Esta página no está guardada en este dispositivo. Para tener todas las páginas sin conexión, cambia «{{setting}}» en Ajustes.",
     "pageNotKept": "Esta página aún no está guardada en este dispositivo, así que se abrirá cuando vuelvas a estar en línea.",

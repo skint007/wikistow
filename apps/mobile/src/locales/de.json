@@ -241,6 +241,7 @@
     "unpublish": "Veröffentlichung zurücknehmen…",
     "publishWaits": "Veröffentlichen wartet auf das Senden",
     "cancel": "Abbrechen",
+    "publishSending": "Die Seite wird möglicherweise gerade veröffentlicht, daher lässt sich das jetzt nicht mehr abbrechen. Sobald sie veröffentlicht ist, kannst du die Veröffentlichung aufheben.",
     "needsConnection": "Braucht die Verbindung",
     "unpublishTitle": "Veröffentlichung von „{{name}}“ aufheben?",
     "unpublishDescription": "Leser verlieren den Zugriff auf die Seite und ihren Veröffentlichungsverlauf.",
