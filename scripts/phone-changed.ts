@@ -1,48 +1,30 @@
-// Whether a pull request changes anything the phone app is built from, for
-// CI's `mobile-android` job (docs/releasing.md#what-ci-does), which takes
-// longer than any other.
+// Whether a pull request changes the phone app itself, for CI's
+// `mobile-android` job (docs/releasing.md#what-ci-does), which takes longer
+// than most others.
 //
 //   git diff --name-only … | node scripts/phone-changed.ts
 //
 // Reads the changed files' paths, one a line, and writes `phone=true` or
-// `phone=false` to $GITHUB_OUTPUT, or prints it. It is false only when every
-// file is in a place the phone app takes nothing from. Anywhere else, a new
-// folder or the lockfile included, counts as the phone's.
+// `phone=false` to $GITHUB_OUTPUT, or prints it. A change to what the app
+// shares with the others, such as packages/client, is `false`: the job checks
+// it on main, after the merge.
 import { appendFileSync, readFileSync } from 'node:fs';
 
-/** What the phone app takes nothing from: folders, and files at the root. */
-export const ELSEWHERE = [
-  'apps/clipper/',
-  'apps/cli/',
-  'apps/desktop/',
-  'apps/server/',
-  // Not the rest of it: the phone's editor page is built with some of its files.
-  'apps/web/e2e/',
-  'apps/web/src/',
-  'apps/web/sw/',
-  'apps/web/test/',
-  'aur/',
-  'deploy/',
-  'docker/',
-  'docs/',
-  'examples/',
-  'landing/',
-  'packages/server/',
-  'packages/ui/test/',
-  'wikistow/',
-  'AGENTS.md',
-  'README.md',
-  'wikistow.md',
+/** The phone app's own folders, and the files that say how CI checks it. */
+export const PHONE = [
+  'apps/mobile/',
+  'apps/mobile-editor/',
+  // Its C++, which nothing but the job compiles.
+  'packages/sodium-native/',
+  '.github/workflows/ci.yml',
+  'scripts/phone-changed.ts',
 ] as const;
 
-/** The changed `files` the phone app may be built from. */
+/** The changed `files` that are the phone app's own. */
 export const phoneFiles = (files: readonly string[]): string[] =>
   files
     .map((file) => file.trim())
-    .filter(Boolean)
-    .filter(
-      (file) => !ELSEWHERE.some((at) => (at.endsWith('/') ? file.startsWith(at) : file === at)),
-    );
+    .filter((file) => PHONE.some((at) => (at.endsWith('/') ? file.startsWith(at) : file === at)));
 
 if (import.meta.main) {
   const changed = readFileSync(0, 'utf8').split('\n');
@@ -55,7 +37,7 @@ if (import.meta.main) {
   else process.stdout.write(line);
   process.stderr.write(
     phone
-      ? `The phone app may use: ${found.slice(0, 10).join(', ')}\n`
-      : 'Nothing of the phone app’s.\n',
+      ? `The phone app's own: ${found.slice(0, 10).join(', ') || 'no file was named'}\n`
+      : 'Nothing of the phone app’s own.\n',
   );
 }
