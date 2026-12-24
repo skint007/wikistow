@@ -236,6 +236,27 @@ describe('withQueued and a waiting move that would loop', () => {
     expect(placesOf(shown)).toEqual({ a: 'b', b: null, 'in-a': 'a' });
   });
 
+  it('shows a move that fits once another is put back', () => {
+    // Another device put both destinations inside `a`.
+    const loaded = treeOf(named('a', null), named('b', 'a'), named('c', 'a'));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      moveTo('a', 'b', 1),
+      moveTo('b', 'c', 2),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: null, b: 'c', c: 'a', 'in-a': 'a' });
+  });
+
+  it('shows a move into a folder whose own move went into a loop', () => {
+    const loaded = treeOf(named('a', null), named('c', null));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      madeIn('x', 'y', 1),
+      madeIn('y', 'x', 2),
+      moveTo('a', 'x', 3),
+      moveTo('c', 'a', 4),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: null, c: 'a', 'in-a': 'a' });
+  });
+
   it('shows a move into a folder made offline that was refused, in one moved out since', () => {
     const loaded = treeOf(named('a', null), named('b', 'a'), named('c', null));
     const refused = { ...madeIn('f', 'b', 1), failure: { kind: 'refused', message: 'Later' } };

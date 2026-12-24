@@ -4056,23 +4056,30 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     return { folders, ends: node == null };
   };
   // A move whose destination is inside its item by now, as another device
-  // moved it there meanwhile, would make a loop (#1307): the item stays where
-  // the server has it, the last moved first, as that one is sent last, and refused.
-  const putBack = (stays: (id: string) => boolean) => {
-    for (;;) {
-      const last = [...moved.values()]
-        .filter((entry) => stays(entry.id))
-        .reduce<QueuedMove | null>((a, b) => (a && a.at > b.at ? a : b), null);
-      if (!last) return;
-      moved.delete(last.id);
-      parents.set(last.id, server.get(last.id) ?? null);
-    }
+  // moved it there meanwhile, makes a loop (#1307). Every move into one, or
+  // part of one, is taken back to where the server has its item, then made
+  // again, the first made first, where that leaves none: what others took
+  // back made room for one at times. The rest stay where the server has them.
+  const back = [...moved.values()].filter((entry) => !above(entry.id).ends);
+  for (const { id } of back) {
+    moved.delete(id);
+    parents.set(id, server.get(id) ?? null);
+  }
+  const fits = ({ id, parentId }: QueuedMove) => {
+    if (parentId === null) return true;
+    const { folders, ends } = above(parentId);
+    return ends && parentId !== id && !folders.has(id);
   };
-  putBack((id) => above(id).folders.has(id));
+  for (;;) {
+    const at = back.findIndex(fits);
+    const [entry] = at < 0 ? [] : back.splice(at, 1);
+    if (!entry) break;
+    moved.set(entry.id, entry);
+    parents.set(entry.id, entry.parentId);
+  }
   // Loops left hold no move: folders made here that two tabs moved into each
-  // other, never sent (#1547), or a server's own (A2). What was moved into
-  // one stays where the server has it, and what was made in one isn't listed.
-  putBack((id) => !above(id).ends);
+  // other, never sent (#1547), or a server's own (A2). What was made in one
+  // isn't listed (below).
   // In its new place, and where it goes there: where the person put it, or
   // where the server will, at the end of a folder with an order of its own.
   // Folders put in order here: their positions, by node, by folder (null: the top).
