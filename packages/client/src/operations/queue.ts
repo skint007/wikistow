@@ -1076,7 +1076,7 @@ export class OfflineQueue {
 
   // As `#at`, later than every entry here too, whatever the device's clock
   // was set to since they were made: which of a delete and a move's stop came
-  // first decides whether the delete waits (`mayHoldDelete`). Only from
+  // first decides whether the delete goes (`mayKeep`). Only from
   // within `queueExclusive`, before any write.
   async #atAfterAll() {
     this.#pastAll(await this.#entries());
@@ -1798,7 +1798,9 @@ export class OfflineQueue {
           (entry): entry is QueuedMove => entry.kind === 'move' && inside(entry.parentId),
         );
         const trashed = new Set(
-          entries.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
+          entries.flatMap((entry) =>
+            entry.kind === 'delete' && entry.failure === null ? [entry.id] : [],
+          ),
         );
         for (const entry of gone) await this.#remove(entry);
         for (const entry of moved) {
@@ -1836,9 +1838,8 @@ export class OfflineQueue {
           at,
         });
       } else {
-        // Pressed again, on a folder shown while a move that stopped holds
-        // its delete back: it goes with what is seen in it (`heldByMove`),
-        // sent again if it stopped.
+        // Pressed again, as on a folder shown again since its delete
+        // stopped: it goes with what is seen in it (`mayKeep`).
         await this.#write({ ...waiting, failure: null, at });
       }
       if (order) await this.#remove(order);
@@ -2642,7 +2643,7 @@ export class OfflineQueue {
       this.#held = held;
       let sent: Sent | 'held' | { heldFor: number };
       try {
-        // A delete goes by the moves of pages held back too (`heldByMove`).
+        // A delete goes by the moves of pages held back too (`mayKeep`).
         sent = await this.#sendOne(ctx, next, next.kind === 'delete' ? all : entries, read, held);
       } finally {
         this.#held = undefined;
@@ -2900,17 +2901,18 @@ export class OfflineQueue {
     ctx: ClientContext,
     entry: QueuedDelete,
     entries: readonly QueueEntry[],
-  ): Promise<Sent | 'held' | { heldFor: number }> {
+  ): Promise<Sent | { heldFor: number }> {
     // What a move that stopped was to take out of it, still in it on the
-    // server, which only its tree says: it waits until the person settles
-    // that move (#1535). Any change to the queue starts the next send.
-    if (mayHoldDelete(entry, entries).length > 0) {
+    // server, which only its tree says: it stops too, saying so (#1535).
+    // Never left waiting, unseen: the person puts new things in a folder
+    // still there, which it would take with it once that move is settled.
+    if (mayKeep(entry, entries).length > 0) {
       try {
         const { folders, pages } = await loadStructure(ctx, entry.spaceId);
         const parents = new Map<string, string | null>(
           [...folders, ...pages].map((node) => [node.id, node.parentId]),
         );
-        if (heldByMove(entry, entries, parents)) return 'held';
+        if (keptByMove(entry, entries, parents)) return this.#stop(entry, STILL_INSIDE);
       } catch (error) {
         // The tree didn't say: it waits, never sent without knowing.
         const wait = unsaid(error);
@@ -3797,11 +3799,13 @@ export class OfflineQueue {
       // A move's failure, as into a folder found gone, only for that move:
       // one made again since goes where it says, in the next round (#1183).
       if (current.kind === 'move' && current.at !== entry.at) return;
+      // So a delete's, pressed again meanwhile: the next round sends that.
+      if (current.kind === 'delete' && current.at !== entry.at) return;
       if (current.kind === 'folder' || current.kind === 'delete' || current.kind === 'order') {
         return this.#write({ ...current, failure });
       }
       // From when it stopped, so a delete made since is told from one made
-      // while its item still showed where it was to go (`heldByMove`).
+      // while its item still showed where it was to go (`mayKeep`).
       if (current.kind === 'move') {
         return this.#write({ ...current, failure, at: await this.#atAfterAll() });
       }
@@ -4015,6 +4019,11 @@ const MOVES_ACROSS: QueueFailure = {
   message:
     'Moving it there now changes who can read it, so it moves online only. Move it there again once you’re back online.',
 };
+const STILL_INSIDE: QueueFailure = {
+  kind: 'refused',
+  message:
+    'It wasn’t deleted: something you moved out of it is still in it, as that move didn’t go. Move it out again, then try again.',
+};
 const isRegionMismatch = (error: unknown) =>
   (error instanceof ApiError || error instanceof CryptoError) && error.code === 'region-mismatch';
 const MOVED_BEFORE_FILES: QueueFailure = {
@@ -4181,12 +4190,12 @@ export const renamedMetadata = (entry: QueuedRename): NodeMetadata =>
   reviseMetadata({ kind: 'current', metadata: entry.base.metadata }, entry.changes);
 
 /**
- * The moves that may hold `entry`, a folder's delete, back: those in its
- * space that stopped after it was made, so its maker saw their items out of
- * the folder. One made since, or pressed again, was made with them seen
- * where the server has them.
+ * The moves that may keep `entry`, a folder's delete, from going: those in
+ * its space that stopped after it was made, so the person last saw their
+ * items out of the folder. One pressed since, or pressed again, was pressed
+ * with them seen where the server has them, and takes them along.
  */
-const mayHoldDelete = (entry: QueuedDelete, entries: readonly QueueEntry[]): QueuedMove[] =>
+const mayKeep = (entry: QueuedDelete, entries: readonly QueueEntry[]): QueuedMove[] =>
   entries.filter(
     (other): other is QueuedMove =>
       other.kind === 'move' &&
@@ -4197,13 +4206,11 @@ const mayHoldDelete = (entry: QueuedDelete, entries: readonly QueueEntry[]): Que
   );
 
 /**
- * Whether a move that stopped holds `entry`, a folder's delete, back
- * (`mayHoldDelete`): its item is still in that folder, or under it, by
- * `parents`, where the server has each item, and was to leave it. The
- * sender and `withQueued` both go by it, so the folder shows, with the item
- * in it to be moved again, while its delete waits (#1535).
+ * Whether a move that stopped keeps `entry`, a folder's delete, from going
+ * (`mayKeep`): its item is still in that folder, or under it, by `parents`,
+ * where the server has each item, and was to leave it (#1535).
  */
-function heldByMove(
+function keptByMove(
   entry: QueuedDelete,
   entries: readonly QueueEntry[],
   parents: ReadonlyMap<string, string | null>,
@@ -4218,7 +4225,7 @@ function heldByMove(
     }
     return false;
   };
-  return mayHoldDelete(entry, entries).some(
+  return mayKeep(entry, entries).some(
     (move) => move.id !== entry.id && inside(move.id) && !inside(move.parentId),
   );
 }
@@ -4232,8 +4239,7 @@ type Tree = Awaited<ReturnType<typeof loadTree>>;
  * it, as their draft is that entry while it waits, folders renamed with
  * their new name and look, pages and folders moved in their new place,
  * unless that is inside them by now, and without what was deleted, nor what
- * is in it, but for a folder whose delete a stopped move holds back
- * (`heldByMove`).
+ * is in it, but for a delete that stopped.
  */
 export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly QueueEntry[]): Tree {
   const here = entries.filter((entry) => entry.spaceId === spaceId);
@@ -4379,10 +4385,9 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
       entry.kind === 'rename' && entry.failure === null ? [[entry.id, entry.changes]] : [],
     ),
   );
+  // Only one on its way: a stopped one shows, as the server has it still (#1535).
   const deleted = new Set<string>(
-    here.flatMap((entry) =>
-      entry.kind === 'delete' && !heldByMove(entry, here, server) ? [entry.id] : [],
-    ),
+    here.flatMap((entry) => (entry.kind === 'delete' && entry.failure === null ? [entry.id] : [])),
   );
   const kept = (id: string): boolean =>
     !deleted.has(id) && ![...above(id).folders].some((folder) => deleted.has(folder));
