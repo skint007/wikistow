@@ -4017,8 +4017,9 @@ type Tree = Awaited<ReturnType<typeof loadTree>>;
  * folders and pages made offline under their parents, marked by their
  * queue entries, pages with a draft saved on this device labelled from
  * it, as their draft is that entry while it waits, folders renamed with
- * their new name and look, pages and folders moved in their new place, and
- * without what was deleted, nor what is in it.
+ * their new name and look, pages and folders moved in their new place,
+ * unless that is inside them by now, and without what was deleted, nor what
+ * is in it.
  */
 export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly QueueEntry[]): Tree {
   const here = entries.filter((entry) => entry.spaceId === spaceId);
@@ -4027,8 +4028,11 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const parents = new Map<string, string | null>(
     [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
   );
+  const server = new Map(parents);
+  // One the server has already, as when the answer that made it was lost, is
+  // listed where the server has it.
   for (const entry of here) {
-    if (madeOffline(entry)) parents.set(entry.id, parentOf(entry));
+    if (madeOffline(entry) && !listed.has(entry.id)) parents.set(entry.id, parentOf(entry));
   }
   // Only one on its way, into a place the tree has: a stopped one shows
   // where the server has it.
@@ -4040,6 +4044,42 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     moved.set(id, entry);
     parents.set(id, entry.parentId);
   }
+  // The folders `id` is in, each once, and whether they end at the top: not
+  // where they go round, in a loop.
+  const above = (id: string) => {
+    const folders = new Set<string>();
+    let node = parents.get(id);
+    while (node != null && !folders.has(node)) {
+      folders.add(node);
+      node = parents.get(node);
+    }
+    return { folders, ends: node == null };
+  };
+  // A move whose destination is inside its item by now, as another device
+  // moved it there meanwhile, makes a loop (#1307). Every move into one, or
+  // part of one, is taken back to where the server has its item, then made
+  // again, the first made first, where that leaves none: what others took
+  // back made room for one at times. The rest stay where the server has them.
+  const back = [...moved.values()].filter((entry) => !above(entry.id).ends);
+  for (const { id } of back) {
+    moved.delete(id);
+    parents.set(id, server.get(id) ?? null);
+  }
+  const fits = ({ id, parentId }: QueuedMove) => {
+    if (parentId === null) return true;
+    const { folders, ends } = above(parentId);
+    return ends && parentId !== id && !folders.has(id);
+  };
+  for (;;) {
+    const at = back.findIndex(fits);
+    const [entry] = at < 0 ? [] : back.splice(at, 1);
+    if (!entry) break;
+    moved.set(entry.id, entry);
+    parents.set(entry.id, entry.parentId);
+  }
+  // Loops left hold no move: folders made here that two tabs moved into each
+  // other, never sent (#1547), or a server's own (A2). What was made in one
+  // isn't listed (below).
   // In its new place, and where it goes there: where the person put it, or
   // where the server will, at the end of a folder with an order of its own.
   // Folders put in order here: their positions, by node, by folder (null: the top).
@@ -4084,7 +4124,7 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const folders: Tree['folders'] = [];
   const pages: Tree['pages'] = [];
   for (const entry of here) {
-    if (listed.has(entry.id) || !madeOffline(entry)) continue;
+    if (listed.has(entry.id) || !madeOffline(entry) || !above(entry.id).ends) continue;
     if (entry.kind === 'folder') {
       const region = regionUnder(entry.parentId);
       if (!region) continue;
@@ -4128,8 +4168,8 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const deleted = new Set<string>(
     here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
   );
-  const kept = (id: string | null | undefined): boolean =>
-    id == null || (!deleted.has(id) && kept(parents.get(id)));
+  const kept = (id: string): boolean =>
+    !deleted.has(id) && ![...above(id).folders].some((folder) => deleted.has(folder));
   return {
     ...tree,
     folders: [
