@@ -19,7 +19,8 @@ import { publishedCopiesQuery, type ListedCopy } from '../data/queries';
 import { useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
-import { unpublishMessage } from './messages';
+import { availability, waitingOf } from '../shell/availability';
+import { PublishFirst, unpublishMessage } from './messages';
 import { Place, usePlaces } from './published-copies';
 import { Named } from './named';
 
@@ -27,7 +28,8 @@ import { Named } from './named';
  * Unpublish a page (protocol section 11), for someone who can publish it:
  * readers lose it and its history, but not what they already have. Its
  * copies in other spaces are other pages, which stay as they are (section
- * 13), and the dialog lists them.
+ * 13), and the dialog lists them. It waits for a Publish of the page still
+ * to be sent from this device.
  */
 export function UnpublishDialog({
   page,
@@ -71,6 +73,15 @@ export function UnpublishDialog({
             checking={isFetching}
             onCancel={() => onOpenChange(false)}
             unpublish={async () => {
+              // One pressed since the dialog opened, in another tab too, would
+              // publish it again after (#1313). Read strictly: one that can't
+              // be read for now stops this, never counting as none.
+              const entries = (await ctx.keptContent?.queue.waitingNow(page.pageId)) ?? [];
+              const now = availability('unpublish', {
+                offline: false,
+                waiting: waitingOf(entries),
+              });
+              if (!now.allowed) throw new PublishFirst(now.hint);
               try {
                 await runCommand(
                   unpublishPage,

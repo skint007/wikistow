@@ -18,6 +18,7 @@ const NEEDS = needsConnection();
 const HELD = sendsFirst();
 
 //                              online:  none  changed made   offline: none  changed made
+// A Publish waiting (`publishing`) holds what a change does, and Unpublish.
 const TABLE: Record<ActionKind, [string, string, string, string, string, string]> = {
   open: /*                    */ [OK, OK, OK, OK, OK, OK],
   'new-page': /*              */ [OK, OK, OK, OK, OK, OK],
@@ -41,6 +42,8 @@ const TABLE: Record<ActionKind, [string, string, string, string, string, string]
   'rename-page': /*           */ [OK, HELD, HELD, OK, HELD, HELD],
   picture: /*                 */ [OK, HELD, HELD, NEEDS, NEEDS, NEEDS],
   delete: /*                  */ [OK, OK, OK, OK, OK, OK],
+  // Only a Publish still to be sent holds it (#1313).
+  unpublish: /*               */ [OK, OK, HELD, NEEDS, NEEDS, NEEDS],
   server: /*                  */ [OK, OK, HELD, NEEDS, NEEDS, NEEDS],
 };
 
@@ -55,6 +58,17 @@ describe('what can run now', () => {
       return now.allowed ? OK : now.hint;
     });
     expect(got).toEqual(expected);
+  });
+
+  it('holds for a Publish waiting what it holds for a change, and Unpublish too (#1313)', () => {
+    for (const kind of Object.keys(TABLE) as ActionKind[]) {
+      const [changed, publishing] = (['changed', 'publishing'] as const).map((waiting) =>
+        availability(kind, { offline: false, waiting }),
+      );
+      expect(publishing, kind).toEqual(
+        kind === 'unpublish' ? { allowed: false, hint: HELD } : changed,
+      );
+    }
   });
 
   // A move within one share waits on the device offline, or after what waits
@@ -76,6 +90,12 @@ describe('what can run now', () => {
     expect(how.route ?? ('hint' in how ? how.hint : null)).toBe(expected);
   });
 
+  it('counts a Publish still to be sent as publishing, and one that stopped as a change (#1313)', () => {
+    const publish = { kind: 'publish', failure: null } as const;
+    expect(waitingOf([{ kind: 'page', newPage: null }, publish])).toBe('publishing');
+    expect(waitingOf([{ kind: 'publish', failure: { kind: 'gone' } }])).toBe('changed');
+  });
+
   it('counts a page made offline, and a folder, as made, and other changes as changed', () => {
     const made = { parentId: null, revisionId: RevisionId.parse('A'.repeat(22)) };
     expect(waitingOf([])).toBe('none');
@@ -84,6 +104,6 @@ describe('what can run now', () => {
     expect(waitingOf([{ kind: 'folder' }])).toBe('made');
     expect(waitingOf([{ kind: 'rename' }])).toBe('changed');
     expect(waitingOf([{ kind: 'page', newPage: null }, { kind: 'delete' }])).toBe('changed');
-    expect(waitingOf([{ kind: 'move' }, { kind: 'publish' }])).toBe('changed');
+    expect(waitingOf([{ kind: 'move' }, { kind: 'delete' }])).toBe('changed');
   });
 });

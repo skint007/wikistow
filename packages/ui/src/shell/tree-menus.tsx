@@ -171,7 +171,7 @@ export function pageActions(
     ),
     action(
       shellText('treeMenu.unpublish'),
-      'server',
+      'unpublish',
       when(info.heads.publishedHead !== null && info.canPublish, 'unpublish'),
     ),
     action(shellText('treeMenu.deletePage'), 'delete', when(deleter, 'delete'), true),
