@@ -1,5 +1,8 @@
-import type { ClientContext, searchOperations } from '@wikistow/client';
+import { searchOperations, type ClientContext } from '@wikistow/client';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { useKeeperRuns } from './keeper';
+import { queueQuery } from './offline-changes';
 import { searchIndexQuery, searchProgressKey } from './queries';
 
 /** The search index as a component sees it (`usePageIndex`). */
@@ -19,8 +22,9 @@ export type PageIndexState = {
 /**
  * The pages this person can open, as their search index holds them, each
  * in the version they see: titles, text, properties and links
- * (`PageIndex`), for search, for whatever lists pages by their properties,
- * and for the pages linking to a page (`LinkedFrom`).
+ * (`PageIndex`), and where the tree shows them with the changes waiting on
+ * this device (`asQueued`, #1312), for search, for whatever lists pages by
+ * their properties, and for the pages linking to a page (`LinkedFrom`).
  *
  * One index serves every caller. While a component uses this (and
  * `enabled`), the index is built if it isn't, and updated after a change
@@ -39,12 +43,19 @@ export function usePageIndex(
 ): PageIndexState {
   const queryClient = useQueryClient();
   const query = useQuery({ ...searchIndexQuery(ctx, queryClient), enabled });
+  const { data: entries } = useQuery({ ...queueQuery(ctx), enabled });
+  // What's kept says which folders the changes put pages in, so placed again as it changes.
+  const keeperRuns = useKeeperRuns();
+  const index = useMemo(
+    () => query.data && searchOperations.asQueued(ctx, query.data, entries ?? []),
+    [ctx, query.data, entries, keeperRuns],
+  );
   const { data: progress } = useQuery<searchOperations.IndexProgress>({
     queryKey: searchProgressKey,
     queryFn: skipToken,
   });
   return {
-    index: query.data,
+    index,
     progress,
     error: query.error,
     updating: query.isFetching && query.data !== undefined,

@@ -1,5 +1,6 @@
 import { matchesFilter, parseSearch, type SearchFilter } from '../search.ts';
 import { nearestPages, type KeptMeaning, type MeaningPassage } from '../meaning.ts';
+import type { PageId, SpaceId } from '@wikistow/contracts';
 import type * as searchOperations from '../operations/search.ts';
 import { cutFrom } from './cut-from.ts';
 import type {
@@ -294,7 +295,9 @@ export const filtersInclude =
 
 /**
  * The scan of `index` for one query's `vector`, by `source`, of the pages
- * `include` keeps: `wanted` pages at most, best first. A scan's first pages
+ * `include` keeps: `wanted` pages at most, best first. Only pages `index`
+ * holds, each where it has them, whatever index the source follows, as
+ * `index` may show the changes waiting on this device (`asQueued`). A scan's first pages
  * are a shorter one's, and one that found fewer than it had room for found
  * every page: the pages are scanned again only for more room than the last
  * had, once it filled it, so word matches changing at each key don't scan
@@ -308,10 +311,23 @@ export function meaningScan(
 ): (wanted: number) => MeaningHit[] {
   let found: MeaningHit[] = [];
   let room = 0;
+  const entryOf = (page: { spaceId: SpaceId; pageId: PageId }) =>
+    index.page(page.spaceId, page.pageId);
+  const held: Include = (page) => {
+    const entry = entryOf(page);
+    return entry !== undefined && include(entry);
+  };
+  const placed = (hit: MeaningHit): MeaningHit => {
+    const entry = entryOf(hit);
+    if (!entry || entry.path === hit.page.doc.path) return hit;
+    const { parentId, folderIds, path } = entry;
+    const doc = { ...hit.page.doc, parentId, folderIds: [...folderIds], path: [...path] };
+    return { ...hit, page: { ...hit.page, doc } };
+  };
   return (wanted) => {
     if (wanted > room && found.length === room) {
       room = Math.max(wanted, room * 2);
-      found = source.nearest(index, vector, room, include);
+      found = source.nearest(index, vector, room, held).map(placed);
     }
     return found;
   };

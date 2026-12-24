@@ -30,15 +30,16 @@ function report(next: Partial<Keeping>) {
   for (const listener of listeners) listener();
 }
 
+const heard = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
 /** The keeper's progress while it runs, and a count of runs ended, to read usage again. */
-export const useKeeping = () =>
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => keeping,
-  );
+export const useKeeping = () => useSyncExternalStore(heard, () => keeping);
+
+/** How many of the keeper's runs ended: what's kept may have changed since the last. */
+export const useKeeperRuns = () => useSyncExternalStore(heard, () => keeping.runs);
 
 /** For each session: what changed since the keeper last ran, and whether it runs. */
 type Following = {

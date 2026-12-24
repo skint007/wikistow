@@ -28,6 +28,7 @@ function harness({ online = true }: { online?: boolean } = {}) {
       }),
     keptPages: (index: unknown) => ({ from: index }),
     updateIndex: async (_ctx: unknown, index: unknown) => index,
+    asQueued: (_ctx: unknown, index: unknown) => index,
     readWikilinksHere: () => [],
   };
   const tools = {
@@ -37,7 +38,7 @@ function harness({ online = true }: { online?: boolean } = {}) {
       : {
           keptContent: {
             spaceIds: () => [],
-            queue: { drafts: async () => [], subscribe: () => () => {} },
+            queue: { drafts: async () => [], entries: async () => [], subscribe: () => () => {} },
           },
         },
     library,
@@ -249,5 +250,101 @@ describe('the phone’s search index, its headings', () => {
     third.done(2);
     await settled();
     expect(index.get().named).toBe(0);
+  });
+});
+
+// A page deleted here must not be found until the next build (#1312).
+describe('the phone’s search index and the changes waiting', () => {
+  /** A session whose queue holds what the test says, and whose index names what waited as it was placed. */
+  function queueing() {
+    let entries: string[] = [];
+    let heard = () => {};
+    const builds: ((index: unknown) => void)[] = [];
+    const reads: ((entries: string[]) => void)[] = [];
+    let holding = false;
+    const kept: unknown[] = [];
+    const tools = {
+      ctx: {
+        keptContent: {
+          spaceIds: () => [],
+          queue: {
+            drafts: async () => [],
+            entries: async () => {
+              if (!holding) return entries;
+              return new Promise<string[]>((resolve) => reads.push(resolve));
+            },
+            subscribe: (listener: () => void) => {
+              heard = listener;
+              return () => {};
+            },
+          },
+        },
+      },
+      library: {
+        indexSpaces: () => new Promise((resolve) => builds.push(resolve)),
+        keptPages: (index: unknown) => (kept.push(index), { from: index }),
+        updateIndex: async (_ctx: unknown, index: unknown) => index,
+        asQueued: (_ctx: unknown, built: { name: string }, waiting: string[]) =>
+          waiting.length === 0 ? built : { name: `${built.name} but ${waiting.join(', ')}` },
+        readWikilinksHere: () => [],
+      },
+      connection: { get: () => ({ online: true }), subscribe: () => () => {} },
+      signedOut: () => {},
+    };
+    const queries = { getQueryCache: () => ({ subscribe: () => () => {} }) };
+    const index = new PhoneIndex(() => tools as never, queries as never);
+    return {
+      index,
+      builds,
+      reads,
+      kept,
+      hold: () => void (holding = true),
+      queue: (next: string[]) => {
+        entries = next;
+        heard();
+      },
+      shown: () => {
+        const { indexing } = index.get();
+        return indexing?.state === 'ready'
+          ? (indexing.index as unknown as { name: string }).name
+          : null;
+      },
+    };
+  }
+
+  it('shows each change at once, without a build, and builds from the index as built', async () => {
+    const { index, builds, kept, queue, shown } = queueing();
+    queue([]);
+    index.want();
+    queue(['a delete']);
+    builds[0]!(plain('built'));
+    await settled();
+    expect(shown()).toBe('built but a delete');
+    queue(['a move']);
+    await settled();
+    expect(shown()).toBe('built but a move');
+    queue([]);
+    await settled();
+    expect(shown()).toBe('built');
+    expect(builds).toHaveLength(1);
+    queue(['a delete']);
+    await settled();
+    index.build();
+    expect(kept.at(-1)).toMatchObject({ name: 'built' });
+  });
+
+  it('shows the latest of the changes, whichever read of them ends last', async () => {
+    const { index, builds, reads, hold, queue, shown } = queueing();
+    index.want();
+    builds[0]!(plain('built'));
+    await settled();
+    hold();
+    queue([]);
+    queue([]);
+    reads[1]!(['the latest']);
+    await settled();
+    reads[0]!(['one before']);
+    await settled();
+    expect(shown()).toBe('built but the latest');
   });
 });

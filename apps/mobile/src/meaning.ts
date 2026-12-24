@@ -155,7 +155,8 @@ export class PhoneMeaning {
     const follow = () => {
       const { indexing } = index.get();
       if (indexing?.state === 'ready') {
-        indexer.indexChanged(indexing.index, { partial: indexing.fromKept });
+        // As built: a page deleted here keeps its vectors until the server has it so.
+        indexer.indexChanged(indexing.built, { partial: indexing.fromKept });
       } else if (indexing === null) indexer.indexGone();
     };
     const unfollow = index.subscribe(follow);
