@@ -26,7 +26,7 @@ import { listenForTreeChanges } from '@wikistow/server';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { draftOf } from './support/content.ts';
-import { sharedPage } from './support/live.ts';
+import { losingLeave, sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { type Person } from './support/sharing.ts';
 
@@ -61,12 +61,9 @@ async function joined(
   }: { saving?: { held: boolean }; caught?: CaughtUp[]; leaveLost?: boolean } = {},
 ) {
   const draft = await draftOf(person.ctx, page);
-  const fetch: typeof person.browser.fetch = async (url, init) => {
-    if (leaveLost && url.endsWith('/leave')) throw new TypeError('Failed to fetch');
-    return person.browser.fetch(url, init);
-  };
+  const send = person.browser.fetch;
   const ports = participantPorts(person.ctx, page, () => draft.region, {
-    live: { fetch },
+    live: { fetch: leaveLost ? losingLeave(send) : send },
     caughtUp: (result) => caught?.push(result),
   });
   const save = ports.saveDraft.bind(ports);
