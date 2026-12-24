@@ -31,7 +31,7 @@ import { ApiError } from '@wikistow/client/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
-import { atFurtherJoin, sharedPage } from './support/live.ts';
+import { atFurtherJoin, losingLeave, sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { type Person } from './support/sharing.ts';
 
@@ -72,7 +72,7 @@ async function join(
     held?: Promise<void>;
     landed?: () => void;
     ctx?: Person['ctx'];
-    /** Whether its leave reaches the server: in process, a `keepalive` body can't be sent. */
+    /** Whether its leave reaches the server. */
     leaves?: boolean;
     /** A change to its ports, made before it joins. */
     ports?: (ports: ParticipantPorts) => void;
@@ -81,9 +81,7 @@ async function join(
   const draft = await draftOf(person.ctx, page);
   const send = person.browser.fetch;
   const ports = participantPorts(ctx, page, () => draft.region, {
-    live: {
-      fetch: leaves ? (url, init) => send(url, init && { ...init, keepalive: false }) : send,
-    },
+    live: { fetch: leaves ? send : losingLeave(send) },
   });
   if (held || landed) {
     const save = ports.saveDraft.bind(ports);
