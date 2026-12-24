@@ -125,6 +125,25 @@ const agentWorkQuery = (ctx: ClientContext) =>
   });
 
 /**
+ * The agent work, once the owner work `work` has settled, whether it
+ * succeeded or not (#1390): one after the other, and never while the owner
+ * work is worked out again after failing. Only when `ready`, as a
+ * connection that dropped fails the owner work, and would fail this one
+ * for the rest of the unlock.
+ */
+export function useAgentWork(
+  ctx: ClientContext,
+  ready: boolean,
+  work: { isFetched: boolean; isFetching: boolean },
+) {
+  const { data } = useQuery({
+    ...agentWorkQuery(ctx),
+    enabled: ready && work.isFetched && !work.isFetching,
+  });
+  return data;
+}
+
+/**
  * After unlocking, a note listing the spaces whose ownership work isn't
  * finished, with Give access where people wait for keys. It is read out
  * politely, and on a narrow screen it folds to one line, so it doesn't sit
@@ -142,8 +161,7 @@ export function PendingOwnerWork() {
   const work = useQuery({ ...pendingOwnerWorkQuery(ctx, queryClient), enabled: ready });
   const { data } = work;
   useWorkAfterFollows(ctx, work);
-  // After the owner work, so the two don't write the contacts record at once.
-  const { data: agents } = useQuery({ ...agentWorkQuery(ctx), enabled: data !== undefined });
+  const agents = useAgentWork(ctx, ready, work);
   // Shares still at keys the person's old key opens, after they replaced theirs.
   const { data: finishing } = useQuery({
     ...finishingQuery(ctx),

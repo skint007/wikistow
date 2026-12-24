@@ -21,7 +21,7 @@ import type { IdentityId } from '@wikistow/client';
 import { followsNow, leftToFinish } from '@wikistow/client/sharing-model';
 import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { agentWorkNote, type AgentWork } from '../agents';
+import { agentWorkNote, agentWorkStarts, type AgentWork } from '../agents';
 import { workList } from '../owner-work';
 import { named, nameOf } from '../sharing';
 import { useColors } from '../theme';
@@ -150,12 +150,12 @@ export function PendingOwnerWork({
     }, [online, stale, queries]),
   );
   // At every unlock (section 9.4), once: the tabs' queries go on Lock. After
-  // the owner work, so the two don't write the contacts record at once. A
+  // the owner work, whether it succeeded or not (`agentWorkStarts`). A
   // failure is kept for the card, and tried again at the next unlock.
   const agents = useQuery({
     queryKey: ['agent-work'],
     queryFn: () => agentWorkOnce(ctx, library.agents.agentWork),
-    enabled: online && work.data !== undefined,
+    enabled: agentWorkStarts(online, work),
     staleTime: Infinity,
   });
   useSignedOutOn(tools, agents.data && 'failed' in agents.data ? agents.data.failed : undefined);

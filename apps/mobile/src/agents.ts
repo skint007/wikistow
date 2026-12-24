@@ -95,6 +95,18 @@ export function agentMessage(words: Words, error: unknown, refusals: Refusals): 
 export type AgentWork = { failed: unknown } | agentOperations.AgentWork;
 
 /**
+ * Whether the unlock's agent work may start, as the web's `useAgentWork`:
+ * once the owner work `work` has settled, whether it succeeded or not
+ * (#1390), and not while it is worked out again after failing. Only when
+ * `online`, as a connection that dropped fails the owner work, and would
+ * fail this one for the rest of the unlock.
+ */
+export const agentWorkStarts = (
+  online: boolean,
+  work: { isFetched: boolean; isFetching: boolean },
+) => online && work.isFetched && !work.isFetching;
+
+/**
  * What the owner-work card says of the person's agents after the unlock's
  * work, as the web's note: a failure first, then picks off the record, then
  * groups to confirm; nothing when there is nothing to say.
