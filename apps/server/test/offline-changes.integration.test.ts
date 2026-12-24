@@ -4081,10 +4081,11 @@ describe('moves and publishes made offline', () => {
     await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
     await pages.deleteNode(ctx, { spaceId, nodeId: to });
     const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    let ahead = 0;
     for (const [answer, outcome] of [
       [null, 'offline'],
-      [429, 'sent'],
-      [503, 'sent'],
+      [429, { later: 7_000 }],
+      [503, { later: 30_000 }],
     ] as const) {
       // The tree is refused once the move has stopped, for the delete's own look.
       const blind: ClientContext = {
@@ -4099,17 +4100,96 @@ describe('moves and publishes made offline', () => {
             }
             if (answer === null) throw new TypeError('No answer');
             const error = { code: answer === 429 ? 'rate-limited' : 'internal', message: 'Later' };
-            return Response.json({ error }, { status: answer });
+            const headers = answer === 429 ? { 'retry-after': '7' } : {};
+            return Response.json({ error }, { status: answer, headers });
           },
         }),
       };
-      expect(await queue.send(blind)).toBe(outcome);
+      // Past the wait the refusal before asked for.
+      ahead += 60_000;
+      const back = clockAhead(ahead);
+      expect(await queue.send(blind).finally(back)).toEqual(outcome);
       expect(await queue.entries()).toMatchObject([
         { kind: 'delete', failure: null },
         { kind: 'move', failure: { kind: 'gone' } },
       ]);
       expect(await parentNow(ctx, spaceId, page.pageId)).toBe(old);
     }
+  });
+
+  it('hold a folder’s delete for a refused move whose page a live session holds back too (#1535)', async () => {
+    const { ctx, queue, spaceId, page, head, payload } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    // Typed after the move, so the move goes, and stops, before the page is held back.
+    await queue.saveDraft({
+      page,
+      basedOn: (await head())!,
+      region: null,
+      payload: payload('typed offline'),
+      seen: null,
+    });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    expect(await queue.send(ctx, { held: async (id) => id === page.pageId })).toBe('sent');
+    expect((await queue.entries()).map((entry) => [entry.kind, entry.failure?.kind])).toEqual([
+      ['page', undefined],
+      ['delete', undefined],
+      ['move', 'gone'],
+    ]);
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBe(old);
+  });
+
+  it('tell a delete made before a move stopped from one pressed after, whatever the clock was set to (#1535)', async () => {
+    const { person, store, ctx, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    const toDelete = { spaceId, id: old, node: 'folder', name: 'Old' } as const;
+    // Made with the clock an hour ahead, then set right as the app opens again.
+    const back = clockAhead(60 * 60_000);
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    await queue.delete(toDelete);
+    back();
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    const reopened = async () => {
+      const session = await openSession(person.api, person.vault, { content: store });
+      if (!session.keptContent) throw new Error('The session keeps nothing');
+      return { ctx: session, queue: session.keptContent.queue };
+    };
+    const sending = await reopened();
+    expect(await sending.queue.send(sending.ctx)).toBe('sent');
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBe(old);
+    const pressing = await reopened();
+    await pressing.queue.delete(toDelete);
+    expect(await pressing.queue.send(pressing.ctx)).toBe('sent');
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+  });
+
+  it('send a delete that stopped once it is pressed again (#1535)', async () => {
+    const on = await device();
+    const { ctx, queue, spaceId } = on;
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const path = pageRoutes.deleteNode.path.replace(':spaceId', spaceId).replace(':nodeId', old);
+    const toDelete = { spaceId, id: old, node: 'folder', name: 'Old' } as const;
+    await queue.delete(toDelete);
+    const refused = meeting(
+      on,
+      path,
+      async () => {},
+      async () =>
+        Response.json({ error: { code: 'forbidden', message: 'Not now' } }, { status: 403 }),
+    );
+    expect(await queue.send(refused.ctx)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([{ kind: 'delete', failure: { kind: 'gone' } }]);
+    await queue.delete(toDelete);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
   });
 
   it('stop a move across a shared folder’s edge, or into a folder gone meanwhile', async () => {

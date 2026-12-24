@@ -1074,6 +1074,15 @@ export class OfflineQueue {
     return this.#last;
   }
 
+  // As `#at`, later than every entry here too, whatever the device's clock
+  // was set to since they were made: which of a delete and a move's stop came
+  // first decides whether the delete waits (`mayHoldDelete`). Only from
+  // within `queueExclusive`, before any write.
+  async #atAfterAll() {
+    for (const { at } of await this.#entries()) this.#last = Math.max(this.#last, at);
+    return this.#at();
+  }
+
   // The entry under `name`, or null if there's none, or it can't be opened
   // or parsed, as one sealed under another key: that counts as none for
   // good. A read that fails for now throws (`QueueReadFailed`), so nothing
@@ -1808,6 +1817,7 @@ export class OfflineQueue {
       // A page deleted isn't published first.
       const publish = node === 'page' ? await this.#keyed({ kind: 'publish', id }) : null;
       const change = publish?.kind === 'publish' ? await this.#page(publish.id) : null;
+      const at = await this.#atAfterAll();
       if (!waiting) {
         await this.#write({
           kind: 'delete',
@@ -1817,12 +1827,13 @@ export class OfflineQueue {
           name,
           ...(tried && { tried: true }),
           failure: null,
-          at: this.#at(),
+          at,
         });
-      } else if (waiting.failure === null) {
+      } else {
         // Pressed again, on a folder shown while a move that stopped holds
-        // its delete back: it goes with what is seen in it (`heldByMove`).
-        await this.#write({ ...waiting, at: this.#at() });
+        // its delete back: it goes with what is seen in it (`heldByMove`),
+        // sent again if it stopped.
+        await this.#write({ ...waiting, failure: null, at });
       }
       if (order) await this.#remove(order);
       if (publish?.kind === 'publish') await this.#handOver(publish, change);
@@ -2555,6 +2566,8 @@ export class OfflineQueue {
   ): Promise<Exclude<SendOutcome, 'busy'>> {
     // Pages held back in this run: their draft entries, and what waits behind them.
     const holding = new Set<string>();
+    // How long until what couldn't be decided in this run goes again.
+    let again: number | null = null;
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
@@ -2608,7 +2621,7 @@ export class OfflineQueue {
         next = entry;
         break;
       }
-      if (!next) return 'sent';
+      if (!next) return again === null ? 'sent' : { later: again };
       // A page's draft change, or its publish, which would send a draft of it too.
       const holdable =
         (next.kind === 'page' && !next.newPage && !next.sending) ||
@@ -2621,13 +2634,20 @@ export class OfflineQueue {
         }
       }
       this.#held = held;
-      let sent: Sent | 'held';
+      let sent: Sent | 'held' | { heldFor: number };
       try {
-        sent = await this.#sendOne(ctx, next, entries, read, held);
+        // A delete goes by the moves of pages held back too (`heldByMove`).
+        sent = await this.#sendOne(ctx, next, next.kind === 'delete' ? all : entries, read, held);
       } finally {
         this.#held = undefined;
       }
       if (sent === 'offline') return 'offline';
+      if (typeof sent === 'object' && 'heldFor' in sent) {
+        // The rest goes first, then this send asks to go again.
+        holding.add(next.id);
+        again = Math.max(again ?? 0, sent.heldFor);
+        continue;
+      }
       // The server's limit: what is left goes once it has passed (#1111).
       if (typeof sent === 'object') return sent;
       if (sent === 'held') holding.add(next.id);
@@ -2641,7 +2661,7 @@ export class OfflineQueue {
     entries: readonly QueueEntry[],
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<Sent | 'held'> {
+  ): Promise<Sent | 'held' | { heldFor: number }> {
     switch (entry.kind) {
       case 'folder':
         return this.#sendFolder(ctx, entry, entries);
@@ -2873,7 +2893,7 @@ export class OfflineQueue {
     ctx: ClientContext,
     entry: QueuedDelete,
     entries: readonly QueueEntry[],
-  ): Promise<'offline' | 'held' | void> {
+  ): Promise<'offline' | 'held' | { heldFor: number } | void> {
     // What a move that stopped was to take out of it, still in it on the
     // server, which only its tree says: it waits until the person settles
     // that move (#1535). Any change to the queue starts the next send.
@@ -2887,8 +2907,12 @@ export class OfflineQueue {
       } catch (error) {
         const failure = failureOf(error);
         if (!failure) return 'offline';
-        // Refused for now: it waits, never sent without knowing.
-        if (refusedForNow(error)) return 'held';
+        // Refused for now: it waits, never sent without knowing, to go again
+        // in a while, as nothing else may start a send.
+        if (refusedForNow(error)) {
+          const after = error instanceof ApiError ? error.retryAfterSeconds : null;
+          return { heldFor: after === null ? LOOK_AGAIN_MS : after * 1000 };
+        }
         return this.#stop(entry, failure);
       }
     }
@@ -3775,7 +3799,7 @@ export class OfflineQueue {
       // From when it stopped, so a delete made since is told from one made
       // while its item still showed where it was to go (`heldByMove`).
       if (current.kind === 'move') {
-        return this.#write({ ...current, failure, at: this.#at() });
+        return this.#write({ ...current, failure, at: await this.#atAfterAll() });
       }
       if (current.kind === 'rename' || current.kind === 'publish') {
         return this.#write({ ...current, failure, sending: null });
@@ -3938,6 +3962,10 @@ export type SendOutcome = 'sent' | 'offline' | 'busy' | { later: number };
 
 // How one entry's send ended: as `SendOutcome`, or with nothing to say.
 type Sent = 'offline' | { later: number } | void;
+
+// How long a delete waits to look again at a tree the server refused for now,
+// where the server doesn't say.
+const LOOK_AGAIN_MS = 30 * 1000;
 
 // How long one upload of a queued draft waits out the server's rate limit, in all.
 const PATIENCE_MS = 2 * 60 * 1000;
