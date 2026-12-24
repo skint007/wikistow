@@ -55,6 +55,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
 });
 vi.mock('../src/ai/session.ts', () => ({
   aiStatusQuery: { queryKey: ['ai-status'] },
+  useProviderChanged: () => false,
   openAiSession: () => fake.session,
 }));
 

@@ -2518,6 +2518,7 @@
     "failure_too-long": "This conversation is too long for the model. Start a new one, or include less.",
     "failure_failed": "The AI provider couldn’t answer.",
     "failure_off": "AI isn’t set up on this server.",
+    "failure_changed": "This server’s AI provider changed, so nothing was sent to the new one. Check where messages go now: your next message sends this conversation there.",
     "failure_signed-out": "Your session ended. Sign in again to use the assistant.",
     "failure_busy": "You’ve sent a lot of AI requests in the last minute. Wait a minute and try again.",
     "failure_network": "This app couldn’t reach your WikiStow server. Check your connection and try again.",

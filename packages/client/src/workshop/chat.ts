@@ -310,7 +310,8 @@ export class WorkshopChat {
 
   turns = () => this.#turns;
 
-  async send(text: string) {
+  /** Send the person's message. `host` is the AI provider's, as shown when they did (`AiSession.send`). */
+  async send(text: string, host: string) {
     // After the kept conversation, which this carries on.
     await this.#restored;
     // One sent while that was read went first.
@@ -341,7 +342,7 @@ export class WorkshopChat {
       },
     ];
     this.#notify();
-    await this.session.send(`${told}${said}${text}`);
+    await this.session.send(`${told}${said}${text}`, { host });
   }
 
   /**

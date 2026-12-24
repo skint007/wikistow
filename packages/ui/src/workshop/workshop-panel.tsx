@@ -17,6 +17,8 @@ import { cn } from '@/lib/utils';
 import { chatStore, useChatStore } from '../ai/chat';
 import { useWide } from '../ai/chat-column';
 import { toolResults } from '../ai/chat-model';
+import { aiFailureOf } from '../ai/failure';
+import { useProviderChanged } from '../ai/session';
 import { ChatComposer, ToolCallLine } from '../ai/chat-composer';
 import { NO_LINKS, ReplyText } from '../ai/reply-text';
 import { errorMessage } from '../errors';
@@ -55,6 +57,7 @@ export function WorkshopConversation({
   provider: { host: string; model: string };
 }) {
   const { t } = useT('plugins');
+  const { t: settings } = useT('settings');
   const { session } = chat;
   const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
   const ai = useSyncExternalStore(subscribe, session.state);
@@ -71,6 +74,7 @@ export function WorkshopConversation({
     end.current?.scrollIntoView({ block: 'end' });
   }, [ai.messages]);
   const results = toolResults(ai.messages);
+  const changed = useProviderChanged(ai.failure, provider.host);
   let turn = 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -182,7 +186,8 @@ export function WorkshopConversation({
             {t('workshop.stopped')}
           </p>
         )}
-        <ErrorLine error={ai.failure?.message} />
+        <ErrorLine error={ai.failure && aiFailureOf(settings, ai.failure)} />
+        {changed && <WorkshopDisclosure host={provider.host} />}
         {keeping.status === 'stale' && (
           <p role="alert" className="text-xs text-destructive">
             {t('workshop.stale')}
@@ -191,7 +196,7 @@ export function WorkshopConversation({
         <ErrorLine error={keeping.problem} className="text-xs" />
         <div ref={end} />
       </div>
-      <Composer chat={chat} running={ai.status === 'running'} />
+      <Composer chat={chat} host={provider.host} running={ai.status === 'running'} />
     </div>
   );
 }
@@ -274,7 +279,16 @@ function Reply({
 }
 
 /** The message box, offering to copy the page on screen into the preview. */
-function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
+function Composer({
+  chat,
+  host,
+  running,
+}: {
+  chat: WorkshopChat;
+  /** The AI provider's, as shown: a message goes nowhere else. */
+  host: string;
+  running: boolean;
+}) {
   const { t } = useT('plugins');
   const { page } = useChatStore();
   const [text, setText] = useState('');
@@ -287,7 +301,7 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
     setText('');
     setCopied(null);
     try {
-      await chat.send(message);
+      await chat.send(message, host);
     } catch (caught) {
       setText(message);
       setError(caught instanceof Error ? caught.message : t('workshop.notSent'));

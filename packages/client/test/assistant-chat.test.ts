@@ -44,6 +44,8 @@ const included = {
 } as unknown as Awaited<ReturnType<AssistantChatPorts['readPage']>>;
 type AgentProposeFn = agentTools.AgentToolsOptions['propose'];
 const person = {} as ClientContext;
+/** The AI provider's host, as the person was shown it. */
+const HOST = 'ai.test';
 
 function edit(
   pageId = 'page',
@@ -205,7 +207,7 @@ describe('the page chat', () => {
     await chat.approve([id], async () => null);
     expect(chat.state().proposals[0]?.state).toBe('done');
     expect(changed).toEqual([{ spaceId: 'space', pageId: 'page', label: 'edit' }]);
-    await chat.send('Thanks', null);
+    await chat.send('Thanks', null, HOST);
     expect(sent.at(-1)).toContain(`Proposal ${id} was approved and applied.`);
   });
 
@@ -289,7 +291,7 @@ describe('the page chat', () => {
     await approving;
     expect(settled).toBe(payload);
     expect(chat.state().proposals[0]?.state).toBe('done');
-    await chat.send('Next', null);
+    await chat.send('Next', null, HOST);
     expect(sent.at(-1)).toContain('merged by me');
   });
 
@@ -298,7 +300,7 @@ describe('the page chat', () => {
     const id = propose();
     chat.reject(id);
     expect(chat.state().proposals[0]?.state).toBe('rejected');
-    await chat.send('Never mind', null);
+    await chat.send('Never mind', null, HOST);
     expect(sent.at(-1)).toContain(`I rejected proposal ${id}`);
   });
 
@@ -376,7 +378,7 @@ describe('the page chat', () => {
       if (calls === 3) await waiting;
       return String(raw(edit(`page-${calls}`), signal));
     });
-    const sending = chat.send('Edit both', null);
+    const sending = chat.send('Edit both', null, HOST);
     for (let tries = 0; calls < 3 && tries < 50; tries++) await new Promise((r) => setTimeout(r));
     expect(calls).toBe(3);
     chat.stop();
@@ -406,7 +408,7 @@ describe('the page chat', () => {
   it('says a page it can’t read can’t be included', async () => {
     const { chat } = await chatWith();
     await expect(
-      chat.send('Look', { spaceId: 's' as SpaceId, pageId: 'p' as PageId, title: 'P' }),
+      chat.send('Look', { spaceId: 's' as SpaceId, pageId: 'p' as PageId, title: 'P' }, HOST),
     ).rejects.toBeInstanceOf(ChatUnreadable);
   });
 
@@ -419,9 +421,9 @@ describe('the page chat', () => {
         return included;
       },
     });
-    const first = chat.send('Look', page);
+    const first = chat.send('Look', page, HOST);
     expect(chat.state().sending).toBe(true);
-    await expect(chat.send('And this', null)).rejects.toThrow();
+    await expect(chat.send('And this', null, HOST)).rejects.toThrow();
     release();
     await first;
     expect(chat.state().sending).toBe(false);
@@ -451,7 +453,7 @@ describe('the page chat', () => {
       },
     });
     const ids = [propose(), propose()];
-    const sending = chat.send('Look', page);
+    const sending = chat.send('Look', page, HOST);
     const approving = chat.approve(ids, async () => null);
     await Promise.resolve();
     chat.stop();
@@ -469,7 +471,7 @@ describe('the page chat', () => {
         throw new ApiError(401, 'unauthenticated', 'Sign in again.');
       },
     });
-    const refused = await chat.send('Look', page).catch((error: unknown) => error);
+    const refused = await chat.send('Look', page, HOST).catch((error: unknown) => error);
     expect(refused).not.toBeInstanceOf(ChatUnreadable);
     expect(refusalOf((refused as Error).message)).toBe('revoked');
     expect(chat.state()).toMatchObject({ phase: 'revoked', sending: false });
@@ -485,7 +487,7 @@ describe('the page chat', () => {
         return included;
       },
     });
-    const sending = chat.send('Look', page);
+    const sending = chat.send('Look', page, HOST);
     chat.revoked();
     release();
     await sending;
@@ -504,7 +506,7 @@ describe('the page chat', () => {
         return included;
       },
     });
-    const sending = chat.send('Look', page);
+    const sending = chat.send('Look', page, HOST);
     // Revoked on another device: the contacts no longer list it.
     listed = [];
     release();

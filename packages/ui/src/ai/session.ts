@@ -1,7 +1,14 @@
-import { createAiSession, type AiSession, type AiSessionOptions } from '@wikistow/client';
+import {
+  createAiSession,
+  type AiFailure,
+  type AiSession,
+  type AiSessionOptions,
+} from '@wikistow/client';
 import { aiRoutes } from '@wikistow/contracts';
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { api } from '../api';
+import { connection } from '../data/connection';
 import { vaultStore } from '../vault/store';
 
 /** Whether this server has AI set up, and with which provider and model. */
@@ -10,6 +17,24 @@ export const aiStatusQuery = queryOptions({
   queryFn: () => api.call(aiRoutes.status),
   staleTime: 5 * 60_000,
 });
+
+/**
+ * After a reply failed as `changed`, read the AI status again: the server's
+ * provider isn't at the host the chat shows. True once the chat shows
+ * another, `host`, which its disclosure then says before more is sent.
+ */
+export function useProviderChanged(failure: AiFailure | null, host: string): boolean {
+  const queryClient = useQueryClient();
+  const changed = failure?.code === 'changed' ? failure : null;
+  useEffect(() => {
+    if (!changed) return;
+    // The refusal itself says the server is back, if this app counted itself offline.
+    void connection
+      .check()
+      .then(() => queryClient.invalidateQueries({ queryKey: aiStatusQuery.queryKey }));
+  }, [changed, queryClient]);
+  return changed !== null && changed.host !== host;
+}
 
 const open = new Set<AiSession>();
 let watching = false;

@@ -2518,6 +2518,7 @@
     "failure_too-long": "Denne samtalen er for lang for modellen. Start en ny, eller ta med mindre.",
     "failure_failed": "KI-leverandøren kunne ikke svare.",
     "failure_off": "KI er ikke satt opp på denne serveren.",
+    "failure_changed": "KI-leverandøren på denne serveren er endret, så ingenting ble sendt til den nye. Sjekk hvor meldinger går nå: Den neste meldingen din sender denne samtalen dit.",
     "failure_signed-out": "Økten din er avsluttet. Logg på igjen for å bruke assistenten.",
     "failure_busy": "Du har sendt mange KI-forespørsler det siste minuttet. Vent et minutt og prøv igjen.",
     "failure_network": "Denne appen kunne ikke nå WikiStow-serveren din. Sjekk tilkoblingen og prøv igjen.",

@@ -143,6 +143,7 @@
       "request-timeout": "Le serveur a mis trop de temps : rien n’a été changé. Réessayez.",
       "vault-missing": "Ce compte n’a pas encore de coffre. Rechargez pour en créer un.",
       "ai-off": "L’IA n’est pas configurée sur ce serveur.",
+      "ai-changed": "Le fournisseur d’IA de ce serveur a changé. Rechargez pour voir lequel il utilise maintenant.",
       "draft-limit": "Vous avez déjà 10 brouillons de plugin. Supprimez-en un, puis réessayez.",
       "vault-exists": "Ce compte a configuré son coffre ailleurs entre-temps. Rechargez, puis déverrouillez-le.",
       "stale-vault-version": "Votre coffre a changé ailleurs entre-temps : rien n’a été changé. Réessayez.",

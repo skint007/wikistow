@@ -142,6 +142,7 @@
       "request-timeout": "Der Server hat zu lange gebraucht, deshalb wurde nichts geändert. Versuch es noch einmal.",
       "vault-missing": "Dieses Konto hat noch keinen Tresor. Lade neu, um einen einzurichten.",
       "ai-off": "KI ist auf diesem Server nicht eingerichtet.",
+      "ai-changed": "Der KI-Anbieter dieses Servers hat sich geändert. Lade neu, um zu sehen, welchen er jetzt verwendet.",
       "draft-limit": "Du hast schon 10 Plugin-Entwürfe. Lösche einen und versuch es dann noch einmal.",
       "vault-exists": "Dieses Konto hat seinen Tresor inzwischen anderswo eingerichtet. Lade neu und entsperre ihn dann.",
       "stale-vault-version": "Dein Tresor wurde inzwischen anderswo geändert, deshalb wurde nichts geändert. Versuch es noch einmal.",

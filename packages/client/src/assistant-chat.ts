@@ -364,9 +364,10 @@ export class AssistantChat {
    * any, read as the agent reads it: a page the agent can't read can't be
    * included (`ChatUnreadable`). What they decided about proposals since
    * goes with it. The chat is taken from the start (`sending`), so a second
-   * message can't go while this one's page is read.
+   * message can't go while this one's page is read. `host` is the AI
+   * provider's, as shown when the person sent it (`AiSession.send`).
    */
-  async send(text: string, context: PageRef | null) {
+  async send(text: string, context: PageRef | null, host: string) {
     const session = this.#session;
     const ctx = this.#agentCtx;
     if (!session || !ctx || this.#state.phase !== 'ready') return;
@@ -399,7 +400,7 @@ export class AssistantChat {
       const said = notes.length > 0 ? `(Since my last message: ${notes.join(' ')})\n\n` : '';
       // The session is running once this returns, which keeps the chat taken
       // from here; a Stop frees it then even while a stopped tool settles.
-      sent = session.send(`${said}${included}${text}`);
+      sent = session.send(`${said}${included}${text}`, { host });
     } finally {
       this.#set({ sending: false });
     }

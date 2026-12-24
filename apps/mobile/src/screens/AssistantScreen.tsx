@@ -8,7 +8,7 @@
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { QueryObserver, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AiMessage, AiSession } from '@wikistow/client';
+import type { AiFailure, AiMessage, AiSession } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
 import {
@@ -88,6 +88,20 @@ export const aiStatusOptions = (tools: PagesTools) => ({
   },
   staleTime: 5 * 60_000,
 });
+
+/**
+ * After a reply failed as `changed`, the AI status is read again, as the
+ * web's `useProviderChanged`: true once the chat shows another host than
+ * the one refused, for its disclosure to say before more is sent.
+ */
+export function useProviderChanged(failure: AiFailure | null, host: string): boolean {
+  const queries = useQueryClient();
+  const changed = failure?.code === 'changed' ? failure : null;
+  useEffect(() => {
+    if (changed) void queries.invalidateQueries({ queryKey: ['ai-status'] });
+  }, [changed, queries]);
+  return changed !== null && changed.host !== host;
+}
 
 /**
  * Assistant, in the page's "…" menu, when the server has AI, as the web's
@@ -596,6 +610,7 @@ function Messages({
   const trustNow = useTrustNow(tools.ctx);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const results = lib.toolResults(ai.messages);
+  const changed = useProviderChanged(ai.failure, host);
   const links = useReplyLinks(tools, state, openPage);
   const approve = (ids: number[]) =>
     void chat.approve(ids, (pageId) =>
@@ -689,6 +704,7 @@ function Messages({
         {ai.failure && (
           <Problem>{failureText(w, ai.failure.code, lib.sessionFailureDetail(ai.failure))}</Problem>
         )}
+        {changed && <Disclosure words={words} host={host} />}
       </ScrollView>
       <Composer
         tools={tools}
@@ -698,6 +714,7 @@ function Messages({
         applying={state.applying}
         disabled={state.phase !== 'ready' || stale !== null}
         stale={stale}
+        host={host}
         at={at}
       />
     </>
@@ -966,6 +983,7 @@ function Composer({
   applying,
   disabled,
   stale,
+  host,
   at,
 }: {
   tools: PagesTools;
@@ -975,6 +993,8 @@ function Composer({
   applying: boolean;
   disabled: boolean;
   stale: Stale;
+  /** The AI provider's, as shown: a message goes nowhere else (#1415). */
+  host: string;
   at: number;
 }) {
   const parts = useParts();
@@ -1010,7 +1030,7 @@ function Composer({
     setError(null);
     setStarting(true);
     try {
-      const sent = chat.send(message, including ? page : null);
+      const sent = chat.send(message, including ? page : null, host);
       setText('');
       setIncluding(false);
       await sent;

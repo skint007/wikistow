@@ -33,7 +33,7 @@ import {
 import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
 import { ReplyText, useSpacesLinks } from './reply-text';
-import { aiStatusQuery } from './session';
+import { aiStatusQuery, useProviderChanged } from './session';
 import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
 import { aiFailureOf } from './failure';
@@ -67,7 +67,8 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         </button>
       </header>
       <KeepsComposerHeight>
-        {error ? (
+        {/* What the server last said: a read that fails later takes no conversation away. */}
+        {!status && error ? (
           <p className="p-4 text-sm text-destructive">{t('chat.statusFailed')}</p>
         ) : !status ? null : !status.enabled ? (
           <p className="p-4 text-sm text-muted-foreground">{t('chat.off')}</p>
@@ -289,6 +290,7 @@ function Messages({
     end.current?.scrollIntoView({ block: 'end' });
   }, [shown, ai.messages]);
   const results = toolResults(ai.messages);
+  const changed = useProviderChanged(ai.failure, host);
   const links = useSpacesLinks(
     useMemo(() => state.scope.map((place) => place.spaceId), [state.scope]),
   );
@@ -343,10 +345,12 @@ function Messages({
           </p>
         )}
         <ErrorLine error={ai.failure && aiFailureOf(t, ai.failure)} />
+        {changed && <AiDisclosure host={host} />}
         <div ref={end} />
       </div>
       <Composer
         chat={chat}
+        host={host}
         replying={ai.status === 'running'}
         applying={state.applying}
         disabled={state.phase !== 'ready'}
@@ -595,11 +599,14 @@ function EditDetail({ before, after }: { before: string; after: string }) {
  */
 function Composer({
   chat,
+  host,
   replying,
   applying,
   disabled,
 }: {
   chat: AgentChat;
+  /** The AI provider's, as shown: a message goes nowhere else. */
+  host: string;
   /** The assistant is writing a reply or running its tools. */
   replying: boolean;
   /** Approved proposals are being made. */
@@ -628,7 +635,7 @@ function Composer({
     setError(null);
     setStarting(true);
     try {
-      const sent = chat.send(message, including ? page : null);
+      const sent = chat.send(message, including ? page : null, host);
       setText('');
       setIncluded(null);
       await sent;

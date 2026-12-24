@@ -33,7 +33,7 @@ import { activityText, failureText, outputText } from '../assistant';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import type { PhoneWorkshop } from '../workshop';
-import { aiStatusOptions } from './AssistantScreen';
+import { aiStatusOptions, useProviderChanged } from './AssistantScreen';
 import type { PagesTools } from './PagesTab';
 import { Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
@@ -188,6 +188,7 @@ function Conversation({
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const links = useMemo(() => linksFor(tools), [tools]);
   const results = lib.toolResults(ai.messages);
+  const changed = useProviderChanged(ai.failure, host);
   const clear = async () => {
     const agreed = await ask(w.clearTitle, w.clearNote, w.clear, w.cancel);
     if (!agreed) return;
@@ -203,6 +204,12 @@ function Conversation({
   };
   const canClear =
     ai.messages.length > 0 || keeping.status === 'unreadable' || keeping.status === 'stale';
+  const disclosure = host !== '' && (
+    <>
+      <Line muted>{filled(w.disclosure, { host })}</Line>
+      <Line muted>{w.disclosureKept}</Line>
+    </>
+  );
   let turn = 0;
   return (
     <>
@@ -232,12 +239,7 @@ function Conversation({
             })}
           </Note>
         )}
-        {ai.messages.length === 0 && host !== '' && (
-          <>
-            <Line muted>{filled(w.disclosure, { host })}</Line>
-            <Line muted>{w.disclosureKept}</Line>
-          </>
-        )}
+        {ai.messages.length === 0 && disclosure}
         {keeping.status === 'old-server' && <Line muted>{w.chatOldServer}</Line>}
         {keeping.status === 'unread' && <Line muted>{w.chatUnread}</Line>}
         {keeping.status === 'unreadable' && <Line muted>{w.chatUnreadable}</Line>}
@@ -270,6 +272,7 @@ function Conversation({
         {ai.failure && (
           <Problem>{failureText(a, ai.failure.code, lib.sessionFailureDetail(ai.failure))}</Problem>
         )}
+        {changed && disclosure}
         {keeping.status === 'stale' && <Problem>{w.chatStale}</Problem>}
         {keeping.problem ? <Problem>{keeping.problem}</Problem> : null}
         {problem ? <Problem>{problem}</Problem> : null}
@@ -277,6 +280,7 @@ function Conversation({
       <Composer
         tools={tools}
         phone={phone}
+        host={host}
         running={ai.status === 'running'}
         held={clearing || cleared}
       />
@@ -336,11 +340,14 @@ const Reply = memo(function Reply({
 function Composer({
   tools,
   phone,
+  host,
   running,
   held,
 }: {
   tools: PagesTools;
   phone: PhoneWorkshop;
+  /** The AI provider's, as shown, or empty while it isn't: a message goes nowhere else (#1415). */
+  host: string;
   running: boolean;
   /** Clear conversation is under way: nothing sent now would be kept. */
   held: boolean;
@@ -359,7 +366,7 @@ function Composer({
     setError(null);
     setText('');
     try {
-      await phone.chat.send(message);
+      await phone.chat.send(message, host);
     } catch (caught) {
       // Back in the box, unless something new was typed meanwhile, which stays.
       setText((now) => (now.trim() === '' ? message : now));

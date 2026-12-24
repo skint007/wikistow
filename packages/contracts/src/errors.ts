@@ -42,6 +42,7 @@ export const ERROR_STATUS = {
   'last-owner': 409,
   'home-space': 409,
   'mail-off': 409,
+  'ai-changed': 409,
   duplicate: 409,
   'request-timeout': 408,
   'invitation-expired': 410,

@@ -143,6 +143,7 @@
       "request-timeout": "Il server ci ha messo troppo, quindi non è cambiato nulla. Riprova.",
       "vault-missing": "Questo account non ha ancora una cassaforte. Ricarica per crearne una.",
       "ai-off": "L’IA non è configurata su questo server.",
+      "ai-changed": "Il fornitore di IA di questo server è cambiato. Ricarica per vedere quale usa ora.",
       "draft-limit": "Hai già 10 bozze di plugin. Eliminane una, poi riprova.",
       "vault-exists": "Questo account ha configurato la sua cassaforte altrove nel frattempo. Ricarica, poi sbloccala.",
       "stale-vault-version": "La tua cassaforte è cambiata altrove nel frattempo, quindi non è cambiato nulla. Riprova.",

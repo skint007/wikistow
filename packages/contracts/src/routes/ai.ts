@@ -49,7 +49,15 @@ export const AiMessage = z.discriminatedUnion('role', [
 ]);
 export type AiMessage = z.infer<typeof AiMessage>;
 
+/**
+ * `host` is the provider's, from `AiStatus`, that the app showed the person
+ * when they sent the message this request is for. The server refuses the
+ * request as `ai-changed`, forwarding nothing, when the provider it would
+ * use is at another host. Left out, as by an older app, nothing is checked;
+ * an older server ignores it.
+ */
 export const AiRequest = z.object({
+  host: z.string().optional(),
   system: z.string().optional(),
   messages: z.array(AiMessage).min(1),
   tools: z.array(AiToolDefinition).max(128),
@@ -136,7 +144,8 @@ export const check = {
  * Forward a conversation and stream the reply, one JSON `AiEvent` per line
  * (`application/x-ndjson`), with a blank line every 15 seconds the provider
  * is quiet, for readers to skip. Refusals before the stream starts (AI off,
- * signed out, rate limited, too large) are ordinary API errors. Ending the
+ * its provider changed, signed out, rate limited, too large) are ordinary
+ * API errors. Ending the
  * request cancels the provider's request.
  */
 export const stream = {
