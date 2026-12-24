@@ -1079,7 +1079,11 @@ export class OfflineQueue {
   // good. A read that fails for now throws (`QueueReadFailed`), so nothing
   // is decided as if the entry weren't there (#1069).
   async #read(name: string): Promise<QueueEntry | null> {
-    const sealed = await this.#readSealed(name);
+    return this.#entryIn(name, await this.#readSealed(name));
+  }
+
+  // The entry `sealed` holds, read as `name`, or null as `#read` says.
+  #entryIn(name: string, sealed: Uint8Array | null): QueueEntry | null {
     const plaintext = sealed && this.#sealer.open(name, sealed);
     if (!plaintext) return null;
     try {
@@ -3804,11 +3808,13 @@ export class OfflineQueue {
     try {
       for (const { name } of await queue.list()) {
         if (!name.startsWith(ENTRY)) continue;
-        const entry = await this.#read(name);
+        const sealed = await queue.read(name);
+        // Gone since it was listed, or, still listed, not read this time.
+        if (!sealed && (await queue.list()).some((item) => item.name === name)) {
+          throw new QueueReadFailed();
+        }
+        const entry = this.#entryIn(name, sealed);
         if (entry?.kind === 'page' && entry.basedOn) bases.set(entry.id, entry.basedOn);
-        // Damaged, gone since it was listed, or not read this time.
-        if (entry || (await queue.read(name))) continue;
-        if ((await queue.list()).some((item) => item.name === name)) throw new QueueReadFailed();
       }
     } catch (error) {
       throw error instanceof QueueReadFailed ? error : new QueueReadFailed({ cause: error });

@@ -347,8 +347,8 @@ export class KeptContent {
   // Every kept version, by the page that keeps it, and every kept blob.
   #versions = new Map<RevisionId, { spaceId: SpaceId; pageId: PageId }>();
   #blobs = new Set<string>();
-  // Blobs the reader downloaded for a page not kept yet, for the keeper
-  // about to keep it, so they aren't downloaded twice. Memory only.
+  // Blobs the reader downloaded that no kept version names yet, for the
+  // keeper to keep, so they aren't downloaded twice. Memory only.
   #recent = new Map<string, Uint8Array>();
   #recentBytes = 0;
   // Whether the index, or a space it names, couldn't be read when last tried,
@@ -509,23 +509,27 @@ export class KeptContent {
     }
   }
 
-  /** A blob the reader just downloaded for a page not kept then, once. */
-  takeOpened(blobHash: string): Uint8Array | undefined {
-    const blob = this.#recent.get(blobHash);
-    if (!blob) return;
+  /**
+   * A blob the reader downloaded that no kept version names yet. It is held
+   * until one does (`keepSpace`), so a run that fails before then leaves it
+   * for the next (#1552).
+   */
+  opened(blobHash: string): Uint8Array | undefined {
+    return this.#recent.get(blobHash);
+  }
+
+  #forget(blobHash: string) {
+    this.#recentBytes -= this.#recent.get(blobHash)?.length ?? 0;
     this.#recent.delete(blobHash);
-    this.#recentBytes -= blob.length;
-    return blob;
   }
 
   #remember(blobHash: string, blob: Uint8Array) {
     if (this.#closed || this.#recent.has(blobHash) || blob.length > RECENT_BYTES) return;
     this.#recent.set(blobHash, blob);
     this.#recentBytes += blob.length;
-    for (const [oldest, kept] of this.#recent) {
+    for (const oldest of this.#recent.keys()) {
       if (this.#recentBytes <= RECENT_BYTES) break;
-      this.#recent.delete(oldest);
-      this.#recentBytes -= kept.length;
+      this.#forget(oldest);
     }
   }
 
@@ -545,26 +549,23 @@ export class KeptContent {
   /**
    * After an attachment of `page` was downloaded: keep its blob with each
    * kept version listing it (decision 1: other files are kept once opened).
-   * If what's kept can't be read for now, the keeper's next run keeps it.
+   * If that fails, as when what's kept can't be read for now, the keeper's
+   * next run keeps it.
    */
   async attachmentOpened(page: PageRef, blobHash: string, blob: Uint8Array): Promise<void> {
     const lacking = (versions: readonly KeptVersion[] | undefined) =>
       versions?.some((v) => v.files.includes(blobHash) && !v.blobs.includes(blobHash));
     const before = this.page(page.spaceId, page.pageId);
-    // A page, or a version, about to be kept: the keeper takes it from here (`takeOpened`).
-    if (!before?.versions.some((v) => v.files.includes(blobHash))) {
-      return this.#remember(blobHash, blob);
-    }
     // Most reads are of a blob kept already.
-    if (!lacking(before.versions)) return;
+    const listed = before?.versions.some((v) => v.files.includes(blobHash)) ?? false;
+    if (listed && !lacking(before?.versions)) return;
+    // Until a kept version names it.
+    this.#remember(blobHash, blob);
+    // A page, or a version, about to be kept: the keeper takes it from here (`opened`).
+    if (!listed) return;
     await this.store.exclusive(async () => {
       // As another tab may have kept more of the space meanwhile.
-      try {
-        await this.reload();
-      } catch (error) {
-        this.#remember(blobHash, blob);
-        throw error;
-      }
+      await this.reload();
       const space = this.#spaces.get(page.spaceId);
       const kept = space?.pages.get(page.pageId);
       if (!space || !kept) return;
@@ -647,6 +648,12 @@ export class KeptContent {
     this.#spaces.set(spaceId, space);
     this.#reindex();
     if (!known) await this.#writeIndex();
+    for (const page of space.pages.values()) {
+      for (const version of page.versions) {
+        for (const blobHash of version.blobs)
+          if (this.#recent.has(blobHash)) this.#forget(blobHash);
+      }
+    }
   }
 
   /** Let go of a space whole: its versions and blobs go at the next `collect`. */
@@ -1012,7 +1019,7 @@ async function keepPages(
       for (const blobHash of new Set(version.images)) {
         if (kept.closed || kept.hasBlob(blobHash)) continue;
         try {
-          await kept.keepBlob(blobHash, kept.takeOpened(blobHash) ?? (await source.blob(blobHash)));
+          await kept.keepBlob(blobHash, kept.opened(blobHash) ?? (await source.blob(blobHash)));
         } catch {
           // Kept without it: the next run tries again.
         }
@@ -1020,7 +1027,7 @@ async function keepPages(
       }
       // With any other file of its own opened here, just now or before.
       for (const blobHash of new Set(version.files)) {
-        const opened = kept.hasBlob(blobHash) ? undefined : kept.takeOpened(blobHash);
+        const opened = kept.hasBlob(blobHash) ? undefined : kept.opened(blobHash);
         if (opened) await kept.keepBlob(blobHash, opened);
       }
       const blobs = [...new Set(version.files)].filter((blobHash) => kept.hasBlob(blobHash));
