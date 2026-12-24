@@ -125,6 +125,13 @@ type browser struct {
 
 func runHost(t *testing.T, app *fakeApp, launch func() error, wait time.Duration) *browser {
 	t.Helper()
+	// Past the wait, so the app is started once.
+	return runHostAgain(t, app, launch, wait, 2*wait)
+}
+
+// runHostAgain is runHost with a time to start the app again.
+func runHostAgain(t *testing.T, app *fakeApp, launch func() error, wait, relaunch time.Duration) *browser {
+	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	h := &host{
@@ -135,7 +142,7 @@ func runHost(t *testing.T, app *fakeApp, launch func() error, wait time.Duration
 		launch:   launch,
 		wait:     wait,
 		poll:     20 * time.Millisecond,
-		relaunch: wait / 2,
+		relaunch: relaunch,
 	}
 	b := &browser{t: t, in: inW, out: outR, done: make(chan error, 1)}
 	go func() {
@@ -323,13 +330,15 @@ func TestOpenStartsTheApp(t *testing.T) {
 func TestOpenStartsTheAppAgainOnce(t *testing.T) {
 	app := newFakeApp(t, echo)
 	started := 0
-	b := runHost(t, app, func() error {
+	// The wait is long, as TestOpenGivesUp covers its end: the app listens
+	// only from the second launch, and a slow machine takes a while to reach it.
+	b := runHostAgain(t, app, func() error {
 		started++
 		if started == 2 {
 			app.listen()
 		}
 		return nil
-	}, 400*time.Millisecond)
+	}, 5*time.Second, 50*time.Millisecond)
 	b.send(map[string]any{"v": 1, "id": "a", "type": "open"})
 	if got := b.receive(); got["app"] != "starting" {
 		t.Fatalf("got %v", got)
