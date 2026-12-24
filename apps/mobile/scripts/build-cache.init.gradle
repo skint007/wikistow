@@ -1,0 +1,12 @@
+// For a build that takes earlier builds' results from Gradle's build cache
+// (check-android.sh, WIKISTOW_BUILD_CACHE). The app's JavaScript is always
+// made again: React Native's task for it names only this folder's files as
+// what it reads, so a kept one would miss a change in packages/client, and
+// the checks would run old code.
+allprojects {
+  tasks.configureEach { task ->
+    if (task.name ==~ /createBundle.*JsAndAssets/) {
+      task.outputs.doNotCacheIf('it also reads files outside this folder') { true }
+    }
+  }
+}

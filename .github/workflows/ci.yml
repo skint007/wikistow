@@ -234,6 +234,15 @@ jobs:
     if: needs.changed-specs.outputs.phone == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # The C++ goes through ccache, which compares files by what they hold:
+      # each runner's are new, so their times say nothing.
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros,pch_defines
+      CCACHE_MAXSIZE: 500M
+      WIKISTOW_BUILD_CACHE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -273,9 +282,31 @@ jobs:
             !~/.gradle/caches/modules-2/gc.properties
           key: gradle-${{ runner.os }}-${{ steps.gradle-key.outputs.hash }}
           restore-keys: gradle-${{ runner.os }}-
+      # What the last build on main compiled, about 230 MB: the C++ by ccache,
+      # and the rest by Gradle's build cache. Both look a result up by what it
+      # was made from, so a changed file is always compiled again. Only main
+      # keeps a copy, one for each set of native code and dependencies, so
+      # pull requests share it without each filling the repository's 10 GB.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ccache
+      - id: compiled
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/.gradle/caches/build-cache-1
+          key: android-compiled-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.js', 'apps/mobile/modules/**', 'packages/sodium-native/libsodium.json', 'packages/sodium-native/cpp/**', 'packages/sodium-native/android/**') }}
+          restore-keys: android-compiled-${{ runner.os }}-
       # ANDROID_HOME is the runner's own. Its default Java is older than the
       # Android build takes.
       - run: JAVA_HOME="$JAVA_HOME_21_X64" apps/mobile/scripts/check-android.sh --emulator
+      - run: ccache --show-stats
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compiled.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/.gradle/caches/build-cache-1
+          key: ${{ steps.compiled.outputs.cache-primary-key }}
 
   # The browser extension (apps/clipper): Mozilla's linter on its Firefox
   # build, as Mozilla Add-ons runs it, the source zip rebuilt, and its tests
