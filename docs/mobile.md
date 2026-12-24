@@ -64,7 +64,7 @@ pnpm ios
 
 The first build takes a few minutes. After it, `pnpm start` starts the bundler alone, and the installed app loads from it. Each of the three builds the editor page first (`pnpm editor`, [Editing a page](#editing-a-page)), which the app bundles. The bundler reads `metro.config.js` and `babel.config.js` only when it starts.
 
-`scripts/check-android.sh` does the whole run by itself, and is what CI runs: it builds the app as it ships, with its JavaScript inside, opens it on the device `adb` sees, and fails unless every check passes. With `--emulator` it starts an emulator of its own first. A build that fails is tried again after a minute, up to three tries in all, since Gradle's servers fail at times; the log says which try passed. `WIKISTOW_BUILD_TRIES` and `WIKISTOW_BUILD_PAUSE_SECONDS` change both. CI keeps what Gradle downloaded between runs.
+`scripts/check-android.sh` does the whole run by itself, and is what CI runs: it builds the app as it ships, with its JavaScript inside, opens it on the device `adb` sees, and fails unless every check passes. With `--emulator` it starts an emulator of its own first. A build that fails is tried again after a minute, up to three tries in all, since Gradle's servers fail at times; the log says which try passed. `WIKISTOW_BUILD_TRIES` and `WIKISTOW_BUILD_PAUSE_SECONDS` change both. CI keeps what Gradle downloaded between runs. With `WIKISTOW_BUILD_CACHE=1`, as in CI, it takes from Gradle's build cache what an earlier build made of the same files; CI keeps the compiled C++ too, with ccache. The JavaScript is always made again.
 
 The app opens on its sign-in screen. Opened by the link `wikistow://checks`, it runs its checks:
 
