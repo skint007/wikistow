@@ -1,9 +1,11 @@
 import {
+  InstallationId,
   newPayload,
   propertyData,
   RevisionId,
   searchOperations,
   splitFrontmatter,
+  TrustStore,
   type ClientContext,
   type FolderId,
   type PageId,
@@ -39,6 +41,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const ctx = {
   installationId: 'install',
   identity: { boxSecretKey: new Uint8Array(32) },
+  trust: new TrustStore(InstallationId.parse('test-installation')),
   revisions: { generation: 0, get: () => undefined },
   api: { call: () => new Promise(() => {}) },
 } as unknown as ClientContext;

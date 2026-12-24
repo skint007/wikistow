@@ -1,0 +1,293 @@
+import {
+  generateIdentity,
+  IdentityId,
+  InstallationId,
+  keyHash,
+  newContactsPayloads,
+  newPayload,
+  OWNER_REGION,
+  RevisionCache,
+  RevisionId,
+  TrustStore,
+  type ClientContext,
+  type PageId,
+  type SpaceId,
+  type UnlockedVault,
+} from '@wikistow/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from '@tanstack/react-router';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { page as screen, userEvent } from 'vite-plus/test/browser/context';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { pageQuery, refreshAccess, treeQuery } from '../src/data/queries.ts';
+import { AppPluginsContext, startAppPlugins } from '../src/plugins/app-plugins.ts';
+import { PluginsContext } from '../src/plugins/runtime.ts';
+import { Route as PageRoute } from '../src/routes/_app/_vault/s/$spaceId/p/$pageId.tsx';
+import { vaultStore } from '../src/vault/store.ts';
+
+// The page screen once the person declines the key that signed the page
+// (#1554), mounted for real over a trust store that is the client's own: its
+// text goes at once and doesn't come back, but what they typed stays.
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+// The server's part: what opening a version gives, checked against the trust store.
+const server = vi.hoisted(() => ({
+  open: null as null | ((revisionId: string) => Promise<unknown>),
+  load: null as null | (() => Promise<unknown>),
+  history: null as null | (() => Promise<unknown>),
+  changes: null as null | (() => Promise<unknown>),
+}));
+vi.mock('@wikistow/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@wikistow/client')>();
+  return {
+    ...actual,
+    pageOperations: {
+      ...actual.pageOperations,
+      openRevisionOf: (_ctx: unknown, _page: unknown, _audience: unknown, id: string) =>
+        server.open!(id),
+      loadPage: () => server.load!(),
+      loadHistory: () => server.history!(),
+      versionChanges: () => server.changes!(),
+    },
+  };
+});
+
+const SPACE = 's-garden' as SpaceId;
+const PAGE = 'p-plan' as PageId;
+const V1 = RevisionId.parse('01J00000000000000000000001');
+const V2 = RevisionId.parse('01J00000000000000000000002');
+const TEXT = 'Plant the beans after the last frost.';
+
+const installationId = InstallationId.parse('test-installation');
+const self = generateIdentity({ id: IdentityId.parse('self'), kind: 'human' });
+const sam = generateIdentity({ id: IdentityId.parse('sam'), kind: 'human' }).public;
+
+const VAULT = { accountId: 'account' } as unknown as UnlockedVault;
+
+beforeAll(() => screen.viewport(1280, 800));
+
+let trust: TrustStore;
+let ctx: ClientContext;
+/** Whose key signed each version, and what opening one waits for. */
+let signedBy: Map<string, typeof sam>;
+let gate: Promise<void> | null;
+let publishedHead: RevisionId;
+beforeEach(() => {
+  trust = new TrustStore(installationId);
+  trust.pinSelf(self);
+  signedBy = new Map([
+    [V1, sam],
+    [V2, sam],
+  ]);
+  gate = null;
+  publishedHead = V1;
+  ctx = {
+    installationId,
+    identity: self,
+    trust,
+    revisions: new RevisionCache(),
+    keyring: { wipe() {} },
+    spaces: new Map(),
+    contacts: { book: { mark: null, payloads: newContactsPayloads() } },
+    api: { call: () => new Promise(() => {}) },
+  } as unknown as ClientContext;
+  server.open = async (id) => {
+    const by = signedBy.get(id)!;
+    await gate;
+    if (trust.opensNoMore(by.id, by.keyVersion, keyHash(by))) throw new Error('refused');
+    return {
+      revisionId: id,
+      region: OWNER_REGION,
+      record: { authorId: by.id },
+      opened: {
+        kind: 'current',
+        payload: newPayload({
+          title: 'Planting plan',
+          markdown: `## Beans\n\n${TEXT} ${id === V1 ? 'One.' : 'Two.'}\n\n## Peas\n\nIn March.`,
+        }),
+      },
+    };
+  };
+  server.load = async () => infoNow();
+  server.history = async () => [
+    {
+      revisionId: V1,
+      publishedSeq: 1,
+      publishedAt: '2026-12-24T09:00:00.000Z',
+      publisher: { identityId: sam.id, name: 'Sam', agentName: null, personId: sam.id },
+    },
+  ];
+  server.changes = async () => {
+    await gate;
+    const refused = trust.opensNoMore(sam.id, sam.keyVersion, keyHash(sam));
+    return new Map([[V1, refused ? null : { ticked: 0, unticked: 0, properties: ['frost-date'] }]]);
+  };
+  vaultStore.unlock(ctx, VAULT);
+});
+
+const infoNow = () => ({
+  role: 'editor',
+  canPublish: false,
+  parentId: null,
+  permissionVersion: 1,
+  readerHistoryFrom: null,
+  agentEdit: null,
+  heads: { draftHead: V1, publishedHead, publishedCount: 1, draftChanges: false },
+});
+
+const unmounts: (() => void)[] = [];
+afterEach(() => {
+  for (const unmount of unmounts.splice(0)) unmount();
+});
+
+async function mount(search = '') {
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  queries.setQueryData(treeQuery(ctx, SPACE).queryKey, {
+    space: { role: 'editor', canPublish: false, metadata: null },
+    shares: [],
+    folders: [],
+    pages: [],
+  } as never);
+  const plugins = startAppPlugins(queries);
+  const rootRoute = createRootRoute({ component: Outlet });
+  const app = createRoute({ getParentRoute: () => rootRoute, id: '_app' });
+  const vault = createRoute({ getParentRoute: () => app, id: '_vault' });
+  const shown = PageRoute.update({
+    id: '/s/$spaceId/p/$pageId',
+    path: '/s/$spaceId/p/$pageId',
+    getParentRoute: () => vault,
+  } as never);
+  const elsewhere = createRoute({
+    getParentRoute: () => vault,
+    path: '/elsewhere',
+    component: () => <p>Elsewhere</p>,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      app.addChildren([vault.addChildren([shown as never, elsewhere])]),
+    ]),
+    history: createMemoryHistory({ initialEntries: [`/s/${SPACE}/p/${PAGE}${search}`] }),
+  });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <AppPluginsContext value={plugins}>
+        <PluginsContext value={plugins.runtime}>
+          <QueryClientProvider client={queries}>
+            <RouterProvider router={router as never} />
+          </QueryClientProvider>
+        </PluginsContext>
+      </AppPluginsContext>,
+    ),
+  );
+  unmounts.push(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+  const go = (href: string) => act(async () => router.history.push(href));
+  return { container, queries, go };
+}
+
+const text = (container: HTMLElement) => container.textContent ?? '';
+
+it('takes the text away as the key that signed it is declined, and leaves it away', async () => {
+  const { container, queries, go } = await mount();
+  await expect.poll(() => text(container)).toContain(TEXT);
+  await expect.poll(() => text(container)).toContain('On this page');
+  // Straight away: before anything is asked again, while that load runs.
+  let release = () => {};
+  gate = new Promise((resolve) => (release = resolve));
+  act(() => trust.declineKey(sam));
+  expect(text(container)).not.toContain(TEXT);
+  // Nor its title or headings.
+  expect(text(container)).not.toContain('Planting plan');
+  expect(text(container)).not.toContain('Beans');
+  // The reload is refused, and says so in place of the text.
+  await act(async () => {
+    release();
+    // As the decline does (`FollowNotice`); the lists it loads never answer here.
+    void refreshAccess(queries, ctx);
+  });
+  await expect.poll(() => text(container)).toContain('refused');
+  expect(text(container)).not.toContain(TEXT);
+  // And back on the page, it isn't shown from before.
+  await go('/elsewhere');
+  await expect.poll(() => text(container)).toContain('Elsewhere');
+  gate = new Promise(() => {});
+  await go(`/s/${SPACE}/p/${PAGE}`);
+  await expect.poll(() => text(container)).not.toContain('Elsewhere');
+  expect(text(container)).not.toContain(TEXT);
+});
+
+it('shows a page again that a key still trusted signed', async () => {
+  signedBy.set(V1, self.public);
+  const { container } = await mount();
+  await expect.poll(() => text(container)).toContain(TEXT);
+  await act(async () => trust.declineKey(sam));
+  await expect.poll(() => text(container)).toContain(TEXT);
+});
+
+it('keeps no earlier version up while a newer one is refused, once its key is declined', async () => {
+  signedBy.set(V2, sam);
+  const { container, queries } = await mount();
+  await expect.poll(() => text(container)).toContain('One.');
+  // The newer version still opening: the one before stays (#820).
+  gate = new Promise(() => {});
+  publishedHead = V2;
+  await act(async () => {
+    await queries.invalidateQueries({ queryKey: pageQuery(ctx, PAGE).queryKey });
+  });
+  expect(text(container)).toContain('One.');
+  act(() => trust.declineKey(sam));
+  expect(text(container)).not.toContain(TEXT);
+});
+
+it('takes away what History says a version changed', async () => {
+  await mount();
+  await userEvent.click(screen.getByRole('button', { name: 'History' }));
+  // The sheet is drawn outside the page.
+  await expect.poll(() => text(document.body)).toContain('frost-date');
+  let release = () => {};
+  gate = new Promise((resolve) => (release = resolve));
+  act(() => trust.declineKey(sam));
+  expect(text(document.body)).not.toContain('frost-date');
+  await act(async () => release());
+  await expect.poll(() => text(document.body)).toContain('Version 1');
+  expect(text(document.body)).not.toContain('frost-date');
+});
+
+it('keeps what is typed in the editor open on it', async () => {
+  const { container, queries } = await mount('?view=draft');
+  const editor = () =>
+    container.querySelector<HTMLElement>('.ProseMirror') ??
+    [...container.querySelectorAll('*')]
+      .map((element) => element.shadowRoot?.querySelector<HTMLElement>('.cm-content'))
+      .find((found) => found);
+  await expect.poll(() => editor()?.textContent ?? '').toContain(TEXT);
+  const field = editor()!;
+  await userEvent.click(field);
+  await userEvent.keyboard('And water them. ');
+  await expect.poll(() => field.textContent).toContain('And water them.');
+  await act(async () => {
+    trust.declineKey(sam);
+    void refreshAccess(queries, ctx);
+  });
+  expect(editor()).toBe(field);
+  expect(field.isConnected).toBe(true);
+  expect(field.textContent).toContain('And water them.');
+  // Nor does the version it opened on, refused now, say so over it.
+  expect(text(container)).not.toContain('refused');
+});

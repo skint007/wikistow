@@ -8,31 +8,14 @@
 // the Page and Version screens use it, and every title the phone shows
 // from a version goes by it too (#1463).
 import { replaceEqualDeep, type Query, type QueryClient } from '@tanstack/react-query';
-import type { TrustStore } from '@wikistow/client';
+import { checkedUnder, type TrustStore } from '@wikistow/client';
 import type { Tree } from './pages';
+
+// The rule itself is the client's, the web's too (#1554).
+export { checkedNow, checkedUnder } from '@wikistow/client';
 
 /** The session's trust store as it is now: confirming an offline unlock replaces it whole. */
 type Trust = () => Pick<TrustStore, 'narrowed'>;
-
-/**
- * Run `load` until it ends with the phone trusting what it did as it
- * began: one overtaken by a narrowing is run again, so what it gives was
- * checked under the keys trusted when it returns. `load` is told what the
- * phone trusted as it began, to note on what it gives (`trustAt`).
- */
-export async function checkedNow<T>(
-  trust: Trust,
-  load: (trustAt: number) => Promise<T>,
-): Promise<T> {
-  for (;;) {
-    const trustAt = trust().narrowed;
-    const loaded = await load(trustAt);
-    if (trust().narrowed === trustAt) return loaded;
-  }
-}
-
-/** Whether what was checked at `trustAt` may show while the phone trusts as at `trustNow`. */
-export const checkedUnder = (trustAt: number, trustNow: number): boolean => trustAt === trustNow;
 
 /** What a query that names pages gives in place of what it had, with no title a version gave. */
 export type Untitled<T> = (data: T) => T;

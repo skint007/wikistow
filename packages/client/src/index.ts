@@ -60,6 +60,7 @@ export * from './meaning.ts';
 export * from './search.ts';
 export * from './sharing-model.ts';
 export * from './trust.ts';
+export * from './trust-checked.ts';
 export * from './templates.ts';
 export * from './tree.ts';
 export * from './tree-changes.ts';

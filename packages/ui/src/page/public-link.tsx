@@ -21,7 +21,8 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { installationQuery } from '../api';
 import { errorMessage } from '../errors';
-import { publicLinksQuery, revisionQuery, treeQuery } from '../data/queries';
+import { publicLinksQuery, treeQuery } from '../data/queries';
+import { useRevisionQuery } from '../data/trust-now';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { i18n, useT } from '../i18n';
 import { useClient } from '../vault/store';
@@ -85,7 +86,7 @@ function FromOtherPages({ markdown }: { markdown: string | null | undefined }) {
 function usePublishedMarkdown(page: pageOperations.PageRef, head: RevisionId | null | undefined) {
   const ctx = useClient();
   const { data, isError } = useQuery({
-    ...revisionQuery(ctx, page, 'published', head ?? ('' as RevisionId)),
+    ...useRevisionQuery(ctx, page, 'published', head ?? ('' as RevisionId)),
     enabled: !!head,
   });
   if (head === undefined) return { markdown: null, settled: false };

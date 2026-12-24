@@ -35,8 +35,11 @@ export function useHeadings(root: HTMLElement | null): Heading[] {
     observer.observe(root, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, [root]);
-  return headings;
+  // With the body gone, as one checked under keys trusted no more, so are its headings (#1554).
+  return root ? headings : NO_HEADINGS;
 }
+
+const NO_HEADINGS: Heading[] = [];
 
 // The line, this far below the top of the page in view, a section's
 // heading has passed when the reader is in that section.

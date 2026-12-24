@@ -18,7 +18,7 @@ import {
   type Region,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router';
 import { Check, Globe, Image, MoreHorizontal, Pencil, Share, Undo2, Unlink } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
@@ -71,7 +71,6 @@ import {
   pageQuery,
   publicLinksQuery,
   publishedCopiesQuery,
-  revisionQuery,
   treeQuery,
 } from '../../../../../../data/queries';
 import { contentChanged } from '../../../../../../data/content-changed';
@@ -153,6 +152,8 @@ import { useArrivedMoved, useOldAddress } from '../../../../../../shell/old-addr
 import { PageRenameDialog } from '../../../../../../shell/page-rename';
 import { mayRename } from '../../../../../../shell/tree-menus';
 import { useEditorRename } from '../../../../../../page/use-editor-rename';
+import { useShownVersion } from '../../../../../../page/use-shown-version';
+import { useRevisionQuery, useTrustNow } from '../../../../../../data/trust-now';
 import {
   discardSeen,
   pageChange,
@@ -467,49 +468,20 @@ function PageBody({
     isFetching: queueFetching,
   } = useQuery(queueQuery(ctx));
   const change = pageChange(entries, page.pageId);
+  // What the draft view opens, once: the page's change waiting on this
+  // device, as typed, else its draft. Kept as it opened, as the editor
+  // holds that text from then on, through the change being sent.
+  const [draftFrom, setDraftFrom] = useState<DraftFrom | null>(null);
+  // The version on screen, never one checked under keys trusted no more (#1554).
   const {
-    data: loadedRevision,
-    error: revisionError,
-    errorUpdateCount,
-    isPlaceholderData,
-    refetch: openAgain,
-  } = useQuery({
-    ...revisionQuery(ctx, page, model.view, revisionId),
-    // Opened before the page loads again, it shows at once; else the one before stays meanwhile.
-    placeholderData: keepPreviousData,
+    revision,
+    revisionId: shownRevision,
+    error,
+  } = useShownVersion(ctx, page, model.view, revisionId, {
     // A page made offline has no version on the server until it is made.
-    enabled: queueRead && !change?.newPage,
+    // Nor is the draft an editor opened on checked again: it holds what was typed over it since.
+    enabled: queueRead && !change?.newPage && draftFrom === null,
   });
-  // The publication whose text is on screen, which comments and changes
-  // made while reading name: the one before, while a newer one opens, or
-  // if it fails to, when it's tried again after a pause (#820).
-  const [onScreen, setOnScreen] = useState<{
-    revisionId: RevisionId;
-    revision: NonNullable<typeof loadedRevision>;
-  } | null>(null);
-  if (loadedRevision && !isPlaceholderData && onScreen?.revisionId !== revisionId)
-    setOnScreen({ revisionId, revision: loadedRevision });
-  const newerFailed =
-    model.view === 'published' &&
-    revisionError !== null &&
-    onScreen !== null &&
-    onScreen.revisionId !== revisionId;
-  const revision = newerFailed ? onScreen.revision : loadedRevision;
-  const error = newerFailed ? null : revisionError;
-  // Failures counted from this run of them, as the query counts them all.
-  const [failedBefore, setFailedBefore] = useState(errorUpdateCount);
-  if (!newerFailed && failedBefore !== errorUpdateCount) setFailedBefore(errorUpdateCount);
-  const failures = errorUpdateCount - failedBefore;
-  useEffect(() => {
-    if (!newerFailed) return;
-    const timer = setTimeout(
-      () => void openAgain(),
-      Math.min(5000 * 2 ** Math.max(0, failures - 1), 60_000),
-    );
-    return () => clearTimeout(timer);
-  }, [newerFailed, failures, openAgain]);
-  const shownRevision =
-    model.view === 'published' ? (onScreen?.revisionId ?? revisionId) : revisionId;
   // Kept for offline from its first opening here, with Pages I open (ADR
   // 0009); a page made offline once it is made (`useOfflineChanges`).
   const revisionShown = revision !== undefined;
@@ -602,7 +574,7 @@ function PageBody({
   // Compared with the draft it is based on, not the publication, whose files
   // and links are sealed for readers (#695).
   const { data: changeBase } = useQuery({
-    ...revisionQuery(ctx, page, 'draft', change?.basedOn ?? RevisionId.parse(model.revision)),
+    ...useRevisionQuery(ctx, page, 'draft', change?.basedOn ?? RevisionId.parse(model.revision)),
     enabled: !!change?.basedOn,
   });
   // Prepared as the flush prepares it, so their formats compare alike.
@@ -770,10 +742,6 @@ function PageBody({
   };
 
   const opened: OpenedPayload | undefined = revision?.opened;
-  // What the draft view opens, once: the page's change waiting on this
-  // device, as typed, else its draft. Kept as it opened, as the editor
-  // holds that text from then on, through the change being sent.
-  const [draftFrom, setDraftFrom] = useState<DraftFrom | null>(null);
   // Opened on the queue as read since it last changed, not a cached read
   // from before: a try recorded meanwhile, which may land as the page's
   // head, is the view's own only if it opens knowing it (#1226).
@@ -1024,8 +992,9 @@ function PageBody({
       void queryClient.invalidateQueries({ queryKey: pageQuery(ctx, page.pageId).queryKey });
   }, [lostRights, queryClient, ctx, page.pageId]);
 
+  const trustNow = useTrustNow(ctx);
   const { data: sourceTitle } = useQuery({
-    queryKey: [PLAIN, 'publication-source', shownRevision],
+    queryKey: [PLAIN, 'publication-source', shownRevision, trustNow],
     queryFn: () =>
       provenance && payload
         ? publicationOperations.sourceTitle(ctx, { provenance, copy: payload })
@@ -1700,7 +1669,7 @@ function PageBody({
             </div>
           </>
         )}
-        {revision && payload && <LinkedFrom ctx={ctx} page={page} />}
+        {payload && !change?.newPage && <LinkedFrom ctx={ctx} page={page} />}
       </PageColumns>
       {/* In the draft view, Comment is in the visual editor's toolbar, clear of its text. */}
       {model.view === 'published' && commentable && !needs.offline && (

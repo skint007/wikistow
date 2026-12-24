@@ -34,7 +34,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { usePageIndex } from '../data/page-index';
-import { revisionQuery, treeQuery } from '../data/queries';
+import { treeQuery } from '../data/queries';
+import { useRevisionQuery } from '../data/trust-now';
 import { errorMessage } from '../errors';
 import { folderPath, foldersById } from '../lib/folder-paths';
 import { ValueField } from '../page/property-rows';
@@ -513,7 +514,7 @@ function useShownRevision(
   const ctx = useClient();
   const shown = shownVersion(entry.revisionId, own);
   const { data } = useQuery(
-    revisionQuery(
+    useRevisionQuery(
       ctx,
       { spaceId, pageId: entry.pageId },
       draft ? 'draft' : 'published',
