@@ -335,7 +335,9 @@ describe('the trash', () => {
     expect(await trash.emptyTrash(owner.ctx, [shown[0]!.trashId])).toBe(0);
     expect(await trash.loadTrash(owner.ctx)).toEqual(shown);
     const named = shown.map((entry) => entry.trashId);
-    expect(await trash.emptyTrash(owner.ctx, named)).toBe(2);
+    // However a client writes the IDs.
+    const upper = named.map((id) => id.toUpperCase());
+    expect(await trash.emptyTrash(owner.ctx, upper)).toBe(2);
     expect(await trash.loadTrash(owner.ctx)).toEqual([]);
     expect(await nodesOf(lib.spaceId)).not.toContain(lib.page.pageId);
   });

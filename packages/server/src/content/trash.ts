@@ -467,7 +467,8 @@ export async function emptyTrash(
       ),
     )
     .orderBy(trash.deletedAt);
-  const named = 'trashIds' in which ? new Set(which.trashIds) : null;
+  // As the database writes them, whatever their case.
+  const named = 'trashIds' in which ? new Set(which.trashIds.map((id) => id.toLowerCase())) : null;
   let removed = 0;
   for (const { id } of rows) {
     try {
