@@ -396,11 +396,35 @@ export async function purgeTrash(
   store: BlobStore,
   input: { accountId: string; trashId: string },
 ) {
+  await purgeNamed(db, store, input, null);
+}
+
+/**
+ * `purgeTrash`, but where something deleted earlier from under the item
+ * isn't among `named`, the items the person was shown, nothing goes (#1288).
+ * Whether it went.
+ */
+async function purgeNamed(
+  db: Database,
+  store: BlobStore,
+  input: { accountId: string; trashId: string },
+  named: ReadonlySet<string> | null,
+): Promise<boolean> {
   const hashes = await db.transaction(async (tx) => {
     const row = await holdTrash(tx, input.accountId, input.trashId);
-    return purgeHeld(tx, row);
+    const ids = await holdSubtree(tx, { spaceId: row.spaceId, nodeId: row.nodeId });
+    if (named) {
+      const inside = await tx
+        .select({ id: trash.id })
+        .from(trash)
+        .where(and(eq(trash.spaceId, row.spaceId), anyId(trash.nodeId, ids)));
+      if (inside.some(({ id }) => !named.has(id))) return null;
+    }
+    return removeSubtree(tx, row.spaceId, [row.nodeId], ids, null);
   });
+  if (!hashes) return false;
   for (const hash of hashes) await deleteUnlistedFile(db, store, hash);
+  return true;
 }
 
 // Delete a held trash row's nodes for good; the caller holds the space.
@@ -411,10 +435,10 @@ async function purgeHeld(tx: Database, row: { spaceId: string; nodeId: string })
 
 /**
  * Empty trash: delete for good the items `which` names, one at a time, of
- * the spaces the caller owns; an item gone from the trash meanwhile, or of
- * another space, is passed over. An app from before `trashIds` names a
- * space instead, or null for every space the caller owns, whose whole trash
- * goes. How many items went.
+ * the spaces the caller owns; an item gone from the trash meanwhile, of
+ * another space, or holding one deleted earlier that isn't named, is passed
+ * over. An app from before `trashIds` names a space instead, or null for
+ * every space the caller owns, whose whole trash goes. How many items went.
  */
 export async function emptyTrash(
   db: Database,
@@ -443,11 +467,12 @@ export async function emptyTrash(
       ),
     )
     .orderBy(trash.deletedAt);
+  const named = 'trashIds' in which ? new Set(which.trashIds) : null;
   let removed = 0;
   for (const { id } of rows) {
     try {
-      await purgeTrash(db, store, { accountId: input.accountId, trashId: id });
-      removed += 1;
+      const at = { accountId: input.accountId, trashId: id };
+      if (await purgeNamed(db, store, at, named)) removed += 1;
     } catch (error) {
       // Gone with something deleted for good before it.
       if (!(error instanceof ContentError && error.code === 'not-found')) throw error;

@@ -324,17 +324,18 @@ describe('the trash', () => {
     expect((await pages.loadPage(alice.ctx, lib.beside.pageId)).pageId).toBe(lib.beside.pageId);
   });
 
-  it('takes with a folder what was deleted from it before, which the list showed too', async () => {
+  it('takes a folder only with what was deleted from it before named too', async () => {
     const owner = await personWithVault(t);
     const lib = await library(owner);
     await pages.deleteNode(owner.ctx, { spaceId: lib.spaceId, nodeId: lib.page.pageId });
     await pages.deleteNode(owner.ctx, { spaceId: lib.spaceId, nodeId: lib.shared });
     const shown = await trash.loadTrash(owner.ctx);
     expect(shown.map((entry) => entry.nodeId)).toEqual([lib.shared, lib.page.pageId]);
-    await trash.emptyTrash(
-      owner.ctx,
-      shown.map((entry) => entry.trashId),
-    );
+    // The page isn't named, so it can't go with the folder it was in.
+    expect(await trash.emptyTrash(owner.ctx, [shown[0]!.trashId])).toBe(0);
+    expect(await trash.loadTrash(owner.ctx)).toEqual(shown);
+    const named = shown.map((entry) => entry.trashId);
+    expect(await trash.emptyTrash(owner.ctx, named)).toBe(2);
     expect(await trash.loadTrash(owner.ctx)).toEqual([]);
     expect(await nodesOf(lib.spaceId)).not.toContain(lib.page.pageId);
   });

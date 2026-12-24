@@ -204,8 +204,9 @@ export function TrashScreen({ route, tools }: Props) {
     const question = filled(words.trash.emptySpaceTitle, { name: isolated(name) });
     if (!(await confirmed(question, words.trash.emptyBody, words.trash.deleteForGood))) return;
     await act({ action: 'empty', spaceId }, async () => {
-      await library.trash.empty(ctx, trashIds);
-      return words.trash.emptied;
+      const removed = await library.trash.empty(ctx, trashIds);
+      // None, as when another owner restored them meanwhile.
+      return removed === 0 ? words.trash.notFound : words.trash.emptied;
     });
   };
   const busy = (action: Working['action'], trashId?: string) =>
