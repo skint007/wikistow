@@ -2900,7 +2900,7 @@ export class OfflineQueue {
     ctx: ClientContext,
     entry: QueuedDelete,
     entries: readonly QueueEntry[],
-  ): Promise<'offline' | 'held' | { heldFor: number } | void> {
+  ): Promise<Sent | 'held' | { heldFor: number }> {
     // What a move that stopped was to take out of it, still in it on the
     // server, which only its tree says: it waits until the person settles
     // that move (#1535). Any change to the queue starts the next send.
@@ -2912,14 +2912,11 @@ export class OfflineQueue {
         );
         if (heldByMove(entry, entries, parents)) return 'held';
       } catch (error) {
+        // The tree didn't say: it waits, never sent without knowing.
+        const wait = unsaid(error);
+        if (wait) return wait;
         const failure = failureOf(error);
         if (!failure) return 'offline';
-        // Refused for now: it waits, never sent without knowing, to go again
-        // in a while, as nothing else may start a send.
-        if (refusedForNow(error)) {
-          const after = error instanceof ApiError ? error.retryAfterSeconds : null;
-          return { heldFor: after === null ? LOOK_AGAIN_MS : after * 1000 };
-        }
         return this.#stop(entry, failure);
       }
     }
@@ -3970,9 +3967,27 @@ export type SendOutcome = 'sent' | 'offline' | 'busy' | { later: number };
 // How one entry's send ended: as `SendOutcome`, or with nothing to say.
 type Sent = 'offline' | { later: number } | void;
 
-// How long a delete waits to look again at a tree the server refused for now,
-// where the server doesn't say.
+// How long to wait before asking the server again what it didn't say, where it
+// doesn't name a time (`Retry-After`).
 const LOOK_AGAIN_MS = 30 * 1000;
+
+/**
+ * How a send goes on once a read an entry's fate hangs on failed with
+ * `error`, or null if that is the server's answer. The app may be online
+ * still, so only `'offline'`, for no answer or a session that ended, waits
+ * for something else to start the next send. An answer the app can't read,
+ * whatever its status, is a proxy's, as a login page or a limit on the whole
+ * site: nothing more goes, as it would only stop as refused, and the send
+ * goes again `later`. Refused for now by the server itself (429, 5xx), only
+ * this entry waits (`heldFor`), and the rest goes first.
+ */
+function unsaid(error: unknown): 'offline' | { later: number } | { heldFor: number } | null {
+  const after = error instanceof ApiError ? error.retryAfterSeconds : null;
+  const wait = after === null ? LOOK_AGAIN_MS : after * 1000;
+  if (error instanceof ApiError && error.code === 'unreadable-response') return { later: wait };
+  if (!failureOf(error)) return 'offline';
+  return refusedForNow(error) ? { heldFor: wait } : null;
+}
 
 // How long one upload of a queued draft waits out the server's rate limit, in all.
 const PATIENCE_MS = 2 * 60 * 1000;

@@ -4071,7 +4071,31 @@ describe('moves and publishes made offline', () => {
     expect(await parentNow(ctx, spaceId, page.pageId)).toBeNull();
   });
 
-  it('keep a folder’s delete waiting while the tree can’t be read to tell what is in it (#1535)', async () => {
+  // Answers that don't say what was asked: how a send ends with each, and
+  // whether what waits behind goes first. The app stays online for all but
+  // the first, so nothing but the outcome starts the next send.
+  const refusal = (status: number, code: string, headers = {}) =>
+    Response.json({ error: { code, message: 'Later' } }, { status, headers });
+  const UNSAID = [
+    [() => Promise.reject(new TypeError('No answer')), 'offline', false],
+    [async () => refusal(429, 'rate-limited', { 'retry-after': '7' }), { later: 7_000 }, true],
+    [async () => refusal(503, 'internal'), { later: 30_000 }, true],
+    // A proxy's: its page, its own JSON, and its limit on the whole site.
+    [async () => new Response('<html>Sign in</html>'), { later: 30_000 }, false],
+    [
+      async () => Response.json({ message: 'Bad gateway' }, { status: 502 }),
+      { later: 30_000 },
+      false,
+    ],
+    [
+      async () =>
+        new Response('<html>Slow down</html>', { status: 429, headers: { 'retry-after': '70' } }),
+      { later: 70_000 },
+      false,
+    ],
+  ] as const;
+
+  it('keep a folder’s delete waiting while the tree can’t be read to tell what is in it, then look again (#1535)', async () => {
     const { ctx, person, queue, spaceId, page } = await device();
     const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
     const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
@@ -4082,11 +4106,9 @@ describe('moves and publishes made offline', () => {
     await pages.deleteNode(ctx, { spaceId, nodeId: to });
     const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
     let ahead = 0;
-    for (const [answer, outcome] of [
-      [null, 'offline'],
-      [429, { later: 7_000 }],
-      [503, { later: 30_000 }],
-    ] as const) {
+    for (const [answer, outcome, rest] of UNSAID) {
+      const unrelated = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' });
+      await queue.delete({ spaceId, id: unrelated, node: 'page', name: 'Other' });
       // The tree is refused once the move has stopped, for the delete's own look.
       const blind: ClientContext = {
         ...ctx,
@@ -4095,25 +4117,20 @@ describe('moves and publishes made offline', () => {
             const stopped = (await queue.entries()).some(
               (entry) => entry.kind === 'move' && entry.failure,
             );
-            if (!stopped || new URL(url, 'http://app').pathname !== tree) {
-              return person.browser.fetch(url, init);
-            }
-            if (answer === null) throw new TypeError('No answer');
-            const error = { code: answer === 429 ? 'rate-limited' : 'internal', message: 'Later' };
-            const headers = answer === 429 ? { 'retry-after': '7' } : {};
-            return Response.json({ error }, { status: answer, headers });
+            return stopped && new URL(url, 'http://app').pathname === tree
+              ? answer()
+              : person.browser.fetch(url, init);
           },
         }),
       };
-      // Past the wait the refusal before asked for.
-      ahead += 60_000;
+      // Past the wait the one before asked for.
+      ahead += 100_000;
       const back = clockAhead(ahead);
       expect(await queue.send(blind).finally(back)).toEqual(outcome);
-      expect(await queue.entries()).toMatchObject([
-        { kind: 'delete', failure: null },
-        { kind: 'move', failure: { kind: 'gone' } },
-      ]);
+      expect(await queue.waitingNow(old)).toMatchObject([{ kind: 'delete', failure: null }]);
       expect(await parentNow(ctx, spaceId, page.pageId)).toBe(old);
+      expect(await parentNow(ctx, spaceId, unrelated)).toBe(rest ? undefined : null);
+      if (!rest) await queue.discard({ kind: 'delete', id: unrelated });
     }
   });
 

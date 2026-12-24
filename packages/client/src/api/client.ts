@@ -255,7 +255,13 @@ function toError(res: Response, json: unknown): ApiError {
     ? new ApiError(status, body.data.error.code, body.data.error.message, body.data.error.detail, {
         retryAfterSeconds,
       })
-    : new ApiError(status, 'unreadable-response', `Request failed with status ${status}`);
+    : new ApiError(
+        status,
+        'unreadable-response',
+        `Request failed with status ${status}`,
+        {},
+        { retryAfterSeconds },
+      );
 }
 
 /** Path and query values must be plain scalars; anything else is a caller bug. */
