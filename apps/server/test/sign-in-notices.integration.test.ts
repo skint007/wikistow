@@ -166,7 +166,9 @@ describe('passkey notices', () => {
   it('tells the address once a passkey is added, naming it, and not when verification fails', async () => {
     const { browser, email } = await signedInPerson(t);
     const refused = await addPasskey(browser, { name: 'Unchecked', userVerified: false });
-    expect(refused.status).toBe(401);
+    // Refused by the passkey plugin itself, as `userVerification` is `required`.
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: 'FAILED_TO_VERIFY_REGISTRATION' });
     expect(noticesTo(email)).toEqual([]);
 
     const name = '<b>Ada\'s "work" & home';

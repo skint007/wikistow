@@ -47,15 +47,26 @@ afterAll(async () => {
 
 type Page = { spaceId: SpaceId; pageId: PageId };
 
-/** `person`'s app, joining the page's session; its saves wait while `saving.held`. */
+/**
+ * `person`'s app, joining the page's session; its saves wait while
+ * `saving.held`. With `leaveLost`, its leave never reaches the server.
+ */
 async function joined(
   person: Person,
   page: Page,
-  { saving = { held: false }, caught }: { saving?: { held: boolean }; caught?: CaughtUp[] } = {},
+  {
+    saving = { held: false },
+    caught,
+    leaveLost = false,
+  }: { saving?: { held: boolean }; caught?: CaughtUp[]; leaveLost?: boolean } = {},
 ) {
   const draft = await draftOf(person.ctx, page);
+  const fetch: typeof person.browser.fetch = async (url, init) => {
+    if (leaveLost && url.endsWith('/leave')) throw new TypeError('Failed to fetch');
+    return person.browser.fetch(url, init);
+  };
   const ports = participantPorts(person.ctx, page, () => draft.region, {
-    live: { fetch: person.browser.fetch },
+    live: { fetch },
     caughtUp: (result) => caught?.push(result),
   });
   const save = ports.saveDraft.bind(ports);
@@ -67,8 +78,13 @@ async function joined(
   return joinLive(ports, draft);
 }
 
-async function join(person: Person, page: Page, saving?: { held: boolean }) {
-  const result = await joined(person, page, saving ? { saving } : {});
+async function join(
+  person: Person,
+  page: Page,
+  saving?: { held: boolean },
+  { leaveLost = false }: { leaveLost?: boolean } = {},
+) {
+  const result = await joined(person, page, { ...(saving ? { saving } : {}), leaveLost });
   if (!('start' in result)) throw new Error(`not joined: ${JSON.stringify(result)}`);
   result.start();
   open.push(result);
@@ -258,7 +274,8 @@ describe('an ended live session with unsaved typing', () => {
 describe('an ended session a later one saved over', () => {
   it('is not caught up, takes no grant, and joining goes on', async () => {
     const { owner, editor, page } = await sharedPage(t);
-    const theirs = await join(editor, page, { held: true });
+    // An app leaves as its session ends; this one's leave is lost, as when its network drops.
+    const theirs = await join(editor, page, { held: true }, { leaveLost: true });
     type(theirs, '\n\nLeft behind.\n');
     await theirs.flush();
     // Ended, but its join is still there: not served to catch up from yet.
