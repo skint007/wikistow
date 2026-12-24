@@ -24,6 +24,7 @@ import {
   type OpenedMetadata,
 } from '../metadata.ts';
 import type { OpenedPayload } from '../payload.ts';
+import type { SignedBy } from '../trust.ts';
 import { OWNER_REGION, requireRegion, writeRegion, type Region } from '../regions.ts';
 import {
   openRevision,
@@ -79,6 +80,16 @@ export type OpenedRevision = {
    */
   signer?: string;
 };
+
+/** Whose key signed `opened`, for what holds it, or what was read of it, to note. */
+export const signedBy = ({
+  record,
+  signer,
+}: Pick<OpenedRevision, 'record' | 'signer'>): SignedBy => ({
+  authorId: record.authorId,
+  keyVersion: record.authorKeyVersion,
+  ...(signer !== undefined && { signer }),
+});
 
 /**
  * The space's keys, worked out again if any of `wrapped` names a key

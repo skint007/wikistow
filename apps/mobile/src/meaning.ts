@@ -145,6 +145,7 @@ export class PhoneMeaning {
         if (!unlocked(ctx)) throw new Error('The vault locked');
         return client.openMeaningIndex(ctx, sealed, MEANING_MODEL_HASH);
       },
+      refusing: () => client.refusing(ctx),
       // While the index is built, or a page opens, the queue waits.
       busy: () => index.building() || this.#queries.isFetching({ queryKey: ['page'] }) > 0,
       idle,

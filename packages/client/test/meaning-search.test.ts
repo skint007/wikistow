@@ -319,6 +319,7 @@ describe('queueSource', () => {
       file: async () => null,
       seal: () => new Uint8Array(),
       open: () => null,
+      refusing: () => () => false,
       busy: () => false,
       idle: async () => {},
     };

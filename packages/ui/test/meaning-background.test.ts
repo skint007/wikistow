@@ -8,6 +8,7 @@ import {
   searchOperations,
   SpaceId,
   type ClientContext,
+  TrustStore,
 } from '@wikistow/client';
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -71,6 +72,7 @@ function session() {
   const ctx = {
     identity: generateIdentity({ id: IdentityId.parse('alice'), kind: 'human' }),
     installationId: InstallationId.parse('test-installation'),
+    trust: new TrustStore(InstallationId.parse('test-installation')),
   } as unknown as ClientContext;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Built already, and fresh: the queue follows it without building it again.

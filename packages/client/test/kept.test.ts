@@ -1,6 +1,6 @@
 // What a device keeps for offline use (ADR 0009, step 2): the keeper over a
 // fake server, and what the store holds afterwards.
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   AttachmentId,
   createApiClient,
@@ -10,6 +10,7 @@ import {
   IdentityId,
   InstallationId,
   keptOperations,
+  keyHash,
   memoryKeptStore,
   MemoryKeyVersionMarks,
   newContactsPayloads,
@@ -19,6 +20,7 @@ import {
   pageOperations,
   PageId,
   searchOperations,
+  refusing,
   RevisionCache,
   RevisionId,
   SpaceId,
@@ -29,6 +31,7 @@ import {
   type KeptStore,
   type PrivateIdentity,
 } from '../src/index.ts';
+import { DRAFT_PAUSE_MS, MeaningIndexer } from '../src/meaning-search/index.ts';
 import { JoinId, LiveSessionId } from '@wikistow/contracts';
 
 type KeptTree = keptOperations.KeptTree;
@@ -49,7 +52,13 @@ function fakeServer(identity: PrivateIdentity) {
   const blobs = new Map<string, Uint8Array>();
   const asked = { versions: 0, blobs: 0 };
 
-  function version(spaceId: SpaceId, pageId: PageId, audience: Audience, text: string) {
+  function version(
+    spaceId: SpaceId,
+    pageId: PageId,
+    audience: Audience,
+    text: string,
+    author?: PrivateIdentity,
+  ) {
     const revisionId = newId(RevisionId);
     const blob = utf8(`image ${text}`);
     const blobHash = hash(blob);
@@ -77,8 +86,8 @@ function fakeServer(identity: PrivateIdentity) {
         revisionId,
         audience,
         basedOn: null,
-        authorId: identity.public.id,
-        authorKeyVersion: 1,
+        authorId: (author ?? identity).public.id,
+        authorKeyVersion: (author ?? identity).public.keyVersion,
         payloadHash: hash(utf8(text)),
       },
       opened: { kind: 'current', payload },
@@ -86,6 +95,7 @@ function fakeServer(identity: PrivateIdentity) {
       keyVersion: null,
       createdAt: '2026-11-13T09:00:00.000Z',
       timeFrom: 'server',
+      ...(author && { signer: keyHash(author.public) }),
     });
     return { revisionId, blobHash };
   }
@@ -93,11 +103,11 @@ function fakeServer(identity: PrivateIdentity) {
   const server = {
     trees,
     asked,
-    /** A page with a published version and a draft. */
-    addPage(spaceId: SpaceId, text: string) {
+    /** A page with a published version and a draft, the draft signed by `author` if given. */
+    addPage(spaceId: SpaceId, text: string, author?: PrivateIdentity) {
       const pageId = newId(PageId);
       const published = version(spaceId, pageId, 'published', `${text} published`);
-      const draft = version(spaceId, pageId, 'draft', `${text} draft`);
+      const draft = version(spaceId, pageId, 'draft', `${text} draft`, author);
       const pages = trees.get(spaceId) ?? [];
       pages.push({
         id: pageId,
@@ -446,6 +456,100 @@ describe('keeping pages for offline', () => {
     const fresh = await searchOperations.indexSpaces(later, { from: 'kept', readHeadings });
     expect(await fresh.readHeadings()).toBe(1);
     expect(asked).toEqual([]);
+  });
+});
+
+describe('once a contact’s key is declined (#1345)', () => {
+  /** A device that keeps a page Sam drafted beside one of the person's own, and the session that kept them. */
+  async function keptFromSam() {
+    const identity = person();
+    const sam = person();
+    const store = memoryKeptStore();
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const own = server.addPage(spaceId, 'Notes');
+    const theirs = { spaceId, ...server.addPage(spaceId, 'Recipes', sam) };
+    const ctx = await session(identity, store);
+    await keptOperations.keep(ctx, {
+      scope: 'opened',
+      source: server.source,
+      spaces: [],
+      opened: [own, theirs].map(({ pageId }) => ({ spaceId, pageId })),
+    });
+    expect(ctx.keptContent?.hasVersion(theirs.draft.revisionId)).toBe(true);
+    return { identity, sam, store, server, spaceId, own, theirs, ctx };
+  }
+
+  it('search finds none of it, nor takes it back from an index read before', async () => {
+    const { identity, sam, store, own, theirs, ctx } = await keptFromSam();
+    const { indexSpaces, keptPages, openKept, sealKept } = searchOperations;
+    const before = await indexSpaces(ctx, { from: 'kept' });
+    const found = (index: InstanceType<typeof searchOperations.PageIndex>) =>
+      index.search(SECRET).map(({ doc }) => doc.pageId);
+    expect(new Set(found(before))).toEqual(new Set([own.pageId, theirs.pageId]));
+    // As the web and the desktop app keep it on the device between sessions.
+    const sealed = sealKept(ctx, keptPages(before), '1.0.0');
+
+    // Taken back while the key is trusted, so nothing is read again.
+    const later = await session(identity, store);
+    const taken = openKept(later, sealed, '1.0.0');
+    expect(taken).toEqual(keptPages(before));
+    expect(new Set(found(await indexSpaces(later, { from: 'kept', kept: taken })))).toEqual(
+      new Set([own.pageId, theirs.pageId]),
+    );
+    // Declined as an index is built, once its pages are read, as when a
+    // contacts write merges another device's: the index given has none of it.
+    const declined = await indexSpaces(later, {
+      from: 'kept',
+      onProgress: ({ pages }) => {
+        if (pages > 0) later.trust.declineKey(sam.public);
+      },
+    });
+    expect(found(declined)).toEqual([own.pageId]);
+    expect(found(await indexSpaces(later, { from: 'kept', kept: taken }))).toEqual([own.pageId]);
+    // Nor where the tree the server gave lists the page twice.
+    const { pages } = later.keptContent!.space(theirs.spaceId)!.tree;
+    pages.push({ ...pages.find(({ id }) => id === theirs.pageId)! });
+    expect(found(await indexSpaces(later, { from: 'kept', kept: taken }))).toEqual([own.pageId]);
+  });
+
+  it('search by meaning finds none of it, from the vectors it had', async () => {
+    const { sam, own, theirs, ctx } = await keptFromSam();
+    const { indexSpaces, keptPages } = searchOperations;
+    const before = await indexSpaces(ctx, { from: 'kept' });
+    const indexer = new MeaningIndexer({
+      embedder: {
+        count: async (words) => words.map(() => 1),
+        embed: async (_kind, texts) => ({ vectors: texts.map(() => Float32Array.of(1, 0)) }),
+        stop: () => {},
+      },
+      file: async () => null,
+      seal: () => new Uint8Array(),
+      open: () => null,
+      refusing: () => refusing(ctx),
+      busy: () => false,
+      idle: async () => {},
+    });
+    const near = () => indexer.nearest([1, 0], 5).map(({ pageId }) => pageId);
+    vi.useFakeTimers();
+    try {
+      indexer.indexChanged(before);
+      // Drafts wait out their pause first.
+      await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS * 4);
+      expect(new Set(near())).toEqual(new Set([own.pageId, theirs.pageId]));
+      // Declined: the word index goes, and is built afresh from what the one
+      // this device kept had read.
+      ctx.trust.declineKey(sam.public);
+      indexer.indexGone();
+      expect(near()).toEqual([]);
+      indexer.indexChanged(await indexSpaces(ctx, { from: 'kept', kept: keptPages(before) }));
+      expect(near()).toEqual([own.pageId]);
+      await vi.advanceTimersByTimeAsync(DRAFT_PAUSE_MS * 4);
+      expect(near()).toEqual([own.pageId]);
+    } finally {
+      indexer.stop();
+      vi.useRealTimers();
+    }
   });
 });
 

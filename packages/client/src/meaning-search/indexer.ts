@@ -11,6 +11,7 @@ import {
 import { paced, systemClock, type Clock, type Paced } from '../paced.ts';
 import type { IndexedPage as IndexedOf } from '../search.ts';
 import type * as searchOperations from '../operations/search.ts';
+import type { SignedBy } from '../trust.ts';
 import { cutFrom } from './cut-from.ts';
 import { ModelUnavailable, RETRY_MS } from './embedder.ts';
 
@@ -69,6 +70,8 @@ export type MeaningWork = {
   seal(kept: KeptMeaning): Uint8Array;
   /** What `seal` sealed, or null if it isn't this person's for this model. */
   open(sealed: Uint8Array): KeptMeaning | null;
+  /** Which keys' versions may no longer be used, as after **Not them?**, judged as asked (`refusing`). */
+  refusing(): (signed: SignedBy) => boolean;
   /** A page is opening, or the word index updating: the queue waits. */
   busy(): boolean;
   /** Resolves once the page has a moment free (`requestIdleCallback`). */
@@ -135,6 +138,8 @@ export class MeaningIndexer {
   readonly #byHash = new Map<string, Vector8>();
   /** What each version's vectors were made from, this session; one from the file isn't known. */
   readonly #madeFrom = new Map<RevisionId, { title: string; text: string }>();
+  /** Whose key signed each version the word index showed this session, of those kept. */
+  readonly #signed = new Map<RevisionId, Readonly<SignedBy>>();
   /** Versions whose text changed under the same revision ID, as a save into the queue does. */
   readonly #rewritten = new Set<RevisionId>();
   /**
@@ -252,6 +257,7 @@ export class MeaningIndexer {
     if (this.#stopped) return;
     this.#partial = partial;
     if (!partial) this.#unsure = false;
+    const refused = this.#forgetRefused();
     const before = this.#shown;
     // Each page's version before, or before the index went (`indexGone`).
     const lastVersions = this.#lastVersions;
@@ -263,6 +269,7 @@ export class MeaningIndexer {
       const key = keyOf(page.doc.spaceId, page.doc.pageId);
       shown.set(key, page);
       if (index.waiting(page.doc.spaceId, page.doc.pageId)) waiting.add(key);
+      if (page.signed) this.#signed.set(page.doc.revisionId, page.signed);
     }
     this.#shown = shown;
     this.#waitingPages = waiting;
@@ -305,7 +312,7 @@ export class MeaningIndexer {
     // A version let go of goes from the file at once, as from memory: its
     // page left, or another's version replaced it. Only a draft this person
     // saved over waits, which happens once its next version is embedded.
-    const letGo = !partial && this.#prune();
+    const letGo = (!partial && this.#prune()) || refused;
     if (letGo || this.#deferred) this.#keep(letGo || this.#deferred === 'now');
     this.#deferred = null;
     this.#plan();
@@ -331,6 +338,8 @@ export class MeaningIndexer {
     const versions = new Map(this.#lastVersions ?? []);
     for (const [key, page] of this.#shown) versions.set(key, page.doc.revisionId);
     this.#lastVersions = versions;
+    // What went leaves the file too, with the next index.
+    if (this.#forgetRefused()) this.#deferred = 'now';
     this.#shown = new Map();
     this.#waitingPages = new Set();
     this.#todo = [];
@@ -452,6 +461,7 @@ export class MeaningIndexer {
     this.#kept.clear();
     this.#byHash.clear();
     this.#madeFrom.clear();
+    this.#signed.clear();
     this.#fromWaiting.clear();
     this.#held.clear();
     this.#reusable.clear();
@@ -516,9 +526,33 @@ export class MeaningIndexer {
   #prune(): boolean {
     const wanted = new Set<RevisionId>(this.#held.values());
     for (const page of this.#shown.values()) wanted.add(page.doc.revisionId);
+    for (const revisionId of this.#signed.keys()) {
+      if (!wanted.has(revisionId)) this.#signed.delete(revisionId);
+    }
+    return this.#drop((revisionId) => !wanted.has(revisionId));
+  }
+
+  /**
+   * Let go of every version whose author's key opens no more, so its
+   * vectors stand in for no newer draft of its page (#1345): true if any went.
+   */
+  #forgetRefused(): boolean {
+    const refused = new Set<RevisionId>();
+    const refuses = this.#work.refusing();
+    for (const [revisionId, signed] of this.#signed) {
+      if (refuses(signed)) refused.add(revisionId);
+    }
+    if (refused.size === 0) return false;
+    for (const revisionId of refused) this.#signed.delete(revisionId);
+    for (const [key, held] of this.#held) if (refused.has(held)) this.#held.delete(key);
+    return this.#drop((revisionId) => refused.has(revisionId));
+  }
+
+  /** Let go of the versions `gone` says: true if any went. */
+  #drop(gone: (revisionId: RevisionId) => boolean): boolean {
     let any = false;
     for (const revisionId of this.#kept.keys()) {
-      if (wanted.has(revisionId)) continue;
+      if (!gone(revisionId)) continue;
       this.#kept.delete(revisionId);
       this.#madeFrom.delete(revisionId);
       this.#rewritten.delete(revisionId);

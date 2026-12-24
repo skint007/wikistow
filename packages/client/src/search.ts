@@ -7,6 +7,7 @@ import {
   type PropertyData,
   type PropertyValue,
 } from './markdown/properties.ts';
+import type { SignedBy } from './trust.ts';
 
 // Local full-text search over the pages a person can decrypt. Nothing here
 // leaves memory: the index is built from opened pages, and from what an
@@ -122,8 +123,8 @@ export class SearchIndex<T> {
   /**
    * Index a page as another index read it (`pages`): its title, its text
    * already reduced and where its headings start in it, their names, its
-   * properties and its links, none if left out, and when its version was saved, null if
-   * left out. Only while the index is built: not once it is derived
+   * properties and its links, none if left out, and when its version was saved
+   * and whose key signed it, null if left out. Only while the index is built: not once it is derived
    * (`with`), or derived from.
    */
   addText(
@@ -136,6 +137,7 @@ export class SearchIndex<T> {
       properties = [],
       links = [],
       updated = null,
+      signed = null,
     }: IndexedText,
   ): void {
     if (this.#frozen) throw new Error('An index derived, or derived from, doesn’t change');
@@ -148,6 +150,7 @@ export class SearchIndex<T> {
       properties,
       links,
       updated,
+      signed,
     });
     this.#held = null;
   }
@@ -457,7 +460,7 @@ function after(sorted: readonly string[], term: string): number {
 /**
  * A page as an index holds it: what its hits return, its title, its reduced
  * text and where its headings start in it (`reducedText`), its properties
- * and its links, and when its version was saved.
+ * and its links, when its version was saved, and whose key signed it.
  */
 export type IndexedPage<T> = {
   doc: T;
@@ -473,6 +476,13 @@ export type IndexedPage<T> = {
   links: readonly Readonly<IndexedLink>[];
   /** When the server took the version indexed (`OpenedRevision.createdAt`), or null if unknown. */
   updated: string | null;
+  /**
+   * Whose key signed the version indexed, so a later index takes what was
+   * read of it only while that key still opens it (`opensNoMore`, #1345);
+   * null for text this person wrote here, which no key is checked for. A
+   * change waiting on this device has the key of the version it is typed over.
+   */
+  signed: Readonly<SignedBy> | null;
 };
 
 /**
@@ -562,6 +572,7 @@ export type IndexedText = {
   properties?: readonly Readonly<PropertyData>[];
   links?: readonly Readonly<IndexedLink>[];
   updated?: string | null;
+  signed?: Readonly<SignedBy> | null;
 };
 
 /**

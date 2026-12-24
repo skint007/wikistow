@@ -3,11 +3,14 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
   FolderId,
+  IdentityId,
   indexedContent,
+  InstallationId,
   PageId,
   RevisionId,
   searchOperations,
   SpaceId,
+  TrustStore,
   type ClientContext,
   type IndexedText,
 } from '../src/index.ts';
@@ -406,6 +409,7 @@ describe('an update with this person’s own saves', () => {
     const called: string[] = [];
     const ctx = {
       revisions: { generation: 0 },
+      trust: new TrustStore(InstallationId.parse('test')),
       api: {
         call: async (route: { path: string }) => {
           called.push(route.path);
@@ -520,6 +524,7 @@ describe('a change waiting on this device (#423)', () => {
   const session = () =>
     ({
       revisions: { generation: 0 },
+      trust: new TrustStore(InstallationId.parse('test')),
       api: {
         call: async () => {
           throw new Error('listed');
@@ -581,6 +586,21 @@ describe('a change waiting on this device (#423)', () => {
       saved: [waiting(2, 'typedyak words')],
     });
     expect(same).toBe(again);
+  });
+
+  it('keeps whose key signed the version it is on (#1345)', async () => {
+    const signed = { authorId: IdentityId.parse('sam'), keyVersion: 2, signer: 'sam-k2' };
+    const index = new PageIndex();
+    index.addText(doc, { title: 'Base', text: 'base', updated: at, signed });
+    const next = await searchOperations.updateIndex(session(), index, {
+      spaces: [],
+      saved: [waiting(1, 'typedzebra words')],
+    });
+    expect(next.pages().map((page) => [page.title, page.signed])).toEqual([['Typed 1', signed]]);
+    // Sent, it is a version of this person's own.
+    const own = { ...waiting(1, 'typedzebra words'), revisionId: RevisionId.parse('draft-2') };
+    const sent = await searchOperations.updateIndex(session(), next, { spaces: [], saved: [own] });
+    expect(sent.pages().map((page) => page.signed)).toEqual([null]);
   });
 
   it('keeps what it holds through a move or a time, and isn’t kept as the version’s text', async () => {

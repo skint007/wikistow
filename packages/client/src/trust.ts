@@ -152,6 +152,14 @@ export type DirectoryEntry = { identity: PublicIdentity; name: string; email: st
  */
 export type Lookup = DirectoryEntry & { foundBy: string | null };
 
+/**
+ * Whose key signed what was checked before and is held since, in memory or
+ * on the device: its author, the author's key version, and the key hash of
+ * the key it was checked with (`signer`), absent where that wasn't noted
+ * (`TrustStore.opensNoMore`).
+ */
+export type SignedBy = { authorId: IdentityId; keyVersion: number; signer?: string | undefined };
+
 export type TrustCheck =
   | { kind: 'pinned'; identity: PublicIdentity }
   /** A key change (section 8.4): the pin this key differs from, by ID or by email. */
@@ -235,6 +243,15 @@ export class TrustStore {
     if (key) return this.#removed.has(keyHash(key));
     // Nothing of theirs above a declined pin is followed, nor opens.
     return pinned !== undefined && pinned.keyVersion < keyVersion && this.isDeclined(pinned);
+  }
+
+  /**
+   * Whether this store holds any key declined or removed, so whether
+   * `opensNoMore` may be true of anything. False for a store that read no
+   * record, or one with none: it says nothing against what is held.
+   */
+  get refusesAny(): boolean {
+    return this.#removed.size > 0 || this.#declined.size > 0;
   }
 
   /**
@@ -752,3 +769,36 @@ function requireHuman(identity: PublicIdentity): void {
 }
 
 const asHuman = (identity: PublicIdentity) => ({ ...identity, kind: 'human' as const });
+
+/**
+ * Whether what was checked before and is held since, in memory, kept on the
+ * device, read into the search index or made into vectors from it, may no
+ * longer be used: its author's key is known to open no more under the keys
+ * the session trusts now (`TrustStore.opensNoMore`), so the server's copy,
+ * the same signed record, would be refused too. The one rule
+ * `fetchRevisions`, the search index and search by meaning go by. A key the
+ * session doesn't know, as with a contacts record it couldn't read, says
+ * nothing against what is held.
+ */
+export const opensNoMore = (
+  { trust }: { readonly trust: Pick<TrustStore, 'opensNoMore'> },
+  { authorId, keyVersion, signer }: SignedBy,
+): boolean => trust.opensNoMore(authorId, keyVersion, signer);
+
+/**
+ * `opensNoMore` for one pass over many pages, with no wait in it: each key
+ * is judged once, and none while the session knows no key declined or removed.
+ */
+export function refusing(ctx: {
+  readonly trust: Pick<TrustStore, 'opensNoMore' | 'refusesAny'>;
+}): (signed: SignedBy | null) => boolean {
+  if (!ctx.trust.refusesAny) return () => false;
+  const judged = new Map<string, boolean>();
+  return (signed) => {
+    if (!signed) return false;
+    const key = `${signed.authorId} ${signed.keyVersion} ${signed.signer ?? ''}`;
+    let refused = judged.get(key);
+    if (refused === undefined) judged.set(key, (refused = opensNoMore(ctx, signed)));
+    return refused;
+  };
+}
