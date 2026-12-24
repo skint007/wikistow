@@ -46,9 +46,14 @@ async function renamed(
   });
   const ctx = await openSession(api, alice.vault);
   let wrote = false;
+  // What `wrote` was as the links were looked up, between the save and the publish.
+  let wroteBySave: boolean | null = null;
   const operations = renameOperations(ctx, page, {
     wrote: () => (wrote = true),
-    publicLink: async () => false,
+    publicLink: async () => {
+      wroteBySave = wrote;
+      return false;
+    },
   });
   const openDraft = async (revisionId: string) => {
     const title = await operations.openDraft(revisionId);
@@ -60,7 +65,7 @@ async function renamed(
     (error: unknown) => error,
   );
   const { title } = (await draftOf(alice.ctx, page)).payload;
-  return { failure, wrote, title };
+  return { failure, wrote, wroteBySave, title };
 }
 
 const dropped = () => Promise.reject(new TypeError('The connection dropped'));
@@ -97,10 +102,11 @@ describe('whether a rename that failed may have saved its title (#1350)', () => 
   });
 
   it('says it was, when only the publish after it fails', async () => {
-    const { failure, wrote, title } = await renamed((method, path, send) =>
+    const { failure, wrote, wroteBySave, title } = await renamed((method, path, send) =>
       method === 'POST' && path.endsWith('/publications') ? dropped() : send(),
     );
     expect(failure).toBeInstanceOf(ApiError);
+    expect(wroteBySave).toBe(true);
     expect(wrote).toBe(true);
     expect(title).toBe('Recipes');
   });
