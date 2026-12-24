@@ -16,6 +16,10 @@
 #
 # Needs ANDROID_HOME and a JAVA_HOME the Android build takes, as any build of
 # the app does. With no test server the app skips its round trip, as here.
+#
+# WIKISTOW_BUILD_CACHE=1 takes from Gradle's build cache what an earlier build
+# made of the same files, and keeps there what this one makes, as CI does. With
+# or without it, the app's JavaScript is made again (fresh-bundle.init.gradle).
 set -euo pipefail
 
 APP_ID=dev.skint007.wikistow
@@ -185,8 +189,10 @@ grep -q 'android:scheme="wikistow"' android/app/src/main/AndroidManifest.xml || 
 # minute or two (#1023), so trying again at once meets the same trouble. A
 # build that is really broken fails every time; Gradle skips what it already
 # built, so each try after the first fails quickly.
+options=(--console=plain --init-script "$PWD/scripts/fresh-bundle.init.gradle")
+[ -z "${WIKISTOW_BUILD_CACHE:-}" ] || options+=(--build-cache)
 build() {
-  (cd android && ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abis" --console=plain)
+  (cd android && ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$abis" "${options[@]}")
 }
 try=1
 until build; do

@@ -1,0 +1,12 @@
+// Has check-android.sh's builds make the app's JavaScript again every time.
+// React Native's task for it names only this folder's files as what it reads,
+// so Gradle would take a change in packages/client for none, and keep the
+// bundle it has or take one from its build cache: the checks would run old code.
+allprojects {
+  tasks.configureEach { task ->
+    if (task.name ==~ /createBundle.*JsAndAssets/) {
+      task.outputs.upToDateWhen { false }
+      task.outputs.doNotCacheIf('it also reads files outside this folder') { true }
+    }
+  }
+}
