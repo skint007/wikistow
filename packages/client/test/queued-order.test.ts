@@ -144,3 +144,66 @@ describe('withQueued and a draft changed offline', () => {
     expect(shown).not.toHaveProperty('draftRestored');
   });
 });
+
+describe('withQueued and a waiting move that would loop', () => {
+  const named = (id: string, parentId: string | null) => ({
+    ...tree.folders[0]!,
+    id: FolderId.parse(id),
+    parentId: parentId === null ? null : FolderId.parse(parentId),
+  });
+  const treeOf = (...folders: ReturnType<typeof named>[]) =>
+    ({ ...tree, folders, pages: [{ ...page('in-a', null), parentId: 'a' }] }) as unknown as Tree;
+  const moveTo = (id: string, parentId: string | null, at: number) =>
+    ({
+      kind: 'move',
+      id: FolderId.parse(id),
+      node: 'folder',
+      spaceId,
+      name: id,
+      parentId: parentId === null ? null : FolderId.parse(parentId),
+      failure: null,
+      at,
+    }) as queueOperations.QueueEntry;
+  const placesOf = (shown: Tree) =>
+    Object.fromEntries([...shown.folders, ...shown.pages].map((node) => [node.id, node.parentId]));
+
+  it('keeps the server’s place for a folder whose destination went inside it meanwhile', () => {
+    const loaded = treeOf(named('a', null), named('b', 'a'));
+    const shown = queueOperations.withQueued(loaded, spaceId, [moveTo('a', 'b', 1)]);
+    expect(placesOf(shown)).toEqual({ a: null, b: 'a', 'in-a': 'a' });
+  });
+
+  it('keeps it where the destination is deeper inside, and shows the other moves', () => {
+    const loaded = treeOf(named('a', null), named('b', 'a'), named('c', 'b'), named('d', null));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      moveTo('a', 'c', 1),
+      moveTo('d', 'a', 2),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: null, b: 'a', c: 'b', d: 'a', 'in-a': 'a' });
+  });
+
+  it('shows a move into a folder an earlier waiting move took out of it', () => {
+    const loaded = treeOf(named('a', null), named('b', 'a'));
+    const shown = queueOperations.withQueued(loaded, spaceId, [
+      moveTo('b', null, 1),
+      moveTo('a', 'b', 2),
+    ]);
+    expect(placesOf(shown)).toEqual({ a: 'b', b: null, 'in-a': 'a' });
+  });
+
+  it('keeps the server’s place for a folder made offline that the server has already', () => {
+    // Made at the top as its answer was lost, then someone moved `b` into it.
+    const made = {
+      kind: 'folder',
+      id: FolderId.parse('a'),
+      spaceId,
+      parentId: FolderId.parse('b'),
+      tried: true,
+      failure: null,
+      at: 1,
+    } as unknown as queueOperations.QueueEntry;
+    const loaded = treeOf(named('a', null), named('b', 'a'));
+    const shown = queueOperations.withQueued(loaded, spaceId, [made]);
+    expect(placesOf(shown)).toEqual({ a: null, b: 'a', 'in-a': 'a' });
+  });
+});

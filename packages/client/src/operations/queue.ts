@@ -4017,8 +4017,9 @@ type Tree = Awaited<ReturnType<typeof loadTree>>;
  * folders and pages made offline under their parents, marked by their
  * queue entries, pages with a draft saved on this device labelled from
  * it, as their draft is that entry while it waits, folders renamed with
- * their new name and look, pages and folders moved in their new place, and
- * without what was deleted, nor what is in it.
+ * their new name and look, pages and folders moved in their new place,
+ * unless that is inside them by now, and without what was deleted, nor what
+ * is in it.
  */
 export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly QueueEntry[]): Tree {
   const here = entries.filter((entry) => entry.spaceId === spaceId);
@@ -4027,16 +4028,26 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const parents = new Map<string, string | null>(
     [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
   );
+  // One the server has already, as when the answer that made it was lost, is
+  // listed where the server has it.
   for (const entry of here) {
-    if (madeOffline(entry)) parents.set(entry.id, parentOf(entry));
+    if (madeOffline(entry) && !listed.has(entry.id)) parents.set(entry.id, parentOf(entry));
   }
+  // Whether `at` is `id`, or in it, with the moves applied so far. No loop is
+  // ever added below, so this ends.
+  const within = (at: string | null | undefined, id: string): boolean => {
+    for (let node = at; node != null; node = parents.get(node)) if (node === id) return true;
+    return false;
+  };
   // Only one on its way, into a place the tree has: a stopped one shows
-  // where the server has it.
+  // where the server has it. So does one whose destination went inside it
+  // meanwhile, as moved there on another device: sent, it is refused (#1307).
   const moved = new Map<string, QueuedMove>();
   for (const entry of here) {
     const { id } = entry;
     if (entry.kind !== 'move' || entry.failure !== null || !listed.has(id)) continue;
     if (entry.parentId !== null && !parents.has(entry.parentId)) continue;
+    if (within(entry.parentId, id)) continue;
     moved.set(id, entry);
     parents.set(id, entry.parentId);
   }
