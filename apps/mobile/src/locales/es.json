@@ -241,6 +241,7 @@
     "unpublish": "Despublicar…",
     "publishWaits": "Publicar espera a enviarse",
     "cancel": "Cancelar",
+    "publishSending": "Puede que la página ya se esté publicando, así que ahora no se puede cancelar. Cuando esté publicada, puedes despublicarla.",
     "needsConnection": "Necesita conexión",
     "unpublishTitle": "¿Despublicar «{{name}}»?",
     "unpublishDescription": "Los lectores pierden el acceso a la página y a su historial publicado.",

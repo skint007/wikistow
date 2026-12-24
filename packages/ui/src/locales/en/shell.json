@@ -76,6 +76,7 @@
   "errors": {
     "generic": "Something went wrong. Try again.",
     "notKept": "This isn’t kept on this device, so it can’t be shown until you’re back online.",
+    "publishSending": "This may already be publishing, so it can’t be cancelled now. Once it’s published, you can unpublish the page.",
     "pageNotFound": "This page doesn’t exist, or it hasn’t been shared with you.",
     "pageNotKeptEveryPage": "This page isn’t kept on this device. To keep every page for offline, change {{setting}} in Settings.",
     "pageNotKept": "This page isn’t kept on this device yet, so it opens once you’re back online.",

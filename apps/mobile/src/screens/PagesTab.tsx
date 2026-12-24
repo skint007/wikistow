@@ -105,6 +105,7 @@ import { StatePills } from './StatePills';
 import { statePills } from '../state-pills';
 import { placePath } from '../page-place';
 import { useConfirm } from './WaitingChanges';
+import { letGoMessage } from '../publishing';
 import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
@@ -2382,9 +2383,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const letGo = (entry: queueOperations.QueuedPublish | null) => {
     if (!entry) return;
     void (async () => {
-      await tools.ctx.keptContent?.queue.discard(entry);
+      const queue = tools.ctx.keptContent?.queue;
+      // One that stopped goes nowhere: it is only let go of.
+      if (entry.failure) await queue?.discard(entry);
+      else await queue?.cancelPublish(entry.id);
     })()
-      .catch(() => Alert.alert(words.pagePublish.generic))
+      .catch((error: unknown) => Alert.alert(letGoMessage(words, error)))
       .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));
   };
   // A Publish the person's ticks queued with their draft (`tickedPublishOf`),

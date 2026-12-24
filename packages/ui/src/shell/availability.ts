@@ -1,4 +1,4 @@
-import type { FolderId, PageId, queueOperations } from '@wikistow/client';
+import type { FolderId, PageId, queueOperations, SpaceId } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useOffline } from '../data/connection';
@@ -48,6 +48,8 @@ export type ActionKind =
    * up, Move down, or a drag within its folder (#400).
    */
   | 'reorder'
+  /** Sort by name, of a folder, or of the top of a space (given by the space's ID). */
+  | 'sort'
   /**
    * A page or folder copied into this folder, or a page published into it
    * from another space. The action itself waits for the connection: this
@@ -66,14 +68,17 @@ export type ActionKind =
   | 'picture'
   /** A page or folder put in the trash. */
   | 'delete'
+  /** Unpublish, which a Publish still waiting here would undo (#1313). */
+  | 'unpublish'
   /** Anything else that needs the server: sharing, Settings… */
   | 'server';
 
 /**
- * What waits on this device for an item: nothing, a change to it, or the
- * item itself, made offline, which the server doesn't know yet.
+ * What waits on this device for an item: nothing, a change to it, a
+ * Publish of it still to be sent (`publishing`, a change too), or the item
+ * itself, made offline, which the server doesn't know yet.
  */
-export type Waiting = 'none' | 'changed' | 'made';
+export type Waiting = 'none' | 'changed' | 'publishing' | 'made';
 
 /** Whether an action can run now, or the hint its control shows. */
 export type Availability = { allowed: true } | { allowed: false; hint: string };
@@ -82,9 +87,13 @@ export type Availability = { allowed: true } | { allowed: false; hint: string };
  * Each kind's rules: whether it runs offline, and what waits it holds for.
  * `made`: only the item made offline, as the server can't act on what it
  * doesn't have. `changed`: a change to it too, as acting on the draft the
- * server has would leave out the person's change.
+ * server has would leave out the person's change. `publishing`: the item
+ * made offline, or a Publish of it to be sent, not its other changes.
  */
-const RULES: Record<ActionKind, { offline: boolean; holds: 'never' | 'made' | 'changed' }> = {
+const RULES: Record<
+  ActionKind,
+  { offline: boolean; holds: 'never' | 'made' | 'publishing' | 'changed' }
+> = {
   // Made on this device offline (decision 7).
   open: { offline: true, holds: 'never' },
   'new-page': { offline: true, holds: 'never' },
@@ -97,6 +106,9 @@ const RULES: Record<ActionKind, { offline: boolean; holds: 'never' | 'made' | 'c
   // Waits on this device as a move to where it is already. One made offline
   // is placed as the server makes it, so it waits for that.
   reorder: { offline: true, holds: 'made' },
+  // On the server only. An order of the folder waiting here goes first: sent
+  // after, it would put back what sorting cleared (#1304).
+  sort: { offline: false, holds: 'changed' },
   publish: { offline: true, holds: 'made' },
   // Act on the page's draft, so never on the one from before its change (decision 8).
   copy: { offline: false, holds: 'changed' },
@@ -120,7 +132,18 @@ const RULES: Record<ActionKind, { offline: boolean; holds: 'never' | 'made' | 'c
   'rename-page': { offline: true, holds: 'changed' },
   delete: { offline: true, holds: 'never' },
   picture: { offline: false, holds: 'changed' },
+  // Sent after it, a Publish waiting here would publish the page again. One
+  // that stopped goes nowhere, and a draft waiting changes nothing readers see.
+  unpublish: { offline: false, holds: 'publishing' },
   server: { offline: false, holds: 'made' },
+};
+
+/** What `waiting` counts as for each `holds`. */
+const HELD_BY: Record<(typeof RULES)[ActionKind]['holds'], readonly Waiting[]> = {
+  never: [],
+  made: ['made'],
+  publishing: ['made', 'publishing'],
+  changed: ['made', 'publishing', 'changed'],
 };
 
 /** Whether `kind` can run now on an item with `waiting`, `offline` or not. */
@@ -130,9 +153,8 @@ export function availability(
 ): Availability {
   const rule = RULES[kind];
   if (offline && !rule.offline) return { allowed: false, hint: needsConnection() };
-  const { holds } = rule;
-  const held = holds === 'changed' ? waiting !== 'none' : holds === 'made' && waiting === 'made';
-  if (held) return { allowed: false, hint: kind === 'chat-edit' ? chatSendsFirst() : sendsFirst() };
+  if (HELD_BY[rule.holds].includes(waiting))
+    return { allowed: false, hint: kind === 'chat-edit' ? chatSendsFirst() : sendsFirst() };
   return { allowed: true };
 }
 
@@ -177,14 +199,17 @@ type Entry = queueOperations.QueueEntry;
 export const waitingOf = (
   entries: readonly (
     | Pick<queueOperations.QueuedPage, 'kind' | 'newPage'>
-    | Pick<Exclude<Entry, queueOperations.QueuedPage>, 'kind'>
+    | Pick<queueOperations.QueuedPublish, 'kind' | 'failure'>
+    | Pick<Exclude<Entry, queueOperations.QueuedPage | queueOperations.QueuedPublish>, 'kind'>
   )[],
 ): Waiting =>
   entries.some((entry) => entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage))
     ? 'made'
-    : entries.length > 0
-      ? 'changed'
-      : 'none';
+    : entries.some((entry) => entry.kind === 'publish' && entry.failure === null)
+      ? 'publishing'
+      : entries.length > 0
+        ? 'changed'
+        : 'none';
 
 /** A control waiting, dimmed, saying why in its hint, and doing nothing. */
 const waitingProps = (hint: string) =>
@@ -226,19 +251,20 @@ export function controls(offline: boolean, waiting: Waiting) {
 /**
  * The connection and this device's queue, read once, for controls of the
  * pages and folders of the unlocked vault: `of(id)` gives an item's
- * controls, and `waiting(id)` what waits for it.
+ * controls, and `waiting(id)` what waits for it. A space's ID stands for
+ * its top, whose order waits under it (`OfflineQueue.order`).
  */
 export function useAvailability() {
   const ctx = useClient();
   const offline = useOffline();
   const { data: entries } = useQuery(queueQuery(ctx));
   const byId = useMemo(() => Map.groupBy(entries ?? [], (entry) => entry.id), [entries]);
-  const waiting = (id: PageId | FolderId | null): Waiting =>
+  const waiting = (id: PageId | FolderId | SpaceId | null): Waiting =>
     waitingOf((id !== null && byId.get(id)) || []);
   return {
     offline,
     waiting,
-    of: (id: PageId | FolderId | null) => controls(offline, waiting(id)),
+    of: (id: PageId | FolderId | SpaceId | null) => controls(offline, waiting(id)),
     /** How moving `id` into `parentId`, or the top of the space, goes (`moveAvailability`). */
     move: (id: PageId | FolderId, parentId: FolderId | null, { across }: { across: boolean }) =>
       moveAvailability({ offline, item: waiting(id), place: waiting(parentId), across }),

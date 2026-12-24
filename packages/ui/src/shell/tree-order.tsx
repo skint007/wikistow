@@ -70,7 +70,7 @@ export function orderOfTree(tree: Tree): (parentId: FolderId | null) => readonly
   };
 }
 
-type Waits = { waiting: (id: PageId | FolderId | null) => Waiting };
+type Waits = { waiting: (id: PageId | FolderId | SpaceId | null) => Waiting };
 
 // The children whose order this app writes: not one made offline, which
 // the server places as it is made.
@@ -156,7 +156,7 @@ export async function writePositions(
   if (writes.length === 0) return;
   // The folder's own changes, or for the top, the space's: an order waiting there.
   const waits =
-    waiting(parentId ?? (spaceId as string as FolderId)) !== 'none' ||
+    waiting(parentId ?? spaceId) !== 'none' ||
     writes.some((write) => waiting(write.nodeId as PageId) !== 'none');
   if (!offline && !waits) {
     for (let i = 0; i < writes.length; i += BATCH) {
