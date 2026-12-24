@@ -9,7 +9,7 @@
     "./styles.css": "./src/styles/app.css"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.7",
+    "@better-auth/passkey": "1.7.16",
     "@codemirror/autocomplete": "6.20.3",
     "@codemirror/commands": "6.11.1",
     "@codemirror/lang-markdown": "6.5.2",
@@ -32,7 +32,7 @@
     "@wikistow/client": "workspace:*",
     "@wikistow/contracts": "workspace:*",
     "@wikistow/plugin-sdk": "workspace:*",
-    "better-auth": "1.7.7",
+    "better-auth": "1.7.16",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "decode-named-character-reference": "1.3.0",
