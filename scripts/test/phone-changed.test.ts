@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,9 +74,15 @@ describe('what the phone app is built from', () => {
   });
 
   test('includes every file its own code names by path outside its folder', () => {
-    const files = execFileSync('git', ['ls-files', ...APPS], { cwd: ROOT, encoding: 'utf8' })
-      .split('\n')
-      .filter((file) => /\.(tsx?|m?js|json|css)$/.test(file) && !/^apps\/[^/]+\/test\//.test(file));
+    // Not by `git ls-files`: CI's container has no Git.
+    const made = new Set(['node_modules', 'android', 'ios', 'dist', 'build', '.expo', 'test']);
+    const under = (folder: string): string[] =>
+      readdirSync(join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => {
+        if (entry.isDirectory())
+          return made.has(entry.name) ? [] : under(`${folder}/${entry.name}`);
+        return /\.(tsx?|m?js|json|css)$/.test(entry.name) ? [`${folder}/${entry.name}`] : [];
+      });
+    const files = APPS.flatMap(under);
     const named = files.flatMap((file) =>
       [...read(file).matchAll(/['"]((?:\.\.\/)+[^'"\s]+)['"]/g)]
         .map((found) => normalize(join(dirname(file), found[1]!)))
