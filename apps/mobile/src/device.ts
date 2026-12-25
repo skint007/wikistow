@@ -11,7 +11,7 @@ import type { SeenRestore } from './restore-notice';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
-import { accessOf, takeHidden, listedNow } from './access';
+import { accessOf, keepAnswered, listedNow } from './access';
 import { directoryNames } from './directory-names';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { PluginsOffHere } from './plugins-off-here';
@@ -454,18 +454,17 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptTree: keptOperations.keptTree,
     NotKept: keptOperations.NotKept,
     keep: async (ctx, spaces, scope, opened, onProgress) => {
-      await keptOperations.keep(ctx, {
-        scope,
-        spaces,
-        opened,
-        source: listedSource(ctx),
-        ...(onProgress && { onProgress }),
-      });
-      // Drafts it left of a page the server answered for meanwhile (#1594).
-      const again = takeHidden(ctx);
-      if (again.length > 0) {
-        await keptOperations.keep(ctx, { scope, spaces: again, source: listedSource(ctx) });
-      }
+      const run = (which: typeof spaces) =>
+        keepAnswered(ctx, which, (each) =>
+          keptOperations.keep(ctx, {
+            scope,
+            spaces: each,
+            opened,
+            source: listedSource(ctx),
+            ...(onProgress && { onProgress }),
+          }),
+        );
+      await run(spaces);
       const kept = ctx.keptContent;
       if (spaces === 'all' || !kept || kept.closed) return;
       // A space shared, unshared or renamed names only itself in the tree's
@@ -474,15 +473,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       const listed = await keptOperations.serverSource(ctx).spaces();
       const before = new Set(kept.spaceIds());
       const same = listed.ids.length === before.size && listed.ids.every((id) => before.has(id));
-      if (!same) {
-        return keptOperations.keep(ctx, {
-          scope,
-          spaces: 'all',
-          opened,
-          source: listedSource(ctx),
-          ...(onProgress && { onProgress }),
-        });
-      }
+      if (!same) return run('all');
       await kept.store.exclusive(async () => {
         if (!kept.closed) await kept.keepList(listed.list);
       });

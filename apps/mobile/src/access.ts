@@ -240,16 +240,24 @@ export async function keepAccess(
 }
 
 /**
- * The spaces with drafts left by a write of a listing from before an answer
- * (`allowed`), as the keeper's when the answer came during its run: for one
- * more run, over a listing asked for since, to let go of them. Each is given
- * once, so a space gone since isn't asked for at every run.
+ * A keeper's run over `spaces` (`run`), then over those where it left drafts
+ * of a page the server answered for meanwhile (`allowed`), whose listing was
+ * from before: once more each, to let go of those no change needs (#1594).
+ * What waits is taken before each run, so a space gone since isn't asked for
+ * again and again.
  */
-export function takeHidden(ctx: ClientContext): SpaceId[] {
+export async function keepAnswered(
+  ctx: ClientContext,
+  spaces: 'all' | readonly SpaceId[],
+  run: (spaces: 'all' | readonly SpaceId[]) => Promise<void>,
+): Promise<void> {
+  await run(spaces);
   const hidden = ctx.keptContent && answered.get(ctx.keptContent)?.hidden;
-  const spaces = new Set(hidden?.values());
-  hidden?.clear();
-  return [...spaces];
+  while (hidden && hidden.size > 0) {
+    const again = [...new Set(hidden.values())];
+    hidden.clear();
+    await run(again);
+  }
 }
 
 /** What the server answered of the page, held against what's kept. */

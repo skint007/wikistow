@@ -17,8 +17,8 @@ import {
   accessOfPage,
   changeResolved,
   accessRestored,
+  keepAnswered,
   keepAccess,
-  takeHidden,
   listedNow,
   tick,
 } from '../src/access.ts';
@@ -90,14 +90,12 @@ describe('access the server took away', () => {
     await kept.keepSpace(SPACE, stale);
     expect(ids()).toEqual([OTHER]);
     expect(left()).toEqual(['draft-1']);
-    expect(takeHidden(ctx)).toEqual([SPACE]);
     expect(accessOfPage(ctx, SHARED)).toMatchObject({ spaceId: SPACE, refused: true });
 
     // A tree asked for after is the server's word: the page is back, as it lists it.
     await kept.keepSpace(SPACE, await listedAfter());
     expect(ids()).toEqual([SHARED, OTHER]);
     expect(accessOfPage(ctx, SHARED)).toBeUndefined();
-    expect(takeHidden(ctx)).toEqual([]);
   });
 
   it('keeps the version a waiting change is based on, out of the tree', async () => {
@@ -225,7 +223,6 @@ describe('access the server took away', () => {
         .pages.get(SHARED)!
         .versions.map((each) => each.id),
     ).toEqual(['draft-1', 'pub-1']);
-    expect(takeHidden(ctx)).toEqual([SPACE]);
   });
 
   it('puts right a first keeping already being written when the answer came', async () => {
@@ -503,6 +500,47 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     expect(await keepAccess(ctx, page.spaceId, page.pageId, answer)).toBe(true);
     await write;
     expect(await keepAccess(ctx, page.spaceId, page.pageId, answer)).toBe(false);
+  });
+
+  it('runs the keeper again, after any pass whose listing was from before an answer', async () => {
+    const { kept, ctx, page, published, tree, versionsOf } = await keptPage();
+    const answers = [
+      { refused: false as const, publishedHead: published },
+      { refused: true as const },
+    ];
+    const ran: unknown[] = [];
+    const run = async (spaces: 'all' | readonly SpaceId[]) => {
+      ran.push(spaces);
+      // The first two runs' listings are from before an answer, which finds
+      // nothing kept to put right yet.
+      const answer = answers[ran.length - 1];
+      const now = answer ? tree : { ...tree, pages: [] };
+      await keptOperations.keep(ctx, {
+        scope: 'every',
+        spaces,
+        source: {
+          spaces: async () => ({
+            list: { spaces: [], order: { homeId: null, spaceIds: [] }, shared: [] },
+            ids: [page.spaceId],
+          }),
+          tree: () =>
+            listedNow(async () => {
+              if (answer) {
+                accessOf(kept).set(page.pageId, { ...answer, spaceId: page.spaceId, at: tick() });
+              }
+              return { ...now };
+            }),
+          versions: async () => new Map(),
+          blob: () => Promise.reject(new Error('Not asked')),
+        },
+      });
+    };
+    await keepAnswered(ctx, 'all', run);
+    expect(ran).toEqual(['all', [page.spaceId], [page.spaceId]]);
+    expect(versionsOf()).toBeUndefined();
+    // With nothing left behind, one run is enough.
+    await keepAnswered(ctx, [page.spaceId], run);
+    expect(ran).toHaveLength(4);
   });
 
   it('never writes an older listing over the one the keeper writes meanwhile', async () => {
