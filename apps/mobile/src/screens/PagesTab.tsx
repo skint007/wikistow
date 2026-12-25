@@ -1624,13 +1624,15 @@ export async function pageInfo(
       // Held for every reader, a page the keeper is keeping for the first
       // time too; written only where what's kept shows otherwise.
       if (held?.refused || (held && held.spaceId !== info.spaceId)) changed = true;
-      await keepAccess(
+      const relisted = await keepAccess(
         ctx,
         info.spaceId,
         pageId,
         { refused: false, publishedHead: info.heads.publishedHead },
         at,
-      ).catch(() => {});
+      ).catch(() => false);
+      // The drafts it kept go with the keeper's next run (#1594).
+      if (relisted) changed = true;
     } else if (accessRestored(ctx, pageId, at)) {
       changed = true;
     }
