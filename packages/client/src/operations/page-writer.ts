@@ -266,7 +266,8 @@ export type PageWriter = {
    * Put a page or folder in the trash (`'trashed'`), or, on this device, wait
    * to (`'waiting'`), or drop it with what's in it if it was made offline and
    * isn't sent yet (`'dropped'`). `dropChanges` drops the page's draft
-   * waiting here first, which otherwise goes before, into the trash with it.
+   * waiting here, which otherwise goes before, into the trash with it; the
+   * delete then waits here too, online as well, so both go in one turn.
    * A folder waits online too while a move in its space does, as one that
    * takes something out of it (`OfflineQueue.movesWaiting`, #1306). What
    * waits for it is read strictly: a read that fails for now deletes
@@ -633,23 +634,23 @@ export function createPageWriter({
       // Never taken as none where it can't be read, before anything goes (#1600).
       const waiting = (await queue?.waitingNow(nodeId)) ?? [];
       const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
-      const draft = own?.kind === 'page' && !own.newPage ? own : null;
-      const here = { spaceId, id: nodeId, node, name, mayDrop, dropChanges };
-      const after = async () =>
-        waiting.some((entry) => entry !== draft) ||
+      const device =
+        !isOnline() ||
+        // With the changes dropped too: both in one turn there, never one alone (#1617).
+        waiting.length > 0 ||
         // A folder's goes after the moves waiting, which may take something out of it.
         (node === 'folder' && !!(await queue?.movesWaiting(spaceId)));
-      if (queue && (!isOnline() || (await after()))) return queue.delete(here);
+      if (queue && device) {
+        const dropDraft = own?.kind === 'page' ? { dropDraft: own.version } : {};
+        return queue.delete({ spaceId, id: nodeId, node, name, mayDrop, ...dropDraft });
+      }
       try {
         await server.deleteNode({ spaceId, nodeId });
+        return 'trashed';
       } catch (error) {
         if (!queue || !noAnswer(error)) throw error;
-        return queue.delete({ ...here, tried: true });
+        return queue.delete({ spaceId, id: nodeId, node, name, tried: true, mayDrop });
       }
-      // Only once the page went, and only as it was: one that can't go now, or
-      // was typed into since, stops as its page is gone, and says so (#1617).
-      if (draft) await queue?.discard(draft, { version: draft.version }).catch(() => {});
-      return 'trashed';
     },
 
     async moveNode({ spaceId, nodeId, node, name, parentId, position }) {

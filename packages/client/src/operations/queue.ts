@@ -1799,9 +1799,9 @@ export class OfflineQueue {
    * `mayDrop` false, one that would be dropped stays, and it fails
    * (`DropsForGood`): decided in the turn that drops it, as its creation
    * may be refused, and so never sent after all, just before (#1600).
-   * `dropChanges` forgets the draft waiting for a page the server has, which
-   * otherwise goes first: in the same turn, once the delete waits, so never
-   * the draft alone (#1617).
+   * `dropDraft` forgets the draft waiting for a page the server has, which
+   * otherwise goes first, only at that version, never one saved into since:
+   * in the same turn, once the delete waits, so never the draft alone (#1617).
    */
   async delete({
     spaceId,
@@ -1810,7 +1810,7 @@ export class OfflineQueue {
     name,
     tried = false,
     mayDrop = true,
-    dropChanges = false,
+    dropDraft,
   }: {
     spaceId: SpaceId;
     id: PageId | FolderId;
@@ -1820,8 +1820,8 @@ export class OfflineQueue {
     tried?: boolean;
     /** Whether the person knows it goes for good, if it does. */
     mayDrop?: boolean;
-    /** Whether the page's draft waiting here goes, unsent. */
-    dropChanges?: boolean;
+    /** The version of the page's draft waiting here that goes unsent. */
+    dropDraft?: number;
   }): Promise<'dropped' | 'waiting'> {
     // Every read comes before any write: one that fails for now
     // (`QueueReadFailed`) then leaves the queue as it was.
@@ -1866,7 +1866,7 @@ export class OfflineQueue {
       const order = node === 'folder' ? await this.#keyed({ kind: 'order', id }) : null;
       // A page deleted isn't published first.
       const publish = node === 'page' ? await this.#keyed({ kind: 'publish', id }) : null;
-      const draft = dropChanges && own?.kind === 'page' && !own.newPage ? own : null;
+      const draft = own?.kind === 'page' && !own.newPage && own.version === dropDraft ? own : null;
       const change = publish?.kind === 'publish' && !draft ? await this.#page(publish.id) : null;
       if (!waiting) {
         await this.#write({
@@ -1880,10 +1880,23 @@ export class OfflineQueue {
           at: this.#at(),
         });
       }
+      if (draft) {
+        try {
+          // Its publish first: left alone, it would publish the draft dropped.
+          if (publish) await this.#remove(publish);
+          await this.#remove(draft);
+        } catch (error) {
+          // The delete would send the draft after all, though this says it failed.
+          const name = this.#entryName({ kind: 'delete', id });
+          if (!waiting) await this.#store.queue.remove([name]).catch(() => {});
+          throw error;
+        }
+      }
       if (order) await this.#remove(order);
-      if (publish?.kind === 'publish' && !draft) await this.#handOver(publish, change);
-      if (publish) await this.#remove(publish);
-      if (draft) await this.#remove(draft);
+      if (publish?.kind === 'publish' && !draft) {
+        await this.#handOver(publish, change);
+        await this.#remove(publish);
+      }
       return { outcome: 'waiting' as const, gone: [], draft };
     });
     for (const entry of gone) this.#emit({ kind: 'changed', spaceId, id: entry.id });

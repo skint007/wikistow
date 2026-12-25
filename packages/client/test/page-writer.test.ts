@@ -934,7 +934,7 @@ describe('the page writer', () => {
   });
 
   it('drops a page’s changes only with its delete, never alone (#1617)', async () => {
-    for (const connection of ['online', 'offline', 'no answer', 'refused'] as const) {
+    for (const connection of ['online', 'offline'] as const) {
       const { writer, queue, calls, kept } = await writerOn(connection);
       const { page, basedOn, payload } = pageOnServer();
       const { spaceId, pageId } = page;
@@ -945,26 +945,47 @@ describe('the page writer', () => {
         name: '',
         dropChanges: true,
       } as const;
+      const kinds = async () => (await queue.waitingNow(pageId)).map((entry) => entry.kind);
       await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
-      // Reads fail from the first thing removed on: nothing is decided after it.
-      const read = kept.store.queue.read.bind(kept.store.queue);
-      const remove = kept.store.queue.remove.bind(kept.store.queue);
-      kept.store.queue.remove = async (names) => {
+      const store = kept.store.queue;
+      const [read, remove] = [store.read.bind(store), store.remove.bind(store)];
+
+      // The draft can't be removed: no delete waits either, so it isn't sent after all.
+      let refuse = true;
+      store.remove = async (names) => {
+        if (refuse) {
+          refuse = false;
+          throw new Error('EBUSY');
+        }
+        return remove(names);
+      };
+      await expect(writer.deleteNode(deleting)).rejects.toThrow('EBUSY');
+      expect(await kinds()).toEqual(['page']);
+
+      // Reads fail once it is gone: nothing is decided after that.
+      store.remove = async (names) => {
         await remove(names);
-        kept.store.queue.read = async () => {
+        store.read = async () => {
           throw new Error('EBUSY');
         };
       };
-      const outcome = await writer.deleteNode(deleting).catch(() => 'failed');
-      kept.store.queue.read = read;
-      const left = (await queue.waitingNow(pageId)).map((entry) => entry.kind);
-      expect({ connection, outcome, left }).toEqual({
-        connection,
-        outcome: { online: 'trashed', refused: 'failed' }[connection as string] ?? 'waiting',
-        left: { online: [], refused: ['page'] }[connection as string] ?? ['delete'],
-      });
-      expect(calls()).toEqual(connection === 'offline' ? [] : ['deleteNode']);
+      expect(await writer.deleteNode(deleting)).toBe('waiting');
+      store.read = read;
+      expect(await kinds()).toEqual(['delete']);
+      expect(calls()).toEqual([]);
     }
+  });
+
+  it('keeps what another tab typed since the changes dropped were read (#1617)', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const { spaceId, pageId } = page;
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const read = await queue.entryNow(pageId);
+    const typed = { ...payload, markdown: 'Typed since' };
+    await queue.saveDraft({ page, basedOn, region: null, payload: typed, seen: read!.version });
+    await queue.delete({ spaceId, id: pageId, node: 'page', name: '', dropDraft: read!.version });
+    expect(await queue.waitingNow(pageId)).toMatchObject([{ payload: typed }, { kind: 'delete' }]);
   });
 
   it('drops a page’s changes and its publish behind a move waiting (#1617)', async () => {
@@ -1007,8 +1028,8 @@ describe('the page writer', () => {
     kept.store.queue.read = read;
     expect(calls()).toEqual([]);
     expect(await queue.waiting(page.pageId)).toHaveLength(1);
-    // Its changes dropped, nothing waits, and it goes at once.
-    expect(await writer.deleteNode({ ...deleted, dropChanges: true })).toBe('trashed');
+    expect(await writer.deleteNode({ ...deleted, dropChanges: true })).toBe('waiting');
+    expect((await queue.waiting(page.pageId)).map((entry) => entry.kind)).toEqual(['delete']);
   });
 
   it('sends a folder’s delete behind a move waiting in its space, online too (#1306)', async () => {
