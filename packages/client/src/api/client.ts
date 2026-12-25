@@ -179,7 +179,13 @@ export function createApiClient({
     if (!res.ok) throw toError(res, json);
     const parsed = response.safeParse(json);
     if (defective || !parsed.success)
-      throw new ApiError(res.status, 'unreadable-response', `Unexpected response from ${path}`);
+      throw new ApiError(
+        res.status,
+        'unreadable-response',
+        `Unexpected response from ${path}`,
+        {},
+        { retryAfterSeconds: retryAfter(res) },
+      );
     return parsed.data;
   }
 

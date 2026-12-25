@@ -60,17 +60,20 @@ describe('the API client', () => {
   it('keeps how long an answer it can’t read asks to wait, whatever its status', async () => {
     const input = { params: { id: 'x' }, query: { limit: 1 }, body: { name: 'x' } };
     for (const status of [200, 429, 503]) {
-      const caught = await createApiClient({
+      const api = createApiClient({
         fetch: async () =>
           new Response('<html>Back soon</html>', { status, headers: { 'retry-after': '120' } }),
-      })
-        .call(route, input)
-        .catch((e: unknown) => e);
-      expect(caught).toMatchObject({
-        status,
-        code: 'unreadable-response',
-        retryAfterSeconds: 120,
       });
+      for (const asked of [
+        api.call(route, input),
+        api.upload('/api/blobs', new Uint8Array([1]), route.response),
+      ]) {
+        expect(await asked.catch((e: unknown) => e)).toMatchObject({
+          status,
+          code: 'unreadable-response',
+          retryAfterSeconds: 120,
+        });
+      }
     }
   });
 
