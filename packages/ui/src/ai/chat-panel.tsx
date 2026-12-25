@@ -208,7 +208,9 @@ function About({ state, provider }: { state: ChatState; provider: Provider }) {
             <Name>{state.agent.name}</Name>
           </strong>
         </span>
-        <span>{t('chat.about.model', { model: provider.model, host: provider.host })}</span>
+        <span className="wrap-anywhere">
+          {t('chat.about.model', { model: provider.model, host: provider.host })}
+        </span>
         <button
           type="button"
           onClick={() => chatStore.end()}

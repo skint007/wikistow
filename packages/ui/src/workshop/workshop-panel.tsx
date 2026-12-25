@@ -31,7 +31,7 @@ import { ErrorLine } from '@/components/use-action';
 function WorkshopWhere({ host }: { host: string }) {
   const { t } = useT('plugins');
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-sm wrap-anywhere text-muted-foreground">
       <Trans
         t={t}
         i18nKey="workshop.disclosure"
@@ -91,7 +91,9 @@ export function WorkshopConversation({
           <Puzzle className="mr-1 inline size-3.5" strokeWidth={1.75} />
           <strong className="text-foreground">{t('workshop.title')}</strong>
         </span>
-        <span>{t('workshop.provider', { model: provider.model, host: provider.host })}</span>
+        <span className="wrap-anywhere">
+          {t('workshop.provider', { model: provider.model, host: provider.host })}
+        </span>
         <span className="ml-auto flex gap-3">
           {(!onWorkshop || sheet) && (
             <Link

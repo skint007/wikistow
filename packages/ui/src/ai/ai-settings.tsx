@@ -15,7 +15,7 @@ import { aiStatusQuery } from './session';
 export function AiWhere({ host }: { host: string }) {
   const { t } = useT('settings');
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-sm wrap-anywhere text-muted-foreground">
       <Trans
         t={t}
         i18nKey="ai.disclosure.where"
