@@ -462,6 +462,36 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     expect(versionsOf()).toBeUndefined();
   });
 
+  it('keeps its base when the server refuses the page as a write reads what changes need', async () => {
+    const { kept, ctx, page, draft, tree, save, versionsOf } = await keptPage();
+    await save();
+    // Another page answered for already, so the write reads the queue.
+    accessOf(kept).set(newId(PageId), { refused: true, spaceId: page.spaceId, at: tick() });
+    const bases = kept.queue.bases.bind(kept.queue);
+    let answer: Promise<unknown> | undefined;
+    kept.queue.bases = async (pages) => {
+      const read = await bases(pages);
+      answer ??= keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+      return read;
+    };
+    const { pages } = kept.space(page.spaceId)!;
+    await kept.store.queueExclusive(() =>
+      kept.keepSpace(page.spaceId, { listedAt: '2026-12-25T09:00:00.000Z', tree, pages }),
+    );
+    await answer;
+    expect(kept.space(page.spaceId)?.tree.pages).toEqual([]);
+    expect(versionsOf()).toEqual([draft]);
+  });
+
+  it('says a reader’s page was listed otherwise once, for the keeper to run', async () => {
+    const { ctx, page, published, save } = await keptPage();
+    await save();
+    const answer = { refused: false as const, publishedHead: published };
+    expect(await keepAccess(ctx, page.spaceId, page.pageId, answer)).toBe(true);
+    // Its base still kept beside the publication: nothing more to let go of.
+    expect(await keepAccess(ctx, page.spaceId, page.pageId, answer)).toBe(false);
+  });
+
   it('never writes an older listing over the one the keeper writes meanwhile', async () => {
     const { kept, ctx, page, tree } = await keptPage();
     accessOf(kept);
