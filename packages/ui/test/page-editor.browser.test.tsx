@@ -1,6 +1,7 @@
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { EditorView } from '@codemirror/view';
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { CellSelection } from '@milkdown/kit/prose/tables';
 import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
@@ -410,6 +411,39 @@ describe('the page editor', () => {
       await m.handle.settled?.();
       expect(m.handle.read()).toBe(now);
       expect(code.state.doc.toString()).toBe(now);
+    },
+  );
+
+  it.each([
+    ['a row put between them', '| one |\n', '| new |\n'],
+    ['one typed in', '| two', ' new'],
+  ])(
+    'in split, a plugin’s long text over selected cells keeps %s in the source meanwhile (#1308)',
+    async (_what, after, added) => {
+      const table = '| A |\n| --- |\n| one |\n| two |\n';
+      const { m, editor, view } = await typingAfter('A', table, 'split');
+      const cells: number[] = [];
+      view.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'table_cell') cells.push(pos);
+      });
+      expect(cells).toHaveLength(2);
+      act(() => {
+        const over = CellSelection.create(view.state.doc, cells[0] ?? 0, cells[1]);
+        view.dispatch(view.state.tr.setSelection(over));
+      });
+      act(() => m.handle.insert?.(LONG));
+      const code = sourceView(m);
+      if (!code) throw new Error('No source editor');
+      act(() => {
+        code.focus();
+        const from = code.state.doc.toString().indexOf(after) + after.length;
+        code.dispatch({ changes: { from, insert: added } });
+      });
+      await m.handle.settled?.();
+      for (const kept of ['one', 'two', 'new', LONG]) {
+        expect(m.handle.read()).toContain(kept);
+        expect(editor.textContent).toContain(kept);
+      }
     },
   );
 
