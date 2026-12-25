@@ -81,11 +81,13 @@ export async function contentChanged(
   await Promise.all(loads);
 }
 
-// A load already running may have started before the change, so another
-// follows it. Changes heard meanwhile share that one, rather than each
-// cancelling the load before it, which a steady stream of changes would do
-// forever on a large tree.
-async function reloadTree(
+/**
+ * Load a space's tree again. A load already running may have started before
+ * the change, so another follows it. Changes heard meanwhile share that one,
+ * rather than each cancelling the load before it, which a steady stream of
+ * changes would do forever on a large tree.
+ */
+export async function reloadTree(
   queryClient: QueryClient,
   queryKey: ReturnType<typeof treeQuery>['queryKey'],
   refetchType: 'all' | 'active',

@@ -19,7 +19,7 @@ import { readWikilinks } from '../page/page-reader';
 import { livePageHeld, onLivePageReleased } from '../page/live/live-lock';
 import { PLAIN } from '../vault/store';
 import { connection, useConnection } from './connection';
-import { contentChanged } from './content-changed';
+import { contentChanged, reloadTree } from './content-changed';
 import { keepChanged, pageOpened } from './keeper';
 import {
   invalidateAfresh,
@@ -173,7 +173,9 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   }
   if (event.kind === 'changed') {
     for (const listener of pageChanges) listener(event.id);
-    void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, event.spaceId).queryKey });
+    // A first load under way may have read the queue before this, as before a
+    // move stopped, and an invalidation alone keeps its answer (#1535).
+    void reloadTree(queryClient, treeQuery(ctx, event.spaceId).queryKey, 'active');
     void queryClient.invalidateQueries({
       queryKey: pageQuery(ctx, PageId.parse(event.id)).queryKey,
     });

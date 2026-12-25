@@ -11,7 +11,8 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import { discardSeen, followQueue, onSent, publishTryOf } from '../src/data/offline-changes.ts';
 import { searchIndexKey, trashQuery, treeQuery } from '../src/data/queries.ts';
 
-vi.mock(import('../src/data/content-changed.ts'), () => ({
+vi.mock(import('../src/data/content-changed.ts'), async (original) => ({
+  ...(await original()),
   contentChanged: vi.fn(async () => {}),
 }));
 const { contentChanged } = await import('../src/data/content-changed.ts');
@@ -65,6 +66,26 @@ describe('following the queue', () => {
     expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId });
     expect(keepChanged).toHaveBeenCalledWith(ctx, { spaces: [spaceId] });
     expect(sessions).toEqual([]);
+  });
+
+  it('loads the tree again when the queue changes during its first load (#1535)', async () => {
+    const queryClient = new QueryClient();
+    // The first load, which read the queue before a move in it stopped.
+    const answers = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+    let loads = 0;
+    const tree = new QueryObserver(queryClient, {
+      queryKey: treeQuery(ctx, spaceId).queryKey,
+      queryFn: () => answers[loads++]!.promise as never,
+      retry: false,
+    });
+    const stop = tree.subscribe(() => {});
+    expect(loads).toBe(1);
+    followQueue(queryClient, ctx, { kind: 'changed', spaceId, id: pageId });
+    answers[0]!.resolve([]);
+    await vi.waitFor(() => expect(loads).toBe(2));
+    answers[1]!.resolve(['Old']);
+    await vi.waitFor(() => expect(tree.getCurrentResult().data).toEqual(['Old']));
+    stop();
   });
 
   it('loads the trash again when a delete lands during its first load (#1497)', async () => {

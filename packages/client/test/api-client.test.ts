@@ -57,6 +57,23 @@ describe('the API client', () => {
     }
   });
 
+  it('keeps how long an answer it can’t read asks to wait, whatever its status', async () => {
+    const input = { params: { id: 'x' }, query: { limit: 1 }, body: { name: 'x' } };
+    for (const status of [200, 429, 503]) {
+      const caught = await createApiClient({
+        fetch: async () =>
+          new Response('<html>Back soon</html>', { status, headers: { 'retry-after': '120' } }),
+      })
+        .call(route, input)
+        .catch((e: unknown) => e);
+      expect(caught).toMatchObject({
+        status,
+        code: 'unreadable-response',
+        retryAfterSeconds: 120,
+      });
+    }
+  });
+
   it('takes an answer cut off in its body for no answer, whatever its status', async () => {
     const cut = (status: number) =>
       createApiClient({
