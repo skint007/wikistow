@@ -19,7 +19,8 @@ export interface KeptItems {
   list(): Promise<KeptItem[]>;
   /**
    * `list`, for a store whose `list` answers an empty list when it fails (the
-   * desktop's): this fails then. Asked through `listOrFail`.
+   * desktop's, and the phone's on Android): this fails then, and may leave
+   * sizes out (0). Asked through `listOrFail`.
    */
   listOrFail?(): Promise<KeptItem[]>;
 }

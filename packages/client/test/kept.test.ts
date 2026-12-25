@@ -587,7 +587,7 @@ describe('keeping pages for offline', () => {
       };
       const server = fakeServer(identity);
       const spaceId = newId(SpaceId);
-      const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+      const { pageId, draft, published } = server.addPage(spaceId, 'Recipes');
       const taken = server.addPage(spaceId, 'Taken away');
       const ctx = await session(identity, store);
       const keep = () => keptOperations.keep(ctx, { scope: 'every', source: server.source });
@@ -599,8 +599,9 @@ describe('keeping pages for offline', () => {
         payload: newPayload({ title: 'Mine', markdown: 'Mine' }),
         seen: null,
       });
-      // Someone saves a newer draft, and takes another page away.
+      // Someone saves a newer draft, unpublishes the page, and takes another away.
       const theirs = server.saveDraft(spaceId, pageId, 'Theirs');
+      for (const page of server.trees.get(spaceId) ?? []) page.publishedHead = null;
       server.trees.set(
         spaceId,
         (server.trees.get(spaceId) ?? []).filter((page) => page.id !== taken.pageId),
@@ -616,6 +617,8 @@ describe('keeping pages for offline', () => {
       ]);
       expect(next.keptContent?.hasVersion(draft.revisionId)).toBe(true);
       expect(next.keptContent?.hasVersion(taken.draft.revisionId)).toBe(false);
+      // No draft is based on a publication, and one withdrawn mustn't open again.
+      expect(next.keptContent?.hasVersion(published.revisionId)).toBe(false);
       // Read again, and the change resolved, its base goes too.
       fails = false;
       await keep();

@@ -266,8 +266,21 @@ async function signInParts(report: Report, sodium: Sodium): Promise<void> {
   }
 }
 
+/** How this phone lists the folders the keeper lets go from. */
+async function folders(report: Report): Promise<void> {
+  try {
+    const { folderProblems } = await import('./folder-checks');
+    const problems = await folderProblems();
+    for (const problem of problems) report(`folders FAILED: ${problem}`);
+    if (problems.length === 0) report('folders: listed, and one that can’t be fails');
+  } catch (error) {
+    report(`folders FAILED: ${said(error)}`);
+  }
+}
+
 export async function runChecks(report: Report): Promise<void> {
   engine(report);
+  await folders(report);
   // The client library calls libsodium as it loads, so libsodium comes first.
   const sodium = await encryption(report);
   if (sodium) {

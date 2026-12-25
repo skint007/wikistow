@@ -42,9 +42,10 @@ export async function listedNow<T extends object>(
  * a reader's page keeps no draft, and only the publication the server named.
  * The version a change waiting on this phone is based on (`bases`) stays,
  * with its files, out of the tree, as the keeper keeps it (ADR 0009,
- * decision 3): saved as a new page, the change takes them with it. Every
- * version of a page whose change can't be read for now (`'unread'`) stays
- * so, for a later run of the keeper to let go of (#1552).
+ * decision 3): saved as a new page, the change takes them with it. For a
+ * page whose change can't be read for now (`'unread'`), every version but
+ * the publication `space` lists stays so, as a draft is based on a draft,
+ * for a later run of the keeper to let go of (#1552).
  */
 export function allowed(
   spaceId: SpaceId,
@@ -54,8 +55,9 @@ export function allowed(
 ): { space: KeptSpace; superseded: PageId[] } {
   const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
   const superseded: PageId[] = [];
+  const publications = new Set<string | null>(space.tree.pages.map((page) => page.publishedHead));
   const isBase = (pageId: PageId, versionId: string) =>
-    bases.get(pageId) === 'unread' || bases.get(pageId) === versionId;
+    bases.get(pageId) === 'unread' ? !publications.has(versionId) : bases.get(pageId) === versionId;
   const holding = new Map<PageId, Access>();
   for (const [pageId, each] of access) {
     if (each.spaceId !== spaceId) continue;

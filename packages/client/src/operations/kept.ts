@@ -912,18 +912,24 @@ export async function keep(
     // Read in the queue's own turn, held until the space is written, so a
     // change saved while the server was asked counts (#1553). Nothing in
     // `write` may ask the server: a change being saved waits for it. A page
-    // whose change can't be read for now keeps every version it had, until a
-    // run that can read it (#1552); what the server lists is written all the
-    // same, so what it took away is hidden.
+    // whose change can't be read for now keeps every version that may be its
+    // base, until a run that can read it (#1552): all but the publication last
+    // listed, as a draft is based on a draft, and an old publication kept
+    // would still open. What the server lists is written all the same, so
+    // what it took away is hidden.
     const holdingBases = (spaceId: SpaceId, write: (needed: KeptPage[]) => Promise<void>) =>
       kept.store.queueExclusive(async () => {
-        const before = kept.space(spaceId)?.pages ?? new Map<PageId, KeptPage>();
+        const space = kept.space(spaceId);
+        const before = space?.pages ?? new Map<PageId, KeptPage>();
+        const publications = new Set(space?.tree.pages.map((page) => page.publishedHead));
         const bases = await kept.queue.bases(before.keys());
         live();
         const needed = [...bases].flatMap(([pageId, base]) => {
           const page = before.get(pageId);
           const versions =
-            page?.versions.filter((version) => base === 'unread' || version.id === base) ?? [];
+            page?.versions.filter((version) =>
+              base === 'unread' ? !publications.has(version.id) : version.id === base,
+            ) ?? [];
           return page && versions.length > 0 ? [{ ...page, versions }] : [];
         });
         await write(needed);

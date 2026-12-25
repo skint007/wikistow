@@ -107,8 +107,8 @@ describe('access the server took away', () => {
     kept.queue.bases = unread;
     await keepAccess(ctx, SPACE, SHARED, { refused: true });
     expect(ids()).toEqual([OTHER]);
-    // Which of its versions a change needs isn't known: all stay, listed nowhere.
-    expect(versionsOf(spaces)).toEqual(['draft-1', 'pub-1']);
+    // Which version its change needs isn't known: its drafts stay, listed nowhere.
+    expect(versionsOf(spaces)).toEqual(['draft-1']);
     // Known again, those no change needs go.
     kept.queue.bases = bases;
     await kept.keepSpace(SPACE, spaces.get(SPACE)!);
@@ -116,12 +116,13 @@ describe('access the server took away', () => {
 
     const reader = keptWith(listed());
     reader.kept.queue.bases = unread;
-    await keepAccess(reader.ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-1' });
+    // Published again meanwhile: the publication before isn't a reader's to open.
+    await keepAccess(reader.ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-2' });
     expect(reader.spaces.get(SPACE)!.tree.pages.find((page) => page.id === SHARED)).toMatchObject({
       draftHead: null,
-      publishedHead: 'pub-1',
+      publishedHead: 'pub-2',
     });
-    expect(versionsOf(reader.spaces)).toEqual(['draft-1', 'pub-1']);
+    expect(versionsOf(reader.spaces)).toEqual(['draft-1']);
   });
 
   it('lets go of what it kept for a change once the change is resolved', async () => {
