@@ -25,6 +25,7 @@ import { enrolledAgent } from './support/agents.ts';
 import { personWithVault, rejection } from './support/content.ts';
 import { copyAll, openCopy } from './support/copies.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
+import { backendOf, waitsOn } from './support/locks.ts';
 import { ABOVE, draftHead, find, invite, library, shareFolder } from './support/sharing.ts';
 
 let t: TestApp;
@@ -882,6 +883,62 @@ describe('moving into another space', () => {
     expect(await nodeRow(move.newIdOf(w.lib.shared))).toBeNull();
     expect(await nodeRow(added)).not.toBeNull();
     expect(await nodeRow(w.page.pageId)).not.toBeNull();
+  });
+});
+
+describe('finishing into a folder being deleted', () => {
+  // The finish looks at the folder before the delete commits, then waits for
+  // the new nodes, which the delete holds with everything else in the folder.
+  it.each([
+    ['copy', 'a folder nobody else is in'],
+    ['copy', 'a shared folder'],
+    ['move', 'a folder nobody else is in'],
+    ['move', 'a shared folder'],
+  ] as const)('refuses a %s into %s, leaving no page in it (#1586)', async (kind, where) => {
+    const w = await world();
+    const parentId =
+      where === 'a shared folder'
+        ? w.pinned
+        : await spaceOperations.createFolder(w.alice.ctx, {
+            spaceId: w.board,
+            parentId: null,
+            name: 'Going',
+          });
+    const copy = await openCopy(w.alice.ctx, {
+      kind,
+      from: w.lib.spaceId,
+      nodeId: w.page.pageId,
+      to: w.board,
+      parentId,
+    });
+    await copy.open();
+    await copy.send();
+
+    const { deleting, finishing } = await t.db.transaction(async (gate) => {
+      // Stops the delete at its last step, which counts the space's
+      // permission version up; the finish holds the space beside it.
+      await gate
+        .select({ id: schema.spaces.id })
+        .from(schema.spaces)
+        .where(eq(schema.spaces.id, w.board))
+        .for('share');
+      const deleting = rejection(
+        pages.deleteNode(w.alice.ctx, { spaceId: w.board, nodeId: parentId }),
+      );
+      const deleter = await waitsOn(t.db, await backendOf(gate), deleting);
+      if (deleter === null) throw new Error('expected the delete to wait');
+      const finishing = rejection(copy.finish());
+      expect(await waitsOn(t.db, deleter, finishing)).not.toBeNull();
+      return { deleting, finishing };
+    });
+    expect(await deleting).toBe('no error');
+    expect(await finishing).toBe('not-found');
+
+    expect((await nodeRow(parentId))?.trashId).toBeTruthy();
+    expect(await nodeRow(copy.newIdOf(w.page.pageId))).toBeNull();
+    expect(await copyRow(copy.copyId)).toBeNull();
+    // What was being moved is still where it was.
+    expect((await textOf(w.alice.ctx, w.page, 'draft'))?.markdown).toBe('draft words');
   });
 });
 
