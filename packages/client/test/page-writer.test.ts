@@ -975,6 +975,49 @@ describe('the page writer', () => {
     expect(await queue.held([ref])).toEqual([ref]);
   });
 
+  it('goes behind a move queued as its changes were dropped, or that it can’t read of (#1600)', async () => {
+    const { writer, queue, calls, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const { spaceId, pageId } = page;
+    const deleting = {
+      spaceId,
+      nodeId: pageId,
+      node: 'page',
+      name: '',
+      dropChanges: true,
+    } as const;
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    const remove = kept.store.queue.remove.bind(kept.store.queue);
+    const type = () => queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+
+    // Another tab's move, whose turn comes just before the discard's.
+    await type();
+    const turn = kept.store.queueExclusive.bind(kept.store);
+    Object.assign(kept.store, {
+      queueExclusive: async (work: () => Promise<unknown>) => {
+        Object.assign(kept.store, { queueExclusive: turn });
+        await queue.move({ spaceId, id: pageId, node: 'page', name: '', parentId: null });
+        return turn(work);
+      },
+    });
+    expect(await writer.deleteNode(deleting)).toBe('waiting');
+    expect(calls()).toEqual([]);
+    expect((await queue.waitingNow(pageId)).map((entry) => entry.kind)).toEqual(['move', 'delete']);
+
+    // One failed read once the draft is gone.
+    for (const entry of await queue.entries()) await queue.discard(entry);
+    await type();
+    kept.store.queue.remove = async (names) => {
+      await remove(names);
+      kept.store.queue.read = async () => {
+        kept.store.queue.read = read;
+        throw new Error('EBUSY');
+      };
+    };
+    expect(await writer.deleteNode(deleting)).toBe('waiting');
+    expect(calls()).toEqual([]);
+  });
+
   it('puts no page in the trash, nor drops its changes, while what waits can’t be read (#1600)', async () => {
     const { writer, queue, calls, kept } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();

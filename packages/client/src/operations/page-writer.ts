@@ -635,8 +635,10 @@ export function createPageWriter({
       const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
       if (queue && own?.kind === 'page' && !own.newPage) {
         await queue.discard(own);
-        // Not read again, which might fail with the draft gone and the page left.
-        waiting = waiting.filter((entry) => entry !== own);
+        // Read again, for a move or publish queued meanwhile. Where that fails,
+        // the draft gone already, the delete goes behind whatever waits.
+        const before = waiting;
+        waiting = await queue.waitingNow(nodeId).catch(() => before);
       }
       // A folder's goes after the moves waiting, which may take something out of it.
       const after = async () =>
