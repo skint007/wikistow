@@ -44,6 +44,9 @@ const V1 = RevisionId.parse('01J00000000000000000000001');
 const V2 = RevisionId.parse('01J00000000000000000000002');
 const DRAFT = RevisionId.parse('01J00000000000000000000003');
 
+/** The page's publication as its info has it now; none while unpublished. */
+const page = vi.hoisted(() => ({ publishedHead: null as string | null }));
+
 const self = generateIdentity({ id: IdentityId.parse('self'), kind: 'human' });
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -74,7 +77,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         agentEdit: null,
         heads: {
           draftHead: DRAFT,
-          publishedHead: null,
+          publishedHead: page.publishedHead,
           publishedCount: 2,
           draftChanges: false,
         },
@@ -109,6 +112,7 @@ vaultStore.unlock(ctx, { accountId: 'account' } as unknown as UnlockedVault);
 
 const unmounts: (() => void)[] = [];
 afterEach(() => {
+  page.publishedHead = null;
   for (const unmount of unmounts.splice(0)) unmount();
 });
 
@@ -184,5 +188,25 @@ it('opens each version from the draft’s History by its address, the newest too
   const view = screen.getByRole('button', { name: 'View', exact: true });
   await expect.poll(() => view.elements().length).toBe(2);
   await view.nth(0).click();
+  await expect.poll(search).toEqual({ rev: V2 });
+});
+
+it('opens the version pressed, not one published before History lists it', async () => {
+  // Someone published a third version, which the page's info has and History doesn't yet.
+  page.publishedHead = '01J00000000000000000000004';
+  const { search } = await mount(
+    `?rev=${V1}`,
+    <HistorySheet
+      ctx={ctx}
+      page={{ spaceId: SPACE, pageId: PAGE }}
+      open
+      onOpenChange={() => {}}
+      canRestore
+      showing={V1}
+    />,
+  );
+  const view = screen.getByRole('button', { name: 'View', exact: true });
+  await expect.poll(() => view.elements().length).toBe(1);
+  await view.click();
   await expect.poll(search).toEqual({ rev: V2 });
 });

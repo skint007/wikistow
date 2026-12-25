@@ -52,6 +52,13 @@ describe('a version of an unpublished page (#1331)', () => {
     });
   });
 
+  it('says it is unpublished offline too, where the count isn’t known', () => {
+    const offline = { ...unpublished, publishedCount: 0 };
+    expect(
+      pageViewModel({ viewer: editor, heads: offline, requested: { rev: 'p1' } }),
+    ).toMatchObject({ pills: [{ kind: 'draft' }, { label: 'Unpublished' }] });
+  });
+
   it('shows the draft when it is asked for, or no version is', () => {
     for (const requested of [
       {},

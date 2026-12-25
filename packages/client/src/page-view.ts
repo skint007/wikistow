@@ -155,7 +155,11 @@ export function pageView<Text>({
       view: 'published',
       revision: requested.rev,
       older: true,
-      pills: [{ kind: 'draft', label: say('draft', n), current: false }, notPublished],
+      pills: [
+        { kind: 'draft', label: say('draft', n), current: false },
+        // It was published, whatever the count says, which isn't known offline.
+        { kind: 'not-published', label: say('unpublished', n), hint: say('unpublishedHint', n) },
+      ],
       actions: { edit: true, publish: false, done: false, detach: false },
     };
   }
