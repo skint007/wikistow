@@ -409,6 +409,8 @@
     },
     "title": "Lien public de « <name/> »",
     "checking": "Recherche d’un lien public…",
+    "unchecked": "Impossible de vérifier si cette page a un lien public. {{why}}",
+    "tryAgain": "Réessayer",
     "unpublished": "Cette page n’est plus publiée, elle n’a donc pas de lien public. Publiez-la pour la partager à nouveau.",
     "close": "Fermer",
     "cancel": "Annuler",

@@ -12,6 +12,7 @@ import {
   historyQuery,
   loadPageInfo,
   pageQuery,
+  publicLinksChanged,
   publicLinksQuery,
   searchIndexChanged,
   sharedWithMeQuery,
@@ -74,14 +75,14 @@ export function useTreeChanges(ctx: ClientContext | null) {
           spaceIds.map((spaceId) => ({ spaceId })),
         );
         for (const spaceId of spaceIds) {
-          void queryClient.invalidateQueries({ queryKey: publicLinksQuery(ctx, spaceId).queryKey });
+          void publicLinksChanged(queryClient, publicLinksQuery(ctx, spaceId).queryKey);
         }
         reloadLists();
         keepChanged(ctx, { spaces: spaceIds });
       },
       onMissed: () => {
         void queryClient.invalidateQueries({ queryKey: [PLAIN, 'tree'] });
-        void queryClient.invalidateQueries({ queryKey: [PLAIN, 'public-links'] });
+        void publicLinksChanged(queryClient, [PLAIN, 'public-links']);
         reloadLists();
         searchIndexChanged(queryClient);
         keepChanged(ctx);

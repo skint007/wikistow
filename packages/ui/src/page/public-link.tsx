@@ -6,7 +6,7 @@ import { publicLinkOperations, type pageOperations, type RevisionId } from '@wik
 import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Globe } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,7 +21,8 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { installationQuery } from '../api';
 import { errorMessage } from '../errors';
-import { publicLinksQuery, treeQuery } from '../data/queries';
+import { connection } from '../data/connection';
+import { dialogLinksQuery, publicLinksChanged, publicLinksQuery, treeQuery } from '../data/queries';
 import { useRevisionQuery } from '../data/trust-now';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { i18n, useT } from '../i18n';
@@ -102,8 +103,7 @@ function usePublishedMarkdown(page: pageOperations.PageRef, head: RevisionId | n
 function useRefreshLinks(page: pageOperations.PageRef) {
   const ctx = useClient();
   const queryClient = useQueryClient();
-  return () =>
-    queryClient.invalidateQueries({ queryKey: publicLinksQuery(ctx, page.spaceId).queryKey });
+  return () => publicLinksChanged(queryClient, publicLinksQuery(ctx, page.spaceId).queryKey);
 }
 
 /** The small globe that marks a page with a public link, in the tree and on the page. */
@@ -160,7 +160,12 @@ function LinkSteps({
 }) {
   const ctx = useClient();
   const { t } = useT('page');
-  const links = useQuery(publicLinksQuery(ctx, page.spaceId));
+  // A link is offered, or offered to be turned on, only from this dialog's
+  // own answer, once it has come and stands: never from an earlier list
+  // while a check runs or after one failed. A link turned off could be
+  // copied from it, and a public page be taken for private.
+  const links = useQuery(dialogLinksQuery(ctx, page.spaceId, useId()));
+  const listed = links.isSuccess && !links.isFetching ? links.data : undefined;
   // Unpublished while the dialog is open: it can have no link now.
   const { data: tree } = useQuery(treeQuery(ctx, page.spaceId));
   const publishedHead = tree?.pages.find((p) => p.id === page.pageId)?.publishedHead;
@@ -180,7 +185,7 @@ function LinkSteps({
   const { busy, error, run } = useAction(publicLinkMessage);
   // What's running, said as it goes.
   const [step, setStep] = useState<string | null>(null);
-  const link = links.data?.find((listed) => listed.pageId === page.pageId);
+  const link = listed?.find((each) => each.pageId === page.pageId);
 
   // Each ends by loading the links again, so a link turned on whose upload failed shows as on.
   const upload = (turnOn: boolean) =>
@@ -228,7 +233,8 @@ function LinkSteps({
     </>
   );
 
-  if (!links.data) {
+  if (!listed) {
+    const failed = links.isError && !links.isFetching;
     return (
       <div className="grid gap-4">
         <DialogHeader>
@@ -236,9 +242,26 @@ function LinkSteps({
             <Trans t={t} i18nKey="publicLink.title" components={{ name: <Named text={title} /> }} />
           </DialogTitle>
           <DialogDescription>
-            {links.isError ? errorMessage(links.error) : t('publicLink.checking')}
+            {failed
+              ? t('publicLink.unchecked', { why: errorMessage(links.error) })
+              : t('publicLink.checking')}
           </DialogDescription>
         </DialogHeader>
+        {status}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            {t('publicLink.close')}
+          </Button>
+          {failed && (
+            <Button
+              disabled={busy}
+              // Offline, asked whether the server is back first, as nothing goes until then.
+              onClick={() => void connection.check().then(() => links.refetch())}
+            >
+              {t('publicLink.tryAgain')}
+            </Button>
+          )}
+        </DialogFooter>
       </div>
     );
   }

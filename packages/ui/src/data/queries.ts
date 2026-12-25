@@ -253,6 +253,35 @@ export const publicLinksQuery = (ctx: ClientContext, spaceId: SpaceId) =>
     queryFn: () => publicLinkOperations.list(ctx, spaceId),
   });
 
+/** What marks a dialog's own load of the links in its key (`dialogLinksQuery`). */
+const DIALOG = 'dialog';
+
+/**
+ * The space's public links as the dialog `id` asked for them itself: never
+ * an answer from before it opened, nor one asked for before then, as the
+ * sidebar's may have been. Under the space's links, so it loads again with
+ * them, and gone once the dialog is.
+ */
+export const dialogLinksQuery = (ctx: ClientContext, spaceId: SpaceId, id: string) =>
+  queryOptions({
+    ...publicLinksQuery(ctx, spaceId),
+    queryKey: [...publicLinksQuery(ctx, spaceId).queryKey, DIALOG, id],
+    gcTime: 0,
+  });
+
+/**
+ * Load again the public links under `queryKey`, after a change. A dialog's
+ * first load, which an invalidation would join (`invalidateAfresh`), starts
+ * again, as its answer may be from before the change.
+ */
+export async function publicLinksChanged(queryClient: QueryClient, queryKey: QueryKey) {
+  await queryClient.cancelQueries({
+    queryKey,
+    predicate: (query) => query.queryKey[3] === DIALOG && query.state.data === undefined,
+  });
+  await queryClient.invalidateQueries({ queryKey });
+}
+
 /**
  * Whether `page` has a public link, as the server lists them now. The
  * links load again whenever the space's tree changes, as a save just made

@@ -395,6 +395,8 @@
     },
     "title": "“<name/>”的公开链接",
     "checking": "正在检查公开链接…",
+    "unchecked": "无法检查此页面是否有公开链接。{{why}}",
+    "tryAgain": "重试",
     "unpublished": "此页面已不再发布，因此没有公开链接。发布它即可再次分享。",
     "close": "关闭",
     "cancel": "取消",
