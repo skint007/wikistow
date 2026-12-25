@@ -158,11 +158,13 @@ export async function seeFollow(ctx: ClientContext, follow: FollowedEntry): Prom
  * confirmed write. From then on nothing is sealed to that person and no
  * rotation of theirs is followed, until the person confirms a key. Returns
  * the spaces where the person's record accepted a declined key as an
- * owner, for the warning (`declinedOwnerSpaces`).
+ * owner, for the warning (`declinedOwnerSpaces`). `landed` is told once the
+ * decline is saved, before they are read, which asks the server.
  */
 export async function declineFollow(
   ctx: ClientContext,
   follow: FollowedEntry,
+  { landed }: { landed?: () => void } = {},
 ): Promise<DeclinedOwnerSpace[]> {
   const { from } = follow;
   const pin = ctx.trust.pinOf(from.identity.id);
@@ -196,6 +198,7 @@ export async function declineFollow(
     throw error;
   });
   ctx.spaces.clear();
+  landed?.();
   return declinedOwnerSpaces(ctx, from.identity.id);
 }
 

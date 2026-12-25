@@ -35,6 +35,37 @@ export const declineLanded = (
 ): boolean => removed.some((entry) => entry.keyHash === owed.keyHash);
 
 /**
+ * `decline`, with `refresh`, which loads again what was opened under the key,
+ * run once, as soon as the decline lands: not once its warnings are read. By
+ * then the search index, which starts over as trust narrows, may have
+ * downloaded pages the refresh makes it download again (#1561). The warnings,
+ * or null if the decline landed (`landed`) and only reading them failed.
+ */
+export async function declineAndRefresh<Warnings>({
+  decline,
+  landed,
+  refresh,
+}: {
+  decline: (landed: () => void) => Promise<Warnings>;
+  landed: () => boolean;
+  refresh: () => void;
+}): Promise<Warnings | null> {
+  let refreshed = false;
+  const once = () => {
+    if (refreshed) return;
+    refreshed = true;
+    refresh();
+  };
+  try {
+    return await decline(once);
+  } catch (error) {
+    if (!landed()) throw error;
+    once();
+    return null;
+  }
+}
+
+/**
  * What to do next with the declines carried into an unlock, those not
  * `handled` yet in it: show the first whose decline the record holds, and
  * drop, before it, those it doesn't hold, which never landed. Declines
