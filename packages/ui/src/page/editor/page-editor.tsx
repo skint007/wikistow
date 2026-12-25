@@ -544,8 +544,11 @@ export function PageEditor({
   const takeVisual = () => {
     if (modeNow.current !== 'split' || given.current !== null) return;
     const text = surface.current?.read();
-    if (text === undefined || text === body.current) return;
-    changed(text);
+    if (text === undefined) return;
+    if (text !== body.current) changed(text);
+    // The page may have it already and the source not, as once a property is
+    // set. A live session's source has the shared text, never behind it.
+    else if (liveNow.current) return;
     mirror.current?.replace(text);
   };
 

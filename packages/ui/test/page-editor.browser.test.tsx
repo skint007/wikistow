@@ -475,6 +475,29 @@ describe('the page editor', () => {
       expect(m.changes.at(-1)).toBe(page);
     });
 
+    it('keeps it once a property is added, which the page has it from but the source side doesn’t', async () => {
+      const { m, code, place } = await addingAfter('Middle', 'Start\n\nMiddle\n\nEnd\n', 'split');
+      const editor = visual(m);
+      if (!editor) throw new Error('No visual editor');
+      const view = viewOf(editor);
+      const add = [...m.container.querySelectorAll('button')].find(
+        (b) => b.textContent === 'Add properties',
+      );
+      act(() => {
+        editor.focus();
+        view.dispatch(view.state.tr.insertText('NEW', 'Start'.length + 1));
+        add?.click();
+        // The source side has yet to be told.
+        expect(code.state.doc.toString()).not.toContain('NEW');
+        expect(place(LINK)).toBe(true);
+      });
+      const page = `StartNEW\n\nMiddle${LINK}\n\nEnd\n`;
+      expect(code.state.doc.toString()).toBe(page);
+      await expect.poll(() => editor.textContent).toContain('photo.png');
+      expect(m.handle.parts?.().body).toBe(page);
+      expect(m.changes.at(-1)).toContain('StartNEW');
+    });
+
     it('keeps it for a file added before the page was turned to split', async () => {
       const { m, place } = await addingAfter('Middle', 'Start\n\nMiddle\n\nEnd\n', 'source');
       turnToSplit(m);
