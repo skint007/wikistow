@@ -1837,10 +1837,10 @@ export class OfflineQueue {
           failure: null,
           at,
         });
-      } else {
+      } else if (waiting.kind === 'delete') {
         // Pressed again, as on a folder shown again since its delete
         // stopped: it goes with what is seen in it (`mayKeep`).
-        await this.#write({ ...waiting, failure: null, at });
+        await this.#write({ ...waiting, name, failure: null, at });
       }
       if (order) await this.#remove(order);
       if (publish?.kind === 'publish') await this.#handOver(publish, change);
@@ -2589,8 +2589,6 @@ export class OfflineQueue {
       const publishes = new Map(
         entries.flatMap((entry) => (entry.kind === 'publish' ? [[entry.id, entry]] : [])),
       );
-      // The moves waiting, those of pages held back in this run too (#1543).
-      const moving = all.filter((entry) => entry.kind === 'move' && entry.failure === null);
       let next: QueueEntry | undefined;
       for (const entry of entries) {
         if (entry.failure) continue;
@@ -2606,17 +2604,8 @@ export class OfflineQueue {
         // person, as its draft goes first, and a publish while the page's draft does.
         const held = entries.some((other) => other.id === entry.id && other.failure);
         if (entry.kind === 'delete' && held) continue;
-        // A folder's delete waits for the moves waiting in its space too: one
-        // made again goes in its new order, and may take its item out of what
-        // is deleted. A page's holds nothing, so it waits for its own only,
-        // not for as long as another page is held back.
-        const waitsForMove =
-          entry.kind === 'delete' &&
-          moving.some(
-            (move) =>
-              move.id === entry.id || (entry.node === 'folder' && move.spaceId === entry.spaceId),
-          );
-        if (waitsForMove) continue;
+        // Those of pages held back in this run too (#1543).
+        if (entry.kind === 'delete' && all.some((other) => waitsForMove(entry, other))) continue;
         if (entry.kind === 'publish' && drafts.get(entry.id)?.failure) continue;
         // A publish goes between its draft as it stood and what was typed
         // after, which waits for it while it is stopped too (#1117).
@@ -2886,6 +2875,11 @@ export class OfflineQueue {
   async #renameLanded(entry: QueuedRename, landed: LoadedMetadata) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#rename(entry.id);
+      // A delete of it that stopped names it as it is called now.
+      const stopped = await this.#keyed({ kind: 'delete', id: entry.id });
+      if (stopped?.kind === 'delete' && landed.opened.kind === 'current') {
+        await this.#write({ ...stopped, name: landed.opened.metadata.name });
+      }
       if (!current) return;
       if (landed.opened.kind !== 'current' || reads(landed.opened.metadata, current.changes)) {
         return this.#remove(current);
@@ -2926,6 +2920,11 @@ export class OfflineQueue {
     const tried = await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
       if (current?.kind !== 'delete' || current.failure) return null;
+      // Pressed again, or a move made, as its tree was read: the next round
+      // decides afresh, the move first, which may take its item out.
+      if (current.at !== entry.at) return null;
+      const moved = (await this.#entries()).some((other) => waitsForMove(entry, other));
+      if (moved) return null;
       if (!current.tried) await this.#write({ ...current, tried: true });
       return current.tried === true;
     });
@@ -4188,6 +4187,17 @@ function reads(metadata: NodeMetadata, changes: FolderChanges): boolean {
 /** What a folder renamed offline is called and looks like now, on this device. */
 export const renamedMetadata = (entry: QueuedRename): NodeMetadata =>
   reviseMetadata({ kind: 'current', metadata: entry.base.metadata }, entry.changes);
+
+/**
+ * Whether `entry`, a delete, waits for `other`: a folder's for every move on
+ * its way in its space, as one made again goes in its new order, and may
+ * take its item out of what is deleted. A page's holds nothing, so it waits
+ * for its own only, not for as long as another page is held back.
+ */
+const waitsForMove = (entry: QueuedDelete, other: QueueEntry): boolean =>
+  other.kind === 'move' &&
+  other.failure === null &&
+  (other.id === entry.id || (entry.node === 'folder' && other.spaceId === entry.spaceId));
 
 /**
  * The moves that may keep `entry`, a folder's delete, from going: those in

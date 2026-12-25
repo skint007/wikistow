@@ -4296,6 +4296,65 @@ describe('moves and publishes made offline', () => {
     ]);
   });
 
+  it('send a move made while a folder’s delete looked at the tree before that delete (#1535)', async () => {
+    const { ctx, person, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const other = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' });
+    const toMove = { spaceId, id: page.pageId, node: 'page', name: 'Plan' } as const;
+    // A move that will be refused, so the delete looks at the tree.
+    await queue.move({ spaceId, id: other, node: 'page', name: 'Other', parentId: to });
+    await queue.move({ ...toMove, parentId: old });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    let undone = false;
+    const undoing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const going = (await queue.entries()).some(
+            (entry) => entry.kind === 'move' && entry.failure === null,
+          );
+          // The delete's own look: every move went, or stopped.
+          if (!undone && !going && new URL(url, 'http://app').pathname === tree) {
+            undone = true;
+            await queue.move({ ...toMove, parentId: null });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(undoing)).toBe('sent');
+    expect(undone).toBe(true);
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBeNull();
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+  });
+
+  it('name a stopped delete as its folder is called now (#1535)', async () => {
+    const { ctx, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    expect(await queue.send(ctx)).toBe('sent');
+    const { folders } = await spaces.loadStructure(ctx, spaceId);
+    const current = folders.find((folder) => folder.id === old)?.metadata;
+    if (!current) throw new Error('No folder');
+    const stopped = async () =>
+      (await queue.waitingNow(old)).find((entry) => entry.kind === 'delete');
+    await queue.rename({ spaceId, folderId: old, current, changes: { name: 'Kept' } });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await stopped()).toMatchObject({ name: 'Kept', failure: { kind: 'refused' } });
+    // Pressed again, under the name it shows then.
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Kept again' });
+    expect(await stopped()).toMatchObject({ name: 'Kept again', failure: null });
+  });
+
   it('send a delete that stopped once it is pressed again (#1535)', async () => {
     const on = await device();
     const { ctx, queue, spaceId } = on;
