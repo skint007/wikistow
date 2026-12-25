@@ -162,11 +162,9 @@ export function PageEditor({
   // Whether, in split, the visual editor can't show that text: it takes no
   // edit until there's other text, saying so, and isn't `busy`.
   const stuck = useRef(false);
-  // The box the visual editor is in, what says it's out of reach (`busy`),
-  // and what had the focus there as it became so.
+  // The box the visual editor is in, and what says it's busy (`busy`).
   const visualBox = useRef<HTMLDivElement | null>(null);
   const busyStatus = useRef<HTMLSpanElement | null>(null);
-  const focusWas = useRef<HTMLElement | null>(null);
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // In split, the source editor beside the visual one, `surface`.
   const mirror = useRef<EditorSurfaceHandle | null>(null);
@@ -241,36 +239,15 @@ export function PageEditor({
     if (handle && handle.read() !== body.current) handle.replace(body.current);
   });
   /**
-   * Put the visual editor out of reach (`on`), and say it's busy, as text
-   * given to it is checked off the page's thread: it takes no edit then, so
-   * what's typed would go nowhere (#1317). The focus goes back where it was
-   * after, unless the person went elsewhere.
+   * Show the visual editor as busy (`on`), and say so, as text given to it
+   * is checked off the page's thread: it takes no edit then, and looked as
+   * if it did (#1317). It's dimmed and takes no pointer, but the focus stays
+   * where it is: taken away, it would end what the person has open there, as
+   * a formula half typed, whose edit is refused meanwhile.
    */
   const busy = (on: boolean) => {
-    const box = visualBox.current;
-    if (!box || box.inert === on) return;
-    const focused = document.activeElement;
-    if (on && focused instanceof HTMLElement) {
-      // A form or menu of its toolbar's is drawn elsewhere, and closes to the text.
-      const opened = box.querySelector('[aria-expanded="true"][aria-controls]');
-      const form = opened && document.getElementById(opened.getAttribute('aria-controls') ?? '');
-      if (box.contains(focused)) {
-        focusWas.current = focused;
-        focused.blur();
-      } else if (form?.contains(focused)) focusWas.current = box;
-    }
-    box.inert = on;
-    box.ariaBusy = on ? 'true' : null;
-    // The box is hidden from screen readers meanwhile: this isn't.
+    if (visualBox.current) visualBox.current.ariaBusy = on ? 'true' : null;
     if (busyStatus.current) busyStatus.current.textContent = on ? t('editor.pageLoading') : '';
-    const was = focusWas.current;
-    if (on || !was) return;
-    focusWas.current = null;
-    if (document.activeElement && document.activeElement !== document.body) return;
-    // A field in the text or a toolbar button, if it's still there; else the text.
-    if (was !== box && was.id !== 'page-visual' && box.contains(was))
-      was.focus({ preventScroll: true });
-    else surface.current?.focus();
   };
   /** Hold `text` for the visual editor, which takes no edit until it has it. */
   const holdFor = (text: string) => {
@@ -289,7 +266,6 @@ export function PageEditor({
     if (mainOf(next) !== mainOf(modeNow.current)) {
       surface.current = null;
       liveHeld.current = false;
-      focusWas.current = null;
       busy(false);
     }
     if (next !== 'split' && syncing.current) {
@@ -400,11 +376,10 @@ export function PageEditor({
    * and typing goes on in the source.
    */
   const syncVisual = (text: string, wait: number, now = false) => {
-    // The person is there already, as when a file they added in the source
-    // is in: nothing more says they turned to it.
-    const box = visualBox.current;
-    now ||= !!box && (box.inert || box.contains(document.activeElement));
     holdFor(text);
+    // Or the person is there already, as when a file they added in the
+    // source is in: nothing more says they turned to it.
+    if (now || visualBox.current?.contains(document.activeElement)) busy(true);
     // Already on its way, it takes the newest text when it goes; but one
     // waiting to be read whole tries a block at a time first, again.
     const waiting = syncing.current;
@@ -522,12 +497,11 @@ export function PageEditor({
       run: () => run(true),
       whole: false,
     };
-    if (now) busy(true);
   };
 
   /**
    * In split, the source's text waiting for the visual editor, given now, as
-   * the person turns to it. It's out of reach until it has it (`busy`).
+   * the person turns to it. It's `busy` until it has it.
    */
   const syncNow = () => {
     const waiting = syncing.current;
@@ -557,7 +531,7 @@ export function PageEditor({
    * seconds, so it's given only text that passed. Meanwhile the page holds
    * `text`: shown at once while it's checked if `atOnce`, or if the visual
    * editor isn't there yet, as when turning to it; else the visual editor
-   * shows what it had, out of reach (`busy`, `holding`), and files uploaded
+   * shows what it had, taking no edit (`busy`, `holding`), and files uploaded
    * meanwhile go after the text (`onFiles`).
    */
   const give = (text: string, atOnce: boolean) => {
@@ -984,7 +958,7 @@ export function PageEditor({
                 refind();
               }}
               className={cn(
-                'min-h-0 min-w-0 aria-busy:opacity-60',
+                'min-h-0 min-w-0 aria-busy:pointer-events-none aria-busy:opacity-60',
                 mode === 'split' && note && 'opacity-60',
               )}
             >
