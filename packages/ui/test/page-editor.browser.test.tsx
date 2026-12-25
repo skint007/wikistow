@@ -487,7 +487,8 @@ describe('the page editor', () => {
         editor.focus();
         view.dispatch(view.state.tr.insertText('NEW', 'Start'.length + 1));
         add?.click();
-        // The source side has yet to be told.
+        // The page has it, and the source side has yet to be told.
+        expect(m.changes.at(-1)).toContain('StartNEW');
         expect(code.state.doc.toString()).not.toContain('NEW');
         expect(place(LINK)).toBe(true);
       });
