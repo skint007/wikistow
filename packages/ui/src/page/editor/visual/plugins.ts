@@ -811,25 +811,20 @@ const mapSelection = (selection: Selection, tr: Transaction) =>
  * again from it. One made of text keeps where it starts too (`at`), mapped
  * as a place: once no text is left on the page, it's a place there, as a
  * selection of text whose text all went is, never the bookmark, which
- * would then select a rule (#1181). One of blocks or cells keeps where it
- * starts and ends (`span`): once anything between changed from outside, a
- * row put between its cells included, it's a place at its start, so what's
- * new there isn't replaced (#1308).
+ * would then select a rule (#1181). One of blocks or cells is kept as files
+ * uploading over one keep it (`blocks`): once something in it changed, or
+ * it would cover anything else, as cells put beside a table's, it's a place
+ * at its start, so nothing new is replaced (#1308).
  */
 type Pending =
-  | {
-      place: Selection;
-      bookmark?: undefined;
-      text?: undefined;
-      at?: undefined;
-      span?: undefined;
-    }
+  | { place: Selection; blocks?: undefined; bookmark?: undefined; text?: undefined; at?: undefined }
+  | { blocks: Held; place?: undefined; bookmark?: undefined; text?: undefined; at?: undefined }
   | {
       place?: undefined;
+      blocks?: undefined;
       bookmark: SelectionBookmark;
       text?: Selection | undefined;
       at?: number | undefined;
-      span?: HeldRange | undefined;
     };
 
 /**
@@ -853,8 +848,13 @@ const keepable = (selection: Selection) =>
   (selection instanceof NodeSelection && selection.node.isInline) ||
   selection instanceof AllSelection;
 
-function mapPending({ place, bookmark, text, at, span }: Pending, tr: Transaction): Pending {
+function mapPending({ place, blocks, bookmark, text, at }: Pending, tr: Transaction): Pending {
   if (place) return { place: mapPlace(place.head, tr) };
+  if (blocks) {
+    const now = mapHeld(blocks, tr);
+    if (!now.touched && reselect(tr.doc, now)) return { blocks: now };
+    return { place: placeAt(tr.doc, Math.min(...now.ranges.map((range) => range.from))) };
+  }
   const outside = !!tr.getMeta(EXTERNAL);
   const kept = text && (outside ? keptText(text, tr) : text.map(tr.doc, tr.mapping));
   // Kept, or from outside, a place where it was; else as the bookmark maps.
@@ -867,12 +867,7 @@ function mapPending({ place, bookmark, text, at, span }: Pending, tr: Transactio
   const start = at === undefined ? undefined : placesThrough(tr).map(at, 1);
   // Of text, with none left on the page, as after its text went by undo: where it started.
   if (start !== undefined && textNear(tr.doc, 0) === null) return { place: placeAt(tr.doc, start) };
-  let now = span;
-  for (const map of span ? placesThrough(tr).maps : []) {
-    if (outside && span && now && changesIn(now, map)) return { place: mapPlace(span.from, tr) };
-    now = now && mapSpan(now, map);
-  }
-  return { bookmark: bookmark.map(placesThrough(tr)), at: start, span: now };
+  return { bookmark: bookmark.map(placesThrough(tr)), at: start };
 }
 
 /**
@@ -893,8 +888,8 @@ function followUndo(pending: Set<WeakMap<Node, Pending>>, tr: Transaction, was: 
 }
 
 /** A selection to put what's pasted in place of, made again from `pending`. */
-const pendingIn = (doc: Node, { place, bookmark, text }: Pending) =>
-  place ?? text ?? bookmark.resolve(doc);
+const pendingIn = (doc: Node, { place, blocks, bookmark, text }: Pending) =>
+  place ?? text ?? (blocks ? blocks.bookmark : bookmark)?.resolve(doc) ?? null;
 
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
@@ -941,15 +936,6 @@ function mapHeld(held: Held, tr: Transaction): Held {
 /** What `selection` covers, a range for each table cell. */
 const spansOf = (selection: Selection): HeldRange[] =>
   selection.ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos }));
-
-/** From where the first of what `selection` covers starts to where the last ends. */
-const hullOf = (selection: Selection): HeldRange => {
-  const spans = spansOf(selection);
-  return {
-    from: Math.min(...spans.map((span) => span.from)),
-    to: Math.max(...spans.map((span) => span.to)),
-  };
-};
 
 /**
  * The selection `held` was made of, again in `doc`: as text, or as the
@@ -1182,7 +1168,14 @@ export const pasting = (
         ? { place: selection }
         : keepable(selection)
           ? { bookmark: selection.getBookmark(), text: selection, at: selection.from }
-          : { bookmark: selection.getBookmark(), span: hullOf(selection) };
+          : {
+              blocks: {
+                ranges: spansOf(selection),
+                touched: false,
+                bookmark: selection.getBookmark(),
+                text: false,
+              },
+            };
       const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
       const checking = keptChecked(text).then(async (kept) => {
@@ -1192,7 +1185,8 @@ export const pasting = (
         const { doc, tr } = view.state;
         const pending = held.get(doc);
         if (!pending) return;
-        view.dispatch(tr.setSelection(pendingIn(doc, pending)));
+        const over = pendingIn(doc, pending);
+        if (over) view.dispatch(tr.setSelection(over));
         const code = inCode(view.state.selection.$from);
         const pasted = code ? null : markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());

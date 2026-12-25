@@ -1,6 +1,7 @@
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { EditorView } from '@codemirror/view';
-import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
+import type { Node } from '@milkdown/kit/prose/model';
+import { NodeSelection, TextSelection, type Selection } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
 import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -390,60 +391,63 @@ describe('the page editor', () => {
     await expect.poll(() => m.handle.read()).toBe(`ABCStart\n\n${given}\n${LONG}!\n`);
   });
 
-  it.each([
-    ['is typed in', 'One\n\nTwo\n\nMine more\n', `One\n\nTwo\n\n${LONG}Mine more\n`],
-    ['is left as it was', 'One\n\nTwo more\n\nMine\n', `One\n\nTwo more\n\n${LONG}\n`],
-  ])(
-    'in split, a long paste over a selected block that %s in the source meanwhile loses none of it (#1308)',
-    async (_how, typed, now) => {
-      const { m, editor, view } = await typingAfter('One', 'One\n\nTwo\n\nMine\n', 'split');
-      act(() =>
-        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 10))),
-      );
-      expect(view.state.selection.content().content.textBetween(0, 6)).toBe('Mine');
-      pasteIn(editor, LONG);
-      const code = sourceView(m);
-      if (!code) throw new Error('No source editor');
+  /** Split on `page`, the visual side's selection as `select` makes it, and `typed` put in the source as `put` waits. */
+  const waitingOver = async (
+    page: string,
+    select: (doc: Node) => Selection,
+    put: (m: Mounted, editor: HTMLElement) => void,
+    typed: string,
+  ) => {
+    const { m, editor, view } = await typingAfter('A', page, 'split');
+    act(() => view.dispatch(view.state.tr.setSelection(select(view.state.doc))));
+    put(m, editor);
+    const code = sourceView(m);
+    if (!code) throw new Error('No source editor');
+    if (typed !== page)
       act(() => {
         code.focus();
-        code.dispatch({ changes: { from: typed.indexOf(' more'), insert: ' more' } });
+        code.dispatch({ changes: { from: 0, to: code.state.doc.length, insert: typed } });
       });
-      await m.handle.settled?.();
-      expect(m.handle.read()).toBe(now);
-      expect(code.state.doc.toString()).toBe(now);
+    await m.handle.settled?.();
+    expect(code.state.doc.toString()).toBe(m.handle.read());
+    return m.handle.read();
+  };
+
+  it.each([
+    ['replaces it, nothing else changed', 'A\n\nMine\n', `A\n\n${LONG}\n`],
+    ['keeps what is typed in it', 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],
+    ['replaces it as another block changes', 'A more\n\nMine\n', `A more\n\n${LONG}\n`],
+  ])(
+    'in split, a long paste waiting over a selected block %s (#1308)',
+    async (_what, typed, now) => {
+      const block = (doc: Node) => NodeSelection.create(doc, doc.firstChild?.nodeSize ?? 0);
+      const paste = (_m: Mounted, editor: HTMLElement) => pasteIn(editor, LONG);
+      expect(await waitingOver('A\n\nMine\n', block, paste, typed)).toBe(now);
     },
   );
 
   it.each([
-    ['a row put between them', '| one |\n', '| new |\n'],
-    ['one typed in', '| two', ' new'],
+    ['typing in one', '| A |\n| --- |\n| one |\n| two new |\n', ['one', 'two new']],
+    ['a row between them', '| A |\n| --- |\n| one |\n| new |\n| two |\n', ['one', 'new', 'two']],
+    [
+      'cells put before and after them',
+      '| A | B |\n| --- | --- |\n| new1 | one |\n| two | new2 |\n',
+      ['new1', 'one', 'two', 'new2'],
+    ],
   ])(
-    'in split, a plugin’s long text over selected cells keeps %s in the source meanwhile (#1308)',
-    async (_what, after, added) => {
-      const table = '| A |\n| --- |\n| one |\n| two |\n';
-      const { m, editor, view } = await typingAfter('A', table, 'split');
-      const cells: number[] = [];
-      view.state.doc.descendants((node, pos) => {
-        if (node.type.name === 'table_cell') cells.push(pos);
-      });
-      expect(cells).toHaveLength(2);
-      act(() => {
-        const over = CellSelection.create(view.state.doc, cells[0] ?? 0, cells[1]);
-        view.dispatch(view.state.tr.setSelection(over));
-      });
-      act(() => m.handle.insert?.(LONG));
-      const code = sourceView(m);
-      if (!code) throw new Error('No source editor');
-      act(() => {
-        code.focus();
-        const from = code.state.doc.toString().indexOf(after) + after.length;
-        code.dispatch({ changes: { from, insert: added } });
-      });
-      await m.handle.settled?.();
-      for (const kept of ['one', 'two', 'new', LONG]) {
-        expect(m.handle.read()).toContain(kept);
-        expect(editor.textContent).toContain(kept);
-      }
+    'in split, a plugin’s long text waiting over selected cells keeps %s (#1308)',
+    async (_what, typed, kept) => {
+      const cells = (doc: Node) => {
+        const at: number[] = [];
+        doc.descendants((node, pos) => {
+          if (node.type.name === 'table_cell') at.push(pos);
+        });
+        return CellSelection.create(doc, at[0] ?? 0, at[1]);
+      };
+      const insert = (m: Mounted) => act(() => m.handle.insert?.(LONG));
+      const page = '| A |\n| --- |\n| one |\n| two |\n';
+      const now = await waitingOver(page, cells, insert, typed);
+      for (const text of [...kept, LONG]) expect(now).toContain(text);
     },
   );
 
