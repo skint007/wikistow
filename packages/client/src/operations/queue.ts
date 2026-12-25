@@ -1942,6 +1942,15 @@ export class OfflineQueue {
     }
     const before = read ? read.before : await this.#publish(page.pageId);
     if (before) await this.#handOver(before, change);
+    // The same publish, pressed again after it stopped while its request may
+    // still land: under the same ID, so it never publishes twice (#1550).
+    const same =
+      before?.failure &&
+      !change &&
+      before.draft === null &&
+      before.draftHead === draftHead &&
+      before.publishedOn === publishedOn &&
+      JSON.stringify(before.change) === JSON.stringify(ticked);
     await this.#write({
       kind: 'publish',
       id: page.pageId,
@@ -1949,7 +1958,7 @@ export class OfflineQueue {
       title: change?.payload.title ?? title,
       draftHead: change ? null : draftHead,
       draft: change ? { version: change.version, payload: change.payload } : null,
-      sending: null,
+      sending: same ? before.sending : null,
       ...(publishedOn && { publishedOn }),
       ...(ticked && { change: ticked }),
       failure: null,
@@ -2960,7 +2969,12 @@ export class OfflineQueue {
     // Each stop from here is this publish's only while it is still the one
     // listed: one pressed again while it went is its own to send, and is
     // never stopped for the one it took the place of (#1156, #1195).
-    const stop = (failure: QueueFailure) => this.#stopPublishAsSent(entry, failure, held);
+    // Stopped while its request may still land, it keeps its ID (#1550).
+    const stop = (failure: QueueFailure) =>
+      this.#stopPublishAsSent(entry, failure, held, { keep: unsure });
+    // It landed, but was published over or unpublished since: the person looks
+    // it over, as anything changed since, and its ID goes (#1550).
+    const replaced = () => this.#stopPublishAsSent(entry, PUBLISH_CHANGED, held);
     // Its files, sealed again for readers, may pass the server's upload
     // limit. It isn't waited out here: a publish withdrawn or replaced
     // meanwhile would still upload its files, which count against the
@@ -2968,6 +2982,10 @@ export class OfflineQueue {
     // unchecked. This send ends instead, asking to go again once the limit
     // has passed (`later`), and the next goes from the top (#1111).
     let limited: number | null = null;
+    // The page's heads, once read, and what its own request, not a read or an
+    // upload before it, failed with.
+    let heads: PageHeads | null = null;
+    let answer: unknown = null;
     const limiting: ClientContext = {
       ...ctx,
       api: {
@@ -2985,9 +3003,12 @@ export class OfflineQueue {
       },
     };
     try {
-      const { heads } = await loadPage(ctx, entry.id);
-      // Published already: by this, whose answer was lost.
-      if (heads.publishedHead !== sending.revisionId) {
+      // Sent before, its answer lost: what became of it, before anything of it
+      // is got ready again, and the heads it is sent on if it isn't there.
+      const before = entry.sending ? await publishedAs(ctx, page, sending.revisionId) : null;
+      if (before?.became === 'replaced') return await replaced();
+      heads = before?.heads ?? (await loadPage(ctx, entry.id)).heads;
+      if (before?.became !== 'published') {
         // What was ticked publishes only over what it was ticked on (#695).
         if (entry.publishedOn && heads.publishedHead !== entry.publishedOn) {
           return stop(TICKED_ON_CHANGED);
@@ -3018,6 +3039,7 @@ export class OfflineQueue {
             held = sending;
           },
           requestFailed: (error) => {
+            answer = error;
             unsure = mayStillHaveLanded(unsure, error);
           },
         });
@@ -3026,14 +3048,43 @@ export class OfflineQueue {
       // What took its place is the next round's.
       if (error instanceof TryWithdrawn) return;
       const later = error instanceof ApiError && error.code === 'rate-limited' ? limited : null;
+      const own = error === answer;
+      // A read before its request didn't say, while an earlier one may have
+      // landed: it waits under its ID, not asked again at once.
+      const wait = later === null && unsure && !own ? unsaid(error) : null;
+      if (wait) return wait;
       const failure = failureOf(error);
-      if (later !== null || !failure) {
+      // Its own answer, unreadable, whatever its status: the server is asked (below).
+      const garbled = own && error instanceof ApiError && error.code === 'unreadable-response';
+      if (later !== null || (!failure && !garbled)) {
         // Recorded, and known not to have landed, as refused as signed out,
         // its try goes. Best effort: one left can't be cancelled till the next send.
         if (held && !unsure) await this.#unrecordPublish(entry, held.revisionId).catch(() => {});
         return later !== null ? { later } : 'offline';
       }
-      return stop(failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
+      // It may have landed all the same, its answer one the app couldn't
+      // read, as a success a proxy rewrote, or the server's own failure: the
+      // server is asked at once (`publishedAs`, #1550), never the answer
+      // waited on, as for a publish's draft (#1136). While that doesn't say
+      // (`unsaid`), it waits under its ID. `duplicate` is of its own ID, so
+      // an earlier request of it landed. Not asked again where asking is what
+      // failed, the page out of reach, before any heads were read.
+      const taken = error instanceof ApiError && error.code === 'duplicate';
+      let became: Awaited<ReturnType<typeof publishedAs>>['became'] = 'not';
+      if ((unsure || taken) && heads) {
+        try {
+          ({ became } = await publishedAs(ctx, page, sending.revisionId));
+        } catch (check) {
+          const wait = unsaid(check);
+          if (wait) return wait;
+        }
+      }
+      if (became === 'replaced' || (taken && became === 'not')) return replaced();
+      if (became === 'not') {
+        // A proxy's answer for a server that is down: it goes again under its ID.
+        if (!failure) return { later: lookAgainIn(error) };
+        return stop(failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
+      }
     }
     await this.#store.queueExclusive(async () => {
       const current = await this.#publish(entry.id);
@@ -3876,7 +3927,8 @@ function mayStillHaveLanded(unsure: boolean, error: unknown): boolean {
 /**
  * Whether a draft sent under `revisionId` landed, as a conflict met before
  * its request was answered (`error`) may hide: the page's draft head is
- * that version, or the server holds it, as a draft of this page. Read as
+ * that version, or the server holds it, as a draft of this page, or for a
+ * publish as a publication of it (`audience`). Read as
  * the server lists it, not opened, so no key or contacts read can count
  * for it. Only that, never a guess from its absence, as a save of it may
  * still be under way.
@@ -3886,6 +3938,7 @@ async function landedAs(
   page: PageRef,
   revisionId: RevisionId,
   error: unknown,
+  audience: 'draft' | 'published' = 'draft',
 ): Promise<boolean> {
   if (error instanceof ApiError && error.detail.draftHead === revisionId) return true;
   const { revisions } = await ctx.api.call(pageRoutes.fetchRevisions, {
@@ -3897,9 +3950,30 @@ async function landedAs(
       record.installationId === ctx.installationId &&
       record.spaceId === page.spaceId &&
       record.pageId === page.pageId &&
-      record.audience === 'draft'
+      record.audience === audience
     );
   });
+}
+
+type PageHeads = Awaited<ReturnType<typeof loadPage>>['heads'];
+
+/**
+ * What became of the publication sent under `revisionId`: `'published'`, as
+ * readers have it now, `'replaced'`, published over or unpublished since, or
+ * `'not'` on the server, though its request may still land; and the page's
+ * heads it goes by. The listing is read first, then always the heads, which
+ * have the last word: one that lands in between is published, neither
+ * refused for the listing nor taken for replaced.
+ */
+async function publishedAs(
+  ctx: ClientContext,
+  page: PageRef,
+  revisionId: RevisionId,
+): Promise<{ became: 'published' | 'replaced' | 'not'; heads: PageHeads }> {
+  const listed = await landedAs(ctx, page, revisionId, null, 'published');
+  const { heads } = await loadPage(ctx, page.pageId);
+  const now = heads.publishedHead === revisionId;
+  return { became: now ? 'published' : listed ? 'replaced' : 'not', heads };
 }
 
 /**
@@ -3912,6 +3986,25 @@ export type SendOutcome = 'sent' | 'offline' | 'busy' | { later: number };
 
 // How one entry's send ended: as `SendOutcome`, or with nothing to say.
 type Sent = 'offline' | { later: number } | void;
+
+// How long to wait before asking the server again what it didn't say: as it
+// asks (`Retry-After`), or a while.
+const lookAgainIn = (error: unknown): number =>
+  ((error instanceof ApiError ? error.retryAfterSeconds : null) ?? 30) * 1000;
+
+/**
+ * How a send ends once a read an entry's fate hangs on failed with `error`,
+ * or null if that is the server's answer. Answered, but refused for now (429
+ * or 5xx) or unreadable, as a proxy's own page or JSON whatever its status,
+ * the app stays online, so the send asks to go again `later`: `'offline'`,
+ * for no answer or a session that ended, waits for the connection or the
+ * next session, and nothing else would start it.
+ */
+function unsaid(error: unknown): 'offline' | { later: number } | null {
+  const garbled = error instanceof ApiError && error.code === 'unreadable-response';
+  if (garbled || refusedForNow(error)) return { later: lookAgainIn(error) };
+  return failureOf(error) ? null : 'offline';
+}
 
 // How long one upload of a queued draft waits out the server's rate limit, in all.
 const PATIENCE_MS = 2 * 60 * 1000;
