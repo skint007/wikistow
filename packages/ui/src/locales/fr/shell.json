@@ -38,7 +38,8 @@
     "version": "Version {{version}}",
     "signOutWarning_one": "{{count}} modification faite hors ligne n’est pas encore enregistrée. La déconnexion la supprime.",
     "signOutWarning_other": "{{count}} modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime.",
-    "signOutWarning_many": "{{count}} modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime."
+    "signOutWarning_many": "{{count}} modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime.",
+    "signOutUnknown": "Impossible de vérifier si toutes les modifications faites hors ligne sont enregistrées. La déconnexion supprime celles qui ne le sont pas."
   },
   "update": {
     "available": "Mise à jour disponible",

@@ -79,6 +79,7 @@
     "changesNotSent_one": "Este dispositivo tem {{count}} alteração que {{name}} fez offline e que ainda não foi salva. Entrar com outra conta a apaga.",
     "changesNotSent_many": "Este dispositivo tem {{count}} alterações que {{name}} fez offline e que ainda não foram salvas. Entrar com outra conta as apaga.",
     "changesNotSent_other": "Este dispositivo tem {{count}} alterações que {{name}} fez offline e que ainda não foram salvas. Entrar com outra conta as apaga.",
+    "changesUnknown": "Não foi possível verificar se este dispositivo tem alterações feitas offline que ainda não foram salvas. Entrar com outra conta apaga as que houver.",
     "forgot": "Esqueceu a senha?",
     "register": "Criar uma conta",
     "or": "ou",

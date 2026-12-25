@@ -18,6 +18,7 @@ import {
   newPayload,
   OWNER_REGION,
   PageId,
+  queueOperations,
   QueueReadFailed,
   RevisionId,
   ShareId,
@@ -904,6 +905,19 @@ describe('the page writer', () => {
       writer.deleteNode({ spaceId, nodeId: newId(FolderId), node: 'folder', name: 'Trips' }),
     ).rejects.toBeInstanceOf(QueueReadFailed);
     expect(calls()).toEqual([]);
+  });
+
+  it('counts no changes before signing out where the queue can’t be listed (#1599)', async () => {
+    const { queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    expect(await queueOperations.queuedChanges(kept.store)).toBe(1);
+    // As the desktop's store answers a folder it can't list.
+    kept.store.queue.list = async () => [];
+    kept.store.queue.listOrFail = async () => {
+      throw new Error('EBUSY');
+    };
+    await expect(queueOperations.queuedChanges(kept.store)).rejects.toThrow('EBUSY');
   });
 
   it('says the region the server made a page in, and none for one made here (#1095)', async () => {

@@ -38,7 +38,8 @@
     "version": "Versión {{version}}",
     "signOutWarning_one": "{{count}} cambio que hiciste sin conexión aún no se ha guardado. Cerrar sesión lo borra.",
     "signOutWarning_other": "{{count}} cambios que hiciste sin conexión aún no se han guardado. Cerrar sesión los borra.",
-    "signOutWarning_many": "{{count}} cambios que hiciste sin conexión aún no se han guardado. Cerrar sesión los borra."
+    "signOutWarning_many": "{{count}} cambios que hiciste sin conexión aún no se han guardado. Cerrar sesión los borra.",
+    "signOutUnknown": "No se ha podido comprobar si todos los cambios que hiciste sin conexión se han guardado. Cerrar sesión borra los que no."
   },
   "update": {
     "available": "Actualización disponible",

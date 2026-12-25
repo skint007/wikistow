@@ -37,7 +37,8 @@
     "whatsNew": "Neuigkeiten",
     "version": "Version {{version}}",
     "signOutWarning_one": "1 Änderung, die du offline gemacht hast, ist noch nicht gespeichert. Abmelden löscht sie.",
-    "signOutWarning_other": "{{count}} Änderungen, die du offline gemacht hast, sind noch nicht gespeichert. Abmelden löscht sie."
+    "signOutWarning_other": "{{count}} Änderungen, die du offline gemacht hast, sind noch nicht gespeichert. Abmelden löscht sie.",
+    "signOutUnknown": "Es konnte nicht geprüft werden, ob alle Änderungen gespeichert sind, die du offline gemacht hast. Abmelden löscht alle, die es nicht sind."
   },
   "update": {
     "available": "Update verfügbar",

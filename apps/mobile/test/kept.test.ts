@@ -158,6 +158,18 @@ describe('what the phone keeps', () => {
     expect(await listOrFail(items)).toEqual([]);
   });
 
+  it('counts no changes as none where the queue can’t be listed (#1599)', async () => {
+    const folders = memoryFolders();
+    const kept = phoneKept(folders, tag);
+    await kept.forSession().content.queue.write('eAAAA', bytes('change'));
+    // As Android's own listing answers one it couldn't read.
+    folders.queue.list = async () => [];
+    folders.queue.names = async () => {
+      throw new Error('Too many open files');
+    };
+    expect(await kept.changesNotSent()).toBeNull();
+  });
+
   it('reads an account file it can’t make sense of as nothing kept', async () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders, tag);

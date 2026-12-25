@@ -78,6 +78,7 @@
     "confirmed": "Deine E-Mail-Adresse ist bestätigt. Melde dich an, um fortzufahren.",
     "changesNotSent_one": "Auf diesem Gerät gibt es 1 Änderung, die {{name}} offline gemacht hat und die noch nicht gespeichert ist. Wenn du dich mit einem anderen Konto anmeldest, wird sie gelöscht.",
     "changesNotSent_other": "Auf diesem Gerät gibt es {{count}} Änderungen, die {{name}} offline gemacht hat und die noch nicht gespeichert sind. Wenn du dich mit einem anderen Konto anmeldest, werden sie gelöscht.",
+    "changesUnknown": "Es konnte nicht geprüft werden, ob es auf diesem Gerät offline gemachte Änderungen gibt, die noch nicht gespeichert sind. Wenn du dich mit einem anderen Konto anmeldest, werden sie gelöscht.",
     "forgot": "Passwort vergessen?",
     "register": "Konto erstellen",
     "or": "oder",

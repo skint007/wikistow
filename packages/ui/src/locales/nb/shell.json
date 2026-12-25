@@ -37,7 +37,8 @@
     "whatsNew": "Nyheter",
     "version": "Versjon {{version}}",
     "signOutWarning_one": "1 endring du gjorde frakoblet er ikke lagret ennå. Hvis du logger av, slettes den.",
-    "signOutWarning_other": "{{count}} endringer du gjorde frakoblet er ikke lagret ennå. Hvis du logger av, slettes de."
+    "signOutWarning_other": "{{count}} endringer du gjorde frakoblet er ikke lagret ennå. Hvis du logger av, slettes de.",
+    "signOutUnknown": "Kunne ikke sjekke om alle endringene du gjorde frakoblet er lagret. Hvis du logger av, slettes de som ikke er det."
   },
   "update": {
     "available": "Oppdatering tilgjengelig",

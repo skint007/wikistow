@@ -79,6 +79,7 @@
     "changesNotSent_one": "Su questo dispositivo c’è {{count}} modifica fatta offline da {{name}} non ancora salvata. Se accedi con un altro account, verrà eliminata.",
     "changesNotSent_many": "Su questo dispositivo ci sono {{count}} modifiche fatte offline da {{name}} non ancora salvate. Se accedi con un altro account, verranno eliminate.",
     "changesNotSent_other": "Su questo dispositivo ci sono {{count}} modifiche fatte offline da {{name}} non ancora salvate. Se accedi con un altro account, verranno eliminate.",
+    "changesUnknown": "Impossibile verificare se su questo dispositivo ci sono modifiche fatte offline non ancora salvate. Se accedi con un altro account, quelle presenti verranno eliminate.",
     "forgot": "Password dimenticata?",
     "register": "Crea un account",
     "or": "oppure",

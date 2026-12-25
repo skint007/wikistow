@@ -37,7 +37,8 @@
     "whatsNew": "What’s new",
     "version": "Version {{version}}",
     "signOutWarning_one": "1 change you made offline hasn’t been saved yet. Signing out deletes it.",
-    "signOutWarning_other": "{{count}} changes you made offline haven’t been saved yet. Signing out deletes them."
+    "signOutWarning_other": "{{count}} changes you made offline haven’t been saved yet. Signing out deletes them.",
+    "signOutUnknown": "Couldn’t check whether all the changes you made offline have been saved. Signing out deletes any that haven’t."
   },
   "update": {
     "available": "Update available",

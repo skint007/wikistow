@@ -78,6 +78,7 @@
     "confirmed": "Your email is confirmed. Sign in to continue.",
     "changesNotSent_one": "This device has 1 change {{name}} made offline that hasn’t been saved yet. Signing in as someone else deletes it.",
     "changesNotSent_other": "This device has {{count}} changes {{name}} made offline that haven’t been saved yet. Signing in as someone else deletes them.",
+    "changesUnknown": "Couldn’t check whether this device has changes made offline that haven’t been saved yet. Signing in as someone else deletes any there are.",
     "forgot": "Forgot password?",
     "register": "Create an account",
     "or": "or",
