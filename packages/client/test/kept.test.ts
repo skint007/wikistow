@@ -1346,6 +1346,22 @@ describe('after replacing keys (section 4.6)', () => {
       expect(missing).toBe(false);
     });
 
+    it('stops while the kept pages can’t be listed, or their index read, for a moment', async () => {
+      const { store, first, second, draft } = await replaced();
+      const items = { ...store.items };
+      const held = async () => {
+        throw new Error('The folder is held');
+      };
+      // As the desktop app's `list` answers then.
+      Object.assign(store.items, { list: async () => [], listOrFail: held, read: held });
+      const who = { identity: second, installationId, retired: [first] };
+      // Told by the run itself: whose key they are under can't be read either.
+      await expect(keptOperations.sealKeptAgain(store, who)).rejects.toThrow('The folder is held');
+      Object.assign(store.items, items, { listOrFail: undefined });
+      const before = await session(first, store);
+      expect(before.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+    });
+
     it('counts each change apart', async () => {
       const { store, server, spaceId, change, held, queue, opens } = await replaced();
       expect(await opens(0)).toBe(false);

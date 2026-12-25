@@ -230,8 +230,8 @@ export async function keptUnderEarlierKeys(
   return false;
 }
 
-// Since when, and at how many runs in a row, a queued change couldn't be read
-// as the pages were to be sealed again, by its item's name (`stillHeld`). Kept
+// Since when, and at how many runs with none between that may have read it, a
+// queued change couldn't be read as the pages were to be sealed again, by its item's name (`stillHeld`). Kept
 // beside the pages, so a queue that can't be read or written doesn't lose
 // count; not named by the index, it goes with the first `collect` after.
 const UNREAD = 'unread changes';
@@ -337,8 +337,13 @@ export async function sealKeptAgain(
   const to = keptSealer({ identity, installationId });
   await store.exclusive(async () => {
     const sealedAgain = await indexOpens(store, to);
-    // One listing for all that moves the pages, so what it leaves out never moves.
-    const listed = new Set(sealedAgain ? [] : (await store.items.list()).map((item) => item.name));
+    // One listing for all that moves the pages, so what it leaves out never
+    // moves. One that fails stops the run: read as empty, as the desktop app's
+    // `list` answers, the session would open with nothing kept, and its keeper
+    // would delete every page still under the earlier key.
+    const listed = new Set(
+      sealedAgain ? [] : (await listOrFail(store.items)).map((item) => item.name),
+    );
     const strict = await pagesUnderEarlier(store, listed, { installationId, retired });
     // How many of the passes couldn't read each change.
     const unread = new Map<string, number>();
@@ -353,7 +358,7 @@ export async function sealKeptAgain(
         for (const name of left) unread.set(name, (unread.get(name) ?? 0) + 1);
       }
     } catch (error) {
-      // Stopped for another reason: the runs before no longer count as in a row.
+      // Stopped for another reason, once it may have been read: counted afresh.
       if (strict) await startAgain();
       throw error;
     }
