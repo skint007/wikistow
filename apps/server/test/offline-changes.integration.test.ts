@@ -5114,6 +5114,366 @@ describe('moves and publishes made offline', () => {
     expect(await published(ctx, page)).toMatchObject({ count: 1 });
   });
 
+  // Answers that don't say what was asked, and how a send ends with each. The
+  // app stays online for all but the first, so nothing but the outcome starts
+  // the next send.
+  const refusal = (status: number, code: string, headers = {}) =>
+    Response.json({ error: { code, message: 'Later' } }, { status, headers });
+  const UNSAID = [
+    [() => Promise.reject(new TypeError('No answer')), 'offline'],
+    [async () => refusal(429, 'rate-limited', { 'retry-after': '7' }), { later: 7_000 }],
+    [async () => refusal(503, 'internal'), { later: 30_000 }],
+    // A proxy's: its page, its own JSON, and its limit on the whole site.
+    [async () => new Response('<html>Sign in</html>'), { later: 30_000 }],
+    [async () => Response.json({ message: 'Bad gateway' }, { status: 502 }), { later: 30_000 }],
+    [
+      async () =>
+        new Response('<html>Slow down</html>', { status: 429, headers: { 'retry-after': '70' } }),
+      { later: 70_000 },
+    ],
+  ] as const;
+
+  // Answers in place of the server's to a publish it took, or never got.
+  const rewritten = () =>
+    new Response('{"half', { headers: { 'content-type': 'application/json' } });
+  const failed = () =>
+    Response.json({ error: { code: 'internal', message: 'It failed' } }, { status: 500 });
+
+  it('take a publish whose answer couldn’t be read, or said the server failed, as done once the page has it (#1550)', async () => {
+    for (const answer of [rewritten, failed]) {
+      const on = await device();
+      const { ctx, queue, page, based } = on;
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      const lost = meeting(
+        on,
+        publishPath(page),
+        async () => {},
+        async (real) => {
+          await real();
+          return answer();
+        },
+      );
+      expect(await queue.send(lost.ctx)).toBe('sent');
+      expect(lost.met()).toBe(true);
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).toMatchObject({ count: 1 });
+    }
+  });
+
+  it('stop a publish the page doesn’t have, keeping its ID, so pressed again it never publishes twice (#1550)', async () => {
+    for (const answer of [rewritten, failed]) {
+      for (const late of [false, true]) {
+        const on = await device();
+        const { ctx, queue, page, based } = on;
+        await queue.publish({ page, title: 'Plan', draftHead: based });
+        // Its request goes on under way, landing only after the page is read.
+        let land: () => Promise<unknown> = async () => {};
+        const refused = meeting(
+          on,
+          publishPath(page),
+          async () => {},
+          async (real) => {
+            land = real;
+            return answer();
+          },
+        );
+        expect(await queue.send(refused.ctx)).toBe('sent');
+        const [stopped] = await queue.entries();
+        expect(stopped).toMatchObject({ kind: 'publish', failure: { kind: 'refused' } });
+        const tried = stopped?.kind === 'publish' && stopped.sending?.revisionId;
+        expect(tried).toBeTruthy();
+        expect(await published(ctx, page)).toBeNull();
+
+        if (late) await land();
+        await queue.publish({ page, title: 'Plan', draftHead: based });
+        expect(await queue.send(ctx)).toBe('sent');
+        expect(await queue.entries()).toEqual([]);
+        expect(await published(ctx, page)).toMatchObject({ count: 1 });
+        expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).toBe(tried);
+      }
+    }
+  });
+
+  it('take a publish sent again as done where the first lands just before it, and say so if it was unpublished since (#1550)', async () => {
+    for (const unpublished of [false, true]) {
+      const on = await device();
+      const { ctx, queue, page, based } = on;
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      let land: () => Promise<unknown> = async () => {};
+      const first = meeting(
+        on,
+        publishPath(page),
+        async () => {},
+        async (real) => {
+          land = real;
+          throw new TypeError('Lost');
+        },
+      );
+      expect(await queue.send(first.ctx)).toBe('offline');
+      // Sent again under its ID, which the server has by then.
+      const second = meeting(on, publishPath(page), async () => {
+        await land();
+        if (!unpublished) return;
+        const { heads, permissionVersion } = await pages.loadPage(ctx, page.pageId);
+        await pages.unpublishPage(ctx, page, {
+          permissionVersion,
+          publishedHead: heads.publishedHead!,
+        });
+      });
+      expect(await queue.send(second.ctx)).toBe('sent');
+      expect(second.met()).toBe(true);
+      if (!unpublished) {
+        expect(await queue.entries()).toEqual([]);
+        expect(await published(ctx, page)).toMatchObject({ count: 1 });
+        continue;
+      }
+      expect(await queue.entries()).toMatchObject([
+        {
+          kind: 'publish',
+          sending: null,
+          failure: {
+            kind: 'refused',
+            message: expect.stringContaining('changed after you pressed Publish'),
+          },
+        },
+      ]);
+      // Pressed again, it is a publish of its own.
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).not.toBeNull();
+    }
+  });
+
+  it('keep a publish waiting under its ID while the server doesn’t say whether it landed, then ask again (#1550)', async () => {
+    // Neither the listing of its version, read first, nor the page's heads.
+    for (const asked of ['listing', 'heads'] as const) {
+      for (const [check, outcome] of UNSAID) {
+        const { ctx, person, queue, page, based } = await device();
+        await queue.publish({ page, title: 'Plan', draftHead: based });
+        const path =
+          asked === 'listing'
+            ? pageRoutes.fetchRevisions.path
+            : pageRoutes.getPage.path.replace(':pageId', page.pageId);
+        let went = false;
+        let reads = 0;
+        const blind: ClientContext = {
+          ...ctx,
+          api: createApiClient({
+            fetch: async (url, init) => {
+              const at = new URL(url, 'http://app').pathname;
+              if (went && at === path) {
+                reads += 1;
+                return check();
+              }
+              const answer = await person.browser.fetch(url, init);
+              if (at !== publishPath(page)) return answer;
+              went = true;
+              return rewritten();
+            },
+          }),
+        };
+        // Asked once each time, though the retry asks before it sends.
+        for (const ahead of [0, 100_000]) {
+          reads = 0;
+          const back = clockAhead(ahead);
+          expect(await queue.send(blind).finally(back)).toEqual(outcome);
+          expect(reads).toBe(1);
+          expect(await queue.entries()).toMatchObject([
+            { kind: 'publish', failure: null, sending: { revisionId: expect.any(String) } },
+          ]);
+        }
+        const back = clockAhead(200_000);
+        expect(await queue.send(ctx).finally(back)).toBe('sent');
+        expect(await queue.entries()).toEqual([]);
+        expect(await published(ctx, page)).toMatchObject({ count: 1 });
+      }
+    }
+  });
+
+  it('take a publish as done once the page has it, reading its heads once (#1550)', async () => {
+    const on = await device();
+    const { ctx, person, queue, page, based } = on;
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    const lost = meeting(
+      on,
+      publishPath(page),
+      async () => {},
+      async (real) => {
+        await real();
+        throw new TypeError('Lost');
+      },
+    );
+    expect(await queue.send(lost.ctx)).toBe('offline');
+    // The connection goes right after the heads said so.
+    let reads = 0;
+    const dropping: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (reads > 0) throw new TypeError('No answer');
+          const heads = pageRoutes.getPage.path.replace(':pageId', page.pageId);
+          if (new URL(url, 'http://app').pathname === heads) reads += 1;
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(dropping)).toBe('sent');
+    expect(reads).toBe(1);
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ count: 1 });
+  });
+
+  it('take a publish as done that lands between an empty listing and the page’s heads (#1550)', async () => {
+    // After an answer that couldn't be read, and as a retry asks.
+    for (const answer of [
+      rewritten,
+      () => {
+        throw new TypeError('Lost');
+      },
+    ]) {
+      const { ctx, person, queue, page, based } = await device();
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      let land: (() => Promise<unknown>) | null = null;
+      let landed = false;
+      const slow: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const at = new URL(url, 'http://app').pathname;
+            if (at === publishPath(page)) {
+              if (land) throw new Error('Sent twice');
+              land = () => person.browser.fetch(url, init);
+              return answer();
+            }
+            const said = await person.browser.fetch(url, init);
+            if (land && !landed && at === pageRoutes.fetchRevisions.path) {
+              landed = true;
+              await land();
+            }
+            return said;
+          },
+        }),
+      };
+      if (answer !== rewritten) expect(await queue.send(slow)).toBe('offline');
+      expect(await queue.send(slow)).toBe('sent');
+      expect(landed).toBe(true);
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).toMatchObject({ count: 1 });
+    }
+  });
+
+  it('settle a publish answered by a proxy for a server that is down as the page says, or send it again (#1550)', async () => {
+    const down = () => Response.json({ message: 'Bad gateway' }, { status: 502 });
+    for (const landed of [true, false]) {
+      const on = await device();
+      const { ctx, queue, page, based } = on;
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      const proxied = meeting(
+        on,
+        publishPath(page),
+        async () => {},
+        async (real) => {
+          if (landed) await real();
+          return down();
+        },
+      );
+      expect(await queue.send(proxied.ctx)).toEqual(landed ? 'sent' : { later: 30_000 });
+      if (!landed) {
+        const back = clockAhead(100_000);
+        expect(await queue.send(ctx).finally(back)).toBe('sent');
+      }
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).toMatchObject({ count: 1 });
+    }
+  });
+
+  it('take a publish as done that lands while its retry asks the server for it (#1550)', async () => {
+    const on = await device();
+    const { ctx, queue, page, based } = on;
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    let land: () => Promise<unknown> = async () => {};
+    const lost = meeting(
+      on,
+      publishPath(page),
+      async () => {},
+      async (real) => {
+        land = real;
+        throw new TypeError('Lost');
+      },
+    );
+    expect(await queue.send(lost.ctx)).toBe('offline');
+    const landing = meeting(on, pageRoutes.fetchRevisions.path, async () => void (await land()));
+    expect(await queue.send(landing.ctx)).toBe('sent');
+    expect(landing.met()).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ count: 1 });
+  });
+
+  it('let go of the ID of a publish unpublished before its unreadable answer came, so the next press publishes (#1550)', async () => {
+    const on = await device();
+    const { ctx, queue, page, based } = on;
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    const slow = meeting(
+      on,
+      publishPath(page),
+      async () => {},
+      async (real) => {
+        await real();
+        const { heads, permissionVersion } = await pages.loadPage(ctx, page.pageId);
+        await pages.unpublishPage(ctx, page, {
+          permissionVersion,
+          publishedHead: heads.publishedHead!,
+        });
+        return rewritten();
+      },
+    );
+    expect(await queue.send(slow.ctx)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([
+      {
+        kind: 'publish',
+        sending: null,
+        failure: { message: expect.stringContaining('changed after you pressed Publish') },
+      },
+    ]);
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).not.toBeNull();
+  });
+
+  it('get nothing of a publish ready again that landed and was unpublished before it could tell (#1550)', async () => {
+    const on = await device();
+    const { ctx, queue, page, based } = on;
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    const lost = meeting(
+      on,
+      publishPath(page),
+      async () => {},
+      async (real) => {
+        await real();
+        throw new TypeError('Lost');
+      },
+    );
+    expect(await queue.send(lost.ctx)).toBe('offline');
+    const { heads, permissionVersion } = await pages.loadPage(ctx, page.pageId);
+    await pages.unpublishPage(ctx, page, {
+      permissionVersion,
+      publishedHead: heads.publishedHead!,
+    });
+    const later = meeting(on, publishPath(page), async () => {});
+    expect(await queue.send(later.ctx)).toBe('sent');
+    expect(later.met()).toBe(false);
+    expect(await queue.entries()).toMatchObject([
+      {
+        kind: 'publish',
+        sending: null,
+        failure: { message: expect.stringContaining('changed after you pressed Publish') },
+      },
+    ]);
+    expect(await published(ctx, page)).toBeNull();
+  });
+
   it('send no publish of a page deleted here while the publish was got ready (#1310)', async () => {
     const on = await device();
     const { queue, page, based, spaceId } = on;

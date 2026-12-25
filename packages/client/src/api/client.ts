@@ -155,6 +155,8 @@ export function createApiClient({
         res.status,
         'unreadable-response',
         `Unexpected response from ${route.path}`,
+        {},
+        { retryAfterSeconds: retryAfter(res) },
       );
     // Validated by the route's own schema just above; the compiler can't follow
     // a generic route's schema type through safeParse.
@@ -177,7 +179,13 @@ export function createApiClient({
     if (!res.ok) throw toError(res, json);
     const parsed = response.safeParse(json);
     if (defective || !parsed.success)
-      throw new ApiError(res.status, 'unreadable-response', `Unexpected response from ${path}`);
+      throw new ApiError(
+        res.status,
+        'unreadable-response',
+        `Unexpected response from ${path}`,
+        {},
+        { retryAfterSeconds: retryAfter(res) },
+      );
     return parsed.data;
   }
 
@@ -245,17 +253,28 @@ async function readJson(
   }
 }
 
+// How long the answer asks to wait, if it does. Only the seconds form: the
+// server never sends a date.
+function retryAfter(res: Response): number | null {
+  const after = Number(res.headers.get('retry-after') ?? Number.NaN);
+  return Number.isFinite(after) && after >= 0 ? after : null;
+}
+
 function toError(res: Response, json: unknown): ApiError {
   const { status } = res;
   const body = ApiErrorBody.safeParse(json);
-  // Only the seconds form: the server never sends a date.
-  const after = Number(res.headers.get('retry-after') ?? Number.NaN);
-  const retryAfterSeconds = Number.isFinite(after) && after >= 0 ? after : null;
+  const retryAfterSeconds = retryAfter(res);
   return body.success
     ? new ApiError(status, body.data.error.code, body.data.error.message, body.data.error.detail, {
         retryAfterSeconds,
       })
-    : new ApiError(status, 'unreadable-response', `Request failed with status ${status}`);
+    : new ApiError(
+        status,
+        'unreadable-response',
+        `Request failed with status ${status}`,
+        {},
+        { retryAfterSeconds },
+      );
 }
 
 /** Path and query values must be plain scalars; anything else is a caller bug. */
