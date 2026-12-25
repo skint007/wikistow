@@ -245,6 +245,117 @@ describe('the page editor', () => {
     expect(m.handle.read()).toContain(long);
   });
 
+  // Long enough to be checked off the page's thread before it goes in.
+  const LONG = 'x'.repeat(1_100);
+  /** Mount `initial` in `mode`, the visual editor focused, its cursor at the end of `after`. */
+  const typingAfter = async (after: string, initial: string, mode: 'split' | 'visual') => {
+    const m = mount(initial, mode);
+    await expect.poll(() => !!visual(m) && (mode === 'visual' || !!sourceView(m))).toBe(true);
+    const editor = visual(m);
+    if (!editor) throw new Error('No visual editor');
+    const view = viewOf(editor);
+    act(() => {
+      editor.focus();
+      const at = view.state.doc.textContent.indexOf(after) + after.length + 1;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+    });
+    return { m, editor };
+  };
+  const outOfReach = (editor: HTMLElement) => editor.closest('[inert][aria-busy=true]') !== null;
+  // What a screen reader is told as the editor is out of reach.
+  const busySaid = (m: Mounted) =>
+    [...m.container.querySelectorAll('[role=status]')].some(
+      (status) => status.textContent === 'Page (loading)',
+    );
+
+  it('is out of reach while long text the session gave is checked, typing going on where it was after (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
+    act(() => m.handle.replace(`Start\n\n${LONG}\n\nEnd\n`));
+    expect(outOfReach(editor)).toBe(true);
+    expect(editor.contains(document.activeElement)).toBe(false);
+    expect(busySaid(m)).toBe(true);
+    await expect.poll(() => outOfReach(editor)).toBe(false);
+    expect(busySaid(m)).toBe(false);
+    expect(editor.textContent).toBe(`Start${LONG}End`);
+    expect(document.activeElement).toBe(editor);
+    await userEvent.keyboard('!');
+    await expect.poll(() => m.handle.read()).toBe(`Start!\n\n${LONG}\n\nEnd\n`);
+  });
+
+  it('leaves the focus where the person went while text given was checked (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    const title = document.createElement('input');
+    m.container.append(title);
+    act(() => m.handle.replace(`Start\n\n${LONG}\n`));
+    expect(outOfReach(editor)).toBe(true);
+    title.focus();
+    await expect.poll(() => editor.textContent).toBe(`Start${LONG}`);
+    expect(outOfReach(editor)).toBe(false);
+    expect(document.activeElement).toBe(title);
+  });
+
+  it('gives a toolbar button the focus back after text given was checked (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    const bold = m.container.querySelector<HTMLElement>('button[aria-label="Bold"]');
+    if (!bold) throw new Error('No Bold button');
+    act(() => bold.focus());
+    act(() => m.handle.replace(`Start\n\n${LONG}\n`));
+    expect(outOfReach(editor)).toBe(true);
+    await expect.poll(() => outOfReach(editor)).toBe(false);
+    expect(document.activeElement).toBe(bold);
+  });
+
+  it('gives the text the focus after a toolbar form closed while text given was checked (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    act(() => m.container.querySelector<HTMLElement>('button[aria-label="Link"]')?.click());
+    const href = () => document.querySelector<HTMLInputElement>('input[id$="-link-href"]');
+    await expect.poll(() => href() !== null && document.activeElement !== editor).toBe(true);
+    act(() => m.handle.replace(`Start\n\n${LONG}\n`));
+    expect(outOfReach(editor)).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => editor.textContent).toBe(`Start${LONG}`);
+    await expect.poll(href).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(editor);
+  });
+
+  it('turned to split while text given is checked, takes edits on both sides after (#1317)', async () => {
+    const { m } = await typingAfter('Start', 'Start\n', 'visual');
+    const given = 'y'.repeat(20_000);
+    act(() => m.handle.replace(`Start\n\n${given}\n`));
+    const button = [...m.container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Split',
+    );
+    act(() => button?.click());
+    await expect.poll(() => !!sourceView(m)).toBe(true);
+    act(() => sourceView(m)?.dispatch({ changes: { from: 0, insert: 'ABC' } }));
+    expect(m.handle.read()).toBe(`ABCStart\n\n${given}\n`);
+    await expect.poll(() => visual(m)?.textContent).toBe(`ABCStart${given}`);
+    const made = visual(m);
+    if (!made) throw new Error('No visual editor');
+    await expect.poll(() => outOfReach(made)).toBe(false);
+    const view = viewOf(made);
+    act(() => view.dispatch(view.state.tr.insertText('!', view.state.doc.content.size - 1)));
+    await expect.poll(() => m.handle.read()).toBe(`ABCStart\n\n${given}!\n`);
+  });
+
+  it('in split, is out of reach when the source changes with the person in the visual side (#1317)', async () => {
+    const { m, editor } = await typingAfter('One', 'One\n', 'split');
+    // As a file added in the source is once it's uploaded.
+    act(() => sourceView(m)?.dispatch({ changes: { from: 3, insert: `\n\n${LONG}` } }));
+    expect(outOfReach(editor)).toBe(true);
+    await expect.poll(() => outOfReach(editor)).toBe(false);
+    expect(document.activeElement).toBe(editor);
+    expect(editor.textContent).toBe(`One${LONG}`);
+  });
+
+  it('in split, is in reach again, saying why it is on hold, when it can’t show the source’s text (#1317)', async () => {
+    const { m, editor } = await typingAfter('One', 'One\n', 'split');
+    act(() => sourceView(m)?.dispatch({ changes: { from: 4, insert: `\n${SOURCE_ONLY}` } }));
+    expect(outOfReach(editor)).toBe(true);
+    await expect.poll(() => note(m)).toContain('on hold');
+    expect(outOfReach(editor)).toBe(false);
+  });
+
   it('counts files being added as pending until their links are in', async () => {
     let finish = () => {};
     const m = mount('Start\n', 'visual', null, (_files, place) => {

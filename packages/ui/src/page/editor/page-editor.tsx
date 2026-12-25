@@ -159,6 +159,14 @@ export function PageEditor({
   // Text given that no editor shown holds yet, as the visual editor's
   // check of it runs: what the page holds until one does.
   const given = useRef<string | null>(null);
+  // Whether, in split, the visual editor can't show that text: it takes no
+  // edit until there's other text, saying so, and isn't `busy`.
+  const stuck = useRef(false);
+  // The box the visual editor is in, what says it's out of reach (`busy`),
+  // and what had the focus there as it became so.
+  const visualBox = useRef<HTMLDivElement | null>(null);
+  const busyStatus = useRef<HTMLSpanElement | null>(null);
+  const focusWas = useRef<HTMLElement | null>(null);
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // In split, the source editor beside the visual one, `surface`.
   const mirror = useRef<EditorSurfaceHandle | null>(null);
@@ -217,7 +225,7 @@ export function PageEditor({
     if (!handle) return;
     // In split, the source's text still being checked goes in once it is.
     if (modeNow.current !== 'split' || given.current === null) {
-      given.current = null;
+      release();
       // An edit the last surface reported as it went, after this one was drawn.
       if (handle.read() !== body.current) handle.replace(body.current);
     }
@@ -232,12 +240,57 @@ export function PageEditor({
     refind();
     if (handle && handle.read() !== body.current) handle.replace(body.current);
   });
+  /**
+   * Put the visual editor out of reach (`on`), and say it's busy, as text
+   * given to it is checked off the page's thread: it takes no edit then, so
+   * what's typed would go nowhere (#1317). The focus goes back where it was
+   * after, unless the person went elsewhere.
+   */
+  const busy = (on: boolean) => {
+    const box = visualBox.current;
+    if (!box || box.inert === on) return;
+    const focused = document.activeElement;
+    if (on && focused instanceof HTMLElement) {
+      // A form or menu of its toolbar's is drawn elsewhere, and closes to the text.
+      const opened = box.querySelector('[aria-expanded="true"][aria-controls]');
+      const form = opened && document.getElementById(opened.getAttribute('aria-controls') ?? '');
+      if (box.contains(focused)) {
+        focusWas.current = focused;
+        focused.blur();
+      } else if (form?.contains(focused)) focusWas.current = box;
+    }
+    box.inert = on;
+    box.ariaBusy = on ? 'true' : null;
+    // The box is hidden from screen readers meanwhile: this isn't.
+    if (busyStatus.current) busyStatus.current.textContent = on ? t('editor.pageLoading') : '';
+    const was = focusWas.current;
+    if (on || !was) return;
+    focusWas.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // A field in the text or a toolbar button, if it's still there; else the text.
+    if (was !== box && was.id !== 'page-visual' && box.contains(was))
+      was.focus({ preventScroll: true });
+    else surface.current?.focus();
+  };
+  /** Hold `text` for the visual editor, which takes no edit until it has it. */
+  const holdFor = (text: string) => {
+    given.current = text;
+    stuck.current = false;
+  };
+  /** The visual editor has the text given: it takes edits again. */
+  const release = () => {
+    given.current = null;
+    stuck.current = false;
+    busy(false);
+  };
   const setMode = (next: Shown) => {
     // The editor the page reads is going: text given now is for the next,
     // and a visual editor made next holds nothing back yet.
     if (mainOf(next) !== mainOf(modeNow.current)) {
       surface.current = null;
       liveHeld.current = false;
+      focusWas.current = null;
+      busy(false);
     }
     if (next !== 'split' && syncing.current) {
       clearTimeout(syncing.current.timer);
@@ -267,6 +320,8 @@ export function PageEditor({
   const bodyNow = () => given.current ?? surface.current?.read() ?? body.current;
   const changed = (text = bodyNow()) => {
     body.current = text;
+    // Typed in the source as a visual editor's text is checked, it's the newest.
+    if (given.current !== null) given.current = text;
     onChange(joinPage(frontmatter.current, text));
   };
   const setFrontmatter = (block: string | null) => {
@@ -328,6 +383,8 @@ export function PageEditor({
       // editor opens on the text checked, and takes the rest in as it comes.
     } while (checked !== body.current && !liveNow.current);
     visualFrom.current = checked;
+    // The visual editor made next opens on it, with nothing more to wait for.
+    if (fidelity.visual) release();
     setMode(fidelity.visual ? next : 'source');
     setNote(fidelity.visual ? null : { kind: 'source', reason: fidelity.reason });
   };
@@ -343,7 +400,11 @@ export function PageEditor({
    * and typing goes on in the source.
    */
   const syncVisual = (text: string, wait: number, now = false) => {
-    given.current = text;
+    // The person is there already, as when a file they added in the source
+    // is in: nothing more says they turned to it.
+    const box = visualBox.current;
+    now ||= !!box && (box.inert || box.contains(document.activeElement));
+    holdFor(text);
     // Already on its way, it takes the newest text when it goes; but one
     // waiting to be read whole tries a block at a time first, again.
     const waiting = syncing.current;
@@ -384,7 +445,7 @@ export function PageEditor({
         tookTake.current = performance.now() - trying;
         lastShown.current = mine;
         if (given.current !== text) return;
-        given.current = null;
+        release();
         settle();
       };
       if (taking === true) return taken(++texts.current);
@@ -440,8 +501,13 @@ export function PageEditor({
             lastShown.current = mine;
             // Not yet made, it takes the page's text when it is.
             surface.current?.replace(text);
-            if (newest) settle();
+            if (newest) {
+              release();
+              settle();
+            }
           } else if (newest) {
+            stuck.current = true;
+            busy(false);
             setNote({ kind: 'held', reason: fidelity.reason });
             const focus = focusAt.current;
             focusAt.current = null;
@@ -456,17 +522,20 @@ export function PageEditor({
       run: () => run(true),
       whole: false,
     };
+    if (now) busy(true);
   };
 
   /**
    * In split, the source's text waiting for the visual editor, given now, as
-   * the person turns to it. It takes no key until it has it.
+   * the person turns to it. It's out of reach until it has it (`busy`).
    */
   const syncNow = () => {
     const waiting = syncing.current;
-    if (!waiting) return void (hurried.current ||= reading.current);
-    clearTimeout(waiting.timer);
-    waiting.run();
+    if (waiting) {
+      clearTimeout(waiting.timer);
+      waiting.run();
+    } else hurried.current ||= reading.current;
+    if (given.current !== null && !stuck.current) busy(true);
   };
 
   /**
@@ -488,7 +557,7 @@ export function PageEditor({
    * seconds, so it's given only text that passed. Meanwhile the page holds
    * `text`: shown at once while it's checked if `atOnce`, or if the visual
    * editor isn't there yet, as when turning to it; else the visual editor
-   * shows what it had, taking no edit (`holding`), and files uploaded
+   * shows what it had, out of reach (`busy`, `holding`), and files uploaded
    * meanwhile go after the text (`onFiles`).
    */
   const give = (text: string, atOnce: boolean) => {
@@ -500,7 +569,7 @@ export function PageEditor({
     // A cursor kept for the next editor was in other text.
     focusAt.current = null;
     body.current = text;
-    if (given.current !== null) given.current = text;
+    if (given.current !== null) holdFor(text);
     mirror.current?.replace(text);
     // In a live session, the visual editor takes `body` itself, by block
     // (ADR 0015 decision 3); once it's left, text given is checked as ever.
@@ -511,8 +580,8 @@ export function PageEditor({
       surface.current &&
       (modeNow.current === 'visual' || modeNow.current === 'split')
     ) {
-      given.current = null;
-      return surface.current.replace(text);
+      surface.current.replace(text);
+      return release();
     }
     // At once, as text typed in the source isn't, which is paced.
     if (modeNow.current === 'split') return syncVisual(text, 0, true);
@@ -522,16 +591,15 @@ export function PageEditor({
       else redraw();
       return;
     }
-    given.current = text;
+    holdFor(text);
     if (atOnce || !surface.current) return void show('visual', false);
     const ask = asked.current;
     const whole = () =>
       void check(text).then((fidelity) => {
         if (given.current !== text || ask !== asked.current) return;
         if (fidelity.visual) {
-          given.current = null;
           surface.current?.replace(text);
-          return;
+          return release();
         }
         asked.current++;
         setMode('source');
@@ -539,13 +607,14 @@ export function PageEditor({
       });
     // A block at a time if it can be; else checked whole first.
     const taking = surface.current.take?.(text) ?? false;
-    if (taking === true) return void (given.current = null);
+    if (taking === true) return release();
+    busy(true);
     if (taking === false) return whole();
     void taking
       .catch(() => false)
       .then((taken) => {
         if (given.current !== text || ask !== asked.current) return;
-        if (taken) given.current = null;
+        if (taken) release();
         else whole();
       });
   };
@@ -649,7 +718,7 @@ export function PageEditor({
     if (syncing.current) clearTimeout(syncing.current.timer);
     syncing.current = null;
     if (given.current !== null) {
-      given.current = null;
+      release();
       if (shown === 'split') setNote(null);
     }
   }, [assist.live]);
@@ -843,6 +912,7 @@ export function PageEditor({
       <div role="status">
         {note && <p className="rounded-control bg-muted px-3 py-2 text-sm">{noteText(t, note)}</p>}
       </div>
+      <span ref={busyStatus} role="status" className="sr-only" />
       {properties !== null && (
         <PropertiesEditor
           frontmatter={properties}
@@ -903,6 +973,7 @@ export function PageEditor({
           {mode !== 'source' && (
             <div
               key="visual"
+              ref={visualBox}
               // As the pointer comes, before a click, so a key typed there isn't left out.
               onPointerEnter={syncNow}
               onFocusCapture={(event) => {
@@ -912,7 +983,10 @@ export function PageEditor({
                 syncNow();
                 refind();
               }}
-              className={cn('min-h-0 min-w-0', mode === 'split' && note && 'opacity-60')}
+              className={cn(
+                'min-h-0 min-w-0 aria-busy:opacity-60',
+                mode === 'split' && note && 'opacity-60',
+              )}
             >
               {checking ? (
                 <BodyLoading text={body.current} />
