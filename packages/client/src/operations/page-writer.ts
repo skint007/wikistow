@@ -631,28 +631,25 @@ export function createPageWriter({
 
     async deleteNode({ spaceId, nodeId, node, name, dropChanges = false, mayDrop = true }) {
       // Never taken as none where it can't be read, before anything goes (#1600).
-      let waiting = (await queue?.waitingNow(nodeId)) ?? [];
+      const waiting = (await queue?.waitingNow(nodeId)) ?? [];
       const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
-      if (queue && own?.kind === 'page' && !own.newPage) {
-        await queue.discard(own);
-        // Read again, for a move or publish queued meanwhile. Where that fails,
-        // the draft gone already, the delete goes behind whatever waits.
-        const before = waiting;
-        waiting = await queue.waitingNow(nodeId).catch(() => before);
-      }
-      // A folder's goes after the moves waiting, which may take something out of it.
+      const draft = own?.kind === 'page' && !own.newPage ? own : null;
+      const here = { spaceId, id: nodeId, node, name, mayDrop, dropChanges };
       const after = async () =>
-        waiting.length > 0 || (node === 'folder' && !!(await queue?.movesWaiting(spaceId)));
-      if (queue && (!isOnline() || (await after()))) {
-        return queue.delete({ spaceId, id: nodeId, node, name, mayDrop });
-      }
+        waiting.some((entry) => entry !== draft) ||
+        // A folder's goes after the moves waiting, which may take something out of it.
+        (node === 'folder' && !!(await queue?.movesWaiting(spaceId)));
+      if (queue && (!isOnline() || (await after()))) return queue.delete(here);
       try {
         await server.deleteNode({ spaceId, nodeId });
-        return 'trashed';
       } catch (error) {
         if (!queue || !noAnswer(error)) throw error;
-        return queue.delete({ spaceId, id: nodeId, node, name, tried: true, mayDrop });
+        return queue.delete({ ...here, tried: true });
       }
+      // Only once the page went, and only as it was: one that can't go now, or
+      // was typed into since, stops as its page is gone, and says so (#1617).
+      if (draft) await queue?.discard(draft, { version: draft.version }).catch(() => {});
+      return 'trashed';
     },
 
     async moveNode({ spaceId, nodeId, node, name, parentId, position }) {

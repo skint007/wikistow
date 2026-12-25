@@ -1799,6 +1799,9 @@ export class OfflineQueue {
    * `mayDrop` false, one that would be dropped stays, and it fails
    * (`DropsForGood`): decided in the turn that drops it, as its creation
    * may be refused, and so never sent after all, just before (#1600).
+   * `dropChanges` forgets the draft waiting for a page the server has, which
+   * otherwise goes first: in the same turn, once the delete waits, so never
+   * the draft alone (#1617).
    */
   async delete({
     spaceId,
@@ -1807,6 +1810,7 @@ export class OfflineQueue {
     name,
     tried = false,
     mayDrop = true,
+    dropChanges = false,
   }: {
     spaceId: SpaceId;
     id: PageId | FolderId;
@@ -1816,10 +1820,12 @@ export class OfflineQueue {
     tried?: boolean;
     /** Whether the person knows it goes for good, if it does. */
     mayDrop?: boolean;
+    /** Whether the page's draft waiting here goes, unsent. */
+    dropChanges?: boolean;
   }): Promise<'dropped' | 'waiting'> {
     // Every read comes before any write: one that fails for now
     // (`QueueReadFailed`) then leaves the queue as it was.
-    const { outcome, gone } = await this.#store.queueExclusive(async () => {
+    const { outcome, gone, draft } = await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
         if (!mayDrop) throw new DropsForGood();
@@ -1853,14 +1859,15 @@ export class OfflineQueue {
             at: this.#at(),
           });
         }
-        return { outcome: 'dropped' as const, gone };
+        return { outcome: 'dropped' as const, gone, draft: null };
       }
       const waiting = await this.#keyed({ kind: 'delete', id });
       // A folder deleted isn't put in order first.
       const order = node === 'folder' ? await this.#keyed({ kind: 'order', id }) : null;
       // A page deleted isn't published first.
       const publish = node === 'page' ? await this.#keyed({ kind: 'publish', id }) : null;
-      const change = publish?.kind === 'publish' ? await this.#page(publish.id) : null;
+      const draft = dropChanges && own?.kind === 'page' && !own.newPage ? own : null;
+      const change = publish?.kind === 'publish' && !draft ? await this.#page(publish.id) : null;
       if (!waiting) {
         await this.#write({
           kind: 'delete',
@@ -1874,12 +1881,14 @@ export class OfflineQueue {
         });
       }
       if (order) await this.#remove(order);
-      if (publish?.kind === 'publish') await this.#handOver(publish, change);
+      if (publish?.kind === 'publish' && !draft) await this.#handOver(publish, change);
       if (publish) await this.#remove(publish);
-      return { outcome: 'waiting' as const, gone: [] };
+      if (draft) await this.#remove(draft);
+      return { outcome: 'waiting' as const, gone: [], draft };
     });
     for (const entry of gone) this.#emit({ kind: 'changed', spaceId, id: entry.id });
     this.#emit({ kind: 'changed', spaceId, id });
+    if (draft) this.#emit({ kind: 'discarded', spaceId, pageId: draft.id });
     return outcome;
   }
 
