@@ -459,11 +459,14 @@ function PageBody({
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
-  // The draft opened when this view mounted: the draft head moves on with
-  // every save, but the editor already holds that text. A publication is
-  // the one shown, which a change made while reading moves on in this view.
-  const [openedDraft] = useState(() => RevisionId.parse(model.revision));
-  const revisionId = model.view === 'draft' ? openedDraft : RevisionId.parse(model.revision);
+  // The draft the editor opened on: the draft head moves on with every save,
+  // but the editor already holds that text. Until it opens, which waits for
+  // the queue to be read, the newest, or it would open on one a change sent
+  // from here has replaced since (#1600). A publication is the one shown,
+  // which a change made while reading moves on in this view.
+  const [openedDraft, setOpenedDraft] = useState<RevisionId | null>(null);
+  const revisionId =
+    (model.view === 'draft' ? openedDraft : null) ?? RevisionId.parse(model.revision);
   // The page's change waiting on this device, if any (ADR 0009, decision 7).
   const queueLoad = useQuery(queueQuery(ctx));
   const { data: entries, isSuccess: queueRead, isFetching: queueFetching } = queueLoad;
@@ -478,6 +481,7 @@ function PageBody({
   // The version on screen, never one checked under keys trusted no more (#1554).
   const {
     revision,
+    own: ownRevision,
     revisionId: shownRevision,
     error,
   } = useShownVersion(ctx, page, model.view, revisionId, {
@@ -786,14 +790,18 @@ function PageBody({
                 : null,
           },
         }
-      : revision && opened?.kind === 'current'
+      : // Never the one before it, which shows while a newer one opens.
+        revision && ownRevision && opened?.kind === 'current'
         ? { base: revisionId, payload: opened.payload, region: revision.region, queued: null }
         : null;
     // The change's and its publish's, whatever the view opened on (#1226).
     const own = [change?.sending?.revisionId, publishTryOf(entries, page.pageId)].filter(
       (id): id is RevisionId => !!id,
     );
-    if (opening) setDraftFrom({ ...opening, own });
+    if (opening) {
+      setDraftFrom({ ...opening, own });
+      setOpenedDraft(revisionId);
+    }
   }
   const payload =
     model.view === 'draft'

@@ -48,10 +48,16 @@ export function DeletePageDialog({
   const { data: entries } = useQuery(queueQuery(ctx));
   const offerDrop = queueOperations.dropOffered(entries ?? [], page.pageId);
   const { dropped: made, found } = useDroppedOnDelete(page.pageId);
-  // Ticked for this page, as the sidebar's dialog goes from page to page, and
-  // only while it is offered (#1600).
-  const [dropFor, setDropFor] = useState<PageId | null>(null);
-  const dropChanges = offerDrop && dropFor === page.pageId;
+  // Ticked since the dialog opened, for this page, and only while it is
+  // offered: never a tick made before for other changes (#1600).
+  const [ticked, setTicked] = useState(false);
+  const opened = open ? page.pageId : null;
+  const [openedOn, setOpenedOn] = useState(opened);
+  if (openedOn !== opened) {
+    setOpenedOn(opened);
+    setTicked(false);
+  }
+  const dropChanges = offerDrop && ticked && openedOn === opened;
   const { t } = useT('page');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -68,7 +74,7 @@ export function DeletePageDialog({
               type="checkbox"
               className="mt-0.5"
               checked={dropChanges}
-              onChange={(event) => setDropFor(event.target.checked ? page.pageId : null)}
+              onChange={(event) => setTicked(event.target.checked)}
             />
             <span>{t('delete.dropChanges')}</span>
           </label>

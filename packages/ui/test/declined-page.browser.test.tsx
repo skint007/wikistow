@@ -316,6 +316,24 @@ it('opens no draft before it knows what waits here, and says so (#1600)', async 
   expect(text(container)).not.toContain('Couldn’t check for changes');
 });
 
+it('opens on the draft as it is once it knows what waits here, not as it was (#1600)', async () => {
+  const { fails } = await desktopQueue();
+  const { container, queries } = await mount('?view=draft');
+  await expect.poll(() => text(container)).toContain('Couldn’t check for changes made on this');
+  // What waited here was sent meanwhile, and is the page's draft now.
+  server.load = async () => ({ ...infoNow(), heads: { ...infoNow().heads, draftHead: V2 } });
+  await act(async () => queries.refetchQueries({ queryKey: pageQuery(ctx, PAGE).queryKey }));
+  fails.list = false;
+  await userEvent.click(pressed(container, 'Try again')!);
+  const editor = () =>
+    container.querySelector<HTMLElement>('.ProseMirror') ??
+    [...container.querySelectorAll('*')]
+      .map((element) => element.shadowRoot?.querySelector<HTMLElement>('.cm-content'))
+      .find((found) => found);
+  await expect.poll(() => editor()?.textContent ?? '').toContain(`${TEXT} Two.`);
+  expect(asked).not.toContain(V1);
+});
+
 it('publishes no older draft while the changes made offline can’t be listed (#1600)', async () => {
   const { fails, queue, type } = await desktopQueue();
   fails.list = false;

@@ -158,7 +158,7 @@ async function openDelete(ctx: ClientContext, made: PageId) {
   document.body.append(container);
   const root = createRoot(container);
   const done = vi.fn();
-  const show = (pageId: PageId) =>
+  const show = (pageId: PageId, open = true) =>
     act(async () =>
       root.render(
         <QueryClientProvider client={queryClient}>
@@ -166,7 +166,7 @@ async function openDelete(ctx: ClientContext, made: PageId) {
           <DeletePageDialog
             page={{ spaceId: SPACE, pageId }}
             title="Made here"
-            open
+            open={open}
             onOpenChange={() => {}}
             onDone={done}
           />
@@ -240,7 +240,7 @@ it('the desktop’s store lists nothing where it can’t list, but tells who ask
   expect(await queue.bases([DRAFTED])).toEqual(new Map([[DRAFTED, 'drafted-r1']]));
 });
 
-it('takes a tick to drop changes only for the page it was made on (#1600)', async () => {
+it('takes a tick to drop changes only for the page and opening it was made on (#1600)', async () => {
   const { store } = desktopStore();
   const { ctx } = await session(store);
   const { queue } = ctx.keptContent!;
@@ -258,6 +258,11 @@ it('takes a tick to drop changes only for the page it was made on (#1600)', asyn
   await act(async () => box()!.click());
   expect(box()!.checked).toBe(true);
   // The sidebar's one dialog, opened for another page.
+  await show(second);
+  await expect.poll(() => box()?.checked).toBe(false);
+  // Nor once the dialog was closed, as more may have been typed since.
+  await act(async () => box()!.click());
+  await show(second, false);
   await show(second);
   await expect.poll(() => box()?.checked).toBe(false);
 });
