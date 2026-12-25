@@ -74,6 +74,10 @@ const fake = vi.hoisted(() => ({
   liveLost: null as 'saved' | 'unsaved' | 'unsent' | null,
   // Runs while a save through the session is on its way.
   duringLive: null as (() => void) | null,
+  // How many restores' saves were sent, those sent again apart.
+  sent: 0,
+  // Runs while a restore works out its links and seals its files again, before it is sent.
+  whileSealing: null as (() => void) | null,
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -122,6 +126,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
           basedOn?: unknown;
           revisionId?: unknown;
           shape?: unknown;
+          beforeSend?: () => Promise<void>;
           onSend?: (sent: { restore: unknown; sendAgain: () => Promise<unknown> }) => void;
         },
       ) => {
@@ -136,7 +141,10 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         const revisionId = String(options.revisionId);
         const restore = { revisionId, payload: { title: 'Seeds' } };
         const { ApiError } = await import('@wikistow/client/api');
+        fake.whileSealing?.();
         if (lost === 'unsent') throw new ApiError(0, 'network', 'No answer from /blobs');
+        await options.beforeSend?.();
+        fake.sent += 1;
         options.onSend?.({
           restore,
           sendAgain: async () => (await sendAgain(revisionId), restore),
@@ -240,6 +248,8 @@ beforeEach(() => {
   fake.failLookups = [];
   fake.liveLost = null;
   fake.duringLive = null;
+  fake.whileSealing = null;
+  fake.sent = 0;
 });
 afterEach(() => cleanup());
 
@@ -340,8 +350,17 @@ it('says which version comes back, whose changes go, and puts it back as the dra
   await pollActing(() => onRestored.mock.calls.length).toBe(1);
   // On top of the draft described, never whatever the head is by then.
   expect(fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
-  // Checked as pressed, then before and after leaving the session, each time on the server.
-  expect(fake.calls).toEqual(['flush', 'load', 'load', 'load', 'before', 'load', 'restore']);
+  // Checked as pressed, before and after leaving the session, and just before it is sent, each time on the server.
+  expect(fake.calls).toEqual([
+    'flush',
+    'load',
+    'load',
+    'load',
+    'before',
+    'load',
+    'restore',
+    'load',
+  ]);
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
@@ -415,6 +434,25 @@ it('discards nothing when someone joins the live session as it is written', asyn
   // Nor is it tried again from outside the session.
   expect(fake.calls).not.toContain('before');
   expect(fake.restored).toEqual([]);
+});
+
+it('discards nothing when someone joins while it is sealed, before it is sent (#1311)', async () => {
+  fake.whileSealing = () => (fake.session = { joins: [{ senderId: 'sam', present: true }] });
+  for (const restoreLive of [undefined, session()]) {
+    fake.session = null;
+    fake.calls = [];
+    const dialog = await show(dialogFor(restoreLive ? { restoreLive } : {}));
+    await pollActing(() => discardButton(dialog).disabled).toBe(false);
+    await act(() => userEvent.click(discardButton(dialog)));
+    await pollActing(() => dialog.querySelector('[role=alert]')?.textContent).toBe(
+      'Others are editing this page with you, so their changes would go too. Discard once they’ve left.',
+    );
+    expect(fake.calls).toContain(restoreLive ? 'live-save' : 'restore');
+    // Refused through the session, it isn't tried from outside it either.
+    if (restoreLive) expect(fake.calls).not.toContain('restore');
+    expect(fake.sent).toBe(0);
+    cleanup();
+  }
 });
 
 it('discards nothing when the live session’s draft moved on from the one described', async () => {
@@ -713,11 +751,12 @@ it('takes a restore from outside the session that lands after it was looked for 
   await pollActing(() => onOpenChange.mock.calls).toEqual([[false]]);
   expect(onRestored).toHaveBeenCalledOnce();
   expect(dialog.querySelector('[role=alert]')?.textContent ?? '').toBe('');
-  // Written once, and sent again under its own ID, checked again first.
+  // Written once, and sent again under its own ID, checked just before each.
   expect(fake.restored).toEqual([{ id: 'p2', basedOn: 'd3' }]);
   expect(fake.saved).toEqual(fake.outsideIds);
   expect(fake.calls.slice(fake.calls.indexOf('restore'))).toEqual([
     'restore',
+    'load',
     'lookup',
     'load',
     'resend',
@@ -759,9 +798,9 @@ it('waits while the first save is still being saved, then takes the answer to it
 });
 
 it('says it can’t tell when the check refuses a resend and the first save isn’t found', async () => {
-  // Described, pressed, checked before and after leaving the session; the
-  // draft has moved on by the check before the resend.
-  fake.heads = [HEADS, HEADS, HEADS, HEADS, { ...HEADS, draftHead: 'd5' }];
+  // Described, pressed, checked before and after leaving the session and as
+  // it is sent; the draft has moved on by the check before the resend.
+  fake.heads = [HEADS, HEADS, HEADS, HEADS, HEADS, { ...HEADS, draftHead: 'd5' }];
   fake.outsideLost = 'unsaved';
   const dialog = await show(dialogFor());
   await pollActing(() => discardButton(dialog).disabled).toBe(false);

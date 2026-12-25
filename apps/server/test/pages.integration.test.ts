@@ -11,6 +11,7 @@ import {
   RevisionId,
   sealRevisionV2,
   sharingOperations as sharing,
+  settledRestore,
   spaceOperations,
   trashOperations as trash,
   type ClientContext,
@@ -321,7 +322,7 @@ describe('a page, end to end over HTTP', () => {
     const restoring = async () => {
       let sent: pages.SentRestore | null = null;
       const first = await pages
-        .restorePublished(lossy, page, published, { onSend: (each) => (sent = each) })
+        .restorePublished(lossy, page, published, { onSend: (each) => (sent = each ?? sent) })
         .then(
           () => null,
           (error: unknown) => error,
@@ -365,12 +366,85 @@ describe('a page, end to end over HTTP', () => {
     let refusedAgain: (() => Promise<pages.Written>) | null = null;
     const refused = pages.restorePublished(lossy, page, published, {
       ...(before && { basedOn: before }),
-      onSend: (sent) => (refusedAgain = sent.sendAgain),
+      onSend: (sent) => sent && (refusedAgain = sent.sendAgain),
     });
     expect(await rejection(refused)).toBe('stale-head');
     if (!refusedAgain) throw new Error('expected it to be sent');
     expect(await rejection((refusedAgain as () => Promise<pages.Written>)())).toBe('stale-head');
     expect(await headNow()).toBe(written.revisionId);
+  });
+
+  it('asks once a restore is sealed, just before it is sent, whether it may still go (#1311)', async () => {
+    const alice = await personWithVault(t);
+    const page = await pageOf(alice);
+    const photo = await pages.uploadAttachment(alice.ctx, page, {
+      name: 'photo.jpg',
+      mediaType: 'image/jpeg',
+      bytes: bytes('photo'),
+    });
+    await pages.editDraft(alice.ctx, page, { attachments: [photo] });
+    const { revisionId: published } = await pages.publishPage(alice.ctx, page);
+    await pages.editDraft(alice.ctx, page, { markdown: 'Changed.', attachments: [] });
+    const headNow = async () => (await pages.loadPage(alice.ctx, page.pageId)).heads.draftHead;
+    const before = await headNow();
+
+    // Refused then, nothing is sent, and it throws what the caller did.
+    const steps: string[] = [];
+    const refused = pages.restorePublished(alice.ctx, page, published, {
+      shape: (restored) => (steps.push('sealed'), restored),
+      beforeSend: async () => {
+        steps.push('asked');
+        throw new Error('Someone joined');
+      },
+      onSend: () => steps.push('sent'),
+    });
+    await expect(refused).rejects.toThrow('Someone joined');
+    expect(steps).toEqual(['sealed', 'asked']);
+    expect(await headNow()).toBe(before);
+
+    const written = await pages.restorePublished(alice.ctx, page, published, {
+      beforeSend: async () => expect(await headNow()).toBe(before),
+    });
+    expect(await headNow()).toBe(written.revisionId);
+  });
+
+  it('never sends a refused restore again when the one sealed after it is stopped (#1311)', async () => {
+    const alice = await personWithVault(t);
+    const page = await pageOf(alice);
+    const { revisionId: published } = await pages.publishPage(alice.ctx, page);
+    await pages.editDraft(alice.ctx, page, { markdown: 'Changed.' });
+    const before = (await pages.loadPage(alice.ctx, page.pageId)).heads.draftHead;
+
+    // Refused once for its keys, so it is sealed again; then the check gets no answer.
+    let saves = 0;
+    const refusing: ClientContext = {
+      ...alice.ctx,
+      api: {
+        ...alice.ctx.api,
+        call: (async (...args: Parameters<ClientContext['api']['call']>) => {
+          if (args[0] !== pageRoutes.saveDraft) return alice.ctx.api.call(...args);
+          saves += 1;
+          throw new ApiError(409, 'recipients-mismatch', 'The owners changed');
+        }) as ClientContext['api']['call'],
+      },
+    };
+    let checks = 0;
+    const lost = new ApiError(0, 'network', 'No answer');
+    const restoring = settledRestore(
+      refusing,
+      { check: async () => {}, get: () => ({ online: true }) },
+      (onSend) =>
+        pages.restorePublished(refusing, page, published, {
+          beforeSend: async () => {
+            if (++checks > 1) throw lost;
+          },
+          onSend,
+        }),
+      async () => {},
+    );
+    await expect(restoring).rejects.toBe(lost);
+    expect({ checks, saves }).toEqual({ checks: 2, saves: 1 });
+    expect((await pages.loadPage(alice.ctx, page.pageId)).heads.draftHead).toBe(before);
   });
 
   it('shows titles in the tree: drafts for editors, publications for readers', async () => {

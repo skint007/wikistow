@@ -70,8 +70,9 @@ export type RestoreOn = { basedOn: RevisionId; guard: PlacedGuard };
  * With `on`, the restore goes only on top of `on.basedOn`, the draft the
  * person was shown, and `on.guard` runs as it is written, in the live
  * session or outside it: if it throws, nothing is written and the restore
- * throws that, never trying the other way. Outside the session it runs
- * before and after `beforeRestore`, which may take a while.
+ * throws that, never trying the other way. It runs before the restore is
+ * prepared, which may take a while, and again just before it is sent;
+ * outside the session, before and after `beforeRestore` too.
  *
  * A save whose answer is lost, either way, is settled (`settledSave`)
  * before the restore goes on: through the session, inside its write, so
@@ -119,13 +120,27 @@ export function useRestoreAsDraft(
         refused = { error };
         throw error;
       }
+      // Once more when the save is sealed, just before it goes (#1311). What
+      // the guard refuses then goes nowhere, as above; a session left
+      // meanwhile only didn't take it, so it goes on from outside.
+      const beforeSend = async () => {
+        joined();
+        try {
+          await on?.guard(input.basedOn, 'live');
+        } catch (error) {
+          refused = { error };
+          throw error;
+        }
+        joined();
+      };
       try {
         const saved = await settledSave(
           ctx,
-          (onSend) => restore(revisionId, { ...input, onSend }),
+          (onSend) => restore(revisionId, { ...input, beforeSend, onSend }),
           check,
         );
         wrote = true;
+        refused = null;
         return saved;
       } catch (error) {
         wrote = { error };
@@ -162,6 +177,8 @@ export function useRestoreAsDraft(
           restore(revisionId, {
             revisionId: outside,
             ...(on && { basedOn: on.basedOn }),
+            // Once more when the save is sealed, just before it goes (#1311).
+            beforeSend: check,
             onSend,
           }),
         check,

@@ -93,7 +93,7 @@ const BUSY = new Set(['rate-limited', 'account-rate-limited']);
 
 /**
  * A restore's save, settled if its answer is lost (#971). `save` sends it,
- * handing `onSend` the save as sent. Refused, or failed before it was sent,
+ * asking `check` just before (`restorePublished`'s `beforeSend`) and handing `onSend` the save as sent. Refused, or failed before it was sent,
  * it throws that: nothing was written. With its answer lost, it is looked
  * for by its revision ID; not found, or not answered, it may still be on its way (a proxy
  * can give up with a 504 while the server is still saving). So once `check`
@@ -113,9 +113,10 @@ const BUSY = new Set(['rate-limited', 'account-rate-limited']);
 export async function settledRestore(
   ctx: ClientContext,
   connection: RestoreConnection,
-  save: (onSend: (sent: SentRestore) => void) => Promise<Written>,
+  save: (onSend: (sent: SentRestore | null) => void) => Promise<Written>,
   check: () => Promise<void>,
 ): Promise<Written> {
+  // Null again once the server refused it, as when it is then sealed with newer keys.
   let sent: SentRestore | null = null;
   try {
     return await save((each) => (sent = each));

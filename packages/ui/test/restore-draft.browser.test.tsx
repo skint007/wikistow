@@ -75,6 +75,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         options: {
           revisionId?: unknown;
           shape?: unknown;
+          beforeSend?: () => Promise<void>;
           onSend?: (sent: { restore: unknown; sendAgain: () => Promise<unknown> }) => void;
         },
       ) => {
@@ -83,6 +84,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         fake.calls.push(live ? 'live-save' : 'restore');
         const id = String(options.revisionId);
         const restore = { revisionId: id, payload: { title: 'Pears' } };
+        await options.beforeSend?.();
         options.onSend?.({
           restore,
           sendAgain: async (signal?: AbortSignal) => (await sendAgain(id, signal), restore),
@@ -266,9 +268,9 @@ it('sends nothing again when the vault locks while the check before a resend run
   let checks = 0;
   const on: RestoreOn = {
     basedOn: RevisionId.parse('d3'),
-    // Checked twice before the first save, then before its resend, which the lock overtakes.
+    // Checked three times before the first save, then before its resend, which the lock overtakes.
     guard: async () => {
-      if (++checks === 3) vaultStore.lock({ forget: false });
+      if (++checks === 4) vaultStore.lock({ forget: false });
     },
   };
   const restore = await historyRestore({});
@@ -345,8 +347,8 @@ it('looks again for a restore from outside whose first lookup gets no answer', a
   fake.lookups = ['fail'];
   const onRestored = vi.fn(async () => {});
   const restore = await historyRestore({ onRestored });
-  // Checked twice before the first save.
-  await expect(restore(refusingAfter(2))).resolves.toBe('outside');
+  // Checked three times before the first save.
+  await expect(restore(refusingAfter(3))).resolves.toBe('outside');
   expect(fake.calls).toEqual(['restore', 'lookup-failed', 'lookup']);
   expect(onRestored).toHaveBeenCalledOnce();
 });
@@ -363,7 +365,7 @@ it('can’t tell, within the tries, when no lookup gets an answer', async () => 
   fake.outside = 'lost';
   fake.lookups = Array.from({ length: 20 }, () => 'fail' as const);
   const restore = await historyRestore({});
-  const outcome = await onFakeClock(() => restore(refusingAfter(2)));
+  const outcome = await onFakeClock(() => restore(refusingAfter(3)));
   expect(outcome).toBeInstanceOf(RestoreUnknown);
   // The first lookup, one each try, and the last.
   expect(fake.calls).toEqual(['restore', ...Array.from({ length: 6 }, () => 'lookup-failed')]);
