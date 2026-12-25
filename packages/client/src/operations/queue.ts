@@ -3107,7 +3107,7 @@ export class OfflineQueue {
     draft: NonNullable<QueuedPublish['draft']>,
     change: QueuedPage & { basedOn: RevisionId },
     read: ReadWikilinks | undefined,
-  ): Promise<'offline' | void> {
+  ): Promise<Sent> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
     // The region the page was made in, for files of a page made offline
     // (#1133). Read with the change, in turn with any discard of it: one
@@ -3207,14 +3207,14 @@ export class OfflineQueue {
       // under its ID, whose answer was lost, landed before the move: then
       // it goes on as landed, as a page's change does. Only the check's
       // answer decides: one that fails, however, leaves it as it is, its ID
-      // and region kept, to check again on the next send.
+      // and region kept, to check again on the next send (`waitsFor`).
       const moved = heldTo !== null && isRegionMismatch(error);
       let landed = false;
       if (moved && unsure) {
         try {
           landed = await landedAs(ctx, page, revisionId, error);
-        } catch {
-          return 'offline';
+        } catch (check) {
+          return waitsFor(check);
         }
       }
       if (moved && !landed) {
@@ -3235,8 +3235,9 @@ export class OfflineQueue {
           // Refused for now (429, 5xx) while it may have landed (`unsure`):
           // it waits as one whose answer was lost does, its ID kept, and goes
           // again under it, before what was typed after, never stopped
-          // holding it (#1083).
-          if (unsure && refusedForNow(error)) return 'offline';
+          // holding it (#1083). The app is online still, so the send asks to
+          // go again (#1584).
+          if (unsure && refusedForNow(error)) return waitsFor(error);
           // An answer it couldn't read, as a success a proxy rewrote, or a
           // proxy's own page (a 413, a redirect, a login page fetch followed):
           // the server's listing says which (`landedAs`). The answer itself
@@ -3254,7 +3255,8 @@ export class OfflineQueue {
             try {
               landed = await landedAs(ctx, page, revisionId, error);
             } catch (check) {
-              if (!failureOf(check) || refusedForNow(check) || unreadable(check)) return 'offline';
+              const wait = unsaid(check);
+              if (wait) return wait;
             }
           }
           // Stopped only while it still holds this try: one published again
@@ -3431,7 +3433,7 @@ export class OfflineQueue {
     picked: QueuedPage,
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<'offline' | 'held' | void> {
+  ): Promise<Sent | 'held'> {
     const page = { spaceId: picked.spaceId, pageId: picked.id };
     const recorded = await this.#record(picked, held);
     if (recorded === 'held') return 'held';
@@ -3574,7 +3576,7 @@ export class OfflineQueue {
           } catch (check) {
             // Unanswered: it waits as it is, its ID kept. Moved, only the
             // check's answer decides, so any failure of it waits (#1133).
-            if (moved || !failureOf(check)) return 'offline';
+            if (moved || !failureOf(check)) return waitsFor(check);
           }
         }
         if (!landed) {
@@ -4031,6 +4033,13 @@ function unsaid(error: unknown): 'offline' | { later: number } | null {
   if (garbled || refusedForNow(error)) return { later: lookAgainIn(error) };
   return failureOf(error) ? null : 'offline';
 }
+
+/**
+ * As `unsaid`, for an entry that waits whatever `error` is: refused for good
+ * too, the send asks to go again `later`, as the app stays online (#1584).
+ */
+const waitsFor = (error: unknown): 'offline' | { later: number } =>
+  unsaid(error) ?? { later: lookAgainIn(error) };
 
 // How long one upload of a queued draft waits out the server's rate limit, in all.
 const PATIENCE_MS = 2 * 60 * 1000;
