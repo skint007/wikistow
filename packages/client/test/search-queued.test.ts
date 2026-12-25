@@ -9,7 +9,6 @@ import {
   RevisionId,
   searchOperations,
   SpaceId,
-  type ClientContext,
 } from '../src/index.ts';
 import { meaningScan, type MeaningSource } from '../src/meaning-search/index.ts';
 
@@ -39,24 +38,14 @@ const folder = (id: FolderId, parentId: FolderId | null) => ({
   ...node(id, parentId),
   metadata: named(NAMES[id] ?? id),
 });
-/** Home as the device keeps it: Recipes, with Soups in it, and Notes. */
-const tree = (pages: Record<string, FolderId | null>) => ({
-  space: null,
-  shares: [{ shareId: 'whole', rootId: null, role: 'owner', canPublish: true }],
-  folders: [folder(recipes, null), folder(soups, recipes), folder(notes, null)],
-  pages: Object.entries(pages).map(([id, parentId]) => ({
-    ...node(id, parentId),
-    draftHead: null,
-    publishedHead: `${id}-r1`,
-    draftChanges: false,
-  })),
-  agentActivity: null,
-});
-const PAGES = { bread: recipes, leek: soups, todo: notes, plain: null };
-const context = (kept: unknown = tree(PAGES)) =>
+/** Home as listed: Recipes, with Soups in it, and Notes. */
+const HOME = [folder(recipes, null), folder(soups, recipes), folder(notes, null)];
+const tree = (folders: unknown[] = HOME) =>
   ({
-    keptContent: { space: (id: SpaceId) => (kept && id === home ? { tree: kept } : undefined) },
-  }) as unknown as ClientContext;
+    space: null,
+    shares: [{ shareId: 'whole', rootId: null, role: 'owner', canPublish: true }],
+    folders,
+  }) as unknown as searchOperations.IndexedTree;
 
 const doc = (id: string, folderIds: FolderId[], spaceId = home): searchOperations.SearchPage => ({
   spaceId,
@@ -68,8 +57,9 @@ const doc = (id: string, folderIds: FolderId[], spaceId = home): searchOperation
   draft: false,
   unpublished: false,
 });
-function indexOf(docs: searchOperations.SearchPage[]) {
+function indexOf(docs: searchOperations.SearchPage[], listed = tree()) {
   const index = new searchOperations.PageIndex();
+  index.addTree(home, listed);
   for (const each of docs) index.add(each, { title: each.pageId, markdown: 'stock' });
   return index;
 }
@@ -93,8 +83,7 @@ const renamed = (id: FolderId, name: string, more: object = {}) =>
 /** What a search finds, each page with its path. */
 const found = (held: searchOperations.PageIndex) =>
   Object.fromEntries(held.search('stock').map((hit) => [hit.doc.pageId, hit.doc.path.join('/')]));
-const search = (entries: Entry[], ctx = context(), of = index) =>
-  found(searchOperations.asQueued(ctx, of, entries));
+const search = (entries: Entry[], of = index) => found(searchOperations.asQueued(of, entries));
 
 describe('search with the changes waiting on this device (#1312)', () => {
   const ALL = {
@@ -107,14 +96,12 @@ describe('search with the changes waiting on this device (#1312)', () => {
 
   it('is the index itself while nothing waiting changes where pages are', () => {
     const typed = waits({ kind: 'page', id: 'bread', newPage: null });
-    expect(searchOperations.asQueued(context(), index, [])).toBe(index);
-    expect(searchOperations.asQueued(context(), index, [typed])).toBe(index);
+    expect(searchOperations.asQueued(index, [])).toBe(index);
+    expect(searchOperations.asQueued(index, [typed])).toBe(index);
     // A folder with nothing in it renamed changes no page either.
-    const empty = context({
-      ...tree(PAGES),
-      folders: [...tree(PAGES).folders, folder(work as never, null)],
-    });
-    expect(searchOperations.asQueued(empty, index, [renamed(work as never, 'New')])).toBe(index);
+    const bare = FolderId.parse('bare');
+    const more = indexOf([doc('bread', [recipes])], tree([...HOME, folder(bare, null)]));
+    expect(searchOperations.asQueued(more, [renamed(bare, 'New')])).toBe(more);
   });
 
   it('leaves out a page deleted here, and those under a folder deleted here', () => {
@@ -169,59 +156,38 @@ describe('search with the changes waiting on this device (#1312)', () => {
     );
   });
 
-  it('takes the index’s word for a page the tree kept has elsewhere, or not at all', () => {
-    // Someone moved Todo out of Recipes, and made New there, since the tree was kept.
-    const { todo: _todo, ...others } = PAGES;
-    const behind = context(tree({ ...others, todo: recipes }));
-    const newer = indexOf([doc('todo', [notes]), doc('new', [recipes])]);
-    expect(search([deleted(recipes)], behind, newer)).toEqual({ todo: 'Home/Notes' });
-    expect(search([renamed(recipes, 'Food')], behind, newer)).toEqual({
-      todo: 'Home/Notes',
-      new: 'Home/Food',
-    });
-  });
-
-  it('applies a change over where the index has things, when the tree kept is behind it', () => {
-    // Someone moved Todo from Recipes to Notes since the tree was kept, as
-    // this device queued a move of it to Soups.
-    const behind = context(tree({ ...PAGES, todo: recipes }));
-    const move = moved('todo', soups);
-    expect(search([move], behind)).toEqual({ ...ALL, todo: 'Home/Recipes/Soups' });
-    expect(search([move, deleted(soups)], behind)['todo']).toBeUndefined();
-
-    // Someone moved Soups from Recipes into Notes, renamed since.
-    const elsewhere = indexOf([
-      { ...doc('leek', [notes, soups]), path: ['Home', 'Ideas', 'Soups'] },
-      doc('bread', [recipes]),
-    ]);
-    const all = { leek: 'Home/Ideas/Soups', bread: 'Home/Recipes' };
-    expect(search([deleted(notes)], context(), elsewhere)).toEqual({ bread: all.bread });
-    expect(search([deleted(recipes)], context(), elsewhere)).toEqual({ leek: all.leek });
-    expect(search([renamed(soups, 'Stews')], context(), elsewhere)).toEqual({
-      ...all,
-      leek: 'Home/Ideas/Stews',
-    });
-    // One in a folder the tree kept doesn't have at all.
+  it('follows its space’s folders as listed again, one with no page in it too', () => {
+    // A folder made here landed, as a move into it and a delete of the page's old one wait.
     const made = FolderId.parse('made');
-    const newer = indexOf([{ ...doc('new', [recipes, made]), path: ['Home', 'Recipes', 'Made'] }]);
-    expect(search([moved(made, notes, { node: 'folder' })], context(), newer)).toEqual({
-      new: 'Home/Notes/Made',
-    });
-  });
-
-  it('leaves out what was deleted in a space whose tree isn’t kept', () => {
-    expect(Object.keys(search([deleted('plain'), deleted(soups)], context(null)))).toEqual([
-      'bread',
-      'elsewhere',
-      'todo',
+    const waiting = [moved('bread', made), deleted(recipes)];
+    const { bread: _bread, leek: _leek, ...left } = ALL;
+    expect(search(waiting)).toEqual(left);
+    const again = (folders: unknown[]) =>
+      index.with(
+        index.pages().flatMap(({ doc: held }) => (held.spaceId === home ? [[held] as const] : [])),
+        { spaces: [home], trees: new Map([[home, tree(folders)]]) },
+      );
+    // Listed with the same folders, it is the same index.
+    expect(again([...HOME])).toBe(index);
+    const listed = again([...HOME, { ...folder(made, notes), metadata: named('Made') }]);
+    expect(listed).not.toBe(index);
+    expect(found(listed)).toEqual(ALL);
+    expect(search(waiting, listed)).toEqual({ ...left, bread: 'Home/Notes/Made' });
+    // Changes to its pages alone, or from it, keep the folders; a space gone takes its own.
+    const shown = searchOperations.asQueued(listed, waiting);
+    expect(
+      [listed.without(({ doc: held }) => held.pageId === 'todo'), shown].map((each) =>
+        each.tree(home)?.folders.map(({ id }) => id as string),
+      ),
+    ).toEqual([
+      ['recipes', 'soups', 'notes', 'made'],
+      ['recipes', 'soups', 'notes', 'made'],
     ]);
+    expect(listed.with([], { spaces: [home], trees: new Map() }).tree(home)).toBeUndefined();
   });
 
   it('finds by meaning only what the index given shows, and where it shows it', () => {
-    const queued = searchOperations.asQueued(context(), index, [
-      deleted('bread'),
-      renamed(notes, 'Ideas'),
-    ]);
+    const queued = searchOperations.asQueued(index, [deleted('bread'), renamed(notes, 'Ideas')]);
     // A source that follows the index as built, as the queue of vectors does.
     const source = {
       nearest: (

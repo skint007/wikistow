@@ -28,7 +28,7 @@ function harness({ online = true }: { online?: boolean } = {}) {
       }),
     keptPages: (index: unknown) => ({ from: index }),
     updateIndex: async (_ctx: unknown, index: unknown) => index,
-    asQueued: (_ctx: unknown, index: unknown) => index,
+    asQueued: (index: unknown) => index,
     readWikilinksHere: () => [],
   };
   const tools = {
@@ -284,7 +284,7 @@ describe('the phone’s search index and the changes waiting', () => {
         indexSpaces: () => new Promise((resolve) => builds.push(resolve)),
         keptPages: (index: unknown) => (kept.push(index), { from: index }),
         updateIndex: async (_ctx: unknown, index: unknown) => index,
-        asQueued: (_ctx: unknown, built: { name: string }, waiting: string[]) =>
+        asQueued: (built: { name: string }, waiting: string[]) =>
           waiting.length === 0 ? built : { name: `${built.name} but ${waiting.join(', ')}` },
         readWikilinksHere: () => [],
       },

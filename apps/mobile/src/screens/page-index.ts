@@ -128,8 +128,6 @@ export class PhoneIndex {
         for (const id of this.#tools().ctx.keptContent?.spaceIds() ?? []) this.#seen.add(id);
         this.#set({ ...this.#shown, keptRuns: this.#shown.keptRuns + 1 });
         this.#changed();
-        // The trees kept say where the changes waiting put pages.
-        void this.#place();
       }) ?? (() => {}),
       now.ctx.keptContent?.queue.subscribe(() => {
         this.#changed();
@@ -264,8 +262,7 @@ export class PhoneIndex {
     await this.#readEntries();
     const { indexing } = this.#shown;
     if (this.#ended || indexing?.state !== 'ready') return;
-    const { ctx, library } = this.#tools();
-    const index = library.asQueued(ctx, indexing.built, this.#entries);
+    const index = this.#tools().library.asQueued(indexing.built, this.#entries);
     if (index !== indexing.index) this.#set({ ...this.#shown, indexing: { ...indexing, index } });
   }
 
@@ -361,7 +358,7 @@ export class PhoneIndex {
             ...this.#shown,
             indexing: {
               state: 'ready',
-              index: library.asQueued(opened, built, this.#entries),
+              index: library.asQueued(built, this.#entries),
               built,
               builtAt,
               startedAt,

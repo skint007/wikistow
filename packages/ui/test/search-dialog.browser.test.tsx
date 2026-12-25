@@ -67,6 +67,8 @@ const RECIPES = FolderId.parse('recipes');
 /** An index of pages by title, each with its Markdown. */
 function indexOf(pages: Record<string, string>) {
   const index = new searchOperations.PageIndex();
+  const folder = { id: RECIPES, parentId: null, permissionVersion: 1, position: null };
+  index.addTree(SPACE, { space: null, shares: [], folders: [{ ...folder, metadata: null }] });
   for (const [title, markdown] of Object.entries(pages)) {
     const id = title.toLowerCase().replace(/\W+/g, '-');
     index.add(

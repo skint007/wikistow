@@ -286,6 +286,38 @@ describe('a search index', () => {
     expect((await search.updateIndex(bob.ctx, index, { spaces: 'all' })).size).toBe(0);
   });
 
+  it('holds each space’s folders as listed, which changes waiting on the device apply to (#1312)', async () => {
+    const { alice, lib } = await shared();
+    const index = await search.indexSpaces(alice.ctx);
+    const folderId = await spaceOperations.createFolder(alice.ctx, {
+      spaceId: lib.spaceId,
+      parentId: null,
+      name: 'Made since',
+    });
+    const move: queueOperations.QueueEntry = {
+      kind: 'move',
+      id: lib.page.pageId,
+      node: 'page',
+      spaceId: lib.spaceId,
+      name: '',
+      parentId: folderId,
+      failure: null,
+      at: 1,
+    };
+    const placeOf = (from: search.PageIndex) =>
+      search.asQueued(from, [move]).page(lib.spaceId, lib.page.pageId);
+    expect(placeOf(index)).toEqual(index.page(lib.spaceId, lib.page.pageId));
+    // No page is in it: only the folders listed again say it is there.
+    const next = await search.updateIndex(alice.ctx, index, { spaces: [lib.spaceId] });
+    expect(held(next)).toEqual(held(index));
+    for (const built of [next, await search.indexSpaces(alice.ctx)]) {
+      expect(placeOf(built)).toMatchObject({ parentId: folderId, folderIds: [folderId] });
+      expect(placeOf(built)?.path.at(-1)).toBe('Made since');
+    }
+    // Listed the same again, it is the same index.
+    expect(await search.updateIndex(alice.ctx, next, { spaces: [lib.spaceId] })).toBe(next);
+  });
+
   it('drops what a key declined since signed, as it is updated, the rest not opened again (#1345)', async () => {
     const { alice, ed, lib } = await shared();
     await pages.editDraft(ed.ctx, lib.page, { markdown: `ed’s words ${DRAFT_ONLY}` });
