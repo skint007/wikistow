@@ -158,20 +158,22 @@ async function openDelete(ctx: ClientContext, made: PageId) {
   document.body.append(container);
   const root = createRoot(container);
   const done = vi.fn();
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <Waits />
-        <DeletePageDialog
-          page={{ spaceId: SPACE, pageId: made }}
-          title="Made here"
-          open
-          onOpenChange={() => {}}
-          onDone={done}
-        />
-      </QueryClientProvider>,
-    ),
-  );
+  const show = (pageId: PageId) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Waits />
+          <DeletePageDialog
+            page={{ spaceId: SPACE, pageId }}
+            title="Made here"
+            open
+            onOpenChange={() => {}}
+            onDone={done}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  await show(made);
   cleanups.push(() => {
     act(() => root.unmount());
     container.remove();
@@ -183,7 +185,7 @@ async function openDelete(ctx: ClientContext, made: PageId) {
         .find((button) => button.textContent === 'Move to trash')!
         .click(),
     );
-  return { queryClient, done, press, said: () => dialog().textContent, container };
+  return { queryClient, done, show, press, said: () => dialog().textContent, container };
 }
 
 it('the desktop’s Delete and Publish still see what waits when the queue can’t be listed again', async () => {
@@ -236,4 +238,26 @@ it('the desktop’s store lists nothing where it can’t list, but tells who ask
   await expect(listOrFail(store.queue)).rejects.toThrow('EBUSY');
   await expect(listOrFail(store.items)).rejects.toThrow('EBUSY');
   expect(await queue.bases([DRAFTED])).toEqual(new Map([[DRAFTED, 'drafted-r1']]));
+});
+
+it('takes a tick to drop changes only for the page it was made on (#1600)', async () => {
+  const { store } = desktopStore();
+  const { ctx } = await session(store);
+  const { queue } = ctx.keptContent!;
+  const second = PageId.parse('second-page');
+  await queue.saveDraft({
+    page: { spaceId: SPACE, pageId: second },
+    basedOn: RevisionId.parse('second-r1'),
+    region: { kind: 'owner' },
+    payload: newPayload({ title: 'Second', markdown: 'Typed here too' }),
+    seen: null,
+  });
+  const { show } = await openDelete(ctx, DRAFTED);
+  const box = () => document.querySelector<HTMLInputElement>('dialog input[type="checkbox"]');
+  await expect.poll(() => box()?.checked).toBe(false);
+  await act(async () => box()!.click());
+  expect(box()!.checked).toBe(true);
+  // The sidebar's one dialog, opened for another page.
+  await show(second);
+  await expect.poll(() => box()?.checked).toBe(false);
 });

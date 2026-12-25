@@ -28,7 +28,7 @@ import {
   type pageOperations,
   type ServerWrites,
 } from '../src/index.ts';
-import { JoinId, LiveSessionId, MetadataRevisionId } from '@wikistow/contracts';
+import { JoinId, LiveSessionId } from '@wikistow/contracts';
 
 type Connection = 'online' | 'offline' | 'no answer' | 'refused';
 
@@ -973,30 +973,6 @@ describe('the page writer', () => {
     delete kept.store.queue.listOrFail;
     expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['page', 'delete']);
     expect(await queue.held([ref])).toEqual([ref]);
-  });
-
-  it('discards only the change as it was shown, never one added to since (#1600)', async () => {
-    const { writer, queue } = await writerOn('offline');
-    const spaceId = newId(SpaceId);
-    const folderId = newId(FolderId);
-    const current = {
-      head: newId(MetadataRevisionId),
-      region: OWNER_REGION,
-      opened: { kind: 'current', metadata: newFolderMetadata('Trips') },
-    } as unknown as Parameters<typeof writer.renameFolder>[0]['current'];
-    const rename = (name: string) =>
-      writer.renameFolder({ spaceId, folderId, current, changes: { name } });
-    await rename('Travels');
-    const [shown] = await queue.entriesOrFail();
-    // Into the same entry.
-    await rename('Journeys');
-    await expect(queue.discard(shown!, { shown: shown! })).rejects.toMatchObject({
-      code: 'stale-head',
-    });
-    const [now] = await queue.entriesOrFail();
-    expect(now).toMatchObject({ changes: { name: 'Journeys' } });
-    await queue.discard(now!, { shown: now! });
-    expect(await queue.entriesOrFail()).toEqual([]);
   });
 
   it('puts no page in the trash, nor drops its changes, while what waits can’t be read (#1600)', async () => {

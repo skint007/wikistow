@@ -53,11 +53,14 @@ const goneText = (entry: Entry): string => shellText(`offlineNote.gone.${goneKey
 export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const { t } = useT('shell');
   const queryClient = useQueryClient();
-  const { data: entries } = useQuery(queueQuery(ctx));
+  const { data: entries, isError: unread } = useQuery(queueQuery(ctx));
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const { error, run } = useAction();
   const [saving, setSaving] = useState<queueOperations.QueuedPage | null>(null);
-  const stopped = entries?.filter((entry) => entry.failure !== null) ?? [];
+  // Not from a list kept since a read that failed: what it shows may have been
+  // typed over, renamed or published again since, and its buttons act on what
+  // waits now (#1600). It shows again once the queue is read.
+  const stopped = unread ? [] : (entries?.filter((entry) => entry.failure !== null) ?? []);
   const queue = queueChoices(ctx);
   if (stopped.length === 0 || !queue) return null;
   const conflicts = stopped.filter(
@@ -76,17 +79,6 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const act = (work: () => Promise<unknown>) =>
     run(async () => {
       await work();
-    });
-  // Only what it shows, never what was typed, renamed or published here since
-  // this list was read. Then the list is read again: it may be from before a
-  // read that failed, and one gone already tells of no change (#1600).
-  const discard = (entry: Entry) =>
-    act(async () => {
-      try {
-        await queue.discard(entry, { shown: entry });
-      } finally {
-        void queryClient.invalidateQueries(queueQuery(ctx));
-      }
     });
 
   return (
@@ -130,7 +122,11 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                   <Button size="sm" variant="ghost" onClick={() => void act(() => copy(entry))}>
                     {t('offlineNote.copy')}
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => void discard(entry)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void act(() => queue.discard(entry))}
+                  >
                     {t('offlineNote.discard')}
                   </Button>
                 </div>
@@ -145,7 +141,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
           ctx={ctx}
           entry={entry}
           onMine={(theirs) => void act(() => queue.renameOnTop(entry.id, theirs))}
-          onTheirs={() => void discard(entry)}
+          onTheirs={() => void act(() => queue.discard(entry))}
         />
       ))}
       {others.map((entry) => (
@@ -184,7 +180,11 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                   {t('offlineNote.tryAgain')}
                 </Button>
               )}
-              <Button size="sm" variant="outline" onClick={() => void discard(entry)}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void act(() => queue.discard(entry))}
+              >
                 {t('offlineNote.ok')}
               </Button>
             </div>
@@ -207,7 +207,11 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                   {t('offlineNote.copy')}
                 </Button>
               )}
-              <Button size="sm" variant="ghost" onClick={() => void discard(entry)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void act(() => queue.discard(entry))}
+              >
                 {t('offlineNote.discard')}
               </Button>
             </div>
