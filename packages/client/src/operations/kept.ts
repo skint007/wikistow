@@ -284,23 +284,25 @@ const indexOpens = async (store: KeptStore, sealer: KeptSealer) => {
 };
 
 /**
- * Whether the pages kept are still under one of the earlier keys, for
- * `sealKeptAgain` to move. An index that can't be read for now may be.
+ * Whether, of the items `listed`, the pages kept are still under one of the
+ * earlier keys, for `sealKeptAgain` to move. An index that can't be read for
+ * now may be.
  */
 async function pagesUnderEarlier(
   store: KeptStore,
+  listed: ReadonlySet<string>,
   {
-    to,
     installationId,
     retired,
-  }: { to: KeptSealer; installationId: InstallationId; retired: readonly PrivateIdentity[] },
+  }: { installationId: InstallationId; retired: readonly PrivateIdentity[] },
 ): Promise<boolean> {
-  if (await indexOpens(store, to)) return false;
   for (const key of retired) {
     const from = keptSealer({ identity: key, installationId });
     const name = from.name(INDEX);
-    const sealed = await store.items.read(name).catch(() => 'unread' as const);
-    if (sealed === 'unread' || (sealed && from.open(name, sealed))) return true;
+    if (!listed.has(name)) continue;
+    // Listed and read as missing is a failed read too.
+    const sealed = await store.items.read(name).catch(() => null);
+    if (!sealed || from.open(name, sealed)) return true;
   }
   return false;
 }
@@ -334,29 +336,37 @@ export async function sealKeptAgain(
   if (retired.length === 0) return;
   const to = keptSealer({ identity, installationId });
   await store.exclusive(async () => {
-    // Within the keeper's turn: a run still under way under the earlier key
-    // reads what queued changes are based on as it writes each space, and
-    // would take one sealed again for none (#1553).
-    const strict = await pagesUnderEarlier(store, { to, installationId, retired });
-    const unread = new Set<string>();
+    const sealedAgain = await indexOpens(store, to);
+    // One listing for all that moves the pages, so what it leaves out never moves.
+    const listed = new Set(sealedAgain ? [] : (await store.items.list()).map((item) => item.name));
+    const strict = await pagesUnderEarlier(store, listed, { installationId, retired });
+    // How many of the passes couldn't read each change.
+    const unread = new Map<string, number>();
+    const startAgain = () => store.items.remove([to.name(UNREAD)]).catch(() => {});
     try {
+      // Within the keeper's turn: a run still under way under the earlier key
+      // reads what queued changes are based on as it writes each space, and
+      // would take one sealed again for none (#1553).
       for (const key of [...retired].reverse()) {
         const from = keptSealer({ identity: key, installationId });
         const left = await store.queueExclusive(() => sealQueueAgain(store, { from, to, strict }));
-        for (const name of left) unread.add(name);
+        for (const name of left) unread.set(name, (unread.get(name) ?? 0) + 1);
       }
-    } finally {
-      // Everything was read, or the run stops for another reason: the runs
-      // before no longer count as in a row.
-      if (strict && unread.size === 0) {
-        await store.items.remove([to.name(UNREAD)]).catch(() => {});
+    } catch (error) {
+      // Stopped for another reason: the runs before no longer count as in a row.
+      if (strict) await startAgain();
+      throw error;
+    }
+    if (strict) {
+      // One a pass could read isn't held for good, though it may be one of the
+      // key whose pass couldn't.
+      const read = [...unread.values()].some((passes) => passes < retired.length);
+      if (unread.size === 0 || read) await startAgain();
+      if (read || (unread.size > 0 && (await stillHeld(store, to, [...unread.keys()], now)))) {
+        throw new KeptReadFailed();
       }
     }
-    if (strict && unread.size > 0 && (await stillHeld(store, to, [...unread], now))) {
-      throw new KeptReadFailed();
-    }
-    if (await indexOpens(store, to)) return;
-    const listed = new Set((await store.items.list()).map((item) => item.name));
+    if (sealedAgain) return;
     for (const key of [...retired].reverse()) {
       const from = keptSealer({ identity: key, installationId });
       const read = async (what: string) => {

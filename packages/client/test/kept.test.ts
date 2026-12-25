@@ -1194,8 +1194,8 @@ describe('after replacing keys (section 4.6)', () => {
     const HOUR = 60 * 60 * 1000;
     const START = Date.parse('2026-12-25T08:00:00.000Z');
 
-    /** A page kept under a first key, a change to it queued, and that change held. */
-    async function replaced() {
+    /** A page kept under a first key, a change to it queued, and that change held; with `older`, a key from before. */
+    async function replaced(older?: PrivateIdentity) {
       const first = person();
       const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
       const store = memoryKeptStore();
@@ -1222,7 +1222,8 @@ describe('after replacing keys (section 4.6)', () => {
         if (held.has(name)) throw new Error('Held by another program');
         return read(name);
       };
-      const who = { identity: second, installationId, retired: [first] };
+      const retired = older ? [older, first] : [first];
+      const who = { identity: second, installationId, retired };
       /**
        * A session opening `hours` after the first: whether the pages are under
        * the second key then. If not, they are all still under the first.
@@ -1306,6 +1307,43 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await opens(24)).toBe(false);
       expect(await opens(25)).toBe(false);
       expect(await opens(48)).toBe(true);
+    });
+
+    it('counts from the start again once a pass for either of two earlier keys read it', async () => {
+      const { store, held, change, opens } = await replaced(person());
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      const read = store.queue.read.bind(store.queue);
+      let reads = 0;
+      store.queue.read = async (name) => {
+        // Held as the first pass reads it, and read by the second.
+        if (name === change.name && ++reads === 2) held.clear();
+        return read(name);
+      };
+      expect(await opens(24)).toBe(false);
+      expect(reads).toBeGreaterThan(1);
+      store.queue.read = read;
+      held.add(change.name);
+      expect(await opens(25)).toBe(false);
+      expect(await opens(26)).toBe(false);
+      expect(await opens(49)).toBe(true);
+    });
+
+    it('stops while the earlier index is listed but reads as missing', async () => {
+      const { store, first, opens } = await replaced();
+      const name = keptSealer({ identity: first, installationId }).name('index');
+      const read = store.items.read.bind(store.items);
+      let missing = true;
+      store.items.read = async (item) => {
+        // Missing once, and there as the pages would move.
+        if (item === name && missing) {
+          missing = false;
+          return null;
+        }
+        return read(item);
+      };
+      expect(await opens(0)).toBe(false);
+      expect(missing).toBe(false);
     });
 
     it('counts each change apart', async () => {
