@@ -95,15 +95,13 @@ describe('access the server took away', () => {
     expect(both?.versions.map((each) => each.id).sort()).toEqual(['draft-1', 'pub-1']);
   });
 
-  it('hides what the server took away though the changes waiting can’t be read (#1552)', async () => {
+  it('hides what the server took away though its change waiting can’t be read (#1552)', async () => {
     const versionsOf = (spaces: Map<SpaceId, KeptSpace>) =>
       spaces
         .get(SPACE)!
         .pages.get(SHARED)
         ?.versions.map((each) => each.id);
-    const unread = async () => {
-      throw new Error('A change kept on this device couldn’t be read just now');
-    };
+    const unread = async () => new Map([[SHARED, 'unread' as const]]);
     const { kept, ctx, spaces, ids } = keptWith(listed());
     const bases = kept.queue.bases.bind(kept.queue);
     kept.queue.bases = unread;

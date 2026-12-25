@@ -568,21 +568,31 @@ describe('keeping pages for offline', () => {
         (server.trees.get(spaceId) ?? []).filter((page) => page.id !== taken.pageId),
       );
       fails = true;
-      await expect(keep()).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
-      // What the server says is kept: nothing taken away shows, even in a
-      // session opened before a run can read the queue. Nothing goes yet.
+      await keep();
+      // Only the page whose change it is keeps what it had, its base with it:
+      // what was taken away goes at once, for a session opened now too.
       const next = await session(identity, store);
       const { tree } = next.keptContent?.space(spaceId) ?? {};
       expect(tree && next.keptContent?.shownPages(tree).map((page) => page.draftHead)).toEqual([
         theirs,
       ]);
-      expect(() => keptOperations.keptPageInfo(next, taken.pageId)).toThrow(keptOperations.NotKept);
-      expect(next.keptContent?.hasVersion(taken.draft.revisionId)).toBe(true);
       expect(next.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+      expect(next.keptContent?.hasVersion(taken.draft.revisionId)).toBe(false);
+      if (how === 'fails to be listed') {
+        // What shows the queue shows none of it, and what decides by it waits.
+        expect(await next.keptContent?.queue.entries()).toEqual([]);
+        await expect(next.keptContent?.queue.movesWaiting(spaceId)).rejects.toThrow(
+          'couldn’t be read',
+        );
+      }
+      // Read again, and the change resolved, its base goes too.
       fails = false;
       await keep();
       expect(ctx.keptContent?.hasVersion(draft.revisionId)).toBe(true);
-      expect(ctx.keptContent?.hasVersion(taken.draft.revisionId)).toBe(false);
+      const entry = await ctx.keptContent?.queue.entry(pageId);
+      if (entry) await ctx.keptContent?.queue.discard(entry);
+      await keep();
+      expect(ctx.keptContent?.hasVersion(draft.revisionId)).toBe(false);
     });
   }
 

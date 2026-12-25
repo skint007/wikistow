@@ -1126,12 +1126,15 @@ export class OfflineQueue {
     return this.#entries({ lenient: true });
   }
 
-  // Every entry, in the order made. One that can't be read for now fails
-  // the lot (`QueueReadFailed`), unless `lenient`.
+  // Every entry, in the order made. One that can't be read for now, or a
+  // queue that can't be listed, fails the lot (`QueueReadFailed`), unless
+  // `lenient`.
   async #entries({ lenient = false } = {}): Promise<QueueEntry[]> {
-    const names = (await this.#store.queue.list())
-      .map((item) => item.name)
-      .filter((name) => name.startsWith(ENTRY));
+    const items = await this.#store.queue.list().catch((cause: unknown) => {
+      if (lenient) return [];
+      throw new QueueReadFailed({ cause });
+    });
+    const names = items.map((item) => item.name).filter((name) => name.startsWith(ENTRY));
     const entries = await Promise.all(
       names.map((name) => (lenient ? orNone(this.#read(name)) : this.#read(name))),
     );
@@ -3797,27 +3800,35 @@ export class OfflineQueue {
   }
 
   /**
-   * The versions the queue's drafts are based on, by page: the keeper keeps
-   * them, with their files, until their change is resolved (decision 3). A
-   * change that can't be read for now, one still listed that reads as
-   * missing too, fails it (`QueueReadFailed`), never counting as none.
+   * The versions the drafts waiting for `pages` are based on, by page: the
+   * keeper keeps them, with their files, until their change is resolved
+   * (decision 3). `'unread'` for a page whose own draft is there but can't
+   * be read for now, which may be based on any version kept of it (#1552):
+   * its item is named after the page, so what can't be read of one says
+   * nothing of the others.
    */
-  async bases(): Promise<Map<PageId, RevisionId>> {
+  async bases(pages: Iterable<PageId>): Promise<Map<PageId, RevisionId | 'unread'>> {
     const { queue } = this.#store;
-    const bases = new Map<PageId, RevisionId>();
-    try {
-      for (const { name } of await queue.list()) {
-        if (!name.startsWith(ENTRY)) continue;
-        const sealed = await queue.read(name);
-        // Gone since it was listed, or, still listed, not read this time.
-        if (!sealed && (await queue.list()).some((item) => item.name === name)) {
-          throw new QueueReadFailed();
-        }
-        const entry = this.#entryIn(name, sealed);
-        if (entry?.kind === 'page' && entry.basedOn) bases.set(entry.id, entry.basedOn);
+    const names = () =>
+      queue.list().then(
+        (items) => new Set(items.map((item) => item.name).filter((n) => n.startsWith(ENTRY))),
+        () => null,
+      );
+    const bases = new Map<PageId, RevisionId | 'unread'>();
+    // Not to be listed for now: each page's is looked for by its name.
+    const listed = await names();
+    if (listed?.size === 0) return bases;
+    for (const pageId of pages) {
+      const name = this.#entryName({ kind: 'page', id: pageId });
+      if (listed && !listed.has(name)) continue;
+      const sealed = await queue.read(name).catch(() => 'unread' as const);
+      // Listed, and read as missing: gone since, unless it is still there.
+      if (sealed === 'unread' || (!sealed && listed && (await names())?.has(name) !== false)) {
+        bases.set(pageId, 'unread');
+        continue;
       }
-    } catch (error) {
-      throw error instanceof QueueReadFailed ? error : new QueueReadFailed({ cause: error });
+      const entry = this.#entryIn(name, sealed);
+      if (entry?.kind === 'page' && entry.basedOn) bases.set(pageId, entry.basedOn);
     }
     return bases;
   }

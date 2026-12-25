@@ -875,8 +875,7 @@ const CHUNK = 100;
  * with `KeepingStopped` if the vault locks, access changes (the revision
  * cache is cleared) or `signal` aborts, with `KeptReadFailed` if what's kept
  * can't be read for now, and with the server's error if a request fails;
- * what it kept by then stays. One that couldn't read a change queued ends
- * so too, once done, having let no version go: the next lets go. Does nothing without
+ * what it kept by then stays. Does nothing without
  * `ctx.keptContent`.
  */
 export async function keep(
@@ -912,24 +911,20 @@ export async function keep(
     // queued changes need, each with only the version its change is based on.
     // Read in the queue's own turn, held until the space is written, so a
     // change saved while the server was asked counts (#1553). Nothing in
-    // `write` may ask the server: a change being saved waits for it. A change
-    // that can't be read for now stops nothing the server says, as a page
-    // taken away: every version kept stays, for a run that can read it (#1552).
-    let unread: KeptReadFailed | null = null;
+    // `write` may ask the server: a change being saved waits for it. A page
+    // whose change can't be read for now keeps every version it had, until a
+    // run that can read it (#1552); what the server lists is written all the
+    // same, so what it took away is hidden.
     const holdingBases = (spaceId: SpaceId, write: (needed: KeptPage[]) => Promise<void>) =>
       kept.store.queueExclusive(async () => {
-        const bases = await kept.queue.bases().catch((cause: unknown) => {
-          unread = new KeptReadFailed({ cause });
-          return null;
-        });
+        const before = kept.space(spaceId)?.pages ?? new Map<PageId, KeptPage>();
+        const bases = await kept.queue.bases(before.keys());
         live();
-        const before = [...(kept.space(spaceId)?.pages.values() ?? [])];
-        const needed = before.flatMap((page) => {
-          const base = bases?.get(page.pageId);
-          const versions = bases
-            ? page.versions.filter((version) => version.id === base)
-            : page.versions;
-          return versions.length > 0 ? [{ ...page, versions }] : [];
+        const needed = [...bases].flatMap(([pageId, base]) => {
+          const page = before.get(pageId);
+          const versions =
+            page?.versions.filter((version) => base === 'unread' || version.id === base) ?? [];
+          return page && versions.length > 0 ? [{ ...page, versions }] : [];
         });
         await write(needed);
       });
@@ -990,7 +985,6 @@ export async function keep(
     }
     live();
     await kept.collect();
-    if (unread) throw unread;
   });
 }
 
