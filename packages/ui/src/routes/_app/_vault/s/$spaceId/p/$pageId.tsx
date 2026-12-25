@@ -1838,6 +1838,12 @@ function Pills({
       : 'bg-status-draft text-status-draft-foreground';
   return (
     <div className="flex flex-wrap gap-2 text-[12.5px] font-bold">
+      {/* With no publication to turn to, no pill says the page isn't on its draft (#1331). */}
+      {older && !pills.some((pill) => pill.kind === 'published') && (
+        <span className="rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground ring-[1.5px] ring-current ring-inset">
+          {t('page.olderVersion')}
+        </span>
+      )}
       {pills.map((pill) => {
         const label = pill.kind === 'published' && older ? t('page.olderVersion') : pill.label;
         if (pill.kind === 'not-published' || ('current' in pill && pill.current && !older)) {

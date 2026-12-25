@@ -72,9 +72,10 @@ export const isUnpublishedCopy = (viewer: Viewer, heads: PageHeads) =>
 
 /**
  * What the page shows: the draft when it is asked for (`requested.view`),
- * or for an editor of a page not published; an unpublished copy's last
- * publication for its editors; else the publication, or nothing for a
- * reader of a page not published. Its pills are worded by `say`.
+ * or for an editor of a page not published, unless a version of it is
+ * (`requested.rev`), which they see with the draft a pill away (#1331); an
+ * unpublished copy's last publication for its editors; else the
+ * publication, or nothing for a reader of a page not published. Its pills are worded by `say`.
  */
 export function pageView<Text>({
   viewer,
@@ -104,7 +105,17 @@ export function pageView<Text>({
   // Readers see publications only; a page never published, or unpublished,
   // doesn't exist for them.
   const wantsDraft =
-    editor && heads.draftHead !== null && (requested.view === 'draft' || !published);
+    editor &&
+    heads.draftHead !== null &&
+    (requested.view === 'draft' || (!published && requested.rev === undefined));
+  // An editor's pill for a page readers don't see: unpublished, though it
+  // was published before, or never published.
+  const notPublished: PillOf<Text> = {
+    kind: 'not-published',
+    ...(n > 0
+      ? { label: say('unpublished', n), hint: say('unpublishedHint', n) }
+      : { label: say('notYet', n), hint: say('notYetHint', n) }),
+  };
   if (wantsDraft && heads.draftHead) {
     return {
       found: true,
@@ -113,15 +124,7 @@ export function pageView<Text>({
       older: false,
       pills: [
         { kind: 'draft', label: say('draft', n), current: true },
-        published
-          ? publishedPill(false)
-          : {
-              kind: 'not-published',
-              // Unpublished: readers don't see it, though it was published before.
-              ...(n > 0
-                ? { label: say('unpublished', n), hint: say('unpublishedHint', n) }
-                : { label: say('notYet', n), hint: say('notYetHint', n) }),
-            },
+        published ? publishedPill(false) : notPublished,
       ],
       actions: { edit: false, publish: viewer.canPublish, done: published !== null, detach: false },
     };
@@ -143,6 +146,21 @@ export function pageView<Text>({
         },
       ],
       actions: { edit: false, publish: false, done: false, detach: viewer.canPublish },
+    };
+  }
+  // One of its versions from before it was unpublished, as History's View opens it.
+  if (!published && editor && heads.draftHead !== null && requested.rev !== undefined) {
+    return {
+      found: true,
+      view: 'published',
+      revision: requested.rev,
+      older: true,
+      pills: [
+        { kind: 'draft', label: say('draft', n), current: false },
+        // It was published, whatever the count says, which isn't known offline.
+        { kind: 'not-published', label: say('unpublished', n), hint: say('unpublishedHint', n) },
+      ],
+      actions: { edit: true, publish: false, done: false, detach: false },
     };
   }
   if (!published) return { found: false };
