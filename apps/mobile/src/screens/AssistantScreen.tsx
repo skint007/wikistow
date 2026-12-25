@@ -1119,7 +1119,7 @@ function Composer({
         <TextInput
           testID="assistant-message"
           accessibilityLabel={w.message}
-          style={styles.input}
+          style={[styles.input, changed && styles.shorter]}
           value={text}
           onChangeText={(typed) => {
             // Typing is someone using the app, for locking when idle.
@@ -1209,6 +1209,8 @@ const useStyles = themed((colors) => ({
   },
   including: { borderColor: colors.primary },
   sendLine: { flexDirection: 'row', alignItems: 'flex-end', gap: space.small },
+  // Beside the line on where messages go now, so Send stays above the keyboard.
+  shorter: { maxHeight: 80 },
   input: {
     flex: 1,
     minHeight: 40,
