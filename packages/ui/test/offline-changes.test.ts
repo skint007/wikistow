@@ -8,7 +8,13 @@ import {
 import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { discardSeen, followQueue, onSent, publishTryOf } from '../src/data/offline-changes.ts';
+import {
+  discardSeen,
+  followQueue,
+  onSent,
+  publishTryOf,
+  queueQuery,
+} from '../src/data/offline-changes.ts';
 import { searchIndexKey, trashQuery, treeQuery } from '../src/data/queries.ts';
 
 vi.mock(import('../src/data/content-changed.ts'), () => ({
@@ -65,6 +71,24 @@ describe('following the queue', () => {
     expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId });
     expect(keepChanged).toHaveBeenCalledWith(ctx, { spaces: [spaceId] });
     expect(sessions).toEqual([]);
+  });
+
+  it('reads the queue again when it changes during its first read (#1312)', async () => {
+    const queryClient = new QueryClient();
+    const reads = [Promise.withResolvers<unknown[]>(), Promise.withResolvers<unknown[]>()];
+    let asked = 0;
+    const queue = { entries: () => reads[asked++]!.promise };
+    const reading = { keptContent: { queue } } as unknown as ClientContext;
+    const waiting = new QueryObserver(queryClient, queueQuery(reading));
+    const stop = waiting.subscribe(() => {});
+    expect(asked).toBe(1);
+    // Another tab deletes a page once this read has listed the queue.
+    followQueue(queryClient, reading, { kind: 'changed', spaceId, id: pageId });
+    reads[0]!.resolve([]);
+    await vi.waitFor(() => expect(asked).toBe(2));
+    reads[1]!.resolve(['the delete']);
+    await vi.waitFor(() => expect(waiting.getCurrentResult().data).toEqual(['the delete']));
+    stop();
   });
 
   it('loads the trash again when a delete lands during its first load (#1497)', async () => {

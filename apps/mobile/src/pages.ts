@@ -48,6 +48,8 @@ export interface PagesLibrary {
   indexSpaces: typeof searchOperations.indexSpaces;
   /** An index with drafts saved since, as those waiting on this phone (`updateIndex`). */
   updateIndex: typeof searchOperations.updateIndex;
+  /** An index as the tree shows its pages with the changes waiting on this phone (`asQueued`, #1312). */
+  asQueued: typeof searchOperations.asQueued;
   /** What an index read, by version, for the next build to take again (`keptPages`). */
   keptPages: typeof searchOperations.keptPages;
   /** The links a page's text holds, which the index keeps for query tables and Linked from. */

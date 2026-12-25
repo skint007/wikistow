@@ -4,7 +4,7 @@
 // here from the Search tab, which built it alone.
 import { useFocusEffect } from '@react-navigation/native';
 import type { QueryClient } from '@tanstack/react-query';
-import type { searchOperations } from '@wikistow/client';
+import type { queueOperations, searchOperations } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { useCallback, useSyncExternalStore } from 'react';
@@ -24,7 +24,10 @@ export type Indexing =
   | { state: 'building' }
   | {
       state: 'ready';
+      /** As the tree shows its pages with the changes waiting on this phone (`asQueued`): what is read. */
       index: PageIndex;
+      /** As built, which the changes waiting move nothing in. */
+      built: PageIndex;
       builtAt: number;
       /** When its build began, by the clock, and the spaces kept then: what's kept after holds against it. */
       startedAt: number;
@@ -73,6 +76,10 @@ export class PhoneIndex {
   #naming: AbortController | null = null;
   // The index last built, whose pages the next build takes again (`keptPages`).
   #last: PageIndex | null = null;
+  // The changes waiting on this phone, as last read, and which read that was.
+  #entries: readonly queueOperations.QueueEntry[] = [];
+  #entriesRead = 0;
+  #reads = 0;
   #running = false;
   #again = false;
   #wanted = 0;
@@ -122,7 +129,11 @@ export class PhoneIndex {
         this.#set({ ...this.#shown, keptRuns: this.#shown.keptRuns + 1 });
         this.#changed();
       }) ?? (() => {}),
-      now.ctx.keptContent?.queue.subscribe(() => this.#changed()) ?? (() => {}),
+      now.ctx.keptContent?.queue.subscribe(() => {
+        this.#changed();
+        // At once: a page just deleted here isn't found until the next build.
+        void this.#place();
+      }) ?? (() => {}),
       onWithdrawn(() => this.#changed()),
       // Online again, or not: built from the server, or from what's kept.
       now.connection.subscribe(() => this.#changed()),
@@ -232,6 +243,29 @@ export class PhoneIndex {
     return shown as PageIndex;
   }
 
+  /** Read the changes waiting on this phone. The latest read holds, whichever ends last. */
+  async #readEntries() {
+    const read = ++this.#reads;
+    const entries = await this.#tools()
+      .ctx.keptContent?.queue.entries()
+      .catch(() => null);
+    if (read < this.#entriesRead) return;
+    this.#entriesRead = read;
+    this.#entries = entries ?? [];
+  }
+
+  /**
+   * Show the index built with its pages where the changes waiting put them
+   * now (`asQueued`, #1312), without building it again.
+   */
+  async #place() {
+    await this.#readEntries();
+    const { indexing } = this.#shown;
+    if (this.#ended || indexing?.state !== 'ready') return;
+    const index = this.#tools().library.asQueued(indexing.built, this.#entries);
+    if (index !== indexing.index) this.#set({ ...this.#shown, indexing: { ...indexing, index } });
+  }
+
   #changed() {
     this.#changes += 1;
     this.#stale = true;
@@ -303,25 +337,36 @@ export class PhoneIndex {
       const saved = drafts.filter(
         (draft) => built.page(draft.spaceId, draft.pageId)?.revisionId === draft.basedOn,
       );
-      return saved.length === 0
-        ? built
-        : library.updateIndex(
-            opened,
-            built,
-            { spaces: [], saved },
-            { signal: stop.signal, readLinks, readHeadings },
-          );
+      const typed =
+        saved.length === 0
+          ? built
+          : await library.updateIndex(
+              opened,
+              built,
+              { spaces: [], saved },
+              { signal: stop.signal, readLinks, readHeadings },
+            );
+      await this.#readEntries();
+      return typed;
     })()
       .then(
-        (index) => {
+        (built) => {
           if (stop.signal.aborted) return;
-          this.#last = index;
+          this.#last = built;
           this.#covers = covers;
           this.#set({
             ...this.#shown,
-            indexing: { state: 'ready', index, builtAt, startedAt, keptThen, fromKept },
+            indexing: {
+              state: 'ready',
+              index: library.asQueued(built, this.#entries),
+              built,
+              builtAt,
+              startedAt,
+              keptThen,
+              fromKept,
+            },
           });
-          this.#readHeadings(index);
+          this.#readHeadings(built);
         },
         (error: unknown) => {
           if (stop.signal.aborted) return;
