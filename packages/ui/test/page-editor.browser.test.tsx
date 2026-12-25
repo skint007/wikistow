@@ -1,6 +1,6 @@
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { EditorView } from '@codemirror/view';
-import { TextSelection } from '@milkdown/kit/prose/state';
+import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
@@ -343,9 +343,10 @@ describe('the page editor', () => {
     pasteIn(editor, LONG);
     const code = sourceView(m);
     if (!code) throw new Error('No source editor');
-    act(() =>
-      code.dispatch({ changes: { from: code.state.doc.length, insert: `\n${SOURCE_ONLY}` } }),
-    );
+    act(() => {
+      code.focus();
+      code.dispatch({ changes: { from: code.state.doc.length, insert: `\n${SOURCE_ONLY}` } });
+    });
     await m.handle.settled?.();
     expect(m.handle.read()).toBe(`One\n\n${SOURCE_ONLY}${LONG}\n`);
     expect(code.state.doc.toString()).toBe(`One\n\n${SOURCE_ONLY}${LONG}\n`);
@@ -361,41 +362,6 @@ describe('the page editor', () => {
     await m.handle.settled?.();
     expect(m.handle.read()).toBe(`Start\n${LONG}\n`);
     expect(m.changes.at(-1)).toBe(`Start\n${LONG}\n`);
-  });
-
-  it('adds a link from the toolbar’s form once text given meanwhile is in (#1317)', async () => {
-    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
-    act(() => m.container.querySelector<HTMLElement>('button[aria-label="Link"]')?.click());
-    const field = await expect
-      .poll(() => document.querySelector<HTMLInputElement>('input[id$="-link-href"]'))
-      .not.toBeNull()
-      .then(() => document.querySelector<HTMLInputElement>('input[id$="-link-href"]'));
-    if (!field) throw new Error('No link form');
-    await userEvent.fill(field, 'https://example.test/');
-    act(() => m.handle.replace(`Start\n\n${LONG}\n`));
-    expect(outOfReach(editor)).toBe(true);
-    act(() => field.form?.requestSubmit());
-    await expect.poll(() => m.handle.read()).toContain('https://example.test/');
-    expect(m.handle.read()).toContain(LONG);
-  });
-
-  it('leaves the focus where the person went once a waiting link is in (#1317)', async () => {
-    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
-    const title = document.createElement('input');
-    m.container.append(title);
-    act(() => m.container.querySelector<HTMLElement>('button[aria-label="Link"]')?.click());
-    const href = () => document.querySelector<HTMLInputElement>('input[id$="-link-href"]');
-    await expect.poll(href).not.toBeNull();
-    const field = href();
-    if (!field) throw new Error('No link form');
-    await userEvent.fill(field, 'https://example.test/');
-    act(() => m.handle.replace(`Start\n\n${LONG}\n`));
-    expect(outOfReach(editor)).toBe(true);
-    act(() => field.form?.requestSubmit());
-    await expect.poll(href).toBeNull();
-    title.focus();
-    await expect.poll(() => m.handle.read()).toContain('https://example.test/');
-    expect(document.activeElement).toBe(title);
   });
 
   it('turned to split while text given is checked, keeps a long paste and what is typed in the source (#1317)', async () => {
@@ -423,6 +389,40 @@ describe('the page editor', () => {
     await expect.poll(() => m.handle.read()).toBe(`ABCStart\n\n${given}\n${LONG}!\n`);
   });
 
+  it.each([
+    ['is typed in', 'One\n\nTwo\n\nMine more\n', `One\n\nTwo\n\n${LONG}Mine more\n`],
+    ['is left as it was', 'One\n\nTwo more\n\nMine\n', `One\n\nTwo more\n\n${LONG}\n`],
+  ])(
+    'in split, a long paste over a selected block that %s in the source meanwhile loses none of it (#1308)',
+    async (_how, typed, now) => {
+      const { m, editor, view } = await typingAfter('One', 'One\n\nTwo\n\nMine\n', 'split');
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 10))),
+      );
+      expect(view.state.selection.content().content.textBetween(0, 6)).toBe('Mine');
+      pasteIn(editor, LONG);
+      const code = sourceView(m);
+      if (!code) throw new Error('No source editor');
+      act(() => {
+        code.focus();
+        code.dispatch({ changes: { from: typed.indexOf(' more'), insert: ' more' } });
+      });
+      await m.handle.settled?.();
+      expect(m.handle.read()).toBe(now);
+      expect(code.state.doc.toString()).toBe(now);
+    },
+  );
+
+  it('in split, is out of reach when the source changes with the person in the visual side (#1317)', async () => {
+    const { m, editor } = await typingAfter('One', 'One\n', 'split');
+    // As a file added in the source is once it's uploaded.
+    act(() => sourceView(m)?.dispatch({ changes: { from: 3, insert: `\n\n${LONG}` } }));
+    expect(outOfReach(editor)).toBe(true);
+    await expect.poll(() => outOfReach(editor)).toBe(false);
+    expect(document.activeElement).toBe(editor);
+    expect(editor.textContent).toBe(`One${LONG}`);
+  });
+
   it('leaves no long paste pending once the page has closed (#1308)', async () => {
     const { m, editor } = await typingAfter('One', 'One\n', 'split');
     const code = sourceView(m);
@@ -432,7 +432,10 @@ describe('the page editor', () => {
     try {
       pasteIn(editor, LONG);
       const checked = checkFidelity('y'.repeat(1_100));
-      act(() => code.dispatch({ changes: { from: 3, insert: ' more' } }));
+      act(() => {
+        code.focus();
+        code.dispatch({ changes: { from: 3, insert: ' more' } });
+      });
       // Asked for after the paste's check, so that's over too.
       await checked;
       expect(m.handle.pending?.()).toBe(true);

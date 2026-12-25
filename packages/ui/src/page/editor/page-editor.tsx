@@ -397,6 +397,9 @@ export function PageEditor({
    * and typing goes on in the source.
    */
   const syncVisual = (text: string, wait: number, now = false) => {
+    // The person is there already, as when a file they added in the source
+    // is in: at once too, as nothing more says they turned to it.
+    if (visualBox.current?.contains(document.activeElement)) [wait, now] = [0, true];
     holdFor(text);
     // Already on its way, it takes the newest text when it goes; but one
     // waiting to be read whole tries a block at a time first, again.

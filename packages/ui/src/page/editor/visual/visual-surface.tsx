@@ -687,7 +687,7 @@ function Surface({
         () => latest.current.otherPages ?? null,
       ),
   );
-  const [format] = useState(() => new FormatWatch(() => latest.current.hold?.over() ?? true));
+  const [format] = useState(() => new FormatWatch());
   // Who hears what Find on page finds, while it searches here.
   const findReport = useRef<((found: Found) => void) | null>(null);
   const [findable] = useState(() =>

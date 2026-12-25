@@ -1,8 +1,8 @@
 /**
  * The visual editor's hold: while text the page editor gave it is checked,
- * or it can't show the page's text, it takes no edit. What the person began
- * before then, a long paste being checked or a toolbar's form, waits until
- * it's over (`over`), and none of it is dropped without a word.
+ * or it can't show the page's text, it takes no edit. A long paste or
+ * drop the person made before then, still being checked, waits until it's
+ * over (`over`), and is never dropped without a word.
  */
 export type Hold = {
   /** Whether it takes no edit for now. */

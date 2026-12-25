@@ -811,15 +811,24 @@ const mapSelection = (selection: Selection, tr: Transaction) =>
  * again from it. One made of text keeps where it starts too (`at`), mapped
  * as a place: once no text is left on the page, it's a place there, as a
  * selection of text whose text all went is, never the bookmark, which
- * would then select a rule (#1181).
+ * would then select a rule (#1181). One of blocks or cells keeps what it
+ * covers (`ranges`): once something in there changed from outside, it's a
+ * place at its start, so what's new in it isn't replaced (#1308).
  */
 type Pending =
-  | { place: Selection; bookmark?: undefined; text?: undefined; at?: undefined }
+  | {
+      place: Selection;
+      bookmark?: undefined;
+      text?: undefined;
+      at?: undefined;
+      ranges?: undefined;
+    }
   | {
       place?: undefined;
       bookmark: SelectionBookmark;
       text?: Selection | undefined;
       at?: number | undefined;
+      ranges?: readonly HeldRange[] | undefined;
     };
 
 /**
@@ -843,7 +852,7 @@ const keepable = (selection: Selection) =>
   (selection instanceof NodeSelection && selection.node.isInline) ||
   selection instanceof AllSelection;
 
-function mapPending({ place, bookmark, text, at }: Pending, tr: Transaction): Pending {
+function mapPending({ place, bookmark, text, at, ranges }: Pending, tr: Transaction): Pending {
   if (place) return { place: mapPlace(place.head, tr) };
   const outside = !!tr.getMeta(EXTERNAL);
   const kept = text && (outside ? keptText(text, tr) : text.map(tr.doc, tr.mapping));
@@ -857,7 +866,15 @@ function mapPending({ place, bookmark, text, at }: Pending, tr: Transaction): Pe
   const start = at === undefined ? undefined : placesThrough(tr).map(at, 1);
   // Of text, with none left on the page, as after its text went by undo: where it started.
   if (start !== undefined && textNear(tr.doc, 0) === null) return { place: placeAt(tr.doc, start) };
-  return { bookmark: bookmark.map(placesThrough(tr)), at: start };
+  let spans = ranges;
+  for (const map of spans ? placesThrough(tr).maps : []) {
+    if (outside && spans?.some((span) => changesIn(span, map))) {
+      const from = Math.min(...(ranges ?? []).map((span) => span.from));
+      return { place: mapPlace(from, tr) };
+    }
+    spans = spans?.map((span) => mapSpan(span, map));
+  }
+  return { bookmark: bookmark.map(placesThrough(tr)), at: start, ranges: spans };
 }
 
 /**
@@ -1158,7 +1175,7 @@ export const pasting = (
         ? { place: selection }
         : keepable(selection)
           ? { bookmark: selection.getBookmark(), text: selection, at: selection.from }
-          : { bookmark: selection.getBookmark() };
+          : { bookmark: selection.getBookmark(), ranges: spansOf(selection) };
       const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
       const checking = keptChecked(text).then(async (kept) => {
