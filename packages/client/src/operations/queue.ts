@@ -26,7 +26,13 @@ import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
 import { CryptoError } from '../errors.ts';
 import { newId } from '../ids.ts';
-import { listOrFail, type KeptItems, type KeptSealer, type KeptStore } from '../kept-store.ts';
+import {
+  listOrFail,
+  type KeptItem,
+  type KeptItems,
+  type KeptSealer,
+  type KeptStore,
+} from '../kept-store.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -481,10 +487,11 @@ const LATER_MAX_MS = 24 * 60 * 60 * 1000;
 /**
  * How many changes `store` holds that haven't been sent, read before any
  * vault opens, for the warnings before signing out or in as someone else
- * (ADR 0009, decision 10).
+ * (ADR 0009, decision 10). Fails where the queue can't be listed for now,
+ * never counting none (#1599).
  */
-export async function queuedChanges(store: KeptStore): Promise<number> {
-  const items = await store.queue.list();
+export async function queuedChanges(store: Pick<KeptStore, 'queue'>): Promise<number> {
+  const items = await listOrFail(store.queue);
   return items.filter((item) => item.name.startsWith(ENTRY)).length;
 }
 
@@ -504,6 +511,9 @@ const entryNameOf = (sealer: KeptSealer, kind: string, id: string) =>
 const blobNameOf = (sealer: KeptSealer, blobHash: string) =>
   BLOB + sealer.name(`queued blob ${blobHash}`);
 
+/** What `sealQueueAgain` says it couldn't read when the queue couldn't be listed. No item is named so. */
+const LISTING = 'queue';
+
 /**
  * Seal the changes queued offline under `from`, one of the person's earlier
  * keys, again under `to`, their current key, with the files they name, and
@@ -512,13 +522,18 @@ const blobNameOf = (sealer: KeptSealer, blobHash: string) =>
  * Everything is read first: a read that fails throws and moves nothing, for
  * the next session to try again, so no change moves without one it goes with (a
  * Publish without its draft). An item that doesn't open under `from` is
- * left as it is.
+ * left as it is. With nothing to move, what couldn't be read is left too, and
+ * named in the answer, as it may be a change under `from`; with `strict`, so
+ * is a queue that couldn't be listed, which the desktop app's `list` answers
+ * as an empty one (#1596).
  */
 export async function sealQueueAgain(
   store: KeptStore,
-  { from, to }: { from: KeptSealer; to: KeptSealer },
-): Promise<void> {
-  const names = (await store.queue.list()).map((item) => item.name);
+  { from, to, strict }: { from: KeptSealer; to: KeptSealer; strict: boolean },
+): Promise<string[]> {
+  const items = strict ? await listOrFail(store.queue).catch(() => null) : await store.queue.list();
+  if (!items) return [LISTING];
+  const names = items.map((item) => item.name);
   const listed = new Set(names);
   type Moving = {
     name: string;
@@ -535,11 +550,13 @@ export async function sealQueueAgain(
   const files = new Map<string, { opened: Uint8Array; renamed: string }>();
   // A change that can't be read may be one under `from`.
   let unread: unknown = null;
+  const left: string[] = [];
   for (const name of names.filter((n) => n.startsWith(ENTRY))) {
     // An item listed that reads as missing failed too, as the desktop app's
     // files read every failure as nothing.
     const sealed = await readListed(store.queue, name).catch((error: unknown) => {
       unread = error;
+      left.push(name);
       return null;
     });
     const plaintext = sealed && from.open(name, sealed);
@@ -612,8 +629,8 @@ export async function sealQueueAgain(
   }
   // With changes to move and one that couldn't be read, the run stops, and
   // the session keeps nothing there (`sealKeptAgain`), so no change moves
-  // without one it goes with, and none is hidden. With nothing to move, an
-  // unreadable change is skipped, as the queue skips it.
+  // without one it goes with, and none is hidden. With nothing to move, the
+  // caller decides what an unreadable change stops.
   if (unread !== null && moving.length > 0) throw unread;
   const moved = new Set<string>();
   for (const { name, plaintext, renamed, files: named, doubt, made } of moving) {
@@ -697,6 +714,7 @@ export async function sealQueueAgain(
   // So does its send-later deadline: under `to`, a send finds the limit afresh.
   const oldLater = laterName(from);
   if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
+  return left;
 }
 
 /**
@@ -781,6 +799,17 @@ export class QueueReadFailed extends Error {
   constructor(options?: ErrorOptions) {
     super('A change kept on this device couldn’t be read just now', options);
     this.name = 'QueueReadFailed';
+  }
+}
+
+/**
+ * A delete that would drop an item for good, made offline and never sent,
+ * where the person was told it goes to the trash (#1600). Nothing went.
+ */
+export class DropsForGood extends Error {
+  constructor() {
+    super('This was made on this device and isn’t sent yet, so deleting it can’t be undone');
+    this.name = 'DropsForGood';
   }
 }
 
@@ -1126,10 +1155,33 @@ export class OfflineQueue {
     return this.#entries({ lenient: true });
   }
 
+  /**
+   * `entries`, for a list that stays on screen: a queue that can't be listed
+   * for now fails (`QueueReadFailed`), in every store, so whoever shows it
+   * keeps the last list, never an empty one (#1600).
+   */
+  async entriesOrFail(): Promise<QueueEntry[]> {
+    return this.#entries({ lenient: true, listed: await this.#listNow() });
+  }
+
+  // What the queue holds, or `QueueReadFailed` where it can't be listed for
+  // now, which the desktop's `list` answers as empty.
+  async #listNow(): Promise<KeptItem[]> {
+    try {
+      return await listOrFail(this.#store.queue);
+    } catch (error) {
+      throw new QueueReadFailed({ cause: error });
+    }
+  }
+
   // Every entry, in the order made. One that can't be read for now fails
-  // the lot (`QueueReadFailed`), unless `lenient`.
-  async #entries({ lenient = false } = {}): Promise<QueueEntry[]> {
-    const names = (await this.#store.queue.list())
+  // the lot (`QueueReadFailed`), unless `lenient`. `listed`: what the queue
+  // holds, for a caller that must know it could be listed (`#listNow`).
+  async #entries({
+    lenient = false,
+    listed,
+  }: { lenient?: boolean; listed?: KeptItem[] } = {}): Promise<QueueEntry[]> {
+    const names = (listed ?? (await this.#store.queue.list()))
       .map((item) => item.name)
       .filter((name) => name.startsWith(ENTRY));
     const entries = await Promise.all(
@@ -1201,10 +1253,11 @@ export class OfflineQueue {
    * into it, and nothing on this device says which folder the server has an
    * item in (#1306). Not a move that
    * stopped: its item is shown where the server has it. An entry that can't
-   * be read for now fails it (`QueueReadFailed`), never counting as none.
+   * be read for now, or a queue that can't be listed, fails it
+   * (`QueueReadFailed`), never counting as none.
    */
   async movesWaiting(spaceId: SpaceId): Promise<boolean> {
-    return (await this.#entries()).some(
+    return (await this.#entries({ listed: await this.#listNow() })).some(
       (entry) => entry.kind === 'move' && entry.spaceId === spaceId && entry.failure === null,
     );
   }
@@ -1754,7 +1807,10 @@ export class OfflineQueue {
    * entry, and whatever was made offline in it, as the server never had
    * them (`'dropped'`). Another waits to go to the trash, after the
    * changes made before it (`'waiting'`), as does one made offline whose
-   * request may have landed: it is made, then put in the trash.
+   * request may have landed: it is made, then put in the trash. With
+   * `mayDrop` false, one that would be dropped stays, and it fails
+   * (`DropsForGood`): decided in the turn that drops it, as its creation
+   * may be refused, and so never sent after all, just before (#1600).
    */
   async delete({
     spaceId,
@@ -1762,6 +1818,7 @@ export class OfflineQueue {
     node,
     name,
     tried = false,
+    mayDrop = true,
   }: {
     spaceId: SpaceId;
     id: PageId | FolderId;
@@ -1769,13 +1826,17 @@ export class OfflineQueue {
     name: string;
     /** A request for it already went, and got no answer. */
     tried?: boolean;
+    /** Whether the person knows it goes for good, if it does. */
+    mayDrop?: boolean;
   }): Promise<'dropped' | 'waiting'> {
     // Every read comes before any write: one that fails for now
     // (`QueueReadFailed`) then leaves the queue as it was.
     const { outcome, gone } = await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
-        const entries = await this.#entries();
+        if (!mayDrop) throw new DropsForGood();
+        // All that goes with it, so never a queue that couldn't be listed (#1600).
+        const entries = await this.#entries({ listed: await this.#listNow() });
         const parents = new Map<string, FolderId | null>(
           entries.flatMap((entry) => (madeOffline(entry) ? [[entry.id, parentOf(entry)]] : [])),
         );
@@ -2088,17 +2149,22 @@ export class OfflineQueue {
 
   /**
    * The files the entries name, by hash, but those `except` names, or null
-   * if any listed entry can't be read, as when a read fails for now: it may
-   * name any of them, so nothing goes on its account. Only from within
-   * `queueExclusive`.
+   * if the queue can't be listed for now (#1600), or any listed entry can't
+   * be read, as when a read fails for now: it may name any of them, so
+   * nothing goes on its account. Only from within `queueExclusive`.
    */
   async #namedFiles(
     except: ReadonlySet<string> = new Set(),
     listed?: readonly string[],
   ): Promise<Set<string> | null> {
-    const names = (listed ?? (await this.#store.queue.list()).map((item) => item.name)).filter(
-      (name) => name.startsWith(ENTRY) && !except.has(name),
-    );
+    const all =
+      listed ??
+      (await listOrFail(this.#store.queue).then(
+        (items) => items.map((item) => item.name),
+        () => null,
+      ));
+    if (!all) return null;
+    const names = all.filter((name) => name.startsWith(ENTRY) && !except.has(name));
     const named = new Set<string>();
     for (const name of names) {
       const entry = await this.#read(name);
@@ -3107,7 +3173,7 @@ export class OfflineQueue {
     draft: NonNullable<QueuedPublish['draft']>,
     change: QueuedPage & { basedOn: RevisionId },
     read: ReadWikilinks | undefined,
-  ): Promise<'offline' | void> {
+  ): Promise<Sent> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
     // The region the page was made in, for files of a page made offline
     // (#1133). Read with the change, in turn with any discard of it: one
@@ -3207,14 +3273,14 @@ export class OfflineQueue {
       // under its ID, whose answer was lost, landed before the move: then
       // it goes on as landed, as a page's change does. Only the check's
       // answer decides: one that fails, however, leaves it as it is, its ID
-      // and region kept, to check again on the next send.
+      // and region kept, to check again on the next send (`waitsFor`).
       const moved = heldTo !== null && isRegionMismatch(error);
       let landed = false;
       if (moved && unsure) {
         try {
           landed = await landedAs(ctx, page, revisionId, error);
-        } catch {
-          return 'offline';
+        } catch (check) {
+          return waitsFor(check);
         }
       }
       if (moved && !landed) {
@@ -3235,8 +3301,9 @@ export class OfflineQueue {
           // Refused for now (429, 5xx) while it may have landed (`unsure`):
           // it waits as one whose answer was lost does, its ID kept, and goes
           // again under it, before what was typed after, never stopped
-          // holding it (#1083).
-          if (unsure && refusedForNow(error)) return 'offline';
+          // holding it (#1083). The app may be online still, so the send
+          // asks to go again (#1584).
+          if (unsure && refusedForNow(error)) return waitsFor(error);
           // An answer it couldn't read, as a success a proxy rewrote, or a
           // proxy's own page (a 413, a redirect, a login page fetch followed):
           // the server's listing says which (`landedAs`). The answer itself
@@ -3254,7 +3321,8 @@ export class OfflineQueue {
             try {
               landed = await landedAs(ctx, page, revisionId, error);
             } catch (check) {
-              if (!failureOf(check) || refusedForNow(check) || unreadable(check)) return 'offline';
+              const wait = unsaid(check);
+              if (wait) return wait;
             }
           }
           // Stopped only while it still holds this try: one published again
@@ -3431,7 +3499,7 @@ export class OfflineQueue {
     picked: QueuedPage,
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<'offline' | 'held' | void> {
+  ): Promise<Sent | 'held'> {
     const page = { spaceId: picked.spaceId, pageId: picked.id };
     const recorded = await this.#record(picked, held);
     if (recorded === 'held') return 'held';
@@ -3574,7 +3642,7 @@ export class OfflineQueue {
           } catch (check) {
             // Unanswered: it waits as it is, its ID kept. Moved, only the
             // check's answer decides, so any failure of it waits (#1133).
-            if (moved || !failureOf(check)) return 'offline';
+            if (moved || !failureOf(check)) return waitsFor(check);
           }
         }
         if (!landed) {
@@ -3888,7 +3956,14 @@ export class OfflineQueue {
  */
 export type QueueReader = Pick<
   OfflineQueue,
-  'entries' | 'entry' | 'waiting' | 'drafts' | 'filesHere' | 'subscribe' | 'holdsTry'
+  | 'entries'
+  | 'entriesOrFail'
+  | 'entry'
+  | 'waiting'
+  | 'drafts'
+  | 'filesHere'
+  | 'subscribe'
+  | 'holdsTry'
 >;
 
 /**
@@ -4031,6 +4106,13 @@ function unsaid(error: unknown): 'offline' | { later: number } | null {
   if (garbled || refusedForNow(error)) return { later: lookAgainIn(error) };
   return failureOf(error) ? null : 'offline';
 }
+
+/**
+ * As `unsaid`, for an entry that waits whatever `error` is: refused for good
+ * too, the send asks to go again `later`, as the app may be online (#1584).
+ */
+const waitsFor = (error: unknown): 'offline' | { later: number } =>
+  unsaid(error) ?? { later: lookAgainIn(error) };
 
 // How long one upload of a queued draft waits out the server's rate limit, in all.
 const PATIENCE_MS = 2 * 60 * 1000;

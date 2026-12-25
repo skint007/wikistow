@@ -24,7 +24,13 @@ export function useShownVersion(
   view: 'draft' | 'published',
   revisionId: RevisionId,
   { enabled }: { enabled: boolean },
-): { revision: Opened | undefined; revisionId: RevisionId; error: Error | null } {
+): {
+  revision: Opened | undefined;
+  /** Whether `revision` is `revisionId`'s own, not the one before it while that opens. */
+  own: boolean;
+  revisionId: RevisionId;
+  error: Error | null;
+} {
   const trustNow = useTrustNow(ctx);
   const {
     data: loaded,
@@ -85,6 +91,7 @@ export function useShownVersion(
   }, [retries, failures, openAgain]);
   return {
     revision: newerFailed ? onScreen.revision : loaded,
+    own: opened,
     revisionId: view === 'published' ? (onScreen?.revisionId ?? revisionId) : revisionId,
     error: newerFailed ? null : error,
   };

@@ -49,13 +49,23 @@ export const pageWriter = (ctx: ClientContext): PageWriter =>
     isOnline: () => connection.get().online,
   });
 
-/** Every change waiting on this device, in the order made. */
+/** How long until the queue is read again after a read that failed. */
+const READ_AGAIN_MS = 5_000;
+
+/**
+ * Every change waiting on this device, in the order made. One read that
+ * fails, on the desktop too, leaves the last list (#1600): the queue is
+ * never taken for empty, as what waits would then be deleted or published
+ * over. It is read again until a read works, as the list left may show a
+ * change sent or discarded since.
+ */
 export const queueQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'queue'],
-    queryFn: async () => (await queueOf(ctx)?.entries()) ?? [],
+    queryFn: async () => (await queueOf(ctx)?.entriesOrFail()) ?? [],
     // Loaded again whenever the queue changes, here or in another tab.
     staleTime: Infinity,
+    refetchInterval: (query) => (query.state.status === 'error' ? READ_AGAIN_MS : false),
   });
 
 /**
@@ -163,6 +173,24 @@ function persist() {
   void navigator.storage?.persist?.().catch(() => {});
 }
 
+/**
+ * Load the tree again for a change queued. A load of a tree shown already
+ * starts over, reading the queue afresh. A first load, which an invalidation
+ * joins, may have read the queue before the change, so while the tree is
+ * shown, another follows it (#1592), shared by all the changes heard during
+ * the first. That first load isn't cancelled (`invalidateAfresh`), which
+ * would fail whoever awaits it, as a copy does (`fetchQuery`).
+ */
+async function treeQueued(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof treeQuery>['queryKey'],
+) {
+  const state = queryClient.getQueryState(queryKey);
+  const first = state?.fetchStatus === 'fetching' && state.data === undefined;
+  await queryClient.invalidateQueries({ queryKey });
+  if (first) await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+}
+
 /** What the app does as it hears of `event` in the queue, from this tab or another. */
 export function followQueue(queryClient: QueryClient, ctx: ClientContext, event: Told) {
   // Even during its first load, which may have listed the queue before this.
@@ -174,7 +202,7 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   }
   if (event.kind === 'changed') {
     for (const listener of pageChanges) listener(event.id);
-    void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, event.spaceId).queryKey });
+    void treeQueued(queryClient, treeQuery(ctx, event.spaceId).queryKey);
     void queryClient.invalidateQueries({
       queryKey: pageQuery(ctx, PageId.parse(event.id)).queryKey,
     });

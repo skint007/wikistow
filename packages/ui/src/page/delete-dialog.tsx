@@ -1,4 +1,5 @@
 import {
+  DropsForGood,
   foldersUnder,
   queueOperations,
   type FolderId,
@@ -46,8 +47,17 @@ export function DeletePageDialog({
   const offline = useOffline();
   const { data: entries } = useQuery(queueQuery(ctx));
   const offerDrop = queueOperations.dropOffered(entries ?? [], page.pageId);
-  const made = useDroppedOnDelete(page.pageId);
-  const [dropChanges, setDropChanges] = useState(false);
+  const { dropped: made, found } = useDroppedOnDelete(page.pageId);
+  // Ticked since the dialog opened, for this page, and only while it is
+  // offered: never a tick made before for other changes (#1600).
+  const [ticked, setTicked] = useState(false);
+  const opened = open ? page.pageId : null;
+  const [openedOn, setOpenedOn] = useState(opened);
+  if (openedOn !== opened) {
+    setOpenedOn(opened);
+    setTicked(false);
+  }
+  const dropChanges = offerDrop && ticked && openedOn === opened;
   const { t } = useT('page');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -64,7 +74,7 @@ export function DeletePageDialog({
               type="checkbox"
               className="mt-0.5"
               checked={dropChanges}
-              onChange={(event) => setDropChanges(event.target.checked)}
+              onChange={(event) => setTicked(event.target.checked)}
             />
             <span>{t('delete.dropChanges')}</span>
           </label>
@@ -75,6 +85,8 @@ export function DeletePageDialog({
           node="page"
           name={title}
           dropChanges={dropChanges}
+          dropped={made}
+          onDropped={found}
           onDone={onDone}
         />
       </DialogContent>
@@ -82,13 +94,24 @@ export function DeletePageDialog({
   );
 }
 
-/** Whether deleting `id` drops it for good, made offline and never sent (`droppedOnDelete`). */
-export function useDroppedOnDelete(id: FolderId | PageId | null): boolean {
-  const { data: entries } = useQuery(queueQuery(useClient()));
-  return (
-    id !== null &&
-    (entries ?? []).some((entry) => entry.id === id && queueOperations.droppedOnDelete(entry))
+/**
+ * Whether deleting `id` drops it for good, made offline and never sent
+ * (`droppedOnDelete`): by the app's list, or as `DeleteButton` found when it
+ * was pressed (`found`), which holds until the list is read again.
+ */
+export function useDroppedOnDelete(id: FolderId | PageId | null): {
+  dropped: boolean;
+  found: () => void;
+} {
+  const { data: entries, dataUpdatedAt } = useQuery(queueQuery(useClient()));
+  const [atPress, setAtPress] = useState<{ id: string; listedAt: number } | null>(null);
+  const listed = (entries ?? []).some(
+    (entry) => entry.id === id && queueOperations.droppedOnDelete(entry),
   );
+  return {
+    dropped: id !== null && (listed || (atPress?.id === id && atPress.listedAt === dataUpdatedAt)),
+    found: () => id !== null && setAtPress({ id, listedAt: dataUpdatedAt }),
+  };
 }
 
 /**
@@ -138,6 +161,10 @@ export const deleteNote = ({
  * Moves a page or folder to the trash, then refreshes the tree and says so,
  * with Undo (`UndoNotice`). Offline, or after changes waiting for it, it
  * waits on this device, and the queue refreshes the tree.
+ *
+ * An item it would drop for good where the dialog didn't say so, as when
+ * the app's list is from before a read that failed, stays until the person,
+ * told so, presses again (#1600).
  */
 export function DeleteButton({
   spaceId,
@@ -145,6 +172,8 @@ export function DeleteButton({
   node,
   name,
   dropChanges = false,
+  dropped,
+  onDropped,
   onDone,
 }: {
   spaceId: SpaceId;
@@ -153,6 +182,10 @@ export function DeleteButton({
   name: string;
   /** Drop the page's draft waiting on this device first. */
   dropChanges?: boolean;
+  /** Whether the dialog says it goes for good (`useDroppedOnDelete`). */
+  dropped: boolean;
+  /** It does, though the dialog didn't say so. */
+  onDropped: () => void;
   onDone: () => void;
 }) {
   const ctx = useClient();
@@ -162,13 +195,13 @@ export function DeleteButton({
   async function remove() {
     if (!nodeId) return;
     await run(async () => {
-      const deleted = await pageWriter(ctx).deleteNode({
-        spaceId,
-        nodeId,
-        node,
-        name,
-        dropChanges,
-      });
+      const deleted = await pageWriter(ctx)
+        .deleteNode({ spaceId, nodeId, node, name, dropChanges, mayDrop: dropped })
+        .catch((error: unknown) => {
+          if (!(error instanceof DropsForGood)) throw error;
+          onDropped();
+          throw new Error(t('delete.madeHere'));
+        });
       if (deleted === 'trashed') {
         await Promise.all([
           contentChanged(queryClient, ctx, { spaceId }),

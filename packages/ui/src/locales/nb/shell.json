@@ -37,7 +37,8 @@
     "whatsNew": "Nyheter",
     "version": "Versjon {{version}}",
     "signOutWarning_one": "1 endring du gjorde frakoblet er ikke lagret ennå. Hvis du logger av, slettes den.",
-    "signOutWarning_other": "{{count}} endringer du gjorde frakoblet er ikke lagret ennå. Hvis du logger av, slettes de."
+    "signOutWarning_other": "{{count}} endringer du gjorde frakoblet er ikke lagret ennå. Hvis du logger av, slettes de.",
+    "signOutUnknown": "Kunne ikke sjekke om alle endringene du gjorde frakoblet er lagret. Hvis du logger av, slettes de som ikke er det."
   },
   "update": {
     "available": "Oppdatering tilgjengelig",
@@ -77,6 +78,7 @@
     "generic": "Noe gikk galt. Prøv igjen.",
     "notKept": "Dette er ikke lagret på denne enheten, så det kan ikke vises før du er tilkoblet igjen.",
     "publishSending": "Siden er kanskje allerede i ferd med å bli publisert, så det kan ikke avbrytes nå. Når den er publisert, kan du avpublisere den.",
+    "queueUnread": "En endring lagret på denne enheten kunne ikke leses akkurat nå. Prøv igjen om litt.",
     "pageNotFound": "Denne siden finnes ikke, eller den er ikke delt med deg.",
     "pageNotKeptEveryPage": "Denne siden er ikke lagret på denne enheten. For å ha alle sider frakoblet, endre «{{setting}}» i Innstillinger.",
     "pageNotKept": "Denne siden er ikke lagret på denne enheten ennå, så den åpnes når du er tilkoblet igjen.",

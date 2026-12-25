@@ -20,7 +20,7 @@ import {
 } from '@wikistow/client';
 
 import { FAST_KDF } from '@wikistow/client/testing';
-import { identityRoutes, type RouteDef } from '@wikistow/contracts';
+import { contactsRoutes, identityRoutes, type RouteDef } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { asAgent, enrolledAgent } from './support/agents.ts';
 import { draftOf, personWithVault, rejection } from './support/content.ts';
@@ -315,7 +315,27 @@ describe('a contact', () => {
 
     const [notice] = follow.unseenFollows(bob.ctx);
     if (!notice) throw new Error('expected a notice');
-    const spaces = await follow.declineFollow(bob.ctx, notice);
+    // Said once the decline is saved, before its warnings are read (#1561).
+    const asked: string[] = [];
+    let saved: { asked: number; next: string } | undefined;
+    const call = bob.ctx.api.call as (...args: unknown[]) => Promise<unknown>;
+    const watching = (...args: unknown[]) => {
+      asked.push((args[0] as { path: string }).path);
+      return call(...args);
+    };
+    const watched = {
+      ...bob.ctx,
+      api: { ...bob.ctx.api, call: watching as unknown as typeof bob.ctx.api.call },
+    };
+    const spaces = await follow.declineFollow(watched, notice, {
+      landed: () => {
+        saved = { asked: asked.length, next: bob.ctx.trust.check(next).kind };
+      },
+    });
+    expect(saved?.next).toBe('removed');
+    // The save is the last thing asked before it, and every warning's read comes after.
+    expect(asked[(saved?.asked ?? 0) - 1]).toBe(contactsRoutes.putContacts.path);
+    expect(asked.length).toBeGreaterThan(saved?.asked ?? Infinity);
     expect(spaces).toEqual([
       {
         spaceId: lib.spaceId,

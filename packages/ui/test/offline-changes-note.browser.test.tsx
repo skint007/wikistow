@@ -61,7 +61,7 @@ async function show(entry: queueOperations.QueuedPublish, ...others: queueOperat
     discard: vi.fn(async () => {}),
   };
   const ctx = { keptContent: { queue } } as unknown as ClientContext;
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(queueQuery(ctx).queryKey, [...others, entry]);
   queryClient.setQueryData(
     spaceOrderQuery(ctx).queryKey,
@@ -84,7 +84,7 @@ async function show(entry: queueOperations.QueuedPublish, ...others: queueOperat
     if (!button) throw new Error(`No ${label}`);
     await userEvent.click(button);
   };
-  return { queue, buttons, press };
+  return { queue, queryClient, buttons, press };
 }
 
 // The page's change typed after, waiting behind the publish, or stopped.
@@ -165,9 +165,22 @@ it('reads the queue afresh when Try again finds the publish changed meanwhile', 
   queue.retryPublish.mockResolvedValueOnce(false);
   const read = vi.fn(async () => []);
   // What the queue holds now, as another window left it.
-  (queue as unknown as { entries: typeof read }).entries = read;
+  (queue as unknown as { entriesOrFail: typeof read }).entriesOrFail = read;
   await press('Try again');
   await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
+});
+
+it('offers nothing on a list from before a read that failed, until one works (#1600)', async () => {
+  const { queue, queryClient, buttons } = await show(stoppedPublish(false));
+  const { queryKey } = queueQuery({ keptContent: { queue } } as unknown as ClientContext);
+  expect(buttons()).toEqual(['OK']);
+  const reading = queue as unknown as { entriesOrFail: () => Promise<unknown[]> };
+  reading.entriesOrFail = () => Promise.reject(new Error('EBUSY'));
+  await act(async () => queryClient.refetchQueries({ queryKey }));
+  await expect.poll(buttons).toEqual([]);
+  reading.entriesOrFail = () => Promise.resolve([stoppedPublish(false)]);
+  await act(async () => queryClient.refetchQueries({ queryKey }));
+  await expect.poll(buttons).toEqual(['OK']);
 });
 
 // A page's change stopped as a conflict: Try again only for one made with

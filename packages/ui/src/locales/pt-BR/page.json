@@ -533,7 +533,8 @@
       "made": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com tudo o que há nele.",
       "madeMoved": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com o que foi criado nele. O que você moveu para ele vai para a lixeira."
     },
-    "button": "Mover para a lixeira"
+    "button": "Mover para a lixeira",
+    "madeHere": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez. Pressione o botão de novo para excluí-lo."
   },
   "detach": {
     "title": "Desvincular “<name/>” da origem?",

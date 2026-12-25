@@ -31,7 +31,7 @@ import { createRoot } from 'react-dom/client';
 import { page as screen, userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { desktopKeptStore } from '../src/data/kept-store.ts';
-import { pageQuery, refreshAccess, treeQuery } from '../src/data/queries.ts';
+import { pageQuery, publicLinksQuery, refreshAccess, treeQuery } from '../src/data/queries.ts';
 import { AppPluginsContext, startAppPlugins } from '../src/plugins/app-plugins.ts';
 import { PluginsContext } from '../src/plugins/runtime.ts';
 import { Route as PageRoute } from '../src/routes/_app/_vault/s/$spaceId/p/$pageId.tsx';
@@ -51,6 +51,7 @@ const server = vi.hoisted(() => ({
   load: null as null | (() => Promise<unknown>),
   history: null as null | (() => Promise<unknown>),
   changes: null as null | (() => Promise<unknown>),
+  publish: null as null | (() => Promise<unknown>),
 }));
 vi.mock('@wikistow/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@wikistow/client')>();
@@ -63,6 +64,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
       loadPage: () => server.load!(),
       loadHistory: () => server.history!(),
       versionChanges: () => server.changes!(),
+      publishPage: () => server.publish!(),
     },
   };
 });
@@ -252,21 +254,114 @@ it('takes the text away as the key that signed it is declined, and leaves it awa
   expect(text(container)).not.toContain(TEXT);
 });
 
-it('shows its text on the desktop though the changes made offline can’t be listed (#1552)', async () => {
+/** The desktop's queue, whose folder or items can't be read while told so; `type` puts a draft of the page in it. */
+async function desktopQueue() {
+  const items = new Map<string, Uint8Array>();
+  const fails = { list: true, read: false };
   const bridge = {
     keptItems: async () => {
-      throw new Error('EBUSY');
+      if (fails.list) throw new Error('EBUSY');
+      return [...items].map(([name, { length }]) => ({ name, size: length }));
     },
-    keptItem: async () => null,
-    keepItem: async () => {},
-    dropKeptItems: async () => {},
+    keptItem: async (_folder: string, name: string) => {
+      if (fails.read) throw new Error('EBUSY');
+      return items.get(name) ?? null;
+    },
+    keepItem: async (_folder: string, name: string, sealed: Uint8Array) =>
+      void items.set(name, sealed),
+    dropKeptItems: async (_folder: string, names: string[]) =>
+      names.forEach((name) => items.delete(name)),
   } as unknown as DesktopBridge;
   const who = { identity: self, installationId };
   const keptContent = await keptOperations.KeptContent.open(desktopKeptStore(bridge, true), who);
+  const { queue } = keptContent;
+  const type = () =>
+    queue.saveDraft({
+      page: { spaceId: SPACE, pageId: PAGE },
+      basedOn: V1,
+      region: OWNER_REGION,
+      payload: newPayload({ title: 'Planting plan', markdown: TYPED }),
+      seen: null,
+    });
   ctx = { ...ctx, keptContent };
   vaultStore.unlock(ctx, VAULT);
+  return { fails, queue, type };
+}
+const TYPED = 'Typed here while offline.';
+
+const pressed = (container: HTMLElement, label: string) =>
+  [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === label);
+
+it('shows its text on the desktop though the changes made offline can’t be listed (#1552)', async () => {
+  await desktopQueue();
   const { container } = await mount();
   await expect.poll(() => text(container)).toContain(TEXT);
+  await expect.poll(() => text(container)).toContain('Couldn’t check for changes made on this');
+});
+
+it('opens no draft before it knows what waits here, and says so (#1600)', async () => {
+  const { fails, type } = await desktopQueue();
+  await type();
+  const { container } = await mount('?view=draft');
+  await expect.poll(() => text(container)).toContain('Couldn’t check for changes made on this');
+  const editor = () =>
+    container.querySelector<HTMLElement>('.ProseMirror') ??
+    [...container.querySelectorAll('*')]
+      .map((element) => element.shadowRoot?.querySelector<HTMLElement>('.cm-content'))
+      .find((found) => found);
+  expect(editor()).toBeUndefined();
+  fails.list = false;
+  await userEvent.click(pressed(container, 'Try again')!);
+  await expect.poll(() => editor()?.textContent ?? '').toContain(TYPED);
+  expect(text(container)).not.toContain('Couldn’t check for changes');
+});
+
+it('opens on the draft as it is once it knows what waits here, not as it was (#1600)', async () => {
+  const { fails } = await desktopQueue();
+  const { container, queries } = await mount('?view=draft');
+  await expect.poll(() => text(container)).toContain('Couldn’t check for changes made on this');
+  // What waited here was sent meanwhile, and is the page's draft now.
+  server.load = async () => ({ ...infoNow(), heads: { ...infoNow().heads, draftHead: V2 } });
+  await act(async () => queries.refetchQueries({ queryKey: pageQuery(ctx, PAGE).queryKey }));
+  fails.list = false;
+  await userEvent.click(pressed(container, 'Try again')!);
+  const editor = () =>
+    container.querySelector<HTMLElement>('.ProseMirror') ??
+    [...container.querySelectorAll('*')]
+      .map((element) => element.shadowRoot?.querySelector<HTMLElement>('.cm-content'))
+      .find((found) => found);
+  await expect.poll(() => editor()?.textContent ?? '').toContain(`${TEXT} Two.`);
+  expect(asked).not.toContain(V1);
+});
+
+it('publishes no older draft while the changes made offline can’t be listed (#1600)', async () => {
+  const { fails, queue, type } = await desktopQueue();
+  fails.list = false;
+  server.load = async () => ({
+    ...infoNow(),
+    canPublish: true,
+    heads: { ...infoNow().heads, publishedHead: V2, draftChanges: true },
+  });
+  const publish = vi.fn(async () => ({}));
+  server.publish = publish;
+  const { container, queries } = await mount('?view=draft');
+  await act(async () => queries.setQueryData(publicLinksQuery(ctx, SPACE).queryKey, []));
+  await expect.poll(() => pressed(container, 'Publish')).toBeDefined();
+  // Typed in another window, as the folder can't be listed: the app's list hasn't it.
+  fails.list = true;
+  await type();
+  // What waits can't be read at all: nothing is published.
+  fails.read = true;
+  await userEvent.click(pressed(container, 'Publish')!);
+  await expect.poll(() => text(container)).toContain('couldn’t be read just now');
+  await expect.poll(() => pressed(container, 'Publish')?.disabled).toBe(false);
+  // Read by its name, it waits here, and the publish waits behind it.
+  fails.read = false;
+  await userEvent.click(pressed(container, 'Publish')!);
+  await expect
+    .poll(async () => (await queue.waitingNow(PAGE)).map((entry) => entry.kind))
+    .toEqual(['page', 'publish']);
+  expect(publish).not.toHaveBeenCalled();
 });
 
 it('shows a page again that a key still trusted signed', async () => {

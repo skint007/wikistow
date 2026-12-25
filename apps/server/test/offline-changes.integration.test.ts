@@ -1054,11 +1054,19 @@ describe('changes made offline', () => {
     // The check whether it landed is rate limited, or its answer can't be
     // read: only its answer decides, so it waits as it is.
     const check = '/api/revisions/batch';
-    for (const refusing of [failing(check, 'rate-limited', 429), unreadable(check)]) {
-      expect(await queue.send(refusing)).toBe('offline');
+    // The app may be online still, so the send asks to go again (#1584).
+    const refusals = [
+      failing(check, 'rate-limited', 429),
+      unreadable(check),
+      failing(check, 'forbidden', 403),
+    ];
+    for (const [n, refusing] of refusals.entries()) {
+      const undo = clockAhead(n * 31_000);
+      expect(await queue.send(refusing).finally(undo), String(n)).toEqual({ later: 30_000 });
       expect(await queue.entries()).toMatchObject([{ failure: null }]);
     }
-    expect(await queue.send(ctx)).toBe('sent');
+    const undo = clockAhead(refusals.length * 31_000);
+    expect(await queue.send(ctx).finally(undo)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect((await draft(at)).attachments.map((a) => a.name)).toEqual(['shot.png']);
   });
@@ -1095,7 +1103,7 @@ describe('changes made offline', () => {
   });
 
   it('land an offline page’s publish draft whose answer was lost though it moved since, holding what came after (#1133)', async () => {
-    const { ctx, queue, at, made, move, draft, losing } = await madeThenMoved('dropped');
+    const { ctx, queue, at, made, move, draft, losing, failing } = await madeThenMoved('dropped');
     const [waiting] = (await queue.entries()) as QueuedPage[];
     await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
     await queue.saveDraft({
@@ -1107,7 +1115,17 @@ describe('changes made offline', () => {
     });
     expect(await queue.send(losing(`/api/pages/${made.id}/drafts`))).toBe('offline');
     await move();
-    expect(await queue.send(ctx)).toBe('sent');
+    // The check whether it landed is refused for now, or for good: it waits
+    // as it is, and the send asks to go again, as the app may be online (#1584).
+    const check = pageRoutes.fetchRevisions.path;
+    const refusals = [failing(check, 'rate-limited', 429), failing(check, 'forbidden', 403)];
+    for (const [n, refusing] of refusals.entries()) {
+      const undo = clockAhead(n * 31_000);
+      expect(await queue.send(refusing).finally(undo), String(n)).toEqual({ later: 30_000 });
+      expect((await queue.entries()).map((entry) => entry.failure)).toEqual([null, null]);
+    }
+    const undo = clockAhead(refusals.length * 31_000);
+    expect(await queue.send(ctx).finally(undo)).toBe('sent');
     // The publish's draft landed before the move, as itself, and publishes.
     // What was typed after, holding the file still, stops: held to the
     // region the page was made in for as long as its change waits.
@@ -4189,18 +4207,20 @@ describe('moves and publishes made offline', () => {
           refusals++ === 0
             ? Response.json(
                 { error: { code: 'rate-limited', message: 'Too many requests' } },
-                { status: 429 },
+                { status: 429, headers: { 'retry-after': '7' } },
               )
             : person.browser.fetch(url, init),
       }),
     };
-    expect(await queue.send(busyOnce)).toBe('offline');
+    // The app may be online still: only the send's own outcome starts the next (#1584).
+    expect(await queue.send(busyOnce)).toEqual({ later: 7_000 });
     expect(refusals).toBe(1);
     const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
     expect(publish).toMatchObject({ failure: null, sending: { revisionId: landed } });
 
     // Tried again: its draft lands as itself, is published, and what was typed after goes on top.
-    expect(await queue.send(ctx)).toBe('sent');
+    const undo = clockAhead(8_000);
+    expect(await queue.send(ctx).finally(undo)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await published(ctx, page)).toEqual({ markdown: 'ready', count: 1 });
     const now = await draft();
@@ -4657,20 +4677,33 @@ describe('moves and publishes made offline', () => {
   it('keep a publish’s draft whose answer couldn’t be read waiting under its ID while the server can’t be asked (#1136)', async () => {
     // The listing that would say whether it landed: unanswered, refused for
     // now, failing at the server, or answered by a proxy's login page.
+    // Answered, the app may be online still, so the send asks to go again (#1584).
     const listings = [
-      () => {
-        throw new TypeError('Lost');
-      },
-      () =>
-        Response.json(
-          { error: { code: 'rate-limited', message: 'Too many requests' } },
-          { status: 429, headers: { 'retry-after': '1' } },
-        ),
-      () => Response.json({ error: { code: 'internal', message: 'Failed' } }, { status: 500 }),
+      [
+        () => {
+          throw new TypeError('Lost');
+        },
+        'offline',
+      ],
+      [
+        () =>
+          Response.json(
+            { error: { code: 'rate-limited', message: 'Too many requests' } },
+            { status: 429, headers: { 'retry-after': '7' } },
+          ),
+        { later: 7_000 },
+      ],
+      [
+        () => Response.json({ error: { code: 'internal', message: 'Failed' } }, { status: 500 }),
+        { later: 30_000 },
+      ],
       // A proxy's login page, which every request of the person's meets.
-      () => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }),
-    ];
-    for (const [n, answer] of listings.entries()) {
+      [
+        () => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }),
+        { later: 30_000 },
+      ],
+    ] as const;
+    for (const [n, [answer, ends]] of listings.entries()) {
       const label = String(n);
       const { ctx, person, queue, page, based, payload } = await device();
       const ready = await queue.saveDraft({
@@ -4713,7 +4746,7 @@ describe('moves and publishes made offline', () => {
           },
         }),
       };
-      expect(await queue.send(waiting), label).toBe('offline');
+      expect(await queue.send(waiting), label).toEqual(ends);
       expect(checks, label).toBe(1);
       const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
       expect(publish, label).toMatchObject({
@@ -4721,7 +4754,8 @@ describe('moves and publishes made offline', () => {
         sending: { revisionId: expect.any(String) },
       });
       // Tried again: the server answers it as a replay, and it is published.
-      expect(await queue.send(ctx), label).toBe('sent');
+      const undo = clockAhead(31_000);
+      expect(await queue.send(ctx).finally(undo), label).toBe('sent');
       expect(await queue.entries(), label).toEqual([]);
       expect(await published(ctx, page), label).toEqual({ markdown: 'ready', count: 1 });
     }
@@ -4798,7 +4832,9 @@ describe('moves and publishes made offline', () => {
           },
         }),
       };
-      expect(await queue.send(failing), when).toBe('offline');
+      // Refused, the app may be online still, so the send asks to go again (#1584).
+      const lost = when.includes('while its answer is lost');
+      expect(await queue.send(failing), when).toEqual(lost ? 'offline' : { later: 30_000 });
       // Failed, it waits, its ID kept, for all it knows it may have landed.
       if (when === 'after it failed') {
         const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
@@ -4813,7 +4849,8 @@ describe('moves and publishes made offline', () => {
       await queue.discard({ kind: 'publish', id: page.pageId });
       for (const entry of await queue.entries()) await queue.retry(entry);
 
-      expect(await queue.send(ctx), when).toBe('sent');
+      const undo = clockAhead(31_000);
+      expect(await queue.send(ctx).finally(undo), when).toBe('sent');
       expect(await queue.entries(), when).toEqual([]);
       // Only what was written anew went, on the base it was written on.
       const now = await draft();

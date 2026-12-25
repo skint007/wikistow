@@ -524,7 +524,8 @@
       "made": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it.",
       "madeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with what was made in it. What you moved into it goes to the trash."
     },
-    "button": "Move to trash"
+    "button": "Move to trash",
+    "madeHere": "It was made on this device and isn’t sent yet, so it goes for good. Press the button again to delete it."
   },
   "detach": {
     "title": "Detach “<name/>” from its source?",

@@ -533,7 +533,8 @@
       "made": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con tutto ciò che contiene.",
       "madeMoved": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con ciò che vi è stato creato. Ciò che vi hai spostato finisce nel cestino."
     },
-    "button": "Sposta nel cestino"
+    "button": "Sposta nel cestino",
+    "madeHere": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre. Premi di nuovo il pulsante per eliminarlo."
   },
   "detach": {
     "title": "Scollegare “<name/>” dalla sua origine?",

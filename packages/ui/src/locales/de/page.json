@@ -524,7 +524,8 @@
       "made": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg, mit allem, was darin ist.",
       "madeMoved": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg, mit allem, was darin erstellt wurde. Was du hineinverschoben hast, kommt in den Papierkorb."
     },
-    "button": "In den Papierkorb"
+    "button": "In den Papierkorb",
+    "madeHere": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg. Drücke die Schaltfläche noch einmal, um es zu löschen."
   },
   "detach": {
     "title": "„<name/>“ von seiner Quelle lösen?",

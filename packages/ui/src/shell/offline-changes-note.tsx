@@ -53,11 +53,14 @@ const goneText = (entry: Entry): string => shellText(`offlineNote.gone.${goneKey
 export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const { t } = useT('shell');
   const queryClient = useQueryClient();
-  const { data: entries } = useQuery(queueQuery(ctx));
+  const { data: entries, isError: unread } = useQuery(queueQuery(ctx));
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const { error, run } = useAction();
   const [saving, setSaving] = useState<queueOperations.QueuedPage | null>(null);
-  const stopped = entries?.filter((entry) => entry.failure !== null) ?? [];
+  // Not from a list kept since a read that failed: what it shows may have been
+  // typed over, renamed or published again since, and its buttons act on what
+  // waits now (#1600). It shows again once the queue is read.
+  const stopped = unread ? [] : (entries?.filter((entry) => entry.failure !== null) ?? []);
   const queue = queueChoices(ctx);
   if (stopped.length === 0 || !queue) return null;
   const conflicts = stopped.filter(

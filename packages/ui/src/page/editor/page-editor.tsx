@@ -302,7 +302,15 @@ export function PageEditor({
     assist.onWork?.(doing);
   };
   const onFiles: EditorSurfaceProps['onFiles'] = (files, place) => {
-    const upload = assist.onFiles(files, place);
+    const upload = assist.onFiles(files, (markdown) => {
+      // In split, what was just typed in the visual side goes in first: the
+      // upload ending moves no focus, and the source's text with the link,
+      // given to the visual side, would go over it (#1595). In a live session
+      // the visual side merges the link with what's typed itself, and before
+      // it's bound it holds older text than the session's.
+      if (!liveNow.current) takeVisual();
+      return place(markdown);
+    });
     if (upload instanceof Promise) work.add(upload);
     return upload;
   };
@@ -530,13 +538,17 @@ export function PageEditor({
 
   /**
    * In split, the visual editor's last edit, not yet reported, taken now
-   * as the person turns to the source, so typing there starts from it.
+   * as the person turns to the source, so typing there starts from it, or
+   * as files added are about to go in.
    */
   const takeVisual = () => {
     if (modeNow.current !== 'split' || given.current !== null) return;
     const text = surface.current?.read();
-    if (text === undefined || text === body.current) return;
-    changed(text);
+    if (text === undefined) return;
+    if (text !== body.current) changed(text);
+    // The page may have it already and the source not, as once a property is
+    // set. A live session's source has the shared text, never behind it.
+    else if (liveNow.current) return;
     mirror.current?.replace(text);
   };
 

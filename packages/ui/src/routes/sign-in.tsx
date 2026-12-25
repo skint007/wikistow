@@ -89,14 +89,20 @@ function SignIn() {
 /**
  * Before a sign-in as someone else deletes them (ADR 0009, decision 10):
  * the changes made offline this device holds that haven't been sent, by
- * whose they are.
+ * whose they are, or that it may hold some, where that couldn't be read (#1599).
  */
 function ChangesNotSent() {
   const { t } = useT('routes');
   const { data: waiting } = useQuery({ queryKey: ['changes-not-sent'], queryFn: changesNotSent });
   if (!waiting) return null;
   const { count, name } = waiting;
-  return <FormMessage tone="notice">{t('signIn.changesNotSent', { count, name })}</FormMessage>;
+  return (
+    <FormMessage tone="notice">
+      {count === null || name === null
+        ? t('signIn.changesUnknown')
+        : t('signIn.changesNotSent', { count, name })}
+    </FormMessage>
+  );
 }
 
 function PasswordStep({ onCode, onDone }: { onCode: () => void; onDone: () => Promise<void> }) {
