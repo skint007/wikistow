@@ -4401,6 +4401,112 @@ describe('moves and publishes made offline', () => {
     expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
   });
 
+  it('send an undone move of a folder before the delete that looked at the tree meanwhile, stopping nothing (#1535)', async () => {
+    const { ctx, person, queue, spaceId, page } = await device();
+    const folder = (name: string) => spaces.createFolder(ctx, { spaceId, parentId: null, name });
+    const [old, inner, to] = [await folder('Old'), await folder('Inner'), await folder('To')];
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: inner });
+    await moves.moveNode(ctx, { preview });
+    const innerTo = (parentId: FolderId | null) =>
+      queue.move({ spaceId, id: inner, node: 'folder', name: 'Inner', parentId });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    await innerTo(old);
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    let undone = false;
+    const undoing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const going = (await queue.entries()).some(
+            (entry) => entry.kind === 'move' && entry.failure === null,
+          );
+          if (!undone && !going && new URL(url, 'http://app').pathname === tree) {
+            undone = true;
+            await innerTo(null);
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(undoing)).toBe('sent');
+    expect(undone).toBe(true);
+    expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['move']);
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBe(inner);
+  });
+
+  it('look at the tree again for a move another tab’s send stopped meanwhile, as without Web Locks (#1535)', async () => {
+    const { ctx, person, store, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const other = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' });
+    const toMove = { spaceId, id: page.pageId, node: 'page', name: 'Plan' } as const;
+    await queue.move({ spaceId, id: other, node: 'page', name: 'Other', parentId: to });
+    await queue.move({ ...toMove, parentId: old });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    // Another tab over the same store, sending whoever else does.
+    const tab = await openSession(person.api, person.vault, {
+      content: {
+        ...store,
+        sending: async (work) => {
+          await work();
+          return true;
+        },
+      },
+    });
+    const theirs = tab.keptContent?.queue;
+    if (!theirs) throw new Error('The session keeps nothing');
+    const at = (url: string) => new URL(url, 'http://app').pathname;
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    const move = sharingRoutes.move.path
+      .replace(':spaceId', spaceId)
+      .replace(':nodeId', page.pageId);
+    const stopped = async (id: string) =>
+      (await queue.entries()).some(
+        (entry) => entry.kind === 'move' && entry.id === id && entry.failure,
+      );
+    // There, the page's move back out is refused, then the connection goes.
+    const refusing: ClientContext = {
+      ...tab,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (await stopped(page.pageId)) throw new TypeError('No answer');
+          return at(url) === move ? refusal(429, 'rate-limited') : person.browser.fetch(url, init);
+        },
+      }),
+    };
+    let undone = false;
+    const undoing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const going = (await queue.entries()).some(
+            (entry) => entry.kind === 'move' && entry.failure === null,
+          );
+          if (!undone && !going && at(url) === tree) {
+            undone = true;
+            await theirs.move({ ...toMove, parentId: null });
+            await theirs.send(refusing);
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(undoing)).toBe('sent');
+    expect(undone).toBe(true);
+    expect(await stopped(page.pageId)).toBe(true);
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBe(old);
+    expect((await queue.waitingNow(old))[0]).toMatchObject({
+      kind: 'delete',
+      failure: { message: expect.stringContaining('still in it') },
+    });
+  });
+
   it('keep the wait the tree asked for though the connection is lost after it (#1535)', async () => {
     const { ctx, person, queue, spaceId, page } = await device();
     const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });

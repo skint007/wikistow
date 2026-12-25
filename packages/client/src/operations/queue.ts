@@ -2901,29 +2901,14 @@ export class OfflineQueue {
     entry: QueuedDelete,
     entries: readonly QueueEntry[],
   ): Promise<Sent | { heldFor: number }> {
-    // What a move that stopped was to take out of it, still in it on the
-    // server, which only its tree says: it stops too, saying so (#1535).
-    // Never left waiting, unseen: the person puts new things in a folder
-    // still there, which it would take with it once that move is settled.
-    if (mayKeep(entry, entries).length > 0) {
+    // What moves that stopped were to take out of it may still be in it on
+    // the server, which only its tree says (#1535).
+    const stopped = mayKeep(entry, entries);
+    let parents = new Map<string, string | null>();
+    if (stopped.length > 0) {
       try {
         const { folders, pages } = await loadStructure(ctx, entry.spaceId);
-        const parents = new Map<string, string | null>(
-          [...folders, ...pages].map((node) => [node.id, node.parentId]),
-        );
-        if (keptByMove(entry, entries, parents)) {
-          // Only if that move still stands as its tree was read: dismissed or
-          // made again meanwhile, the next round decides afresh.
-          const stopped = await this.#store.queueExclusive(async () => {
-            const current = await this.#keyed(entry);
-            if (current?.kind !== 'delete' || current.failure || current.at !== entry.at) return;
-            if (!keptByMove(entry, await this.#entries(), parents)) return;
-            await this.#write({ ...current, failure: STILL_INSIDE });
-            return true;
-          });
-          if (stopped) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
-          return;
-        }
+        parents = new Map([...folders, ...pages].map((node) => [node.id, node.parentId]));
       } catch (error) {
         // The tree didn't say: it waits, never sent without knowing.
         const wait = unsaid(error);
@@ -2933,26 +2918,41 @@ export class OfflineQueue {
         return this.#stop(entry, failure);
       }
     }
-    // Recorded before its request, as its answer may be lost.
-    const tried = await this.#store.queueExclusive(async () => {
+    // Decided in one turn, by the queue as it is now: reading the tree took a
+    // while, in which the person, or another tab sending too, as without Web
+    // Locks, may have changed what it goes by. Then the next round decides
+    // afresh: pressed again, a move to go first, which may take its item out,
+    // or one that stopped since, which this tree may be too old for.
+    const looked = new Set(stopped.map((move) => `${move.id} ${move.at}`));
+    const decided = await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
-      if (current?.kind !== 'delete' || current.failure) return null;
-      // Pressed again, or a move made, as its tree was read: the next round
-      // decides afresh, the move first, which may take its item out.
-      if (current.at !== entry.at) return null;
-      const moved = (await this.#entries()).some((other) => waitsForMove(entry, other));
-      if (moved) return null;
+      if (current?.kind !== 'delete' || current.failure || current.at !== entry.at) return 'again';
+      const now = await this.#entries();
+      if (now.some((other) => waitsForMove(entry, other))) return 'again';
+      if (mayKeep(entry, now).some((move) => !looked.has(`${move.id} ${move.at}`))) return 'again';
+      // It stops too, saying so. Never left waiting, unseen: the person puts
+      // new things in a folder still there, which it would take with it once
+      // that move is settled.
+      if (keptByMove(entry, now, parents)) {
+        await this.#write({ ...current, failure: STILL_INSIDE });
+        return 'stopped';
+      }
+      // Recorded before its request, as its answer may be lost.
       if (!current.tried) await this.#write({ ...current, tried: true });
-      return current.tried === true;
+      return current.tried ? 'sent before' : 'first';
     });
-    if (tried === null) return;
+    if (decided === 'stopped') {
+      this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+    }
+    if (decided === 'again' || decided === 'stopped') return;
     try {
       await deleteNode(ctx, { spaceId: entry.spaceId, nodeId: entry.id });
     } catch (error) {
       const failure = failureOf(error);
       if (!failure) return 'offline';
       // Sent before, and its answer lost: it is in the trash already.
-      const landed = tried && error instanceof ApiError && error.code === 'not-found';
+      const landed =
+        decided === 'sent before' && error instanceof ApiError && error.code === 'not-found';
       if (!landed) return this.#stop(entry, failure);
     }
     await this.discard(entry);
