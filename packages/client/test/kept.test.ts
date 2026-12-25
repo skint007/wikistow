@@ -644,6 +644,36 @@ describe('keeping pages for offline', () => {
     expect(there.keptContent?.page(spaceId, second.pageId)?.opened).toBe(true);
   });
 
+  it('marks no page opened in a space the index doesn’t name (#1552)', async () => {
+    const identity = person();
+    const memory = memoryKeptStore();
+    const index = keptSealer({ identity, installationId }).name('index');
+    let full = false;
+    const store: KeptStore = {
+      ...memory,
+      items: {
+        ...memory.items,
+        write: async (name, sealed) => {
+          if (full && name === index) throw new Error('No room');
+          return memory.items.write(name, sealed);
+        },
+      },
+    };
+    const server = fakeServer(identity);
+    const ctx = await session(identity, store);
+    await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    // A new space is written, but not the index that names it.
+    const spaceId = newId(SpaceId);
+    const { pageId } = server.addPage(spaceId, 'Recipes');
+    full = true;
+    const keep = () =>
+      keptOperations.keep(ctx, { scope: 'every', source: server.source, spaces: [spaceId] });
+    await expect(keep()).rejects.toThrow('No room');
+    full = false;
+    // So the app has the keeper keep it, rather than count it as kept.
+    expect(await ctx.keptContent?.markOpened({ spaceId, pageId })).toBe(false);
+  });
+
   it('keeps a page without an opened file the device can’t take, and the rest (#1552)', async () => {
     const identity = person();
     const memory = memoryKeptStore();

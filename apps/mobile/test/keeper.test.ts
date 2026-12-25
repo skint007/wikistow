@@ -54,7 +54,7 @@ describe('the keeper', () => {
     expect(runs).toEqual(['all', [space('c'), space('d')]]);
   });
 
-  it('keeps what a run couldn’t, as what’s kept couldn’t be read, with the next change (#1552)', async () => {
+  it('keeps every space with the next change once what’s kept couldn’t be read (#1552)', async () => {
     vi.useFakeTimers();
     const runs: unknown[] = [];
     const keep = keeper(async (_ctx, spaces) => {
@@ -67,7 +67,7 @@ describe('the keeper', () => {
       keep.changed(ctx, [space(id)]);
       await vi.advanceTimersByTimeAsync(GATHER_MS);
     }
-    expect(runs).toEqual([[space('a')], [space('b'), space('a')], [space('c')]]);
+    expect(runs).toEqual([[space('a')], 'all', [space('c')]]);
   });
 
   it('says each pass it kept, a failed one too, and the run once it ends', async () => {

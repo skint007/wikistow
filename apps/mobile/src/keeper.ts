@@ -14,8 +14,8 @@ export type Keep = (ctx: ClientContext, spaces: 'all' | readonly SpaceId[]) => P
 
 type Following = {
   spaces: Set<SpaceId> | 'all' | null;
-  /** What a run couldn't keep, as what's kept couldn't be read for now: it goes with the next change (#1552). */
-  missed: Set<SpaceId> | 'all' | null;
+  /** A run failed as what's kept couldn't be read for now: the next change keeps every space (#1552). */
+  missed: 'all' | null;
   timer: ReturnType<typeof setTimeout> | null;
   running: boolean;
 };
@@ -60,7 +60,8 @@ export function keeper(
           // Locked: nothing more to keep for this session. No answer, or
           // access changed: the next change, or coming back online, keeps it.
           if (ctx.keptContent?.closed) return;
-          if (readFailed(error)) state.missed = due;
+          // Every space, as `keep` may have gone on to them all.
+          if (readFailed(error)) state.missed = 'all';
         } finally {
           // What it wrote, whole or in part.
           if (!ctx.keptContent?.closed) kept(ctx);

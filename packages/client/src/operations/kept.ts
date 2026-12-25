@@ -391,21 +391,38 @@ export class KeptContent {
    * `KeptReadFailed`, and what's in memory stays as it was.
    */
   async reload(): Promise<void> {
-    const { list, spaces, failed } = await this.#load();
-    if (failed) throw failed;
+    const { list, spaces, failures } = await this.#load();
+    for (const failed of failures.values()) throw failed;
     this.#take(list, spaces);
   }
 
-  // The index and each space it names, as the store has them, and the first
-  // failure to read one, if any: what was read is then only part of it.
+  /**
+   * As `reload`, for a change to `spaceId` alone, which another space that
+   * can't be read for now doesn't stop (#1552): this session keeps what it
+   * had of that one. `KeptReadFailed` if the index or `spaceId` can't be.
+   */
+  async #reloadFor(spaceId: SpaceId): Promise<void> {
+    const { list, spaces, failures } = await this.#load();
+    const index = failures.get(INDEX);
+    if (index) throw index;
+    for (const [id, had] of this.#spaces) {
+      if (failures.has(spaceItem(id))) spaces.set(id, had);
+    }
+    this.#take(list, spaces);
+    const own = failures.get(spaceItem(spaceId));
+    if (own) throw own;
+  }
+
+  // The index and each space it names, as the store has them, and by item
+  // each that couldn't be read for now: what was read is then only part of it.
   async #load() {
-    const failures: KeptReadFailed[] = [];
+    const failures = new Map<string, KeptReadFailed>();
     const read = async <T>(what: string, schema: z.ZodType<T, unknown>) => {
       try {
         return this.#parse(await this.#readOrFail(what), schema);
       } catch (error) {
         if (!(error instanceof KeptReadFailed)) throw error;
-        failures.push(error);
+        failures.set(what, error);
         return null;
       }
     };
@@ -415,25 +432,8 @@ export class KeptContent {
       const json = await read(spaceItem(spaceId), KeptSpaceJson);
       if (json) spaces.set(spaceId, keptSpaceOf(json));
     }
-    this.#unread = failures.length > 0;
-    return { list: index?.list ?? null, spaces, failed: failures[0] };
-  }
-
-  /**
-   * `spaceId` read again, as another tab may have kept more of it, for a
-   * change to it alone: one space that can't be read for now never stops
-   * a change to another (#1552). This session has it as read from then on,
-   * with what the other tab kept. Undefined if this session has none of it,
-   * or it is gone or damaged; throws `KeptReadFailed` if it can't be read.
-   */
-  async #spaceNow(spaceId: SpaceId): Promise<KeptSpace | undefined> {
-    if (!this.#spaces.has(spaceId)) return undefined;
-    const json = this.#parse(await this.#readOrFail(spaceItem(spaceId)), KeptSpaceJson);
-    if (!json) return undefined;
-    const space = keptSpaceOf(json);
-    this.#spaces.set(spaceId, space);
-    this.#reindex();
-    return space;
+    this.#unread = failures.size > 0;
+    return { list: index?.list ?? null, spaces, failures };
   }
 
   #take(list: KeptSpaceList | null, spaces: Map<SpaceId, KeptSpace>) {
@@ -583,15 +583,16 @@ export class KeptContent {
     // A page, or a version, about to be kept: the keeper takes it from here (`opened`).
     if (!listed) return this.#remember(blobHash, blob);
     const keeping = this.store.exclusive(async () => {
-      const space = await this.#spaceNow(page.spaceId);
+      // As another tab may have kept more of the space meanwhile.
+      await this.#reloadFor(page.spaceId);
+      const space = this.#spaces.get(page.spaceId);
       const kept = space?.pages.get(page.pageId);
       if (!space || !kept) return;
       const listing = kept.versions.filter(
         (version) => version.files.includes(blobHash) && !version.blobs.includes(blobHash),
       );
       if (listing.length === 0) return;
-      // Whatever this session had: another tab may have let it go since.
-      await this.#writeBytes(blobItem(blobHash), blob);
+      if (!this.#blobs.has(blobHash)) await this.#writeBytes(blobItem(blobHash), blob);
       const versions = kept.versions.map((version) =>
         listing.includes(version) ? { ...version, blobs: [...version.blobs, blobHash] } : version,
       );
@@ -612,7 +613,9 @@ export class KeptContent {
    */
   async markOpened(page: PageRef): Promise<boolean> {
     return this.store.exclusive(async () => {
-      const space = await this.#spaceNow(page.spaceId);
+      // As another tab may have kept more of the space meanwhile.
+      await this.#reloadFor(page.spaceId);
+      const space = this.#spaces.get(page.spaceId);
       const kept = space?.pages.get(page.pageId);
       if (!space || !kept) return false;
       if (kept.opened) return true;
