@@ -57,6 +57,7 @@ async function sending() {
   unmount = () => act(async () => root.unmount());
   return {
     sends,
+    send: queue.send,
     during: (run: () => void) => (meanwhile = run),
     tell: (event: queueOperations.QueueEvent) => {
       for (const listener of listeners) listener(event);
@@ -81,7 +82,7 @@ async function otherTab() {
 
 it('sends a change held for another tab’s live session once that tab is closed (#1573)', async () => {
   const close = await otherTab();
-  const { sends } = await sending();
+  const { sends, send } = await sending();
   await vi.waitFor(() => expect(sends).toEqual(['held']));
   // Still open: looked at again after a while, and held back again.
   await vi.advanceTimersByTimeAsync(30_000);
@@ -91,7 +92,7 @@ it('sends a change held for another tab’s live session once that tab is closed
   await vi.waitFor(() => expect(sends).toEqual(['held', 'held', 'went']));
   // Nothing held back any more: nothing more to look at.
   await vi.advanceTimersByTimeAsync(120_000);
-  expect(sends).toHaveLength(3);
+  expect(send).toHaveBeenCalledTimes(3);
 });
 
 it('sends a change saved while another is held back as soon as any other (#1573)', async () => {

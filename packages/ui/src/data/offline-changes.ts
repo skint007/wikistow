@@ -285,7 +285,7 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
           // A change held back for a page's live session: a tab in it that
           // closes tells nobody, so it is looked at again after a while
           // (#1573), or sooner, for a change saved meanwhile.
-          if (sent === 'sent' && heldBack && timer === undefined) later(BUSY_MS);
+          if (sent === 'sent' && heldBack && !again && timer === undefined) later(BUSY_MS);
           // Past the server's limit: what is left goes once it has passed,
           // whatever was saved meanwhile.
           if (typeof sent === 'object' && sent !== null) {
