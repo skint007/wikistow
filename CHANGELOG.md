@@ -4,6 +4,103 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.42.0 - 2026-12-25
+
+### Highlights
+
+#### Upgrade notes
+
+- Update your server along with the desktop app: with an older server, Empty trash in the new app deletes nothing and says the server needs an update.
+
+#### Fixes
+
+- A page you moved out of a folder no longer goes to the trash with it when you delete the folder while the move still waits to be sent.
+- Empty trash deletes only the items you were shown, not something another owner deletes while you decide.
+- Renaming a folder no longer writes over a new name someone else gave it while the dialog was open: you see their name first, and what you typed stays.
+- Discard changes checks again just before it's sent that nobody else has started editing the page.
+- Pages kept for offline no longer go when their file can't be read for a moment, and the version a waiting change is based on stays until the change is settled.
+- Search, query tables, the folder view and link suggestions leave out pages you deleted offline, and show moved and renamed ones where they are now.
+- A queued Publish is no longer said to have failed when readers already have the page, or to be cancelled once it may have gone.
+- Unpublish and Sort by name wait for a change to the same page or folder that you made offline, instead of being undone when it is sent.
+- A rename is kept on the device when the connection drops just before it's saved.
+- Share public link… no longer offers to turn on a link that is already on, or copies one that was just turned off: it shows the link only once the server has answered.
+- The assistant no longer sends a message to a different AI provider than the one it showed. If an administrator changed the provider, it shows where messages go now first.
+- After you decline someone's key with Not them?, an open page it signed goes from the screen at once, and search no longer finds such pages.
+- Your agents get new keys when you unlock even if your spaces failed to load just then.
+- View in History opens the version you pressed on a page that is unpublished.
+- A long paste no longer replaces a code block that someone else made of its place while the paste was being checked.
+- Cancel on a comment's reply or edit waits while it is being sent, so the same text can't be sent twice.
+- A plugin change that failed, such as Remove, no longer happens later with the next one.
+- A page with two broken characters side by side in its raw HTML shows again.
+
+#### UI polish
+
+- The visual editor dims while it checks a long text it was given, when typing in it doesn't go in yet.
+
+#### Maintenance
+
+- The desktop app has a privacy policy, `PRIVACY.md`.
+
+### Changes
+
+#### App
+
+##### Offline changes
+
+- A folder moved on this device into one that another device moved into it no longer stops the tree from showing: a waiting move that would loop shows where the server has its item. (#1539)
+- A folder's delete pressed online goes into the queue while a move in its space waits, so the page moved out of it isn't trashed with it. (#1540)
+- A folder's delete waits for the moves of pages held back for a live session too. It waits only for moves in its own space, and a page's delete only for that page's own move. (#1572)
+- **Sort by name** waits while the folder, or the top of the space, has a change waiting on the device. (#1541)
+- **Unpublish…** waits while a Publish of the page waits, and the dialog checks the queue again as it is confirmed. (#1545)
+- **Cancel** on a queued Publish is refused once its request may have gone, and works until then. (#1548)
+- Before a queued Publish is said not to be published, the app asks the server for it and reads the page's heads. One unpublished or published over since stops with a note. (#1578)
+- A rename whose connection drops before its save goes is kept on the device and sent later. (#1538)
+- The keeper tells what is kept but can't be read for now from what is missing or damaged, and then deletes nothing. It reads what waiting changes are based on as it writes each space, in the queue's own turn. (#1575)
+
+##### Search
+
+- Search, by words and by meaning, query tables, the folder view, **Linked from** and link suggestions show pages where the tree does with the changes waiting on the device. On the web, a plugin's own index, query and search calls don't yet. (#1589)
+- A space listed again in another order no longer makes a new search index. (#1603)
+
+##### Pages and folders
+
+- **Empty trash** names the items shown, up to 25,000 at once, and the server deletes only those. A folder stays if something deleted from it earlier wasn't named. (#1576)
+- **Rename…** for a folder compares the name it last showed with the folder's name on Save, and shows a newer one before going over it. (#1579)
+- **Discard changes** and **Restore as draft** run their checks again once the save is sealed, just before it is sent. (#1585)
+- An address with `?rev=` shows that version to editors of an unpublished page, with **Draft ›** to go back. (#1590)
+
+##### Visual editor
+
+- A long paste, or Markdown dragged from another tab, whose place became code while it was checked goes in as plain text. (#1580)
+- While text it was given is checked, the visual editor is dimmed and marked `aria-busy`, and screen readers hear "Page (loading)". An edit made in the text meanwhile is still refused. (#1598)
+
+##### Sharing and keys
+
+- **Share public link…** shows a link only from its own settled answer, with **Try again** when the check fails. (#1581)
+- **Share public link…** uploads only the version whose note is on screen, and a comment's **Cancel** is held while it sends. (#1537)
+- With a page open on the web, **Not them?** takes text the key signed away at once, and going back to the page doesn't show it. (#1563)
+- Search finds nothing a declined key signed. A sealed index from before this is read again once. (#1551, #1565)
+- The work that seals new keys to a person's agents starts once the owner work has settled, whether it succeeded or failed. (#1582)
+
+##### Assistant and plugins
+
+- Each AI request names the provider's host the person was shown, and the server refuses it with `ai-changed` when that is no longer the one. Older apps, which send none, are served as before. (#1591)
+- A plugin's `saveDraft` is refused while the page has a change waiting on the device, as `saveDrafts` was. (#1544, #1565)
+- A failed plugin change is no longer made with the next write of the contacts record. (#1542)
+
+#### Releases and packaging
+
+- The desktop app has a privacy policy, `PRIVACY.md`: what the server can read, what goes to GitHub, Google and sites you clip from, and what stays on the computer. The winget manifest links it as `PrivacyUrl` (#1570).
+
+#### Development
+
+- parse5 8.1.1 in the app, DOMPurify 3.5.2 and Vite 8.3.7. (#1562, #1565)
+- The longest integration tests are split into six files over two runners. (#1566)
+- The Android job keeps what it compiled between runs, and always makes the app's JavaScript again. (#1567)
+- The Mac jobs run after a merge and for a release, not on pull requests. (#1568)
+- The Android job runs on a pull request only when it changes the phone app itself. (#1571)
+- Two flaky tests, the unpublish race and the clip host's second launch, step by what they wait for. (#1577)
+
 ## 0.42.0-beta.1 - 2026-12-25
 
 ### Highlights
