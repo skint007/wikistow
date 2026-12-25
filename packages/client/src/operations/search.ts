@@ -562,23 +562,23 @@ function sortedAt(entries: readonly IndexedEntry[], entry: IndexedEntry): number
  * The rest are as `index` has them, and if no change moves any, it is
  * `index` itself. Read from it, but keep and update `index`: a change
  * discarded puts its pages back where that has them.
- *
- * Where a change puts them is worked out over the space's tree as kept,
- * which may be a listing behind the index: a page the two have in
- * different folders is taken to be where the index has it.
  */
 export function asQueued(
   ctx: ClientContext,
   index: PageIndex,
   entries: readonly QueueEntry[],
 ): PageIndex {
-  const spaces = new Set<SpaceId>();
+  const spaces = new Map<SpaceId, SearchPage[]>();
   for (const { kind, spaceId } of entries) {
-    if (kind === 'delete' || kind === 'move' || kind === 'rename') spaces.add(spaceId);
+    if (kind === 'delete' || kind === 'move' || kind === 'rename') spaces.set(spaceId, []);
   }
   if (spaces.size === 0) return index;
+  for (const { doc } of index.pages()) spaces.get(doc.spaceId)?.push(doc);
   const places = new Map(
-    [...spaces].map((spaceId) => [spaceId, queuedPlaces(ctx, spaceId, entries)] as const),
+    [...spaces].map(([spaceId, docs]) => [
+      spaceId,
+      queuedPlaces(ctx.keptContent?.space(spaceId)?.tree, spaceId, docs, entries),
+    ]),
   );
   return index.placed((doc) => {
     const place = places.get(doc.spaceId);
@@ -586,57 +586,86 @@ export function asQueued(
   });
 }
 
-/** Where `entries` put a page of the space `spaceId` (`asQueued`), or null for one they delete. */
+/**
+ * Where `entries` put the pages `docs`, those an index holds of the space
+ * `spaceId` (`asQueued`), or null for one they delete. They apply to the
+ * tree the index was built from, as far as its pages say it: the pages, the
+ * folders they are in, and those folders' names. `kept`, the space's tree
+ * as this device keeps it, which may be listed before or after the
+ * index's, gives only the folders no page is in, as where one was moved to.
+ */
 function queuedPlaces(
-  ctx: ClientContext,
+  kept: Awaited<ReturnType<typeof loadStructure>> | undefined,
   spaceId: SpaceId,
+  docs: readonly SearchPage[],
   entries: readonly QueueEntry[],
 ): (doc: SearchPage) => SearchPage | null {
-  // Not the drafts, which the index holds as typed, nor pages made here.
-  const here = entries.filter(({ kind, spaceId: of }) => of === spaceId && kind !== 'page');
-  const deleted = new Set<string>(here.flatMap(({ kind, id }) => (kind === 'delete' ? [id] : [])));
-  const inDeleted = (doc: SearchPage) => doc.folderIds.some((id) => deleted.has(id));
-  const tree = ctx.keptContent?.space(spaceId)?.tree;
-  if (!tree) return (doc) => (deleted.has(doc.pageId) || inDeleted(doc) ? null : doc);
-  const unlabelled = { title: null, emoji: null, icon: null, symbol: null, region: null };
-  const queued = withQueued(
-    { ...tree, pages: tree.pages.map((page) => ({ ...page, ...unlabelled })) },
-    spaceId,
-    here,
+  type Folder = NonNullable<typeof kept>['folders'][number];
+  const folders = new Map<FolderId, Folder>(kept?.folders.map((folder) => [folder.id, folder]));
+  const names = new Map<FolderId, string | null>(
+    kept?.folders.map((folder) => [folder.id, nameOf(folder.metadata)]),
   );
-  const [before, after] = [placesIn(tree.folders), placesIn(queued.folders)];
-  const parentsOf = (pages: readonly { id: PageId; parentId: FolderId | null }[]) =>
-    new Map(pages.map((page) => [page.id, page.parentId]));
-  const [listed, shown] = [parentsOf(tree.pages), parentsOf(queued.pages)];
+  const blank = { permissionVersion: 0, position: null };
+  for (const { folderIds, path } of docs) {
+    const top = path.length - folderIds.length;
+    for (const [i, id] of folderIds.entries()) {
+      const known = folders.get(id) ?? { ...blank, id, metadata: null };
+      folders.set(id, { ...known, parentId: folderIds[i - 1] ?? null });
+      names.set(id, path[top + i] ?? null);
+    }
+  }
+  const pages = docs.map(({ pageId, parentId }) => ({
+    ...blank,
+    id: pageId,
+    parentId,
+    draftHead: null,
+    publishedHead: null,
+    draftChanges: false,
+    title: null,
+    emoji: null,
+    icon: null,
+    symbol: null,
+    region: null,
+  }));
+  const queued = withQueued(
+    {
+      space: kept?.space ?? null,
+      shares: kept?.shares ?? [],
+      agentActivity: null,
+      folders: [...folders.values()],
+      pages,
+    },
+    spaceId,
+    // Not the drafts, which the index holds as typed, nor pages made here.
+    entries.filter(({ kind }) => kind !== 'page'),
+  );
+  // By the index's name for it, unless a change waiting gives another.
+  const places = placesIn(queued.folders, ({ id, metadata }) => {
+    const name = nameOf(metadata);
+    const before = folders.get(id);
+    return before && name === nameOf(before.metadata) ? (names.get(id) ?? null) : name;
+  });
+  const parents = new Map(queued.pages.map(({ id, parentId }) => [id, parentId]));
   const same = (a: readonly unknown[], b: readonly unknown[]) =>
     a.length === b.length && a.every((value, i) => value === b[i]);
   return (doc) => {
-    if (deleted.has(doc.pageId)) return null;
-    let { parentId } = doc;
-    if (listed.get(doc.pageId) === parentId) {
-      const now = shown.get(doc.pageId);
-      if (now === undefined) return null;
-      parentId = now;
-    }
-    if (parentId !== null && !after.has(parentId)) {
-      // A folder deleted, or in one, or one the kept tree doesn't have yet.
-      return before.has(parentId) || inDeleted(doc) ? null : doc;
-    }
-    const [was, now] = [before.of(doc.parentId), after.of(parentId)];
-    if (same(was.folderIds, now.folderIds) && same(was.path, now.path)) return doc;
+    const parentId = parents.get(doc.pageId);
+    if (parentId === undefined) return null;
+    const { folderIds, path: named } = places.of(parentId);
     // The space's name, if the index has one, comes before its folders'.
-    const top = doc.path.slice(0, doc.path.length - doc.folderIds.length);
-    return { ...doc, parentId, folderIds: [...now.folderIds], path: [...top, ...now.path] };
+    const path = [...doc.path.slice(0, doc.path.length - doc.folderIds.length), ...named];
+    if (same(folderIds, doc.folderIds) && same(path, doc.path)) return doc;
+    return { ...doc, parentId, folderIds: [...folderIds], path };
   };
 }
 
-/** For the folders of a tree, those a page in one is in, outermost first, and their names. */
-function placesIn(
-  folders: readonly {
-    id: FolderId;
-    parentId: FolderId | null;
-    metadata: LoadedMetadata | null;
-  }[],
+/**
+ * For the folders of a tree, where what is directly in each one is, or at
+ * the top for null: the folders it is in, outermost first, and their names.
+ */
+function placesIn<Folder extends { id: FolderId; parentId: FolderId | null }>(
+  folders: readonly Folder[],
+  name: (folder: Folder) => string | null,
 ) {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
   type Place = {
@@ -645,8 +674,6 @@ function placesIn(
   };
   const known = new Map<FolderId | null, Place>();
   return {
-    has: (folderId: FolderId) => byId.has(folderId),
-    /** The place of what is directly in `parentId`, or at the top for null. */
     of(parentId: FolderId | null): Place {
       const found = known.get(parentId);
       if (found) return found;
@@ -657,7 +684,7 @@ function placesIn(
         seen.add(id);
         const folder = byId.get(id);
         if (!folder) break;
-        path.unshift(nameOf(folder.metadata));
+        path.unshift(name(folder));
         folderIds.unshift(id);
         id = folder.parentId;
       }
@@ -1069,7 +1096,7 @@ async function readPages(
   let done = 0;
   onProgress?.({ pages: done, total });
   for (const { spaceId, space, folders, pages } of spaces) {
-    const places = placesIn(folders);
+    const places = placesIn(folders, (folder) => nameOf(folder.metadata));
     const top = space ? [nameOf(space.metadata)] : [];
     for (let at = 0; at < pages.length; at += CHUNK) {
       const chunk = pages.slice(at, at + CHUNK);

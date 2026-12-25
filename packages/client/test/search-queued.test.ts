@@ -181,6 +181,34 @@ describe('search with the changes waiting on this device (#1312)', () => {
     });
   });
 
+  it('applies a change over where the index has things, when the tree kept is behind it', () => {
+    // Someone moved Todo from Recipes to Notes since the tree was kept, as
+    // this device queued a move of it to Soups.
+    const behind = context(tree({ ...PAGES, todo: recipes }));
+    const move = moved('todo', soups);
+    expect(search([move], behind)).toEqual({ ...ALL, todo: 'Home/Recipes/Soups' });
+    expect(search([move, deleted(soups)], behind)['todo']).toBeUndefined();
+
+    // Someone moved Soups from Recipes into Notes, renamed since.
+    const elsewhere = indexOf([
+      { ...doc('leek', [notes, soups]), path: ['Home', 'Ideas', 'Soups'] },
+      doc('bread', [recipes]),
+    ]);
+    const all = { leek: 'Home/Ideas/Soups', bread: 'Home/Recipes' };
+    expect(search([deleted(notes)], context(), elsewhere)).toEqual({ bread: all.bread });
+    expect(search([deleted(recipes)], context(), elsewhere)).toEqual({ leek: all.leek });
+    expect(search([renamed(soups, 'Stews')], context(), elsewhere)).toEqual({
+      ...all,
+      leek: 'Home/Ideas/Stews',
+    });
+    // One in a folder the tree kept doesn't have at all.
+    const made = FolderId.parse('made');
+    const newer = indexOf([{ ...doc('new', [recipes, made]), path: ['Home', 'Recipes', 'Made'] }]);
+    expect(search([moved(made, notes, { node: 'folder' })], context(), newer)).toEqual({
+      new: 'Home/Notes/Made',
+    });
+  });
+
   it('leaves out what was deleted in a space whose tree isn’t kept', () => {
     expect(Object.keys(search([deleted('plain'), deleted(soups)], context(null)))).toEqual([
       'bread',

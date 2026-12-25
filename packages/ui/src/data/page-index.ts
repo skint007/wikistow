@@ -1,4 +1,4 @@
-import { searchOperations, type ClientContext } from '@wikistow/client';
+import { searchOperations, type ClientContext, type queueOperations } from '@wikistow/client';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useKeeperRuns } from './keeper';
@@ -18,6 +18,37 @@ export type PageIndexState = {
   /** Build it again, after an error. */
   retry: () => void;
 };
+
+type Placing = {
+  entries: readonly queueOperations.QueueEntry[];
+  keeperRuns: number;
+  index: searchOperations.PageIndex;
+};
+// Each index as last placed, for every caller to share: an open page alone
+// has several, and a draft saved offline changes the queue each time.
+const lastPlaced = new WeakMap<searchOperations.PageIndex, Placing>();
+
+function placed(
+  ctx: ClientContext,
+  built: searchOperations.PageIndex,
+  waiting: readonly queueOperations.QueueEntry[],
+  keeperRuns: number,
+): searchOperations.PageIndex {
+  // Not a page's own draft or publish, which put it nowhere else.
+  const entries = waiting.filter(({ kind }) => kind !== 'page' && kind !== 'publish');
+  const last = lastPlaced.get(built);
+  if (
+    last?.keeperRuns === keeperRuns &&
+    last.entries.length === entries.length &&
+    // The query keeps an entry's object while it holds the same.
+    last.entries.every((entry, i) => entry === entries[i])
+  ) {
+    return last.index;
+  }
+  const index = searchOperations.asQueued(ctx, built, entries);
+  lastPlaced.set(built, { entries, keeperRuns, index });
+  return index;
+}
 
 /**
  * The pages this person can open, as their search index holds them, each
@@ -47,8 +78,8 @@ export function usePageIndex(
   // What's kept says which folders the changes put pages in, so placed again as it changes.
   const keeperRuns = useKeeperRuns();
   const index = useMemo(
-    () => query.data && searchOperations.asQueued(ctx, query.data, entries ?? []),
-    [ctx, query.data, entries, keeperRuns],
+    () => (enabled && query.data ? placed(ctx, query.data, entries ?? [], keeperRuns) : query.data),
+    [ctx, enabled, query.data, entries, keeperRuns],
   );
   const { data: progress } = useQuery<searchOperations.IndexProgress>({
     queryKey: searchProgressKey,

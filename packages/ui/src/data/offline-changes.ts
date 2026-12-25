@@ -165,7 +165,8 @@ function persist() {
 
 /** What the app does as it hears of `event` in the queue, from this tab or another. */
 export function followQueue(queryClient: QueryClient, ctx: ClientContext, event: Told) {
-  void queryClient.invalidateQueries({ queryKey: queueQuery(ctx).queryKey });
+  // Even during its first load, which may have listed the queue before this.
+  void invalidateAfresh(queryClient, queueQuery(ctx).queryKey);
   if (event.kind === 'saved') return;
   if (event.kind === 'recorded') {
     for (const session of sessions) session(event);
