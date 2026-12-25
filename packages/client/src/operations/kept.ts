@@ -259,11 +259,14 @@ export async function sealKeptAgain(
 ): Promise<void> {
   if (retired.length === 0) return;
   const to = keptSealer({ identity, installationId });
-  for (const key of [...retired].reverse()) {
-    const from = keptSealer({ identity: key, installationId });
-    await store.queueExclusive(() => sealQueueAgain(store, { from, to }));
-  }
   await store.exclusive(async () => {
+    // Within the keeper's turn: a run still under way under the earlier key
+    // reads what queued changes are based on as it writes each space, and
+    // would take one sealed again for none (#1553).
+    for (const key of [...retired].reverse()) {
+      const from = keptSealer({ identity: key, installationId });
+      await store.queueExclusive(() => sealQueueAgain(store, { from, to }));
+    }
     if (await indexOpens(store, to)) return;
     const listed = new Set((await store.items.list()).map((item) => item.name));
     for (const key of [...retired].reverse()) {

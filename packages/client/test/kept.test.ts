@@ -1263,6 +1263,50 @@ describe('after replacing keys (section 4.6)', () => {
     after.queue.release(share);
   });
 
+  it('waits for the keeper’s run under way, which still needs what is queued (#1553)', async () => {
+    const first = person();
+    const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+    const store = memoryKeptStore();
+    const server = fakeServer(first);
+    const spaceId = newId(SpaceId);
+    const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+    const ctx = await session(first, store);
+    await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    await ctx.keptContent?.queue.saveDraft({
+      page: { spaceId, pageId },
+      basedOn: draft.revisionId,
+      region: { kind: 'owner' },
+      payload: newPayload({ title: 'Mine', markdown: 'Mine' }),
+      seen: null,
+    });
+    server.saveDraft(spaceId, pageId, 'Theirs');
+    // The keys are replaced as the run asks the server for that draft.
+    let sealing: Promise<void> | undefined;
+    await keptOperations.keep(ctx, {
+      scope: 'every',
+      source: {
+        ...server.source,
+        versions: async (id, wanted) => {
+          const retired = [first];
+          sealing = keptOperations.sealKeptAgain(store, {
+            identity: second,
+            installationId,
+            retired,
+          });
+          // Long enough to seal the queue again, were it not to wait.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          return server.source.versions(id, wanted);
+        },
+      },
+    });
+    expect(sealing).toBeDefined();
+    await sealing;
+    const after = await session(second, store);
+    expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    expect(after.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+    expect(await after.keptContent?.blob(draft.blobHash)).not.toBeNull();
+  });
+
   it('seals what was kept under an earlier key again under the new one, queued changes included', async () => {
     const store = memoryKeptStore();
     const id = IdentityId.parse('kept-person');
