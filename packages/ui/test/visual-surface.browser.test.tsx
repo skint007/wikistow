@@ -982,7 +982,11 @@ describe('the visual surface', () => {
       const code = view.state.schema.nodes['code_block'];
       if (!code) throw new Error('No code block');
       act(() => view.dispatch(view.state.tr.setBlockType(1, 1, code, { language: 'js' })));
+      // The drop took the focus; gone elsewhere since, the person stays there.
+      expect(document.activeElement).toBe(m.dom);
+      m.dom.blur();
       await expect.poll(() => m.handle.read()).toBe(`\`\`\`js\n${long}Mine\n\`\`\`\n`);
+      expect(document.activeElement).toBe(document.body);
     });
 
     it('attaches files, and puts their Markdown where they landed', async () => {

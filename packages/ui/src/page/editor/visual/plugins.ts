@@ -44,6 +44,7 @@ import { fixTables, fixTablesKey } from '@milkdown/kit/prose/tables';
 import { $prose } from '@milkdown/kit/utils';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { pastedFiles } from '../pasted-files';
+import type { Hold } from '../hold';
 import { whenUploaded, type EditorSurfaceProps } from '../surface';
 import { fromAnotherTab, MARKDOWN_MARK, markOf } from './copy-marks';
 import { BLOCK_TIMED, checkFidelity, fidelityOf, withLf } from './fidelity';
@@ -810,12 +811,17 @@ const mapSelection = (selection: Selection, tr: Transaction) =>
  * again from it. One made of text keeps where it starts too (`at`), mapped
  * as a place: once no text is left on the page, it's a place there, as a
  * selection of text whose text all went is, never the bookmark, which
- * would then select a rule (#1181).
+ * would then select a rule (#1181). One of blocks or cells is kept as files
+ * uploading over one keep it (`blocks`): once something in it changed, or
+ * it would cover anything else, as cells put beside a table's, it's a place
+ * at its start, so nothing new is replaced (#1308).
  */
 type Pending =
-  | { place: Selection; bookmark?: undefined; text?: undefined; at?: undefined }
+  | { place: Selection; blocks?: undefined; bookmark?: undefined; text?: undefined; at?: undefined }
+  | { blocks: Held; place?: undefined; bookmark?: undefined; text?: undefined; at?: undefined }
   | {
       place?: undefined;
+      blocks?: undefined;
       bookmark: SelectionBookmark;
       text?: Selection | undefined;
       at?: number | undefined;
@@ -842,8 +848,13 @@ const keepable = (selection: Selection) =>
   (selection instanceof NodeSelection && selection.node.isInline) ||
   selection instanceof AllSelection;
 
-function mapPending({ place, bookmark, text, at }: Pending, tr: Transaction): Pending {
+function mapPending({ place, blocks, bookmark, text, at }: Pending, tr: Transaction): Pending {
   if (place) return { place: mapPlace(place.head, tr) };
+  if (blocks) {
+    const now = mapHeld(blocks, tr);
+    if (!now.touched && reselect(tr.doc, now)) return { blocks: now };
+    return { place: placeAt(tr.doc, Math.min(...now.ranges.map((range) => range.from))) };
+  }
   const outside = !!tr.getMeta(EXTERNAL);
   const kept = text && (outside ? keptText(text, tr) : text.map(tr.doc, tr.mapping));
   // Kept, or from outside, a place where it was; else as the bookmark maps.
@@ -877,8 +888,8 @@ function followUndo(pending: Set<WeakMap<Node, Pending>>, tr: Transaction, was: 
 }
 
 /** A selection to put what's pasted in place of, made again from `pending`. */
-const pendingIn = (doc: Node, { place, bookmark, text }: Pending) =>
-  place ?? text ?? bookmark.resolve(doc);
+const pendingIn = (doc: Node, { place, blocks, bookmark, text }: Pending) =>
+  place ?? text ?? (blocks ? blocks.bookmark : bookmark)?.resolve(doc) ?? null;
 
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
@@ -971,7 +982,9 @@ export type Insert = (markdown: string) => void;
  * already is given a free one (`freshFootnotes`). A plugin's Markdown goes
  * in at the cursor by the `Insert` given to `inserts`, as pasted Markdown
  * does, but with its blocks whole. Each check under way goes to `working`,
- * as it starts, to settle once what it checked has gone in or not.
+ * as it starts, to settle once what it checked has gone in or not. What's
+ * checked while the editor takes no edit waits until it does, and goes to
+ * the page if it can't go in here any more (`Hold`).
  */
 export const pasting = (
   onFiles: () => EditorSurfaceProps['onFiles'],
@@ -979,6 +992,7 @@ export const pasting = (
   uploads?: (upload: Upload | null) => void,
   inserts?: (insert: Insert, live: boolean) => void,
   working?: () => EditorSurfaceProps['onWork'],
+  hold?: () => Hold | undefined,
 ) =>
   $prose((ctx) => {
     // Where text dropped being checked goes (`checkedDrop`), where files
@@ -1128,6 +1142,21 @@ export const pasting = (
         .then((fidelity) => fidelity.visual)
         .catch(() => false);
 
+    // Whether `view` takes `text`, checked, now: once any hold on it is over.
+    // If it never will, as it has gone or can't show the page's text, the
+    // page takes `text` instead.
+    const ready = async (view: EditorView, text: string) => {
+      const gone = () => destroyed || !view.dom.isConnected;
+      while (!gone()) {
+        const over = hold?.()?.over() ?? true;
+        if (over === true) return true;
+        // Given text again by the time this runs, it waits again.
+        if (!over || !(await over)) break;
+      }
+      hold?.()?.lost(text);
+      return false;
+    };
+
     // Text pasted as Markdown that may be slow to read, put where it was
     // pasted once it's checked (`keptChecked`): as Markdown if it can be,
     // else as `html` would be, or as its text; in code, if another's change
@@ -1139,20 +1168,31 @@ export const pasting = (
         ? { place: selection }
         : keepable(selection)
           ? { bookmark: selection.getBookmark(), text: selection, at: selection.from }
-          : { bookmark: selection.getBookmark() };
+          : {
+              blocks: {
+                ranges: spansOf(selection),
+                touched: false,
+                bookmark: selection.getBookmark(),
+                text: false,
+              },
+            };
       const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
-      const checking = keptChecked(text).then((kept) => {
+      const checking = keptChecked(text).then(async (kept) => {
+        const takes = await ready(view, text);
         selections.delete(held);
+        if (!takes) return;
         const { doc, tr } = view.state;
         const pending = held.get(doc);
-        if (destroyed || !view.dom.isConnected || !pending) return;
-        view.dispatch(tr.setSelection(pendingIn(doc, pending)));
-        if (inCode(view.state.selection.$from)) return view.pasteText(text);
-        const pasted = markdownPaste(view, text, kept, undefined, whole);
+        if (!pending) return;
+        const over = pendingIn(doc, pending);
+        if (over) view.dispatch(tr.setSelection(over));
+        const code = inCode(view.state.selection.$from);
+        const pasted = code ? null : markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
-        else if (html) view.pasteHTML(html);
+        else if (html && !code) view.pasteHTML(html);
         else view.pasteText(text);
+        hold?.()?.placed();
       });
       working?.()?.(checking);
     };
@@ -1164,16 +1204,20 @@ export const pasting = (
     const checkedDrop = (view: EditorView, text: string, at: number, slice: Slice) => {
       const spot = new WeakMap([[view.state.doc, at]]);
       spots.add(spot);
-      const checking = keptChecked(text).then((kept) => {
+      // Now, as the person drops it: they may be typing elsewhere once it's in.
+      view.focus();
+      const checking = keptChecked(text).then(async (kept) => {
+        const takes = await ready(view, text);
         spots.delete(spot);
+        if (!takes) return;
         const { doc, tr } = view.state;
         const where = spot.get(doc);
-        if (destroyed || !view.dom.isConnected || where === undefined) return;
+        if (where === undefined) return;
         const dropped = inCode(doc.resolve(where))
           ? dropIn(tr, where, codeSlice(doc, text))
           : (markdownPaste(view, text, kept, where) ?? dropIn(tr, where, slice));
-        view.focus();
         view.dispatch(dropped.scrollIntoView());
+        hold?.()?.placed();
       });
       working?.()?.(checking);
     };
