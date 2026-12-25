@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, it } from 'vite-plus/test';
 import {
   generateIdentity,
   IdentityId,
@@ -78,7 +78,9 @@ describe('access the server took away', () => {
     const stale = await listedAfter();
     await keepAccess(ctx, SPACE, SHARED, { refused: true });
     expect(ids()).toEqual([OTHER]);
-    expect(spaces.get(SPACE)!.pages.has(SHARED)).toBe(false);
+    // Its draft goes with the keeper's write, which can tell no change needs it (#1594).
+    const left = spaces.get(SPACE)!.pages.get(SHARED)?.versions;
+    expect(left?.map((each) => each.id)).toEqual(['draft-1']);
     await kept.keepSpace(SPACE, stale);
     expect(ids()).toEqual([OTHER]);
     expect(spaces.get(SPACE)!.pages.has(SHARED)).toBe(false);
@@ -194,8 +196,9 @@ describe('access the server took away', () => {
       draftChanges: false,
       publishedHead: 'pub-2',
     });
-    // The publication the server names now was not kept yet: no version is.
-    expect(versions()).toEqual([]);
+    // The publication the server names now was not kept yet, and the one before
+    // isn't a reader's. The draft waits, listed nowhere, for the keeper (#1594).
+    expect(versions()).toEqual(['draft-1']);
 
     // A run from before writes the draft and the withdrawn publication back: neither stays.
     await kept.keepSpace(SPACE, stale);
@@ -274,7 +277,7 @@ describe('access the server took away', () => {
         .get(SPACE)!
         .pages.get(SHARED)!
         .versions.map((each) => each.id),
-    ).toEqual(['pub-1']);
+    ).toEqual(['draft-1', 'pub-1']);
   });
 
   it('takes no answer older than the one it holds', async () => {
@@ -385,30 +388,23 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     expect(versionsOf()).toEqual([draft]);
   });
 
-  it('hides a refused page before the queue’s turn comes, for a lock meanwhile', async () => {
+  it('hides a refused page though the queue is busy, for a lock meanwhile', async () => {
     const { kept, ctx, page, draft, versionsOf } = await keptPage();
     // Another change holds the queue's turn, as while a large file is written.
     let done = () => {};
     const busy = kept.store.queueExclusive(() => new Promise<void>((resolve) => (done = resolve)));
-    const answer = keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
-    await vi.waitFor(() => expect(kept.space(page.spaceId)?.tree.pages).toEqual([]));
+    await keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
     // Whether a change needs its draft isn't known yet.
     expect(versionsOf()).toEqual([draft]);
     kept.close();
     done();
-    await Promise.all([busy, answer]);
+    await busy;
     // The next session, opened offline, doesn't list it.
     const next = await keptOperations.KeptContent.open(kept.store, {
       identity: ctx.identity,
       installationId: ctx.installationId,
     });
     expect(next.space(page.spaceId)?.tree.pages).toEqual([]);
-  });
-
-  it('lets go of the drafts of a refused page no change needs, in the queue’s turn', async () => {
-    const { ctx, page, versionsOf } = await keptPage();
-    await keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
-    expect(versionsOf()).toBeUndefined();
   });
 
   it('keeps its base as the server makes the person a reader', async () => {
@@ -442,21 +438,58 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     expect(versionsOf()).toEqual([draft]);
   });
 
-  it('the keeper, in the queue’s turn already, writes its spaces', async () => {
+  it('the keeper’s next run keeps the base while the change waits, and lets go after', async () => {
     const { kept, ctx, page, draft, tree, save, versionsOf } = await keptPage();
     await save();
     await keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
-    await keptOperations.keep(ctx, {
-      scope: 'every',
-      spaces: [page.spaceId],
-      source: {
-        spaces: () => Promise.reject(new Error('Not asked')),
-        tree: async () => ({ ...tree, pages: [] }),
-        versions: async () => new Map(),
-        blob: () => Promise.reject(new Error('Not asked')),
-      },
-    });
+    // In the queue's turn already, which isn't reentrant.
+    const run = () =>
+      keptOperations.keep(ctx, {
+        scope: 'every',
+        spaces: [page.spaceId],
+        source: {
+          spaces: () => Promise.reject(new Error('Not asked')),
+          tree: async () => ({ ...tree, pages: [] }),
+          versions: async () => new Map(),
+          blob: () => Promise.reject(new Error('Not asked')),
+        },
+      });
+    await run();
     expect(kept.space(page.spaceId)?.tree.pages).toEqual([]);
     expect(versionsOf()).toEqual([draft]);
+    await kept.queue.discard({ kind: 'page', id: page.pageId });
+    await run();
+    expect(versionsOf()).toBeUndefined();
+  });
+
+  it('never writes an older listing over the one the keeper writes meanwhile', async () => {
+    const { kept, ctx, page, tree } = await keptPage();
+    accessOf(kept);
+    const other = { ...tree.pages[0]!, id: newId(PageId) };
+    // The refusal's write is under way as the keeper writes a newer listing.
+    const write = kept.store.items.write.bind(kept.store.items);
+    let land = () => {};
+    const landing = new Promise<void>((resolve) => (land = resolve));
+    let first = true;
+    kept.store.items.write = async (name, sealed) => {
+      if (first) {
+        first = false;
+        await landing;
+      }
+      return write(name, sealed);
+    };
+    const refused = keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    const newer = kept.store.queueExclusive(() =>
+      kept.keepSpace(page.spaceId, {
+        listedAt: '2026-12-25T09:00:00.000Z',
+        tree: { ...tree, pages: [...tree.pages, other] },
+        pages: new Map(),
+      }),
+    );
+    // Long enough for a write that doesn't wait for the one before.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    land();
+    await Promise.all([refused, newer]);
+    expect(kept.space(page.spaceId)?.tree.pages.map((each) => each.id)).toEqual([other.id]);
   });
 });

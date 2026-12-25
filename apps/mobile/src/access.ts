@@ -213,11 +213,12 @@ function heldOf(kept: Kept): Held {
  * names now. So a later session, opened offline before the keeper runs,
  * doesn't show what the server took away, and a keeper run already under
  * way doesn't write it back. Which version a change waiting here is based on
- * can be told only in the queue's turn, as one may be being saved: so the
- * first write hides the page and keeps its drafts, listed nowhere, and those
- * no change needs go in that turn (#1594). Held until the keeper writes the
- * space from a tree asked for after, or the server opens the page to an
- * editor again (`accessRestored`). `at` is when the server answered.
+ * can be told only in the queue's turn, as one may be being saved, and that
+ * may take a while to come: so the page's drafts stay, listed nowhere, for
+ * the keeper's next run to let go of those no change needs (#1594). Held
+ * until the keeper writes the space from a tree asked for after, or the
+ * server opens the page to an editor again (`accessRestored`). `at` is when
+ * the server answered.
  */
 export async function keepAccess(
   ctx: ClientContext,
@@ -235,11 +236,11 @@ export async function keepAccess(
   access.set(pageId, { ...change, spaceId, at });
   // After a write under way, which took what's kept before the answer: what
   // it commits is put right.
-  const hidden = await inTurn(spaceId, async () => {
-    if (kept.closed) return false;
+  await inTurn(spaceId, async () => {
+    if (kept.closed) return;
     const space = kept.space(spaceId);
     const listed = space?.tree.pages.find((page) => page.id === pageId);
-    if (!space || !listed) return false;
+    if (!space || !listed) return;
     const versions = space.pages.get(pageId)?.versions ?? [];
     const differs = change.refused
       ? true
@@ -247,14 +248,8 @@ export async function keepAccess(
         listed.draftChanges ||
         listed.publishedHead !== change.publishedHead ||
         versions.some((version) => version.id !== change.publishedHead);
-    if (!differs) return false;
+    if (!differs) return;
     await write(spaceId, space, new Map([...access.keys()].map((id) => [id, 'unread'])));
-    return true;
-  });
-  if (!hidden) return;
-  await kept.store.queueExclusive(async () => {
-    const space = kept.closed ? undefined : kept.space(spaceId);
-    if (space) await kept.keepSpace(spaceId, space);
   });
 }
 
