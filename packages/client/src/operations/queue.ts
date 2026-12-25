@@ -1793,9 +1793,11 @@ export class OfflineQueue {
         const inside = (at: string | null | undefined): boolean =>
           at === id || (at != null && inside(parents.get(at)));
         const gone = entries.filter((entry) => madeOffline(entry) && inside(entry.id));
-        // What was moved into it goes to the trash with it, as it would online.
+        // What was moved into it goes to the trash with it, as it would
+        // online. Not what a move that stopped never put there (#1535).
         const moved = entries.filter(
-          (entry): entry is QueuedMove => entry.kind === 'move' && inside(entry.parentId),
+          (entry): entry is QueuedMove =>
+            entry.kind === 'move' && entry.failure === null && inside(entry.parentId),
         );
         const trashed = new Set(
           entries.flatMap((entry) =>
@@ -2506,6 +2508,8 @@ export class OfflineQueue {
     } = {},
   ): Promise<SendOutcome> {
     let outcome: Exclude<SendOutcome, 'busy'> = 'sent';
+    // The wait the server asked for in this run, kept though it ends offline.
+    const asked: { wait: number | null } = { wait: null };
     const ran = await this.#store.sending(async () => {
       // Past the server's limit, as a send from here or another tab or
       // window found: nothing goes before then, from any of them (#1134).
@@ -2515,7 +2519,7 @@ export class OfflineQueue {
         return;
       }
       try {
-        outcome = await this.#sendAll(ctx, read, held);
+        outcome = await this.#sendAll(ctx, read, held, asked);
       } catch (error) {
         // Locked partway: what it couldn't record waits as it was, for the
         // next session to send. A change that couldn't be read for now
@@ -2523,7 +2527,8 @@ export class OfflineQueue {
         if (!(error instanceof QueueClosed || error instanceof QueueReadFailed)) throw error;
         outcome = 'offline';
       }
-      await this.#keepLater(outcome, left !== null);
+      const later = outcome === 'offline' && asked.wait !== null ? { later: asked.wait } : outcome;
+      await this.#keepLater(later, left !== null);
     });
     return ran ? outcome : 'busy';
   }
@@ -2570,11 +2575,11 @@ export class OfflineQueue {
     ctx: ClientContext,
     read: ReadWikilinks | undefined,
     held: ((pageId: PageId) => Promise<boolean>) | undefined,
+    // How long until what couldn't be decided in this run goes again.
+    asked: { wait: number | null },
   ): Promise<Exclude<SendOutcome, 'busy'>> {
     // Pages held back in this run: their draft entries, and what waits behind them.
     const holding = new Set<string>();
-    // How long until what couldn't be decided in this run goes again.
-    let again: number | null = null;
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
@@ -2617,7 +2622,7 @@ export class OfflineQueue {
         next = entry;
         break;
       }
-      if (!next) return again === null ? 'sent' : { later: again };
+      if (!next) return asked.wait === null ? 'sent' : { later: asked.wait };
       // A page's draft change, or its publish, which would send a draft of it too.
       const holdable =
         (next.kind === 'page' && !next.newPage && !next.sending) ||
@@ -2641,12 +2646,12 @@ export class OfflineQueue {
       if (typeof sent === 'object' && 'heldFor' in sent) {
         // The rest goes first, then this send asks to go again.
         holding.add(next.id);
-        again = Math.max(again ?? 0, sent.heldFor);
+        asked.wait = Math.max(asked.wait ?? 0, sent.heldFor);
         continue;
       }
       // The server's limit: what is left goes once it has passed (#1111).
       // Never before what this run left to go again either.
-      if (typeof sent === 'object') return { later: Math.max(sent.later, again ?? 0) };
+      if (typeof sent === 'object') return { later: Math.max(sent.later, asked.wait ?? 0) };
       if (sent === 'held') holding.add(next.id);
     }
     return 'sent';
@@ -2906,7 +2911,19 @@ export class OfflineQueue {
         const parents = new Map<string, string | null>(
           [...folders, ...pages].map((node) => [node.id, node.parentId]),
         );
-        if (keptByMove(entry, entries, parents)) return this.#stop(entry, STILL_INSIDE);
+        if (keptByMove(entry, entries, parents)) {
+          // Only if that move still stands as its tree was read: dismissed or
+          // made again meanwhile, the next round decides afresh.
+          const stopped = await this.#store.queueExclusive(async () => {
+            const current = await this.#keyed(entry);
+            if (current?.kind !== 'delete' || current.failure || current.at !== entry.at) return;
+            if (!keptByMove(entry, await this.#entries(), parents)) return;
+            await this.#write({ ...current, failure: STILL_INSIDE });
+            return true;
+          });
+          if (stopped) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+          return;
+        }
       } catch (error) {
         // The tree didn't say: it waits, never sent without knowing.
         const wait = unsaid(error);

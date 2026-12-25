@@ -4332,6 +4332,114 @@ describe('moves and publishes made offline', () => {
     expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
   });
 
+  it('keep what a refused move never put in a folder made offline, as that is deleted (#1535)', async () => {
+    const { ctx, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const gone = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Gone' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    expect(await queue.send(ctx)).toBe('sent');
+    // Old, its delete stopped, goes into a folder made offline that can't be made.
+    const outer = await queue.newFolder({
+      spaceId,
+      parentId: gone,
+      metadata: newFolderMetadata('Outer'),
+    });
+    const made = await queue.newFolder({
+      spaceId,
+      parentId: outer.id,
+      metadata: newFolderMetadata('Made'),
+    });
+    await queue.move({ spaceId, id: old, node: 'folder', name: 'Old', parentId: made.id });
+    await pages.deleteNode(ctx, { spaceId, nodeId: gone });
+    // What stops a folder stops what waits in it in the send that follows.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.waitingNow(old)).map((entry) => [entry.kind, entry.failure?.kind])).toEqual(
+      expect.arrayContaining([
+        ['move', 'gone'],
+        ['delete', 'refused'],
+      ]),
+    );
+    await queue.delete({ spaceId, id: made.id, node: 'folder', name: 'Made' });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await parentNow(ctx, spaceId, old)).toBeNull();
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBe(old);
+  });
+
+  it('never stop a folder’s delete for a move dismissed while it looked at the tree (#1535)', async () => {
+    const { ctx, person, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    const dismissing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const stopped = (await queue.entries()).some(
+            (entry) => entry.kind === 'move' && entry.failure,
+          );
+          if (stopped && new URL(url, 'http://app').pathname === tree) {
+            await queue.discard({ kind: 'move', id: page.pageId });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(dismissing)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+  });
+
+  it('keep the wait the tree asked for though the connection is lost after it (#1535)', async () => {
+    const { ctx, person, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const other = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await queue.delete({ spaceId, id: other, node: 'page', name: 'Other' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    let refused = false;
+    const failing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const stopped = (await queue.entries()).some(
+            (entry) => entry.kind === 'move' && entry.failure,
+          );
+          if (refused) throw new TypeError('No answer');
+          if (stopped && new URL(url, 'http://app').pathname === tree) {
+            refused = true;
+            return refusal(429, 'rate-limited', { 'retry-after': '120' });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(failing)).toBe('offline');
+    // Back online, any tab waits what is left of it.
+    const next = await queue.send(ctx);
+    expect(next).toMatchObject({ later: expect.any(Number) });
+    expect(typeof next === 'object' && next.later > 60_000).toBe(true);
+    const back = clockAhead(200_000);
+    expect(await queue.send(ctx).finally(back)).toBe('sent');
+    expect(await parentNow(ctx, spaceId, other)).toBeUndefined();
+  });
+
   it('name a stopped delete as its folder is called now (#1535)', async () => {
     const { ctx, queue, spaceId, page } = await device();
     const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
