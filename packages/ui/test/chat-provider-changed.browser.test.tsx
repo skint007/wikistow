@@ -145,10 +145,13 @@ it('sends nothing to a provider it hasn’t shown, then says where messages go n
   const { reached, asked, holdStatus } = server('new.test');
   const release = holdStatus();
   const { said, send, button } = await mount();
-  // Whether the new disclosure was there each time the conversation scrolled to its end.
-  const scrolled: boolean[] = [];
-  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {
-    scrolled.push(said().includes(DISCLOSED));
+  // What the conversation scrolled to, and which edge of it.
+  const scrolled: [string, unknown][] = [];
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
+    this: Element,
+    how,
+  ) {
+    scrolled.push([this.textContent ?? '', how]);
   });
   expect(said()).toContain('m at old.test');
   await send('Find soup');
@@ -161,7 +164,11 @@ it('sends nothing to a provider it hasn’t shown, then says where messages go n
   await act(async () => release());
   await pollActing(said).toContain('m at new.test');
   expect(said()).toContain(DISCLOSED);
-  expect(scrolled.at(-1)).toBe(true);
+  // To the start of the disclosure, which names the provider, not past it.
+  expect(scrolled.at(-1)).toEqual([
+    expect.stringMatching(/^When you use the assistant/),
+    { block: 'start' },
+  ]);
   expect(reached).toEqual([]);
   scroll.mockRestore();
 

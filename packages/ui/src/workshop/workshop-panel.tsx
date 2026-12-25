@@ -18,7 +18,7 @@ import { chatStore, useChatStore } from '../ai/chat';
 import { useWide } from '../ai/chat-column';
 import { toolResults } from '../ai/chat-model';
 import { aiFailureOf } from '../ai/failure';
-import { StatusFailed, useProviderShown } from '../ai/provider-shown';
+import { ShownAgain, StatusFailed, useProviderShown } from '../ai/provider-shown';
 import { ChatComposer, ToolCallLine } from '../ai/chat-composer';
 import { NO_LINKS, ReplyText } from '../ai/reply-text';
 import { errorMessage } from '../errors';
@@ -73,7 +73,7 @@ export function WorkshopConversation({
   // Braces: Chromium's scrollIntoView now answers a promise, which isn't a cleanup.
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
-  }, [ai.messages, changed]);
+  }, [ai.messages]);
   const results = toolResults(ai.messages);
   let turn = 0;
   return (
@@ -187,7 +187,11 @@ export function WorkshopConversation({
           </p>
         )}
         <ErrorLine error={ai.failure && aiFailureOf(settings, ai.failure)} />
-        {changed && <WorkshopDisclosure host={provider.host} />}
+        {changed && (
+          <ShownAgain>
+            <WorkshopDisclosure host={provider.host} />
+          </ShownAgain>
+        )}
         {keeping.status === 'stale' && (
           <p role="alert" className="text-xs text-destructive">
             {t('workshop.stale')}

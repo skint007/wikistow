@@ -91,16 +91,29 @@ export const aiStatusOptions = (tools: PagesTools) => ({
 
 /**
  * After a reply failed as `changed`, the AI status is read again, as the
- * web's `useProviderChanged`: true once the chat shows another host than
- * the one refused, for its disclosure to say before more is sent.
+ * web's `useProviderShown`: `reading` from the refusal until it has been, for
+ * Send to wait, and `changed` once the chat shows another host than the one
+ * refused, for its disclosure to say before more is sent.
  */
-export function useProviderChanged(failure: AiFailure | null, host: string): boolean {
+export function useProviderChanged(failure: AiFailure | null, host: string) {
   const queries = useQueryClient();
-  const changed = failure?.code === 'changed' ? failure : null;
+  const refused = failure?.code === 'changed' ? failure : null;
+  // The refusal the status was read again for.
+  const [readFor, setReadFor] = useState<AiFailure | null>(null);
   useEffect(() => {
-    if (changed) void queries.invalidateQueries({ queryKey: ['ai-status'] });
-  }, [changed, queries]);
-  return changed !== null && changed.host !== host;
+    if (!refused) return;
+    let gone = false;
+    void queries.invalidateQueries({ queryKey: ['ai-status'] }).then(() => {
+      if (!gone) setReadFor(refused);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [refused, queries]);
+  return {
+    reading: refused !== null && readFor !== refused,
+    changed: refused !== null && refused.host !== host,
+  };
 }
 
 /**
@@ -620,7 +633,7 @@ function Messages({
   const trustNow = useTrustNow(tools.ctx);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const results = lib.toolResults(ai.messages);
-  const changed = useProviderChanged(ai.failure, host);
+  const { reading, changed } = useProviderChanged(ai.failure, host);
   const links = useReplyLinks(tools, state, openPage);
   const approve = (ids: number[]) =>
     void chat.approve(ids, (pageId) =>
@@ -722,7 +735,7 @@ function Messages({
         page={page}
         replying={ai.status === 'running'}
         applying={state.applying}
-        disabled={state.phase !== 'ready' || stale !== null}
+        disabled={state.phase !== 'ready' || stale !== null || reading}
         stale={stale}
         host={host}
         at={at}

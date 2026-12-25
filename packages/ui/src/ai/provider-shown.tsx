@@ -1,6 +1,6 @@
 import type { AiFailure } from '@wikistow/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { connection } from '../data/connection';
 import { useT } from '../i18n';
@@ -40,6 +40,19 @@ export function useProviderShown(failure: AiFailure | null, host: string) {
     held: isError || (refused !== null && readFor !== refused),
     changed: refused !== null && refused.host !== host,
   };
+}
+
+/**
+ * The new provider's disclosure (`changed`), in the conversation: brought
+ * into view from its start, which names the provider, however little of the
+ * conversation a tall message box leaves.
+ */
+export function ShownAgain({ children }: { children: ReactNode }) {
+  const start = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    start.current?.scrollIntoView({ block: 'start' });
+  }, []);
+  return <div ref={start}>{children}</div>;
 }
 
 /** Says that the server's AI status couldn't be read, with a button to try again, or nothing. */

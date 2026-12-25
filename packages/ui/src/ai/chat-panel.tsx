@@ -33,7 +33,7 @@ import {
 import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
 import { ReplyText, useSpacesLinks } from './reply-text';
-import { StatusFailed, useProviderShown } from './provider-shown';
+import { ShownAgain, StatusFailed, useProviderShown } from './provider-shown';
 import { aiStatusQuery } from './session';
 import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
@@ -290,7 +290,7 @@ function Messages({
   // Braces: Chromium's scrollIntoView now answers a promise, which isn't a cleanup.
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
-  }, [shown, ai.messages, changed]);
+  }, [shown, ai.messages]);
   const results = toolResults(ai.messages);
   const links = useSpacesLinks(
     useMemo(() => state.scope.map((place) => place.spaceId), [state.scope]),
@@ -346,7 +346,11 @@ function Messages({
           </p>
         )}
         <ErrorLine error={ai.failure && aiFailureOf(t, ai.failure)} />
-        {changed && <AiDisclosure host={host} />}
+        {changed && (
+          <ShownAgain>
+            <AiDisclosure host={host} />
+          </ShownAgain>
+        )}
         <div ref={end} />
       </div>
       <Composer

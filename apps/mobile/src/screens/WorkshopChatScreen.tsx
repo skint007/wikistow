@@ -194,7 +194,7 @@ function Conversation({
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const links = useMemo(() => linksFor(tools), [tools]);
   const results = lib.toolResults(ai.messages);
-  const changed = useProviderChanged(ai.failure, host);
+  const { reading, changed } = useProviderChanged(ai.failure, host);
   const clear = async () => {
     const agreed = await ask(w.clearTitle, w.clearNote, w.clear, w.cancel);
     if (!agreed) return;
@@ -289,6 +289,7 @@ function Conversation({
         host={host}
         off={off}
         stale={stale}
+        reading={reading}
         running={ai.status === 'running'}
         held={clearing || cleared}
       />
@@ -351,6 +352,7 @@ function Composer({
   host,
   off,
   stale,
+  reading,
   running,
   held,
 }: {
@@ -360,6 +362,8 @@ function Composer({
   host: string;
   off: boolean;
   stale: Stale;
+  /** The server refused a message as its provider changed, and its AI status is being read again. */
+  reading: boolean;
   running: boolean;
   /** Clear conversation is under way: nothing sent now would be kept. */
   held: boolean;
@@ -373,7 +377,7 @@ function Composer({
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   // No provider is shown, or it may have changed since.
-  const waits = stale !== null || host === '';
+  const waits = stale !== null || reading || host === '';
   const send = async () => {
     const message = text.trim();
     if (!message || running || held || waits) return;
