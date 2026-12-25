@@ -91,6 +91,52 @@ describe('following the queue', () => {
     stop();
   });
 
+  it('loads the tree again when the queue changes during its first load (#1592)', async () => {
+    const queryClient = new QueryClient();
+    const answers = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+    let loads = 0;
+    const query = {
+      queryKey: treeQuery(ctx, spaceId).queryKey,
+      queryFn: () => answers[loads++]!.promise as never,
+      retry: false,
+    };
+    const tree = new QueryObserver(queryClient, query);
+    const stop = tree.subscribe(() => {});
+    // As a dialog awaits the tree the sidebar is loading.
+    const awaited = queryClient.fetchQuery(query);
+    expect(loads).toBe(1);
+    // Another tab deletes a folder's pages once this load has read the queue.
+    for (const id of [pageId, PageId.parse('list')]) {
+      followQueue(queryClient, ctx, { kind: 'changed', spaceId, id });
+    }
+    answers[0]!.resolve(['Plan', 'List', 'Soup']);
+    // Never cancelled: that would fail whoever awaits it.
+    await expect(awaited).resolves.toEqual(['Plan', 'List', 'Soup']);
+    await vi.waitFor(() => expect(loads).toBe(2));
+    answers[1]!.resolve(['Soup']);
+    await vi.waitFor(() => expect(tree.getCurrentResult().data).toEqual(['Soup']));
+    // One load for both changes.
+    expect(loads).toBe(2);
+    stop();
+  });
+
+  it('starts a tree’s later load over, not waiting for one no answer comes to (#1592)', async () => {
+    const queryClient = new QueryClient();
+    const { queryKey } = treeQuery(ctx, spaceId);
+    queryClient.setQueryData(queryKey, ['Plan', 'Soup'] as never);
+    let loads = 0;
+    const tree = new QueryObserver(queryClient, {
+      queryKey,
+      // The first hangs, as on a connection just lost.
+      queryFn: () => (++loads === 1 ? new Promise(() => {}) : Promise.resolve(['Soup'])) as never,
+    });
+    const stop = tree.subscribe(() => {});
+    expect(loads).toBe(1);
+    followQueue(queryClient, ctx, { kind: 'changed', spaceId, id: pageId });
+    await vi.waitFor(() => expect(tree.getCurrentResult().data).toEqual(['Soup']));
+    stop();
+  });
+
   it('loads the trash again when a delete lands during its first load (#1497)', async () => {
     const queryClient = new QueryClient();
     // The Trash page's first load, read on the server before the delete landed.

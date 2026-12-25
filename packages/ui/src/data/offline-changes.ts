@@ -163,6 +163,24 @@ function persist() {
   void navigator.storage?.persist?.().catch(() => {});
 }
 
+/**
+ * Load the tree again for a change queued. A load of a tree shown already
+ * starts over, reading the queue afresh. A first load, which an invalidation
+ * joins, may have read the queue before the change, so while the tree is
+ * shown, another follows it (#1592), shared by all the changes heard during
+ * the first. That first load isn't cancelled (`invalidateAfresh`), which
+ * would fail whoever awaits it, as a copy does (`fetchQuery`).
+ */
+async function treeQueued(
+  queryClient: QueryClient,
+  queryKey: ReturnType<typeof treeQuery>['queryKey'],
+) {
+  const state = queryClient.getQueryState(queryKey);
+  const first = state?.fetchStatus === 'fetching' && state.data === undefined;
+  await queryClient.invalidateQueries({ queryKey });
+  if (first) await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+}
+
 /** What the app does as it hears of `event` in the queue, from this tab or another. */
 export function followQueue(queryClient: QueryClient, ctx: ClientContext, event: Told) {
   // Even during its first load, which may have listed the queue before this.
@@ -174,7 +192,7 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   }
   if (event.kind === 'changed') {
     for (const listener of pageChanges) listener(event.id);
-    void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, event.spaceId).queryKey });
+    void treeQueued(queryClient, treeQuery(ctx, event.spaceId).queryKey);
     void queryClient.invalidateQueries({
       queryKey: pageQuery(ctx, PageId.parse(event.id)).queryKey,
     });
