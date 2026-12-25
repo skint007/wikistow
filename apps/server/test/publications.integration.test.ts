@@ -8,7 +8,6 @@ import {
   publicationOperations as pubs,
   sharingOperations as sharing,
   spaceOperations,
-  trashOperations,
   utf8,
   type ClientContext,
   type FolderId,
@@ -26,6 +25,7 @@ import { enrolledAgent } from './support/agents.ts';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import {
+  emptyAll,
   find,
   invite,
   library,
@@ -441,7 +441,7 @@ describe('publishing into another space', () => {
     // In the trash, it could come back, so its publications wait.
     await pages.deleteNode(w.alice.ctx, { spaceId: w.lib.spaceId, nodeId: w.page.pageId });
     expect(await detachedAt()).toBeNull();
-    await trashOperations.emptyTrash(w.alice.ctx, w.lib.spaceId);
+    await emptyAll(w.alice, w.lib.spaceId);
     // The copy stays for its readers, ended, and its publishers there detach
     // it to edit it.
     const copy = copyOf(w, onBoard.pageId);

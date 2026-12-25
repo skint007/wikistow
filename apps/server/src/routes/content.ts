@@ -1212,7 +1212,7 @@ export function mountContentRoutes(
     async ({ body }, { principal }) => ({
       removed: await emptyTrash(db, blobs, {
         accountId: principal.accountId,
-        spaceId: body.spaceId,
+        which: body.trashIds ? { trashIds: body.trashIds } : { spaceId: body.spaceId },
       }).catch(toApiError),
     }),
     { rateLimit: WRITE_LIMIT },

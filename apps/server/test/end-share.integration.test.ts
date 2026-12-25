@@ -30,6 +30,7 @@ import { addToGroup, makeGroup, shareWithGroup } from './support/groups.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import {
   draftHead,
+  emptyAll,
   invite,
   library,
   lyingServer,
@@ -491,7 +492,7 @@ describe('an ending is refused', () => {
       permissionVersion: await rootVersion(spaceId, ending.rootId),
       ...(await sealEnding(alice.ctx, ending)),
     };
-    await trash.emptyTrash(alice.ctx, spaceId);
+    await emptyAll(alice, spaceId);
     expect(
       await rejection(
         alice.api.call(sharingRoutes.endShare, {

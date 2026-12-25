@@ -3,12 +3,14 @@
 // restored, and only owners see or restore it.
 import {
   copyOperations as copies,
+  ownerOperations as owners,
   pageOperations as pages,
   RevisionId,
   spaceOperations,
   trashOperations as trash,
   utf8,
   type FolderId,
+  type PageId,
   type SpaceId,
 } from '@wikistow/client';
 import { pageRoutes } from '@wikistow/contracts';
@@ -19,7 +21,15 @@ import { asAgent, enrolledAgent } from './support/agents.ts';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { asAgentOf, asPerson, everyAnswer } from './support/opens.ts';
-import { ABOVE, invite, library, shareFolder, type Person } from './support/sharing.ts';
+import {
+  ABOVE,
+  emptyAll,
+  find,
+  invite,
+  library,
+  shareFolder,
+  type Person,
+} from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -279,12 +289,96 @@ describe('the trash', () => {
     ).toEqual([]);
 
     await remove(lib.beside.pageId);
-    expect(await trash.emptyTrash(owner.ctx, lib.spaceId)).toBe(1);
+    expect(await emptyAll(owner, lib.spaceId)).toBe(1);
     expect(await nodesOf(lib.spaceId)).toEqual([lib.above]);
 
     await remove(lib.above);
     expect(await sweepTrash(t.db, store, { keptMs: 60_000 })).toEqual({ removed: 0, failed: 0 });
     expect(await sweepTrash(t.db, store, { keptMs: 0 })).toMatchObject({ removed: 1, failed: 0 });
     expect(await nodesOf(lib.spaceId)).toEqual([]);
+  });
+
+  it('empties only what the owner was shown, not what another owner deletes meanwhile', async () => {
+    const alice = await personWithVault(t);
+    const bob = await personWithVault(t);
+    const lib = await library(alice);
+    await owners.addCoOwner(alice.ctx, { spaceId: lib.spaceId, person: await find(alice, bob) });
+    const remove = (person: Person, nodeId: FolderId | PageId) =>
+      pages.deleteNode(person.ctx, { spaceId: lib.spaceId, nodeId });
+    await remove(alice, lib.shared);
+    await remove(alice, lib.beside.pageId);
+    const shown = (await trash.loadTrash(alice.ctx)).map((entry) => entry.trashId);
+    expect(shown).toHaveLength(2);
+
+    // While she is asked, the other owner deletes a folder, and puts a page
+    // back and deletes it again: neither is what she was shown.
+    await remove(bob, lib.above);
+    await trash.restoreDeleted(bob.ctx, lib.beside.pageId);
+    await remove(bob, lib.beside.pageId);
+
+    expect(await trash.emptyTrash(alice.ctx, shown)).toBe(1);
+    const left = (await trash.loadTrash(alice.ctx)).map((entry) => entry.nodeId);
+    expect(left.toSorted()).toEqual([lib.above, lib.beside.pageId].toSorted());
+    // What stayed can still be put back.
+    await trash.restoreDeleted(alice.ctx, lib.beside.pageId);
+    expect((await pages.loadPage(alice.ctx, lib.beside.pageId)).pageId).toBe(lib.beside.pageId);
+  });
+
+  it('takes a folder only with what was deleted from it before named too', async () => {
+    const owner = await personWithVault(t);
+    const lib = await library(owner);
+    await pages.deleteNode(owner.ctx, { spaceId: lib.spaceId, nodeId: lib.page.pageId });
+    await pages.deleteNode(owner.ctx, { spaceId: lib.spaceId, nodeId: lib.shared });
+    const shown = await trash.loadTrash(owner.ctx);
+    expect(shown.map((entry) => entry.nodeId)).toEqual([lib.shared, lib.page.pageId]);
+    // The page isn't named, so it can't go with the folder it was in.
+    expect(await trash.emptyTrash(owner.ctx, [shown[0]!.trashId])).toBe(0);
+    expect(await trash.loadTrash(owner.ctx)).toEqual(shown);
+    const named = shown.map((entry) => entry.trashId);
+    // However a client writes the IDs.
+    const upper = named.map((id) => id.toUpperCase());
+    expect(await trash.emptyTrash(owner.ctx, upper)).toBe(2);
+    expect(await trash.loadTrash(owner.ctx)).toEqual([]);
+    expect(await nodesOf(lib.spaceId)).not.toContain(lib.page.pageId);
+  });
+
+  it('passes over items of a space the caller doesn’t own', async () => {
+    const owner = await personWithVault(t);
+    const other = await personWithVault(t);
+    const lib = await library(owner);
+    const theirs = await library(other);
+    await pages.deleteNode(owner.ctx, { spaceId: lib.spaceId, nodeId: lib.page.pageId });
+    await pages.deleteNode(other.ctx, { spaceId: theirs.spaceId, nodeId: theirs.page.pageId });
+    const named = [
+      await trashIdOf(owner, lib.page.pageId),
+      await trashIdOf(other, theirs.page.pageId),
+    ];
+    expect(await trash.emptyTrash(other.ctx, named)).toBe(1);
+    expect(await trash.loadTrash(other.ctx)).toEqual([]);
+    expect(await trash.loadTrash(owner.ctx)).toHaveLength(1);
+  });
+
+  it('still empties a whole space for an app from before items were named', async () => {
+    const owner = await personWithVault(t);
+    const member = await personWithVault(t);
+    const lib = await library(owner);
+    await shareFolder(owner.ctx, {
+      spaceId: lib.spaceId,
+      rootId: null,
+      people: [await invite(owner, member, 'editor')],
+    });
+    await pages.deleteNode(owner.ctx, { spaceId: lib.spaceId, nodeId: lib.page.pageId });
+    const empty = (person: Person, body: object) =>
+      person.api.call(pageRoutes.emptyTrash, { body: body as { spaceId: SpaceId } });
+    const trashIds = [await trashIdOf(owner, lib.page.pageId)];
+
+    expect(await rejection(empty(member, { spaceId: lib.spaceId }))).toBe('forbidden');
+    // Naming both could mean either, so it is refused.
+    expect(await rejection(empty(owner, { spaceId: lib.spaceId, trashIds }))).toBe(
+      'invalid-request',
+    );
+    expect(await trash.loadTrash(owner.ctx)).toHaveLength(1);
+    expect(await empty(owner, { spaceId: lib.spaceId })).toEqual({ removed: 1 });
+    expect(await trash.loadTrash(owner.ctx)).toEqual([]);
   });
 });
