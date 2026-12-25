@@ -4,7 +4,11 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { refreshAccess, spacesQuery } from '../src/data/queries.ts';
-import { pendingOwnerWorkQuery, useWorkAfterFollows } from '../src/sharing/pending-owner-work.tsx';
+import {
+  pendingOwnerWorkQuery,
+  useAgentWork,
+  useWorkAfterFollows,
+} from '../src/sharing/pending-owner-work.tsx';
 import { PLAIN } from '../src/vault/store.ts';
 
 // What waits for an owner (#841): the note's work isn't lost to the spaces
@@ -26,6 +30,9 @@ const fake = vi.hoisted(() => ({
   follows: [] as unknown[],
   /** Answers a space's shares, as held. */
   shares: null as null | Promise<never[]>,
+  /** How often the agent work ran, and how often it fails first. */
+  agentWork: 0,
+  agentWorkFails: 0,
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -58,6 +65,13 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         return { spaces: found.filter((space) => space.work.length > 0), unchecked: 0 };
       },
     },
+    agentOperations: {
+      ...actual.agentOperations,
+      agentWork: async () => {
+        if (++fake.agentWork <= fake.agentWorkFails) throw new Error('500');
+        return { offRecord: 0, toConfirm: 0 };
+      },
+    },
     followOperations: { ...actual.followOperations, followsOf: () => fake.follows },
   };
 });
@@ -74,6 +88,8 @@ afterEach(() => {
   fake.followed = false;
   fake.follows = [];
   fake.shares = null;
+  fake.agentWork = 0;
+  fake.agentWorkFails = 0;
 });
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -284,5 +300,94 @@ describe('the owner work', () => {
     await act(async () => {});
     expect(container.textContent).toBe('');
     expect(loads).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the agent work', () => {
+  /** Both works, as the note runs them, once `ready`. */
+  async function note(client: QueryClient) {
+    function Note({ ready }: { ready: boolean }) {
+      const work = useQuery({ ...pendingOwnerWorkQuery(ctx, client), enabled: ready });
+      const agents = useAgentWork(ctx, ready, work);
+      return (
+        <p>{`${ready ? 'online' : 'offline'}, ${work.status}, ${agents ? (agents.failed ? 'failed' : 'done') : 'none'}`}</p>
+      );
+    }
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    unmounts.push(() => act(() => root.unmount()));
+    const show = (ready: boolean) =>
+      act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            <Note ready={ready} />
+          </QueryClientProvider>,
+        ),
+      );
+    await show(true);
+    /** What is on screen: the connection, the owner work and the agent work. */
+    const said = () => container.textContent;
+    return { show, said };
+  }
+  /** The space list, held until it is answered or refused. */
+  const held = () => {
+    let settle = { answer: () => {}, fail: () => {} };
+    const load = () =>
+      new Promise((resolve, reject) => {
+        settle = { answer: () => resolve([house]), fail: () => reject(new Error('500')) };
+      });
+    return { load, answer: () => settle.answer(), fail: () => settle.fail() };
+  };
+
+  it('runs after the owner work, though that failed (#1390)', async () => {
+    const client = newClient();
+    const spaces = held();
+    fake.spaceLoads = [spaces.load];
+    const { said } = await note(client);
+    await vi.waitFor(() => expect(fake.spacesLoaded).toBe(1));
+    expect(fake.agentWork).toBe(0);
+
+    await act(async () => spaces.fail());
+    await vi.waitFor(() => expect(said()).toBe('online, error, done'));
+    expect(fake.agentWork).toBe(1);
+  });
+
+  it('runs once more when it failed too, and the owner work then succeeds', async () => {
+    const client = newClient();
+    fake.spaceLoads = [() => Promise.reject(new Error('500'))];
+    fake.agentWorkFails = 5;
+    const { said } = await note(client);
+    await vi.waitFor(() => expect(said()).toBe('online, error, failed'));
+    expect(fake.agentWork).toBe(1);
+
+    // The server is well again, as the person comes back to the tab.
+    const back = () =>
+      act(() => client.refetchQueries({ queryKey: [PLAIN, 'pending-owner-work'] }));
+    await back();
+    await vi.waitFor(() => expect(fake.agentWork).toBe(2));
+    // Failed after the owner work succeeded: it waits for the next unlock.
+    await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+    await back();
+    await act(async () => {});
+    expect(fake.agentWork).toBe(2);
+    expect(said()).toBe('online, success, failed');
+  });
+
+  it('waits for the connection, and the owner work again, after a dropped one', async () => {
+    const client = newClient();
+    const [dropped, again] = [held(), held()];
+    fake.spaceLoads = [dropped.load, again.load];
+    const { show, said } = await note(client);
+    await vi.waitFor(() => expect(fake.spacesLoaded).toBe(1));
+    await show(false);
+    await act(async () => dropped.fail());
+    await vi.waitFor(() => expect(said()).toBe('offline, error, none'));
+    expect(fake.agentWork).toBe(0);
+
+    await show(true);
+    await vi.waitFor(() => expect(fake.spacesLoaded).toBe(2));
+    expect(fake.agentWork).toBe(0);
+    await act(async () => again.answer());
+    await vi.waitFor(() => expect(fake.agentWork).toBe(1));
   });
 });

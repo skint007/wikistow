@@ -21,7 +21,7 @@ import type { IdentityId } from '@wikistow/client';
 import { followsNow, leftToFinish } from '@wikistow/client/sharing-model';
 import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { agentWorkNote, type AgentWork } from '../agents';
+import { agentWorkAgain, agentWorkNote, agentWorkStarts, type AgentWork } from '../agents';
 import { workList } from '../owner-work';
 import { named, nameOf } from '../sharing';
 import { useColors } from '../theme';
@@ -51,18 +51,21 @@ export async function ownerWorkChanged(queries: QueryClient) {
 // The agent work of each unlock, by its session: run once, as the tabs'
 // queries are read again on coming back to the app, going online or after
 // a decline, which would otherwise seal again and replace a failure the
-// card shows before the next unlock.
+// card shows before the next unlock. Once more only as `agentWorkAgain` says.
 const agentWorkRuns = new WeakMap<object, Promise<AgentWork>>();
 
-function agentWorkOnce<Ctx extends object>(
+async function agentWorkOnce<Ctx extends object>(
   ctx: Ctx,
   agentWork: (ctx: Ctx) => Promise<Exclude<AgentWork, { failed: unknown }>>,
+  ownerWorkSucceeded: boolean,
 ): Promise<AgentWork> {
-  let run = agentWorkRuns.get(ctx);
-  if (!run) {
-    run = agentWork(ctx).catch((failed: unknown) => ({ failed }));
-    agentWorkRuns.set(ctx, run);
-  }
+  const before = agentWorkRuns.get(ctx);
+  if (before && !agentWorkAgain(await before, ownerWorkSucceeded)) return before;
+  // Another read may have started it while this one looked.
+  const now = agentWorkRuns.get(ctx);
+  if (now && now !== before) return now;
+  const run = agentWork(ctx).catch((failed: unknown) => ({ failed, early: !ownerWorkSucceeded }));
+  agentWorkRuns.set(ctx, run);
   return run;
 }
 
@@ -150,14 +153,20 @@ export function PendingOwnerWork({
     }, [online, stale, queries]),
   );
   // At every unlock (section 9.4), once: the tabs' queries go on Lock. After
-  // the owner work, so the two don't write the contacts record at once. A
-  // failure is kept for the card, and tried again at the next unlock.
+  // the owner work, whether it succeeded or not (`agentWorkStarts`). A
+  // failure is kept for the card, and tried again at the next unlock, or
+  // sooner as `agentWorkAgain` says.
   const agents = useQuery({
     queryKey: ['agent-work'],
-    queryFn: () => agentWorkOnce(ctx, library.agents.agentWork),
-    enabled: online && work.data !== undefined,
+    queryFn: () => agentWorkOnce(ctx, library.agents.agentWork, work.isSuccess),
+    enabled: agentWorkStarts(online, work),
     staleTime: Infinity,
   });
+  const again = agentWorkStarts(online, work) && agentWorkAgain(agents.data, work.isSuccess);
+  const { refetch: runAgain } = agents;
+  useEffect(() => {
+    if (again) void runAgain({ cancelRefetch: false });
+  }, [again, runAgain]);
   useSignedOutOn(tools, agents.data && 'failed' in agents.data ? agents.data.failed : undefined);
   const agentNote = agentWorkNote(words, agents.data, library.sharing);
   // The Agents screen is the You tab's; Back there comes to the You tab.

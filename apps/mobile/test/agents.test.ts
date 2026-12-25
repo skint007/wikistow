@@ -1,9 +1,12 @@
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   agentAccessLabel,
   agentMessage,
+  agentWorkAgain,
   agentWorkNote,
+  agentWorkStarts,
   ago,
   approvalStepText,
   endedNote,
@@ -65,6 +68,50 @@ describe('agentMessage', () => {
     );
     const ahead = new RecordAhead(recordAheadText(w, true), new Error('x'));
     expect(agentMessage(words, ahead, refusals)).toBe(w.recordAheadRepair);
+  });
+});
+
+describe('agentWorkStarts', () => {
+  it('waits for the owner work to settle, with an answer or a failure, and for the connection', async () => {
+    const queries = new QueryClient();
+    const work = (name: string, queryFn: () => Promise<unknown>) => {
+      const observer = new QueryObserver(queries, {
+        queryKey: [name],
+        queryFn,
+        retry: false,
+      });
+      const stop = observer.subscribe(() => {});
+      return {
+        starts: (online = true) => agentWorkStarts(online, observer.getCurrentResult()),
+        observer,
+        stop,
+      };
+    };
+    const going = work('going', () => new Promise(() => {}));
+    expect(going.starts()).toBe(false);
+    const answered = work('answered', async () => ({}));
+    await vi.waitFor(() => expect(answered.starts()).toBe(true));
+    const failed = work('failed', () => Promise.reject(new Error('500')));
+    await vi.waitFor(() => expect(failed.starts()).toBe(true));
+    expect(failed.starts(false)).toBe(false);
+    // Worked out again: one after the other still.
+    const again = failed.observer.refetch();
+    expect(failed.starts()).toBe(false);
+    await again;
+    expect(failed.starts()).toBe(true);
+    for (const { stop } of [going, answered, failed]) stop();
+    queries.clear();
+  });
+});
+
+describe('agentWorkAgain', () => {
+  it('runs once more when it failed after the owner work did, and that has succeeded since', () => {
+    const failed = new Error('500');
+    expect(agentWorkAgain({ failed, early: true }, true)).toBe(true);
+    expect(agentWorkAgain({ failed, early: true }, false)).toBe(false);
+    expect(agentWorkAgain({ failed, early: false }, true)).toBe(false);
+    expect(agentWorkAgain({ offRecord: 0, toConfirm: 0 }, true)).toBe(false);
+    expect(agentWorkAgain(undefined, true)).toBe(false);
   });
 });
 
