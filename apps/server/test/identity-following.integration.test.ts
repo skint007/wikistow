@@ -20,7 +20,7 @@ import {
 } from '@wikistow/client';
 
 import { FAST_KDF } from '@wikistow/client/testing';
-import { identityRoutes, type RouteDef } from '@wikistow/contracts';
+import { contactsRoutes, identityRoutes, type RouteDef } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { asAgent, enrolledAgent } from './support/agents.ts';
 import { draftOf, personWithVault, rejection } from './support/content.ts';
@@ -333,6 +333,8 @@ describe('a contact', () => {
       },
     });
     expect(saved?.next).toBe('removed');
+    // The save is the last thing asked before it, and every warning's read comes after.
+    expect(asked[(saved?.asked ?? 0) - 1]).toBe(contactsRoutes.putContacts.path);
     expect(asked.length).toBeGreaterThan(saved?.asked ?? Infinity);
     expect(spaces).toEqual([
       {
