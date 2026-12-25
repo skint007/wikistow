@@ -1054,7 +1054,7 @@ describe('changes made offline', () => {
     // The check whether it landed is rate limited, or its answer can't be
     // read: only its answer decides, so it waits as it is.
     const check = '/api/revisions/batch';
-    // The app is online still, so the send asks to go again (#1584).
+    // The app may be online still, so the send asks to go again (#1584).
     const refusals = [
       failing(check, 'rate-limited', 429),
       unreadable(check),
@@ -1062,13 +1062,11 @@ describe('changes made offline', () => {
     ];
     for (const [n, refusing] of refusals.entries()) {
       const undo = clockAhead(n * 31_000);
-      expect(await queue.send(refusing), String(n)).toEqual({ later: 30_000 });
-      undo();
+      expect(await queue.send(refusing).finally(undo), String(n)).toEqual({ later: 30_000 });
       expect(await queue.entries()).toMatchObject([{ failure: null }]);
     }
     const undo = clockAhead(refusals.length * 31_000);
-    expect(await queue.send(ctx)).toBe('sent');
-    undo();
+    expect(await queue.send(ctx).finally(undo)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect((await draft(at)).attachments.map((a) => a.name)).toEqual(['shot.png']);
   });
@@ -1118,18 +1116,16 @@ describe('changes made offline', () => {
     expect(await queue.send(losing(`/api/pages/${made.id}/drafts`))).toBe('offline');
     await move();
     // The check whether it landed is refused for now, or for good: it waits
-    // as it is, and the send asks to go again, as the app is online (#1584).
+    // as it is, and the send asks to go again, as the app may be online (#1584).
     const check = pageRoutes.fetchRevisions.path;
     const refusals = [failing(check, 'rate-limited', 429), failing(check, 'forbidden', 403)];
     for (const [n, refusing] of refusals.entries()) {
       const undo = clockAhead(n * 31_000);
-      expect(await queue.send(refusing), String(n)).toEqual({ later: 30_000 });
-      undo();
+      expect(await queue.send(refusing).finally(undo), String(n)).toEqual({ later: 30_000 });
       expect((await queue.entries()).map((entry) => entry.failure)).toEqual([null, null]);
     }
     const undo = clockAhead(refusals.length * 31_000);
-    expect(await queue.send(ctx)).toBe('sent');
-    undo();
+    expect(await queue.send(ctx).finally(undo)).toBe('sent');
     // The publish's draft landed before the move, as itself, and publishes.
     // What was typed after, holding the file still, stops: held to the
     // region the page was made in for as long as its change waits.
@@ -4216,7 +4212,7 @@ describe('moves and publishes made offline', () => {
             : person.browser.fetch(url, init),
       }),
     };
-    // Online still, so nothing but the send's own answer starts the next (#1584).
+    // The app may be online still: only the send's own outcome starts the next (#1584).
     expect(await queue.send(busyOnce)).toEqual({ later: 7_000 });
     expect(refusals).toBe(1);
     const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
@@ -4224,8 +4220,7 @@ describe('moves and publishes made offline', () => {
 
     // Tried again: its draft lands as itself, is published, and what was typed after goes on top.
     const undo = clockAhead(8_000);
-    expect(await queue.send(ctx)).toBe('sent');
-    undo();
+    expect(await queue.send(ctx).finally(undo)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await published(ctx, page)).toEqual({ markdown: 'ready', count: 1 });
     const now = await draft();
@@ -4682,7 +4677,7 @@ describe('moves and publishes made offline', () => {
   it('keep a publish’s draft whose answer couldn’t be read waiting under its ID while the server can’t be asked (#1136)', async () => {
     // The listing that would say whether it landed: unanswered, refused for
     // now, failing at the server, or answered by a proxy's login page.
-    // Answered, the app is online still, so the send asks to go again (#1584).
+    // Answered, the app may be online still, so the send asks to go again (#1584).
     const listings = [
       [
         () => {
@@ -4760,8 +4755,7 @@ describe('moves and publishes made offline', () => {
       });
       // Tried again: the server answers it as a replay, and it is published.
       const undo = clockAhead(31_000);
-      expect(await queue.send(ctx), label).toBe('sent');
-      undo();
+      expect(await queue.send(ctx).finally(undo), label).toBe('sent');
       expect(await queue.entries(), label).toEqual([]);
       expect(await published(ctx, page), label).toEqual({ markdown: 'ready', count: 1 });
     }
@@ -4838,7 +4832,7 @@ describe('moves and publishes made offline', () => {
           },
         }),
       };
-      // Refused, the app is online still, so the send asks to go again (#1584).
+      // Refused, the app may be online still, so the send asks to go again (#1584).
       const lost = when.includes('while its answer is lost');
       expect(await queue.send(failing), when).toEqual(lost ? 'offline' : { later: 30_000 });
       // Failed, it waits, its ID kept, for all it knows it may have landed.
@@ -4856,8 +4850,7 @@ describe('moves and publishes made offline', () => {
       for (const entry of await queue.entries()) await queue.retry(entry);
 
       const undo = clockAhead(31_000);
-      expect(await queue.send(ctx), when).toBe('sent');
-      undo();
+      expect(await queue.send(ctx).finally(undo), when).toBe('sent');
       expect(await queue.entries(), when).toEqual([]);
       // Only what was written anew went, on the base it was written on.
       const now = await draft();

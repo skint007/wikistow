@@ -3235,8 +3235,8 @@ export class OfflineQueue {
           // Refused for now (429, 5xx) while it may have landed (`unsure`):
           // it waits as one whose answer was lost does, its ID kept, and goes
           // again under it, before what was typed after, never stopped
-          // holding it (#1083). The app is online still, so the send asks to
-          // go again (#1584).
+          // holding it (#1083). The app may be online still, so the send
+          // asks to go again (#1584).
           if (unsure && refusedForNow(error)) return waitsFor(error);
           // An answer it couldn't read, as a success a proxy rewrote, or a
           // proxy's own page (a 413, a redirect, a login page fetch followed):
@@ -4036,7 +4036,7 @@ function unsaid(error: unknown): 'offline' | { later: number } | null {
 
 /**
  * As `unsaid`, for an entry that waits whatever `error` is: refused for good
- * too, the send asks to go again `later`, as the app stays online (#1584).
+ * too, the send asks to go again `later`, as the app may be online (#1584).
  */
 const waitsFor = (error: unknown): 'offline' | { later: number } =>
   unsaid(error) ?? { later: lookAgainIn(error) };
