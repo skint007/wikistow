@@ -302,7 +302,13 @@ export function PageEditor({
     assist.onWork?.(doing);
   };
   const onFiles: EditorSurfaceProps['onFiles'] = (files, place) => {
-    const upload = assist.onFiles(files, place);
+    const upload = assist.onFiles(files, (markdown) => {
+      // In split, what was just typed in the visual side goes in first: the
+      // upload ending moves no focus, and the source's text with the link,
+      // given to the visual side, would go over it (#1595).
+      takeVisual();
+      return place(markdown);
+    });
     if (upload instanceof Promise) work.add(upload);
     return upload;
   };
@@ -530,7 +536,8 @@ export function PageEditor({
 
   /**
    * In split, the visual editor's last edit, not yet reported, taken now
-   * as the person turns to the source, so typing there starts from it.
+   * as the person turns to the source, so typing there starts from it, or
+   * as files added are about to go in.
    */
   const takeVisual = () => {
     if (modeNow.current !== 'split' || given.current !== null) return;

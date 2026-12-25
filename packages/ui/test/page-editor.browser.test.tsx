@@ -406,6 +406,77 @@ describe('the page editor', () => {
     expect(m.handle.read()).toContain('wikistow:photo');
   });
 
+  // Typed in split's visual side as the upload ends, before it says so in idle time.
+  describe('a file added in the source side, uploaded just after a key in split’s visual side (#1595)', () => {
+    const LINK = '[photo.png](wikistow:photo)';
+    /** Mount `initial` in `mode`, and paste a file in its source at the end of `after`. */
+    const addingAfter = async (after: string, initial: string, mode: 'source' | 'split') => {
+      let place = (_markdown: string) => false;
+      const m = mount(initial, mode, null, (_files, given) => {
+        place = given;
+        return new Promise<void>(() => {});
+      });
+      await expect.poll(() => !!sourceView(m) && (mode === 'source' || !!visual(m))).toBe(true);
+      const code = sourceView(m);
+      if (!code) throw new Error('No source editor');
+      const data = new DataTransfer();
+      data.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
+      act(() => {
+        code.focus();
+        code.dispatch({ selection: { anchor: initial.indexOf(after) + after.length } });
+        code.contentDOM.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+        );
+      });
+      return { m, code, place: (markdown: string) => place(markdown) };
+    };
+    /** Type NEW at the end of `after` in the visual side, the upload ending with the last key. */
+    const typeAsItEnds = (m: Mounted, after: string, place: (markdown: string) => boolean) => {
+      const editor = visual(m);
+      if (!editor) throw new Error('No visual editor');
+      const view = viewOf(editor);
+      act(() => {
+        editor.focus();
+        let at = 0;
+        view.state.doc.descendants((node, pos) => {
+          if (node.isText && node.text === after) at = pos + after.length;
+        });
+        view.dispatch(view.state.tr.insertText('NEW', at));
+        // Not reported yet, or there'd be nothing to lose.
+        expect(m.changes.join()).not.toContain('NEW');
+        expect(place(LINK)).toBe(true);
+      });
+      return editor;
+    };
+
+    it.each([
+      ['before', 'Start', `StartNEW\n\nMiddle${LINK}\n\nEnd\n`],
+      ['after', 'End', `Start\n\nMiddle${LINK}\n\nEndNEW\n`],
+      // As typing in the source at the place goes after the files.
+      ['at', 'Middle', `Start\n\nMiddle${LINK}NEW\n\nEnd\n`],
+    ])('keeps what is typed %s it, the link where it was added', async (_where, typed, page) => {
+      const { m, code, place } = await addingAfter('Middle', 'Start\n\nMiddle\n\nEnd\n', 'split');
+      const editor = typeAsItEnds(m, typed, place);
+      expect(m.handle.read()).toBe(page);
+      await expect.poll(() => editor.textContent).toContain('photo.png');
+      expect(editor.textContent).toContain('NEW');
+      expect(m.handle.read()).toBe(page);
+      expect(code.state.doc.toString()).toBe(page);
+      expect(m.changes.at(-1)).toBe(page);
+    });
+
+    it('keeps it for a file added before the page was turned to split', async () => {
+      const { m, place } = await addingAfter('Middle', 'Start\n\nMiddle\n\nEnd\n', 'source');
+      const button = [...m.container.querySelectorAll('button')].find(
+        (b) => b.textContent === 'Split',
+      );
+      act(() => button?.click());
+      await expect.poll(() => !!visual(m) && !!sourceView(m)).toBe(true);
+      typeAsItEnds(m, 'Start', place);
+      expect(m.handle.read()).toBe(`StartNEW\n\nMiddle${LINK}\n\nEnd\n`);
+    });
+  });
+
   it('holds the newest text the session gives while text pasted is checked', async () => {
     const m = mount('', 'visual');
     await expect.poll(() => shown(m)).toBe('visual');
