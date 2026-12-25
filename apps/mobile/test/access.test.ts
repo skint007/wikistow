@@ -95,6 +95,37 @@ describe('access the server took away', () => {
     expect(both?.versions.map((each) => each.id).sort()).toEqual(['draft-1', 'pub-1']);
   });
 
+  it('hides what the server took away though the changes waiting can’t be read (#1552)', async () => {
+    const versionsOf = (spaces: Map<SpaceId, KeptSpace>) =>
+      spaces
+        .get(SPACE)!
+        .pages.get(SHARED)
+        ?.versions.map((each) => each.id);
+    const unread = async () => {
+      throw new Error('A change kept on this device couldn’t be read just now');
+    };
+    const { kept, ctx, spaces, ids } = keptWith(listed());
+    const bases = kept.queue.bases.bind(kept.queue);
+    kept.queue.bases = unread;
+    await keepAccess(ctx, SPACE, SHARED, { refused: true });
+    expect(ids()).toEqual([OTHER]);
+    // Which of its versions a change needs isn't known: all stay, listed nowhere.
+    expect(versionsOf(spaces)).toEqual(['draft-1', 'pub-1']);
+    // Known again, those no change needs go.
+    kept.queue.bases = bases;
+    await kept.keepSpace(SPACE, spaces.get(SPACE)!);
+    expect(versionsOf(spaces)).toBeUndefined();
+
+    const reader = keptWith(listed());
+    reader.kept.queue.bases = unread;
+    await keepAccess(reader.ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-1' });
+    expect(reader.spaces.get(SPACE)!.tree.pages.find((page) => page.id === SHARED)).toMatchObject({
+      draftHead: null,
+      publishedHead: 'pub-1',
+    });
+    expect(versionsOf(reader.spaces)).toEqual(['draft-1', 'pub-1']);
+  });
+
   it('lets go of what it kept for a change once the change is resolved', async () => {
     const bases = new Map<PageId, string>([[SHARED, 'draft-1']]);
     const { ctx, spaces } = keptWith(listed(), bases);

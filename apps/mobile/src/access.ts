@@ -42,16 +42,20 @@ export async function listedNow<T extends object>(
  * a reader's page keeps no draft, and only the publication the server named.
  * The version a change waiting on this phone is based on (`bases`) stays,
  * with its files, out of the tree, as the keeper keeps it (ADR 0009,
- * decision 3): saved as a new page, the change takes them with it.
+ * decision 3): saved as a new page, the change takes them with it. With
+ * `bases` null, as the changes couldn't be read for now, every version of
+ * such a page stays so, for the keeper's next run to let go of (#1552).
  */
 export function allowed(
   spaceId: SpaceId,
   space: KeptSpace,
   access: ReadonlyMap<PageId, Access>,
-  bases: ReadonlyMap<PageId, string> = new Map(),
+  bases: ReadonlyMap<PageId, string> | null = new Map(),
 ): { space: KeptSpace; superseded: PageId[] } {
   const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
   const superseded: PageId[] = [];
+  const isBase = (pageId: PageId, versionId: string) =>
+    bases === null || bases.get(pageId) === versionId;
   const holding = new Map<PageId, Access>();
   for (const [pageId, each] of access) {
     if (each.spaceId !== spaceId) continue;
@@ -65,10 +69,9 @@ export function allowed(
     pages: space.tree.pages.flatMap((page) => {
       const held = holding.get(page.id);
       if (!held) return [page];
-      const base = bases.get(page.id);
       const kept = pages.get(page.id);
       if (held.refused) {
-        const based = kept?.versions.filter((version) => version.id === base) ?? [];
+        const based = kept?.versions.filter((version) => isBase(page.id, version.id)) ?? [];
         if (kept && based.length > 0) pages.set(page.id, { ...kept, versions: based });
         else pages.delete(page.id);
         return [];
@@ -76,7 +79,7 @@ export function allowed(
       const publishedHead = held.publishedHead as typeof page.publishedHead;
       if (kept) {
         const versions = kept.versions.filter(
-          (version) => version.id === publishedHead || version.id === base,
+          (version) => version.id === publishedHead || isBase(page.id, version.id),
         );
         pages.set(page.id, { ...kept, versions });
       }
@@ -89,8 +92,7 @@ export function allowed(
     if (!held.refused || tree.pages.some((page) => page.id === pageId)) continue;
     const kept = pages.get(pageId);
     if (!kept) continue;
-    const base = bases.get(pageId);
-    const based = kept.versions.filter((version) => version.id === base);
+    const based = kept.versions.filter((version) => isBase(pageId, version.id));
     if (based.length > 0) pages.set(pageId, { ...kept, versions: based });
     else pages.delete(pageId);
   }
@@ -158,9 +160,10 @@ export function accessOf(kept: Kept): Map<PageId, Access> {
     const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
     const done = (async () => {
       // What changes waiting on this phone are based on, kept for them. Not
-      // read, nothing is written: taken for none, their bases would go.
-      const bases: ReadonlyMap<PageId, string> =
-        access.size > 0 ? await kept.queue.bases() : new Map();
+      // read for now, what the server took away is hidden all the same, and
+      // its versions stay: taken for none, the bases would go.
+      const bases: ReadonlyMap<PageId, string> | null =
+        access.size > 0 ? await kept.queue.bases().catch(() => null) : new Map();
       const shown = allowed(spaceId, space, access, bases);
       await write(spaceId, shown.space);
       for (const pageId of shown.superseded) {

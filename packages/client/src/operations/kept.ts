@@ -924,7 +924,6 @@ export async function keep(
         });
         await write(needed);
       });
-      // The phone's `write` reads them again (`accessOf`), so it may fail so too.
       await written.catch((error: unknown) => {
         throw error instanceof QueueReadFailed ? new KeptReadFailed({ cause: error }) : error;
       });
