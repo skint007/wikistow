@@ -483,12 +483,37 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     expect(versionsOf()).toEqual([draft]);
   });
 
-  it('says a reader’s page was listed otherwise once, for the keeper to run', async () => {
-    const { ctx, page, published, save } = await keptPage();
-    await save();
+  it('writes a reader’s page once, and says so, for the keeper to run', async () => {
+    const { kept, ctx, page, draft, published, versionsOf } = await keptPage();
     const answer = { refused: false as const, publishedHead: published };
     expect(await keepAccess(ctx, page.spaceId, page.pageId, answer)).toBe(true);
-    // Its base still kept beside the publication: nothing more to let go of.
+    expect(versionsOf()).toEqual([draft, published]);
+    // Its draft still waits for the keeper, but another answer finds nothing to
+    // write, which a refusal of another page would wait behind.
+    const write = kept.store.items.write.bind(kept.store.items);
+    let writes = 0;
+    kept.store.items.write = (name, sealed) => ((writes += 1), write(name, sealed));
+    expect(await keepAccess(ctx, page.spaceId, page.pageId, answer)).toBe(false);
+    expect(writes).toBe(0);
+  });
+
+  it('asks for the keeper’s run when a write under way kept a reader’s drafts', async () => {
+    const { kept, ctx, page, published, tree } = await keptPage();
+    accessOf(kept).set(newId(PageId), { refused: true, spaceId: page.spaceId, at: tick() });
+    const bases = kept.queue.bases.bind(kept.queue);
+    const answer = { refused: false as const, publishedHead: published };
+    let left: Promise<boolean> | undefined;
+    kept.queue.bases = async (pages) => {
+      const read = await bases(pages);
+      left ??= keepAccess(ctx, page.spaceId, page.pageId, answer);
+      return read;
+    };
+    const { pages } = kept.space(page.spaceId)!;
+    await kept.store.queueExclusive(() =>
+      kept.keepSpace(page.spaceId, { listedAt: '2026-12-25T09:00:00.000Z', tree, pages }),
+    );
+    // That write listed the page as a reader's already, and kept its draft.
+    expect(await left).toBe(true);
     expect(await keepAccess(ctx, page.spaceId, page.pageId, answer)).toBe(false);
   });
 
