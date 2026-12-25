@@ -105,14 +105,18 @@ describe('following the queue', () => {
     // As a dialog awaits the tree the sidebar is loading.
     const awaited = queryClient.fetchQuery(query);
     expect(loads).toBe(1);
-    // Another tab deletes a page once this load has read the queue.
-    followQueue(queryClient, ctx, { kind: 'changed', spaceId, id: pageId });
-    answers[0]!.resolve(['Plan', 'Soup']);
+    // Another tab deletes a folder's pages once this load has read the queue.
+    for (const id of [pageId, PageId.parse('list')]) {
+      followQueue(queryClient, ctx, { kind: 'changed', spaceId, id });
+    }
+    answers[0]!.resolve(['Plan', 'List', 'Soup']);
     // Never cancelled: that would fail whoever awaits it.
-    await expect(awaited).resolves.toEqual(['Plan', 'Soup']);
+    await expect(awaited).resolves.toEqual(['Plan', 'List', 'Soup']);
     await vi.waitFor(() => expect(loads).toBe(2));
     answers[1]!.resolve(['Soup']);
     await vi.waitFor(() => expect(tree.getCurrentResult().data).toEqual(['Soup']));
+    // One load for both changes.
+    expect(loads).toBe(2);
     stop();
   });
 

@@ -166,9 +166,10 @@ function persist() {
 /**
  * Load the tree again for a change queued. A load of a tree shown already
  * starts over, reading the queue afresh. A first load, which an invalidation
- * joins, may have read the queue before the change, so another follows it
- * (#1592): never cancelled (`invalidateAfresh`), which would fail whoever
- * awaits the tree, as a copy does (`fetchQuery`).
+ * joins, may have read the queue before the change, so while the tree is
+ * shown, another follows it (#1592), one for every change heard meanwhile.
+ * Never cancelled (`invalidateAfresh`), which would fail whoever awaits the
+ * tree, as a copy does (`fetchQuery`).
  */
 async function treeQueued(
   queryClient: QueryClient,
@@ -177,7 +178,7 @@ async function treeQueued(
   const state = queryClient.getQueryState(queryKey);
   const first = state?.fetchStatus === 'fetching' && state.data === undefined;
   await queryClient.invalidateQueries({ queryKey });
-  if (first) await queryClient.invalidateQueries({ queryKey });
+  if (first) await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
 }
 
 /** What the app does as it hears of `event` in the queue, from this tab or another. */
