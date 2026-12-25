@@ -422,13 +422,18 @@ export class KeptContent {
   /**
    * `spaceId` read again, as another tab may have kept more of it, for a
    * change to it alone: one space that can't be read for now never stops
-   * a change to another (#1552). Undefined if this session has none of it,
+   * a change to another (#1552). This session has it as read from then on,
+   * with what the other tab kept. Undefined if this session has none of it,
    * or it is gone or damaged; throws `KeptReadFailed` if it can't be read.
    */
   async #spaceNow(spaceId: SpaceId): Promise<KeptSpace | undefined> {
     if (!this.#spaces.has(spaceId)) return undefined;
     const json = this.#parse(await this.#readOrFail(spaceItem(spaceId)), KeptSpaceJson);
-    return json ? keptSpaceOf(json) : undefined;
+    if (!json) return undefined;
+    const space = keptSpaceOf(json);
+    this.#spaces.set(spaceId, space);
+    this.#reindex();
+    return space;
   }
 
   #take(list: KeptSpaceList | null, spaces: Map<SpaceId, KeptSpace>) {
@@ -575,11 +580,9 @@ export class KeptContent {
     // Most reads are of a blob kept already.
     const listed = before?.versions.some((v) => v.files.includes(blobHash)) ?? false;
     if (listed && !lacking(before?.versions)) return;
-    // Until a kept version names it.
-    this.#remember(blobHash, blob);
     // A page, or a version, about to be kept: the keeper takes it from here (`opened`).
-    if (!listed) return;
-    await this.store.exclusive(async () => {
+    if (!listed) return this.#remember(blobHash, blob);
+    const keeping = this.store.exclusive(async () => {
       const space = await this.#spaceNow(page.spaceId);
       const kept = space?.pages.get(page.pageId);
       if (!space || !kept) return;
@@ -594,6 +597,12 @@ export class KeptContent {
       );
       const pages = new Map(space.pages).set(page.pageId, { ...kept, versions });
       await this.keepSpace(page.spaceId, { ...space, pages });
+    });
+    // Held only if it couldn't be kept: memory has room for few, and one
+    // held takes the place of one no kept version names yet.
+    await keeping.catch((error: unknown) => {
+      this.#remember(blobHash, blob);
+      throw error;
     });
   }
 

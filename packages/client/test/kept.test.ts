@@ -600,6 +600,50 @@ describe('keeping pages for offline', () => {
     expect(later.keptContent?.page(other, server.trees.get(other)![0]!.id)).toBeDefined();
   });
 
+  it('holds no file it kept in memory, where it would put out one still to keep (#1552)', async () => {
+    const identity = person();
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+    const blob = async () => {
+      throw new Error('No answer');
+    };
+    const ctx = await session(identity, memoryKeptStore());
+    await keptOperations.keep(ctx, { scope: 'every', source: { ...server.source, blob } });
+    // Two files that don't fit in what is held together: one no kept version
+    // lists yet, then one the draft kept lists.
+    const waiting = new Uint8Array(17 * 1024 * 1024);
+    const page = { spaceId, pageId };
+    await ctx.keptContent?.attachmentOpened(page, 'of a newer draft', waiting);
+    await ctx.keptContent?.attachmentOpened(page, draft.blobHash, waiting.slice());
+    expect(ctx.keptContent?.hasBlob(draft.blobHash)).toBe(true);
+    expect(ctx.keptContent?.opened('of a newer draft')).toBe(waiting);
+  });
+
+  it('has what another tab kept once it reads the space again (#1552)', async () => {
+    const identity = person();
+    const store = memoryKeptStore();
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const [first, second] = [server.addPage(spaceId, 'One'), server.addPage(spaceId, 'Two')];
+    const blob = async () => {
+      throw new Error('No answer');
+    };
+    const [here, there] = [await session(identity, store), await session(identity, store)];
+    await keptOperations.keep(here, { scope: 'every', source: { ...server.source, blob } });
+    await there.keptContent?.reload();
+    for (const { pageId, draft } of [first, second]) {
+      const page = { spaceId, pageId };
+      await here.keptContent?.markOpened(page);
+      await here.keptContent?.attachmentOpened(page, draft.blobHash, utf8('opened'));
+    }
+    // The other tab opens only the first, which is kept already.
+    const page = { spaceId, pageId: first.pageId };
+    await there.keptContent?.attachmentOpened(page, first.draft.blobHash, utf8('opened'));
+    expect(await there.keptContent?.blob(second.draft.blobHash)).toEqual(utf8('opened'));
+    expect(there.keptContent?.page(spaceId, second.pageId)?.opened).toBe(true);
+  });
+
   it('keeps a page without an opened file the device can’t take, and the rest (#1552)', async () => {
     const identity = person();
     const memory = memoryKeptStore();
