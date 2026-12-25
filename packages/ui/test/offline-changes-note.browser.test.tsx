@@ -170,6 +170,14 @@ it('reads the queue afresh when Try again finds the publish changed meanwhile', 
   await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
 });
 
+it('lets go only of the publish it shows, never one pressed since (#1600)', async () => {
+  const { queue, press } = await show(stoppedPublish(false));
+  await press('OK');
+  expect(queue.discard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'publish' }), {
+    at: 1,
+  });
+});
+
 it('discards only the version of a page’s change it shows (#1600)', async () => {
   const { queue, press } = await show(
     change({ kind: 'conflict' }) as unknown as queueOperations.QueuedPublish,

@@ -635,7 +635,8 @@ export function createPageWriter({
       const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
       if (queue && own?.kind === 'page' && !own.newPage) {
         await queue.discard(own);
-        waiting = await queue.waitingNow(nodeId);
+        // Not read again, which might fail with the draft gone and the page left.
+        waiting = waiting.filter((entry) => entry !== own);
       }
       // A folder's goes after the moves waiting, which may take something out of it.
       const after = async () =>

@@ -954,6 +954,40 @@ describe('the page writer', () => {
     expect(calls()).toEqual([]);
   });
 
+  it('keeps a draft’s files when its delete can’t list what names them (#1600)', async () => {
+    const { writer, queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await writer.attach(page, file);
+    const typed = { ...payload, attachments: [ref] };
+    const drafts = writer.draft(page, { seen: null });
+    await drafts.save({ basedOn, payload: typed });
+    await writer.publish({ page, title: 'Lisbon', draftHead: basedOn });
+    const list = kept.store.queue.list.bind(kept.store.queue);
+    kept.store.queue.list = async () => [];
+    kept.store.queue.listOrFail = async () => {
+      throw new Error('EBUSY');
+    };
+    const { spaceId, pageId } = page;
+    await writer.deleteNode({ spaceId, nodeId: pageId, node: 'page', name: 'Lisbon' });
+    kept.store.queue.list = list;
+    delete kept.store.queue.listOrFail;
+    expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['page', 'delete']);
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('lets go only of the change made when asked, never one made since (#1600)', async () => {
+    const { queue } = await writerOn('offline');
+    const { page, basedOn } = pageOnServer();
+    await queue.publish({ page, title: 'Lisbon', draftHead: basedOn });
+    const [shown] = await queue.waitingNow(page.pageId);
+    await expect(queue.discard(shown!, { at: shown!.at - 1 })).rejects.toMatchObject({
+      code: 'stale-head',
+    });
+    expect(await queue.waitingNow(page.pageId)).toHaveLength(1);
+    await queue.discard(shown!, { at: shown!.at });
+    expect(await queue.waitingNow(page.pageId)).toEqual([]);
+  });
+
   it('puts no page in the trash, nor drops its changes, while what waits can’t be read (#1600)', async () => {
     const { writer, queue, calls, kept } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();
