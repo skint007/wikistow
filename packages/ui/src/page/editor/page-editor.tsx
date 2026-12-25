@@ -241,9 +241,10 @@ export function PageEditor({
   /**
    * Show the visual editor as busy (`on`), and say so, as text given to it
    * is checked off the page's thread: it takes no edit then, and looked as
-   * if it did (#1317). It's dimmed and takes no pointer, but the focus stays
-   * where it is: taken away, it would end what the person has open there, as
-   * a formula half typed, whose edit is refused meanwhile.
+   * if it did (#1317). Only shown: with the focus or the pointer taken from
+   * it, what the person has open there would end, as a formula half typed,
+   * whose edit is refused meanwhile, and a file dropped on it would be the
+   * browser's to open.
    */
   const busy = (on: boolean) => {
     if (visualBox.current) visualBox.current.ariaBusy = on ? 'true' : null;
@@ -958,7 +959,7 @@ export function PageEditor({
                 refind();
               }}
               className={cn(
-                'min-h-0 min-w-0 aria-busy:pointer-events-none aria-busy:opacity-60',
+                'min-h-0 min-w-0 aria-busy:opacity-60',
                 mode === 'split' && note && 'opacity-60',
               )}
             >
