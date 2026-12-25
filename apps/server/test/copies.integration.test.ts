@@ -934,7 +934,7 @@ describe('finishing into a folder being deleted', () => {
     expect(await deleting).toBe('no error');
     expect(await finishing).toBe('not-found');
 
-    expect((await nodeRow(parentId))?.trashId).not.toBeNull();
+    expect((await nodeRow(parentId))?.trashId).toBeTruthy();
     expect(await nodeRow(copy.newIdOf(w.page.pageId))).toBeNull();
     expect(await copyRow(copy.copyId)).toBeNull();
     // What was being moved is still where it was.
