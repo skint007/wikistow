@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { queueOperations } from '@wikistow/client';
+import { listOrFail, queueOperations } from '@wikistow/client';
 import { memoryFolders, phoneKept, type MeAnswer } from '../src/kept.ts';
 
 const SERVER = 'https://wiki.example.com';
@@ -141,6 +141,21 @@ describe('what the phone keeps', () => {
     await kept.forSession().content.items.write('page', bytes('abc'));
     await folders.items.write('page.next', bytes('half'));
     expect(await kept.forSession().content.items.list()).toEqual([{ name: 'page', size: 3 }]);
+  });
+
+  it('tells the keeper a folder it can’t list from an empty one (#1552)', async () => {
+    const folders = memoryFolders();
+    const { queue, items } = phoneKept(folders, tag).forSession().content;
+    await queue.write('entry', Uint8Array.of(1));
+    expect(await listOrFail(queue)).toEqual([{ name: 'entry', size: 0 }]);
+    // As Android's own listing answers one it couldn't read.
+    folders.queue.list = async () => [];
+    folders.queue.names = async () => {
+      throw new Error('Too many open files');
+    };
+    expect(await queue.list()).toEqual([]);
+    await expect(listOrFail(queue)).rejects.toThrow('Too many open files');
+    expect(await listOrFail(items)).toEqual([]);
   });
 
   it('reads an account file it can’t make sense of as nothing kept', async () => {

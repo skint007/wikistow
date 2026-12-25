@@ -1,4 +1,4 @@
-import type { ClientContext, SpaceId } from '@wikistow/client';
+import { keptOperations, type ClientContext, type SpaceId } from '@wikistow/client';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { GATHER_MS, keeper } from '../src/keeper.ts';
 
@@ -52,6 +52,22 @@ describe('the keeper', () => {
     finish();
     await vi.advanceTimersByTimeAsync(0);
     expect(runs).toEqual(['all', [space('c'), space('d')]]);
+  });
+
+  it('keeps every space with the next change once what’s kept couldn’t be read (#1552)', async () => {
+    vi.useFakeTimers();
+    const runs: unknown[] = [];
+    const keep = keeper(async (_ctx, spaces) => {
+      runs.push(spaces);
+      if (runs.length === 1) throw new keptOperations.KeptReadFailed();
+      if (runs.length === 2) throw new Error('no answer');
+    });
+    const ctx = session();
+    for (const id of ['a', 'b', 'c']) {
+      keep.changed(ctx, [space(id)]);
+      await vi.advanceTimersByTimeAsync(GATHER_MS);
+    }
+    expect(runs).toEqual([[space('a')], 'all', [space('c')]]);
   });
 
   it('says each pass it kept, a failed one too, and the run once it ends', async () => {

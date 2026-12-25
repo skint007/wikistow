@@ -95,6 +95,36 @@ describe('access the server took away', () => {
     expect(both?.versions.map((each) => each.id).sort()).toEqual(['draft-1', 'pub-1']);
   });
 
+  it('hides what the server took away though its change waiting can’t be read (#1552)', async () => {
+    const versionsOf = (spaces: Map<SpaceId, KeptSpace>) =>
+      spaces
+        .get(SPACE)!
+        .pages.get(SHARED)
+        ?.versions.map((each) => each.id);
+    const unread = async () => new Map([[SHARED, 'unread' as const]]);
+    const { kept, ctx, spaces, ids } = keptWith(listed());
+    const bases = kept.queue.bases.bind(kept.queue);
+    kept.queue.bases = unread;
+    await keepAccess(ctx, SPACE, SHARED, { refused: true });
+    expect(ids()).toEqual([OTHER]);
+    // Which version its change needs isn't known: its drafts stay, listed nowhere.
+    expect(versionsOf(spaces)).toEqual(['draft-1']);
+    // Known again, those no change needs go.
+    kept.queue.bases = bases;
+    await kept.keepSpace(SPACE, spaces.get(SPACE)!);
+    expect(versionsOf(spaces)).toBeUndefined();
+
+    const reader = keptWith(listed());
+    reader.kept.queue.bases = unread;
+    // Published again meanwhile: the publication before isn't a reader's to open.
+    await keepAccess(reader.ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-2' });
+    expect(reader.spaces.get(SPACE)!.tree.pages.find((page) => page.id === SHARED)).toMatchObject({
+      draftHead: null,
+      publishedHead: 'pub-2',
+    });
+    expect(versionsOf(reader.spaces)).toEqual(['draft-1']);
+  });
+
   it('lets go of what it kept for a change once the change is resolved', async () => {
     const bases = new Map<PageId, string>([[SHARED, 'draft-1']]);
     const { ctx, spaces } = keptWith(listed(), bases);

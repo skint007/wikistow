@@ -12,6 +12,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
 import { accessOf, listedNow } from './access';
+import { directoryNames } from './directory-names';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { PluginsOffHere } from './plugins-off-here';
 import {
@@ -944,6 +945,14 @@ function phoneFolder(directory: Directory): PlainFolder {
       }
       for (const [name, size] of copies) if (!found.has(name)) found.set(name, size);
       return [...found].map(([name, size]) => ({ name, size }));
+    },
+    // As `list` names them.
+    names: async () => {
+      const found = new Set<string>();
+      for (const name of await directoryNames(directory)) {
+        if (!name.endsWith('.part')) found.add(name.endsWith('.next') ? name.slice(0, -5) : name);
+      }
+      return [...found];
     },
   };
 }

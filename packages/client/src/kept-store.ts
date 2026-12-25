@@ -17,7 +17,21 @@ export interface KeptItems {
   write(name: string, sealed: Uint8Array): Promise<void>;
   remove(names: readonly string[]): Promise<void>;
   list(): Promise<KeptItem[]>;
+  /**
+   * `list`, for a store whose `list` answers an empty list when it fails (the
+   * desktop's, and the phone's on Android): this fails then, and may leave
+   * sizes out (0). Asked through `listOrFail`.
+   */
+  listOrFail?(): Promise<KeptItem[]>;
 }
+
+/**
+ * What `items` holds, where a listing that failed must never read as empty:
+ * for the keeper, which lets go of what isn't there or isn't needed (#1552).
+ * What the app shows asks `list`.
+ */
+export const listOrFail = (items: Pick<KeptItems, 'list' | 'listOrFail'>): Promise<KeptItem[]> =>
+  items.listOrFail ? items.listOrFail() : items.list();
 
 /**
  * Unsealed items, by fixed names, which a device keeps for unlocking offline
@@ -55,7 +69,9 @@ export interface KeptStore {
   /**
    * Run `work` with no other user changing the queue meanwhile. Apart from
    * `exclusive`, which the keeper holds for as long as it runs, so a change
-   * saved offline never waits for it. Not reentrant.
+   * saved offline never waits for more of it than the writing of one space,
+   * which the keeper takes this for within its own turn. Whoever holds this
+   * never asks for `exclusive`. Not reentrant.
    */
   queueExclusive<T>(work: () => Promise<T>): Promise<T>;
   /**

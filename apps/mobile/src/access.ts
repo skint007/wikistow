@@ -42,7 +42,10 @@ export async function listedNow<T extends object>(
  * a reader's page keeps no draft, and only the publication the server named.
  * The version a change waiting on this phone is based on (`bases`) stays,
  * with its files, out of the tree, as the keeper keeps it (ADR 0009,
- * decision 3): saved as a new page, the change takes them with it.
+ * decision 3): saved as a new page, the change takes them with it. For a
+ * page whose change can't be read for now (`'unread'`), every version but
+ * the publication `space` lists stays so, as a draft is based on a draft,
+ * for a later run of the keeper to let go of (#1552).
  */
 export function allowed(
   spaceId: SpaceId,
@@ -52,6 +55,9 @@ export function allowed(
 ): { space: KeptSpace; superseded: PageId[] } {
   const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
   const superseded: PageId[] = [];
+  const publications = new Set<string | null>(space.tree.pages.map((page) => page.publishedHead));
+  const isBase = (pageId: PageId, versionId: string) =>
+    bases.get(pageId) === 'unread' ? !publications.has(versionId) : bases.get(pageId) === versionId;
   const holding = new Map<PageId, Access>();
   for (const [pageId, each] of access) {
     if (each.spaceId !== spaceId) continue;
@@ -65,10 +71,9 @@ export function allowed(
     pages: space.tree.pages.flatMap((page) => {
       const held = holding.get(page.id);
       if (!held) return [page];
-      const base = bases.get(page.id);
       const kept = pages.get(page.id);
       if (held.refused) {
-        const based = kept?.versions.filter((version) => version.id === base) ?? [];
+        const based = kept?.versions.filter((version) => isBase(page.id, version.id)) ?? [];
         if (kept && based.length > 0) pages.set(page.id, { ...kept, versions: based });
         else pages.delete(page.id);
         return [];
@@ -76,7 +81,7 @@ export function allowed(
       const publishedHead = held.publishedHead as typeof page.publishedHead;
       if (kept) {
         const versions = kept.versions.filter(
-          (version) => version.id === publishedHead || version.id === base,
+          (version) => version.id === publishedHead || isBase(page.id, version.id),
         );
         pages.set(page.id, { ...kept, versions });
       }
@@ -89,8 +94,7 @@ export function allowed(
     if (!held.refused || tree.pages.some((page) => page.id === pageId)) continue;
     const kept = pages.get(pageId);
     if (!kept) continue;
-    const base = bases.get(pageId);
-    const based = kept.versions.filter((version) => version.id === base);
+    const based = kept.versions.filter((version) => isBase(pageId, version.id));
     if (based.length > 0) pages.set(pageId, { ...kept, versions: based });
     else pages.delete(pageId);
   }
@@ -119,11 +123,12 @@ export async function changeResolved(
     const space = kept.space(spaceId);
     const page = space?.pages.get(pageId);
     if (!space || !page) return;
-    const bases = await kept.queue.bases().catch(() => null);
-    if (!bases || kept.closed) return;
+    const base = (await kept.queue.bases([pageId])).get(pageId);
+    // Which version it needs isn't known for now: the keeper's to let go of.
+    if (base === 'unread' || kept.closed) return;
     const listed = space.tree.pages.find((each) => each.id === pageId);
     const needed = new Set<string>(
-      [listed?.draftHead, listed?.publishedHead, bases.get(pageId)].filter(
+      [listed?.draftHead, listed?.publishedHead, base].filter(
         (id): id is NonNullable<typeof id> => !!id,
       ),
     );
@@ -157,10 +162,8 @@ export function accessOf(kept: Kept): Map<PageId, Access> {
   kept.keepSpace = (spaceId, space) => {
     const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
     const done = (async () => {
-      // What changes waiting on this phone are based on, kept for them. Not
-      // read, nothing is written: taken for none, their bases would go.
-      const bases: ReadonlyMap<PageId, string> =
-        access.size > 0 ? await kept.queue.bases() : new Map();
+      // What changes waiting on this phone are based on, kept for them.
+      const bases = access.size > 0 ? await kept.queue.bases(access.keys()) : new Map();
       const shown = allowed(spaceId, space, access, bases);
       await write(spaceId, shown.space);
       for (const pageId of shown.superseded) {

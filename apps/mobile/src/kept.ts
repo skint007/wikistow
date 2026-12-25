@@ -17,8 +17,10 @@ export interface PlainFolder {
   read(name: string): Promise<Uint8Array | null>;
   write(name: string, bytes: Uint8Array): Promise<void>;
   remove(name: string): Promise<void>;
-  /** The files in it, by name, with their sizes. */
+  /** The files in it, by name, with their sizes: none if it can't be listed for now, on Android. */
   list(): Promise<KeptItem[]>;
+  /** The names `list` gives, failing if it can't be listed for now. */
+  names(): Promise<string[]>;
 }
 
 /** Where the phone keeps it all: a folder for each part, and how to delete the lot. */
@@ -58,6 +60,9 @@ function items(folder: PlainFolder): KeptStore['items'] {
       for (const name of names) await folder.remove(named(name));
     },
     list: async () => (await folder.list()).filter((item) => NAME.test(item.name)),
+    // For the keeper, which needs no sizes.
+    listOrFail: async () =>
+      (await folder.names()).filter((name) => NAME.test(name)).map((name) => ({ name, size: 0 })),
   };
 }
 
@@ -192,6 +197,7 @@ export function phoneKept(
     return {
       read: (name) => folder.read(name),
       list: () => folder.list(),
+      names: () => folder.names(),
       write: (name, bytes) => change(() => folder.write(name, bytes)),
       remove: (name) => change(() => folder.remove(name)),
     };
@@ -389,6 +395,7 @@ export function memoryFolder(): PlainFolder & { files: Map<string, Uint8Array> }
       files.delete(name);
     },
     list: async () => [...files].map(([name, bytes]) => ({ name, size: bytes.length })),
+    names: async () => [...files.keys()],
   };
 }
 

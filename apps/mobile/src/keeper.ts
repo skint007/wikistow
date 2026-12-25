@@ -14,9 +14,21 @@ export type Keep = (ctx: ClientContext, spaces: 'all' | readonly SpaceId[]) => P
 
 type Following = {
   spaces: Set<SpaceId> | 'all' | null;
+  /** A run failed as what's kept couldn't be read for now: the next change keeps every space (#1552). */
+  missed: 'all' | null;
   timer: ReturnType<typeof setTimeout> | null;
   running: boolean;
 };
+
+/** Both, as spaces to keep. */
+const together = (
+  a: Iterable<SpaceId> | 'all' | null,
+  b: Iterable<SpaceId> | 'all' | null,
+): Set<SpaceId> | 'all' =>
+  a === 'all' || b === 'all' ? 'all' : new Set([...(a ?? []), ...(b ?? [])]);
+
+// By its name, as the client library is only loaded once the phone unlocks.
+const readFailed = (error: unknown) => error instanceof Error && error.name === 'KeptReadFailed';
 
 /**
  * The phone's keeper. `changed` notes what to keep: every space, or only
@@ -38,14 +50,18 @@ export function keeper(
     state.running = true;
     try {
       while (state.spaces !== null) {
-        const spaces = state.spaces === 'all' ? 'all' : [...state.spaces];
+        const due = together(state.spaces, state.missed);
+        const spaces = due === 'all' ? due : [...due];
         state.spaces = null;
+        state.missed = null;
         try {
           await keep(ctx, spaces);
-        } catch {
+        } catch (error) {
           // Locked: nothing more to keep for this session. No answer, or
           // access changed: the next change, or coming back online, keeps it.
           if (ctx.keptContent?.closed) return;
+          // Every space, as `keep` may have gone on to them all.
+          if (readFailed(error)) state.missed = 'all';
         } finally {
           // What it wrote, whole or in part.
           if (!ctx.keptContent?.closed) kept(ctx);
@@ -62,11 +78,10 @@ export function keeper(
       if (!ctx.keptContent || ctx.keptContent.closed || ctx.unconfirmed) return;
       let state = following.get(ctx);
       if (!state) {
-        state = { spaces: null, timer: null, running: false };
+        state = { spaces: null, missed: null, timer: null, running: false };
         following.set(ctx, state);
       }
-      if (spaces === 'all' || state.spaces === 'all') state.spaces = 'all';
-      else if (spaces.length > 0) state.spaces = new Set([...(state.spaces ?? []), ...spaces]);
+      if (spaces === 'all' || spaces.length > 0) state.spaces = together(state.spaces, spaces);
       if (state.running || state.spaces === null) return;
       const waiting = state;
       waiting.timer ??= setTimeout(() => {

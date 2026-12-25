@@ -1,0 +1,58 @@
+// The web's keeper (`data/keeper.ts`): which spaces and pages each run is
+// asked to keep. What a run keeps is `packages/client/test/kept.test.ts`'s.
+import { keptOperations, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { keepChanged, pageOpened } from '../src/data/keeper';
+
+vi.mock('../src/data/kept-store', () => ({ keptStore: async () => ({ onDisk: false }) }));
+
+const space = (id: string) => id as SpaceId;
+const GATHERED = 300;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+function keeping(fail: (run: number) => Error | null, kept: object = {}) {
+  const runs: unknown[] = [];
+  vi.spyOn(keptOperations, 'keep').mockImplementation(async (_ctx, { spaces, opened }) => {
+    runs.push({ spaces, opened });
+    const error = fail(runs.length);
+    if (error) throw error;
+  });
+  const ctx = { keptContent: { closed: false, ...kept } } as unknown as ClientContext;
+  return { ctx, runs };
+}
+
+it('keeps what a run couldn’t, as what’s kept couldn’t be read, with the next change (#1552)', async () => {
+  const { ctx, runs } = keeping((run) => {
+    if (run === 1) return new keptOperations.KeptReadFailed();
+    return run === 2 ? new Error('no answer') : null;
+  });
+  for (const id of ['a', 'b', 'c']) {
+    keepChanged(ctx, { spaces: [space(id)] });
+    await vi.advanceTimersByTimeAsync(GATHERED);
+  }
+  expect(runs).toEqual([
+    { spaces: [space('a')], opened: [] },
+    { spaces: [space('b'), space('a')], opened: [] },
+    { spaces: [space('c')], opened: [] },
+  ]);
+});
+
+it('keeps a page opened that couldn’t be marked so for now with the next run (#1552)', async () => {
+  const { ctx, runs } = keeping(() => null, {
+    page: () => ({ opened: false }),
+    markOpened: async () => {
+      throw new keptOperations.KeptReadFailed();
+    },
+  });
+  const ref = { spaceId: space('a'), pageId: 'p' as PageId };
+  pageOpened(ctx, ref);
+  await vi.advanceTimersByTimeAsync(GATHERED);
+  expect(runs).toEqual([{ spaces: [], opened: [ref] }]);
+});

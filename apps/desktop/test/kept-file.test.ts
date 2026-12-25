@@ -111,6 +111,13 @@ describe('keptFolder', () => {
       unreadable.path = '';
     }
   });
+
+  it('never lists a folder it can’t read as an empty one (#1552)', async () => {
+    const path = join(await newFolder(), 'items');
+    // There, but not to be listed.
+    await writeFile(path, 'not a folder');
+    await expect(keptFolder(path).list()).rejects.toThrow();
+  });
 });
 
 describe('moveIntoPlace', () => {

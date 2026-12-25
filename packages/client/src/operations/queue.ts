@@ -26,7 +26,7 @@ import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
 import { CryptoError } from '../errors.ts';
 import { newId } from '../ids.ts';
-import type { KeptItems, KeptSealer, KeptStore } from '../kept-store.ts';
+import { listOrFail, type KeptItems, type KeptSealer, type KeptStore } from '../kept-store.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -1079,7 +1079,11 @@ export class OfflineQueue {
   // good. A read that fails for now throws (`QueueReadFailed`), so nothing
   // is decided as if the entry weren't there (#1069).
   async #read(name: string): Promise<QueueEntry | null> {
-    const sealed = await this.#readSealed(name);
+    return this.#entryIn(name, await this.#readSealed(name));
+  }
+
+  // The entry `sealed` holds, read as `name`, or null as `#read` says.
+  #entryIn(name: string, sealed: Uint8Array | null): QueueEntry | null {
     const plaintext = sealed && this.#sealer.open(name, sealed);
     if (!plaintext) return null;
     try {
@@ -3844,13 +3848,35 @@ export class OfflineQueue {
   }
 
   /**
-   * The versions the queue's drafts are based on, by page: the keeper keeps
-   * them, with their files, until their change is resolved (decision 3).
+   * The versions the drafts waiting for `pages` are based on, by page: the
+   * keeper keeps them, with their files, until their change is resolved
+   * (decision 3). `'unread'` for a page whose own draft is there but can't
+   * be read for now, which may be based on any version kept of it (#1552):
+   * its item is named after the page, so what can't be read of one says
+   * nothing of the others.
    */
-  async bases(): Promise<Map<PageId, RevisionId>> {
-    const bases = new Map<PageId, RevisionId>();
-    for (const entry of await this.entries()) {
-      if (entry.kind === 'page' && entry.basedOn) bases.set(entry.id, entry.basedOn);
+  async bases(pages: Iterable<PageId>): Promise<Map<PageId, RevisionId | 'unread'>> {
+    const { queue } = this.#store;
+    const names = () =>
+      listOrFail(queue).then(
+        (items) => new Set(items.map((item) => item.name).filter((n) => n.startsWith(ENTRY))),
+        () => null,
+      );
+    const bases = new Map<PageId, RevisionId | 'unread'>();
+    // Not to be listed for now: each page's is looked for by its name.
+    const listed = await names();
+    if (listed?.size === 0) return bases;
+    for (const pageId of pages) {
+      const name = this.#entryName({ kind: 'page', id: pageId });
+      if (listed && !listed.has(name)) continue;
+      const sealed = await queue.read(name).catch(() => 'unread' as const);
+      // Listed, and read as missing: gone since, unless it is still there.
+      if (sealed === 'unread' || (!sealed && listed && (await names())?.has(name) !== false)) {
+        bases.set(pageId, 'unread');
+        continue;
+      }
+      const entry = this.#entryIn(name, sealed);
+      if (entry?.kind === 'page' && entry.basedOn) bases.set(pageId, entry.basedOn);
     }
     return bases;
   }

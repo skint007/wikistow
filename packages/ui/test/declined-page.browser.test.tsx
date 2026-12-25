@@ -3,6 +3,7 @@ import {
   generateIdentity,
   IdentityId,
   InstallationId,
+  keptOperations,
   keyHash,
   newContactsPayloads,
   newPayload,
@@ -15,6 +16,7 @@ import {
   type SpaceId,
   type UnlockedVault,
 } from '@wikistow/client';
+import type { DesktopBridge } from '@wikistow/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -28,6 +30,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { page as screen, userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { desktopKeptStore } from '../src/data/kept-store.ts';
 import { pageQuery, refreshAccess, treeQuery } from '../src/data/queries.ts';
 import { AppPluginsContext, startAppPlugins } from '../src/plugins/app-plugins.ts';
 import { PluginsContext } from '../src/plugins/runtime.ts';
@@ -247,6 +250,23 @@ it('takes the text away as the key that signed it is declined, and leaves it awa
   await go(`/s/${SPACE}/p/${PAGE}`);
   await expect.poll(() => text(container)).not.toContain('Elsewhere');
   expect(text(container)).not.toContain(TEXT);
+});
+
+it('shows its text on the desktop though the changes made offline can’t be listed (#1552)', async () => {
+  const bridge = {
+    keptItems: async () => {
+      throw new Error('EBUSY');
+    },
+    keptItem: async () => null,
+    keepItem: async () => {},
+    dropKeptItems: async () => {},
+  } as unknown as DesktopBridge;
+  const who = { identity: self, installationId };
+  const keptContent = await keptOperations.KeptContent.open(desktopKeptStore(bridge, true), who);
+  ctx = { ...ctx, keptContent };
+  vaultStore.unlock(ctx, VAULT);
+  const { container } = await mount();
+  await expect.poll(() => text(container)).toContain(TEXT);
 });
 
 it('shows a page again that a key still trusted signed', async () => {
