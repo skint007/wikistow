@@ -862,10 +862,6 @@ async function finishHeld(tx: Database, caller: Caller, copy: CopyRow): Promise<
   if (!who.canPublish && (copy.bringsPublished || made.some((n) => n.publishedFrom !== null))) {
     throw new ContentError('forbidden', 'You can no longer publish there');
   }
-  requireVersion(
-    await parentVersion(tx, copy.destinationSpaceId, copy.destinationParentId),
-    copy.permissionVersion,
-  );
   const share = await lockShare(tx, who.share);
   // The nodes made at the opening, every one with its records, held in ID
   // order, as deleting a node holds them, before anything writes to them.
@@ -875,6 +871,13 @@ async function finishHeld(tx: Database, caller: Caller, copy: CopyRow): Promise<
     .where(eq(nodes.copyId, copy.id))
     .orderBy(nodes.id)
     .for('update');
+  // Looked at once they're held, so a delete of the folder that went first
+  // is seen: it holds them too, and one after this waits, then takes them
+  // with the folder (#1586).
+  requireVersion(
+    await parentVersion(tx, copy.destinationSpaceId, copy.destinationParentId),
+    copy.permissionVersion,
+  );
   const missing = made.some((node) =>
     node.kind === 'page' ? node.draftFrom === null : node.metadataFrom === null,
   );
