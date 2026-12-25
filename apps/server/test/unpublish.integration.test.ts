@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
+import { backendOf, waitsOn } from './support/locks.ts';
 import { type Person, shareLibrary } from './support/sharing.ts';
 
 let t: TestApp;
@@ -179,26 +180,6 @@ describe('unpublishing a page', () => {
   });
 });
 
-/** How many in the test database wait for a lock. */
-const lockWaits = async () => {
-  const [row] = [
-    ...(await t.db.execute<{ count: string }>(sql`
-      select count(*) from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'`)),
-  ];
-  return Number(row?.count ?? 0);
-};
-
-/** Until `count` wait for a lock, or `action` settles, whichever is first. */
-async function waitingOrSettled(action: Promise<unknown>, count: number) {
-  let settled = false;
-  void action.finally(() => (settled = true));
-  for (let i = 0; !settled && (await lockWaits()) < count; i++) {
-    if (i > 500) throw new Error(`never ${count} waiting for a lock`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 describe('unpublishing beside another write to the page', () => {
   type World = Awaited<ReturnType<typeof world>>;
   // Each writer locks the page's node for share, then its heads.
@@ -226,9 +207,10 @@ describe('unpublishing beside another write to the page', () => {
     await t.db.transaction(async (tx) => {
       await tx.execute(sql`select id from nodes where id = ${page.pageId} for share`);
       unpublish = rejection(pages.unpublishPage(alice.ctx, page, before));
-      await waitingOrSettled(unpublish, 1);
+      const unpublisher = await waitsOn(t.db, await backendOf(tx), unpublish);
+      if (unpublisher === null) throw new Error('the unpublish didn’t wait for the page');
       written = rejection(write(w));
-      await waitingOrSettled(written, 2);
+      await waitsOn(t.db, unpublisher, written);
     });
     expect({ written: await written, unpublish: await unpublish }).toEqual({
       written: 'no error',
