@@ -475,13 +475,22 @@ export type IndexedTree = Pick<
   'space' | 'shares' | 'folders'
 >;
 
-/** Whether two indexes' spaces have the same folders, in the same places, by the same names. */
+/**
+ * Whether two indexes' spaces have the same folders, in the same places, by
+ * the same names, whatever order the server listed them in: it promises none.
+ */
 function sameTrees(
   a: ReadonlyMap<SpaceId, IndexedTree>,
   b: ReadonlyMap<SpaceId, IndexedTree>,
 ): boolean {
+  const order = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
   const said = ({ folders, shares }: IndexedTree) =>
-    JSON.stringify([shares, folders.map(({ id, parentId, metadata }) => [id, parentId, metadata])]);
+    JSON.stringify([
+      shares.toSorted((x, y) => order(x.shareId, y.shareId)),
+      folders
+        .toSorted((x, y) => order(x.id, y.id))
+        .map(({ id, parentId, metadata }) => [id, parentId, metadata]),
+    ]);
   return (
     a.size === b.size &&
     [...a].every(([spaceId, tree]) => {
