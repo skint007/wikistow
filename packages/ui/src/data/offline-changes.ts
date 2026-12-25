@@ -49,11 +49,15 @@ export const pageWriter = (ctx: ClientContext): PageWriter =>
     isOnline: () => connection.get().online,
   });
 
-/** Every change waiting on this device, in the order made. */
+/**
+ * Every change waiting on this device, in the order made. One read that
+ * fails, on the desktop too, leaves the last list (#1600): the queue is
+ * never taken for empty, as what waits would then be deleted or published over.
+ */
 export const queueQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'queue'],
-    queryFn: async () => (await queueOf(ctx)?.entries()) ?? [],
+    queryFn: async () => (await queueOf(ctx)?.entriesOrFail()) ?? [],
     // Loaded again whenever the queue changes, here or in another tab.
     staleTime: Infinity,
   });

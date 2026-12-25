@@ -144,8 +144,10 @@ import { ShareDialog } from '../../../../../../sharing/share-dialog';
 import {
   availability as availabilityOf,
   needsConnection,
+  sendsFirst,
   useAvailability,
   useNeedsConnection,
+  waitingOf,
   type ActionKind,
 } from '../../../../../../shell/availability';
 import { useArrivedMoved, useOldAddress } from '../../../../../../shell/old-address';
@@ -165,6 +167,7 @@ import {
 import { asOf } from '../../../../../../shell/offline-pill';
 import { pageTitle } from '../../../../../../shell/sidebar';
 import { useClient } from '../../../../../../vault/store';
+import { failedToLoad, LoadFailed } from '@/components/load-failed';
 import { ErrorLine, useAction } from '@/components/use-action';
 
 export const Route = createFileRoute('/_app/_vault/s/$spaceId/p/$pageId')({
@@ -462,11 +465,11 @@ function PageBody({
   const [openedDraft] = useState(() => RevisionId.parse(model.revision));
   const revisionId = model.view === 'draft' ? openedDraft : RevisionId.parse(model.revision);
   // The page's change waiting on this device, if any (ADR 0009, decision 7).
-  const {
-    data: entries,
-    isSuccess: queueRead,
-    isFetching: queueFetching,
-  } = useQuery(queueQuery(ctx));
+  const queueLoad = useQuery(queueQuery(ctx));
+  const { data: entries, isSuccess: queueRead, isFetching: queueFetching } = queueLoad;
+  // A read that failed, before any that didn't: a publication shows all the
+  // same, and what waits here isn't known (#1600).
+  const queueUnread = failedToLoad(queueLoad);
   const change = pageChange(entries, page.pageId);
   // What the draft view opens, once: the page's change waiting on this
   // device, as typed, else its draft. Kept as it opened, as the editor
@@ -480,7 +483,10 @@ function PageBody({
   } = useShownVersion(ctx, page, model.view, revisionId, {
     // A page made offline has no version on the server until it is made.
     // Nor is the draft an editor opened on checked again: it holds what was typed over it since.
-    enabled: queueRead && !change?.newPage && draftFrom === null,
+    enabled:
+      (queueRead || (model.view === 'published' && queueLoad.errorUpdateCount > 0)) &&
+      !change?.newPage &&
+      draftFrom === null,
   });
   // Kept for offline from its first opening here, with Pages I open (ADR
   // 0009); a page made offline once it is made (`useOfflineChanges`).
@@ -635,6 +641,11 @@ function PageBody({
       search: view === 'draft' ? { view } : {},
     });
 
+  // What waits for the page as Publish is pressed, read then: the app's list
+  // may be from before a read that failed. One that can't be read stops the
+  // Publish, as the server's draft may be from before what was typed (#1600).
+  const waitsNow = async () =>
+    waitingOf((await ctx.keptContent?.queue.waitingNow(page.pageId)) ?? []);
   // The press of Publish in a live session, while the public link dialog asks first.
   const pressedAt = useRef<LivePublish | null>(null);
   // Others in the page's live session: Publish says so.
@@ -666,6 +677,9 @@ function PageBody({
       return written;
     }
     await editor.current?.flush();
+    // What was typed may have gone into the queue just now, as when the
+    // server didn't answer: its draft is from before that (#1600).
+    if (!editor.current?.live() && (await waitsNow()) !== 'none') throw new Error(sendsFirst());
     const written = await pageOperations.publishPage(ctx, page, { read: readWikilinks });
     await contentChanged(queryClient, ctx, page);
     return written;
@@ -697,7 +711,11 @@ function PageBody({
     const live = editor.current?.live() ?? false;
     // The press, before anything is awaited: what goes out is what the page showed now.
     const pressed = live && !availability.offline ? (editor.current?.pressLive() ?? null) : null;
-    if (availability.offline || (waiting !== 'none' && !live)) {
+    const waits = live ? 'none' : await waitsNow();
+    if (availability.offline || waits !== 'none') {
+      // As its button waits, where the app's list had it.
+      const now = availabilityOf(publishKind, { offline: availability.offline, waiting: waits });
+      if (!now.allowed) throw new Error(now.hint);
       await editor.current?.flush();
       const { draftHead } = info.heads;
       if (!draftHead) throw new Error(t('page.noDraft'));
@@ -1592,6 +1610,22 @@ function PageBody({
         )}
         {canEdit && provenance && info.heads.draftHead === null && !model.actions.detach && (
           <p className="text-sm text-muted-foreground">{t('page.copyNote')}</p>
+        )}
+        {/* What waits here couldn't be read: the draft view opens on nothing
+              meanwhile, as it may be this page's own text (#1600). */}
+        {(queueUnread || (queueLoad.isError && model.view === 'draft' && draftFrom === null)) && (
+          <LoadFailed
+            queries={[
+              {
+                data: undefined,
+                error: queueLoad.error,
+                errorUpdateCount: queueLoad.errorUpdateCount,
+                fetchStatus: queueLoad.fetchStatus,
+                refetch: queueLoad.refetch,
+              },
+            ]}
+            message={t('page.queueUnread')}
+          />
         )}
         {/* A page made offline has no version to fail to open, though one read
               of the queue from before it was made may have tried. */}

@@ -78,6 +78,7 @@
     "generic": "Algo deu errado. Tente de novo.",
     "notKept": "Isto não está guardado neste dispositivo, então só pode ser mostrado quando você voltar a ficar online.",
     "publishSending": "A página talvez já esteja sendo publicada, então não dá para cancelar agora. Depois de publicada, você pode despublicá-la.",
+    "queueUnread": "Não foi possível ler agora uma alteração salva neste dispositivo. Tente de novo em instantes.",
     "pageNotFound": "Esta página não existe ou não foi compartilhada com você.",
     "pageNotKeptEveryPage": "Esta página não está guardada neste dispositivo. Para manter todas as páginas offline, altere “{{setting}}” nas Configurações.",
     "pageNotKept": "Esta página ainda não está guardada neste dispositivo, então ela abre quando você voltar a ficar online.",

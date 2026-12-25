@@ -26,7 +26,13 @@ import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
 import { CryptoError } from '../errors.ts';
 import { newId } from '../ids.ts';
-import { listOrFail, type KeptItems, type KeptSealer, type KeptStore } from '../kept-store.ts';
+import {
+  listOrFail,
+  type KeptItem,
+  type KeptItems,
+  type KeptSealer,
+  type KeptStore,
+} from '../kept-store.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -1126,10 +1132,33 @@ export class OfflineQueue {
     return this.#entries({ lenient: true });
   }
 
+  /**
+   * `entries`, for a list that stays on screen: a queue that can't be listed
+   * for now fails (`QueueReadFailed`), in every store, so whoever shows it
+   * keeps the last list, never an empty one (#1600).
+   */
+  async entriesOrFail(): Promise<QueueEntry[]> {
+    return this.#entries({ lenient: true, listed: await this.#listNow() });
+  }
+
+  // What the queue holds, or `QueueReadFailed` where it can't be listed for
+  // now, which the desktop's `list` answers as empty.
+  async #listNow(): Promise<KeptItem[]> {
+    try {
+      return await listOrFail(this.#store.queue);
+    } catch (error) {
+      throw new QueueReadFailed({ cause: error });
+    }
+  }
+
   // Every entry, in the order made. One that can't be read for now fails
-  // the lot (`QueueReadFailed`), unless `lenient`.
-  async #entries({ lenient = false } = {}): Promise<QueueEntry[]> {
-    const names = (await this.#store.queue.list())
+  // the lot (`QueueReadFailed`), unless `lenient`. `listed`: what the queue
+  // holds, for a caller that must know it could be listed (`#listNow`).
+  async #entries({
+    lenient = false,
+    listed,
+  }: { lenient?: boolean; listed?: KeptItem[] } = {}): Promise<QueueEntry[]> {
+    const names = (listed ?? (await this.#store.queue.list()))
       .map((item) => item.name)
       .filter((name) => name.startsWith(ENTRY));
     const entries = await Promise.all(
@@ -1201,10 +1230,11 @@ export class OfflineQueue {
    * into it, and nothing on this device says which folder the server has an
    * item in (#1306). Not a move that
    * stopped: its item is shown where the server has it. An entry that can't
-   * be read for now fails it (`QueueReadFailed`), never counting as none.
+   * be read for now, or a queue that can't be listed, fails it
+   * (`QueueReadFailed`), never counting as none.
    */
   async movesWaiting(spaceId: SpaceId): Promise<boolean> {
-    return (await this.#entries()).some(
+    return (await this.#entries({ listed: await this.#listNow() })).some(
       (entry) => entry.kind === 'move' && entry.spaceId === spaceId && entry.failure === null,
     );
   }
@@ -1775,7 +1805,8 @@ export class OfflineQueue {
     const { outcome, gone } = await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
-        const entries = await this.#entries();
+        // All that goes with it, so never a queue that couldn't be listed (#1600).
+        const entries = await this.#entries({ listed: await this.#listNow() });
         const parents = new Map<string, FolderId | null>(
           entries.flatMap((entry) => (madeOffline(entry) ? [[entry.id, parentOf(entry)]] : [])),
         );
@@ -3888,7 +3919,14 @@ export class OfflineQueue {
  */
 export type QueueReader = Pick<
   OfflineQueue,
-  'entries' | 'entry' | 'waiting' | 'drafts' | 'filesHere' | 'subscribe' | 'holdsTry'
+  | 'entries'
+  | 'entriesOrFail'
+  | 'entry'
+  | 'waiting'
+  | 'drafts'
+  | 'filesHere'
+  | 'subscribe'
+  | 'holdsTry'
 >;
 
 /**

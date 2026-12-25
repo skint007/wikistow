@@ -316,7 +316,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
   // Where a page from a template goes, while that dialog is open.
   const [fromTemplate, setFromTemplate] = useState<FolderId | null | undefined>(undefined);
   const [deleting, setDeleting] = useState<FolderId | null>(null);
-  const droppedOnDelete = useDroppedOnDelete(deleting);
+  const { dropped: droppedOnDelete, found: foundDropped } = useDroppedOnDelete(deleting);
   const movedInto = useMovedInto(spaceId, deleting);
   const [renaming, setRenaming] = useState<FolderId | null>(null);
   const [restyling, setRestyling] = useState<FolderId | null>(null);
@@ -1051,6 +1051,8 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
             spaceId={spaceId}
             nodeId={deleting}
             node="folder"
+            dropped={droppedOnDelete}
+            onDropped={foundDropped}
             name={deletingName?.kind === 'folder' ? deletingName.name : t('sidebar.folder')}
             onDone={() => {
               setDeleting(null);

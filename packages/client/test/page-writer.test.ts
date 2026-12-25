@@ -906,6 +906,36 @@ describe('the page writer', () => {
     expect(calls()).toEqual([]);
   });
 
+  it('deletes nothing while a store that lists nothing where it can’t list fails to (#1600)', async () => {
+    const { writer, queue, calls, kept } = await writerOn('online');
+    const spaceId = newId(SpaceId);
+    const metadata = newFolderMetadata('Trips');
+    const { id } = await queue.newFolder({ spaceId, parentId: null, metadata });
+    await queue.move({ spaceId, id: newId(PageId), node: 'page', name: 'Lisbon', parentId: id });
+    // As the desktop's.
+    const list = kept.store.queue.list.bind(kept.store.queue);
+    kept.store.queue.list = async () => [];
+    kept.store.queue.listOrFail = async () => {
+      throw new Error('EBUSY');
+    };
+
+    const folder = { spaceId, node: 'folder', name: 'Trips' } as const;
+    // One the server has, behind the move waiting, and the one made here, with what is in it.
+    await expect(writer.deleteNode({ ...folder, nodeId: newId(FolderId) })).rejects.toBeInstanceOf(
+      QueueReadFailed,
+    );
+    await expect(writer.deleteNode({ ...folder, nodeId: id })).rejects.toBeInstanceOf(
+      QueueReadFailed,
+    );
+    expect(calls()).toEqual([]);
+    await expect(queue.entriesOrFail()).rejects.toBeInstanceOf(QueueReadFailed);
+
+    kept.store.queue.list = list;
+    delete kept.store.queue.listOrFail;
+    expect((await queue.entriesOrFail()).map((entry) => entry.kind)).toEqual(['folder', 'move']);
+    expect(await writer.deleteNode({ ...folder, nodeId: id })).toBe('dropped');
+  });
+
   it('says the region the server made a page in, and none for one made here (#1095)', async () => {
     const spaceId = newId(SpaceId);
     const input = { spaceId, parentId: null, title: 'Lisbon', markdown: 'Hi' };
