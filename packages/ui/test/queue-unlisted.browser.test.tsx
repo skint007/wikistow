@@ -261,3 +261,24 @@ it('takes a tick to drop changes only for the page it was made on (#1600)', asyn
   await show(second);
   await expect.poll(() => box()?.checked).toBe(false);
 });
+
+it('reads the queue again by itself after a read that failed (#1600)', async () => {
+  const { store, fails } = desktopStore();
+  const { ctx, made } = await session(store);
+  const { queryClient, container } = await openDelete(ctx, made);
+  const waits = () => container.querySelector('output')?.textContent;
+  await expect.poll(waits).toBe('changed');
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    fails.list = true;
+    // Sent meanwhile, as this list doesn't hear: it still shows it.
+    await act(async () => ctx.keptContent!.queue.discard({ kind: 'page', id: DRAFTED }));
+    await act(async () => queryClient.refetchQueries({ queryKey: queueQuery(ctx).queryKey }));
+    expect(waits()).toBe('changed');
+    fails.list = false;
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+  } finally {
+    vi.useRealTimers();
+  }
+  await expect.poll(waits).toBe('none');
+});

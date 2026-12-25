@@ -49,10 +49,15 @@ export const pageWriter = (ctx: ClientContext): PageWriter =>
     isOnline: () => connection.get().online,
   });
 
+/** How long until the queue is read again after a read that failed. */
+const READ_AGAIN_MS = 5_000;
+
 /**
  * Every change waiting on this device, in the order made. One read that
  * fails, on the desktop too, leaves the last list (#1600): the queue is
- * never taken for empty, as what waits would then be deleted or published over.
+ * never taken for empty, as what waits would then be deleted or published
+ * over. It is read again until a read works, as the list left may show a
+ * change sent or discarded since.
  */
 export const queueQuery = (ctx: ClientContext) =>
   queryOptions({
@@ -60,6 +65,7 @@ export const queueQuery = (ctx: ClientContext) =>
     queryFn: async () => (await queueOf(ctx)?.entriesOrFail()) ?? [],
     // Loaded again whenever the queue changes, here or in another tab.
     staleTime: Infinity,
+    refetchInterval: (query) => (query.state.status === 'error' ? READ_AGAIN_MS : false),
   });
 
 /**
