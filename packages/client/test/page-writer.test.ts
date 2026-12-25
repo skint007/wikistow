@@ -28,7 +28,7 @@ import {
   type pageOperations,
   type ServerWrites,
 } from '../src/index.ts';
-import { JoinId, LiveSessionId } from '@wikistow/contracts';
+import { JoinId, LiveSessionId, MetadataRevisionId } from '@wikistow/contracts';
 
 type Connection = 'online' | 'offline' | 'no answer' | 'refused';
 
@@ -975,17 +975,28 @@ describe('the page writer', () => {
     expect(await queue.held([ref])).toEqual([ref]);
   });
 
-  it('lets go only of the change made when asked, never one made since (#1600)', async () => {
-    const { queue } = await writerOn('offline');
-    const { page, basedOn } = pageOnServer();
-    await queue.publish({ page, title: 'Lisbon', draftHead: basedOn });
-    const [shown] = await queue.waitingNow(page.pageId);
-    await expect(queue.discard(shown!, { at: shown!.at - 1 })).rejects.toMatchObject({
+  it('discards only the change as it was shown, never one added to since (#1600)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const spaceId = newId(SpaceId);
+    const folderId = newId(FolderId);
+    const current = {
+      head: newId(MetadataRevisionId),
+      region: OWNER_REGION,
+      opened: { kind: 'current', metadata: newFolderMetadata('Trips') },
+    } as unknown as Parameters<typeof writer.renameFolder>[0]['current'];
+    const rename = (name: string) =>
+      writer.renameFolder({ spaceId, folderId, current, changes: { name } });
+    await rename('Travels');
+    const [shown] = await queue.entriesOrFail();
+    // Into the same entry.
+    await rename('Journeys');
+    await expect(queue.discard(shown!, { shown: shown! })).rejects.toMatchObject({
       code: 'stale-head',
     });
-    expect(await queue.waitingNow(page.pageId)).toHaveLength(1);
-    await queue.discard(shown!, { at: shown!.at });
-    expect(await queue.waitingNow(page.pageId)).toEqual([]);
+    const [now] = await queue.entriesOrFail();
+    expect(now).toMatchObject({ changes: { name: 'Journeys' } });
+    await queue.discard(now!, { shown: now! });
+    expect(await queue.entriesOrFail()).toEqual([]);
   });
 
   it('puts no page in the trash, nor drops its changes, while what waits can’t be read (#1600)', async () => {

@@ -2318,32 +2318,34 @@ export class OfflineQueue {
   /**
    * Forget a change, as the person chose: with `version`, only the page's
    * change as it was then, never one saved into since, as in another tab;
-   * with `at`, only the change made then, never one made in its place since,
-   * as a publish pressed again (#1600).
+   * with `shown`, only the change exactly as it was shown, never one made in
+   * its place or added to since, as a publish pressed again or a folder
+   * renamed again (#1600).
    * Not a publish whose own request may have gone (`publishUnderWay`,
    * `PublishSending`): one still to save its draft first goes, as nothing
    * publishes that draft without it.
    */
   async discard(
     key: QueueKey,
-    { version, at }: { version?: number; at?: number } = {},
+    { version, shown }: { version?: number; shown?: QueueEntry } = {},
   ): Promise<void> {
-    await this.#discard(key, { version, at });
+    await this.#discard(key, { version, shown });
   }
 
   // `discard` itself. Whether the change was still there: one gone already
   // was let go of before, or sent.
   async #discard(
     key: QueueKey,
-    { version, at }: { version?: number | undefined; at?: number | undefined } = {},
+    { version, shown }: { version?: number | undefined; shown?: QueueEntry | undefined } = {},
   ) {
     const entry = await this.#store.queueExclusive(async () => {
       const entry = await this.#keyed(key);
       if (version !== undefined && entry?.kind === 'page' && entry.version !== version) {
         throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
       }
-      if (at !== undefined && entry && entry.at !== at) {
-        throw new ApiError(409, 'stale-head', 'The change was made again on this device meanwhile');
+      // Both as `QueueEntryJson` reads them, so alike in the order of their keys.
+      if (shown && entry && JSON.stringify(entry) !== JSON.stringify(shown)) {
+        throw new ApiError(409, 'stale-head', 'The change isn’t as it was shown any more');
       }
       if (entry?.kind === 'publish' && publishUnderWay(entry)) throw new PublishSending();
       // Read before anything is written.

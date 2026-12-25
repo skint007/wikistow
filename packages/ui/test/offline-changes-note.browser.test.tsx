@@ -170,22 +170,14 @@ it('reads the queue afresh when Try again finds the publish changed meanwhile', 
   await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
 });
 
-it('lets go only of the publish it shows, never one pressed since (#1600)', async () => {
-  const { queue, press } = await show(stoppedPublish(false));
+it('lets go only of a change as it shows it, and reads the list again (#1600)', async () => {
+  const stopped = stoppedPublish(false);
+  const { queue, press } = await show(stopped);
+  const read = vi.fn(async () => []);
+  (queue as unknown as { entriesOrFail: typeof read }).entriesOrFail = read;
   await press('OK');
-  expect(queue.discard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'publish' }), {
-    at: 1,
-  });
-});
-
-it('discards only the version of a page’s change it shows (#1600)', async () => {
-  const { queue, press } = await show(
-    change({ kind: 'conflict' }) as unknown as queueOperations.QueuedPublish,
-  );
-  await press('Discard');
-  expect(queue.discard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'page' }), {
-    version: 2,
-  });
+  expect(queue.discard).toHaveBeenCalledWith(stopped, { shown: stopped });
+  await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
 });
 
 // A page's change stopped as a conflict: Try again only for one made with

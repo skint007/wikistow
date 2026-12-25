@@ -77,19 +77,15 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
     run(async () => {
       await work();
     });
-  // Only what it shows: a page's change saved into since this list was read, or
-  // a publish pressed again, stays, and the list is read again: the last read
-  // may have failed (#1600).
+  // Only what it shows, never what was typed, renamed or published here since
+  // this list was read. Then the list is read again: it may be from before a
+  // read that failed, and one gone already tells of no change (#1600).
   const discard = (entry: Entry) =>
     act(async () => {
       try {
-        await queue.discard(
-          entry,
-          entry.kind === 'page' ? { version: entry.version } : { at: entry.at },
-        );
-      } catch (caught) {
+        await queue.discard(entry, { shown: entry });
+      } finally {
         void queryClient.invalidateQueries(queueQuery(ctx));
-        throw caught;
       }
     });
 

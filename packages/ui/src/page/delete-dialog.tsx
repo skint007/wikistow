@@ -75,7 +75,8 @@ export function DeletePageDialog({
           nodeId={page.pageId}
           node="page"
           name={title}
-          dropChanges={dropChanges}
+          // Never by a tick from when it was last offered (#1600).
+          dropChanges={offerDrop && dropChanges}
           dropped={made}
           onDropped={found}
           onDone={onDone}
