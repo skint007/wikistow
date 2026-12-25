@@ -79,6 +79,7 @@
     "changesNotSent_one": "Este dispositivo tiene {{count}} cambio que {{name}} hizo sin conexión y que aún no se ha guardado. Si se inicia sesión con otra cuenta, se borrará.",
     "changesNotSent_many": "Este dispositivo tiene {{count}} cambios que {{name}} hizo sin conexión y que aún no se han guardado. Si se inicia sesión con otra cuenta, se borrarán.",
     "changesNotSent_other": "Este dispositivo tiene {{count}} cambios que {{name}} hizo sin conexión y que aún no se han guardado. Si se inicia sesión con otra cuenta, se borrarán.",
+    "changesUnknown": "No se ha podido comprobar si este dispositivo tiene cambios hechos sin conexión que aún no se han guardado. Si se inicia sesión con otra cuenta, se borrarán los que haya.",
     "forgot": "¿Olvidaste tu contraseña?",
     "register": "Crear una cuenta",
     "or": "o",

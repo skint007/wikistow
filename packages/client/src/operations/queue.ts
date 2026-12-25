@@ -481,10 +481,11 @@ const LATER_MAX_MS = 24 * 60 * 60 * 1000;
 /**
  * How many changes `store` holds that haven't been sent, read before any
  * vault opens, for the warnings before signing out or in as someone else
- * (ADR 0009, decision 10).
+ * (ADR 0009, decision 10). Fails where the queue can't be listed for now,
+ * never counting none (#1599).
  */
-export async function queuedChanges(store: KeptStore): Promise<number> {
-  const items = await store.queue.list();
+export async function queuedChanges(store: Pick<KeptStore, 'queue'>): Promise<number> {
+  const items = await listOrFail(store.queue);
   return items.filter((item) => item.name.startsWith(ENTRY)).length;
 }
 

@@ -36,7 +36,8 @@
     "signOut": "退出登录",
     "whatsNew": "新功能",
     "version": "版本 {{version}}",
-    "signOutWarning_other": "你离线时做的 {{count}} 项更改还没有保存。退出登录会删除它们。"
+    "signOutWarning_other": "你离线时做的 {{count}} 项更改还没有保存。退出登录会删除它们。",
+    "signOutUnknown": "无法检查你离线时做的更改是否都已保存。退出登录会删除尚未保存的更改。"
   },
   "update": {
     "available": "有可用更新",

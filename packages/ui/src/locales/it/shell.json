@@ -38,7 +38,8 @@
     "version": "Versione {{version}}",
     "signOutWarning_one": "{{count}} modifica fatta offline non è ancora stata salvata. Uscire la elimina.",
     "signOutWarning_other": "{{count}} modifiche fatte offline non sono ancora state salvate. Uscire le elimina.",
-    "signOutWarning_many": "{{count}} modifiche fatte offline non sono ancora state salvate. Uscire le elimina."
+    "signOutWarning_many": "{{count}} modifiche fatte offline non sono ancora state salvate. Uscire le elimina.",
+    "signOutUnknown": "Impossibile verificare se tutte le modifiche fatte offline sono state salvate. Uscire elimina quelle non salvate."
   },
   "update": {
     "available": "Aggiornamento disponibile",

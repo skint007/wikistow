@@ -705,23 +705,39 @@ export async function forgetKeptMe(): Promise<void> {
  * How many changes made offline this device holds that haven't been sent,
  * and whose they are, read before any vault opens, for the warnings before
  * signing out, or in as someone else (ADR 0009, decision 10). Null for none.
+ * A count that can't be read just now is null, and warned of too, as both
+ * delete whatever there is (#1599); so is a name.
  */
-export async function changesNotSent(): Promise<{ count: number; name: string } | null> {
+export async function changesNotSent(): Promise<{
+  count: number | null;
+  name: string | null;
+} | null> {
+  let count: number | null = null;
   try {
-    if (!(await keptHere())) return null;
-    const { store } = await keptStore();
-    const [count, account] = await Promise.all([
-      queueOperations.queuedChanges(store),
-      store.account(),
-    ]);
-    return count > 0 && account ? { count, name: account.name } : null;
+    // Asked itself, not through `keptHere`, which takes a failure for nothing kept.
+    if (!desktop) {
+      const databases = await indexedDB.databases?.();
+      if (!databases?.some((db) => db.name === DATABASE)) return null;
+    }
+    count = await queueOperations.queuedChanges((await keptStore()).store);
+    if (count === 0) return null;
   } catch {
-    return null;
+    // Not known.
   }
+  const account = await keptStore()
+    .then(({ store }) => store.account())
+    .catch(() => null);
+  return { count, name: account?.name ?? null };
 }
 
-/** What signing out warns of first, when changes made offline would go with it. */
-export const signOutWarning = (count: number) => shellText('account.signOutWarning', { count });
+/**
+ * What signing out warns of first, when changes made offline would go with
+ * it, or may: `count` is null where they couldn't be counted.
+ */
+export const signOutWarning = (count: number | null) =>
+  count === null
+    ? shellText('account.signOutUnknown')
+    : shellText('account.signOutWarning', { count });
 
 const SIGNED_OUT = 'signed-out';
 

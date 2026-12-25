@@ -38,7 +38,8 @@
     "version": "Versão {{version}}",
     "signOutWarning_one": "{{count}} alteração feita offline ainda não foi salva. Sair vai apagá-la.",
     "signOutWarning_other": "{{count}} alterações feitas offline ainda não foram salvas. Sair vai apagá-las.",
-    "signOutWarning_many": "{{count}} alterações feitas offline ainda não foram salvas. Sair vai apagá-las."
+    "signOutWarning_many": "{{count}} alterações feitas offline ainda não foram salvas. Sair vai apagá-las.",
+    "signOutUnknown": "Não foi possível verificar se todas as alterações feitas offline foram salvas. Sair vai apagar as que não foram."
   },
   "update": {
     "available": "Atualização disponível",

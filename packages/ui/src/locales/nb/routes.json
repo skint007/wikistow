@@ -78,6 +78,7 @@
     "confirmed": "E-postadressen din er bekreftet. Logg på for å fortsette.",
     "changesNotSent_one": "Denne enheten har {{count}} endring {{name}} gjorde frakoblet som ikke er lagret ennå. Hvis du logger på med en annen konto, slettes den.",
     "changesNotSent_other": "Denne enheten har {{count}} endringer {{name}} gjorde frakoblet som ikke er lagret ennå. Hvis du logger på med en annen konto, slettes de.",
+    "changesUnknown": "Kunne ikke sjekke om denne enheten har endringer gjort frakoblet som ikke er lagret ennå. Hvis du logger på med en annen konto, slettes de som finnes.",
     "forgot": "Glemt passordet?",
     "register": "Opprett en konto",
     "or": "eller",

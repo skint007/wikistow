@@ -353,7 +353,9 @@ export function phoneKept(
      */
     changesNotSent: async (): Promise<number | null> => {
       try {
-        const listed = await forSession().content.queue.list();
+        // Android's plain listing answers none for a folder it can't list (#1599).
+        const { queue } = forSession().content;
+        const listed = await (queue.listOrFail?.() ?? queue.list());
         return listed.filter((item) => item.name.startsWith(QUEUED_ENTRY)).length;
       } catch {
         return null;
