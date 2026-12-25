@@ -2595,6 +2595,7 @@ export class OfflineQueue {
         entries.flatMap((entry) => (entry.kind === 'publish' ? [[entry.id, entry]] : [])),
       );
       let next: QueueEntry | undefined;
+      let last: QueuedDelete | undefined;
       for (const entry of entries) {
         if (entry.failure) continue;
         // Where it goes, made offline: a folder that must be made first.
@@ -2619,9 +2620,17 @@ export class OfflineQueue {
           const change = drafts.get(entry.id);
           if (change && !publishesFirst(entry, change)) continue;
         }
+        // A delete goes once nothing else can: one tried again keeps its
+        // place, before what was typed since in the page, or in the folder,
+        // shown again as it stopped (#1535).
+        if (entry.kind === 'delete') {
+          last ??= entry;
+          continue;
+        }
         next = entry;
         break;
       }
+      next ??= last;
       if (!next) return asked.wait === null ? 'sent' : { later: asked.wait };
       // A page's draft change, or its publish, which would send a draft of it too.
       const holdable =

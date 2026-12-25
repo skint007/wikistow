@@ -4246,54 +4246,41 @@ describe('moves and publishes made offline', () => {
     expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
   });
 
-  it('wait as long as the longest asked for, where a held delete and a publish both do (#1535)', async () => {
-    const { ctx, person, queue, spaceId, page, based } = await device();
-    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+  it('wait as long as the longest asked for, where two deletes that look at the tree both wait (#1535)', async () => {
+    const { ctx, person, queue, spaceId } = await device();
     const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
-    const inside = await pages.createPage(ctx, { spaceId, parentId: old, title: 'Inside' });
-    const ref = await pages.uploadAttachment(ctx, page, {
-      name: 'a.txt',
-      mediaType: 'text/plain',
-      bytes: utf8('a'),
-    });
-    await pages.saveDraft(ctx, {
-      page,
-      basedOn: based,
-      payload: { ...newPayload({ title: 'Plan', markdown: 'with a file' }), attachments: [ref] },
-    });
-    const draftHead = (await pages.loadPage(ctx, page.pageId)).heads.draftHead!;
-    await queue.move({ spaceId, id: inside, node: 'page', name: 'Inside', parentId: to });
-    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
-    await queue.publish({ page, title: 'Plan', draftHead });
+    const olds: FolderId[] = [];
+    for (const name of ['First', 'Second']) {
+      const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name });
+      const inside = await pages.createPage(ctx, { spaceId, parentId: old, title: name });
+      await queue.move({ spaceId, id: inside, node: 'page', name, parentId: to });
+      olds.push(old);
+    }
+    for (const id of olds) await queue.delete({ spaceId, id, node: 'folder', name: 'Old' });
     await pages.deleteNode(ctx, { spaceId, nodeId: to });
-    const limited = (after: string) =>
-      Response.json(
-        { error: { code: 'rate-limited', message: 'Later' } },
-        { status: 429, headers: { 'retry-after': after } },
-      );
     const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
     let looks = 0;
     const busy: ClientContext = {
       ...ctx,
       api: createApiClient({
         fetch: async (url, init) => {
-          const at = new URL(url, 'http://app').pathname;
-          const stopped = (await queue.entries()).some(
-            (entry) => entry.kind === 'move' && entry.failure,
+          const going = (await queue.entries()).some(
+            (entry) => entry.kind === 'move' && entry.failure === null,
           );
-          // The delete's own look, not the publish's reading of links.
-          if (stopped && at === tree && looks++ === 0) return limited('30');
-          if (init?.method === 'PUT' && at.endsWith('/blobs')) return limited('1');
-          return person.browser.fetch(url, init);
+          if (going || new URL(url, 'http://app').pathname !== tree) {
+            return person.browser.fetch(url, init);
+          }
+          // Refused for now, by the server, then by a proxy that names no time.
+          looks += 1;
+          return looks === 1
+            ? refusal(429, 'rate-limited', { 'retry-after': '120' })
+            : new Response('<html>Sign in</html>');
         },
       }),
     };
-    expect(await queue.send(busy)).toEqual({ later: 30_000 });
-    expect((await queue.entries()).map((entry) => entry.kind)).toEqual([
-      'delete',
-      'publish',
-      'move',
-    ]);
+    expect(await queue.send(busy)).toEqual({ later: 120_000 });
+    expect(looks).toBe(2);
+    for (const id of olds) expect(await parentNow(ctx, spaceId, id)).toBeNull();
   });
 
   it('send a move made while a folder’s delete looked at the tree before that delete (#1535)', async () => {
@@ -4544,6 +4531,40 @@ describe('moves and publishes made offline', () => {
     const back = clockAhead(200_000);
     expect(await queue.send(ctx).finally(back)).toBe('sent');
     expect(await parentNow(ctx, spaceId, other)).toBeUndefined();
+  });
+
+  it('send what was typed since a delete stopped before that delete tried again, of the page or its folder (#1535)', async () => {
+    for (const node of ['page', 'folder'] as const) {
+      const on = await device();
+      const { ctx, queue, spaceId, page, head, draft, payload } = on;
+      const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+      await moves.moveNode(ctx, { preview });
+      const id = node === 'page' ? page.pageId : old;
+      const path = pageRoutes.deleteNode.path.replace(':spaceId', spaceId).replace(':nodeId', id);
+      await queue.delete({ spaceId, id, node, name: 'Old' });
+      const refused = meeting(
+        on,
+        path,
+        async () => {},
+        async () => refusal(429, 'rate-limited'),
+      );
+      expect(await queue.send(refused.ctx)).toBe('sent');
+      // Shown again, so edited offline, then the delete is tried again.
+      await queue.saveDraft({
+        page,
+        basedOn: (await head())!,
+        region: null,
+        payload: payload('typed since'),
+        seen: null,
+      });
+      await queue.retry({ kind: 'delete', id });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await parentNow(ctx, spaceId, page.pageId)).toBeUndefined();
+      await trash.restoreDeleted(ctx, id);
+      expect((await draft()).markdown).toBe('typed since');
+    }
   });
 
   it('name a stopped delete as its folder is called now (#1535)', async () => {
