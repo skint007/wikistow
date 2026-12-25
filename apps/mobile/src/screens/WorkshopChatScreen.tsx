@@ -7,7 +7,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useIsFocused } from '@react-navigation/native';
 import type { AiMessage } from '@wikistow/client';
-import { useQuery } from '@tanstack/react-query';
 import {
   Fragment,
   memo,
@@ -33,7 +32,7 @@ import { activityText, failureText, outputText } from '../assistant';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import type { PhoneWorkshop } from '../workshop';
-import { aiStatusOptions, useProviderChanged } from './AssistantScreen';
+import { useAiStatus, useProviderChanged, type Stale } from './AssistantScreen';
 import type { PagesTools } from './PagesTab';
 import { Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
@@ -126,10 +125,10 @@ export function WorkshopChatScreen({ route, navigation, tools }: Props) {
   useEffect(() => {
     if (!open && focused) navigation.goBack();
   }, [open, focused, navigation]);
-  const status = useQuery(aiStatusOptions(tools));
+  const { data, stale } = useAiStatus(tools);
   if (!open) return null;
   const { phone, reopen } = open;
-  const provider = status.data?.enabled ? status.data : null;
+  const provider = data?.enabled ? data : null;
   return (
     <KeyboardAvoidingView
       style={styles.grow}
@@ -148,6 +147,8 @@ export function WorkshopChatScreen({ route, navigation, tools }: Props) {
         tools={tools}
         phone={phone}
         host={provider?.host ?? ''}
+        off={data?.enabled === false}
+        stale={stale}
         // The draft's screen opens it afresh: this conversation goes from the
         // open workshops, and the screen, once in front, goes back to it.
         onCleared={reopen}
@@ -160,11 +161,16 @@ function Conversation({
   tools,
   phone,
   host,
+  off,
+  stale,
   onCleared,
 }: {
   tools: PagesTools;
   phone: PhoneWorkshop;
   host: string;
+  /** The server has no AI now. */
+  off: boolean;
+  stale: Stale;
   onCleared: () => void;
 }) {
   const parts = useParts();
@@ -281,6 +287,8 @@ function Conversation({
         tools={tools}
         phone={phone}
         host={host}
+        off={off}
+        stale={stale}
         running={ai.status === 'running'}
         held={clearing || cleared}
       />
@@ -341,6 +349,8 @@ function Composer({
   tools,
   phone,
   host,
+  off,
+  stale,
   running,
   held,
 }: {
@@ -348,6 +358,8 @@ function Composer({
   phone: PhoneWorkshop;
   /** The AI provider's, as shown, or empty while it isn't: a message goes nowhere else (#1415). */
   host: string;
+  off: boolean;
+  stale: Stale;
   running: boolean;
   /** Clear conversation is under way: nothing sent now would be kept. */
   held: boolean;
@@ -360,9 +372,11 @@ function Composer({
   const a = words.assistant;
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // No provider is shown, or it may have changed since.
+  const waits = stale !== null || host === '';
   const send = async () => {
     const message = text.trim();
-    if (!message || running || held) return;
+    if (!message || running || held || waits) return;
     setError(null);
     setText('');
     try {
@@ -375,6 +389,19 @@ function Composer({
   };
   return (
     <View style={styles.composer}>
+      {off && <Text style={parts.small}>{a.off}</Text>}
+      {stale?.failed && (
+        <View style={parts.buttons}>
+          <View style={styles.grow}>
+            <Problem>{a.statusFailed}</Problem>
+          </View>
+          <SmallButton
+            testID="workshop-status-retry"
+            label={words.security.retry}
+            onPress={stale.retry}
+          />
+        </View>
+      )}
       {error ? <Problem>{error}</Problem> : null}
       {running && (
         <View style={parts.buttons} accessibilityLiveRegion="polite">
@@ -404,7 +431,7 @@ function Composer({
           <SmallButton
             testID="workshop-send"
             label={a.send}
-            disabled={held || text.trim() === ''}
+            disabled={held || waits || text.trim() === ''}
             onPress={() => void send()}
           />
         )}

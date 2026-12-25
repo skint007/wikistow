@@ -33,7 +33,8 @@ import {
 import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
 import { ReplyText, useSpacesLinks } from './reply-text';
-import { aiStatusQuery, useProviderChanged } from './session';
+import { StatusFailed, useProviderShown } from './provider-shown';
+import { aiStatusQuery } from './session';
 import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
 import { aiFailureOf } from './failure';
@@ -284,13 +285,13 @@ function Messages({
   const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
   const ai = useSyncExternalStore(subscribe, session.state);
   const end = useRef<HTMLDivElement>(null);
+  const { held, changed } = useProviderShown(ai.failure, host);
   const shown = ai.messages.length + state.proposals.length;
   // Braces: Chromium's scrollIntoView now answers a promise, which isn't a cleanup.
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
-  }, [shown, ai.messages]);
+  }, [shown, ai.messages, changed]);
   const results = toolResults(ai.messages);
-  const changed = useProviderChanged(ai.failure, host);
   const links = useSpacesLinks(
     useMemo(() => state.scope.map((place) => place.spaceId), [state.scope]),
   );
@@ -354,6 +355,7 @@ function Messages({
         replying={ai.status === 'running'}
         applying={state.applying}
         disabled={state.phase !== 'ready'}
+        held={held}
       />
     </>
   );
@@ -603,6 +605,7 @@ function Composer({
   replying,
   applying,
   disabled,
+  held,
 }: {
   chat: AgentChat;
   /** The AI provider's, as shown: a message goes nowhere else. */
@@ -612,6 +615,8 @@ function Composer({
   /** Approved proposals are being made. */
   applying: boolean;
   disabled: boolean;
+  /** Nothing goes until the server's AI status is read again (`useProviderShown`). */
+  held: boolean;
 }) {
   const { t } = useT('settings');
   const { page } = useChatStore();
@@ -630,7 +635,13 @@ function Composer({
     const message = text.trim();
     // The chat as it is now, not as last drawn: a second press comes before that.
     const now = chat.state();
-    if (!message || now.sending || now.applying || chat.session()?.state().status === 'running')
+    if (
+      !message ||
+      held ||
+      now.sending ||
+      now.applying ||
+      chat.session()?.state().status === 'running'
+    )
       return;
     setError(null);
     setStarting(true);
@@ -661,34 +672,37 @@ function Composer({
       onText={setText}
       placeholder={t('chat.placeholder')}
       offer={
-        page && (
-          <button
-            type="button"
-            aria-pressed={including}
-            onClick={() => setIncluded(including ? null : page.pageId)}
-            className={cn(
-              'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
-              including
-                ? 'border-primary bg-primary/10 font-bold text-primary'
-                : 'text-muted-foreground hover:bg-accent active:tint-strong',
-            )}
-          >
-            <FileText className="size-3.5 shrink-0" strokeWidth={1.75} />
-            <span className="truncate">
-              <Trans
-                t={t}
-                i18nKey={including ? 'chat.including' : 'chat.include'}
-                components={{ title: <Name>{page.title}</Name> }}
-              />
-            </span>
-          </button>
-        )
+        <>
+          <StatusFailed />
+          {page && (
+            <button
+              type="button"
+              aria-pressed={including}
+              onClick={() => setIncluded(including ? null : page.pageId)}
+              className={cn(
+                'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
+                including
+                  ? 'border-primary bg-primary/10 font-bold text-primary'
+                  : 'text-muted-foreground hover:bg-accent active:tint-strong',
+              )}
+            >
+              <FileText className="size-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">
+                <Trans
+                  t={t}
+                  i18nKey={including ? 'chat.including' : 'chat.include'}
+                  components={{ title: <Name>{page.title}</Name> }}
+                />
+              </span>
+            </button>
+          )}
+        </>
       }
       error={error}
       working={running || starting || taken}
       running={running}
       disabled={disabled}
-      canSend={!disabled && !busy && text.trim() !== ''}
+      canSend={!disabled && !held && !busy && text.trim() !== ''}
       onSend={() => void send()}
       onStop={() => chat.stop()}
     />

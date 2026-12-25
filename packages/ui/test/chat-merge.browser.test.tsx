@@ -80,7 +80,6 @@ vi.mock('@wikistow/client', async (importOriginal) => {
 vi.mock('../src/ai/chat-panel.tsx', () => ({ ChatPanel: () => <p>The chat panel</p> }));
 vi.mock('../src/ai/session.ts', () => ({
   aiStatusQuery: { queryKey: ['ai-status'] },
-  useProviderChanged: () => false,
   // A reply that runs until stopped, so the agent's tools may propose.
   openAiSession: (options: AiSessionOptions) => {
     fake.dispatcher = options.dispatcher ?? null;

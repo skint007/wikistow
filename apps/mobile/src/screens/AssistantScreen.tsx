@@ -140,21 +140,8 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
   const headerHeight = useHeaderHeight();
   const { words, ctx } = tools;
   const w = words.assistant;
-  const status = useQuery(aiStatusOptions(tools));
+  const { data, error, stale } = useAiStatus(tools);
   const chat = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.chatOf(ctx));
-  const data = status.data;
-  // Read before this phone's own AI settings save, or while one goes, the
-  // status may name the provider the save replaced (#1422): it is read again
-  // once no save goes, here, as the save's own reload may have gone to the
-  // query client a lock since replaced. What it said stays shown meanwhile.
-  useSyncExternalStore(aiProvider.subscribe, aiProvider.generation);
-  const current = data !== undefined && aiProvider.holds(data.generation);
-  const queries = useQueryClient();
-  useEffect(
-    // Reading only when it asks (`refetch`): a failed read waits for Try again.
-    () => keepCurrent(new QueryObserver(queries, { ...aiStatusOptions(tools), enabled: false })),
-    [queries, tools],
-  );
   // The page it was opened from, by its title only while the phone trusts
   // what it did as that was checked: after a narrowing, neither offered nor
   // sent by it (#1479).
@@ -183,7 +170,7 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
       testID="assistant"
     >
       {/* What the server last said: a refresh that fails meanwhile, as offline, takes nothing away. */}
-      {!data && status.error ? (
+      {!data && error ? (
         <View style={parts.screen}>
           <Problem>{w.statusFailed}</Problem>
         </View>
@@ -200,11 +187,7 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
           chat={chat}
           // The provider may have changed since: nothing more is sent while the
           // server is asked again, nor after it failed to say.
-          stale={
-            status.isError || status.isFetching || !current
-              ? { failed: status.isError && !status.isFetching, retry: () => void status.refetch() }
-              : null
-          }
+          stale={stale}
           provider={data}
           page={page}
           navigation={navigation}
@@ -336,7 +319,34 @@ export function startChat(
 type Provider = { host: string; model: string; generation: number };
 
 /** The AI status being read again, or failed to be, with how to try again. */
-type Stale = { failed: boolean; retry: () => void } | null;
+export type Stale = { failed: boolean; retry: () => void } | null;
+
+/**
+ * The server's AI status for a screen with a conversation, and whether it is
+ * `stale`: being read again, or couldn't be. The provider may have changed
+ * since, so nothing is sent then.
+ */
+export function useAiStatus(tools: PagesTools) {
+  const status = useQuery(aiStatusOptions(tools));
+  const data = status.data;
+  // Read before this phone's own AI settings save, or while one goes, the
+  // status may name the provider the save replaced (#1422): it is read again
+  // once no save goes, here, as the save's own reload may have gone to the
+  // query client a lock since replaced. What it said stays shown meanwhile.
+  useSyncExternalStore(aiProvider.subscribe, aiProvider.generation);
+  const current = data !== undefined && aiProvider.holds(data.generation);
+  const queries = useQueryClient();
+  useEffect(
+    // Reading only when it asks (`refetch`): a failed read waits for Try again.
+    () => keepCurrent(new QueryObserver(queries, { ...aiStatusOptions(tools), enabled: false })),
+    [queries, tools],
+  );
+  const stale: Stale =
+    status.isError || status.isFetching || !current
+      ? { failed: status.isError && !status.isFetching, retry: () => void status.refetch() }
+      : null;
+  return { data, error: status.error, stale };
+}
 
 function Conversation({
   tools,

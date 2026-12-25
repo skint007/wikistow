@@ -48,24 +48,44 @@ const status = (host: string) => ({
   maxOutputTokens: 100,
 });
 
-/** A server whose provider is at `host` now, refusing a message for any other, and what reached it. */
+/**
+ * A server whose provider is at `host` now, refusing a message for any
+ * other: how many messages it was asked to forward, the hosts of those it
+ * did, and its AI status, held or failing as the test says.
+ */
 function server(host: string) {
   const reached: string[] = [];
-  let failing = false;
+  let asked = 0;
+  let answer = async () => Response.json(status(host));
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const path = new URL(url, 'https://wiki.test').pathname;
-    if (path === '/api/ai') {
-      if (failing)
-        return Response.json({ error: { code: 'internal', message: '' } }, { status: 500 });
-      return Response.json(status(host));
-    }
+    if (path === '/api/ai') return answer();
     if (path !== '/api/ai/stream') throw new TypeError(`unexpected ${path}`);
+    asked++;
     if ((JSON.parse(init!.body as string) as { host?: string }).host !== host)
       return Response.json({ error: { code: 'ai-changed', message: '' } }, { status: 409 });
     reached.push(host);
     return new Response('{"type":"text","text":"Hi"}\n{"type":"finish","reason":"stop"}\n');
   });
-  return { reached, failStatus: (on: boolean) => (failing = on) };
+  const works = answer;
+  return {
+    reached,
+    asked: () => asked,
+    failStatus: () => {
+      answer = async () =>
+        Response.json({ error: { code: 'internal', message: '' } }, { status: 500 });
+    },
+    /** Hold the status; the answer lets it go. */
+    holdStatus: () => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      answer = () => held.then(works);
+      return () => release();
+    },
+    fixStatus: () => {
+      answer = works;
+    },
+  };
 }
 
 /** The chat, opened when the server's provider was at old.test. */
@@ -111,41 +131,62 @@ async function mount() {
     });
     await act(async () => host.querySelector('form')!.requestSubmit());
   };
-  return { said: () => host.textContent ?? '', send };
+  const button = (name: string) =>
+    [...host.querySelectorAll('button')].find(
+      (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name,
+    );
+  return { said: () => host.textContent ?? '', send, button };
 }
 
 const DISCLOSED = 'go through your WikiStow server to the AI provider at new.test';
 const CHANGED = 'This server’s AI provider changed';
 
 it('sends nothing to a provider it hasn’t shown, then says where messages go now', async () => {
-  const { reached } = server('new.test');
-  const { said, send } = await mount();
+  const { reached, asked, holdStatus } = server('new.test');
+  const release = holdStatus();
+  const { said, send, button } = await mount();
+  // Whether the new disclosure was there each time the conversation scrolled to its end.
+  const scrolled: boolean[] = [];
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {
+    scrolled.push(said().includes(DISCLOSED));
+  });
   expect(said()).toContain('m at old.test');
   await send('Find soup');
   await pollActing(said).toContain(CHANGED);
-  await pollActing(said).toContain('m at new.test');
-  expect(reached).toEqual([]);
-  expect(said()).toContain(DISCLOSED);
+  // Nothing more goes before the new provider is shown.
+  await send('Too soon');
+  expect(button('Send')?.disabled).toBe(true);
+  expect(asked()).toBe(1);
 
+  await act(async () => release());
+  await pollActing(said).toContain('m at new.test');
+  expect(said()).toContain(DISCLOSED);
+  expect(scrolled.at(-1)).toBe(true);
+  expect(reached).toEqual([]);
+  scroll.mockRestore();
+
+  await pollActing(() => button('Send')?.disabled).toBe(false);
   await send('Go on');
   await pollActing(said).toContain('Hi');
   expect(reached).toEqual(['new.test']);
   expect(said()).not.toContain(CHANGED);
 });
 
-it('keeps the conversation when the status can’t be read again, and sends nothing meanwhile', async () => {
-  const { reached, failStatus } = server('new.test');
-  const { said, send } = await mount();
-  failStatus(true);
+it('keeps the conversation, and sends nothing, until the status can be read again', async () => {
+  const { reached, asked, failStatus, fixStatus } = server('new.test');
+  failStatus();
+  const { said, send, button } = await mount();
   await send('Find soup');
-  await pollActing(said).toContain(CHANGED);
+  await pollActing(said).toContain('Couldn’t check whether AI is set up.');
   await send('Go on');
-  await pollActing(said).toContain('Go on');
+  expect(asked()).toBe(1);
   expect(said()).toContain('Find soup');
-  expect(reached).toEqual([]);
 
-  failStatus(false);
-  await send('And now');
+  fixStatus();
+  await act(async () => button('Try again')?.click());
   await pollActing(said).toContain('m at new.test');
-  expect(reached).toEqual([]);
+  await pollActing(() => button('Send')?.disabled).toBe(false);
+  expect(said()).toContain(DISCLOSED);
+  await send('Go on');
+  await pollActing(() => reached).toEqual(['new.test']);
 });
