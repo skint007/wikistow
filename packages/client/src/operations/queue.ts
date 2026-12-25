@@ -504,6 +504,9 @@ const entryNameOf = (sealer: KeptSealer, kind: string, id: string) =>
 const blobNameOf = (sealer: KeptSealer, blobHash: string) =>
   BLOB + sealer.name(`queued blob ${blobHash}`);
 
+/** What `sealQueueAgain` says it couldn't read when the queue couldn't be listed. No item is named so. */
+const LISTING = 'queue';
+
 /**
  * Seal the changes queued offline under `from`, one of the person's earlier
  * keys, again under `to`, their current key, with the files they name, and
@@ -512,13 +515,18 @@ const blobNameOf = (sealer: KeptSealer, blobHash: string) =>
  * Everything is read first: a read that fails throws and moves nothing, for
  * the next session to try again, so no change moves without one it goes with (a
  * Publish without its draft). An item that doesn't open under `from` is
- * left as it is.
+ * left as it is. With nothing to move, what couldn't be read is left too, and
+ * named in the answer, as it may be a change under `from`; with `strict`, so
+ * is a queue that couldn't be listed, which the desktop app's `list` answers
+ * as an empty one (#1596).
  */
 export async function sealQueueAgain(
   store: KeptStore,
-  { from, to }: { from: KeptSealer; to: KeptSealer },
-): Promise<void> {
-  const names = (await store.queue.list()).map((item) => item.name);
+  { from, to, strict }: { from: KeptSealer; to: KeptSealer; strict: boolean },
+): Promise<string[]> {
+  const items = strict ? await listOrFail(store.queue).catch(() => null) : await store.queue.list();
+  if (!items) return [LISTING];
+  const names = items.map((item) => item.name);
   const listed = new Set(names);
   type Moving = {
     name: string;
@@ -535,11 +543,13 @@ export async function sealQueueAgain(
   const files = new Map<string, { opened: Uint8Array; renamed: string }>();
   // A change that can't be read may be one under `from`.
   let unread: unknown = null;
+  const left: string[] = [];
   for (const name of names.filter((n) => n.startsWith(ENTRY))) {
     // An item listed that reads as missing failed too, as the desktop app's
     // files read every failure as nothing.
     const sealed = await readListed(store.queue, name).catch((error: unknown) => {
       unread = error;
+      left.push(name);
       return null;
     });
     const plaintext = sealed && from.open(name, sealed);
@@ -612,8 +622,8 @@ export async function sealQueueAgain(
   }
   // With changes to move and one that couldn't be read, the run stops, and
   // the session keeps nothing there (`sealKeptAgain`), so no change moves
-  // without one it goes with, and none is hidden. With nothing to move, an
-  // unreadable change is skipped, as the queue skips it.
+  // without one it goes with, and none is hidden. With nothing to move, the
+  // caller decides what an unreadable change stops.
   if (unread !== null && moving.length > 0) throw unread;
   const moved = new Set<string>();
   for (const { name, plaintext, renamed, files: named, doubt, made } of moving) {
@@ -697,6 +707,7 @@ export async function sealQueueAgain(
   // So does its send-later deadline: under `to`, a send finds the limit afresh.
   const oldLater = laterName(from);
   if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
+  return left;
 }
 
 /**
