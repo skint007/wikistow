@@ -13,6 +13,7 @@ import { useNavigation, type NavigationProp, type ParamListBase } from '@react-n
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
+  declineAndRefresh,
   declineLanded,
   nextOwed,
   type DeclineAccount,
@@ -145,8 +146,8 @@ export function FollowDetails({
   const owed: OwedDecline = { id, keyHash: follow.to.keyHash };
   const settle = () => queries.invalidateQueries({ queryKey: FOLLOWS });
   // What was opened under the key declined is read again under the changed
-  // pins, as the web's `refreshAccess`: the revisions, what's kept, and the
-  // tabs' lists. Search's index was built afresh as the decline landed.
+  // pins, as the web's `refreshAccess`: the revisions, Search's index, what's
+  // kept, and the tabs' lists.
   const refresh = () => {
     if (accessChanged) accessChanged();
     else {
@@ -180,16 +181,16 @@ export function FollowDetails({
       return;
     }
     try {
-      const spaces = await client.declineFollow(ctx, follow);
-      refresh();
+      // Null once the decline's write landed, and only reading the spaces
+      // failed: declined all the same, so the warnings are read again.
+      const spaces = await declineAndRefresh({
+        decline: (landed) => client.declineFollow(ctx, follow, { landed }),
+        landed: () => declineLanded(ctx.contacts.book.payloads.shared.removed, owed),
+        refresh,
+      });
       setDeclinedNow({ spaces });
     } catch (error) {
-      // The decline's write landed, and only reading the spaces failed:
-      // declined all the same, so the warnings are read again.
-      if (declineLanded(ctx.contacts.book.payloads.shared.removed, owed)) {
-        refresh();
-        setDeclinedNow({ spaces: null });
-      } else setProblem(securityMessage(words, error));
+      setProblem(securityMessage(words, error));
     } finally {
       setBusy(false);
     }
