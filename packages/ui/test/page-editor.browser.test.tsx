@@ -4,8 +4,9 @@ import { TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import * as Y from 'yjs';
+import { i18n } from '../src/i18n';
 import { PageEditor } from '../src/page/editor/page-editor.tsx';
 import type { LiveSource } from '../src/page/editor/source/live.ts';
 import type {
@@ -243,6 +244,133 @@ describe('the page editor', () => {
     await m.handle.settled?.();
     expect(m.handle.pending?.()).toBe(false);
     expect(m.handle.read()).toContain(long);
+  });
+
+  // Long enough to be checked off the page's thread before it goes in.
+  const LONG = 'x'.repeat(1_100);
+  /** Mount `initial` in `mode`, the visual editor focused, its cursor at the end of `after`. */
+  const typingAfter = async (after: string, initial: string, mode: 'split' | 'visual') => {
+    const m = mount(initial, mode);
+    await expect.poll(() => !!visual(m) && (mode === 'visual' || !!sourceView(m))).toBe(true);
+    const editor = visual(m);
+    if (!editor) throw new Error('No visual editor');
+    const view = viewOf(editor);
+    act(() => {
+      editor.focus();
+      const at = view.state.doc.textContent.indexOf(after) + after.length + 1;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+    });
+    return { m, editor };
+  };
+  const isBusy = (editor: HTMLElement) => editor.closest('[aria-busy=true]') !== null;
+  // Whether a screen reader is told so.
+  const busySaid = (m: Mounted, words = 'Page (loading)') =>
+    [...m.container.querySelectorAll('[role=status]')].some(
+      (status) => status.textContent === words,
+    );
+
+  it('is shown as busy while long text the session gave is checked, the focus staying (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
+    const left: EventTarget[] = [];
+    editor.addEventListener('blur', () => left.push(editor));
+    act(() => m.handle.replace(`Start\n\n${LONG}\n\nEnd\n`));
+    expect(isBusy(editor)).toBe(true);
+    await expect.poll(() => isBusy(editor)).toBe(false);
+    expect(editor.textContent).toBe(`Start${LONG}End`);
+    // Never taken from it, which would end what's open there, as a formula half typed.
+    expect(left).toEqual([]);
+    await userEvent.keyboard('!');
+    await expect.poll(() => m.handle.read()).toBe(`Start!\n\n${LONG}\n\nEnd\n`);
+  });
+
+  it('says it is busy once it has been a moment, in the language shown then (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    await act(() => i18n.changeLanguage('de'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      act(() => m.handle.replace(`Start\n\n${LONG}\n`));
+      const words = 'Seite (wird geladen)';
+      // Not yet: what covers it, as a merge being saved, may be still to close.
+      vi.advanceTimersByTime(199);
+      expect(busySaid(m, words)).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(busySaid(m, words)).toBe(true);
+      vi.useRealTimers();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(busySaid(m, words)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      await act(() => i18n.changeLanguage('en'));
+    }
+  });
+
+  // A guard: the cells are an edit of the editor's own, refused while it's held.
+  it('gives a table in long text given the cells it lacks, to type in (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    act(() => m.handle.replace(`${LONG}\n\n| A | B |\n| --- | --- |\n`));
+    expect(isBusy(editor)).toBe(true);
+    await expect.poll(() => isBusy(editor)).toBe(false);
+    expect(editor.querySelectorAll('td')).toHaveLength(2);
+  });
+
+  // A guard: taking the focus away while it's busy would lose it.
+  it('keeps a formula half typed while text the session gave is checked (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n\nSo $x$ is\n', 'visual');
+    act(() => {
+      const math = editor.querySelector('.math-editable');
+      math?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    const field = document.querySelector<HTMLTextAreaElement>('textarea.math-source');
+    if (!field) throw new Error('No formula field');
+    act(() => {
+      field.focus();
+      field.value = 'xy';
+      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      m.handle.replace(`Start\n\nSo $x$ is\n\n${LONG}\n`);
+    });
+    expect(isBusy(editor)).toBe(true);
+    await expect.poll(() => isBusy(editor)).toBe(false);
+    expect(document.activeElement).toBe(field);
+    act(() => field.blur());
+    await expect.poll(() => m.handle.read()).toBe(`Start\n\nSo $xy$ is\n\n${LONG}\n`);
+  });
+
+  it('turned to split while text given is checked, takes edits on both sides after (#1317)', async () => {
+    const { m } = await typingAfter('Start', 'Start\n', 'visual');
+    const given = 'y'.repeat(20_000);
+    act(() => m.handle.replace(`Start\n\n${given}\n`));
+    const button = [...m.container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Split',
+    );
+    act(() => button?.click());
+    await expect.poll(() => !!sourceView(m)).toBe(true);
+    act(() => sourceView(m)?.dispatch({ changes: { from: 0, insert: 'ABC' } }));
+    expect(m.handle.read()).toBe(`ABCStart\n\n${given}\n`);
+    await expect.poll(() => visual(m)?.textContent).toBe(`ABCStart${given}`);
+    const made = visual(m);
+    if (!made) throw new Error('No visual editor');
+    await expect.poll(() => isBusy(made)).toBe(false);
+    const view = viewOf(made);
+    act(() => view.dispatch(view.state.tr.insertText('!', view.state.doc.content.size - 1)));
+    await expect.poll(() => m.handle.read()).toBe(`ABCStart\n\n${given}!\n`);
+  });
+
+  it('in split, is shown as busy when the source changes with the person in the visual side (#1317)', async () => {
+    const { m, editor } = await typingAfter('One', 'One\n', 'split');
+    // As a file added in the source is once it's uploaded.
+    act(() => sourceView(m)?.dispatch({ changes: { from: 3, insert: `\n\n${LONG}` } }));
+    expect(isBusy(editor)).toBe(true);
+    await expect.poll(() => isBusy(editor)).toBe(false);
+    expect(document.activeElement).toBe(editor);
+    expect(editor.textContent).toBe(`One${LONG}`);
+  });
+
+  it('in split, is no longer shown as busy, but on hold and why, when it can’t show the source’s text (#1317)', async () => {
+    const { m, editor } = await typingAfter('One', 'One\n', 'split');
+    act(() => sourceView(m)?.dispatch({ changes: { from: 4, insert: `\n${SOURCE_ONLY}` } }));
+    expect(isBusy(editor)).toBe(true);
+    await expect.poll(() => note(m)).toContain('on hold');
+    expect(isBusy(editor)).toBe(false);
   });
 
   it('counts files being added as pending until their links are in', async () => {
