@@ -1121,10 +1121,10 @@ describe('deleting', () => {
     const rows = async (query: ReturnType<typeof sql>) => [...(await t.db.execute(query))].length;
     // In the trash until it is emptied.
     expect(await rows(sql`select 1 from nodes where space_id = ${spaceId}`)).toBe(2);
-    expect(
-      await trash.emptyTrash(bob.ctx, spaceId).catch((error: { code?: string }) => error.code),
-    ).toBe('forbidden');
-    expect(await trash.emptyTrash(alice.ctx, spaceId)).toBe(1);
+    const deleted = (await trash.loadTrash(alice.ctx)).map((entry) => entry.trashId);
+    expect(await trash.emptyTrash(bob.ctx, deleted)).toBe(0);
+    expect(await rows(sql`select 1 from nodes where space_id = ${spaceId}`)).toBe(2);
+    expect(await trash.emptyTrash(alice.ctx, deleted)).toBe(1);
 
     expect(await rows(sql`select 1 from nodes where space_id = ${spaceId}`)).toBe(0);
     expect(await rows(sql`select 1 from revisions where space_id = ${spaceId}`)).toBe(0);

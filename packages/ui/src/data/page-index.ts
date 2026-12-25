@@ -1,5 +1,7 @@
-import type { ClientContext, searchOperations } from '@wikistow/client';
+import { searchOperations, type ClientContext, type queueOperations } from '@wikistow/client';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { queueQuery } from './offline-changes';
 import { searchIndexQuery, searchProgressKey } from './queries';
 
 /** The search index as a component sees it (`usePageIndex`). */
@@ -16,11 +18,39 @@ export type PageIndexState = {
   retry: () => void;
 };
 
+type Placing = {
+  entries: readonly queueOperations.QueueEntry[];
+  index: searchOperations.PageIndex;
+};
+// Each index as last placed, for every caller to share: an open page alone
+// has several, and a draft saved offline changes the queue each time.
+const lastPlaced = new WeakMap<searchOperations.PageIndex, Placing>();
+
+function placed(
+  built: searchOperations.PageIndex,
+  waiting: readonly queueOperations.QueueEntry[],
+): searchOperations.PageIndex {
+  // Not a page's own draft or publish, which put it nowhere else.
+  const entries = waiting.filter(({ kind }) => kind !== 'page' && kind !== 'publish');
+  const last = lastPlaced.get(built);
+  if (
+    last?.entries.length === entries.length &&
+    // The query keeps an entry's object while it holds the same.
+    last.entries.every((entry, i) => entry === entries[i])
+  ) {
+    return last.index;
+  }
+  const index = searchOperations.asQueued(built, entries);
+  lastPlaced.set(built, { entries, index });
+  return index;
+}
+
 /**
  * The pages this person can open, as their search index holds them, each
  * in the version they see: titles, text, properties and links
- * (`PageIndex`), for search, for whatever lists pages by their properties,
- * and for the pages linking to a page (`LinkedFrom`).
+ * (`PageIndex`), and where the tree shows them with the changes waiting on
+ * this device (`asQueued`, #1312), for search, for whatever lists pages by
+ * their properties, and for the pages linking to a page (`LinkedFrom`).
  *
  * One index serves every caller. While a component uses this (and
  * `enabled`), the index is built if it isn't, and updated after a change
@@ -39,12 +69,17 @@ export function usePageIndex(
 ): PageIndexState {
   const queryClient = useQueryClient();
   const query = useQuery({ ...searchIndexQuery(ctx, queryClient), enabled });
+  const { data: entries } = useQuery({ ...queueQuery(ctx), enabled });
+  const index = useMemo(
+    () => (enabled && query.data ? placed(query.data, entries ?? []) : query.data),
+    [enabled, query.data, entries],
+  );
   const { data: progress } = useQuery<searchOperations.IndexProgress>({
     queryKey: searchProgressKey,
     queryFn: skipToken,
   });
   return {
-    index: query.data,
+    index,
     progress,
     error: query.error,
     updating: query.isFetching && query.data !== undefined,

@@ -441,6 +441,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     loadSpaceOrder: client.spaceOperations.loadSpaceOrder,
     indexSpaces: client.searchOperations.indexSpaces,
     updateIndex: client.searchOperations.updateIndex,
+    asQueued: client.searchOperations.asQueued,
     keptPages: client.searchOperations.keptPages,
     /** The links a page's text holds, which the index keeps for query tables and Linked from. */
     readWikilinksHere: client.readWikilinksHere,

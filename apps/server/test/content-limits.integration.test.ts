@@ -1,10 +1,7 @@
-import {
-  pageOperations as pages,
-  spaceOperations as spaces,
-  trashOperations as trash,
-} from '@wikistow/client';
+import { pageOperations as pages, spaceOperations as spaces } from '@wikistow/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault, rejection } from './support/content.ts';
+import { emptyAll } from './support/sharing.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 
 let t: TestApp;
@@ -39,7 +36,7 @@ describe('live items per account', () => {
         spaces.createFolder(alice.ctx, { spaceId: second, parentId: null, name: 'B' }),
       ),
     ).toBe('folder-limit');
-    await trash.emptyTrash(alice.ctx, first);
+    await emptyAll(alice, first);
     await spaces.createFolder(alice.ctx, { spaceId: second, parentId: null, name: 'B' });
   });
 });

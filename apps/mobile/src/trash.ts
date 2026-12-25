@@ -75,8 +75,9 @@ export function restoreProblem(
 
 /**
  * What a refusal the server's own says, in the web's words: gone from the
- * trash, as when another owner restored it, or not this person's to do; a
- * restore's own refusals first (`restoreProblem`). Null for any other.
+ * trash, as when another owner restored it, not this person's to do, or a
+ * server too old to empty it; a restore's own refusals first
+ * (`restoreProblem`). Null for any other.
  */
 export function refusalText(
   error: unknown,
@@ -86,6 +87,9 @@ export function refusalText(
   const own = restoreProblem(error, entries, words);
   if (own) return own;
   if (!(error instanceof ApiError)) return null;
+  // Empty trash alone sends a body to misread: a server from before it named
+  // its items refuses it, deleting nothing (#1288).
+  if (error.code === 'invalid-request') return words.trash.serverTooOld;
   if (error.code === 'not-found') return words.trash.notFound;
   if (error.code === 'forbidden') return words.trash.forbidden;
   return null;

@@ -30,6 +30,7 @@ import {
   PaletteOffersProvider,
   usePaletteEntries,
 } from '../src/commands/palette-entries.tsx';
+import { queueQuery } from '../src/data/offline-changes.ts';
 import { searchIndexQuery } from '../src/data/queries.ts';
 import { SearchDialog } from '../src/shell/search-dialog.tsx';
 import {
@@ -66,6 +67,8 @@ const RECIPES = FolderId.parse('recipes');
 /** An index of pages by title, each with its Markdown. */
 function indexOf(pages: Record<string, string>) {
   const index = new searchOperations.PageIndex();
+  const folder = { id: RECIPES, parentId: null, permissionVersion: 1, position: null };
+  index.addTree(SPACE, { space: null, shares: [], folders: [{ ...folder, metadata: null }] });
   for (const [title, markdown] of Object.entries(pages)) {
     const id = title.toLowerCase().replace(/\W+/g, '-');
     index.add(
@@ -171,6 +174,33 @@ it('says how to filter, and finds pages by tag and property, alone and with word
   await type('tag:nothing');
   await expect.poll(titles).toEqual([]);
   expect(status()).toBe('No pages match.');
+});
+
+it('finds no page deleted here and not sent yet, until the delete is discarded (#1312)', async () => {
+  await mount('tag:soup');
+  await expect.poll(titles).toEqual(['Bean soup', 'Pea soup']);
+  const waiting = (entries: unknown[]) =>
+    act(async () => void queryClient.setQueryData(queueQuery(ctx).queryKey, entries as never));
+  await waiting([
+    {
+      kind: 'delete',
+      id: 'pea-soup',
+      node: 'page',
+      spaceId: SPACE,
+      name: '',
+      failure: null,
+      at: 1,
+    },
+  ]);
+  await expect.poll(titles).toEqual(['Bean soup']);
+  expect(status()).toBe('1 page');
+  // With the folder both are in.
+  await waiting([
+    { kind: 'delete', id: RECIPES, node: 'folder', spaceId: SPACE, name: '', failure: null, at: 1 },
+  ]);
+  await expect.poll(titles).toEqual([]);
+  await waiting([]);
+  await expect.poll(titles).toEqual(['Bean soup', 'Pea soup']);
 });
 
 it('shows a filter’s matching value in a filtered hit’s snippet', async () => {

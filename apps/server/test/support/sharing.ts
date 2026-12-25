@@ -5,6 +5,7 @@ import {
   pageOperations as pages,
   sharingOperations as sharing,
   spaceOperations,
+  trashOperations,
   type ClientContext,
   type FolderId,
   type PageId,
@@ -51,6 +52,15 @@ export async function shareFolder(
     people,
   });
 }
+
+/** Empty one space's trash of all it lists, as an owner who sees all of it. */
+export const emptyAll = async (owner: Person, spaceId: SpaceId) =>
+  trashOperations.emptyTrash(
+    owner.ctx,
+    (await trashOperations.loadTrash(owner.ctx))
+      .filter((entry) => entry.spaceId === spaceId)
+      .map((entry) => entry.trashId),
+  );
 
 export const ABOVE = 'PLAINTEXT-ANCESTOR-NAME-3f1a';
 export const SPACE = 'PLAINTEXT-SPACE-NAME-7c2d';

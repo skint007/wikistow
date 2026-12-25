@@ -29,6 +29,7 @@ import {
   type IndexedText,
 } from '../search.ts';
 import { shownVersions } from './pages.ts';
+import { withQueued, type QueueEntry } from './queue.ts';
 import { signedBy, type LoadedMetadata, type OpenedRevision } from './records.ts';
 import type { ClientContext } from './session.ts';
 import { loadStructure } from './spaces.ts';
@@ -135,6 +136,23 @@ export type PageScope = {
  */
 export class PageIndex extends SearchIndex<SearchPage> {
   #read: Lookup | null = null;
+  // Each space's folders as listed for its pages here (`asQueued`).
+  #trees: ReadonlyMap<SpaceId, IndexedTree> = new Map();
+
+  /** The space `spaceId` as it was listed for the pages this index holds of it, if it was. */
+  tree(spaceId: SpaceId): IndexedTree | undefined {
+    return this.#trees.get(spaceId);
+  }
+
+  /** While the index is built: the space `spaceId` as its pages were listed. */
+  addTree(spaceId: SpaceId, { space, shares, folders }: IndexedTree): void {
+    this.#trees = new Map(this.#trees).set(spaceId, { space, shares, folders });
+  }
+
+  #withTrees(trees: ReadonlyMap<SpaceId, IndexedTree>): this {
+    this.#trees = trees;
+    return this;
+  }
 
   override addText(doc: SearchPage, page: IndexedText): void {
     super.addText(doc, page);
@@ -274,8 +292,9 @@ export class PageIndex extends SearchIndex<SearchPage> {
    * version's own content when that is given. Only the
    * text of pages that changed is read again (`SearchIndex`), and its
    * lookups are copied, in time linear in the pages it holds, then sorted
-   * only where pages changed. If nothing did, this index is returned
-   * itself. Neither index changes again.
+   * only where pages changed. With `trees`, each of `spaces` as listed
+   * now, it holds those too (`tree`). If nothing changed, their folders
+   * included, this index is returned itself. Neither index changes again.
    *
    * Pages a space in `spaces` no longer holds as they were are let go of
    * at once: the new index compacts, in time linear in all the postings,
@@ -286,7 +305,13 @@ export class PageIndex extends SearchIndex<SearchPage> {
    */
   with(
     pages: Iterable<readonly [SearchPage, (IndexedText | WaitingText | VersionTime)?]>,
-    { spaces = [] }: { spaces?: Iterable<SpaceId> | 'all' } = {},
+    {
+      spaces = [],
+      trees: listed,
+    }: {
+      spaces?: Iterable<SpaceId> | 'all';
+      trees?: ReadonlyMap<SpaceId, IndexedTree>;
+    } = {},
   ): PageIndex {
     const read = this.#lookup();
     const { byPage, bySpace } = read;
@@ -344,12 +369,22 @@ export class PageIndex extends SearchIndex<SearchPage> {
       }
       relisting = true;
     }
-    if (removed.size === 0 && added.length === 0) return this;
+    const trees = new Map(spaces === 'all' && listed ? [] : this.#trees);
+    if (listed && spaces !== 'all') for (const spaceId of spaces) trees.delete(spaceId);
+    for (const [spaceId, { space, shares, folders }] of listed ?? []) {
+      trees.set(spaceId, { space, shares, folders });
+    }
+    if (removed.size === 0 && added.length === 0) {
+      if (sameTrees(this.#trees, trees)) return this;
+      const next = this.derive([], []).#withTrees(trees);
+      next.#read = read;
+      return next;
+    }
     const next = this.derive(
       [...removed.values()].map(({ page }) => page),
       added.map(({ page }) => page),
       { compact: relisting && removed.size > 0 },
-    );
+    ).#withTrees(trees);
     next.#read = followed(read, removed, added);
     return next;
   }
@@ -361,7 +396,30 @@ export class PageIndex extends SearchIndex<SearchPage> {
    */
   without(gone: (page: Readonly<IndexedPage<SearchPage>>) => boolean): PageIndex {
     const removed = this.pages().filter(gone);
-    return removed.length === 0 ? this : this.derive(removed, [], { compact: true });
+    return removed.length === 0
+      ? this
+      : this.derive(removed, [], { compact: true }).#withTrees(this.#trees);
+  }
+
+  /**
+   * An index like this one with each page where `place` says it is, and
+   * without those it says null for, or this index itself if it changes
+   * none (`asQueued`). Only the text of pages it places elsewhere is read
+   * again. This index still holds them all, so none is let go of.
+   */
+  placed(place: (doc: SearchPage) => SearchPage | null): PageIndex {
+    const removed: Readonly<IndexedPage<SearchPage>>[] = [];
+    const added: Readonly<IndexedPage<SearchPage>>[] = [];
+    for (const page of this.pages()) {
+      const doc = place(page.doc);
+      if (doc === page.doc) continue;
+      removed.push(page);
+      if (doc === null) continue;
+      const elsewhere = { ...page, doc };
+      if (typedOver.has(page)) typedOver.add(elsewhere);
+      added.push(elsewhere);
+    }
+    return removed.length === 0 ? this : this.derive(removed, added).#withTrees(this.#trees);
   }
 
   protected override order(a: SearchPage, b: SearchPage): number {
@@ -408,6 +466,28 @@ function sameText(held: Readonly<IndexedPage<SearchPage>>, content: IndexedText)
     JSON.stringify(held.properties) === JSON.stringify(content.properties ?? []) &&
     JSON.stringify(held.links) === JSON.stringify(content.links ?? []) &&
     held.updated === (content.updated ?? null)
+  );
+}
+
+/** A space as listed for the pages an index holds of it: itself, its shares and its folders. */
+export type IndexedTree = Pick<
+  Awaited<ReturnType<typeof loadStructure>>,
+  'space' | 'shares' | 'folders'
+>;
+
+/** Whether two indexes' spaces have the same folders, in the same places, by the same names. */
+function sameTrees(
+  a: ReadonlyMap<SpaceId, IndexedTree>,
+  b: ReadonlyMap<SpaceId, IndexedTree>,
+): boolean {
+  const said = ({ folders, shares }: IndexedTree) =>
+    JSON.stringify([shares, folders.map(({ id, parentId, metadata }) => [id, parentId, metadata])]);
+  return (
+    a.size === b.size &&
+    [...a].every(([spaceId, tree]) => {
+      const other = b.get(spaceId);
+      return other !== undefined && (other === tree || said(other) === said(tree));
+    })
   );
 }
 
@@ -532,6 +612,113 @@ function sortedAt(entries: readonly IndexedEntry[], entry: IndexedEntry): number
   return low;
 }
 
+/**
+ * `index` as the app's tree shows its pages with `entries`, the changes
+ * waiting on this device (ADR 0009, decision 7, `withQueued`): without a
+ * page deleted here, or in a folder deleted here, and with those moved
+ * here, or in a folder moved or renamed here, where they are now (#1312).
+ * The rest are as `index` has them, and if no change moves any, it is
+ * `index` itself. Read from it, but keep and update `index`: a change
+ * discarded puts its pages back where that has them.
+ *
+ * The changes apply to each space as it was listed for `index`
+ * (`PageIndex.tree`), never to another listing, which someone else's
+ * change may have come before or after.
+ */
+export function asQueued(index: PageIndex, entries: readonly QueueEntry[]): PageIndex {
+  const spaces = new Map<SpaceId, SearchPage[]>();
+  for (const { kind, spaceId } of entries) {
+    if (kind === 'delete' || kind === 'move' || kind === 'rename') spaces.set(spaceId, []);
+  }
+  if (spaces.size === 0) return index;
+  for (const { doc } of index.pages()) spaces.get(doc.spaceId)?.push(doc);
+  const places = new Map(
+    [...spaces].map(([spaceId, docs]) => [
+      spaceId,
+      queuedPlaces(index.tree(spaceId), spaceId, docs, entries),
+    ]),
+  );
+  return index.placed((doc) => {
+    const place = places.get(doc.spaceId);
+    return place ? place(doc) : doc;
+  });
+}
+
+/** Where `entries` put `docs`, the pages of `tree` (`asQueued`), or null for one they delete. */
+function queuedPlaces(
+  tree: IndexedTree | undefined,
+  spaceId: SpaceId,
+  docs: readonly SearchPage[],
+  entries: readonly QueueEntry[],
+): (doc: SearchPage) => SearchPage | null {
+  const pages = docs.map(({ pageId, parentId }) => ({
+    id: pageId,
+    parentId,
+    permissionVersion: 0,
+    position: null,
+    draftHead: null,
+    publishedHead: null,
+    draftChanges: false,
+    title: null,
+    emoji: null,
+    icon: null,
+    symbol: null,
+    region: null,
+  }));
+  const queued = withQueued(
+    { ...(tree ?? { space: null, shares: [], folders: [] }), agentActivity: null, pages },
+    spaceId,
+    // Not the drafts, which the index holds as typed, nor pages made here.
+    entries.filter(({ kind }) => kind !== 'page'),
+  );
+  const places = placesIn(queued.folders);
+  const parents = new Map(queued.pages.map(({ id, parentId }) => [id, parentId]));
+  const same = (a: readonly unknown[], b: readonly unknown[]) =>
+    a.length === b.length && a.every((value, i) => value === b[i]);
+  return (doc) => {
+    const parentId = parents.get(doc.pageId);
+    if (parentId === undefined) return null;
+    const { folderIds, path: names } = places.of(parentId);
+    // The space's name, if the index has one, comes before its folders'.
+    const path = [...doc.path.slice(0, doc.path.length - doc.folderIds.length), ...names];
+    if (same(folderIds, doc.folderIds) && same(path, doc.path)) return doc;
+    return { ...doc, parentId, folderIds: [...folderIds], path };
+  };
+}
+
+/**
+ * For the folders of a tree, where what is directly in each one is, or at
+ * the top for null: the folders it is in, outermost first, and their names.
+ */
+function placesIn(folders: IndexedTree['folders']) {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  type Place = {
+    readonly folderIds: readonly FolderId[];
+    readonly path: readonly (string | null)[];
+  };
+  const known = new Map<FolderId | null, Place>();
+  return {
+    of(parentId: FolderId | null): Place {
+      const found = known.get(parentId);
+      if (found) return found;
+      const path: (string | null)[] = [];
+      const folderIds: FolderId[] = [];
+      const seen = new Set<string>();
+      for (let id = parentId; id !== null && !seen.has(id);) {
+        seen.add(id);
+        const folder = byId.get(id);
+        if (!folder) break;
+        path.unshift(nameOf(folder.metadata));
+        folderIds.unshift(id);
+        id = folder.parentId;
+      }
+      const place = { folderIds, path };
+      known.set(parentId, place);
+      return place;
+    },
+  };
+}
+
 /** Pages opened at a time, so progress moves while a large space is indexed. */
 const CHUNK = 100;
 
@@ -601,6 +788,7 @@ export async function indexSpaces(
     spaces = await loadSpaces(ctx, ids, spaceIds === undefined);
   }
   const index = new PageIndex();
+  for (const { spaceId, ...tree } of spaces) index.addTree(spaceId, tree);
   await readPages(ctx, spaces, {
     reuse: (spaceId, page, head) => {
       const found = kept?.get(head);
@@ -731,8 +919,11 @@ export async function updateIndex(
   const ids = all ? await readableSpaces(ctx) : [...listing];
   live();
   const pages: [SearchPage, (IndexedText | WaitingText | VersionTime)?][] = [];
+  const trees = new Map<SpaceId, IndexedTree>();
   if (ids.length > 0) {
-    await readPages(ctx, await loadSpaces(ctx, ids, true), {
+    const listed = await loadSpaces(ctx, ids, true);
+    for (const { spaceId, ...tree } of listed) trees.set(spaceId, tree);
+    await readPages(ctx, listed, {
       reuse: (spaceId, page, head) => {
         const held = index.page(spaceId, page);
         // One held without its time is opened again, to be asked for it
@@ -788,7 +979,7 @@ export async function updateIndex(
     ]);
   }
   live();
-  return withoutRefused(ctx, index.with(pages, { spaces: all ? 'all' : ids }));
+  return withoutRefused(ctx, index.with(pages, { spaces: all ? 'all' : ids, trees }));
 }
 
 /**
@@ -933,7 +1124,7 @@ async function readPages(
   let done = 0;
   onProgress?.({ pages: done, total });
   for (const { spaceId, space, folders, pages } of spaces) {
-    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    const places = placesIn(folders);
     const top = space ? [nameOf(space.metadata)] : [];
     for (let at = 0; at < pages.length; at += CHUNK) {
       const chunk = pages.slice(at, at + CHUNK);
@@ -962,24 +1153,14 @@ async function readPages(
       for (const page of chunk) {
         const version = reused.get(page.id) ?? opened.get(page.id);
         if (!version) continue;
-        const path: (string | null)[] = [];
-        const folderIds: FolderId[] = [];
-        const seen = new Set<string>();
-        for (let id = page.parentId; id !== null && !seen.has(id);) {
-          seen.add(id);
-          const folder = byId.get(id);
-          if (!folder) break;
-          path.unshift(nameOf(folder.metadata));
-          folderIds.unshift(id);
-          id = folder.parentId;
-        }
+        const { folderIds, path } = places.of(page.parentId);
         each(
           {
             spaceId,
             pageId: page.id,
             revisionId: version.revisionId,
             parentId: page.parentId,
-            folderIds,
+            folderIds: [...folderIds],
             path: [...top, ...path],
             draft: page.draftHead !== null && (page.publishedHead === null || page.draftChanges),
             ...(page.draftHead !== null &&

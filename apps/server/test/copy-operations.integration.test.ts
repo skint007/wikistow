@@ -29,7 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { enrolledAgent } from './support/agents.ts';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { invite, lyingServer, shareFolder, type Answer } from './support/sharing.ts';
+import { emptyAll, invite, lyingServer, shareFolder, type Answer } from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -1098,7 +1098,7 @@ describe('old addresses of what moved into another space', () => {
     // In the trash it opens from nowhere; deleted for good, its records go.
     await pages.deleteNode(w.alice.ctx, { spaceId: w.lib, nodeId: again.nodeId });
     expect(await moved.movedTo(w.alice.ctx, { spaceId: w.lib, nodeId: w.plan })).toBeNull();
-    await trashOperations.emptyTrash(w.alice.ctx, w.lib);
+    await emptyAll(w.alice, w.lib);
     const recorded = (ids: string[]) =>
       t.db.select().from(schema.movedNodes).where(inArray(schema.movedNodes.oldId, ids));
     expect(await recorded([w.plan, plan])).toEqual([]);

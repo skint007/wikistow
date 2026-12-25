@@ -117,8 +117,16 @@ export async function purgeTrash(ctx: ClientContext, trashId: string): Promise<v
   await ctx.api.call(pageRoutes.purgeTrash, { params: { trashId } });
 }
 
-/** Delete for good everything in one space's trash, or in all of this person's. How many went. */
-export async function emptyTrash(ctx: ClientContext, spaceId: SpaceId | null): Promise<number> {
-  const { removed } = await ctx.api.call(pageRoutes.emptyTrash, { body: { spaceId } });
+/**
+ * Empty trash: delete for good the items named, those the person saw when
+ * they were asked, and nothing deleted since (#1288), in one request; past
+ * `MAX_EMPTIED`, the first of them. How many went: one restored or deleted
+ * for good meanwhile isn't counted. A server from before items could be
+ * named refuses it as `invalid-request`, deleting nothing.
+ */
+export async function emptyTrash(ctx: ClientContext, trashIds: readonly string[]): Promise<number> {
+  const { removed } = await ctx.api.call(pageRoutes.emptyTrash, {
+    body: { trashIds: trashIds.slice(0, pageRoutes.MAX_EMPTIED) },
+  });
   return removed;
 }
