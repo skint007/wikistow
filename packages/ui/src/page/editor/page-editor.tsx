@@ -26,6 +26,7 @@ import type { Findable } from '../find/findable';
 import { useFindTarget } from '../find/find-bar';
 import { pastedFiles } from './pasted-files';
 import { PendingWork } from './pending-work';
+import { said } from './said';
 import { preloadSourceEditor, SourceEditor } from './source-editor';
 import { lineBreakOf, type EditorSurfaceHandle, type EditorSurfaceProps } from './surface';
 import { BodyLoading, checkFidelity, VisualEditor } from './visual-editor';
@@ -109,6 +110,11 @@ const WHOLE_SHARE = 2;
 // Plugins' buttons in the visual editor's toolbar (`editor.toolbar`).
 const PLUGIN_BUTTONS = '[data-region="editor.toolbar"]';
 
+// How long the visual editor is busy before that's said. A status hidden as
+// it's filled may go unheard, as under a merge whose Save gives the text and
+// then closes; and a shorter wait isn't worth hearing about.
+const SAY_MS = 200;
+
 const check = (text: string) => checkFidelity(text).catch(() => NOT_LOADED);
 
 function preferMode(mode: EditorMode) {
@@ -165,6 +171,7 @@ export function PageEditor({
   // The box the visual editor is in, and what says it's busy (`busy`).
   const visualBox = useRef<HTMLDivElement | null>(null);
   const busyStatus = useRef<HTMLSpanElement | null>(null);
+  const saying = useRef<ReturnType<typeof setTimeout> | null>(null);
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // In split, the source editor beside the visual one, `surface`.
   const mirror = useRef<EditorSurfaceHandle | null>(null);
@@ -248,7 +255,15 @@ export function PageEditor({
    */
   const busy = (on: boolean) => {
     if (visualBox.current) visualBox.current.ariaBusy = on ? 'true' : null;
-    if (busyStatus.current) busyStatus.current.textContent = on ? t('editor.pageLoading') : '';
+    if (on) {
+      saying.current ??= setTimeout(() => {
+        if (busyStatus.current) busyStatus.current.textContent = said('editor.pageLoading');
+      }, SAY_MS);
+      return;
+    }
+    if (saying.current) clearTimeout(saying.current);
+    saying.current = null;
+    if (busyStatus.current) busyStatus.current.textContent = '';
   };
   /** Hold `text` for the visual editor, which takes no edit until it has it. */
   const holdFor = (text: string) => {
@@ -555,8 +570,8 @@ export function PageEditor({
       surface.current &&
       (modeNow.current === 'visual' || modeNow.current === 'split')
     ) {
-      surface.current.replace(text);
-      return release();
+      release();
+      return surface.current.replace(text);
     }
     // At once, as text typed in the source isn't, which is paced.
     if (modeNow.current === 'split') return syncVisual(text, 0, true);
@@ -573,8 +588,10 @@ export function PageEditor({
       void check(text).then((fidelity) => {
         if (given.current !== text || ask !== asked.current) return;
         if (fidelity.visual) {
+          // First, as what the editor adds to it, a table's missing cells, is an edit too.
+          release();
           surface.current?.replace(text);
-          return release();
+          return;
         }
         asked.current++;
         setMode('source');

@@ -4,8 +4,9 @@ import { TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import * as Y from 'yjs';
+import { i18n } from '../src/i18n';
 import { PageEditor } from '../src/page/editor/page-editor.tsx';
 import type { LiveSource } from '../src/page/editor/source/live.ts';
 import type {
@@ -262,26 +263,54 @@ describe('the page editor', () => {
     return { m, editor };
   };
   const isBusy = (editor: HTMLElement) => editor.closest('[aria-busy=true]') !== null;
-  // What a screen reader is told meanwhile.
-  const busySaid = (m: Mounted) =>
+  // Whether a screen reader is told so.
+  const busySaid = (m: Mounted, words = 'Page (loading)') =>
     [...m.container.querySelectorAll('[role=status]')].some(
-      (status) => status.textContent === 'Page (loading)',
+      (status) => status.textContent === words,
     );
 
-  it('is shown and said to be busy while long text the session gave is checked, the focus staying (#1317)', async () => {
+  it('is shown as busy while long text the session gave is checked, the focus staying (#1317)', async () => {
     const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
     const left: EventTarget[] = [];
     editor.addEventListener('blur', () => left.push(editor));
     act(() => m.handle.replace(`Start\n\n${LONG}\n\nEnd\n`));
     expect(isBusy(editor)).toBe(true);
-    expect(busySaid(m)).toBe(true);
     await expect.poll(() => isBusy(editor)).toBe(false);
-    expect(busySaid(m)).toBe(false);
     expect(editor.textContent).toBe(`Start${LONG}End`);
     // Never taken from it, which would end what's open there, as a formula half typed.
     expect(left).toEqual([]);
     await userEvent.keyboard('!');
     await expect.poll(() => m.handle.read()).toBe(`Start!\n\n${LONG}\n\nEnd\n`);
+  });
+
+  it('says it is busy once it has been a moment, in the language shown then (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    await act(() => i18n.changeLanguage('de'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      act(() => m.handle.replace(`Start\n\n${LONG}\n`));
+      const words = 'Seite (wird geladen)';
+      // Not yet: what covers it, as a merge being saved, may be still to close.
+      vi.advanceTimersByTime(199);
+      expect(busySaid(m, words)).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(busySaid(m, words)).toBe(true);
+      vi.useRealTimers();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(busySaid(m, words)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      await act(() => i18n.changeLanguage('en'));
+    }
+  });
+
+  // A guard: the cells are an edit of the editor's own, refused while it's held.
+  it('gives a table in long text given the cells it lacks, to type in (#1317)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    act(() => m.handle.replace(`${LONG}\n\n| A | B |\n| --- | --- |\n`));
+    expect(isBusy(editor)).toBe(true);
+    await expect.poll(() => isBusy(editor)).toBe(false);
+    expect(editor.querySelectorAll('td')).toHaveLength(2);
   });
 
   // A guard: taking the focus away while it's busy would lose it.
