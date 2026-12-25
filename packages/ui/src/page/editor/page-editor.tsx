@@ -305,8 +305,10 @@ export function PageEditor({
     const upload = assist.onFiles(files, (markdown) => {
       // In split, what was just typed in the visual side goes in first: the
       // upload ending moves no focus, and the source's text with the link,
-      // given to the visual side, would go over it (#1595).
-      takeVisual();
+      // given to the visual side, would go over it (#1595). In a live session
+      // the visual side merges the link with what's typed itself, and before
+      // it's bound it holds older text than the session's.
+      if (!liveNow.current) takeVisual();
       return place(markdown);
     });
     if (upload instanceof Promise) work.add(upload);
