@@ -18,7 +18,7 @@ import { contentChanged } from '../data/content-changed';
 import { usePlugins } from '../plugins/runtime';
 import { WorkshopChat } from '../workshop/workshop-chat';
 import { WorkshopConversation } from '../workshop/workshop-panel';
-import { AiDisclosure } from './ai-settings';
+import { AiDisclosure, AiWhere } from './ai-settings';
 import {
   AgentChat,
   chatStore,
@@ -33,7 +33,7 @@ import {
 import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
 import { ReplyText, useSpacesLinks } from './reply-text';
-import { ShownAgain, StatusFailed, useProviderShown } from './provider-shown';
+import { StatusFailed, useProviderShown } from './provider-shown';
 import { aiStatusQuery } from './session';
 import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
@@ -346,11 +346,6 @@ function Messages({
           </p>
         )}
         <ErrorLine error={ai.failure && aiFailureOf(t, ai.failure)} />
-        {changed && (
-          <ShownAgain>
-            <AiDisclosure host={host} />
-          </ShownAgain>
-        )}
         <div ref={end} />
       </div>
       <Composer
@@ -360,6 +355,7 @@ function Messages({
         applying={state.applying}
         disabled={state.phase !== 'ready'}
         held={held}
+        changed={changed}
       />
     </>
   );
@@ -610,6 +606,7 @@ function Composer({
   applying,
   disabled,
   held,
+  changed,
 }: {
   chat: AgentChat;
   /** The AI provider's, as shown: a message goes nowhere else. */
@@ -621,6 +618,8 @@ function Composer({
   disabled: boolean;
   /** Nothing goes until the server's AI status is read again (`useProviderShown`). */
   held: boolean;
+  /** The provider isn't the one a message was refused for: where messages go is said again. */
+  changed: boolean;
 }) {
   const { t } = useT('settings');
   const { page } = useChatStore();
@@ -678,6 +677,7 @@ function Composer({
       offer={
         <>
           <StatusFailed />
+          {changed && <AiWhere host={host} />}
           {page && (
             <button
               type="button"

@@ -93,7 +93,7 @@ export const aiStatusOptions = (tools: PagesTools) => ({
  * After a reply failed as `changed`, the AI status is read again, as the
  * web's `useProviderShown`: `reading` from the refusal until it has been, for
  * Send to wait, and `changed` once the chat shows another host than the one
- * refused, for its disclosure to say before more is sent.
+ * refused, for the message box to say where messages go now.
  */
 export function useProviderChanged(failure: AiFailure | null, host: string) {
   const queries = useQueryClient();
@@ -727,7 +727,6 @@ function Messages({
         {ai.failure && (
           <Problem>{failureText(w, ai.failure.code, lib.sessionFailureDetail(ai.failure))}</Problem>
         )}
-        {changed && <Disclosure words={words} host={host} />}
       </ScrollView>
       <Composer
         tools={tools}
@@ -737,6 +736,7 @@ function Messages({
         applying={state.applying}
         disabled={state.phase !== 'ready' || stale !== null || reading}
         stale={stale}
+        changed={changed}
         host={host}
         at={at}
       />
@@ -1006,6 +1006,7 @@ function Composer({
   applying,
   disabled,
   stale,
+  changed,
   host,
   at,
 }: {
@@ -1016,6 +1017,8 @@ function Composer({
   applying: boolean;
   disabled: boolean;
   stale: Stale;
+  /** The provider isn't the one a message was refused for: where messages go is said again. */
+  changed: boolean;
   /** The AI provider's, as shown: a message goes nowhere else (#1415). */
   host: string;
   at: number;
@@ -1092,6 +1095,7 @@ function Composer({
           </Text>
         </Pressable>
       )}
+      {changed && <Line muted>{filled(w.disclosureWhere, { host })}</Line>}
       {stale?.failed && (
         <View style={styles.aboutLine}>
           <View style={styles.grow}>

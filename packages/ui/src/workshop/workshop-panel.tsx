@@ -18,7 +18,7 @@ import { chatStore, useChatStore } from '../ai/chat';
 import { useWide } from '../ai/chat-column';
 import { toolResults } from '../ai/chat-model';
 import { aiFailureOf } from '../ai/failure';
-import { ShownAgain, StatusFailed, useProviderShown } from '../ai/provider-shown';
+import { StatusFailed, useProviderShown } from '../ai/provider-shown';
 import { ChatComposer, ToolCallLine } from '../ai/chat-composer';
 import { NO_LINKS, ReplyText } from '../ai/reply-text';
 import { errorMessage } from '../errors';
@@ -27,18 +27,26 @@ import { openWorkshop } from './drafts';
 import type { WorkshopChat } from './workshop-chat';
 import { ErrorLine } from '@/components/use-action';
 
-/** Where a workshop's conversation goes, for anyone about to send one. */
+/** Where a workshop's conversation goes. */
+function WorkshopWhere({ host }: { host: string }) {
+  const { t } = useT('plugins');
+  return (
+    <p className="text-sm text-muted-foreground">
+      <Trans
+        t={t}
+        i18nKey="workshop.disclosure"
+        components={{ 1: <strong className="text-foreground">{host}</strong> }}
+      />
+    </p>
+  );
+}
+
+/** Where a workshop's conversation goes, and what is kept of it, for anyone about to send one. */
 export function WorkshopDisclosure({ host }: { host: string }) {
   const { t } = useT('plugins');
   return (
     <div className="grid gap-1.5 text-sm text-muted-foreground">
-      <p>
-        <Trans
-          t={t}
-          i18nKey="workshop.disclosure"
-          components={{ 1: <strong className="text-foreground">{host}</strong> }}
-        />
-      </p>
+      <WorkshopWhere host={host} />
       <p>{t('workshop.disclosureKept')}</p>
     </div>
   );
@@ -187,11 +195,6 @@ export function WorkshopConversation({
           </p>
         )}
         <ErrorLine error={ai.failure && aiFailureOf(settings, ai.failure)} />
-        {changed && (
-          <ShownAgain>
-            <WorkshopDisclosure host={provider.host} />
-          </ShownAgain>
-        )}
         {keeping.status === 'stale' && (
           <p role="alert" className="text-xs text-destructive">
             {t('workshop.stale')}
@@ -200,7 +203,13 @@ export function WorkshopConversation({
         <ErrorLine error={keeping.problem} className="text-xs" />
         <div ref={end} />
       </div>
-      <Composer chat={chat} host={provider.host} running={ai.status === 'running'} held={held} />
+      <Composer
+        chat={chat}
+        host={provider.host}
+        running={ai.status === 'running'}
+        held={held}
+        changed={changed}
+      />
     </div>
   );
 }
@@ -288,6 +297,7 @@ function Composer({
   host,
   running,
   held,
+  changed,
 }: {
   chat: WorkshopChat;
   /** The AI provider's, as shown: a message goes nowhere else. */
@@ -295,6 +305,8 @@ function Composer({
   running: boolean;
   /** Nothing goes until the server's AI status is read again (`useProviderShown`). */
   held: boolean;
+  /** The provider isn't the one a message was refused for: where messages go is said again. */
+  changed: boolean;
 }) {
   const { t } = useT('plugins');
   const { page } = useChatStore();
@@ -332,6 +344,7 @@ function Composer({
       offer={
         <>
           <StatusFailed />
+          {changed && <WorkshopWhere host={host} />}
           {page && (
             <button
               type="button"

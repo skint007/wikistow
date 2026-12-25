@@ -135,7 +135,13 @@ async function mount() {
     [...host.querySelectorAll('button')].find(
       (b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name,
     );
-  return { said: () => host.textContent ?? '', send, button };
+  return {
+    said: () => host.textContent ?? '',
+    /** What the message box and what is above it say. */
+    atBox: () => host.querySelector('form')?.textContent ?? '',
+    send,
+    button,
+  };
 }
 
 const DISCLOSED = 'go through your WikiStow server to the AI provider at new.test';
@@ -144,15 +150,7 @@ const CHANGED = 'This server’s AI provider changed';
 it('sends nothing to a provider it hasn’t shown, then says where messages go now', async () => {
   const { reached, asked, holdStatus } = server('new.test');
   const release = holdStatus();
-  const { said, send, button } = await mount();
-  // What the conversation scrolled to, and which edge of it.
-  const scrolled: [string, unknown][] = [];
-  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (
-    this: Element,
-    how,
-  ) {
-    scrolled.push([this.textContent ?? '', how]);
-  });
+  const { said, atBox, send, button } = await mount();
   expect(said()).toContain('m at old.test');
   await send('Find soup');
   await pollActing(said).toContain(CHANGED);
@@ -164,19 +162,16 @@ it('sends nothing to a provider it hasn’t shown, then says where messages go n
   await act(async () => release());
   await pollActing(said).toContain('m at new.test');
   expect(said()).toContain(DISCLOSED);
-  // To the start of the disclosure, which names the provider, not past it.
-  expect(scrolled.at(-1)).toEqual([
-    expect.stringMatching(/^When you use the assistant/),
-    { block: 'start' },
-  ]);
+  // At the message box, not in the conversation, which scrolls.
+  expect(atBox()).toContain(DISCLOSED);
   expect(reached).toEqual([]);
-  scroll.mockRestore();
 
   await pollActing(() => button('Send')?.disabled).toBe(false);
   await send('Go on');
   await pollActing(said).toContain('Hi');
   expect(reached).toEqual(['new.test']);
   expect(said()).not.toContain(CHANGED);
+  expect(said()).not.toContain(DISCLOSED);
 });
 
 it('keeps the conversation, and sends nothing, until the status can be read again', async () => {

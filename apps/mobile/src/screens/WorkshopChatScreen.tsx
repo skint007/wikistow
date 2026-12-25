@@ -210,12 +210,6 @@ function Conversation({
   };
   const canClear =
     ai.messages.length > 0 || keeping.status === 'unreadable' || keeping.status === 'stale';
-  const disclosure = host !== '' && (
-    <>
-      <Line muted>{filled(w.disclosure, { host })}</Line>
-      <Line muted>{w.disclosureKept}</Line>
-    </>
-  );
   let turn = 0;
   return (
     <>
@@ -245,7 +239,12 @@ function Conversation({
             })}
           </Note>
         )}
-        {ai.messages.length === 0 && disclosure}
+        {ai.messages.length === 0 && host !== '' && (
+          <>
+            <Line muted>{filled(w.disclosure, { host })}</Line>
+            <Line muted>{w.disclosureKept}</Line>
+          </>
+        )}
         {keeping.status === 'old-server' && <Line muted>{w.chatOldServer}</Line>}
         {keeping.status === 'unread' && <Line muted>{w.chatUnread}</Line>}
         {keeping.status === 'unreadable' && <Line muted>{w.chatUnreadable}</Line>}
@@ -278,7 +277,6 @@ function Conversation({
         {ai.failure && (
           <Problem>{failureText(a, ai.failure.code, lib.sessionFailureDetail(ai.failure))}</Problem>
         )}
-        {changed && disclosure}
         {keeping.status === 'stale' && <Problem>{w.chatStale}</Problem>}
         {keeping.problem ? <Problem>{keeping.problem}</Problem> : null}
         {problem ? <Problem>{problem}</Problem> : null}
@@ -290,6 +288,7 @@ function Conversation({
         off={off}
         stale={stale}
         reading={reading}
+        changed={changed}
         running={ai.status === 'running'}
         held={clearing || cleared}
       />
@@ -353,6 +352,7 @@ function Composer({
   off,
   stale,
   reading,
+  changed,
   running,
   held,
 }: {
@@ -364,6 +364,8 @@ function Composer({
   stale: Stale;
   /** The server refused a message as its provider changed, and its AI status is being read again. */
   reading: boolean;
+  /** The provider isn't the one a message was refused for: where messages go is said again. */
+  changed: boolean;
   running: boolean;
   /** Clear conversation is under way: nothing sent now would be kept. */
   held: boolean;
@@ -394,6 +396,7 @@ function Composer({
   return (
     <View style={styles.composer}>
       {off && <Text style={parts.small}>{a.off}</Text>}
+      {changed && host !== '' && <Line muted>{filled(w.disclosure, { host })}</Line>}
       {stale?.failed && (
         <View style={parts.buttons}>
           <View style={styles.grow}>
