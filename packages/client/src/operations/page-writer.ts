@@ -268,7 +268,9 @@ export type PageWriter = {
    * isn't sent yet (`'dropped'`). `dropChanges` drops the page's draft
    * waiting here first, which otherwise goes before, into the trash with it.
    * A folder waits online too while a move in its space does, as one that
-   * takes something out of it (`OfflineQueue.movesWaiting`, #1306).
+   * takes something out of it (`OfflineQueue.movesWaiting`, #1306). What
+   * waits for it is read strictly: a read that fails for now deletes
+   * nothing. `mayDrop` false: it fails (`DropsForGood`) rather than drop it (#1600).
    */
   deleteNode(input: {
     spaceId: SpaceId;
@@ -276,6 +278,7 @@ export type PageWriter = {
     node: 'page' | 'folder';
     name: string;
     dropChanges?: boolean;
+    mayDrop?: boolean;
   }): Promise<'trashed' | 'waiting' | 'dropped'>;
   /**
    * Move a page or folder within its space, and within one share, on this
@@ -626,20 +629,26 @@ export function createPageWriter({
       }
     },
 
-    async deleteNode({ spaceId, nodeId, node, name, dropChanges = false }) {
-      const own = dropChanges ? await queue?.entry(nodeId) : null;
-      if (own?.kind === 'page' && !own.newPage) await queue?.discard(own);
-      const device =
-        (await onDevice(nodeId)) ??
-        // A folder's goes after the moves waiting, which may take something out of it.
-        (node === 'folder' && (await queue?.movesWaiting(spaceId)) ? queue : null);
-      if (device) return device.delete({ spaceId, id: nodeId, node, name });
+    async deleteNode({ spaceId, nodeId, node, name, dropChanges = false, mayDrop = true }) {
+      // Never taken as none where it can't be read, before anything goes (#1600).
+      let waiting = (await queue?.waitingNow(nodeId)) ?? [];
+      const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
+      if (queue && own?.kind === 'page' && !own.newPage) {
+        await queue.discard(own);
+        waiting = await queue.waitingNow(nodeId);
+      }
+      // A folder's goes after the moves waiting, which may take something out of it.
+      const after = async () =>
+        waiting.length > 0 || (node === 'folder' && !!(await queue?.movesWaiting(spaceId)));
+      if (queue && (!isOnline() || (await after()))) {
+        return queue.delete({ spaceId, id: nodeId, node, name, mayDrop });
+      }
       try {
         await server.deleteNode({ spaceId, nodeId });
         return 'trashed';
       } catch (error) {
         if (!queue || !noAnswer(error)) throw error;
-        return queue.delete({ spaceId, id: nodeId, node, name, tried: true });
+        return queue.delete({ spaceId, id: nodeId, node, name, tried: true, mayDrop });
       }
     },
 

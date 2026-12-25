@@ -1,4 +1,5 @@
 import {
+  DropsForGood,
   foldersUnder,
   queueOperations,
   type FolderId,
@@ -152,10 +153,9 @@ export const deleteNote = ({
  * with Undo (`UndoNotice`). Offline, or after changes waiting for it, it
  * waits on this device, and the queue refreshes the tree.
  *
- * What waits for it is read as it is pressed: the app's list may be from
- * before a read that failed. One that can't be read stops the delete, and so
- * does an item it would drop for good where the dialog didn't say so, until
- * the person, told so, presses again (#1600).
+ * An item it would drop for good where the dialog didn't say so, as when
+ * the app's list is from before a read that failed, stays until the person,
+ * told so, presses again (#1600).
  */
 export function DeleteButton({
   spaceId,
@@ -186,18 +186,13 @@ export function DeleteButton({
   async function remove() {
     if (!nodeId) return;
     await run(async () => {
-      const waiting = (await ctx.keptContent?.queue.waitingNow(nodeId)) ?? [];
-      if (!dropped && waiting.some(queueOperations.droppedOnDelete)) {
-        onDropped();
-        throw new Error(t('delete.madeHere'));
-      }
-      const deleted = await pageWriter(ctx).deleteNode({
-        spaceId,
-        nodeId,
-        node,
-        name,
-        dropChanges,
-      });
+      const deleted = await pageWriter(ctx)
+        .deleteNode({ spaceId, nodeId, node, name, dropChanges, mayDrop: dropped })
+        .catch((error: unknown) => {
+          if (!(error instanceof DropsForGood)) throw error;
+          onDropped();
+          throw new Error(t('delete.madeHere'));
+        });
       if (deleted === 'trashed') {
         await Promise.all([
           contentChanged(queryClient, ctx, { spaceId }),

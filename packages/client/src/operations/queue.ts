@@ -791,6 +791,17 @@ export class QueueReadFailed extends Error {
 }
 
 /**
+ * A delete that would drop an item for good, made offline and never sent,
+ * where the person was told it goes to the trash (#1600). Nothing went.
+ */
+export class DropsForGood extends Error {
+  constructor() {
+    super('This was made on this device and isn’t sent yet, so deleting it can’t be undone');
+    this.name = 'DropsForGood';
+  }
+}
+
+/**
  * A queued Publish whose own request may have gone already, which `discard`
  * doesn't let go of: it may reach readers all the same (#1310).
  */
@@ -1784,7 +1795,10 @@ export class OfflineQueue {
    * entry, and whatever was made offline in it, as the server never had
    * them (`'dropped'`). Another waits to go to the trash, after the
    * changes made before it (`'waiting'`), as does one made offline whose
-   * request may have landed: it is made, then put in the trash.
+   * request may have landed: it is made, then put in the trash. With
+   * `mayDrop` false, one that would be dropped stays, and it fails
+   * (`DropsForGood`): decided in the turn that drops it, as its creation
+   * may be refused, and so never sent after all, just before (#1600).
    */
   async delete({
     spaceId,
@@ -1792,6 +1806,7 @@ export class OfflineQueue {
     node,
     name,
     tried = false,
+    mayDrop = true,
   }: {
     spaceId: SpaceId;
     id: PageId | FolderId;
@@ -1799,12 +1814,15 @@ export class OfflineQueue {
     name: string;
     /** A request for it already went, and got no answer. */
     tried?: boolean;
+    /** Whether the person knows it goes for good, if it does. */
+    mayDrop?: boolean;
   }): Promise<'dropped' | 'waiting'> {
     // Every read comes before any write: one that fails for now
     // (`QueueReadFailed`) then leaves the queue as it was.
     const { outcome, gone } = await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
+        if (!mayDrop) throw new DropsForGood();
         // All that goes with it, so never a queue that couldn't be listed (#1600).
         const entries = await this.#entries({ listed: await this.#listNow() });
         const parents = new Map<string, FolderId | null>(

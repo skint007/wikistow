@@ -709,6 +709,7 @@ function PageBody({
     // a live session it goes to the server, never behind what this tab
     // keeps on the device for the session (ADR 0015 decision 1).
     const live = editor.current?.live() ?? false;
+    const from = router.state.location.href;
     // The press, before anything is awaited: what goes out is what the page showed now.
     const pressed = live && !availability.offline ? (editor.current?.pressLive() ?? null) : null;
     const waits = live ? 'none' : await waitsNow();
@@ -722,7 +723,6 @@ function PageBody({
       await pageWriter(ctx).publish({ page, title: payload?.title ?? '', draftHead });
       return;
     }
-    const from = router.state.location.href;
     const links = await queryClient.ensureQueryData(publicLinksQuery(ctx, page.spaceId));
     if (links.some((link) => link.pageId === page.pageId)) {
       setPublishingMarkdown(editor.current?.markdown() ?? null);

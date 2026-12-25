@@ -77,6 +77,17 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
     run(async () => {
       await work();
     });
+  // Only what it shows: a page's change saved into since this list was read,
+  // as one whose next read failed, stays, and the list is read again (#1600).
+  const discard = (entry: Entry) =>
+    act(async () => {
+      try {
+        await queue.discard(entry, entry.kind === 'page' ? { version: entry.version } : {});
+      } catch (caught) {
+        void queryClient.invalidateQueries(queueQuery(ctx));
+        throw caught;
+      }
+    });
 
   return (
     <section
@@ -119,11 +130,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                   <Button size="sm" variant="ghost" onClick={() => void act(() => copy(entry))}>
                     {t('offlineNote.copy')}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void act(() => queue.discard(entry))}
-                  >
+                  <Button size="sm" variant="ghost" onClick={() => void discard(entry)}>
                     {t('offlineNote.discard')}
                   </Button>
                 </div>
@@ -138,7 +145,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
           ctx={ctx}
           entry={entry}
           onMine={(theirs) => void act(() => queue.renameOnTop(entry.id, theirs))}
-          onTheirs={() => void act(() => queue.discard(entry))}
+          onTheirs={() => void discard(entry)}
         />
       ))}
       {others.map((entry) => (
@@ -177,11 +184,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                   {t('offlineNote.tryAgain')}
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void act(() => queue.discard(entry))}
-              >
+              <Button size="sm" variant="outline" onClick={() => void discard(entry)}>
                 {t('offlineNote.ok')}
               </Button>
             </div>
@@ -204,11 +207,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                   {t('offlineNote.copy')}
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => void act(() => queue.discard(entry))}
-              >
+              <Button size="sm" variant="ghost" onClick={() => void discard(entry)}>
                 {t('offlineNote.discard')}
               </Button>
             </div>

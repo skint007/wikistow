@@ -165,9 +165,19 @@ it('reads the queue afresh when Try again finds the publish changed meanwhile', 
   queue.retryPublish.mockResolvedValueOnce(false);
   const read = vi.fn(async () => []);
   // What the queue holds now, as another window left it.
-  (queue as unknown as { entries: typeof read }).entries = read;
+  (queue as unknown as { entriesOrFail: typeof read }).entriesOrFail = read;
   await press('Try again');
   await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
+});
+
+it('discards only the version of a page’s change it shows (#1600)', async () => {
+  const { queue, press } = await show(
+    change({ kind: 'conflict' }) as unknown as queueOperations.QueuedPublish,
+  );
+  await press('Discard');
+  expect(queue.discard).toHaveBeenCalledWith(expect.objectContaining({ kind: 'page' }), {
+    version: 2,
+  });
 });
 
 // A page's change stopped as a conflict: Try again only for one made with

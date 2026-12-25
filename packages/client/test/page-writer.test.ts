@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   ApiError,
   createPageWriter,
+  DropsForGood,
   FolderId,
   generateIdentity,
   IdentityId,
@@ -934,6 +935,44 @@ describe('the page writer', () => {
     delete kept.store.queue.listOrFail;
     expect((await queue.entriesOrFail()).map((entry) => entry.kind)).toEqual(['folder', 'move']);
     expect(await writer.deleteNode({ ...folder, nodeId: id })).toBe('dropped');
+  });
+
+  it('drops nothing made here that the person was told goes to the trash (#1600)', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const spaceId = newId(SpaceId);
+    const { id } = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Lisbon', markdown: 'Hi' }),
+    });
+    const page = { spaceId, nodeId: id, node: 'page', name: 'Lisbon' } as const;
+    await expect(writer.deleteNode({ ...page, mayDrop: false })).rejects.toBeInstanceOf(
+      DropsForGood,
+    );
+    expect(await queue.entry(id)).not.toBeNull();
+    expect(await writer.deleteNode({ ...page, mayDrop: true })).toBe('dropped');
+    expect(calls()).toEqual([]);
+  });
+
+  it('puts no page in the trash, nor drops its changes, while what waits can’t be read (#1600)', async () => {
+    const { writer, queue, calls, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async () => {
+      throw new Error('EBUSY');
+    };
+    const deleted = { spaceId: page.spaceId, nodeId: page.pageId, node: 'page', name: '' } as const;
+    for (const dropChanges of [false, true]) {
+      await expect(writer.deleteNode({ ...deleted, dropChanges })).rejects.toBeInstanceOf(
+        QueueReadFailed,
+      );
+    }
+    kept.store.queue.read = read;
+    expect(calls()).toEqual([]);
+    expect(await queue.waiting(page.pageId)).toHaveLength(1);
+    // Its changes dropped, nothing waits, and it goes at once.
+    expect(await writer.deleteNode({ ...deleted, dropChanges: true })).toBe('trashed');
   });
 
   it('says the region the server made a page in, and none for one made here (#1095)', async () => {
