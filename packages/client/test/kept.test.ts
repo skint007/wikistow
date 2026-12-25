@@ -1190,6 +1190,183 @@ describe('after replacing keys (section 4.6)', () => {
     });
   });
 
+  describe('a queued change that can’t be read as the keys are replaced (#1596)', () => {
+    const HOUR = 60 * 60 * 1000;
+    const START = Date.parse('2026-12-25T08:00:00.000Z');
+
+    /** A page kept under a first key, a change to it queued, and that change held. */
+    async function replaced() {
+      const first = person();
+      const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+      const store = memoryKeptStore();
+      const server = fakeServer(first);
+      const spaceId = newId(SpaceId);
+      const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+      const ctx = await session(first, store);
+      await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+      const queue = async (title: string, onto: PageId, basedOn: RevisionId) => {
+        await ctx.keptContent?.queue.saveDraft({
+          page: { spaceId, pageId: onto },
+          basedOn,
+          region: { kind: 'owner' },
+          payload: newPayload({ title, markdown: title }),
+          seen: null,
+        });
+      };
+      await queue('Mine', pageId, draft.revisionId);
+      const [change] = await store.queue.list();
+      if (!change) throw new Error('Nothing is queued');
+      const held = new Set([change.name]);
+      const read = store.queue.read.bind(store.queue);
+      store.queue.read = async (name) => {
+        if (held.has(name)) throw new Error('Held by another program');
+        return read(name);
+      };
+      const who = { identity: second, installationId, retired: [first] };
+      /**
+       * A session opening `hours` after the first: whether the pages are under
+       * the second key then. If not, they are all still under the first.
+       */
+      const opens = async (hours: number) => {
+        await keptOperations
+          .sealKeptAgain(store, { ...who, now: START + hours * HOUR })
+          .catch(() => {});
+        const under = async (identity: PrivateIdentity) =>
+          (await session(identity, store)).keptContent?.hasVersion(draft.revisionId) ?? false;
+        const [before, now] = [await under(first), await under(second)];
+        expect(before).toBe(!now);
+        return now;
+      };
+      return { store, server, first, second, spaceId, pageId, draft, change, held, queue, opens };
+    }
+
+    it('keeps its base: nothing moves until it can be read', async () => {
+      const { store, server, second, spaceId, pageId, draft, held, opens } = await replaced();
+      expect(await opens(0)).toBe(false);
+      held.clear();
+      expect(await opens(1)).toBe(true);
+      // Someone saved a newer draft; the keeper's run keeps the one the change needs.
+      server.saveDraft(spaceId, pageId, 'Theirs');
+      const after = await session(second, store);
+      await keptOperations.keep(after, { scope: 'every', source: server.source });
+      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+      expect(after.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+      expect(await after.keptContent?.blob(draft.blobHash)).not.toBeNull();
+    });
+
+    it('goes on without it once it can’t be read for good, and moves it if it ever can', async () => {
+      const { store, server, second, pageId, change, held, opens } = await replaced();
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      // Three failures, but not yet a day.
+      expect(await opens(23)).toBe(false);
+      expect(await opens(24)).toBe(true);
+      const names = async () => (await store.queue.list()).map((item) => item.name);
+      // Left as it was.
+      expect(await names()).toEqual([change.name]);
+      const after = await session(second, store);
+      // The note of the failures goes with the keeper's next run.
+      const note = keptSealer({ identity: second, installationId }).name('unread changes');
+      expect(await store.items.read(note)).not.toBeNull();
+      await keptOperations.keep(after, { scope: 'every', source: server.source });
+      expect(await store.items.read(note)).toBeNull();
+      // Nor does it stop the sessions after.
+      expect(await opens(25)).toBe(true);
+      held.clear();
+      expect(await opens(26)).toBe(true);
+      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+
+    it('takes a failure long after another for one of the moment', async () => {
+      const { opens } = await replaced();
+      expect(await opens(0)).toBe(false);
+      expect(await opens(24 * 30)).toBe(false);
+      expect(await opens(24 * 30 + 1)).toBe(true);
+    });
+
+    it('counts from now when the clock was set back', async () => {
+      const { opens } = await replaced();
+      for (const hours of [48, 49, 0, 1, 23]) expect(await opens(hours)).toBe(false);
+      expect(await opens(24)).toBe(true);
+    });
+
+    it('counts from the start again once it was read, though the run then failed', async () => {
+      const { store, held, change, opens } = await replaced();
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      // Read this time, but there is no room to move it.
+      held.clear();
+      const write = store.queue.write.bind(store.queue);
+      store.queue.write = async () => {
+        throw new Error('No room');
+      };
+      expect(await opens(2)).toBe(false);
+      store.queue.write = write;
+      held.add(change.name);
+      expect(await opens(24)).toBe(false);
+      expect(await opens(25)).toBe(false);
+      expect(await opens(48)).toBe(true);
+    });
+
+    it('counts each change apart', async () => {
+      const { store, server, spaceId, change, held, queue, opens } = await replaced();
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      // Another, held for the first time a day later, is held for now.
+      const other = server.addPage(spaceId, 'Notes');
+      await queue('Mine too', other.pageId, other.draft.revisionId);
+      const another = (await store.queue.list()).find((item) => item.name !== change.name);
+      held.add(another!.name);
+      expect(await opens(24)).toBe(false);
+      expect(await opens(25)).toBe(false);
+      expect(await opens(48)).toBe(true);
+    });
+
+    it('goes on in the end though the queue can be neither listed nor written', async () => {
+      const { store, opens } = await replaced();
+      store.queue.listOrFail = async () => {
+        throw new Error('No permission');
+      };
+      store.queue.write = async () => {
+        throw new Error('No permission');
+      };
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      expect(await opens(24)).toBe(true);
+    });
+
+    it('stops nothing where no page is kept under an earlier key', async () => {
+      const { store, first, second, draft } = await replaced();
+      // As a desktop app without a keyring starts: its queue on disk, no page kept.
+      await store.items.remove((await store.items.list()).map((item) => item.name));
+      await keptOperations.sealKeptAgain(store, {
+        identity: second,
+        installationId,
+        retired: [first],
+      });
+      const after = await session(second, store);
+      expect(after.keptContent?.hasVersion(draft.revisionId)).toBe(false);
+      // Nor is anything noted.
+      expect(await store.items.list()).toEqual([]);
+    });
+
+    it('stops too while the queue can’t be listed, as the desktop app says apart', async () => {
+      const { store, second, pageId, held, opens } = await replaced();
+      held.clear();
+      const list = store.queue.list.bind(store.queue);
+      store.queue.list = async () => [];
+      store.queue.listOrFail = async () => {
+        throw new Error('The folder is held');
+      };
+      expect(await opens(0)).toBe(false);
+      store.queue.list = list;
+      delete store.queue.listOrFail;
+      expect(await opens(1)).toBe(true);
+      const after = await session(second, store);
+      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+  });
+
   it('drops the earlier key’s notes of loose files, to note them afresh (#1049)', async () => {
     const store = memoryKeptStore();
     const id = IdentityId.parse('kept-person');
