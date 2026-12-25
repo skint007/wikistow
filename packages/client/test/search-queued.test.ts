@@ -210,3 +210,27 @@ describe('search with the changes waiting on this device (#1312)', () => {
     ]);
   });
 });
+
+describe('a space listed again', () => {
+  const again = (listed: searchOperations.IndexedTree) =>
+    index.with([], { spaces: [], trees: new Map([[home, listed]]) });
+
+  it('is the same index whatever order its folders and shares come in', () => {
+    const shares = ['whole', 'soups'].map((shareId) => ({ shareId, rootId: null, role: 'owner' }));
+    const listed = { ...tree(), shares } as unknown as searchOperations.IndexedTree;
+    const held = again(listed);
+    const turned = { ...tree(HOME.toReversed()), shares: shares.toReversed() };
+    expect(
+      held.with([], {
+        spaces: [],
+        trees: new Map([[home, turned as unknown as searchOperations.IndexedTree]]),
+      }),
+    ).toBe(held);
+  });
+
+  it('is another once a folder is renamed or moved', () => {
+    const [first, second, third] = HOME;
+    expect(again(tree([first, second, { ...third, metadata: named('Ideas') }]))).not.toBe(index);
+    expect(again(tree([first, { ...second, parentId: null }, third]))).not.toBe(index);
+  });
+});
