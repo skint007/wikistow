@@ -77,7 +77,7 @@ describe('following the queue', () => {
     const queryClient = new QueryClient();
     const reads = [Promise.withResolvers<unknown[]>(), Promise.withResolvers<unknown[]>()];
     let asked = 0;
-    const queue = { entries: () => reads[asked++]!.promise };
+    const queue = { entriesOrFail: () => reads[asked++]!.promise };
     const reading = { keptContent: { queue } } as unknown as ClientContext;
     const waiting = new QueryObserver(queryClient, queueQuery(reading));
     const stop = waiting.subscribe(() => {});

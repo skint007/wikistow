@@ -79,6 +79,7 @@
     "generic": "Un problème est survenu. Réessayez.",
     "notKept": "Ceci n’est pas conservé sur cet appareil : il ne pourra s’afficher qu’une fois de retour en ligne.",
     "publishSending": "La page est peut-être déjà en cours de publication, l’annulation n’est donc plus possible. Une fois la page publiée, vous pourrez la dépublier.",
+    "queueUnread": "Une modification enregistrée sur cet appareil n’a pas pu être lue à l’instant. Réessayez dans un moment.",
     "pageNotFound": "Cette page n’existe pas, ou elle n’a pas été partagée avec vous.",
     "pageNotKeptEveryPage": "Cette page n’est pas conservée sur cet appareil. Pour garder toutes les pages hors ligne, modifiez « {{setting}} » dans les Paramètres.",
     "pageNotKept": "Cette page n’est pas encore conservée sur cet appareil : elle s’ouvrira une fois de retour en ligne.",

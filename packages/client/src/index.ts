@@ -112,6 +112,7 @@ export * from './operations/page-writer.ts';
 export {
   QueueClosed,
   PublishSending,
+  DropsForGood,
   QueueReadFailed,
   type KeptLive,
   type QueuedPage,

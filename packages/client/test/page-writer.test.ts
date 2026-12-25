@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   ApiError,
   createPageWriter,
+  DropsForGood,
   FolderId,
   generateIdentity,
   IdentityId,
@@ -863,6 +864,139 @@ describe('the page writer', () => {
       'dropped',
     );
     expect(await queue.entries()).toEqual([]);
+  });
+
+  it('deletes nothing while a store that lists nothing where it can’t list fails to (#1600)', async () => {
+    const { writer, queue, calls, kept } = await writerOn('online');
+    const spaceId = newId(SpaceId);
+    const metadata = newFolderMetadata('Trips');
+    const { id } = await queue.newFolder({ spaceId, parentId: null, metadata });
+    await queue.move({ spaceId, id: newId(PageId), node: 'page', name: 'Lisbon', parentId: id });
+    // As the desktop's.
+    const list = kept.store.queue.list.bind(kept.store.queue);
+    kept.store.queue.list = async () => [];
+    kept.store.queue.listOrFail = async () => {
+      throw new Error('EBUSY');
+    };
+
+    const folder = { spaceId, node: 'folder', name: 'Trips' } as const;
+    // One the server has, behind the move waiting, and the one made here, with what is in it.
+    await expect(writer.deleteNode({ ...folder, nodeId: newId(FolderId) })).rejects.toBeInstanceOf(
+      QueueReadFailed,
+    );
+    await expect(writer.deleteNode({ ...folder, nodeId: id })).rejects.toBeInstanceOf(
+      QueueReadFailed,
+    );
+    expect(calls()).toEqual([]);
+    await expect(queue.entriesOrFail()).rejects.toBeInstanceOf(QueueReadFailed);
+
+    kept.store.queue.list = list;
+    delete kept.store.queue.listOrFail;
+    expect((await queue.entriesOrFail()).map((entry) => entry.kind)).toEqual(['folder', 'move']);
+    expect(await writer.deleteNode({ ...folder, nodeId: id })).toBe('dropped');
+  });
+
+  it('drops nothing made here that the person was told goes to the trash (#1600)', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const spaceId = newId(SpaceId);
+    const { id } = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Lisbon', markdown: 'Hi' }),
+    });
+    const page = { spaceId, nodeId: id, node: 'page', name: 'Lisbon' } as const;
+    await expect(writer.deleteNode({ ...page, mayDrop: false })).rejects.toBeInstanceOf(
+      DropsForGood,
+    );
+    expect(await queue.entry(id)).not.toBeNull();
+    expect(await writer.deleteNode({ ...page, mayDrop: true })).toBe('dropped');
+    expect(calls()).toEqual([]);
+  });
+
+  it('keeps a draft’s files when its delete can’t list what names them (#1600)', async () => {
+    const { writer, queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await writer.attach(page, file);
+    const typed = { ...payload, attachments: [ref] };
+    const drafts = writer.draft(page, { seen: null });
+    await drafts.save({ basedOn, payload: typed });
+    await writer.publish({ page, title: 'Lisbon', draftHead: basedOn });
+    const list = kept.store.queue.list.bind(kept.store.queue);
+    kept.store.queue.list = async () => [];
+    kept.store.queue.listOrFail = async () => {
+      throw new Error('EBUSY');
+    };
+    const { spaceId, pageId } = page;
+    await writer.deleteNode({ spaceId, nodeId: pageId, node: 'page', name: 'Lisbon' });
+    kept.store.queue.list = list;
+    delete kept.store.queue.listOrFail;
+    expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['page', 'delete']);
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('goes behind a move queued as its changes were dropped, and goes though it can’t read again (#1600)', async () => {
+    const { writer, queue, calls, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const { spaceId, pageId } = page;
+    const deleting = {
+      spaceId,
+      nodeId: pageId,
+      node: 'page',
+      name: '',
+      dropChanges: true,
+    } as const;
+    const type = () => queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+
+    // Another tab's move, whose turn comes just before the discard's.
+    await type();
+    const turn = kept.store.queueExclusive.bind(kept.store);
+    Object.assign(kept.store, {
+      queueExclusive: async (work: () => Promise<unknown>) => {
+        Object.assign(kept.store, { queueExclusive: turn });
+        await queue.move({ spaceId, id: pageId, node: 'page', name: '', parentId: null });
+        return turn(work);
+      },
+    });
+    expect(await writer.deleteNode(deleting)).toBe('waiting');
+    expect(calls()).toEqual([]);
+    expect((await queue.waitingNow(pageId)).map((entry) => entry.kind)).toEqual(['move', 'delete']);
+
+    // Reads fail once the draft is gone: the page isn't left without it.
+    for (const entry of await queue.entries()) await queue.discard(entry);
+    await type();
+    const { store } = kept;
+    const read = store.queue.read.bind(store.queue);
+    const remove = store.queue.remove.bind(store.queue);
+    store.queue.remove = async (names) => {
+      await remove(names);
+      store.queue.read = async () => {
+        throw new Error('EBUSY');
+      };
+    };
+    expect(await writer.deleteNode(deleting)).toBe('trashed');
+    store.queue.read = read;
+    expect(await queue.waitingNow(pageId)).toEqual([]);
+  });
+
+  it('puts no page in the trash, nor drops its changes, while what waits can’t be read (#1600)', async () => {
+    const { writer, queue, calls, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async () => {
+      throw new Error('EBUSY');
+    };
+    const deleted = { spaceId: page.spaceId, nodeId: page.pageId, node: 'page', name: '' } as const;
+    for (const dropChanges of [false, true]) {
+      await expect(writer.deleteNode({ ...deleted, dropChanges })).rejects.toBeInstanceOf(
+        QueueReadFailed,
+      );
+    }
+    kept.store.queue.read = read;
+    expect(calls()).toEqual([]);
+    expect(await queue.waiting(page.pageId)).toHaveLength(1);
+    // Its changes dropped, nothing waits, and it goes at once.
+    expect(await writer.deleteNode({ ...deleted, dropChanges: true })).toBe('trashed');
   });
 
   it('sends a folder’s delete behind a move waiting in its space, online too (#1306)', async () => {

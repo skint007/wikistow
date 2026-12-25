@@ -484,6 +484,7 @@
     "movedTo": "Esta página se movió a <name/>.",
     "movedToOther": "Esta página se movió a otro espacio.",
     "changedHere": "Cambiado en este dispositivo, aún sin guardar.",
+    "queueUnread": "No se ha podido comprobar si hay cambios hechos en este dispositivo.",
     "keptOtherWindow": "Otra ventana de este dispositivo guardó un cambio en esta página que esta nunca mostró, así que se ha conservado. Ahora se muestra aquí.",
     "copyNote": "Esta página es una copia de otra página, publicada aquí desde allí. Quien pueda publicar aquí puede separarla para que se pueda editar aquí.",
     "newerFormat": "Esta versión se escribió con una versión más nueva de WikiStow. Actualiza para abrirla.",

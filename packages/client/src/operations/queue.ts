@@ -26,7 +26,13 @@ import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
 import { CryptoError } from '../errors.ts';
 import { newId } from '../ids.ts';
-import { listOrFail, type KeptItems, type KeptSealer, type KeptStore } from '../kept-store.ts';
+import {
+  listOrFail,
+  type KeptItem,
+  type KeptItems,
+  type KeptSealer,
+  type KeptStore,
+} from '../kept-store.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -797,6 +803,17 @@ export class QueueReadFailed extends Error {
 }
 
 /**
+ * A delete that would drop an item for good, made offline and never sent,
+ * where the person was told it goes to the trash (#1600). Nothing went.
+ */
+export class DropsForGood extends Error {
+  constructor() {
+    super('This was made on this device and isn’t sent yet, so deleting it can’t be undone');
+    this.name = 'DropsForGood';
+  }
+}
+
+/**
  * A queued Publish whose own request may have gone already, which `discard`
  * doesn't let go of: it may reach readers all the same (#1310).
  */
@@ -1138,10 +1155,33 @@ export class OfflineQueue {
     return this.#entries({ lenient: true });
   }
 
+  /**
+   * `entries`, for a list that stays on screen: a queue that can't be listed
+   * for now fails (`QueueReadFailed`), in every store, so whoever shows it
+   * keeps the last list, never an empty one (#1600).
+   */
+  async entriesOrFail(): Promise<QueueEntry[]> {
+    return this.#entries({ lenient: true, listed: await this.#listNow() });
+  }
+
+  // What the queue holds, or `QueueReadFailed` where it can't be listed for
+  // now, which the desktop's `list` answers as empty.
+  async #listNow(): Promise<KeptItem[]> {
+    try {
+      return await listOrFail(this.#store.queue);
+    } catch (error) {
+      throw new QueueReadFailed({ cause: error });
+    }
+  }
+
   // Every entry, in the order made. One that can't be read for now fails
-  // the lot (`QueueReadFailed`), unless `lenient`.
-  async #entries({ lenient = false } = {}): Promise<QueueEntry[]> {
-    const names = (await this.#store.queue.list())
+  // the lot (`QueueReadFailed`), unless `lenient`. `listed`: what the queue
+  // holds, for a caller that must know it could be listed (`#listNow`).
+  async #entries({
+    lenient = false,
+    listed,
+  }: { lenient?: boolean; listed?: KeptItem[] } = {}): Promise<QueueEntry[]> {
+    const names = (listed ?? (await this.#store.queue.list()))
       .map((item) => item.name)
       .filter((name) => name.startsWith(ENTRY));
     const entries = await Promise.all(
@@ -1213,10 +1253,11 @@ export class OfflineQueue {
    * into it, and nothing on this device says which folder the server has an
    * item in (#1306). Not a move that
    * stopped: its item is shown where the server has it. An entry that can't
-   * be read for now fails it (`QueueReadFailed`), never counting as none.
+   * be read for now, or a queue that can't be listed, fails it
+   * (`QueueReadFailed`), never counting as none.
    */
   async movesWaiting(spaceId: SpaceId): Promise<boolean> {
-    return (await this.#entries()).some(
+    return (await this.#entries({ listed: await this.#listNow() })).some(
       (entry) => entry.kind === 'move' && entry.spaceId === spaceId && entry.failure === null,
     );
   }
@@ -1766,7 +1807,10 @@ export class OfflineQueue {
    * entry, and whatever was made offline in it, as the server never had
    * them (`'dropped'`). Another waits to go to the trash, after the
    * changes made before it (`'waiting'`), as does one made offline whose
-   * request may have landed: it is made, then put in the trash.
+   * request may have landed: it is made, then put in the trash. With
+   * `mayDrop` false, one that would be dropped stays, and it fails
+   * (`DropsForGood`): decided in the turn that drops it, as its creation
+   * may be refused, and so never sent after all, just before (#1600).
    */
   async delete({
     spaceId,
@@ -1774,6 +1818,7 @@ export class OfflineQueue {
     node,
     name,
     tried = false,
+    mayDrop = true,
   }: {
     spaceId: SpaceId;
     id: PageId | FolderId;
@@ -1781,13 +1826,17 @@ export class OfflineQueue {
     name: string;
     /** A request for it already went, and got no answer. */
     tried?: boolean;
+    /** Whether the person knows it goes for good, if it does. */
+    mayDrop?: boolean;
   }): Promise<'dropped' | 'waiting'> {
     // Every read comes before any write: one that fails for now
     // (`QueueReadFailed`) then leaves the queue as it was.
     const { outcome, gone } = await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
-        const entries = await this.#entries();
+        if (!mayDrop) throw new DropsForGood();
+        // All that goes with it, so never a queue that couldn't be listed (#1600).
+        const entries = await this.#entries({ listed: await this.#listNow() });
         const parents = new Map<string, FolderId | null>(
           entries.flatMap((entry) => (madeOffline(entry) ? [[entry.id, parentOf(entry)]] : [])),
         );
@@ -2100,17 +2149,22 @@ export class OfflineQueue {
 
   /**
    * The files the entries name, by hash, but those `except` names, or null
-   * if any listed entry can't be read, as when a read fails for now: it may
-   * name any of them, so nothing goes on its account. Only from within
-   * `queueExclusive`.
+   * if the queue can't be listed for now (#1600), or any listed entry can't
+   * be read, as when a read fails for now: it may name any of them, so
+   * nothing goes on its account. Only from within `queueExclusive`.
    */
   async #namedFiles(
     except: ReadonlySet<string> = new Set(),
     listed?: readonly string[],
   ): Promise<Set<string> | null> {
-    const names = (listed ?? (await this.#store.queue.list()).map((item) => item.name)).filter(
-      (name) => name.startsWith(ENTRY) && !except.has(name),
-    );
+    const all =
+      listed ??
+      (await listOrFail(this.#store.queue).then(
+        (items) => items.map((item) => item.name),
+        () => null,
+      ));
+    if (!all) return null;
+    const names = all.filter((name) => name.startsWith(ENTRY) && !except.has(name));
     const named = new Set<string>();
     for (const name of names) {
       const entry = await this.#read(name);
@@ -3902,7 +3956,14 @@ export class OfflineQueue {
  */
 export type QueueReader = Pick<
   OfflineQueue,
-  'entries' | 'entry' | 'waiting' | 'drafts' | 'filesHere' | 'subscribe' | 'holdsTry'
+  | 'entries'
+  | 'entriesOrFail'
+  | 'entry'
+  | 'waiting'
+  | 'drafts'
+  | 'filesHere'
+  | 'subscribe'
+  | 'holdsTry'
 >;
 
 /**

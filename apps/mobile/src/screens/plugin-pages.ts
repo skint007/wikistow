@@ -171,6 +171,8 @@ export function pluginPagesTools(
             nodeId: pageId,
             node: 'page',
             name: title?.trim() ? title : untitled(),
+            // The prompt says it goes to the trash (#1600).
+            mayDrop: false,
           }),
       after: (plugin, { spaceIds, trashed, waiting }) => {
         const now = tools();

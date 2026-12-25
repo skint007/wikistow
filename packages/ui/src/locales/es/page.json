@@ -533,7 +533,8 @@
       "made": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con todo lo que contiene.",
       "madeMoved": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con lo que se creó en él. Lo que moviste a él va a la papelera."
     },
-    "button": "Mover a la papelera"
+    "button": "Mover a la papelera",
+    "madeHere": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre. Pulsa el botón otra vez para eliminarlo."
   },
   "detach": {
     "title": "¿Separar «<name/>» de su origen?",

@@ -1,4 +1,4 @@
-import { CryptoError, keptOperations, PublishSending } from '@wikistow/client';
+import { CryptoError, keptOperations, PublishSending, QueueReadFailed } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { i18n } from './i18n';
 import { shellText } from './lib/shell-text';
@@ -67,6 +67,7 @@ export function errorMessage(error: unknown): string {
     return textOf('server', error.code) ?? textOf('auth', error.code) ?? error.message;
   if (error instanceof keptOperations.NotKept) return shellText('errors.notKept');
   if (error instanceof PublishSending) return shellText('errors.publishSending');
+  if (error instanceof QueueReadFailed) return shellText('errors.queueUnread');
   if (typeof error === 'object' && error !== null) {
     const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
     const known = code && textOf('auth', code);

@@ -138,6 +138,8 @@ export function startAppPlugins(queryClient: QueryClient) {
             nodeId: pageId,
             node: 'page',
             name: pageTitle(title),
+            // The prompt says it goes to the trash (#1600).
+            mayDrop: false,
           }),
         // Off it at once if shown, trashed or waiting to be, as the app's own
         // Delete goes to the space, so nothing is typed into it.

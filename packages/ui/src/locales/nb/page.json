@@ -524,7 +524,8 @@
       "made": "Den ble laget på denne enheten og er ikke sendt ennå, så den forsvinner for godt, med alt i den.",
       "madeMoved": "Den ble laget på denne enheten og er ikke sendt ennå, så den forsvinner for godt, med det som ble laget i den. Det du flyttet inn i den, havner i papirkurven."
     },
-    "button": "Flytt til papirkurven"
+    "button": "Flytt til papirkurven",
+    "madeHere": "Den ble laget på denne enheten og er ikke sendt ennå, så den forsvinner for godt. Trykk på knappen igjen for å slette den."
   },
   "detach": {
     "title": "Koble «<name/>» fra kilden?",
