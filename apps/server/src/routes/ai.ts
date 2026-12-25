@@ -23,6 +23,8 @@ export function mountAiRoutes(
   { current, log }: { current: () => Promise<AiConfig | null>; log: Log },
 ) {
   const off = () => new ApiError('ai-off', 'AI is not set up on this server');
+  // Where requests go, as the disclosure names it.
+  const hostOf = (ai: AiConfig) => new URL(ai.baseUrl).host;
   const limits = {
     rateLimit: async () => {
       const ai = await current();
@@ -36,7 +38,7 @@ export function mountAiRoutes(
       ? {
           enabled: true as const,
           style: ai.style,
-          host: new URL(ai.baseUrl).host,
+          host: hostOf(ai),
           model: ai.model,
           maxOutputTokens: ai.maxOutputTokens,
         }
@@ -58,6 +60,12 @@ export function mountAiRoutes(
     async (body, { signal }) => {
       const ai = await current();
       if (!ai) throw off();
+      // Checked on the very settings it is forwarded with, so a request held
+      // up on its way, or one racing a save, never reaches a provider the
+      // person wasn't shown (#1415).
+      if (body.host !== undefined && body.host !== hostOf(ai)) {
+        throw new ApiError('ai-changed', 'This server’s AI provider changed');
+      }
       return forward(ai, body, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_DEADLINE_MS)]),
         log,

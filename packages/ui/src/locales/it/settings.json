@@ -492,6 +492,7 @@
     "too-long": "Questa conversazione è troppo lunga per il modello. Iniziane una nuova, o includi meno.",
     "failed": "Il fornitore di IA non è riuscito a rispondere.",
     "off": "L’IA non è configurata su questo server.",
+    "changed": "Il fornitore di IA di questo server è cambiato, quindi al nuovo non è stato inviato nulla. Controlla dove vanno ora i messaggi: il tuo prossimo messaggio invierà lì questa conversazione.",
     "signed-out": "La sessione è terminata. Accedi di nuovo per usare l’assistente.",
     "busy": "Hai inviato molte richieste di IA nell’ultimo minuto. Aspetta un minuto e riprova.",
     "network": "Questa app non è riuscita a raggiungere il tuo server WikiStow. Controlla la connessione e riprova.",

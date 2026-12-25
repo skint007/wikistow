@@ -1675,6 +1675,11 @@ It then keeps the agent's secret keys and token in the person's **private** cont
 
 The app opens it as the agent's own session (section 9.3): its keys, its token in a client of its own that sends no cookie, and its person at their current keys, starting from the contacts mark the person's session accepted. Its pins and marks last only that session. Nothing it opens goes into the person's keyring or revision cache. The desktop app passes the agent's token through to the server instead of the person's session. Revocation is as for any agent (section 9.7); the app also stops the chat at once and drops its pending proposals.
 
+**Which AI provider a message goes to** (#1415). `GET /api/ai` names the server's AI provider by `host`, which the app shows before the person sends anything. `POST /api/ai/stream` takes that name back in its optional `host`: the one on screen when the person pressed Send, unchanged for every request of that reply, those with tools' results included, even if the app has read another since. The server compares it with the provider settings it is about to forward with, read once for both, and answers `ai-changed` (409), forwarding nothing, when they differ. So a request held up on its way, or one racing an administrator's save, never reaches a provider the person wasn't shown. The app then reads `GET /api/ai` again and shows the provider there before the person sends more; it never sends the refused request again itself. Only the host counts: another model, key or reply limit there refuses nothing. The plugin workshop's conversation goes the same way.
+
+- **An older app** sends no `host`, and is served as before: its request goes to whichever provider the server has.
+- **An older server** ignores `host`, so a newer app there is told of a change only when it next reads `GET /api/ai`.
+
 ---
 
 ## 10. Moves

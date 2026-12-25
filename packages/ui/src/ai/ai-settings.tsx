@@ -11,6 +11,20 @@ import { SettingRow } from '../settings/rows';
 import { aiFailureText } from './failure';
 import { aiStatusQuery } from './session';
 
+/** Where a conversation goes. `host` is the provider's, from `aiStatusQuery`. */
+export function AiWhere({ host }: { host: string }) {
+  const { t } = useT('settings');
+  return (
+    <p className="text-sm wrap-anywhere text-muted-foreground">
+      <Trans
+        t={t}
+        i18nKey="ai.disclosure.where"
+        components={{ host: <strong className="text-foreground">{host}</strong> }}
+      />
+    </p>
+  );
+}
+
 /**
  * Where a conversation goes and how long it lasts, for anyone about to
  * send one. `host` is the provider's, from `aiStatusQuery`.
@@ -19,13 +33,7 @@ export function AiDisclosure({ host }: { host: string }) {
   const { t } = useT('settings');
   return (
     <div className="grid gap-1.5 text-sm text-muted-foreground">
-      <p>
-        <Trans
-          t={t}
-          i18nKey="ai.disclosure.where"
-          components={{ host: <strong className="text-foreground">{host}</strong> }}
-        />
-      </p>
+      <AiWhere host={host} />
       <p>{t('ai.disclosure.kept')}</p>
     </div>
   );

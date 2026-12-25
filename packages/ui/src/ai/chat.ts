@@ -69,9 +69,9 @@ export class AgentChat extends AssistantChat {
   }
 
   /** As the library's, with a page it can't read said in the language shown. */
-  override async send(text: string, context: PageRef | null) {
+  override async send(text: string, context: PageRef | null, host: string) {
     try {
-      await super.send(text, context);
+      await super.send(text, context, host);
     } catch (error) {
       if (error instanceof ChatUnreadable) throw new Error(i18n.t('chat.unreadable'));
       throw error;

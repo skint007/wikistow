@@ -482,6 +482,7 @@
     "too-long": "Diese Unterhaltung ist zu lang für das Modell. Beginne eine neue oder füge weniger hinzu.",
     "failed": "Der KI-Anbieter konnte nicht antworten.",
     "off": "KI ist auf diesem Server nicht eingerichtet.",
+    "changed": "Der KI-Anbieter dieses Servers hat sich geändert, daher wurde nichts an den neuen gesendet. Prüfe, wohin Nachrichten jetzt gehen: Deine nächste Nachricht sendet diese Unterhaltung dorthin.",
     "signed-out": "Deine Sitzung ist beendet. Melde dich erneut an, um den Assistenten zu verwenden.",
     "busy": "Du hast in der letzten Minute viele KI-Anfragen gesendet. Warte eine Minute und versuche es erneut.",
     "network": "Diese App konnte deinen WikiStow-Server nicht erreichen. Prüfe deine Verbindung und versuche es erneut.",

@@ -10,7 +10,9 @@
 // starts, and the save waits until each has its answer or was given up: the
 // server picks the provider before it answers, so none can reach the new one.
 //
-// A change made on another device is #1415's: the phone can't hear of it.
+// A change this phone can't know of, made on another device or by a save it
+// gave up on, the server refuses: each message names the provider's host as
+// it was shown (#1415). A server too old for that has only this guard.
 
 type Listener = () => void;
 

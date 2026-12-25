@@ -18,7 +18,7 @@ import { contentChanged } from '../data/content-changed';
 import { usePlugins } from '../plugins/runtime';
 import { WorkshopChat } from '../workshop/workshop-chat';
 import { WorkshopConversation } from '../workshop/workshop-panel';
-import { AiDisclosure } from './ai-settings';
+import { AiDisclosure, AiWhere } from './ai-settings';
 import {
   AgentChat,
   chatStore,
@@ -33,6 +33,7 @@ import {
 import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
 import { ReplyText, useSpacesLinks } from './reply-text';
+import { StatusFailed, useProviderShown } from './provider-shown';
 import { aiStatusQuery } from './session';
 import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
@@ -67,7 +68,8 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         </button>
       </header>
       <KeepsComposerHeight>
-        {error ? (
+        {/* What the server last said: a read that fails later takes no conversation away. */}
+        {!status && error ? (
           <p className="p-4 text-sm text-destructive">{t('chat.statusFailed')}</p>
         ) : !status ? null : !status.enabled ? (
           <p className="p-4 text-sm text-muted-foreground">{t('chat.off')}</p>
@@ -206,7 +208,9 @@ function About({ state, provider }: { state: ChatState; provider: Provider }) {
             <Name>{state.agent.name}</Name>
           </strong>
         </span>
-        <span>{t('chat.about.model', { model: provider.model, host: provider.host })}</span>
+        <span className="wrap-anywhere">
+          {t('chat.about.model', { model: provider.model, host: provider.host })}
+        </span>
         <button
           type="button"
           onClick={() => chatStore.end()}
@@ -283,6 +287,7 @@ function Messages({
   const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
   const ai = useSyncExternalStore(subscribe, session.state);
   const end = useRef<HTMLDivElement>(null);
+  const { held, changed } = useProviderShown(ai.failure, host);
   const shown = ai.messages.length + state.proposals.length;
   // Braces: Chromium's scrollIntoView now answers a promise, which isn't a cleanup.
   useEffect(() => {
@@ -347,9 +352,12 @@ function Messages({
       </div>
       <Composer
         chat={chat}
+        host={host}
         replying={ai.status === 'running'}
         applying={state.applying}
         disabled={state.phase !== 'ready'}
+        held={held}
+        changed={changed}
       />
     </>
   );
@@ -595,16 +603,25 @@ function EditDetail({ before, after }: { before: string; after: string }) {
  */
 function Composer({
   chat,
+  host,
   replying,
   applying,
   disabled,
+  held,
+  changed,
 }: {
   chat: AgentChat;
+  /** The AI provider's, as shown: a message goes nowhere else. */
+  host: string;
   /** The assistant is writing a reply or running its tools. */
   replying: boolean;
   /** Approved proposals are being made. */
   applying: boolean;
   disabled: boolean;
+  /** Nothing goes until the server's AI status is read again (`useProviderShown`). */
+  held: boolean;
+  /** The provider isn't the one a message was refused for: where messages go is said again. */
+  changed: boolean;
 }) {
   const { t } = useT('settings');
   const { page } = useChatStore();
@@ -623,12 +640,18 @@ function Composer({
     const message = text.trim();
     // The chat as it is now, not as last drawn: a second press comes before that.
     const now = chat.state();
-    if (!message || now.sending || now.applying || chat.session()?.state().status === 'running')
+    if (
+      !message ||
+      held ||
+      now.sending ||
+      now.applying ||
+      chat.session()?.state().status === 'running'
+    )
       return;
     setError(null);
     setStarting(true);
     try {
-      const sent = chat.send(message, including ? page : null);
+      const sent = chat.send(message, including ? page : null, host);
       setText('');
       setIncluded(null);
       await sent;
@@ -654,34 +677,38 @@ function Composer({
       onText={setText}
       placeholder={t('chat.placeholder')}
       offer={
-        page && (
-          <button
-            type="button"
-            aria-pressed={including}
-            onClick={() => setIncluded(including ? null : page.pageId)}
-            className={cn(
-              'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
-              including
-                ? 'border-primary bg-primary/10 font-bold text-primary'
-                : 'text-muted-foreground hover:bg-accent active:tint-strong',
-            )}
-          >
-            <FileText className="size-3.5 shrink-0" strokeWidth={1.75} />
-            <span className="truncate">
-              <Trans
-                t={t}
-                i18nKey={including ? 'chat.including' : 'chat.include'}
-                components={{ title: <Name>{page.title}</Name> }}
-              />
-            </span>
-          </button>
-        )
+        <>
+          <StatusFailed />
+          {changed && <AiWhere host={host} />}
+          {page && (
+            <button
+              type="button"
+              aria-pressed={including}
+              onClick={() => setIncluded(including ? null : page.pageId)}
+              className={cn(
+                'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
+                including
+                  ? 'border-primary bg-primary/10 font-bold text-primary'
+                  : 'text-muted-foreground hover:bg-accent active:tint-strong',
+              )}
+            >
+              <FileText className="size-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">
+                <Trans
+                  t={t}
+                  i18nKey={including ? 'chat.including' : 'chat.include'}
+                  components={{ title: <Name>{page.title}</Name> }}
+                />
+              </span>
+            </button>
+          )}
+        </>
       }
       error={error}
       working={running || starting || taken}
       running={running}
       disabled={disabled}
-      canSend={!disabled && !busy && text.trim() !== ''}
+      canSend={!disabled && !held && !busy && text.trim() !== ''}
       onSend={() => void send()}
       onStop={() => chat.stop()}
     />

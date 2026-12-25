@@ -8,7 +8,7 @@
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { QueryObserver, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AiMessage, AiSession } from '@wikistow/client';
+import type { AiFailure, AiMessage, AiSession } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
 import {
@@ -90,6 +90,33 @@ export const aiStatusOptions = (tools: PagesTools) => ({
 });
 
 /**
+ * After a reply failed as `changed`, the AI status is read again, as the
+ * web's `useProviderShown`: `reading` from the refusal until it has been, for
+ * Send to wait, and `changed` once the chat shows another host than the one
+ * refused, for the message box to say where messages go now.
+ */
+export function useProviderChanged(failure: AiFailure | null, host: string) {
+  const queries = useQueryClient();
+  const refused = failure?.code === 'changed' ? failure : null;
+  // The refusal the status was read again for.
+  const [readFor, setReadFor] = useState<AiFailure | null>(null);
+  useEffect(() => {
+    if (!refused) return;
+    let gone = false;
+    void queries.invalidateQueries({ queryKey: ['ai-status'] }).then(() => {
+      if (!gone) setReadFor(refused);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [refused, queries]);
+  return {
+    reading: refused !== null && readFor !== refused,
+    changed: refused !== null && refused.host !== host,
+  };
+}
+
+/**
  * Assistant, in the page's "…" menu, when the server has AI, as the web's
  * page header has it. Opening it needs the connection.
  */
@@ -126,21 +153,8 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
   const headerHeight = useHeaderHeight();
   const { words, ctx } = tools;
   const w = words.assistant;
-  const status = useQuery(aiStatusOptions(tools));
+  const { data, error, stale } = useAiStatus(tools);
   const chat = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.chatOf(ctx));
-  const data = status.data;
-  // Read before this phone's own AI settings save, or while one goes, the
-  // status may name the provider the save replaced (#1422): it is read again
-  // once no save goes, here, as the save's own reload may have gone to the
-  // query client a lock since replaced. What it said stays shown meanwhile.
-  useSyncExternalStore(aiProvider.subscribe, aiProvider.generation);
-  const current = data !== undefined && aiProvider.holds(data.generation);
-  const queries = useQueryClient();
-  useEffect(
-    // Reading only when it asks (`refetch`): a failed read waits for Try again.
-    () => keepCurrent(new QueryObserver(queries, { ...aiStatusOptions(tools), enabled: false })),
-    [queries, tools],
-  );
   // The page it was opened from, by its title only while the phone trusts
   // what it did as that was checked: after a narrowing, neither offered nor
   // sent by it (#1479).
@@ -169,7 +183,7 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
       testID="assistant"
     >
       {/* What the server last said: a refresh that fails meanwhile, as offline, takes nothing away. */}
-      {!data && status.error ? (
+      {!data && error ? (
         <View style={parts.screen}>
           <Problem>{w.statusFailed}</Problem>
         </View>
@@ -186,11 +200,7 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
           chat={chat}
           // The provider may have changed since: nothing more is sent while the
           // server is asked again, nor after it failed to say.
-          stale={
-            status.isError || status.isFetching || !current
-              ? { failed: status.isError && !status.isFetching, retry: () => void status.refetch() }
-              : null
-          }
+          stale={stale}
           provider={data}
           page={page}
           navigation={navigation}
@@ -322,7 +332,34 @@ export function startChat(
 type Provider = { host: string; model: string; generation: number };
 
 /** The AI status being read again, or failed to be, with how to try again. */
-type Stale = { failed: boolean; retry: () => void } | null;
+export type Stale = { failed: boolean; retry: () => void } | null;
+
+/**
+ * The server's AI status for a screen with a conversation, and whether it is
+ * `stale`: being read again, or couldn't be. The provider may have changed
+ * since, so nothing is sent then.
+ */
+export function useAiStatus(tools: PagesTools) {
+  const status = useQuery(aiStatusOptions(tools));
+  const data = status.data;
+  // Read before this phone's own AI settings save, or while one goes, the
+  // status may name the provider the save replaced (#1422): it is read again
+  // once no save goes, here, as the save's own reload may have gone to the
+  // query client a lock since replaced. What it said stays shown meanwhile.
+  useSyncExternalStore(aiProvider.subscribe, aiProvider.generation);
+  const current = data !== undefined && aiProvider.holds(data.generation);
+  const queries = useQueryClient();
+  useEffect(
+    // Reading only when it asks (`refetch`): a failed read waits for Try again.
+    () => keepCurrent(new QueryObserver(queries, { ...aiStatusOptions(tools), enabled: false })),
+    [queries, tools],
+  );
+  const stale: Stale =
+    status.isError || status.isFetching || !current
+      ? { failed: status.isError && !status.isFetching, retry: () => void status.refetch() }
+      : null;
+  return { data, error: status.error, stale };
+}
 
 function Conversation({
   tools,
@@ -596,6 +633,7 @@ function Messages({
   const trustNow = useTrustNow(tools.ctx);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const results = lib.toolResults(ai.messages);
+  const { reading, changed } = useProviderChanged(ai.failure, host);
   const links = useReplyLinks(tools, state, openPage);
   const approve = (ids: number[]) =>
     void chat.approve(ids, (pageId) =>
@@ -696,8 +734,10 @@ function Messages({
         page={page}
         replying={ai.status === 'running'}
         applying={state.applying}
-        disabled={state.phase !== 'ready' || stale !== null}
+        disabled={state.phase !== 'ready' || stale !== null || reading}
         stale={stale}
+        changed={changed}
+        host={host}
         at={at}
       />
     </>
@@ -966,6 +1006,8 @@ function Composer({
   applying,
   disabled,
   stale,
+  changed,
+  host,
   at,
 }: {
   tools: PagesTools;
@@ -975,6 +1017,10 @@ function Composer({
   applying: boolean;
   disabled: boolean;
   stale: Stale;
+  /** The provider isn't the one a message was refused for: where messages go is said again. */
+  changed: boolean;
+  /** The AI provider's, as shown: a message goes nowhere else (#1415). */
+  host: string;
   at: number;
 }) {
   const parts = useParts();
@@ -1010,7 +1056,7 @@ function Composer({
     setError(null);
     setStarting(true);
     try {
-      const sent = chat.send(message, including ? page : null);
+      const sent = chat.send(message, including ? page : null, host);
       setText('');
       setIncluding(false);
       await sent;
@@ -1049,6 +1095,7 @@ function Composer({
           </Text>
         </Pressable>
       )}
+      {changed && <Line muted>{filled(w.disclosureWhere, { host })}</Line>}
       {stale?.failed && (
         <View style={styles.aboutLine}>
           <View style={styles.grow}>
@@ -1072,7 +1119,7 @@ function Composer({
         <TextInput
           testID="assistant-message"
           accessibilityLabel={w.message}
-          style={styles.input}
+          style={[styles.input, changed && styles.shorter]}
           value={text}
           onChangeText={(typed) => {
             // Typing is someone using the app, for locking when idle.
@@ -1162,6 +1209,8 @@ const useStyles = themed((colors) => ({
   },
   including: { borderColor: colors.primary },
   sendLine: { flexDirection: 'row', alignItems: 'flex-end', gap: space.small },
+  // Beside the line on where messages go now, so Send stays above the keyboard.
+  shorter: { maxHeight: 80 },
   input: {
     flex: 1,
     minHeight: 40,

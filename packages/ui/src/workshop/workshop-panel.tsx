@@ -17,6 +17,8 @@ import { cn } from '@/lib/utils';
 import { chatStore, useChatStore } from '../ai/chat';
 import { useWide } from '../ai/chat-column';
 import { toolResults } from '../ai/chat-model';
+import { aiFailureOf } from '../ai/failure';
+import { StatusFailed, useProviderShown } from '../ai/provider-shown';
 import { ChatComposer, ToolCallLine } from '../ai/chat-composer';
 import { NO_LINKS, ReplyText } from '../ai/reply-text';
 import { errorMessage } from '../errors';
@@ -25,18 +27,26 @@ import { openWorkshop } from './drafts';
 import type { WorkshopChat } from './workshop-chat';
 import { ErrorLine } from '@/components/use-action';
 
-/** Where a workshop's conversation goes, for anyone about to send one. */
+/** Where a workshop's conversation goes. */
+function WorkshopWhere({ host }: { host: string }) {
+  const { t } = useT('plugins');
+  return (
+    <p className="text-sm wrap-anywhere text-muted-foreground">
+      <Trans
+        t={t}
+        i18nKey="workshop.disclosure"
+        components={{ 1: <strong className="text-foreground">{host}</strong> }}
+      />
+    </p>
+  );
+}
+
+/** Where a workshop's conversation goes, and what is kept of it, for anyone about to send one. */
 export function WorkshopDisclosure({ host }: { host: string }) {
   const { t } = useT('plugins');
   return (
     <div className="grid gap-1.5 text-sm text-muted-foreground">
-      <p>
-        <Trans
-          t={t}
-          i18nKey="workshop.disclosure"
-          components={{ 1: <strong className="text-foreground">{host}</strong> }}
-        />
-      </p>
+      <WorkshopWhere host={host} />
       <p>{t('workshop.disclosureKept')}</p>
     </div>
   );
@@ -55,6 +65,7 @@ export function WorkshopConversation({
   provider: { host: string; model: string };
 }) {
   const { t } = useT('plugins');
+  const { t: settings } = useT('settings');
   const { session } = chat;
   const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
   const ai = useSyncExternalStore(subscribe, session.state);
@@ -66,6 +77,7 @@ export function WorkshopConversation({
   // Below the column's width the conversation is a sheet over the preview: this closes it.
   const sheet = !useWide();
   const end = useRef<HTMLDivElement>(null);
+  const { held, changed } = useProviderShown(ai.failure, provider.host);
   // Braces: Chromium's scrollIntoView now answers a promise, which isn't a cleanup.
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
@@ -79,7 +91,9 @@ export function WorkshopConversation({
           <Puzzle className="mr-1 inline size-3.5" strokeWidth={1.75} />
           <strong className="text-foreground">{t('workshop.title')}</strong>
         </span>
-        <span>{t('workshop.provider', { model: provider.model, host: provider.host })}</span>
+        <span className="wrap-anywhere">
+          {t('workshop.provider', { model: provider.model, host: provider.host })}
+        </span>
         <span className="ml-auto flex gap-3">
           {(!onWorkshop || sheet) && (
             <Link
@@ -182,7 +196,7 @@ export function WorkshopConversation({
             {t('workshop.stopped')}
           </p>
         )}
-        <ErrorLine error={ai.failure?.message} />
+        <ErrorLine error={ai.failure && aiFailureOf(settings, ai.failure)} />
         {keeping.status === 'stale' && (
           <p role="alert" className="text-xs text-destructive">
             {t('workshop.stale')}
@@ -191,7 +205,13 @@ export function WorkshopConversation({
         <ErrorLine error={keeping.problem} className="text-xs" />
         <div ref={end} />
       </div>
-      <Composer chat={chat} running={ai.status === 'running'} />
+      <Composer
+        chat={chat}
+        host={provider.host}
+        running={ai.status === 'running'}
+        held={held}
+        changed={changed}
+      />
     </div>
   );
 }
@@ -274,7 +294,22 @@ function Reply({
 }
 
 /** The message box, offering to copy the page on screen into the preview. */
-function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
+function Composer({
+  chat,
+  host,
+  running,
+  held,
+  changed,
+}: {
+  chat: WorkshopChat;
+  /** The AI provider's, as shown: a message goes nowhere else. */
+  host: string;
+  running: boolean;
+  /** Nothing goes until the server's AI status is read again (`useProviderShown`). */
+  held: boolean;
+  /** The provider isn't the one a message was refused for: where messages go is said again. */
+  changed: boolean;
+}) {
   const { t } = useT('plugins');
   const { page } = useChatStore();
   const [text, setText] = useState('');
@@ -282,12 +317,12 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const send = async () => {
     const message = text.trim();
-    if (!message || running) return;
+    if (!message || running || held) return;
     setError(null);
     setText('');
     setCopied(null);
     try {
-      await chat.send(message);
+      await chat.send(message, host);
     } catch (caught) {
       setText(message);
       setError(caught instanceof Error ? caught.message : t('workshop.notSent'));
@@ -309,33 +344,37 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
       onText={setText}
       placeholder={t('workshop.placeholder')}
       offer={
-        page && (
-          <button
-            type="button"
-            disabled={copied === page.pageId}
-            onClick={() => void copy()}
-            className={cn(
-              'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
-              copied === page.pageId
-                ? 'border-primary bg-primary/10 font-bold text-primary'
-                : 'text-muted-foreground hover:bg-accent active:tint-strong',
-            )}
-          >
-            <Copy className="size-3.5 shrink-0" strokeWidth={1.75} />
-            <span className="truncate">
-              <Trans
-                t={t}
-                i18nKey={copied === page.pageId ? 'workshop.offerCopied' : 'workshop.offer'}
-                components={{ 1: <Name>{page.title}</Name> }}
-              />
-            </span>
-          </button>
-        )
+        <>
+          <StatusFailed />
+          {changed && <WorkshopWhere host={host} />}
+          {page && (
+            <button
+              type="button"
+              disabled={copied === page.pageId}
+              onClick={() => void copy()}
+              className={cn(
+                'flex w-fit max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
+                copied === page.pageId
+                  ? 'border-primary bg-primary/10 font-bold text-primary'
+                  : 'text-muted-foreground hover:bg-accent active:tint-strong',
+              )}
+            >
+              <Copy className="size-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">
+                <Trans
+                  t={t}
+                  i18nKey={copied === page.pageId ? 'workshop.offerCopied' : 'workshop.offer'}
+                  components={{ 1: <Name>{page.title}</Name> }}
+                />
+              </span>
+            </button>
+          )}
+        </>
       }
       error={error}
       working={running}
       running={running}
-      canSend={text.trim() !== ''}
+      canSend={!held && text.trim() !== ''}
       onSend={() => void send()}
       onStop={() => chat.stop()}
     />

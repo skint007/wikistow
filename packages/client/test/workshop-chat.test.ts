@@ -85,7 +85,7 @@ describe('WorkshopChat', () => {
     chat.subscribe(() => seen.push(chat.clearing()));
     const clearing = chat.clear();
     expect(chat.clearing()).toBe(true);
-    await expect(chat.send('Make it blue')).rejects.toThrow('stillWriting');
+    await expect(chat.send('Make it blue', 'ai.test')).rejects.toThrow('stillWriting');
     land();
     await clearing;
     expect(chat.clearing()).toBe(false);

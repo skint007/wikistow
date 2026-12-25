@@ -20,7 +20,7 @@ import { eventLines, jsonLines } from './json-lines.ts';
  *   ]);
  *   const session = createAiSession({ dispatcher: tools, system: '…' });
  *   session.subscribe(() => render(session.state()));
- *   await session.send('Find my notes on backups');
+ *   await session.send('Find my notes on backups', { host: status.host });
  *   session.stop();   // ends the reply; nothing that arrives later runs
  *   session.close();  // also forgets the conversation
  */
@@ -92,19 +92,26 @@ export function aiDispatcher(tools: readonly AiTool[]): AiDispatcher {
 
 /**
  * Why a reply failed. The provider's own reasons (`AiProviderFailure`), and
- * this side's: `off` (the server has no AI), `signed-out`, `busy` (this
+ * this side's: `off` (the server has no AI), `changed` (its provider isn't
+ * the one the person was shown, so nothing went to it), `signed-out`, `busy` (this
  * account's AI rate limit), `network` (no answer from WikiStow's server, or
  * it broke off), and `step-limit` (the model kept calling tools).
  */
 export type AiFailureCode =
   | aiRoutes.AiProviderFailure
   | 'off'
+  | 'changed'
   | 'signed-out'
   | 'busy'
   | 'network'
   | 'step-limit';
 
-export type AiFailure = { code: AiFailureCode; message: string };
+export type AiFailure = {
+  code: AiFailureCode;
+  message: string;
+  /** For `changed`, the host the person was shown, which the server no longer uses. */
+  host?: string;
+};
 
 const ASK = 'Ask the person who runs your WikiStow server to check';
 
@@ -126,6 +133,8 @@ export function aiFailureMessage(code: AiFailureCode, detail?: string): string {
       return `The AI provider couldn’t answer.${said}`;
     case 'off':
       return 'AI isn’t set up on this server.';
+    case 'changed':
+      return 'This server’s AI provider changed, so nothing was sent to the new one. Check where messages go now: your next message sends this conversation there.';
     case 'signed-out':
       return 'Your session ended. Sign in again to use the assistant.';
     case 'busy':
@@ -196,6 +205,7 @@ export function createAiSession({
   // One model request: stream the reply into the conversation as it comes.
   async function step(
     signal: AbortSignal,
+    host: string | undefined,
   ): Promise<{ toolCalls: AiToolCall[]; finish: AiFinishReason } | AiFailure | null> {
     const fail = (code: AiFailureCode, detail?: string) => ({
       code,
@@ -208,6 +218,7 @@ export function createAiSession({
         credentials: 'same-origin',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
+          ...(host === undefined ? {} : { host }),
           ...(system === undefined ? {} : { system }),
           messages: [...state.messages],
           tools: [...dispatcher.definitions],
@@ -221,6 +232,7 @@ export function createAiSession({
       const body = ApiErrorBody.safeParse(await response.json().catch(() => null));
       const code = body.success ? body.data.error.code : null;
       if (code === 'ai-off') return fail('off');
+      if (code === 'ai-changed') return { ...fail('changed'), ...(host !== undefined && { host }) };
       if (code === 'unauthenticated' || code === 'account-suspended') return fail('signed-out');
       if (code === 'rate-limited') return fail('busy');
       if (code === 'payload-too-large') return fail('too-long');
@@ -295,8 +307,14 @@ export function createAiSession({
      * between steps, until it finishes, fails, is stopped, or reaches the
      * step limit. Resolves when the reply ends; the outcome is in `state()`.
      * Throws for empty `text`, or while a reply is still being written.
+     *
+     * `host` is the provider's, as the person was shown it when they sent
+     * `text`. It goes with every request this makes, tool steps included, so
+     * the server refuses one it would forward elsewhere: the reply then
+     * fails as `changed`. The app reads the server's AI status again and
+     * shows it before the person sends more.
      */
-    async send(text: string): Promise<void> {
+    async send(text: string, { host }: { host?: string } = {}): Promise<void> {
       if (state.status === 'closed') throw new Error('This conversation is closed');
       if (text.trim() === '') throw new Error('There is nothing to send');
       if (current) throw new Error('A reply is still being written');
@@ -316,7 +334,7 @@ export function createAiSession({
             update({ failure: { code: 'step-limit', message: aiFailureMessage('step-limit') } });
             return;
           }
-          const outcome = await step(signal);
+          const outcome = await step(signal, host);
           if (signal.aborted || outcome === null) return;
           if ('code' in outcome) {
             settle();
