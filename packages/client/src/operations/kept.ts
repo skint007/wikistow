@@ -22,7 +22,7 @@ import { CryptoError } from '../errors.ts';
 import { parseMetadata } from '../metadata.ts';
 import { Format, parsePayload, type PagePayload } from '../payload.ts';
 import { RegionJson } from '../regions.ts';
-import { keptSealer, type KeptSealer, type KeptStore } from '../kept-store.ts';
+import { keptSealer, listOrFail, type KeptSealer, type KeptStore } from '../kept-store.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
 import { fetchRevisions, pageLabels, type PageRef, type Wanted } from './pages.ts';
@@ -710,7 +710,7 @@ export class KeptContent {
     for (const spaceId of this.#spaces.keys()) named.add(name(spaceItem(spaceId)));
     for (const revisionId of this.#versions.keys()) named.add(name(versionItem(revisionId)));
     for (const blobHash of this.#blobs) named.add(name(blobItem(blobHash)));
-    const unnamed = (await this.store.items.list())
+    const unnamed = (await listOrFail(this.store.items))
       .map((item) => item.name)
       .filter((item) => !named.has(item));
     if (unnamed.length > 0 && !this.#closed) await this.store.items.remove(unnamed);
@@ -763,7 +763,7 @@ export class KeptContent {
     let there = true;
     try {
       sealed = await this.store.items.read(name);
-      if (!sealed) there = (await this.store.items.list()).some((item) => item.name === name);
+      if (!sealed) there = (await listOrFail(this.store.items)).some((item) => item.name === name);
     } catch (error) {
       throw new KeptReadFailed({ cause: error });
     }

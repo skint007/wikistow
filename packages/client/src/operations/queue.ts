@@ -26,7 +26,7 @@ import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
 import { CryptoError } from '../errors.ts';
 import { newId } from '../ids.ts';
-import type { KeptItems, KeptSealer, KeptStore } from '../kept-store.ts';
+import { listOrFail, type KeptItems, type KeptSealer, type KeptStore } from '../kept-store.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -1126,15 +1126,12 @@ export class OfflineQueue {
     return this.#entries({ lenient: true });
   }
 
-  // Every entry, in the order made. One that can't be read for now, or a
-  // queue that can't be listed, fails the lot (`QueueReadFailed`), unless
-  // `lenient`.
+  // Every entry, in the order made. One that can't be read for now fails
+  // the lot (`QueueReadFailed`), unless `lenient`.
   async #entries({ lenient = false } = {}): Promise<QueueEntry[]> {
-    const items = await this.#store.queue.list().catch((cause: unknown) => {
-      if (lenient) return [];
-      throw new QueueReadFailed({ cause });
-    });
-    const names = items.map((item) => item.name).filter((name) => name.startsWith(ENTRY));
+    const names = (await this.#store.queue.list())
+      .map((item) => item.name)
+      .filter((name) => name.startsWith(ENTRY));
     const entries = await Promise.all(
       names.map((name) => (lenient ? orNone(this.#read(name)) : this.#read(name))),
     );
@@ -3810,7 +3807,7 @@ export class OfflineQueue {
   async bases(pages: Iterable<PageId>): Promise<Map<PageId, RevisionId | 'unread'>> {
     const { queue } = this.#store;
     const names = () =>
-      queue.list().then(
+      listOrFail(queue).then(
         (items) => new Set(items.map((item) => item.name).filter((n) => n.startsWith(ENTRY))),
         () => null,
       );

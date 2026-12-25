@@ -427,7 +427,10 @@ function bridgeItems(bridge: DesktopBridge, folder: KeptFolder): KeptItems {
     read: (name) => bridge.keptItem(folder, name),
     write: (name, sealed) => bridge.keepItem(folder, name, sealed),
     remove: (names) => bridge.dropKeptItems(folder, [...names]),
-    list: () => bridge.keptItems(folder),
+    // What the app shows takes a folder that can't be listed for empty, as it
+    // always has; what lets go of anything asks `listOrFail` (#1552).
+    list: () => bridge.keptItems(folder).catch(() => []),
+    listOrFail: () => bridge.keptItems(folder),
   };
 }
 
@@ -436,7 +439,7 @@ function bridgeItems(bridge: DesktopBridge, folder: KeptFolder): KeptItems {
  * Without a trusted keyring, pages and what unlocking reads are kept only
  * in memory, until the app quits; the queue is kept on disk either way.
  */
-function desktopKeptStore(bridge: DesktopBridge, secure: boolean): KeptStore {
+export function desktopKeptStore(bridge: DesktopBridge, secure: boolean): KeptStore {
   const memory = memoryKeptStore();
   return {
     items: secure ? bridgeItems(bridge, 'kept') : memory.items,

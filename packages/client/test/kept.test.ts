@@ -422,6 +422,37 @@ describe('keeping pages for offline', () => {
     }
   }
 
+  it('lets nothing go while what’s kept is listed as nothing, as the desktop answers (#1552)', async () => {
+    const identity = person();
+    const memory = memoryKeptStore();
+    const { name } = keptSealer({ identity, installationId });
+    const spaceId = newId(SpaceId);
+    let fails = false;
+    const store: KeptStore = {
+      ...memory,
+      items: {
+        ...memory.items,
+        read: async (item) =>
+          fails && item === name(`space ${spaceId}`) ? null : memory.items.read(item),
+        list: async () => (fails ? [] : memory.items.list()),
+        listOrFail: async () => {
+          if (fails) throw new Error('Held by another program');
+          return memory.items.list();
+        },
+      },
+    };
+    const server = fakeServer(identity);
+    server.addPage(spaceId, 'Recipes');
+    const ctx = await session(identity, store);
+    const keep = () => keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    await keep();
+    const before = await names(memory);
+    fails = true;
+    await expect(keep()).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
+    await expect(ctx.keptContent?.collect()).resolves.toBeUndefined();
+    expect(await names(memory)).toEqual(before);
+  });
+
   it('a run that can’t read what’s kept leaves what the session has as it was (#1552)', async () => {
     const identity = person();
     const { held, store } = holding(memoryKeptStore());
@@ -523,6 +554,7 @@ describe('keeping pages for offline', () => {
     'reads as missing',
     'reads as missing once',
     'fails to be listed',
+    'is listed as nothing, as the desktop answers',
   ] as const) {
     it(`lets go of nothing a queued change that ${how} for now may need (#1552)`, async () => {
       const identity = person();
@@ -543,8 +575,14 @@ describe('keeping pages for offline', () => {
           },
           list: async () => {
             if (fails && how === 'fails to be listed') throw new Error('Held by another program');
-            return memory.queue.list();
+            return fails && how.startsWith('is listed as nothing') ? [] : memory.queue.list();
           },
+          ...(how.startsWith('is listed as nothing') && {
+            listOrFail: async () => {
+              if (fails) throw new Error('Held by another program');
+              return memory.queue.list();
+            },
+          }),
         },
       };
       const server = fakeServer(identity);
@@ -578,13 +616,6 @@ describe('keeping pages for offline', () => {
       ]);
       expect(next.keptContent?.hasVersion(draft.revisionId)).toBe(true);
       expect(next.keptContent?.hasVersion(taken.draft.revisionId)).toBe(false);
-      if (how === 'fails to be listed') {
-        // What shows the queue shows none of it, and what decides by it waits.
-        expect(await next.keptContent?.queue.entries()).toEqual([]);
-        await expect(next.keptContent?.queue.movesWaiting(spaceId)).rejects.toThrow(
-          'couldn’t be read',
-        );
-      }
       // Read again, and the change resolved, its base goes too.
       fails = false;
       await keep();

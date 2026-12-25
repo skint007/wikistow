@@ -17,7 +17,20 @@ export interface KeptItems {
   write(name: string, sealed: Uint8Array): Promise<void>;
   remove(names: readonly string[]): Promise<void>;
   list(): Promise<KeptItem[]>;
+  /**
+   * `list`, for a store whose `list` answers an empty list when it fails (the
+   * desktop's): this fails then. Asked through `listOrFail`.
+   */
+  listOrFail?(): Promise<KeptItem[]>;
 }
+
+/**
+ * What `items` holds, where a listing that failed must never read as empty:
+ * for the keeper, which lets go of what isn't there or isn't needed (#1552).
+ * What the app shows asks `list`.
+ */
+export const listOrFail = (items: Pick<KeptItems, 'list' | 'listOrFail'>): Promise<KeptItem[]> =>
+  items.listOrFail ? items.listOrFail() : items.list();
 
 /**
  * Unsealed items, by fixed names, which a device keeps for unlocking offline
