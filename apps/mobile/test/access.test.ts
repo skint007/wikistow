@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vite-plus/test';
-import type { ClientContext } from '@wikistow/client';
-import type { PageId, SpaceId } from '@wikistow/contracts';
+import {
+  generateIdentity,
+  IdentityId,
+  inTurn,
+  InstallationId,
+  keptOperations,
+  memoryKeptStore,
+  newId,
+  newPayload,
+  RevisionCache,
+  type ClientContext,
+} from '@wikistow/client';
+import { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import {
   accessOf,
   accessOfPage,
@@ -45,7 +56,7 @@ function keptWith(space: KeptSpace, bases: Map<PageId, string> = new Map()) {
     keepSpace: async (id: SpaceId, written: KeptSpace) => void spaces.set(id, written),
     // The versions changes waiting on this phone are based on.
     queue: { bases: async () => bases },
-    store: { exclusive: async <T>(work: () => Promise<T>) => work() },
+    store: { exclusive: inTurn(), queueExclusive: inTurn() },
     collect: async () => {},
   } as unknown as Kept;
   const ctx = { keptContent: kept } as unknown as ClientContext;
@@ -239,7 +250,9 @@ describe('access the server took away', () => {
         : plain(id, written);
     // Guarded before the keeper's run, as the phone's keeper source does.
     accessOf(kept);
-    const writing = kept.keepSpace(SPACE, await listedAfter());
+    const listing = await listedAfter();
+    // In the queue's turn, as the keeper writes every space.
+    const writing = kept.store.queueExclusive(() => kept.keepSpace(SPACE, listing));
     const answer = keepAccess(ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-1' });
     // The answer is held while the write is still under way.
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -273,5 +286,146 @@ describe('access the server took away', () => {
     await keepAccess(ctx, SPACE, SHARED, { refused: true });
     expect(ids()).toEqual([SHARED, OTHER]);
     expect(accessOfPage(ctx, SHARED)).toBeUndefined();
+  });
+});
+
+describe('a change being saved as what’s kept is written (#1594)', () => {
+  /** A page kept with its draft and publication, in a real store. */
+  async function keptPage() {
+    const store = memoryKeptStore();
+    const identity = generateIdentity({ kind: 'human', id: IdentityId.parse('phone-person') });
+    const installationId = newId(InstallationId);
+    const kept = await keptOperations.KeptContent.open(store, { identity, installationId });
+    const ctx = {
+      keptContent: kept,
+      identity,
+      installationId,
+      revisions: new RevisionCache(),
+    } as unknown as ClientContext;
+    const page = { spaceId: newId(SpaceId), pageId: newId(PageId) };
+    const draft = newId(RevisionId);
+    const published = newId(RevisionId);
+    const tree = {
+      space: null,
+      shares: [],
+      folders: [],
+      pages: [
+        {
+          id: page.pageId,
+          parentId: null,
+          permissionVersion: 1,
+          draftHead: draft,
+          publishedHead: published,
+          draftChanges: true,
+          position: null,
+        },
+      ],
+      agentActivity: null,
+    };
+    const versions = [draft, published].map((id) => ({
+      id,
+      files: ['a-file'],
+      images: [],
+      blobs: [],
+    }));
+    const write = (listedVersions = versions) =>
+      store.queueExclusive(() =>
+        kept.keepSpace(page.spaceId, {
+          listedAt: '2026-12-25T08:00:00.000Z',
+          tree,
+          pages: new Map([
+            [page.pageId, { pageId: page.pageId, opened: false, versions: listedVersions }],
+          ]),
+        }),
+      );
+    await write();
+    const save = () =>
+      kept.queue.saveDraft({
+        page,
+        basedOn: draft,
+        region: null,
+        payload: newPayload({ title: 'Mine', markdown: 'Mine' }),
+        seen: null,
+      });
+    /** `meanwhile` runs, as far as it can, as the change is written into the queue. */
+    const whileSaving = async (meanwhile: () => Promise<unknown>) => {
+      const queued = store.queue.write.bind(store.queue);
+      let land = () => {};
+      const landing = new Promise<void>((resolve) => (land = resolve));
+      const asked = new Promise<void>((resolve) => {
+        store.queue.write = async (name, sealed) => {
+          resolve();
+          await landing;
+          return queued(name, sealed);
+        };
+      });
+      const saving = save();
+      await asked;
+      const done = meanwhile();
+      // Long enough for a write that doesn't wait for the change.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      land();
+      await Promise.all([saving, done]);
+      store.queue.write = queued;
+    };
+    const versionsOf = () =>
+      kept.page(page.spaceId, page.pageId)?.versions.map((version) => version.id);
+    return { kept, ctx, page, draft, published, tree, save, whileSaving, versionsOf };
+  }
+
+  it('keeps its base as the server refuses the page', async () => {
+    const { kept, ctx, page, draft, whileSaving, versionsOf } = await keptPage();
+    await whileSaving(() => keepAccess(ctx, page.spaceId, page.pageId, { refused: true }));
+    expect(kept.space(page.spaceId)?.tree.pages).toEqual([]);
+    expect(versionsOf()).toEqual([draft]);
+  });
+
+  it('keeps its base as the server makes the person a reader', async () => {
+    const { ctx, page, draft, published, whileSaving, versionsOf } = await keptPage();
+    const answer = { refused: false as const, publishedHead: published };
+    await whileSaving(() => keepAccess(ctx, page.spaceId, page.pageId, answer));
+    expect(versionsOf()).toEqual([draft, published]);
+  });
+
+  it('keeps its base as the page is marked opened, or a file of it kept', async () => {
+    for (const how of ['marked', 'a file'] as const) {
+      const { kept, ctx, page, draft, whileSaving, versionsOf } = await keptPage();
+      await whileSaving(() =>
+        Promise.all([
+          keepAccess(ctx, page.spaceId, page.pageId, { refused: true }),
+          how === 'marked'
+            ? kept.markOpened(page)
+            : kept.attachmentOpened(page, 'a-file', new Uint8Array([1])),
+        ]),
+      );
+      expect(versionsOf()).toEqual([draft]);
+    }
+  });
+
+  it('keeps its base as a change before it is resolved', async () => {
+    const { kept, ctx, page, draft, save, whileSaving, versionsOf } = await keptPage();
+    await save();
+    await keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    await kept.queue.discard({ kind: 'page', id: page.pageId });
+    await whileSaving(() => changeResolved(ctx, page.spaceId, page.pageId));
+    expect(versionsOf()).toEqual([draft]);
+  });
+
+  it('the keeper, in the queue’s turn already, writes its spaces', async () => {
+    const { kept, ctx, page, draft, tree, save, versionsOf } = await keptPage();
+    await save();
+    await keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    await keptOperations.keep(ctx, {
+      scope: 'every',
+      spaces: [page.spaceId],
+      source: {
+        spaces: () => Promise.reject(new Error('Not asked')),
+        tree: async () => ({ ...tree, pages: [] }),
+        versions: async () => new Map(),
+        blob: () => Promise.reject(new Error('Not asked')),
+      },
+    });
+    expect(kept.space(page.spaceId)?.tree.pages).toEqual([]);
+    expect(versionsOf()).toEqual([draft]);
   });
 });
