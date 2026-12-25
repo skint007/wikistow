@@ -146,50 +146,78 @@ export async function changeResolved(
   });
 }
 
+/** What this session holds of the server's answers, beside what's kept. */
+type Held = {
+  access: Map<PageId, Access>;
+  /** `work` on what's kept of the space, once its writes before are done. */
+  inTurn: <T>(spaceId: SpaceId, work: () => Promise<T>) => Promise<T>;
+  /** Write a space as the answers allow, keeping `bases` (`allowed`). Only from within `inTurn`. */
+  write: (spaceId: SpaceId, space: KeptSpace, bases: Bases) => Promise<void>;
+};
+type Bases = NonNullable<Parameters<typeof allowed>[3]>;
+
 /** For each session's kept content, what the server answered of its pages. */
-const answered = new WeakMap<Kept, Map<PageId, Access>>();
+const answered = new WeakMap<Kept, Held>();
 
 /**
  * What the server answered of the session's pages, applied to every write
  * of what's kept from now on, until a tree asked for after it is written.
- * Every write is made in the queue's own turn (`KeptContent.keepSpace`), so
- * what queued changes are based on, read here, holds until the space is
- * written.
+ * Called before the keeper's first run too, so a write it has under way is
+ * known when an answer comes (`keepAccess`).
  */
-export function accessOf(kept: Kept): Map<PageId, Access> {
-  let found = answered.get(kept);
+export const accessOf = (kept: Kept): Map<PageId, Access> => heldOf(kept).access;
+
+function heldOf(kept: Kept): Held {
+  const found = answered.get(kept);
   if (found) return found;
   const access = new Map<PageId, Access>();
-  answered.set(kept, access);
-  const write = kept.keepSpace.bind(kept);
-  kept.keepSpace = async (spaceId, space) => {
-    const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
-    // What changes waiting on this phone are based on, kept for them.
-    const bases = access.size > 0 ? await kept.queue.bases(access.keys()) : new Map();
-    const shown = allowed(spaceId, space, access, bases);
-    await write(spaceId, shown.space);
-    for (const pageId of shown.superseded) {
-      // Unless answered again meanwhile.
-      const held = access.get(pageId);
-      if (held && held.spaceId === spaceId && held.at < listedAt) access.delete(pageId);
-    }
+  const plain = kept.keepSpace.bind(kept);
+  const last = new Map<SpaceId, Promise<unknown>>();
+  const held: Held = {
+    access,
+    inTurn: (spaceId, work) => {
+      const done = (last.get(spaceId) ?? Promise.resolve()).then(work);
+      const settled = done.catch(() => {});
+      last.set(spaceId, settled);
+      return done;
+    },
+    write: async (spaceId, space, bases) => {
+      const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
+      const shown = allowed(spaceId, space, access, bases);
+      await plain(spaceId, shown.space);
+      for (const pageId of shown.superseded) {
+        // Unless answered again meanwhile.
+        const each = access.get(pageId);
+        if (each && each.spaceId === spaceId && each.at < listedAt) access.delete(pageId);
+      }
+    },
   };
-  return access;
+  answered.set(kept, held);
+  // Called in the queue's own turn (`KeptContent.keepSpace`), so what queued
+  // changes are based on holds until the space is written.
+  kept.keepSpace = (spaceId, space) =>
+    held.inTurn(spaceId, async () => {
+      // What changes waiting on this phone are based on, kept for them.
+      const bases = access.size > 0 ? await kept.queue.bases(access.keys()) : new Map();
+      await held.write(spaceId, space, bases);
+    });
+  return held;
 }
 
 /**
  * Hold what the server answered of a page against every write of what's
  * kept (`accessOf`), and write it at once if what's kept shows otherwise,
- * as soon as the server answered, not in the keeper's turn: a lock
- * meanwhile would close what's kept before the write. In the queue's own
- * turn, which the keeper holds only as it writes a space, so a change being
- * saved lands first and its base stays (#1594). A refused page goes
+ * as soon as the server answered, in no turn but the space's own: a lock
+ * meanwhile would close what's kept before the write. A refused page goes
  * from its space; a reader's page keeps only the publication the server
  * names now. So a later session, opened offline before the keeper runs,
  * doesn't show what the server took away, and a keeper run already under
- * way doesn't write it back. Held until the keeper writes the space from a
- * tree asked for after, or the server opens the page to an editor again
- * (`accessRestored`). `at` is when the server answered.
+ * way doesn't write it back. Which version a change waiting here is based on
+ * can be told only in the queue's turn, as one may be being saved: so the
+ * first write hides the page and keeps its drafts, listed nowhere, and those
+ * no change needs go in that turn (#1594). Held until the keeper writes the
+ * space from a tree asked for after, or the server opens the page to an
+ * editor again (`accessRestored`). `at` is when the server answered.
  */
 export async function keepAccess(
   ctx: ClientContext,
@@ -200,18 +228,18 @@ export async function keepAccess(
 ): Promise<void> {
   const kept = ctx.keptContent;
   if (!kept || kept.closed) return;
-  const access = accessOf(kept);
+  const { access, inTurn, write } = heldOf(kept);
   const before = access.get(pageId);
   // An answer from before the one held changes nothing.
   if (before && before.at > at) return;
   access.set(pageId, { ...change, spaceId, at });
-  // A write under way took what's kept before the answer: its turn is over
-  // by this one, which puts right what it wrote.
-  await kept.store.queueExclusive(async () => {
-    if (kept.closed) return;
+  // After a write under way, which took what's kept before the answer: what
+  // it commits is put right.
+  const hidden = await inTurn(spaceId, async () => {
+    if (kept.closed) return false;
     const space = kept.space(spaceId);
     const listed = space?.tree.pages.find((page) => page.id === pageId);
-    if (!space || !listed) return;
+    if (!space || !listed) return false;
     const versions = space.pages.get(pageId)?.versions ?? [];
     const differs = change.refused
       ? true
@@ -219,14 +247,21 @@ export async function keepAccess(
         listed.draftChanges ||
         listed.publishedHead !== change.publishedHead ||
         versions.some((version) => version.id !== change.publishedHead);
-    if (differs) await kept.keepSpace(spaceId, space);
+    if (!differs) return false;
+    await write(spaceId, space, new Map([...access.keys()].map((id) => [id, 'unread'])));
+    return true;
+  });
+  if (!hidden) return;
+  await kept.store.queueExclusive(async () => {
+    const space = kept.closed ? undefined : kept.space(spaceId);
+    if (space) await kept.keepSpace(spaceId, space);
   });
 }
 
 /** What the server answered of the page, held against what's kept. */
 export function accessOfPage(ctx: ClientContext, pageId: PageId): Access | undefined {
   const kept = ctx.keptContent;
-  return kept ? answered.get(kept)?.get(pageId) : undefined;
+  return kept ? answered.get(kept)?.access.get(pageId) : undefined;
 }
 
 /**
@@ -235,7 +270,7 @@ export function accessOfPage(ctx: ClientContext, pageId: PageId): Access | undef
  */
 export function accessRestored(ctx: ClientContext, pageId: PageId, at: number = tick()): boolean {
   const kept = ctx.keptContent;
-  const access = kept ? answered.get(kept) : undefined;
+  const access = kept ? answered.get(kept)?.access : undefined;
   const held = access?.get(pageId);
   if (!access || !held || held.at > at) return false;
   return access.delete(pageId);

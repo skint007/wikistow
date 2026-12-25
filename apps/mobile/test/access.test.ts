@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   generateIdentity,
   IdentityId,
@@ -240,11 +240,14 @@ describe('access the server took away', () => {
     // The write takes a moment, as a file write does.
     const plain = kept.keepSpace.bind(kept);
     let finish = () => {};
+    let began = () => {};
+    const begun = new Promise<void>((resolve) => (began = resolve));
     let slow = true;
     kept.keepSpace = (id, written) =>
       slow
         ? new Promise<void>((resolve) => {
             slow = false;
+            began();
             finish = () => void plain(id, written).then(resolve);
           })
         : plain(id, written);
@@ -253,6 +256,8 @@ describe('access the server took away', () => {
     const listing = await listedAfter();
     // In the queue's turn, as the keeper writes every space.
     const writing = kept.store.queueExclusive(() => kept.keepSpace(SPACE, listing));
+    // It took what the answer is against before the answer came.
+    await begun;
     const answer = keepAccess(ctx, SPACE, SHARED, { refused: false, publishedHead: 'pub-1' });
     // The answer is held while the write is still under way.
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -378,6 +383,32 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     await whileSaving(() => keepAccess(ctx, page.spaceId, page.pageId, { refused: true }));
     expect(kept.space(page.spaceId)?.tree.pages).toEqual([]);
     expect(versionsOf()).toEqual([draft]);
+  });
+
+  it('hides a refused page before the queue’s turn comes, for a lock meanwhile', async () => {
+    const { kept, ctx, page, draft, versionsOf } = await keptPage();
+    // Another change holds the queue's turn, as while a large file is written.
+    let done = () => {};
+    const busy = kept.store.queueExclusive(() => new Promise<void>((resolve) => (done = resolve)));
+    const answer = keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    await vi.waitFor(() => expect(kept.space(page.spaceId)?.tree.pages).toEqual([]));
+    // Whether a change needs its draft isn't known yet.
+    expect(versionsOf()).toEqual([draft]);
+    kept.close();
+    done();
+    await Promise.all([busy, answer]);
+    // The next session, opened offline, doesn't list it.
+    const next = await keptOperations.KeptContent.open(kept.store, {
+      identity: ctx.identity,
+      installationId: ctx.installationId,
+    });
+    expect(next.space(page.spaceId)?.tree.pages).toEqual([]);
+  });
+
+  it('lets go of the drafts of a refused page no change needs, in the queue’s turn', async () => {
+    const { ctx, page, versionsOf } = await keptPage();
+    await keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    expect(versionsOf()).toBeUndefined();
   });
 
   it('keeps its base as the server makes the person a reader', async () => {
