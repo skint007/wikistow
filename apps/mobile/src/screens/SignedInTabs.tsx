@@ -20,7 +20,7 @@ import {
 import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
 import { recheckOnNarrowing } from '../trust-checked';
-import { AccessChanged } from './access-changed';
+import { AccessChanged, refreshAccess } from './access-changed';
 import { followRefusals } from '../own-refusals';
 import { followTrees } from '../space-refusals';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
@@ -667,25 +667,13 @@ export function SignedInTabs({
     [keeper, given.ctx],
   );
   // Whom the phone trusts changed, as after a decline: as the web's `refreshAccess`.
-  const accessChanged = useCallback(() => {
-    given.ctx.revisions.clear();
-    index.reset();
-    // A keeper run under way ends with the revisions it read; this runs it again.
-    keeper.changed(given.ctx);
-    // A page not on screen goes, as the web drops revisions not shown: reopened, it is read again
-    // under the changed pins. One on screen loads again, and shows nothing it checked before
-    // till then (#1348, `trust-checked.ts`).
-    // Not one a screen still reads, as its page's basis (#1298), which no fetch brings back.
-    queries.removeQueries({
-      queryKey: ['page'],
-      type: 'inactive',
-      predicate: (query) => query.getObserversCount() === 0,
-    });
-    void queries.cancelQueries().then(() => queries.invalidateQueries());
-  }, [given.ctx, index, keeper, queries]);
+  const accessChanged = useCallback(
+    () => refreshAccess(given.ctx, keeper, queries),
+    [given.ctx, keeper, queries],
+  );
   // Whom the phone trusts narrowed, here or merged from another device:
   // the pages on screen are checked again (#1348).
-  // Search's index is built afresh first, as after a decline here: what a
+  // Search's index is built afresh first, here and nowhere else (#1561): what a
   // page's references and tables show of other pages comes from it.
   useEffect(
     () =>

@@ -145,8 +145,8 @@ export function FollowDetails({
   const owed: OwedDecline = { id, keyHash: follow.to.keyHash };
   const settle = () => queries.invalidateQueries({ queryKey: FOLLOWS });
   // What was opened under the key declined is read again under the changed
-  // pins, as the web's `refreshAccess`: the revisions, Search's index, what's
-  // kept, and the tabs' lists.
+  // pins, as the web's `refreshAccess`: the revisions, what's kept, and the
+  // tabs' lists. Search's index was built afresh as the decline landed.
   const refresh = () => {
     if (accessChanged) accessChanged();
     else {
