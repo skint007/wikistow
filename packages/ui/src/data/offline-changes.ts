@@ -167,9 +167,9 @@ function persist() {
  * Load the tree again for a change queued. A load of a tree shown already
  * starts over, reading the queue afresh. A first load, which an invalidation
  * joins, may have read the queue before the change, so while the tree is
- * shown, another follows it (#1592), one for every change heard meanwhile.
- * Never cancelled (`invalidateAfresh`), which would fail whoever awaits the
- * tree, as a copy does (`fetchQuery`).
+ * shown, another follows it (#1592), shared by all the changes heard during
+ * the first. That first load isn't cancelled (`invalidateAfresh`), which
+ * would fail whoever awaits it, as a copy does (`fetchQuery`).
  */
 async function treeQueued(
   queryClient: QueryClient,
