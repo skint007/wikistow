@@ -20,7 +20,6 @@ import {
   newPayload,
   pageOperations,
   PageId,
-  queueOperations,
   searchOperations,
   refusing,
   RevisionCache,
@@ -142,7 +141,13 @@ function fakeServer(identity: PrivateIdentity) {
         const pages = trees.get(spaceId);
         if (!pages) return null;
         return {
-          space: null,
+          space: {
+            id: spaceId,
+            role: 'editor',
+            canPublish: true,
+            permissionVersion: 1,
+            metadata: null,
+          },
           shares: [],
           folders: [],
           pages: structuredClone(pages),
@@ -499,6 +504,10 @@ describe('keeping pages for offline', () => {
       const later = await session(identity, store);
       expect(later.keptContent?.hasVersion(draft.revisionId)).toBe(true);
       expect(await later.keptContent?.blob(draft.blobHash)).not.toBeNull();
+      // Kept for the change alone: a space gone or closed shows no page of it.
+      const shown = () => keptOperations.keptPageInfo(later, pageId);
+      if (what === 'listed again') expect(shown().role).toBeDefined();
+      else expect(shown).toThrow(keptOperations.NotKept);
 
       // Resolved, the next run lets it go.
       const entry = await ctx.keptContent?.queue.entry(pageId);
@@ -541,6 +550,7 @@ describe('keeping pages for offline', () => {
       const server = fakeServer(identity);
       const spaceId = newId(SpaceId);
       const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+      const taken = server.addPage(spaceId, 'Taken away');
       const ctx = await session(identity, store);
       const keep = () => keptOperations.keep(ctx, { scope: 'every', source: server.source });
       await keep();
@@ -551,28 +561,30 @@ describe('keeping pages for offline', () => {
         payload: newPayload({ title: 'Mine', markdown: 'Mine' }),
         seen: null,
       });
-      server.saveDraft(spaceId, pageId, 'Theirs');
+      // Someone saves a newer draft, and takes another page away.
+      const theirs = server.saveDraft(spaceId, pageId, 'Theirs');
+      server.trees.set(
+        spaceId,
+        (server.trees.get(spaceId) ?? []).filter((page) => page.id !== taken.pageId),
+      );
       fails = true;
       await expect(keep()).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
+      // What the server says is kept: nothing taken away shows, even in a
+      // session opened before a run can read the queue. Nothing goes yet.
+      const next = await session(identity, store);
+      const { tree } = next.keptContent?.space(spaceId) ?? {};
+      expect(tree && next.keptContent?.shownPages(tree).map((page) => page.draftHead)).toEqual([
+        theirs,
+      ]);
+      expect(() => keptOperations.keptPageInfo(next, taken.pageId)).toThrow(keptOperations.NotKept);
+      expect(next.keptContent?.hasVersion(taken.draft.revisionId)).toBe(true);
+      expect(next.keptContent?.hasVersion(draft.revisionId)).toBe(true);
       fails = false;
       await keep();
       expect(ctx.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+      expect(ctx.keptContent?.hasVersion(taken.draft.revisionId)).toBe(false);
     });
   }
-
-  it('says a write that couldn’t read the queue failed so, as the phone’s reads it again (#1552)', async () => {
-    const identity = person();
-    const server = fakeServer(identity);
-    server.addPage(newId(SpaceId), 'Recipes');
-    const ctx = await session(identity, memoryKeptStore());
-    if (!ctx.keptContent) throw new Error('Nothing is kept');
-    ctx.keptContent.keepSpace = async () => {
-      throw new queueOperations.QueueReadFailed();
-    };
-    await expect(
-      keptOperations.keep(ctx, { scope: 'every', source: server.source }),
-    ).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
-  });
 
   it('keeps a file and marks a page opened while another space can’t be read (#1552)', async () => {
     const identity = person();
@@ -736,17 +748,16 @@ describe('keeping pages for offline', () => {
       const space = keptSealer({ identity, installationId }).name(`space ${spaceId}`);
       if (when === 'its space can’t be read') held.names.add(space);
       const keepSpace = kept.keepSpace.bind(kept);
-      // As the phone's, which reads the queue again first (`accessOf`).
       if (when !== 'its space can’t be read') {
         kept.keepSpace = async () => {
-          throw new queueOperations.QueueReadFailed();
+          throw new Error('It couldn’t be read or written');
         };
       }
       const opened = utf8('opened here');
       const opening = kept.attachmentOpened({ spaceId, pageId }, draft.blobHash, opened);
       if (early) {
         await opening;
-        await expect(keep()).rejects.toBeInstanceOf(keptOperations.KeptReadFailed);
+        await expect(keep()).rejects.toThrow('couldn’t be read');
       } else await expect(opening).rejects.toThrow('couldn’t be read');
 
       held.names.clear();

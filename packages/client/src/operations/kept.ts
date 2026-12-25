@@ -26,7 +26,7 @@ import { keptSealer, type KeptSealer, type KeptStore } from '../kept-store.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
 import { fetchRevisions, pageLabels, type PageRef, type Wanted } from './pages.ts';
-import { OfflineQueue, QueueReadFailed, readListed, sealQueueAgain } from './queue.ts';
+import { OfflineQueue, readListed, sealQueueAgain } from './queue.ts';
 import { sharedWithMe, type SharedItem } from './sharing.ts';
 import type { LoadedMetadata, OpenedRevision } from './records.ts';
 import { unreachable } from './search.ts';
@@ -873,9 +873,10 @@ const CHUNK = 100;
  *
  * Runs with nothing else changing what's kept (`KeptStore.exclusive`). Stops
  * with `KeepingStopped` if the vault locks, access changes (the revision
- * cache is cleared) or `signal` aborts, with `KeptReadFailed` if what's kept,
- * or a change queued, can't be read for now, and with the server's error if
- * a request fails; what it kept by then stays. Does nothing without
+ * cache is cleared) or `signal` aborts, with `KeptReadFailed` if what's kept
+ * can't be read for now, and with the server's error if a request fails;
+ * what it kept by then stays. One that couldn't read a change queued ends
+ * so too, once done, having let no version go: the next lets go. Does nothing without
  * `ctx.keptContent`.
  */
 export async function keep(
@@ -911,23 +912,27 @@ export async function keep(
     // queued changes need, each with only the version its change is based on.
     // Read in the queue's own turn, held until the space is written, so a
     // change saved while the server was asked counts (#1553). Nothing in
-    // `write` may ask the server: a change being saved waits for it.
-    const holdingBases = async (spaceId: SpaceId, write: (needed: KeptPage[]) => Promise<void>) => {
-      const written = kept.store.queueExclusive(async () => {
-        const bases = await kept.queue.bases();
+    // `write` may ask the server: a change being saved waits for it. A change
+    // that can't be read for now stops nothing the server says, as a page
+    // taken away: every version kept stays, for a run that can read it (#1552).
+    let unread: KeptReadFailed | null = null;
+    const holdingBases = (spaceId: SpaceId, write: (needed: KeptPage[]) => Promise<void>) =>
+      kept.store.queueExclusive(async () => {
+        const bases = await kept.queue.bases().catch((cause: unknown) => {
+          unread = new KeptReadFailed({ cause });
+          return null;
+        });
         live();
         const before = [...(kept.space(spaceId)?.pages.values() ?? [])];
         const needed = before.flatMap((page) => {
-          const base = bases.get(page.pageId);
-          const versions = page.versions.filter((version) => version.id === base);
+          const base = bases?.get(page.pageId);
+          const versions = bases
+            ? page.versions.filter((version) => version.id === base)
+            : page.versions;
           return versions.length > 0 ? [{ ...page, versions }] : [];
         });
         await write(needed);
       });
-      await written.catch((error: unknown) => {
-        throw error instanceof QueueReadFailed ? new KeptReadFailed({ cause: error }) : error;
-      });
-    };
     const letGo = (spaceId: SpaceId) =>
       holdingBases(spaceId, (needed) => letGoOf(kept, spaceId, needed));
     let ids: SpaceId[];
@@ -985,18 +990,21 @@ export async function keep(
     }
     live();
     await kept.collect();
+    if (unread) throw unread;
   });
 }
 
 /**
  * Let go of a space no longer listed, or closed to this person, but for
- * the pages `needed` by changes queued for them, kept as they were.
+ * the pages `needed` by changes queued for them, listed nowhere, so none
+ * opens as if the person still had the space.
  */
 async function letGoOf(kept: KeptContent, spaceId: SpaceId, needed: KeptPage[]) {
   const space = kept.space(spaceId);
   if (!space || needed.length === 0) return kept.dropSpace(spaceId);
   const pages = new Map(needed.map((page) => [page.pageId, page]));
-  await kept.keepSpace(spaceId, { ...space, pages });
+  const tree = { space: null, shares: [], folders: [], pages: [], agentActivity: null };
+  await kept.keepSpace(spaceId, { listedAt: new Date().toISOString(), tree, pages });
 }
 
 /** Each of `pages`' heads kept, those not kept yet opened and kept with their images. */
