@@ -35,70 +35,61 @@ export async function listedNow<T extends object>(
 }
 
 /**
- * `space` as the answers in `access` allow, and the answers a tree asked
- * for after them shows the server's word on, to let go of. An answer holds
- * against a tree from before it, as a keeper run already under way writes,
- * and against what's kept: a refused page goes from the tree and its pages,
- * a reader's page keeps no draft, and only the publication the server named.
- * The version a change waiting on this phone is based on (`bases`) stays,
- * with its files, out of the tree, as the keeper keeps it (ADR 0009,
- * decision 3): saved as a new page, the change takes them with it. For a
- * page whose change can't be read for now (`'unread'`), every version but
- * the publication `space` lists stays so, as a draft is based on a draft,
- * for a later run of the keeper to let go of (#1552).
+ * `space` as the answers in `access` allow, the pages listed otherwise than
+ * their answer (`hidden`), and the answers a tree asked for after them shows
+ * the server's word on, to let go of. An answer holds against a tree from
+ * before it, as a keeper run already under way writes, and against what's
+ * kept: a refused page goes from the tree, and of a reader's page the tree
+ * lists only the publication the server named. The page's drafts stay, listed
+ * nowhere: a change waiting on this phone, or being saved into the queue just
+ * now, may be based on any of them (#1594), as a draft is based on a draft,
+ * never a publication. The keeper's next run, over a listing asked for after,
+ * lets go of those no change needs (ADR 0009, decision 3).
  */
 export function allowed(
   spaceId: SpaceId,
   space: KeptSpace,
   access: ReadonlyMap<PageId, Access>,
-  bases: ReadonlyMap<PageId, string> = new Map(),
-): { space: KeptSpace; superseded: PageId[] } {
+): { space: KeptSpace; hidden: PageId[]; superseded: PageId[] } {
   const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
   const superseded: PageId[] = [];
+  const hidden: PageId[] = [];
   const publications = new Set<string | null>(space.tree.pages.map((page) => page.publishedHead));
-  const isBase = (pageId: PageId, versionId: string) =>
-    bases.get(pageId) === 'unread' ? !publications.has(versionId) : bases.get(pageId) === versionId;
   const holding = new Map<PageId, Access>();
   for (const [pageId, each] of access) {
     if (each.spaceId !== spaceId) continue;
     if (each.at < listedAt) superseded.push(pageId);
     else holding.set(pageId, each);
   }
-  if (holding.size === 0) return { space, superseded };
+  if (holding.size === 0) return { space, hidden, superseded };
   const pages = new Map(space.pages);
+  for (const [pageId, held] of holding) {
+    const kept = pages.get(pageId);
+    if (!kept) continue;
+    const versions = kept.versions.filter(
+      (version) =>
+        !publications.has(version.id) || (!held.refused && version.id === held.publishedHead),
+    );
+    if (held.refused && versions.length === 0) pages.delete(pageId);
+    else pages.set(pageId, { ...kept, versions });
+  }
   const tree = {
     ...space.tree,
     pages: space.tree.pages.flatMap((page) => {
       const held = holding.get(page.id);
       if (!held) return [page];
-      const kept = pages.get(page.id);
       if (held.refused) {
-        const based = kept?.versions.filter((version) => isBase(page.id, version.id)) ?? [];
-        if (kept && based.length > 0) pages.set(page.id, { ...kept, versions: based });
-        else pages.delete(page.id);
+        hidden.push(page.id);
         return [];
       }
       const publishedHead = held.publishedHead as typeof page.publishedHead;
-      if (kept) {
-        const versions = kept.versions.filter(
-          (version) => version.id === publishedHead || isBase(page.id, version.id),
-        );
-        pages.set(page.id, { ...kept, versions });
+      if (page.draftHead !== null || page.draftChanges || page.publishedHead !== publishedHead) {
+        hidden.push(page.id);
       }
       return [{ ...page, draftHead: null, draftChanges: false, publishedHead }];
     }),
   };
-  // A refused page the tree no longer lists, kept for a change waiting
-  // on it: only its base while the change waits, and nothing once it's resolved.
-  for (const [pageId, held] of holding) {
-    if (!held.refused || tree.pages.some((page) => page.id === pageId)) continue;
-    const kept = pages.get(pageId);
-    if (!kept) continue;
-    const based = kept.versions.filter((version) => isBase(pageId, version.id));
-    if (based.length > 0) pages.set(pageId, { ...kept, versions: based });
-    else pages.delete(pageId);
-  }
-  return { space: { ...space, tree, pages }, superseded };
+  return { space: { ...space, tree, pages }, hidden, superseded };
 }
 
 /**
@@ -149,14 +140,13 @@ export async function changeResolved(
 /** What this session holds of the server's answers, beside what's kept. */
 type Held = {
   access: Map<PageId, Access>;
-  /** Pages answered for as a write read the queue, which kept their drafts. */
-  late: Set<PageId>;
+  /** Pages a write hid, with their space, whose drafts wait for the keeper's next run. */
+  hidden: Map<PageId, SpaceId>;
   /** `work` on what's kept of the space, once its writes before are done. */
   inTurn: <T>(spaceId: SpaceId, work: () => Promise<T>) => Promise<T>;
-  /** Write a space as the answers allow, keeping `bases` (`allowed`). Only from within `inTurn`. */
-  write: (spaceId: SpaceId, space: KeptSpace, bases: Bases) => Promise<void>;
+  /** Write a space as the answers allow. Only from within `inTurn`. */
+  write: (spaceId: SpaceId, space: KeptSpace) => Promise<void>;
 };
-type Bases = Map<PageId, string>;
 
 /** For each session's kept content, what the server answered of its pages. */
 const answered = new WeakMap<Kept, Held>();
@@ -173,44 +163,37 @@ function heldOf(kept: Kept): Held {
   const found = answered.get(kept);
   if (found) return found;
   const access = new Map<PageId, Access>();
+  const hidden = new Map<PageId, SpaceId>();
   const plain = kept.keepSpace.bind(kept);
   const last = new Map<SpaceId, Promise<unknown>>();
   const held: Held = {
     access,
-    late: new Set(),
+    hidden,
     inTurn: (spaceId, work) => {
       const done = (last.get(spaceId) ?? Promise.resolve()).then(work);
-      const settled = done.catch(() => {});
-      last.set(spaceId, settled);
+      last.set(
+        spaceId,
+        done.catch(() => {}),
+      );
       return done;
     },
-    write: async (spaceId, space, bases) => {
+    write: async (spaceId, space) => {
       const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
-      const shown = allowed(spaceId, space, access, bases);
+      const shown = allowed(spaceId, space, access);
       await plain(spaceId, shown.space);
+      for (const pageId of shown.hidden) hidden.set(pageId, spaceId);
       for (const pageId of shown.superseded) {
         // Unless answered again meanwhile.
         const each = access.get(pageId);
-        if (each && each.spaceId === spaceId && each.at < listedAt) access.delete(pageId);
+        if (each && each.spaceId === spaceId && each.at < listedAt) {
+          access.delete(pageId);
+          hidden.delete(pageId);
+        }
       }
     },
   };
   answered.set(kept, held);
-  // Called in the queue's own turn (`KeptContent.keepSpace`), so what queued
-  // changes are based on holds until the space is written.
-  kept.keepSpace = (spaceId, space) =>
-    held.inTurn(spaceId, async () => {
-      // What changes waiting on this phone are based on, kept for them. A page
-      // answered for as they are read wasn't asked about: any of its drafts may be.
-      const known = [...access.keys()];
-      const bases: Bases = new Map(known.length > 0 ? await kept.queue.bases(known) : []);
-      for (const pageId of access.keys()) {
-        if (known.includes(pageId)) continue;
-        bases.set(pageId, 'unread');
-        held.late.add(pageId);
-      }
-      await held.write(spaceId, space, bases);
-    });
+  kept.keepSpace = (spaceId, space) => held.inTurn(spaceId, () => held.write(spaceId, space));
   return held;
 }
 
@@ -222,14 +205,11 @@ function heldOf(kept: Kept): Held {
  * from its space; a reader's page keeps only the publication the server
  * names now. So a later session, opened offline before the keeper runs,
  * doesn't show what the server took away, and a keeper run already under
- * way doesn't write it back. Which version a change waiting here is based on
- * can be told only in the queue's turn, as one may be being saved, and that
- * may take a while to come: so the page's drafts stay, listed nowhere, for
- * the keeper's next run to let go of those no change needs (#1594). Held
- * until the keeper writes the space from a tree asked for after, or the
- * server opens the page to an editor again (`accessRestored`). `at` is when
- * the server answered. True if it left the page's drafts for that run, which
- * the caller asks for.
+ * way doesn't write it back. Held until the keeper writes the space from a
+ * tree asked for after, or the server opens the page to an editor again
+ * (`accessRestored`). `at` is when the server answered. True if the page's
+ * drafts were left, listed nowhere (`allowed`), for the keeper's next run to
+ * let go of: the caller asks for one.
  */
 export async function keepAccess(
   ctx: ClientContext,
@@ -240,29 +220,36 @@ export async function keepAccess(
 ): Promise<boolean> {
   const kept = ctx.keptContent;
   if (!kept || kept.closed) return false;
-  const { access, late, inTurn, write } = heldOf(kept);
+  const { access, hidden, inTurn, write } = heldOf(kept);
   const before = access.get(pageId);
   // An answer from before the one held changes nothing.
   if (before && before.at > at) return false;
   access.set(pageId, { ...change, spaceId, at });
-  // After a write under way, which took what's kept before the answer: what
-  // it commits is put right.
+  // After a write under way, which may have taken what's kept before the
+  // answer: what it commits is put right.
   return inTurn(spaceId, async () => {
     if (kept.closed) return false;
     const space = kept.space(spaceId);
-    const listed = space?.tree.pages.find((page) => page.id === pageId);
-    if (!space || !listed) return false;
-    // One listed so already keeps, beside that publication, only drafts a change
-    // may need: nothing to write, which another answer would wait behind.
-    const relisted =
-      change.refused ||
-      listed.draftHead !== null ||
-      listed.draftChanges ||
-      listed.publishedHead !== change.publishedHead;
-    if (!relisted) return late.delete(pageId);
-    await write(spaceId, space, new Map([...access.keys()].map((id) => [id, 'unread'])));
-    return true;
+    // Nothing to write if it is listed so already: another page's answer
+    // would wait behind it.
+    if (space && allowed(spaceId, space, access).hidden.includes(pageId)) {
+      await write(spaceId, space);
+    }
+    return hidden.delete(pageId);
   });
+}
+
+/**
+ * The spaces with drafts left by a write of a listing from before an answer
+ * (`allowed`), as the keeper's when the answer came during its run: for one
+ * more run, over a listing asked for since, to let go of them. Each is given
+ * once, so a space gone since isn't asked for at every run.
+ */
+export function takeHidden(ctx: ClientContext): SpaceId[] {
+  const hidden = ctx.keptContent && answered.get(ctx.keptContent)?.hidden;
+  const spaces = new Set(hidden?.values());
+  hidden?.clear();
+  return [...spaces];
 }
 
 /** What the server answered of the page, held against what's kept. */

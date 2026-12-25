@@ -11,7 +11,7 @@ import type { SeenRestore } from './restore-notice';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
-import { accessOf, listedNow } from './access';
+import { accessOf, takeHidden, listedNow } from './access';
 import { directoryNames } from './directory-names';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { PluginsOffHere } from './plugins-off-here';
@@ -461,6 +461,11 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
         source: listedSource(ctx),
         ...(onProgress && { onProgress }),
       });
+      // Drafts it left of a page the server answered for meanwhile (#1594).
+      const again = takeHidden(ctx);
+      if (again.length > 0) {
+        await keptOperations.keep(ctx, { scope, spaces: again, source: listedSource(ctx) });
+      }
       const kept = ctx.keptContent;
       if (spaces === 'all' || !kept || kept.closed) return;
       // A space shared, unshared or renamed names only itself in the tree's

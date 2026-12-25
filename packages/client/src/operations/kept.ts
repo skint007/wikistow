@@ -588,21 +588,19 @@ export class KeptContent {
     const keeping = this.store.exclusive(async () => {
       // As another tab may have kept more of the space meanwhile.
       await this.#reloadFor(page.spaceId);
-      await this.store.queueExclusive(async () => {
-        const space = this.#spaces.get(page.spaceId);
-        const kept = space?.pages.get(page.pageId);
-        if (!space || !kept) return;
-        const listing = kept.versions.filter(
-          (version) => version.files.includes(blobHash) && !version.blobs.includes(blobHash),
-        );
-        if (listing.length === 0) return;
-        if (!this.#blobs.has(blobHash)) await this.#writeBytes(blobItem(blobHash), blob);
-        const versions = kept.versions.map((version) =>
-          listing.includes(version) ? { ...version, blobs: [...version.blobs, blobHash] } : version,
-        );
-        const pages = new Map(space.pages).set(page.pageId, { ...kept, versions });
-        await this.keepSpace(page.spaceId, { ...space, pages });
-      });
+      const space = this.#spaces.get(page.spaceId);
+      const kept = space?.pages.get(page.pageId);
+      if (!space || !kept) return;
+      const listing = kept.versions.filter(
+        (version) => version.files.includes(blobHash) && !version.blobs.includes(blobHash),
+      );
+      if (listing.length === 0) return;
+      if (!this.#blobs.has(blobHash)) await this.#writeBytes(blobItem(blobHash), blob);
+      const versions = kept.versions.map((version) =>
+        listing.includes(version) ? { ...version, blobs: [...version.blobs, blobHash] } : version,
+      );
+      const pages = new Map(space.pages).set(page.pageId, { ...kept, versions });
+      await this.keepSpace(page.spaceId, { ...space, pages });
     });
     // Held only if it couldn't be kept: memory has room for few, and one
     // held takes the place of one no kept version names yet.
@@ -620,15 +618,13 @@ export class KeptContent {
     return this.store.exclusive(async () => {
       // As another tab may have kept more of the space meanwhile.
       await this.#reloadFor(page.spaceId);
-      return this.store.queueExclusive(async () => {
-        const space = this.#spaces.get(page.spaceId);
-        const kept = space?.pages.get(page.pageId);
-        if (!space || !kept) return false;
-        if (kept.opened) return true;
-        const pages = new Map(space.pages).set(page.pageId, { ...kept, opened: true });
-        await this.keepSpace(page.spaceId, { ...space, pages });
-        return true;
-      });
+      const space = this.#spaces.get(page.spaceId);
+      const kept = space?.pages.get(page.pageId);
+      if (!space || !kept) return false;
+      if (kept.opened) return true;
+      const pages = new Map(space.pages).set(page.pageId, { ...kept, opened: true });
+      await this.keepSpace(page.spaceId, { ...space, pages });
+      return true;
     });
   }
 
@@ -667,9 +663,7 @@ export class KeptContent {
    * Keep `space` as what's kept of `spaceId`, its versions and blobs written
    * first. Its tree is written without `draftRestored`, which only this
    * session holds (#978): a tab still on an older build reads what is kept
-   * strictly, and would let it all go. Only from within `queueExclusive`: the
-   * phone reads there what queued changes are based on, and keeps those
-   * versions with what it writes (`apps/mobile/src/access.ts`, #1594).
+   * strictly, and would let it all go.
    */
   async keepSpace(spaceId: SpaceId, space: KeptSpace): Promise<void> {
     const written = space.tree.pages.map((listed) => {
