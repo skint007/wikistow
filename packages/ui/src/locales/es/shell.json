@@ -143,6 +143,7 @@
       "request-timeout": "El servidor tardó demasiado, así que no se cambió nada. Inténtalo de nuevo.",
       "vault-missing": "Esta cuenta aún no tiene bóveda. Recarga para crear una.",
       "ai-off": "La IA no está configurada en este servidor.",
+      "ai-changed": "El proveedor de IA de este servidor cambió. Recarga para ver cuál usa ahora.",
       "draft-limit": "Ya tienes 10 borradores de plugins. Borra uno y vuelve a intentarlo.",
       "vault-exists": "Esta cuenta configuró su bóveda en otro sitio mientras tanto. Recarga y luego desbloquéala.",
       "stale-vault-version": "Tu bóveda cambió en otro sitio mientras tanto, así que no se cambió nada. Inténtalo de nuevo.",

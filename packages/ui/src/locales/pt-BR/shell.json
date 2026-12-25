@@ -143,6 +143,7 @@
       "request-timeout": "O servidor demorou demais, então nada foi alterado. Tente de novo.",
       "vault-missing": "Esta conta ainda não tem cofre. Recarregue para criar um.",
       "ai-off": "A IA não está configurada neste servidor.",
+      "ai-changed": "O provedor de IA deste servidor mudou. Recarregue para ver qual ele usa agora.",
       "draft-limit": "Você já tem 10 rascunhos de plugin. Apague um e tente de novo.",
       "vault-exists": "Esta conta configurou o cofre em outro lugar nesse meio-tempo. Recarregue e depois destranque.",
       "stale-vault-version": "Seu cofre mudou em outro lugar nesse meio-tempo, então nada foi alterado. Tente de novo.",

@@ -90,6 +90,82 @@ describe.each(['openai', 'anthropic'] as const)('the %s AI proxy', (style) => {
   });
 });
 
+// A message goes only to the provider its sender was shown, however late
+// the request or a save arrives (#1415).
+describe('a provider changed since the person was shown it', () => {
+  const other = createServer((req, res) => {
+    elsewhere.push(req.url ?? '');
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end('data: {"choices":[{"delta":{"content":"New"},"finish_reason":"stop"}]}\n\n');
+  });
+  const elsewhere: string[] = [];
+  let otherOrigin = '';
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+    otherOrigin = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+  });
+  afterAll(() => other.close());
+
+  /** An administrator on a server with AI, and how to save another provider there. */
+  async function world() {
+    const t = await app();
+    const admin = await signedInPerson(t, 'admin');
+    const save = async (baseUrl: string) => {
+      const saved = await admin.browser.request('/api/admin/settings/ai', {
+        method: 'PUT',
+        json: { style: 'openai', baseUrl, apiKey: KEY, model: 'test-model' },
+      });
+      expect(saved.status).toBe(200);
+    };
+    const shown = async () =>
+      ((await (await admin.browser.request('/api/ai')).json()) as { host: string }).host;
+    await save(origin);
+    seen.length = 0;
+    elsewhere.length = 0;
+    return { admin, save, shown };
+  }
+
+  it('gets nothing of a request on its way as it was saved', async () => {
+    const { admin, save, shown } = await world();
+    const host = await shown();
+    const session = createAiSession({
+      fetch: async (url, init) => {
+        // As a proxy holding the request until the save is done.
+        await save(otherOrigin);
+        return admin.browser.fetch(url, init);
+      },
+    });
+    await session.send(PROMPT, { host });
+    expect(session.state()).toMatchObject({ status: 'idle', failure: { code: 'changed', host } });
+    expect([seen, elsewhere]).toEqual([[], []]);
+
+    // Shown the new one, the person sends again, and it goes there.
+    const now = await shown();
+    expect(now).toBe(new URL(otherOrigin).host);
+    const again = createAiSession({ fetch: (url, init) => admin.browser.fetch(url, init) });
+    await again.send(PROMPT, { host: now });
+    expect(again.state().messages.at(-1)).toMatchObject({ role: 'assistant', text: 'New' });
+    expect(elsewhere).toHaveLength(1);
+  });
+
+  it('is an ordinary refusal, and an older app that names no provider is served', async () => {
+    const { admin, save, shown } = await world();
+    const host = await shown();
+    await save(otherOrigin);
+    const ask = (named: { host?: string }) =>
+      admin.browser.request('/api/ai/stream', {
+        method: 'POST',
+        json: { ...named, messages: [{ role: 'user', text: PROMPT }], tools: [] },
+      });
+    const refused = await ask({ host });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: { code: 'ai-changed' } });
+    expect(elsewhere).toEqual([]);
+    expect(await (await ask({})).text()).toContain('New');
+    expect(elsewhere).toHaveLength(1);
+  });
+});
+
 // Set on the admin page instead, the key is write-only, sealed at rest, and
 // used from the next request on.
 it('keeps a key saved on the admin page off the API and the database', async () => {

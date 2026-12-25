@@ -7,7 +7,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useIsFocused } from '@react-navigation/native';
 import type { AiMessage } from '@wikistow/client';
-import { useQuery } from '@tanstack/react-query';
 import {
   Fragment,
   memo,
@@ -33,7 +32,7 @@ import { activityText, failureText, outputText } from '../assistant';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import type { PhoneWorkshop } from '../workshop';
-import { aiStatusOptions } from './AssistantScreen';
+import { useAiStatus, useProviderChanged, type Stale } from './AssistantScreen';
 import type { PagesTools } from './PagesTab';
 import { Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
@@ -126,10 +125,10 @@ export function WorkshopChatScreen({ route, navigation, tools }: Props) {
   useEffect(() => {
     if (!open && focused) navigation.goBack();
   }, [open, focused, navigation]);
-  const status = useQuery(aiStatusOptions(tools));
+  const { data, stale } = useAiStatus(tools);
   if (!open) return null;
   const { phone, reopen } = open;
-  const provider = status.data?.enabled ? status.data : null;
+  const provider = data?.enabled ? data : null;
   return (
     <KeyboardAvoidingView
       style={styles.grow}
@@ -148,6 +147,8 @@ export function WorkshopChatScreen({ route, navigation, tools }: Props) {
         tools={tools}
         phone={phone}
         host={provider?.host ?? ''}
+        off={data?.enabled === false}
+        stale={stale}
         // The draft's screen opens it afresh: this conversation goes from the
         // open workshops, and the screen, once in front, goes back to it.
         onCleared={reopen}
@@ -160,11 +161,16 @@ function Conversation({
   tools,
   phone,
   host,
+  off,
+  stale,
   onCleared,
 }: {
   tools: PagesTools;
   phone: PhoneWorkshop;
   host: string;
+  /** The server has no AI now. */
+  off: boolean;
+  stale: Stale;
   onCleared: () => void;
 }) {
   const parts = useParts();
@@ -188,6 +194,7 @@ function Conversation({
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const links = useMemo(() => linksFor(tools), [tools]);
   const results = lib.toolResults(ai.messages);
+  const { reading, changed } = useProviderChanged(ai.failure, host);
   const clear = async () => {
     const agreed = await ask(w.clearTitle, w.clearNote, w.clear, w.cancel);
     if (!agreed) return;
@@ -277,6 +284,11 @@ function Conversation({
       <Composer
         tools={tools}
         phone={phone}
+        host={host}
+        off={off}
+        stale={stale}
+        reading={reading}
+        changed={changed}
         running={ai.status === 'running'}
         held={clearing || cleared}
       />
@@ -336,11 +348,24 @@ const Reply = memo(function Reply({
 function Composer({
   tools,
   phone,
+  host,
+  off,
+  stale,
+  reading,
+  changed,
   running,
   held,
 }: {
   tools: PagesTools;
   phone: PhoneWorkshop;
+  /** The AI provider's, as shown, or empty while it isn't: a message goes nowhere else (#1415). */
+  host: string;
+  off: boolean;
+  stale: Stale;
+  /** The server refused a message as its provider changed, and its AI status is being read again. */
+  reading: boolean;
+  /** The provider isn't the one a message was refused for: where messages go is said again. */
+  changed: boolean;
   running: boolean;
   /** Clear conversation is under way: nothing sent now would be kept. */
   held: boolean;
@@ -353,13 +378,15 @@ function Composer({
   const a = words.assistant;
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // No provider is shown, or it may have changed since.
+  const waits = stale !== null || reading || host === '';
   const send = async () => {
     const message = text.trim();
-    if (!message || running || held) return;
+    if (!message || running || held || waits) return;
     setError(null);
     setText('');
     try {
-      await phone.chat.send(message);
+      await phone.chat.send(message, host);
     } catch (caught) {
       // Back in the box, unless something new was typed meanwhile, which stays.
       setText((now) => (now.trim() === '' ? message : now));
@@ -368,6 +395,20 @@ function Composer({
   };
   return (
     <View style={styles.composer}>
+      {off && <Text style={parts.small}>{a.off}</Text>}
+      {changed && host !== '' && <Line muted>{filled(w.disclosure, { host })}</Line>}
+      {stale?.failed && (
+        <View style={parts.buttons}>
+          <View style={styles.grow}>
+            <Problem>{a.statusFailed}</Problem>
+          </View>
+          <SmallButton
+            testID="workshop-status-retry"
+            label={words.security.retry}
+            onPress={stale.retry}
+          />
+        </View>
+      )}
       {error ? <Problem>{error}</Problem> : null}
       {running && (
         <View style={parts.buttons} accessibilityLiveRegion="polite">
@@ -379,7 +420,7 @@ function Composer({
         <TextInput
           testID="workshop-message"
           accessibilityLabel={a.message}
-          style={styles.input}
+          style={[styles.input, changed && styles.shorter]}
           value={text}
           onChangeText={(typed) => {
             // Typing is someone using the app, for locking when idle.
@@ -397,7 +438,7 @@ function Composer({
           <SmallButton
             testID="workshop-send"
             label={a.send}
-            disabled={held || text.trim() === ''}
+            disabled={held || waits || text.trim() === ''}
             onPress={() => void send()}
           />
         )}
@@ -434,6 +475,8 @@ const useStyles = themed((colors) => ({
     backgroundColor: colors.background,
   },
   sendLine: { flexDirection: 'row', alignItems: 'flex-end', gap: space.small },
+  // Beside the line on where messages go now, so Send stays above the keyboard.
+  shorter: { maxHeight: 80 },
   input: {
     flex: 1,
     minHeight: 40,
