@@ -16,6 +16,18 @@ export function nameOf(typed: string): string | null {
 }
 
 /**
+ * What saving a folder's name as `typed` does, where its form last `shown`
+ * one name and the tree has it as `now`, as the web's form does (#1303):
+ * nothing where the person left it, or someone made it that already;
+ * `changed` where someone renamed it since, which the person hasn't seen,
+ * so it is shown before anything goes over it; else it saves.
+ */
+export function renameWay(typed: string, shown: string, now: string): 'done' | 'changed' | 'save' {
+  if (typed === shown || typed === now) return 'done';
+  return shown === now ? 'save' : 'changed';
+}
+
+/**
  * The name of `node` as the tree shows it now, or null where the tree no
  * longer lists it, as after access was taken away: nothing from before is
  * shown then. `unnamed` names what has no name it can show.

@@ -223,11 +223,11 @@ export function ManageSheet({
   const run = async (
     action: RunAction,
     typed?: string,
-    options: { dropChanges?: boolean } = {},
+    options: { dropChanges?: boolean; shown?: string } = {},
   ) => {
     switch (action) {
       case 'rename':
-        await act.renameFolder(here, acting, typed ?? '');
+        await act.renameFolder(here, acting, typed ?? '', options.shown ?? acting.name);
         break;
       case 'delete':
         await act.deleteNode(here, acting, options);

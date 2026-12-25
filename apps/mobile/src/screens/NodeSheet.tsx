@@ -5,7 +5,7 @@ import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { BottomSheet } from './bottom-sheet';
-import { failureText, type Acting } from './node-actions';
+import { failureText, Renamed, type Acting } from './node-actions';
 import { showNotice } from './Notice';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
@@ -108,8 +108,16 @@ export function NodeSheet({
    * to offer dropping them (`dropOffered`, #1341).
    */
   deleteKind: () => Promise<{ kind: 'trash' | 'made' | 'madeMoved'; drop: boolean }>;
-  /** Run an action; it throws what went wrong. A delete drops the page's changes waiting here with `dropChanges`. */
-  run: (action: RunAction, name?: string, options?: { dropChanges?: boolean }) => Promise<void>;
+  /**
+   * Run an action; it throws what went wrong. A delete drops the page's
+   * changes waiting here with `dropChanges`; a rename goes over the name
+   * the form last showed, `shown`, only.
+   */
+  run: (
+    action: RunAction,
+    name?: string,
+    options?: { dropChanges?: boolean; shown?: string },
+  ) => Promise<void>;
   /** Move to…, or Copy to… for `copy`, on their own screen. */
   moveTo: (copy: boolean) => void;
   /** Share… for a folder (#1260): its Share screen, as the web's folder menu opens it. */
@@ -124,6 +132,9 @@ export function NodeSheet({
   const { words } = tools;
   const [step, setStep] = useState<Step>(start === 'rename' ? 'rename' : 'actions');
   const [name, setName] = useState(folderName ?? '');
+  // The folder's name as Rename… last showed it, from when its form opened:
+  // someone's rename the tree loads meanwhile shows once Save meets it (#1303).
+  const [renaming, setRenaming] = useState(folderName ?? '');
   const [busy, setBusy] = useState(false);
   // What deleting does, once read; nothing is deleted until it is.
   const [kind, setKind] = useState<'trash' | 'made' | 'madeMoved' | null>(null);
@@ -154,7 +165,11 @@ export function NodeSheet({
       await run(
         action,
         typed,
-        action === 'delete' ? { dropChanges: dropOffered && dropChanges } : {},
+        action === 'delete'
+          ? { dropChanges: dropOffered && dropChanges }
+          : action === 'rename'
+            ? { shown: renaming }
+            : {},
       );
       if (!gone.current) close();
     } catch (error) {
@@ -168,6 +183,8 @@ export function NodeSheet({
         return;
       }
       if (gone.current) return;
+      // What was typed stays, and the next Save goes over the name now shown.
+      if (error instanceof Renamed) setRenaming(error.to);
       const text = failureText(tools, error);
       if (text === null) tools.signedOut();
       else setProblem(text);
@@ -183,6 +200,7 @@ export function NodeSheet({
     if (action === 'export' || action === 'import') return transfer(action);
     if (action === 'rename') {
       setName(folderName ?? '');
+      setRenaming(folderName ?? '');
       return setStep('rename');
     }
     if (action === 'delete') {
@@ -271,7 +289,7 @@ export function NodeSheet({
         {step === 'rename' && (
           <>
             <Text style={styles.title} accessibilityRole="header">
-              {filled(words.manage.renameTitle, { name: title })}
+              {filled(words.manage.renameTitle, { name: isolated(shown(renaming)) })}
             </Text>
             <Text style={styles.hint}>
               {words.manage.renameNote}

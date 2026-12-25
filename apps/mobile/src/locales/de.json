@@ -531,6 +531,7 @@
     "deleteMadeMoved": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg, mit allem, was darin erstellt wurde. Was du hineinverschoben hast, kommt in den Papierkorb.",
     "deleteButton": "In den Papierkorb",
     "changed": "Jemand hat das geändert, während du gearbeitet hast, deshalb wurde nichts geändert. Sieh es dir noch einmal an.",
+    "renameStale": "Jemand hat diesen Ordner inzwischen geändert, deshalb wurde nichts geändert. Speichere noch einmal, um ihn umzubenennen.",
     "gone": "Diese Seite oder dieser Ordner ist nicht mehr da.",
     "trashed": "„{{name}}“ in den Papierkorb verschoben.",
     "sorted": "„{{name}}“ nach Name sortiert.",

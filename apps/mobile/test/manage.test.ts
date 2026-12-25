@@ -10,6 +10,7 @@ import {
   moveRoute,
   offeredFor,
   ordersAt,
+  renameWay,
   spaceWaitsIn,
   topTransfers,
   waitingFor,
@@ -424,5 +425,22 @@ describe('nodeName', () => {
     expect(nodeName(home, at('p', 'page'), unnamed)).toBe('p');
     expect(nodeName(home, at('gone', 'page'), unnamed)).toBeNull();
     expect(nodeName(undefined, at('a', 'folder'), unnamed)).toBeNull();
+  });
+});
+
+describe('renameWay', () => {
+  it('goes over the name the form showed, and shows any other first (#1303)', () => {
+    expect(renameWay('Flower beds', 'Beds', 'Beds')).toBe('save');
+    expect(renameWay('Flower beds', 'Beds', 'Raised beds')).toBe('changed');
+    // Shown since, the next Save goes.
+    expect(renameWay('Flower beds', 'Raised beds', 'Raised beds')).toBe('save');
+    // The old name back, on purpose, once theirs was shown.
+    expect(renameWay('Beds', 'Raised beds', 'Raised beds')).toBe('save');
+  });
+
+  it('changes nothing where the name was left, or is that already', () => {
+    expect(renameWay('Beds', 'Beds', 'Beds')).toBe('done');
+    expect(renameWay('Beds', 'Beds', 'Raised beds')).toBe('done');
+    expect(renameWay('Raised beds', 'Beds', 'Raised beds')).toBe('done');
   });
 });
