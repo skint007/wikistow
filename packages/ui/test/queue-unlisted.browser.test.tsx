@@ -179,10 +179,10 @@ async function openDelete(ctx: ClientContext, made: PageId) {
     container.remove();
   });
   const dialog = () => document.querySelector('dialog')!;
-  const press = () =>
+  const press = (label: string) =>
     act(async () =>
       [...dialog().querySelectorAll('button')]
-        .find((button) => button.textContent === 'Move to trash')!
+        .find((button) => button.textContent === label)!
         .click(),
     );
   return { queryClient, done, show, press, said: () => dialog().textContent, container };
@@ -213,17 +213,18 @@ it('says a page goes for good before Delete drops it, though the queue was never
   await expect.poll(said).toContain(deleteNote({ made: false, offline: false }));
   // Its own entry can't be read either: nothing goes, and it says why.
   fails.read = true;
-  await press();
+  await press('Move to trash');
   await expect.poll(said).toContain('couldn’t be read just now');
   fails.read = false;
   // Nor now, before the person was told.
   fails.list = false;
-  await press();
+  await press('Move to trash');
   await expect.poll(said).toContain(deleteNote({ made: true, offline: false }));
   expect(said()).toContain('Press the button again');
   expect(await queue.entry(made)).not.toBeNull();
   expect(done).not.toHaveBeenCalled();
-  await press();
+  // The button no longer says the trash either (#1635).
+  await press('Delete for good');
   await expect.poll(() => done.mock.calls.length).toBe(1);
   expect(await queue.entry(made)).toBeNull();
 });

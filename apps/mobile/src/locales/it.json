@@ -532,7 +532,7 @@
     "deleteNote": "Finisce nel cestino con tutto ciò che contiene e ci resta per 30 giorni. Fino ad allora puoi ripristinarlo dal Cestino. Qualsiasi link pubblico verso di esso termina.",
     "deleteOffline": "Finisce nel cestino con tutto ciò che contiene e ci resta per 30 giorni. Fino ad allora puoi ripristinarlo dal Cestino. Qualsiasi link pubblico verso di esso termina. Sei offline: finirà nel cestino appena tornerai online.",
     "deleteMade": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con tutto ciò che contiene.",
-    "deleteMadeMoved": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con ciò che vi è stato creato. Ciò che vi hai spostato finisce nel cestino.",
+    "deleteMadeMoved": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con tutto ciò che contiene che non è mai stato inviato. Ciò che il server ha già finisce nel cestino.",
     "madeHere": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre. Premi di nuovo il pulsante per eliminarlo.",
     "deleteButton": "Sposta nel cestino",
     "changed": "Qualcuno ha cambiato questo mentre lavoravi, quindi non è cambiato nulla. Ricontrolla.",

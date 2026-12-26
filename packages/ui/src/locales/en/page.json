@@ -522,9 +522,10 @@
       "trash": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends.",
       "trashOffline": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends. You’re offline: it goes to the trash once you’re back online.",
       "made": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it.",
-      "madeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with what was made in it. What you moved into it goes to the trash."
+      "madeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it that was never sent. What the server already has goes to the trash."
     },
     "button": "Move to trash",
+    "buttonForGood": "Delete for good",
     "madeHere": "It was made on this device and isn’t sent yet, so it goes for good. Press the button again to delete it."
   },
   "detach": {

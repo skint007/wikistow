@@ -532,7 +532,7 @@
     "deleteNote": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends.",
     "deleteOffline": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends. You’re offline: it goes to the trash once you’re back online.",
     "deleteMade": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it.",
-    "deleteMadeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with what was made in it. What you moved into it goes to the trash.",
+    "deleteMadeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it that was never sent. What the server already has goes to the trash.",
     "madeHere": "It was made on this device and isn’t sent yet, so it goes for good. Press the button again to delete it.",
     "deleteButton": "Move to trash",
     "changed": "Someone changed this while you were working, so nothing changed. Look again.",
