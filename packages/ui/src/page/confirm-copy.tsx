@@ -10,7 +10,7 @@ import { useAvailability } from '../shell/availability';
 import { fillOrder } from '../shell/tree-order';
 import { formatLocale, useT } from '../i18n';
 import { PLAIN, useClient } from '../vault/store';
-import { spacesQuery, treeQuery } from '../data/queries';
+import { fetchLatest, spacesQuery, treeQuery } from '../data/queries';
 import { isStale } from '../sharing/messages';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { copyMessage, FinishUnknown, PagesRefused } from './messages';
@@ -171,14 +171,18 @@ export function ConfirmCopy({
       // A whole space copied into a folder with an order of its own: its
       // top goes last there, in the order shown, as one item would.
       if (node === null) {
-        const there = await queryClient.fetchQuery(treeQuery(ctx, spaceId));
-        await fillOrder(ctx, {
-          tree: there,
-          spaceId,
-          parentId: chosen.place.parentId,
-          offline: availability.offline,
-          waiting: availability.waiting,
-        }).catch(() => {});
+        // It is made by now, so a tree that can't be read isn't its failure (#1606).
+        await fetchLatest(queryClient, treeQuery(ctx, spaceId))
+          .then((there) =>
+            fillOrder(ctx, {
+              tree: there,
+              spaceId,
+              parentId: chosen.place.parentId,
+              offline: availability.offline,
+              waiting: availability.waiting,
+            }),
+          )
+          .catch(() => {});
       }
       // Both trees, before opening what it made there.
       await refreshCopied(queryClient, ctx, confirmed, made);

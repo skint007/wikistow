@@ -21,7 +21,7 @@ import { copyNode, moveNode } from '../commands/page-commands';
 import { requirementsHere } from '../commands/ui-commands';
 import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
-import { refreshAccess, spacesQuery, trashQuery, treeQuery } from '../data/queries';
+import { fetchLatest, refreshAccess, spacesQuery, trashQuery, treeQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { UnreadableCommentFix } from '../comments/unreadable';
 import { isStale, unreadableCommentMessage } from '../sharing/messages';
@@ -656,6 +656,8 @@ export async function landWhereDropped(
 /**
  * A copy just made in this space, dropped on a line there: it goes there
  * too, in the tree as it is now with the copy in it (`landWhereDropped`).
+ * Nothing if that fails: the copy is made, so it stays where the server put
+ * it, with Undo, rather than said to have failed (#1606).
  */
 export async function landCopy(
   ctx: ClientContext,
@@ -672,22 +674,29 @@ export async function landCopy(
   },
 ): Promise<Landed | undefined> {
   if (before === undefined) return undefined;
-  const tree = await queryClient.fetchQuery(treeQuery(ctx, made.spaceId));
-  const where = { tree, spaceId: made.spaceId, parentId };
-  const landed = await landWhereDropped(ctx, availability, {
-    ...where,
-    nodeId: made.nodeId,
-    before,
-  });
-  if (landed) {
-    await writePositions(ctx, {
+  try {
+    // A load this joins may start over, as for a change in the offline queue.
+    const tree = await fetchLatest(queryClient, treeQuery(ctx, made.spaceId));
+    const where = { tree, spaceId: made.spaceId, parentId };
+    const landed = await landWhereDropped(ctx, availability, {
       ...where,
-      writes: [{ nodeId: made.nodeId, position: landed.position }],
-      offline: availability.offline,
-      waiting: availability.waiting,
+      nodeId: made.nodeId,
+      before,
     });
+    if (landed) {
+      await orRestore(landed, () =>
+        writePositions(ctx, {
+          ...where,
+          writes: [{ nodeId: made.nodeId, position: landed.position }],
+          offline: availability.offline,
+          waiting: availability.waiting,
+        }),
+      );
+    }
+    return landed;
+  } catch {
+    return undefined;
   }
-  return landed;
 }
 
 /** `undo`, then the order of the folder it went into as it was (`Landed`). */
