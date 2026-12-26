@@ -73,6 +73,8 @@ const stale = (error: unknown) =>
 export function failureText(tools: PagesTools, error: unknown): string | null {
   if (error instanceof ApiError && error.code === 'unauthenticated') return null;
   if (error instanceof Renamed) return tools.words.manage.renameStale;
+  // Told the trash, but it goes for good: nothing went, and Delete again asks saying so (#1618).
+  if (error instanceof tools.library.manage.DropsForGood) return tools.words.manage.madeHere;
   if (error instanceof Changed || stale(error)) return tools.words.manage.changed;
   if (error instanceof ApiError && error.code === 'not-found') return tools.words.manage.gone;
   if (error instanceof ApiError && error.code === 'forbidden') return tools.words.trash.forbidden;
@@ -177,11 +179,22 @@ export async function renameFolder(
 export async function deleteNode(
   here: Here,
   acting: Acting,
-  /**
-   * For a page with changes waiting here: drop them, as the person chose
-   * (`dropOffered`), rather than send them first, as the web's dialog offers.
-   */
-  { dropChanges = false }: { dropChanges?: boolean } = {},
+  {
+    dropChanges,
+    mayDrop,
+  }: {
+    /**
+     * For a page with changes waiting here: drop them, as the person chose
+     * (`dropOffered`), rather than send them first, as the web's dialog offers.
+     */
+    dropChanges: boolean;
+    /**
+     * Whether the person was told it goes for good. If not, one that would
+     * stays, and it fails (`DropsForGood`), to ask again saying so: what
+     * waits here may have been unreadable when asked (#1618).
+     */
+    mayDrop: boolean;
+  },
 ): Promise<void> {
   const { tools } = here;
   const began = tools.ctx.trust.narrowed;
@@ -191,6 +204,7 @@ export async function deleteNode(
     node: acting.kind,
     name: acting.name,
     dropChanges,
+    mayDrop,
   });
   await reload(here, acting.spaceId);
   if (deleted !== 'trashed') return;

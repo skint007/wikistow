@@ -20,6 +20,25 @@ const heldText = (words: Words, held: Held | null) =>
       ? words.manage.needsConnection
       : words.manage.sendsFirst;
 
+const deleting = new WeakMap<object, Set<string>>();
+
+/**
+ * Delete page, one at a time for each page, from its press to its end:
+ * another's question would take the place of the one shown, and what its
+ * button does could change under a tap (#1618).
+ */
+async function oneDelete(session: object, pageId: string, work: () => Promise<void>) {
+  const pages = deleting.get(session) ?? new Set();
+  deleting.set(session, pages);
+  if (pages.has(pageId)) return;
+  pages.add(pageId);
+  try {
+    await work();
+  } finally {
+    pages.delete(pageId);
+  }
+}
+
 /** The page's Rename…, Move to…, Copy to… and Delete page, as the tree's sheet offers them for the page. */
 export function usePageManage(shown_: PageShown): (PageAction | null)[] {
   const { tools, navigation, page, opened, ask, onScreen, title, titleAt, live } = shown_;
@@ -125,10 +144,14 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
           destructive: true,
           waits: heldText(words, del.held),
           run: () =>
-            void (async () => {
-              // What deleting does, read afresh from what waits here, as the tree's sheet reads it.
-              // Unread: said as what it would be for the server's, with the trash.
-              const entries = await tools.ctx.keptContent?.queue.entries().catch(() => null);
+            void oneDelete(tools.ctx, page.pageId, async () => {
+              // What deleting does, read afresh from what waits here for the page,
+              // by its name: the queue's folder may not be listed for now, which
+              // Android answers as empty (#1618). Unread: said as what it would be
+              // for the server's, with the trash.
+              const entries = await tools.ctx.keptContent?.queue
+                .waitingNow(page.pageId)
+                .catch(() => null);
               const kind = entries
                 ? deleteKind(tree, acting, entries, tools.library.manage.droppedOnDelete)
                 : 'trash';
@@ -154,7 +177,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                   : !live()
                     ? words.manage.deleteOffline
                     : words.manage.deleteNote,
-                words.manage.deleteButton,
+                kind === 'made' ? words.trash.deleteForGood : words.manage.deleteButton,
                 undefined,
                 drop,
               );
@@ -162,6 +185,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
               try {
                 await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
                   dropChanges: drop?.on ?? false,
+                  mayDrop: kind === 'made',
                 });
               } catch (error) {
                 const text = act.failureText(tools, error);
@@ -178,7 +202,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
               if (routes.length < now.routes.length) {
                 navigation.reset({ ...now, routes, index: routes.length - 1 });
               }
-            })(),
+            }),
         }
       : null;
 

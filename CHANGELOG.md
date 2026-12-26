@@ -4,6 +4,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### App
+
+- On the phone, deleting a page or folder made offline and never sent asks again, saying it goes for good, if it first said the trash because the phone couldn't list its unsent changes. (#1633)
+
 ## 0.42.0 - 2026-12-25
 
 ### Highlights

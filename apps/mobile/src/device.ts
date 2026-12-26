@@ -774,6 +774,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       restoreDeleted: trashOperations.restoreDeleted,
       droppedOnDelete: client.queueOperations.droppedOnDelete,
       dropOffered: client.queueOperations.dropOffered,
+      DropsForGood: client.queueOperations.DropsForGood,
       adderToConfirm: async (ctx, spaceId) =>
         client.ownerOperations.adderToConfirm(
           ctx,

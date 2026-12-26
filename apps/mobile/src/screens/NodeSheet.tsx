@@ -25,6 +25,9 @@ export type ExtraItem = {
   onPress: () => void;
 };
 
+/** How long Delete's second question waits, so a double tap on the first can't answer it. */
+const SETTLE_MS = 600;
+
 /** What the sheet shows: its actions, the rename form, or the delete question. */
 type Step = 'actions' | 'rename' | 'delete';
 
@@ -110,13 +113,14 @@ export function NodeSheet({
   deleteKind: () => Promise<{ kind: 'trash' | 'made' | 'madeMoved'; drop: boolean }>;
   /**
    * Run an action; it throws what went wrong. A delete drops the page's
-   * changes waiting here with `dropChanges`; a rename goes over the name
-   * the form last showed, `shown`, only.
+   * changes waiting here with `dropChanges`, and one that would go for good
+   * fails unless the person was told (`mayDrop`, #1618); a rename goes over
+   * the name the form last showed, `shown`, only.
    */
   run: (
     action: RunAction,
     name?: string,
-    options?: { dropChanges?: boolean; shown?: string },
+    options?: { dropChanges?: boolean; mayDrop?: boolean; shown?: string },
   ) => Promise<void>;
   /** Move to…, or Copy to… for `copy`, on their own screen. */
   moveTo: (copy: boolean) => void;
@@ -138,9 +142,20 @@ export function NodeSheet({
   const [busy, setBusy] = useState(false);
   // What deleting does, once read; nothing is deleted until it is.
   const [kind, setKind] = useState<'trash' | 'made' | 'madeMoved' | null>(null);
+  // Counts Delete's questions: one cancelled, or asked over, mustn't change
+  // what the one shown says, under a tap on its button.
+  const question = useRef(0);
   // For a page with changes waiting here: whether dropping them is offered, and chosen.
   const [dropOffered, setDropOffered] = useState(false);
   const [dropChanges, setDropChanges] = useState(false);
+  // Delete's question just changed to one that goes for good: its button
+  // waits, so a double tap on the one before can't answer it.
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setSettling(false), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settling]);
   const [problem, setProblem] = useState<string | null>(null);
   const gone = useRef(false);
   useEffect(
@@ -166,7 +181,10 @@ export function NodeSheet({
         action,
         typed,
         action === 'delete'
-          ? { dropChanges: dropOffered && dropChanges }
+          ? {
+              dropChanges: dropOffered && dropChanges,
+              mayDrop: kind === 'made' || kind === 'madeMoved',
+            }
           : action === 'rename'
             ? { shown: renaming }
             : {},
@@ -183,6 +201,19 @@ export function NodeSheet({
         return;
       }
       if (gone.current) return;
+      if (error instanceof tools.library.manage.DropsForGood) {
+        // Told the trash, as what waits here couldn't be read then: nothing
+        // went, and the sheet asks again, saying it goes for good (#1618).
+        const again = await deleteKind().catch(() => null);
+        if (gone.current) return;
+        // Still unread, a folder is said to go with everything in it: that
+        // may say too much goes, never too little.
+        setKind(again?.kind === 'madeMoved' ? 'madeMoved' : 'made');
+        setDropOffered(false);
+        setSettling(true);
+        setProblem(words.manage.madeHere);
+        return;
+      }
       // What was typed stays, and the next Save goes over the name now shown.
       if (error instanceof Renamed) setRenaming(error.to);
       const text = failureText(tools, error);
@@ -208,14 +239,17 @@ export function NodeSheet({
       setDropOffered(false);
       setDropChanges(false);
       setStep('delete');
+      question.current += 1;
+      const asked = question.current;
       void deleteKind().then(
         (found) => {
-          if (gone.current) return;
+          if (gone.current || asked !== question.current) return;
           setKind(found.kind);
           setDropOffered(found.drop);
         },
-        // Unread: said as what it would be for the server's, with the trash.
-        () => !gone.current && setKind('trash'),
+        // Unread: said as what it would be for the server's, with the trash,
+        // and asked again if it isn't so (`DropsForGood`).
+        () => !gone.current && asked === question.current && setKind('trash'),
       );
       return;
     }
@@ -369,8 +403,12 @@ export function NodeSheet({
             <Button
               testID="node-delete-confirm"
               busy={busy}
-              disabled={kind === null}
-              label={words.manage.deleteButton}
+              disabled={kind === null || settling}
+              label={
+                kind === 'made' || kind === 'madeMoved'
+                  ? words.trash.deleteForGood
+                  : words.manage.deleteButton
+              }
               onPress={() => void go('delete')}
             />
           )}
