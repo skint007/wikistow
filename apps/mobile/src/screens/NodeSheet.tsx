@@ -201,10 +201,9 @@ export function NodeSheet({
         // went, and the sheet asks again, saying it goes for good (#1618).
         const again = await deleteKind().catch(() => null);
         if (gone.current) return;
-        // A folder's still unread, by the text for what may have been moved
-        // into it, which goes to the trash.
-        const unread = acting.kind === 'folder' ? 'madeMoved' : 'made';
-        setKind(!again || again.kind === 'trash' ? unread : again.kind);
+        // Still unread, a folder is said to go with everything in it: that
+        // may say too much goes, never too little.
+        setKind(again?.kind === 'madeMoved' ? 'madeMoved' : 'made');
         setDropOffered(false);
         setSettling(true);
         setProblem(words.manage.madeHere);
