@@ -16,6 +16,9 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - After you replace your keys, unlocking offline while the index of the pages kept for offline use can't be read no longer deletes those pages once you are back online: nothing opens offline until an online unlock has moved them to the new keys. (#1642)
 - When changes made offline can't be read after you replaced your keys, the app says they wait on the device, and holds back what would get ahead of them, such as publishing, moving or deleting the pages they're for, until they can be. It acted as though nothing waited, so a Publish sent later could undo an Unpublish. (#1653)
 - Sign out counts the changes waiting on this device after saving what you typed just before, so it warns about that too. Sign out on this computer, in the desktop app, now saves it first as well. If you say no, the vault stays open. (#1659)
+- Closing the comments panel, or going to another page, while a comment is being sent no longer brings its text back to be sent a second time. If sending fails, the text is there with why. (#1643)
+- **Finish replacing your keys** marks people as Owner only in the spaces they own. (#1646)
+- A copy that was made is no longer said to have failed when its space's pages were loading again just then, in the sidebar and when copying or moving a whole space. (#1651)
 
 ## 0.42.0 - 2026-12-25
 
