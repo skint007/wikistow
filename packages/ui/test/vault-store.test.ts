@@ -96,6 +96,51 @@ describe('the vault store', () => {
     expect(zeroed(vault)).toBe(false);
   });
 
+  it('asks past its limit rather than wait for a guard that never ends (#1621)', async () => {
+    vi.useFakeTimers();
+    cleanups.push(() => vi.useRealTimers());
+    openVault();
+    const saved = Promise.withResolvers<void>();
+    let answered: boolean | null = null;
+    cleanups.push(
+      vaultStore.guardLock(async (ask) => {
+        // Answered at length, which isn't the guard's time.
+        if (!ask('Leave the file out?')) return false;
+        await saved.promise;
+        answered = ask('Lose what is typed?');
+        return answered;
+      }),
+    );
+    const asked: string[] = [];
+    let yes = false;
+    const limit = { ms: 5_000, question: () => 'Go on without it?' };
+    const lock = () =>
+      vaultStore.requestLock(
+        (question) => {
+          asked.push(question);
+          return question === 'Leave the file out?' || yes;
+        },
+        { limit },
+      );
+    const first = lock();
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(asked).toEqual(['Leave the file out?']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await first).toBe(false);
+    expect(asked).toEqual(['Leave the file out?', 'Go on without it?']);
+    expect(vaultStore.get().status).toBe('unlocked');
+    yes = true;
+    const second = lock();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await second).toBe(true);
+    expect(vaultStore.get().status).toBe('locked');
+    // What the guard asks once the person answered for it isn't put to them.
+    saved.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toBe(false);
+    expect(asked).toHaveLength(4);
+  });
+
   // Lock (and sign-out, which locks first) must end AI work: a tool that
   // finishes afterwards can't send its result or start another step.
   it('closes AI conversations, so nothing answered after the lock is sent on', async () => {

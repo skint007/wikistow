@@ -35,6 +35,45 @@ let epoch = 0;
 export type LockGuard = (ask: Ask) => Promise<boolean>;
 export type Ask = (question: string) => boolean;
 
+/**
+ * For a lock that must not wait on the server: how long each guard may take,
+ * and what to ask of one that takes longer, whose work is lost if the answer
+ * is yes.
+ */
+export type LockLimit = { ms: number; question: () => string };
+
+/** What `guard` answers, or past `limit`, what the person does. Time spent on its questions doesn't count. */
+async function answerOf(guard: LockGuard, ask: Ask, limit: LockLimit | undefined) {
+  if (!limit) return guard(ask);
+  let late = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let giveUp = () => {};
+  const over = new Promise<'late'>((resolve) => {
+    giveUp = () => {
+      late = true;
+      resolve('late');
+    };
+  });
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(giveUp, limit.ms);
+  };
+  // Asked of already: nothing it asks after that is put to the person.
+  const asked: Ask = (question) => {
+    if (late) return false;
+    const yes = ask(question);
+    wait();
+    return yes;
+  };
+  wait();
+  try {
+    const answer = await Promise.race([guard(asked), over]);
+    return answer === 'late' ? ask(limit.question()) : answer;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Overwrite a vault's secret keys, so they can't be read from memory later. */
 export function zeroVault(vault: UnlockedVault) {
   vault.vaultKey.fill(0);
@@ -112,17 +151,19 @@ export const vaultStore = {
    * of them can keep it open. Guards ask with `ask`, by default a confirm
    * dialog. Resolves whether it locked. `forget` as for `lock`. `goOn` is
    * asked last, once every guard has saved what it could and with the vault
-   * still open: false keeps it open too.
+   * still open: false keeps it open too. `limit` keeps a guard from holding
+   * it up.
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
     {
       forget = true,
       goOn = async () => true,
-    }: { forget?: boolean; goOn?: () => Promise<boolean> } = {},
+      limit,
+    }: { forget?: boolean; goOn?: () => Promise<boolean>; limit?: LockLimit } = {},
   ): Promise<boolean> {
     for (const guard of [...lockGuards]) {
-      if (!(await guard(ask))) return false;
+      if (!(await answerOf(guard, ask, limit))) return false;
     }
     if (!(await goOn())) return false;
     vaultStore.lock({ forget });

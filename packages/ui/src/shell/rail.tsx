@@ -62,10 +62,11 @@ import { Place, Replaceable } from '../plugins/places';
 import { isApple } from './search-model';
 import { SpaceIcon } from './space-look';
 import { RowMenu } from './tree-menus';
-import { useVault, vaultStore, type VaultState } from '../vault/store';
+import { useVault, vaultStore, type LockLimit, type VaultState } from '../vault/store';
 import { takeHeldSearch } from './search-link';
 import { ErrorLine } from '@/components/use-action';
 import { useT } from '../i18n';
+import { shellText } from '../lib/shell-text';
 
 // The running build's version, set by the web app's Vite config.
 declare const __APP_VERSION__: string;
@@ -585,6 +586,9 @@ function NewSpaceDialog({
 const notWikiStow = (error: { status: number }) =>
   error.status === 404 || !['code', 'message', 'error'].some((key) => key in error);
 
+/** How long Sign out on this computer waits for each save, before it asks whether to go on without. */
+const SAVE_AT_MOST_MS = 5_000;
+
 /**
  * Lock the vault to sign out: whether to go on. What is typed is saved first,
  * or the person chose to drop it, and only then are the changes waiting on
@@ -592,8 +596,9 @@ const notWikiStow = (error: { status: number }) =>
  * They go with the session, so it asks if there are any, while the vault is
  * still open: a no leaves everything as it was.
  */
-const lockToSignOut = (): Promise<boolean> =>
+const lockToSignOut = (limit?: LockLimit): Promise<boolean> =>
   vaultStore.requestLock(undefined, {
+    ...(limit && { limit }),
     goOn: async () => {
       const waiting = await changesNotSent();
       return !waiting || window.confirm(signOutWarning(waiting.count));
@@ -647,7 +652,9 @@ export function useSignOut() {
   }, [leave]);
   const signOutHere = useCallback(async () => {
     // With the server gone, what is typed is saved on this device, and counted.
-    if (!(await lockToSignOut())) return;
+    // One that takes requests and never answers them can't hold this up.
+    const question = () => shellText('account.signOutUnsaved');
+    if (!(await lockToSignOut({ ms: SAVE_AT_MOST_MS, question }))) return;
     await desktop?.signOutHere();
     await forgetKept();
     setFailed(null);

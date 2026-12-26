@@ -39,6 +39,7 @@
     "signOutWarning_one": "{{count}} modification faite hors ligne n’est pas encore enregistrée. La déconnexion la supprime.",
     "signOutWarning_other": "{{count}} modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime.",
     "signOutWarning_many": "{{count}} modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime.",
+    "signOutUnsaved": "Vos dernières modifications n’ont pas pu être enregistrées à temps. Se déconnecter quand même et les perdre ?",
     "signOutUnknown": "Impossible de vérifier si toutes les modifications faites hors ligne sont enregistrées. La déconnexion supprime celles qui ne le sont pas."
   },
   "update": {

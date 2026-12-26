@@ -33,7 +33,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('saves what is typed before it asks, and a no leaves the vault open', async () => {
+/** The app, with Sign out on this computer, over the desktop's folders in memory. */
+async function mount() {
   const held = memoryKeptStore();
   const folders = { queue: held.queue, kept: held.items, unlock: held.items };
   type Folder = keyof typeof folders;
@@ -50,14 +51,6 @@ it('saves what is typed before it asks, and a no leaves the vault open', async (
     forgetVault: async () => {},
     signOutHere: signedOut,
   } satisfies Partial<Record<keyof DesktopBridge, unknown>>);
-  // The editor's: offline, its save goes into the queue.
-  cleanups.push(
-    vaultStore.guardLock(async () => {
-      await held.queue.write('eTyped', new Uint8Array([1]));
-      return true;
-    }),
-  );
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const root = createRootRoute({ component: Outlet });
   function Home() {
     const { signOutHere } = useSignOut();
@@ -87,8 +80,21 @@ it('saves what is typed before it asks, and a no leaves the vault open', async (
     act(() => drawn.unmount());
     container.remove();
   });
-  const open = vaultStore.epoch();
   const press = () => act(async () => container.querySelector('button')!.click());
+  return { held, signedOut, container, press };
+}
+
+it('saves what is typed before it asks, and a no leaves the vault open', async () => {
+  const { held, signedOut, container, press } = await mount();
+  // The editor's: offline, its save goes into the queue.
+  cleanups.push(
+    vaultStore.guardLock(async () => {
+      await held.queue.write('eTyped', new Uint8Array([1]));
+      return true;
+    }),
+  );
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const open = vaultStore.epoch();
   await press();
   await expect.poll(() => confirm.mock.calls.length).toBe(1);
   expect(confirm.mock.calls[0]![0]).toContain('1 change you made offline');
@@ -101,4 +107,18 @@ it('saves what is typed before it asks, and a no leaves the vault open', async (
   await expect.poll(() => container.textContent).toContain('Signed out');
   expect(signedOut).toHaveBeenCalledOnce();
   expect(vaultStore.epoch()).toBe(open + 1);
+});
+
+it('asks rather than wait for a server that never answers a save', async () => {
+  const { signedOut, container, press } = await mount();
+  cleanups.push(vaultStore.guardLock(() => new Promise(() => {})));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  vi.useFakeTimers();
+  cleanups.push(() => vi.useRealTimers());
+  await press();
+  expect(signedOut).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  await vi.waitFor(() => expect(container.textContent).toContain('Signed out'));
+  expect(confirm.mock.calls).toEqual([[expect.stringContaining('couldn’t be saved in time')]]);
+  expect(signedOut).toHaveBeenCalledOnce();
 });
