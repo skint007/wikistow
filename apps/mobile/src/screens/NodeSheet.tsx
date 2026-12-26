@@ -142,6 +142,9 @@ export function NodeSheet({
   const [busy, setBusy] = useState(false);
   // What deleting does, once read; nothing is deleted until it is.
   const [kind, setKind] = useState<'trash' | 'made' | 'madeMoved' | null>(null);
+  // Counts Delete's questions: one cancelled, or asked over, mustn't change
+  // what the one shown says, under a tap on its button.
+  const question = useRef(0);
   // For a page with changes waiting here: whether dropping them is offered, and chosen.
   const [dropOffered, setDropOffered] = useState(false);
   const [dropChanges, setDropChanges] = useState(false);
@@ -236,15 +239,17 @@ export function NodeSheet({
       setDropOffered(false);
       setDropChanges(false);
       setStep('delete');
+      question.current += 1;
+      const asked = question.current;
       void deleteKind().then(
         (found) => {
-          if (gone.current) return;
+          if (gone.current || asked !== question.current) return;
           setKind(found.kind);
           setDropOffered(found.drop);
         },
         // Unread: said as what it would be for the server's, with the trash,
         // and asked again if it isn't so (`DropsForGood`).
-        () => !gone.current && setKind('trash'),
+        () => !gone.current && asked === question.current && setKind('trash'),
       );
       return;
     }
