@@ -127,12 +127,15 @@ it('sends again after a while once a send got no answer and the app stayed onlin
   expect(send).toHaveBeenCalledTimes(3);
 });
 
-it('sends nothing while offline, and at once when the server answers again (#1614)', async () => {
+it('stops looking again once the app goes offline, and sends at once when it is back (#1614)', async () => {
   const { send, sends } = await sending('offline');
   await vi.waitFor(() => expect(sends).toHaveLength(1));
+  // Online still: looked at again, which leaves another look waiting.
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await vi.waitFor(() => expect(sends).toHaveLength(2));
   await act(async () => connection.lost());
   await act(() => vi.advanceTimersByTimeAsync(120_000));
-  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(2);
   await act(async () => connection.heard());
-  await vi.waitFor(() => expect(sends).toHaveLength(2));
+  await vi.waitFor(() => expect(sends).toHaveLength(3));
 });

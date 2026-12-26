@@ -11,7 +11,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - On the phone, deleting a page or folder made offline and never sent asks again, saying it goes for good, if it first said the trash because the phone couldn't list its unsent changes. (#1633)
 - On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1634)
 - On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#1638)
-- A change made offline is sent again after 30 seconds when a proxy in front of the server answered it with an error of its own in JSON. It waited until something else changed or the app was reloaded. (#1640)
+- A change made offline no longer waits until something else changes, or the app is reloaded, when a proxy in front of the server answered it with a 5xx error of its own in JSON: it is sent again after 30 seconds at the latest. (#1640)
 
 ## 0.42.0 - 2026-12-25
 
