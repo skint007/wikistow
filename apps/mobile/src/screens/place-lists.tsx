@@ -4,10 +4,11 @@
 // the vault is open.
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { createContext, use, useMemo, useState, type ReactNode } from 'react';
+import type { SpaceId } from '@wikistow/contracts';
+import { createContext, use, useCallback, useMemo, useState, type ReactNode } from 'react';
 import type { PlaceList } from '../current-place';
-import { sharedRows, spaceRows } from '../pages';
-import { filled, type Words } from '../words';
+import { sharedRows, spaceRows, type PlaceRow } from '../pages';
+import type { Words } from '../words';
 import { useNewComments } from './CommentsScreen';
 import type { ExtraItem } from './NodeSheet';
 import {
@@ -27,6 +28,12 @@ import { placeSections } from './place-menu';
 type PlacesHeld = {
   /** Each place's open folders and filter, so that opening it again finds them as left. */
   asLeft: Map<string, { open: ReadonlySet<string>; filter: string }>;
+  /**
+   * Spaces deleted here, for good: left out of both lists whatever is read
+   * later, as an answer from before the deletion, or what the phone kept.
+   */
+  deleted: ReadonlySet<SpaceId>;
+  spaceDeleted: (spaceId: SpaceId) => void;
   /** Waiting for you was dismissed: it stays so until it is asked for in a "…". */
   workDismissed: boolean;
   dismissWork: () => void;
@@ -40,16 +47,19 @@ const PlacesHeldContext = createContext<PlacesHeld | null>(null);
 /** Around the Pages tab: holds that while the tab is there. */
 export function HoldsPlaces({ children }: { children: ReactNode }) {
   const [asLeft] = useState<PlacesHeld['asLeft']>(() => new Map());
+  const [deleted, setDeleted] = useState<ReadonlySet<SpaceId>>(() => new Set());
   const [work, setWork] = useState({ dismissed: false, asked: 0 });
   const held = useMemo<PlacesHeld>(
     () => ({
       asLeft,
+      deleted,
+      spaceDeleted: (spaceId) => setDeleted((before) => new Set(before).add(spaceId)),
       workDismissed: work.dismissed,
       dismissWork: () => setWork((now) => ({ ...now, dismissed: true })),
       workAsked: work.asked,
       askForWork: () => setWork((now) => ({ dismissed: false, asked: now.asked + 1 })),
     }),
-    [asLeft, work],
+    [asLeft, deleted, work],
   );
   return <PlacesHeldContext value={held}>{children}</PlacesHeldContext>;
 }
@@ -80,13 +90,15 @@ export function usePlaceLists(tools: PagesTools) {
   const sharedFailure = useSignedOutWith(shared, tools.signedOut);
   const spacesShown = shownData(spaces);
   const sharedShown = shownData(shared);
+  const { deleted } = usePlacesHeld();
+  const there = useCallback((row: PlaceRow) => !deleted.has(row.spaceId), [deleted]);
   const spaceList = useMemo(
-    () => spacesShown && spaceRows(spacesShown, unnamedIn(words)),
-    [spacesShown, words],
+    () => spacesShown && spaceRows(spacesShown, unnamedIn(words)).filter(there),
+    [spacesShown, words, there],
   );
   const sharedList = useMemo(
-    () => sharedShown && sharedRows(sharedShown, unnamedIn(words), words.pages),
-    [sharedShown, words],
+    () => sharedShown && sharedRows(sharedShown, unnamedIn(words), words.pages).filter(there),
+    [sharedShown, words, there],
   );
   const refreshing = spaces.isFetching || shared.isFetching;
   const signedOut = spacesFailure === 'signedOut' || sharedFailure === 'signedOut';
@@ -147,7 +159,8 @@ export function usePlaceNews(
   /** What the "…" is called, saying which of the two its dot is for. */
   const labelled = (label: string) =>
     [
-      count > 0 ? filled(words.comments.buttonNew, { label }) : label,
+      label,
+      ...(count > 0 ? [words.comments.newTitle] : []),
       ...(work.waits ? [words.ownerWork.waitingTitle] : []),
     ].join(', ');
   return { items, fresh: count > 0 || work.waits, labelled, work };

@@ -56,6 +56,7 @@ import type { ExtraItem } from './NodeSheet';
 import { showNotice } from './Notice';
 import { ownerWorkChanged } from './PendingOwnerWork';
 import { Button, Problem } from './parts';
+import { usePlacesHeld } from './place-lists';
 import { forgetPlace } from './space-place';
 import { useResumedLook } from './resumed-look';
 import {
@@ -647,6 +648,7 @@ export function DeleteSpaceScreen({
   const { words, ctx } = tools;
   const w = words.spaces;
   const { spaceId } = route.params;
+  const { spaceDeleted } = usePlacesHeld();
   const queries = useQueryClient();
   const tree = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, tree.error);
@@ -698,7 +700,8 @@ export function DeleteSpaceScreen({
         }
         throw caught;
       }
-      // Before its screens go, which would forget it otherwise.
+      // Nowhere to go back to, however late the lists hear of it.
+      spaceDeleted(spaceId);
       forgetPlace(tools, { spaceId });
       // Every screen of the space goes, and only those: others a Search jump put here stay.
       const routes = navigation

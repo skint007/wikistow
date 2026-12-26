@@ -80,9 +80,12 @@ export function SpaceHome({ navigation, route }: Props) {
     if (!missing || !online) return;
     let left = false;
     setUnsure(false);
-    hearsSignOut(tools.signedOut, () =>
-      isListed({ spaceId, folderId }, tools.ctx, tools.library),
-    )().then(
+    // Each read by itself: one that failed first mustn't hide the other's refusal.
+    const heard = <T,>(read: () => Promise<T>) => hearsSignOut(tools.signedOut, read)();
+    isListed({ spaceId, folderId }, tools.ctx, {
+      loadSpaces: (ctx) => heard(() => tools.library.loadSpaces(ctx)),
+      sharedWithMe: (ctx) => heard(() => tools.library.sharedWithMe(ctx)),
+    }).then(
       (listed) => {
         if (left) return;
         if (listed) return reload.current();
