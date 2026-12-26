@@ -11,7 +11,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - On the phone, deleting a page or folder made offline and never sent asks again, saying it goes for good, if it first said the trash because the phone couldn't list its unsent changes. (#1633)
 - On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1634)
 - On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#1638)
-- When changes made offline can't be read after you replaced your keys, the app says they wait on the device, and doesn't let you publish, unpublish, move, copy, sort or delete the pages and folders they're for until they can be. It acted as though nothing waited, so a Publish sent later could undo an Unpublish. (#PRNUM)
+- When changes made offline can't be read after you replaced your keys, the app says they wait on the device, and doesn't let you publish, unpublish, move, copy, sort or delete the pages and folders they're for until they can be. It acted as though nothing waited, so a Publish sent later could undo an Unpublish. (#1653)
 
 ## 0.42.0 - 2026-12-25
 
