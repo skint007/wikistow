@@ -882,7 +882,10 @@ export function useSpaceOrders(tools: PagesTools): {
         order.map((each) => each.id),
       ),
   });
-  const listed = () => queries.getQueryData<Space[]>(SPACES_KEY) ?? [];
+  // As the list shows them: a move past one deleted, and still in what was read, would change nothing.
+  const { deleted } = usePlacesHeld();
+  const listed = () =>
+    (queries.getQueryData<Space[]>(SPACES_KEY) ?? []).filter(({ id }) => !deleted.has(id));
   const offers = (spaceId: SpaceId) => {
     const spaces = listed();
     const index = spaces.findIndex((each) => each.id === spaceId);
@@ -903,10 +906,11 @@ export function useSpaceOrders(tools: PagesTools): {
   const move = async (spaceId: SpaceId, action: 'moveUp' | 'moveDown') => {
     const step = action === 'moveUp' ? -1 : 1;
     const before = queries.getQueryData<Space[]>(SPACES_KEY);
-    const from = before?.findIndex((each) => each.id === spaceId) ?? -1;
+    const spaces = listed();
+    const from = spaces.findIndex((each) => each.id === spaceId);
     if (!before || from < 0 || !live(tools)) return true;
     if (queries.isMutating({ mutationKey: SPACE_ORDER }) > 0) return true;
-    const after = moved(before, from, step < 0 ? from - 1 : from + 2);
+    const after = moved(spaces, from, step < 0 ? from - 1 : from + 2);
     queries.setQueryData(SPACES_KEY, after);
     try {
       await save(after);
