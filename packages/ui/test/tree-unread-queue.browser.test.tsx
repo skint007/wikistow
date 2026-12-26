@@ -72,7 +72,12 @@ afterEach(() => {
 async function app() {
   const memory = memoryKeptStore();
   /** How many of the next listings fail. */
-  const fails = { next: 0, waits: null as Promise<void> | null };
+  const fails = {
+    next: 0,
+    waits: null as Promise<void> | null,
+    /** What an entry read now waits for, before whoever reads it hears. */
+    reads: null as Promise<void> | null,
+  };
   const store = {
     ...memory,
     queue: {
@@ -88,6 +93,12 @@ async function app() {
           throw new Error('EBUSY');
         }
         return memory.queue.list();
+      },
+      read: async (name: string) => {
+        const { reads } = fails;
+        const item = await memory.queue.read(name);
+        await reads;
+        return item;
       },
     },
   };
@@ -128,6 +139,7 @@ async function app() {
         .map((page) => page.id),
     move: (id: PageId) =>
       keptContent.queue.move({ spaceId: SPACE, id, node: 'page', name: 'Moved', parentId: FOLDER }),
+    takeBack: (id: PageId) => keptContent.queue.discard({ kind: 'move', id }),
     trash: (id: PageId) =>
       keptContent.queue.delete({ spaceId: SPACE, id, node: 'page', name: 'Trashed' }),
     changed: (id: PageId) => followQueue(queryClient, ctx, { kind: 'changed', spaceId: SPACE, id }),
@@ -214,6 +226,30 @@ it('leaves a tree loaded since it read the queue to the next try', async () => {
   fails.next = 0;
   await vi.advanceTimersByTimeAsync(5_000);
   expect(pages()).toEqual([OTHER]);
+});
+
+it('leaves out a move taken back while it read the queue, though the tree’s load for that failed', async () => {
+  const { fails, settled, failed, inFolder, move, takeBack, changed } = await app();
+  await move(PAGE);
+  fails.next = Infinity;
+  changed(PAGE);
+  await settled();
+  // A try that reads the move, and hears of it late.
+  fails.next = 0;
+  const late = Promise.withResolvers<void>();
+  fails.reads = late.promise;
+  await vi.advanceTimersByTimeAsync(5_000);
+  fails.reads = null;
+  await takeBack(PAGE);
+  server.answer = () => Promise.reject(new Error('500'));
+  changed(PAGE);
+  await settled();
+  expect(failed()).toBe(true);
+  late.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(inFolder()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(inFolder()).toEqual([]);
 });
 
 it('goes on where the tree’s last load failed, and keeps that failure', async () => {

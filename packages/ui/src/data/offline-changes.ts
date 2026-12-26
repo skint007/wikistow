@@ -241,8 +241,9 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
  * listed (`changesUnread`, #1625). While there are any, the queue is tried
  * every few seconds. The server isn't asked: each tree gets what its own
  * load would have given it, and keeps all else, a failed load's error too.
- * One loading by now is left to that load, and one loaded since the queue
- * was read to the next try.
+ * One loading by now is left to that load, and one that began to load since
+ * the queue was read, whether that load ended or failed, to the next try:
+ * what was read may be out of date.
  */
 export function followUnreadTrees(queryClient: QueryClient, ctx: ClientContext): () => void {
   const unread = () =>
@@ -255,12 +256,13 @@ export function followUnreadTrees(queryClient: QueryClient, ctx: ClientContext):
   let ended = false;
   // Each try is on its own: a read that hangs holds up no other.
   const attempt = async () => {
-    const before = new Map(unread().map((query) => [query, query.state.dataUpdateCount]));
+    const before = new Map(unread().map((query) => [query, query.state]));
     if (before.size === 0) return;
     const entries = await queued(ctx);
     if (entries === null || ended) return;
     for (const query of unread()) {
-      if (before.get(query) !== query.state.dataUpdateCount) continue;
+      // Anything that happened to it meanwhile, a load that failed too, makes it another.
+      if (before.get(query) !== query.state) continue;
       const tree = query.state.data as SpaceTree;
       const shown = queueOperations.withQueued(tree, query.queryKey[2] as SpaceId, entries);
       query.setState({ data: { ...shown, changesUnread: false } });
