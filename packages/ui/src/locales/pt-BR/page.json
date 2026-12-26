@@ -531,9 +531,10 @@
       "trash": "Ele vai para a lixeira com tudo o que há nele e fica lá por 30 dias. Até lá, você pode restaurá-lo pela Lixeira. Qualquer link público para ele é encerrado.",
       "trashOffline": "Ele vai para a lixeira com tudo o que há nele e fica lá por 30 dias. Até lá, você pode restaurá-lo pela Lixeira. Qualquer link público para ele é encerrado. Você está offline: ele vai para a lixeira assim que você estiver online de novo.",
       "made": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com tudo o que há nele.",
-      "madeMoved": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com o que foi criado nele. O que você moveu para ele vai para a lixeira."
+      "madeMoved": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com tudo o que há nele que nunca foi enviado. O que o servidor já tem vai para a lixeira."
     },
     "button": "Mover para a lixeira",
+    "buttonForGood": "Apagar para sempre",
     "madeHere": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez. Pressione o botão de novo para excluí-lo."
   },
   "detach": {

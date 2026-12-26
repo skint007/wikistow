@@ -11,6 +11,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - On the phone, deleting a page or folder made offline and never sent asks again, saying it goes for good, if it first said the trash because the phone couldn't list its unsent changes. (#1633)
 - On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1634)
 - On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#1638)
+- Deleting a folder made offline and never sent says that everything in it never sent goes for good, a page moved into it too, and that only what the server already has goes to the trash. On the web and desktop, the button then says **Delete for good**. (#PRNUM)
 
 ## 0.42.0 - 2026-12-25
 

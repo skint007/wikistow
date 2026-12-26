@@ -532,7 +532,7 @@
     "deleteNote": "Ele vai para a lixeira com tudo o que há nele e fica lá por 30 dias. Até lá, você pode restaurá-lo pela Lixeira. Qualquer link público para ele é encerrado.",
     "deleteOffline": "Ele vai para a lixeira com tudo o que há nele e fica lá por 30 dias. Até lá, você pode restaurá-lo pela Lixeira. Qualquer link público para ele é encerrado. Você está offline: ele vai para a lixeira assim que você estiver online de novo.",
     "deleteMade": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com tudo o que há nele.",
-    "deleteMadeMoved": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com o que foi criado nele. O que você moveu para ele vai para a lixeira.",
+    "deleteMadeMoved": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com tudo o que há nele que nunca foi enviado. O que o servidor já tem vai para a lixeira.",
     "madeHere": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez. Pressione o botão de novo para excluí-lo.",
     "deleteButton": "Mover para a lixeira",
     "changed": "Alguém mudou isto enquanto você trabalhava, então nada foi alterado. Confira de novo.",
