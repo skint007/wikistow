@@ -134,32 +134,40 @@ export const queued = async (ctx: ClientContext): Promise<queueOperations.QueueE
   return queue ? queue.entriesOrFail().catch(() => null) : [];
 };
 
-/** A space's tree as the app shows it. `queueUnread`: without the changes waiting here, which couldn't be listed. */
+/**
+ * A space's tree as the app shows it. `loadAgain`: without all it should
+ * show, so it loads again soon (`followPartTrees`, #1625).
+ */
 export type SpaceTree = Awaited<ReturnType<typeof spaceOperations.loadTree>> & {
-  queueUnread?: true;
+  loadAgain?: true;
 };
 
 /**
  * A space's tree; offline, its kept pages only (`keptTree`). With the
  * changes waiting on this device: folders and pages made offline, and
- * pages labelled from a draft saved here (`withQueued`). Where those can't
- * be listed for now, it is as the server has it, says so (`queueUnread`),
- * and loads again once they can (`followUnread`, #1625).
+ * pages labelled from a draft saved here (`withQueued`). It says it needs
+ * loading again (`loadAgain`) where those can't be listed for now, and it
+ * is as the server has it, or where the app came back online while it
+ * loaded what's kept, as the load that follows that joined this one.
  */
 export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'tree', spaceId],
     queryFn: async (): Promise<SpaceTree> => {
+      let kept = false;
       const [tree, entries] = await Promise.all([
         orKept(
           () => spaceOperations.loadTree(ctx, spaceId),
-          () => keptOperations.keptTree(ctx, spaceId),
+          () => {
+            kept = true;
+            return keptOperations.keptTree(ctx, spaceId);
+          },
         ),
         queued(ctx),
       ]);
-      return entries
-        ? queueOperations.withQueued(tree, spaceId, entries)
-        : { ...tree, queueUnread: true };
+      const shown = entries ? queueOperations.withQueued(tree, spaceId, entries) : tree;
+      const whole = entries !== null && !(kept && connection.get().online);
+      return whole ? shown : { ...shown, loadAgain: true };
     },
   });
 

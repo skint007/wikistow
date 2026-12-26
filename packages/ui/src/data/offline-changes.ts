@@ -242,32 +242,26 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
 
 /**
  * Until the returned function is called, load again the trees on screen that
- * loaded while the queue couldn't be listed (`queueUnread`, #1625). While
- * there are any, the queue is tried every few seconds, and the server asked
- * only once it reads. It goes by the trees as they are at each try, so one
- * left, shown again or refused by the server meanwhile is met at the next. A
- * load already running is left alone, never cancelled, which would fail
- * whoever awaits it (#1606).
+ * loaded without all they should show (`loadAgain`, #1625), as while the
+ * queue couldn't be listed. While there are any, the queue is tried every
+ * few seconds, and the server asked only once it reads. It goes by the trees
+ * as they are at each try, so one left, shown again or refused by the server
+ * meanwhile is met at the next. A load already running is left alone, never
+ * cancelled, which would fail whoever awaits it (#1606).
  */
-export function followUnread(queryClient: QueryClient, ctx: ClientContext): () => void {
-  const unread = {
+export function followPartTrees(queryClient: QueryClient, ctx: ClientContext): () => void {
+  const part = {
     queryKey: [PLAIN, 'tree'],
     type: 'active',
     fetchStatus: 'idle',
-    predicate: (query) => (query.state.data as SpaceTree | undefined)?.queueUnread === true,
+    predicate: (query) => (query.state.data as SpaceTree | undefined)?.loadAgain === true,
   } satisfies QueryFilters;
   let ended = false;
   // Each try is on its own: a read or a load that hangs holds up no other.
   const attempt = async () => {
-    if (queryClient.getQueryCache().findAll(unread).length === 0) return;
+    if (queryClient.getQueryCache().findAll(part).length === 0) return;
     if ((await queued(ctx)) === null || ended) return;
-    const { online } = connection.get();
-    await queryClient.invalidateQueries(unread, { cancelRefetch: false });
-    // What loaded was the kept trees, and coming back online meanwhile joined
-    // those loads: the server's go after them.
-    if (!online && !ended && connection.get().online) {
-      await queryClient.invalidateQueries({ queryKey: unread.queryKey }, { cancelRefetch: false });
-    }
+    void queryClient.invalidateQueries(part, { cancelRefetch: false });
   };
   const timer = setInterval(() => void attempt(), READ_AGAIN_MS);
   return () => {
@@ -319,7 +313,7 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     };
   }, [ctx, queue, queryClient]);
   useEffect(
-    () => (ctx && queue ? followUnread(queryClient, ctx) : undefined),
+    () => (ctx && queue ? followPartTrees(queryClient, ctx) : undefined),
     [ctx, queue, queryClient],
   );
   // Sending.

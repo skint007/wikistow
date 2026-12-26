@@ -14,7 +14,7 @@ import {
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { connection } from '../src/data/connection.ts';
-import { followQueue, followUnread, queueQuery } from '../src/data/offline-changes.ts';
+import { followQueue, followPartTrees, queueQuery } from '../src/data/offline-changes.ts';
 import { treeQuery } from '../src/data/queries.ts';
 
 /** The server's tree: how often it was asked, and what its answers wait for. */
@@ -96,7 +96,7 @@ async function app() {
   cleanups.push(
     () => leave(),
     waiting.subscribe(() => {}),
-    followUnread(queryClient, ctx),
+    followPartTrees(queryClient, ctx),
   );
   const settled = () => vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
   await settled();
@@ -293,10 +293,11 @@ it('isn’t held up by a try whose read hangs', async () => {
 
 it('shows the server’s tree when the app comes back online as it tries', async () => {
   const { queryClient, ctx, fails, settled, pages } = await app();
+  const { queryKey } = treeQuery(ctx, SPACE);
   connection.lost();
   cleanups.push(() => connection.heard());
   fails.next = 1;
-  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  void queryClient.invalidateQueries({ queryKey });
   await settled();
   expect(pages()).toEqual([PAGE]);
   const answer = Promise.withResolvers<void>();
@@ -304,12 +305,18 @@ it('shows the server’s tree when the app comes back online as it tries', async
   await vi.advanceTimersByTimeAsync(5_000);
   // Back online while the kept tree loads: what follows that joins the load.
   connection.heard();
-  void queryClient.invalidateQueries(
-    { queryKey: treeQuery(ctx, SPACE).queryKey },
-    { cancelRefetch: false },
-  );
+  void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
   answer.resolve();
-  await vi.advanceTimersByTimeAsync(0);
+  await settled();
+  expect(pages()).toEqual([PAGE]);
+  // Refused once, it is tried again.
+  server.answer = () => Promise.reject(new Error('500'));
+  await vi.advanceTimersByTimeAsync(5_000);
+  await settled();
+  server.answer = null;
+  const loads = server.loads;
+  await vi.advanceTimersByTimeAsync(60_000);
   await settled();
   expect(pages()).toEqual([PAGE, OTHER]);
+  expect(server.loads).toBe(loads + 1);
 });
