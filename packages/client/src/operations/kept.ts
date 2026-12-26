@@ -230,14 +230,13 @@ export async function keptUnderEarlierKeys(
   const listed = await listOrFail(store.items).catch(() => null);
   if (!listed) return true;
   const names = new Set(listed.map((item) => item.name));
-  return (await pagesUnderEarlier(store, names, { installationId, retired })).under;
+  return pagesUnderEarlier(store, names, { installationId, retired });
 }
 
 // Since when, and at how many runs with none between that may have read it, a
-// queued change, or an earlier key's index, couldn't be read as the pages were
-// to be sealed again, by its item's name (`stillHeld`). Kept beside the pages,
-// so a queue that can't be read or written doesn't lose count; not named by
-// the index, it goes with the first `collect` after.
+// queued change couldn't be read as the pages were to be sealed again, by its item's name (`stillHeld`). Kept
+// beside the pages, so a queue that can't be read or written doesn't lose
+// count; not named by the index, it goes with the first `collect` after.
 const UNREAD = 'unread changes';
 const UnreadJson = z.record(
   z.string(),
@@ -251,9 +250,9 @@ const UNREADABLE_TRIES = 3;
 const UNREADABLE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Whether any of `names`, the items this run couldn't read, may be held only
- * for now, noting this run for those to come. An item read since, or a note
- * that can't be read or is from a clock set back, starts afresh.
+ * Whether any of `names`, the queue's items this run couldn't read, may be
+ * held only for now, noting this run for those to come. An item read since,
+ * or a note that can't be read or is from a clock set back, starts afresh.
  */
 async function stillHeld(
   store: KeptStore,
@@ -289,9 +288,8 @@ const indexOpens = async (store: KeptStore, sealer: KeptSealer) => {
 
 /**
  * Whether, of the items `listed`, the pages kept are still under one of the
- * earlier keys, for `sealKeptAgain` to move (`under`). An index that can't be
- * read for now may be: `unread` names each found before one that opens, as
- * the newest key's pages are the ones moved.
+ * earlier keys, for `sealKeptAgain` to move. An index that can't be read for
+ * now may be.
  */
 async function pagesUnderEarlier(
   store: KeptStore,
@@ -300,18 +298,16 @@ async function pagesUnderEarlier(
     installationId,
     retired,
   }: { installationId: InstallationId; retired: readonly PrivateIdentity[] },
-): Promise<{ under: boolean; unread: readonly string[] }> {
-  const unread: string[] = [];
-  for (const key of [...retired].reverse()) {
+): Promise<boolean> {
+  for (const key of retired) {
     const from = keptSealer({ identity: key, installationId });
     const name = from.name(INDEX);
     if (!listed.has(name)) continue;
     // Listed and read as missing is a failed read too.
     const sealed = await store.items.read(name).catch(() => null);
-    if (!sealed) unread.push(name);
-    else if (from.open(name, sealed)) return { under: true, unread };
+    if (!sealed || from.open(name, sealed)) return true;
   }
-  return { under: unread.length > 0, unread };
+  return false;
 }
 
 /**
@@ -324,9 +320,7 @@ async function pagesUnderEarlier(
  * next session. What a newer key kept wins over an older one's. While the
  * pages are still under an earlier key, a queued change that can't be read
  * stops the run before they move, as the keeper would let go of the version
- * it is based on (#1596), until it can't be read for good (`stillHeld`). So
- * does an earlier key's index, and then every one goes, and pages are kept
- * afresh (#1626).
+ * it is based on (#1596), until it can't be read for good (`stillHeld`).
  */
 export async function sealKeptAgain(
   store: KeptStore,
@@ -353,8 +347,7 @@ export async function sealKeptAgain(
     const listed = new Set(
       sealedAgain ? [] : (await listOrFail(store.items)).map((item) => item.name),
     );
-    const earlier = await pagesUnderEarlier(store, listed, { installationId, retired });
-    const strict = earlier.under;
+    const strict = await pagesUnderEarlier(store, listed, { installationId, retired });
     // How many of the passes couldn't read each change.
     const unread = new Map<string, number>();
     const startAgain = () => store.items.remove([to.name(UNREAD)]).catch(() => {});
@@ -372,8 +365,6 @@ export async function sealKeptAgain(
       if (strict) await startAgain();
       throw error;
     }
-    // Read once, with every pass's changes: never by one pass and not another.
-    for (const name of earlier.unread) unread.set(name, retired.length);
     if (strict) {
       // One a pass could read isn't held for good, though it may be one of the
       // key whose pass couldn't.
@@ -384,16 +375,6 @@ export async function sealKeptAgain(
       }
     }
     if (sealedAgain) return;
-    if (earlier.unread.length > 0) {
-      // Unreadable for good, or the run had stopped above. It goes, or no
-      // session would keep anything here again, and any older one before it: a
-      // run that couldn't remove it left it, so it may name pages taken away since.
-      for (const key of retired) {
-        const name = keptSealer({ identity: key, installationId }).name(INDEX);
-        if (listed.has(name)) await store.items.remove([name]);
-      }
-      return;
-    }
     for (const key of [...retired].reverse()) {
       const from = keptSealer({ identity: key, installationId });
       const read = async (what: string) => {

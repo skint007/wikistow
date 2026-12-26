@@ -11,7 +11,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - On the phone, deleting a page or folder made offline and never sent asks again, saying it goes for good, if it first said the trash because the phone couldn't list its unsent changes. (#1633)
 - On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1634)
 - On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#1638)
-- After you replace your keys, unlocking offline while the index of the pages kept for offline use can't be read no longer deletes those pages once you are back online: nothing opens offline until an online unlock has moved them to the new keys. An index that can't be read for a day, over three unlocks, is given up, and pages are kept afresh from the server. With **Pages I open**, open them again to keep them. (#1642)
+- After you replace your keys, unlocking offline while the index of the pages kept for offline use can't be read no longer deletes those pages once you are back online: nothing opens offline until an online unlock has moved them to the new keys. (#1642)
 
 ## 0.42.0 - 2026-12-25
 
