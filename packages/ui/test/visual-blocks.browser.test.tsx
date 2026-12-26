@@ -606,7 +606,8 @@ describe('text taken in by block', () => {
   it('checks what may be slow to read in the check’s worker, refusing what the whole check would', async () => {
     const long = '*a'.repeat(1_000);
     const page = `One.\n\n${long}\n\nThree.\n`;
-    const next = page.replace(long, `${long}${'*a'.repeat(200)}`);
+    const edited = `${long}${'*a'.repeat(200)}`;
+    const next = page.replace(long, edited);
     // How long the worker takes over the block is what each case says, not
     // this machine's speed (#1628): the clock moves only as the block is read.
     const read = checkReader.run.bind(checkReader);
@@ -616,7 +617,7 @@ describe('text taken in by block', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
     const reading: typeof checkReader.run = async (job, input, { budgetMs }) => {
       asked.push(input);
-      if (input.includes(long)) {
+      if (input.includes(edited)) {
         if (took > budgetMs) throw new MarkdownTimeout();
         clock += took;
       }
@@ -637,7 +638,7 @@ describe('text taken in by block', () => {
       expect(taking, `${ms} ms`).toBeInstanceOf(Promise);
       let taken = false;
       await act(async () => void (taken = await taking));
-      expect(asked.some((text) => text.includes(long))).toBe(true);
+      expect(asked.some((text) => text.includes(edited))).toBe(true);
       expect(taken, `${ms} ms`).toBe(whole.visual);
       expect(m.handle.read()).toBe(taken ? next : page);
       expect(await checkFidelity(next), `${ms} ms`).toEqual(whole);
