@@ -15,7 +15,7 @@ import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Check, ChevronRight, MessageSquare, MoreHorizontal, RotateCcw, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -767,7 +767,8 @@ function CommentBox({
   const sending = useCommentsStore().sends.get(unsent);
   const busy = sending?.failed === null;
   const wasBusy = useRef(busy);
-  useEffect(() => {
+  // Before the box can be used again: its text, sent, mustn't be there to send once more.
+  useLayoutEffect(() => {
     const ended = wasBusy.current && !busy;
     wasBusy.current = busy;
     if (!ended || sending) return;

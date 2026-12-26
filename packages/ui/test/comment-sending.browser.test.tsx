@@ -46,7 +46,11 @@ vi.mock('@wikistow/client', async (importOriginal) => {
       }),
       markSeen: async () => {},
       addComment: (_ctx: unknown, _page: unknown, { text }: { text: string }) => send(text),
-      editComment: (_ctx: unknown, _page: unknown, _comment: unknown, text: string) => send(text),
+      // Landed, it is what the page's comments say next.
+      editComment: async (_ctx: unknown, _page: unknown, _comment: unknown, text: string) => {
+        await send(text);
+        fake.threads = [saidNow(text)];
+      },
     },
   };
 });
@@ -70,11 +74,12 @@ const ctx = {
 } as unknown as ClientContext;
 
 const zeroed = new Uint8Array();
-vaultStore.unlock(ctx, {
+const vault = {
   vaultKey: zeroed,
   identity: { boxSecretKey: zeroed, signSecretKey: zeroed },
   retired: [],
-} as unknown as UnlockedVault);
+} as unknown as UnlockedVault;
+vaultStore.unlock(ctx, vault);
 
 const REGION = { kind: 'owner' } as unknown as Region;
 const thread = {
@@ -107,6 +112,14 @@ const page: CommentsPage = {
   editor: true,
   published: true,
 };
+
+const saidNow = (text: string) => ({
+  ...thread,
+  first: {
+    ...thread.first,
+    state: { ...thread.first.state, payload: { text, audience: 'draft' } },
+  },
+});
 
 let cleanup = () => {};
 beforeEach(async () => {
@@ -199,16 +212,24 @@ const menuItem = (name: string) =>
   [...document.querySelectorAll('[role=menuitem]')].find((i) => i.textContent === name);
 
 // Each kind of box: opening it, its label, and the button that sends it.
-type Box = { kind: string; open: () => Promise<void>; label: string; send: string };
-const comment: Box = { kind: 'a new comment', open: async () => {}, label: NEW, send: 'Comment' };
+type Box = { kind: string; key: string; open: () => Promise<void>; label: string; send: string };
+const comment: Box = {
+  kind: 'a new comment',
+  key: 'new',
+  open: async () => {},
+  label: NEW,
+  send: 'Comment',
+};
 const reply: Box = {
   kind: 'a reply',
+  key: 'reply c1',
   open: () => press('Reply…'),
   label: REPLY,
   send: 'Reply',
 };
 const edit: Box = {
   kind: 'an edit',
+  key: 'edit c1',
   open: async () => {
     await pressLabelled('Comment actions');
     await pollActing(() => !!menuItem('Edit')).toBe(true);
@@ -274,11 +295,13 @@ for (const kind of [comment, reply, edit]) {
     await sendFrom(kind);
     await pressLabelled('Close comments');
     await act(async () => fake.sent[0]?.land());
+    expect(commentsStore.unsent(unsentKey(page, kind.key))).toBe('');
     await shownAgain(() => commentsStore.open());
     await kind.open();
 
-    await pollActing(() => labels().includes(kind.label)).toBe(true);
-    expect(holding(TEXT)).toBeUndefined();
+    // An edit's box starts from the comment, which says it now.
+    const now = kind === edit ? TEXT : '';
+    await pollActing(() => button(kind.send)?.form?.querySelector('textarea')?.value).toBe(now);
   });
 
   it(`keeps ${kind.kind} that failed while the panel was closed, and says why`, async () => {
@@ -331,17 +354,33 @@ it('keeps a passage chosen while a comment on another is sending', async () => {
   expect(commentsStore.get().quotes.get(key)).toBe(second);
 });
 
+it('never shows a comment just sent as one to send', async () => {
+  await sendFrom(comment);
+  // As the browser runs it: `act` would do all of React's work before anyone looks.
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+  const seen: string[] = [];
+  const look = new MutationObserver(() => {
+    const send = button('Comment');
+    if (send && !send.disabled) seen.push(send.form?.querySelector('textarea')?.value ?? '');
+  });
+  look.observe(document.body, { subtree: true, childList: true, attributes: true });
+  try {
+    fake.sent[0]?.land();
+    await expect.poll(() => !!holding(TEXT)).toBe(false);
+    expect(seen).toEqual([]);
+  } finally {
+    look.disconnect();
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  }
+});
+
 it('leaves what was typed after a lock alone when a comment sent before it lands', async () => {
   const key = unsentKey(page, 'new');
-  let land = () => {};
-  commentsStore.setUnsent(key, TEXT);
-  const sent = commentsStore.send(key, () => new Promise<void>((done) => (land = done)), String);
+  await sendFrom(comment);
   await act(async () => vaultStore.lock({ forget: false }));
   expect(commentsStore.unsent(key)).toBe('');
+  await act(async () => vaultStore.unlock(ctx, vault));
   commentsStore.setUnsent(key, 'Typed since.');
-  await act(async () => {
-    land();
-    await sent;
-  });
+  await act(async () => fake.sent[0]?.land());
   expect(commentsStore.unsent(key)).toBe('Typed since.');
 });
