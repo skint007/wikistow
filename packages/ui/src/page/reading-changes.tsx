@@ -134,6 +134,8 @@ export function useReadingQueue(
       saveDraft: async (basedOn, markdown) => {
         const draft = opened.get(basedOn);
         if (!draft) throw new Error(i18n.t('reading.error.notOpened', { ns: 'page' }));
+        // Its publish would be refused, with the draft saved already.
+        await ctx.heldChanges?.refuse([pageId]);
         wrote = true;
         const written = await pageOperations.saveDraft(ctx, {
           page,

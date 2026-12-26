@@ -208,7 +208,10 @@ const INDEX = 'index';
 /**
  * Whether what this device kept for offline use is sealed under one of the
  * person's earlier keys and not the current one, as after they replaced
- * their keys (section 4.6), until `sealKeptAgain` seals it again.
+ * their keys (section 4.6), until `sealKeptAgain` seals it again. Where that
+ * can't be told for now, as while another program holds the earlier index or
+ * the listing fails, it may be, so the answer is yes: a session opened
+ * meanwhile would keep nothing, and its keeper delete the pages (#1626).
  */
 export async function keptUnderEarlierKeys(
   store: KeptStore,
@@ -224,10 +227,10 @@ export async function keptUnderEarlierKeys(
 ): Promise<boolean> {
   if (retired.length === 0) return false;
   if (await indexOpens(store, keptSealer({ identity, installationId }))) return false;
-  for (const key of retired) {
-    if (await indexOpens(store, keptSealer({ identity: key, installationId }))) return true;
-  }
-  return false;
+  const listed = await listOrFail(store.items).catch(() => null);
+  if (!listed) return true;
+  const names = new Set(listed.map((item) => item.name));
+  return pagesUnderEarlier(store, names, { installationId, retired });
 }
 
 // Since when, and at how many runs with none between that may have read it, a

@@ -256,6 +256,8 @@ export function renameOperations(
     saveDraft: async (basedOn, title) => {
       const draft = opened.get(basedOn);
       if (!draft) throw new Error('That draft wasn’t opened here');
+      // Its publish would be refused, with the draft saved already.
+      await ctx.heldChanges?.refuse([page.pageId]);
       const written = await saveDraft(ctx, {
         page,
         basedOn: RevisionId.parse(basedOn),

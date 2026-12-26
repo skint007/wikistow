@@ -217,6 +217,8 @@ export function flushOf(steps: FlushSteps) {
     saveDraft: async (basedOn, markdown) => {
       const draft = opened.get(basedOn);
       if (!draft) throw new Error(words.reading.noDraft);
+      // Its publish would be refused, with the draft saved already.
+      await ctx.heldChanges?.refuse([page.pageId]);
       wrote = true;
       const written = await library.saveDraft(ctx, {
         page,

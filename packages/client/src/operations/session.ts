@@ -23,7 +23,7 @@ import {
   type PublicIdentity,
 } from '../identity.ts';
 import { KeptMarks, type KeptFile } from '../kept-marks.ts';
-import type { KeptStore } from '../kept-store.ts';
+import { keptSealer, type KeptStore } from '../kept-store.ts';
 import { keptUnlock } from '../kept-unlock.ts';
 import { MemoryKeyVersionMarks, type KeyVersionMarks } from '../key-versions.ts';
 import { unseenRestore } from '../restore.ts';
@@ -40,6 +40,7 @@ import {
 import { chainFrom } from './chains.ts';
 import { KeptContent, keptUnderEarlierKeys, sealKeptAgain } from './kept.ts';
 import type { SpaceKeys } from './keys.ts';
+import { HeldChanges } from './queue.ts';
 import { keepWrapper } from './vault.ts';
 
 /**
@@ -79,6 +80,12 @@ export type ClientContext = {
    * the server, and the keeper keeps them current (`keep`).
    */
   keptContent?: KeptContent;
+  /**
+   * Set in place of `keptContent` when the device keeps pages and changes
+   * this session couldn't take up: what would go ahead of a change waiting
+   * there is refused meanwhile (`ChangesHeld`, #1549).
+   */
+  heldChanges?: HeldChanges;
   /** Each space as this session last worked it out (`spaceKeys`). */
   spaces: Map<SpaceId, Promise<SpaceKeys>>;
   /**
@@ -197,7 +204,8 @@ async function sessionFrom(
   const who = { identity: vault.identity, installationId };
   // What this device kept under an earlier key is sealed again under this
   // one first (section 4.6). If that fails, the session keeps nothing there,
-  // so it stays for the next one.
+  // so it stays for the next one, and nothing goes ahead of the changes
+  // waiting there (`heldChanges`).
   const resealed =
     content &&
     (await sealKeptAgain(content, { ...who, retired: vault.retired }).then(
@@ -205,6 +213,15 @@ async function sessionFrom(
       () => false,
     ));
   const keptContent = content && resealed ? await KeptContent.open(content, who) : undefined;
+  const heldChanges =
+    content && !resealed
+      ? new HeldChanges(
+          content,
+          [vault.identity, ...vault.retired].map((identity) =>
+            keptSealer({ identity, installationId }),
+          ),
+        )
+      : undefined;
   // For a session opened offline later (`openKeptSession`).
   if (content)
     await keptUnlock(content)
@@ -221,6 +238,7 @@ async function sessionFrom(
     marks: kept ?? new MemoryKeyVersionMarks(),
     ...(kept && { kept }),
     ...(keptContent && { keptContent }),
+    ...(heldChanges && { heldChanges }),
     spaces: new Map(),
   };
 }

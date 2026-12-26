@@ -531,9 +531,10 @@
       "trash": "Va a la papelera con todo lo que contiene y se queda allí 30 días. Hasta entonces puedes restaurarlo desde la Papelera. Cualquier enlace público a él termina.",
       "trashOffline": "Va a la papelera con todo lo que contiene y se queda allí 30 días. Hasta entonces puedes restaurarlo desde la Papelera. Cualquier enlace público a él termina. Estás sin conexión: va a la papelera cuando vuelvas a estar en línea.",
       "made": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con todo lo que contiene.",
-      "madeMoved": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con lo que se creó en él. Lo que moviste a él va a la papelera."
+      "madeMoved": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con todo lo que contiene que nunca se envió. Lo que el servidor ya tiene va a la papelera."
     },
     "button": "Mover a la papelera",
+    "buttonForGood": "Borrar para siempre",
     "madeHere": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre. Pulsa el botón otra vez para eliminarlo."
   },
   "detach": {

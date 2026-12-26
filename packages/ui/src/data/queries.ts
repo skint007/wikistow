@@ -165,6 +165,7 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
         ),
         queued(ctx),
       ]);
+      const left = (await ctx.heldChanges?.shown(tree)) ?? tree;
       // What's kept, though the app is online by now: the server's is wanted.
       const wanting = kept && connection.get().online;
       if (wanting) {
@@ -172,7 +173,7 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
         const now = client.getQueryData<SpaceTree>([PLAIN, 'tree', spaceId]);
         if (now?.loadAgain) return now;
       }
-      const shown = entries ? queueOperations.withQueued(tree, spaceId, entries) : tree;
+      const shown = entries ? queueOperations.withQueued(left, spaceId, entries) : left;
       return entries && !wanting ? shown : { ...shown, loadAgain: true };
     },
   });

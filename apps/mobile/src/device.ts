@@ -767,6 +767,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       moveSaid: client.moveSaid,
       copySaid: client.copySaid,
       arrange: client.orderOperations.arrange,
+      refusePlacing: client.orderOperations.refusePlacing,
       sortByName: client.orderOperations.sortByName,
       stepping: client.orderOperations.stepping,
       filling: client.orderOperations.filling,

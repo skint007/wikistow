@@ -88,12 +88,182 @@ describe('the vault store', () => {
     expect([keys.draftKey, keys.publishedKey].every((key) => key.every((b) => b === 0))).toBe(true);
   });
 
+  it('runs the guard of a page opened while it waits for another’s save (#1621)', async () => {
+    openVault();
+    const saved = Promise.withResolvers<void>();
+    cleanups.push(
+      vaultStore.guardLock(async () => {
+        await saved.promise;
+        return true;
+      }),
+    );
+    const locking = vaultStore.requestLock();
+    const opened = vi.fn(async () => true);
+    cleanups.push(vaultStore.guardLock(opened));
+    saved.resolve();
+    expect(await locking).toBe(true);
+    expect(opened).toHaveBeenCalledOnce();
+  });
+
+  it('still asks the guard of a page left while it waits for another’s save', async () => {
+    openVault();
+    const saved = Promise.withResolvers<void>();
+    cleanups.push(
+      vaultStore.guardLock(async () => {
+        await saved.promise;
+        return true;
+      }),
+    );
+    // What it held couldn't be saved.
+    const leave = vaultStore.guardLock(async (ask) => ask('Lose it?'));
+    const ask = vi.fn(() => false);
+    const locking = vaultStore.requestLock(ask);
+    leave();
+    saved.resolve();
+    expect(await locking).toBe(false);
+    expect(ask).toHaveBeenCalledWith('Lose it?');
+    expect(vaultStore.get().status).toBe('unlocked');
+  });
+
+  it('leaves out a page opened and left again while it waits', async () => {
+    openVault();
+    const saved = Promise.withResolvers<void>();
+    cleanups.push(
+      vaultStore.guardLock(async () => {
+        await saved.promise;
+        return true;
+      }),
+    );
+    const locking = vaultStore.requestLock();
+    // Its save, tried again now, could go over what the page was given since.
+    const visited = vi.fn(async () => true);
+    vaultStore.guardLock(visited)();
+    saved.resolve();
+    expect(await locking).toBe(true);
+    expect(visited).not.toHaveBeenCalled();
+  });
+
+  it('asks again past its limit for a page opened while it waited', async () => {
+    vi.useFakeTimers();
+    cleanups.push(() => vi.useRealTimers());
+    openVault();
+    const stalls = () => vaultStore.guardLock(() => new Promise(() => {}));
+    cleanups.push(stalls());
+    const answers = [true, false];
+    const ask = vi.fn(() => answers.shift()!);
+    const locking = vaultStore.requestLock(ask, {
+      limit: { ms: 5_000, question: () => 'Go on without it?' },
+    });
+    await vi.advanceTimersByTimeAsync(3_000);
+    cleanups.push(stalls());
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    // The page opened since has its own time, and its own answer.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await locking).toBe(false);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(vaultStore.get().status).toBe('unlocked');
+  });
+
+  it('runs the guard of a page opened during the last question, then asks it again (#1621)', async () => {
+    openVault();
+    const order: string[] = [];
+    const counted = Promise.withResolvers<void>();
+    const locking = vaultStore.requestLock(undefined, {
+      goOn: async () => {
+        order.push('counted');
+        await counted.promise;
+        return true;
+      },
+    });
+    await vi.waitFor(() => expect(order).toEqual(['counted']));
+    cleanups.push(
+      vaultStore.guardLock(async () => {
+        order.push('saved');
+        return true;
+      }),
+    );
+    counted.resolve();
+    expect(await locking).toBe(true);
+    expect(order).toEqual(['counted', 'saved', 'counted']);
+  });
+
   it('stays open when a guard says so', async () => {
     const vault = openVault();
     cleanups.push(vaultStore.guardLock(async () => false));
     expect(await vaultStore.requestLock()).toBe(false);
     expect(vaultStore.get().status).toBe('unlocked');
     expect(zeroed(vault)).toBe(false);
+  });
+
+  it('asks past its limit rather than wait for a guard that never ends (#1621)', async () => {
+    vi.useFakeTimers();
+    cleanups.push(() => vi.useRealTimers());
+    openVault();
+    const saved = Promise.withResolvers<void>();
+    let answered: boolean | null = null;
+    cleanups.push(
+      vaultStore.guardLock(async (ask) => {
+        // Its time starts over once this is answered.
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+        if (!ask('Leave the file out?')) return false;
+        await saved.promise;
+        answered = ask('Lose what is typed?');
+        return answered;
+      }),
+    );
+    const asked: string[] = [];
+    let yes = false;
+    const limit = { ms: 5_000, question: () => 'Go on without it?' };
+    const lock = () =>
+      vaultStore.requestLock(
+        (question) => {
+          asked.push(question);
+          return question === 'Leave the file out?' || yes;
+        },
+        { limit },
+      );
+    const first = lock();
+    await vi.advanceTimersByTimeAsync(3_000 + 4_999);
+    expect(asked).toEqual(['Leave the file out?']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await first).toBe(false);
+    expect(asked).toEqual(['Leave the file out?', 'Go on without it?']);
+    expect(vaultStore.get().status).toBe('unlocked');
+    yes = true;
+    const second = lock();
+    await vi.advanceTimersByTimeAsync(3_000 + 5_000);
+    expect(await second).toBe(true);
+    expect(vaultStore.get().status).toBe('locked');
+    // What the guard asks once the person answered for it isn't put to them.
+    saved.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toBe(false);
+    expect(asked).toHaveLength(4);
+  });
+
+  it('asks once past its limit, though more than one guard waits for the same save', async () => {
+    vi.useFakeTimers();
+    cleanups.push(() => vi.useRealTimers());
+    openVault();
+    const ran: string[] = [];
+    for (const name of ['every page', 'this page']) {
+      cleanups.push(
+        vaultStore.guardLock(() => {
+          ran.push(name);
+          return new Promise(() => {});
+        }),
+      );
+    }
+    const ask = vi.fn(() => true);
+    const locked = vaultStore.requestLock(ask, { limit: { ms: 5_000, question: () => 'Go on?' } });
+    // Only once both have had their time: what was typed by then goes too.
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(ask).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await locked).toBe(true);
+    expect(ran).toEqual(['every page', 'this page']);
+    expect(ask.mock.calls).toEqual([['Go on?']]);
   });
 
   // Lock (and sign-out, which locks first) must end AI work: a tool that

@@ -532,7 +532,7 @@
     "deleteNote": "Ele vai para a lixeira com tudo o que há nele e fica lá por 30 dias. Até lá, você pode restaurá-lo pela Lixeira. Qualquer link público para ele é encerrado.",
     "deleteOffline": "Ele vai para a lixeira com tudo o que há nele e fica lá por 30 dias. Até lá, você pode restaurá-lo pela Lixeira. Qualquer link público para ele é encerrado. Você está offline: ele vai para a lixeira assim que você estiver online de novo.",
     "deleteMade": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com tudo o que há nele.",
-    "deleteMadeMoved": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com o que foi criado nele. O que você moveu para ele vai para a lixeira.",
+    "deleteMadeMoved": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez, com tudo o que há nele que nunca foi enviado. O que o servidor já tem vai para a lixeira.",
     "madeHere": "Ele foi criado neste dispositivo e ainda não foi enviado, então é apagado de vez. Pressione o botão de novo para excluí-lo.",
     "deleteButton": "Mover para a lixeira",
     "changed": "Alguém mudou isto enquanto você trabalhava, então nada foi alterado. Confira de novo.",
@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "OK",
+    "held": "Alterações feitas offline estão aguardando neste dispositivo, mas não podem ser lidas agora.",
+    "heldHow": "Para tentar de novo, tranque o cofre e destranque-o enquanto estiver online. Até lá, algumas coisas não podem ser feitas com as páginas e pastas afetadas, como publicá-las, movê-las ou excluí-las.",
+    "heldFirst": "Uma alteração feita offline está aguardando aqui e não pode ser lida agora; ela precisa ser enviada primeiro. Tranque o cofre e destranque-o enquanto estiver online para tentar de novo.",
     "goneNewPage": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
     "goneFolder": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
     "goneRename": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi renomeada.",

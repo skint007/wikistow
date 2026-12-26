@@ -9,6 +9,7 @@
 import { ApiError } from '@wikistow/client/api';
 import type { ClientContext, publicLinkOperations, RevisionId } from '@wikistow/client';
 import type { PageId, SpaceId } from '@wikistow/contracts';
+import { heldText } from './publishing';
 import { filled, type Words } from './words';
 
 type Ops = typeof publicLinkOperations;
@@ -241,5 +242,5 @@ export function publicLinkMessage(
   if (error instanceof library.CryptoError && error.code === 'unsupported-format') {
     return said.newer;
   }
-  return words.pagePublish.generic;
+  return heldText(words, error) ?? words.pagePublish.generic;
 }

@@ -522,9 +522,10 @@
       "trash": "Es kommt mit allem, was darin ist, in den Papierkorb und bleibt dort 30 Tage. Bis dahin kannst du es aus dem Papierkorb wiederherstellen. Ein öffentlicher Link darauf endet.",
       "trashOffline": "Es kommt mit allem, was darin ist, in den Papierkorb und bleibt dort 30 Tage. Bis dahin kannst du es aus dem Papierkorb wiederherstellen. Ein öffentlicher Link darauf endet. Du bist offline: Es kommt in den Papierkorb, sobald du wieder online bist.",
       "made": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg, mit allem, was darin ist.",
-      "madeMoved": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg, mit allem, was darin erstellt wurde. Was du hineinverschoben hast, kommt in den Papierkorb."
+      "madeMoved": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg, mit allem darin, was nie gesendet wurde. Was der Server schon hat, kommt in den Papierkorb."
     },
     "button": "In den Papierkorb",
+    "buttonForGood": "Endgültig löschen",
     "madeHere": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg. Drücke die Schaltfläche noch einmal, um es zu löschen."
   },
   "detach": {

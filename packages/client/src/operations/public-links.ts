@@ -74,6 +74,8 @@ import { loadTree } from './spaces.ts';
 
 /** Turn the page's link on, or find the one it has: its id, for `/p/<id>`. */
 export async function turnOn(ctx: ClientContext, pageId: PageId) {
+  // A Publish waiting would find the link, and stop.
+  await ctx.heldChanges?.refuse([pageId], ['publish']);
   return (await ctx.api.call(publicLinkRoutes.turnOn, { params: { pageId } })).id;
 }
 

@@ -81,6 +81,7 @@ export async function loadPlaces(
           ? [{ spaceId, folderId: null, path: [name] }]
           : [];
       }
+      tree = (await ctx.heldChanges?.shown(tree)) ?? tree;
       // Its folders only: the pages don't decide where a share can go.
       const queued = library.withQueued(
         { ...tree, pages: [] } as unknown as Tree,

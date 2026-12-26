@@ -38,6 +38,7 @@
     "version": "Version {{version}}",
     "signOutWarning_one": "1 change you made offline hasn’t been saved yet. Signing out deletes it.",
     "signOutWarning_other": "{{count}} changes you made offline haven’t been saved yet. Signing out deletes them.",
+    "signOutUnsaved": "Your latest changes couldn’t be saved in time. Sign out anyway and lose them?",
     "signOutUnknown": "Couldn’t check whether all the changes you made offline have been saved. Signing out deletes any that haven’t."
   },
   "update": {
@@ -79,6 +80,7 @@
     "notKept": "This isn’t kept on this device, so it can’t be shown until you’re back online.",
     "publishSending": "This may already be publishing, so it can’t be cancelled now. Once it’s published, you can unpublish the page.",
     "queueUnread": "A change saved on this device couldn’t be read just now. Try again in a moment.",
+    "changesHeld": "A change made offline waits here and can’t be read right now, so it has to go first. Lock the vault and unlock it while online to try again.",
     "pageNotFound": "This page doesn’t exist, or it hasn’t been shared with you.",
     "pageNotKeptEveryPage": "This page isn’t kept on this device. To keep every page for offline, change {{setting}} in Settings.",
     "pageNotKept": "This page isn’t kept on this device yet, so it opens once you’re back online.",
@@ -513,6 +515,8 @@
   },
   "offlineNote": {
     "label": "Changes made offline",
+    "held": "Changes made offline are waiting on this device, but can’t be read right now.",
+    "heldHow": "To try again, lock the vault and unlock it while online. Until then, some things can’t be done with the pages and folders they’re for, such as publishing, moving or deleting them.",
     "conflicts_one": "{{count, number}} page changed while you were offline needs a choice",
     "conflicts_other": "{{count, number}} pages changed while you were offline need a choice",
     "tryAgain": "Try again",
