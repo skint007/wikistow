@@ -9,6 +9,7 @@ import { failureText, Renamed, type Acting } from './node-actions';
 import { showNotice } from './Notice';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
+import { SETTLE_MS } from './WaitingChanges';
 
 /**
  * An action of the space's own beside the tree's, at the top of a space
@@ -110,13 +111,14 @@ export function NodeSheet({
   deleteKind: () => Promise<{ kind: 'trash' | 'made' | 'madeMoved'; drop: boolean }>;
   /**
    * Run an action; it throws what went wrong. A delete drops the page's
-   * changes waiting here with `dropChanges`; a rename goes over the name
-   * the form last showed, `shown`, only.
+   * changes waiting here with `dropChanges`, and one that would go for good
+   * fails unless the person was told (`mayDrop`, #1618); a rename goes over
+   * the name the form last showed, `shown`, only.
    */
   run: (
     action: RunAction,
     name?: string,
-    options?: { dropChanges?: boolean; shown?: string },
+    options?: { dropChanges?: boolean; mayDrop?: boolean; shown?: string },
   ) => Promise<void>;
   /** Move to…, or Copy to… for `copy`, on their own screen. */
   moveTo: (copy: boolean) => void;
@@ -141,6 +143,14 @@ export function NodeSheet({
   // For a page with changes waiting here: whether dropping them is offered, and chosen.
   const [dropOffered, setDropOffered] = useState(false);
   const [dropChanges, setDropChanges] = useState(false);
+  // Delete's question just changed to one that goes for good: its button
+  // waits, so a double tap on the one before can't answer it.
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setSettling(false), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settling]);
   const [problem, setProblem] = useState<string | null>(null);
   const gone = useRef(false);
   useEffect(
@@ -166,7 +176,10 @@ export function NodeSheet({
         action,
         typed,
         action === 'delete'
-          ? { dropChanges: dropOffered && dropChanges }
+          ? {
+              dropChanges: dropOffered && dropChanges,
+              mayDrop: kind === 'made' || kind === 'madeMoved',
+            }
           : action === 'rename'
             ? { shown: renaming }
             : {},
@@ -183,6 +196,17 @@ export function NodeSheet({
         return;
       }
       if (gone.current) return;
+      if (error instanceof tools.library.manage.DropsForGood) {
+        // Told the trash, as what waits here couldn't be read then: nothing
+        // went, and the sheet asks again, saying it goes for good (#1618).
+        const again = await deleteKind().catch(() => null);
+        if (gone.current) return;
+        setKind(again?.kind === 'madeMoved' ? 'madeMoved' : 'made');
+        setDropOffered(false);
+        setSettling(true);
+        setProblem(words.manage.madeHere);
+        return;
+      }
       // What was typed stays, and the next Save goes over the name now shown.
       if (error instanceof Renamed) setRenaming(error.to);
       const text = failureText(tools, error);
@@ -214,7 +238,8 @@ export function NodeSheet({
           setKind(found.kind);
           setDropOffered(found.drop);
         },
-        // Unread: said as what it would be for the server's, with the trash.
+        // Unread: said as what it would be for the server's, with the trash,
+        // and asked again if it isn't so (`DropsForGood`).
         () => !gone.current && setKind('trash'),
       );
       return;
@@ -369,7 +394,7 @@ export function NodeSheet({
             <Button
               testID="node-delete-confirm"
               busy={busy}
-              disabled={kind === null}
+              disabled={kind === null || settling}
               label={words.manage.deleteButton}
               onPress={() => void go('delete')}
             />

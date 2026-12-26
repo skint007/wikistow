@@ -11,6 +11,7 @@ import { filled, type Words } from '../words';
 import { useManage } from './ManageSheet';
 import * as act from './node-actions';
 import type { PageShown } from './PageActions';
+import { SETTLE_MS } from './WaitingChanges';
 import { titleTrust } from '../trust-checked';
 
 const heldText = (words: Words, held: Held | null) =>
@@ -127,7 +128,8 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
           run: () =>
             void (async () => {
               // What deleting does, read afresh from what waits here, as the tree's sheet reads it.
-              // Unread: said as what it would be for the server's, with the trash.
+              // Unread, or its folder not listed: said as what it would be for the
+              // server's, with the trash, and asked again if it isn't so (#1618).
               const entries = await tools.ctx.keptContent?.queue.entries().catch(() => null);
               const kind = entries
                 ? deleteKind(tree, acting, entries, tools.library.manage.droppedOnDelete)
@@ -147,8 +149,11 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                 entries && tools.library.manage.dropOffered(entries, page.pageId)
                   ? { label: words.manage.dropChanges, on: false }
                   : undefined;
+              const question = filled(words.manage.deleteTitle, {
+                name: isolated(shown(named.name)),
+              });
               const go = await ask(
-                filled(words.manage.deleteTitle, { name: isolated(shown(named.name)) }),
+                question,
                 kind === 'made'
                   ? words.manage.deleteMade
                   : !live()
@@ -159,10 +164,30 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                 drop,
               );
               if (!go) return;
-              try {
-                await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
+              const remove = (mayDrop: boolean) =>
+                act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
                   dropChanges: drop?.on ?? false,
+                  mayDrop,
                 });
+              try {
+                try {
+                  await remove(kind === 'made');
+                } catch (error) {
+                  if (!(error instanceof tools.library.manage.DropsForGood)) throw error;
+                  // Told the trash, but it goes for good: nothing went, and
+                  // the person says so knowing that, of the page still in front.
+                  if (onScreen() !== page.pageId || !navigation.isFocused()) return;
+                  const agreed = await ask(
+                    question,
+                    words.manage.deleteMade,
+                    words.manage.deleteButton,
+                    undefined,
+                    undefined,
+                    SETTLE_MS,
+                  );
+                  if (!agreed) return;
+                  await remove(true);
+                }
               } catch (error) {
                 const text = act.failureText(tools, error);
                 if (text === null) tools.signedOut();

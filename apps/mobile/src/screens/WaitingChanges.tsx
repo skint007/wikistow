@@ -56,7 +56,8 @@ export type AskOption = { label: string; on: boolean };
 /**
  * Ask whether to go on, with `title` and `message`, `go` saying yes (`keep`
  * no): true to go on. With `option`, a switch beside it, whose choice is
- * written into it.
+ * written into it. `settleMs`: how long its buttons wait before they take a
+ * tap, for one asked straight after another (`useConfirm`'s otherwise).
  */
 export type Ask = (
   title: string,
@@ -64,7 +65,11 @@ export type Ask = (
   go: string,
   keep?: string,
   option?: AskOption,
+  settleMs?: number,
 ) => Promise<boolean>;
+
+/** How long a question that takes another's place waits, so a double tap can't answer both. */
+export const SETTLE_MS = 600;
 
 /**
  * A question asked in the screen itself, not a system alert: it goes with
@@ -87,6 +92,7 @@ export function useConfirm(
     go: string;
     keep?: string;
     option?: AskOption;
+    settleMs?: number;
     resolve: (go: boolean) => void;
   } | null>(null);
   const [optionOn, setOptionOn] = useState(false);
@@ -102,7 +108,7 @@ export function useConfirm(
     };
   }, []);
   const ask = useCallback<Ask>(
-    (title, message, go, keep, option) =>
+    (title, message, go, keep, option, settles) =>
       new Promise<boolean>((resolve) => {
         if (!mounted.current) return resolve(false);
         open.current?.(false);
@@ -116,6 +122,7 @@ export function useConfirm(
           go,
           ...(keep !== undefined && { keep }),
           ...(option !== undefined && { option }),
+          ...(settles !== undefined && { settleMs: settles }),
           resolve,
         });
       }),
@@ -156,7 +163,7 @@ export function useConfirm(
             key={asking?.id ?? 0}
             keep={asking?.keep ?? words.edit.cancel}
             go={asking?.go ?? ''}
-            settleMs={settleMs}
+            settleMs={asking?.settleMs ?? settleMs}
             answer={answer}
           />
         </View>

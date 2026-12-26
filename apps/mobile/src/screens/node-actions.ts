@@ -177,11 +177,22 @@ export async function renameFolder(
 export async function deleteNode(
   here: Here,
   acting: Acting,
-  /**
-   * For a page with changes waiting here: drop them, as the person chose
-   * (`dropOffered`), rather than send them first, as the web's dialog offers.
-   */
-  { dropChanges = false }: { dropChanges?: boolean } = {},
+  {
+    dropChanges,
+    mayDrop,
+  }: {
+    /**
+     * For a page with changes waiting here: drop them, as the person chose
+     * (`dropOffered`), rather than send them first, as the web's dialog offers.
+     */
+    dropChanges: boolean;
+    /**
+     * Whether the person was told it goes for good. If not, one that would
+     * stays, and it fails (`DropsForGood`), to ask again saying so: what
+     * waits here may have been unreadable when asked (#1618).
+     */
+    mayDrop: boolean;
+  },
 ): Promise<void> {
   const { tools } = here;
   const began = tools.ctx.trust.narrowed;
@@ -191,6 +202,7 @@ export async function deleteNode(
     node: acting.kind,
     name: acting.name,
     dropChanges,
+    mayDrop,
   });
   await reload(here, acting.spaceId);
   if (deleted !== 'trashed') return;
