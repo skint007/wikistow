@@ -254,7 +254,7 @@ export function followPartTrees(queryClient: QueryClient, ctx: ClientContext): (
     queryKey: [PLAIN, 'tree'],
     type: 'active',
     fetchStatus: 'idle',
-    predicate: (query) => (query.state.data as SpaceTree | undefined)?.loadAgain === true,
+    predicate: (query) => (query.state.data as SpaceTree | undefined)?.loadAgain !== undefined,
   } satisfies QueryFilters;
   let ended = false;
   // Each try is on its own: a read or a load that hangs holds up no other.

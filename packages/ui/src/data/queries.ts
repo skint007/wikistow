@@ -134,13 +134,15 @@ export const queued = async (ctx: ClientContext): Promise<queueOperations.QueueE
   return queue ? queue.entriesOrFail().catch(() => null) : [];
 };
 
+type LoadedTree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
+
 /**
  * A space's tree as the app shows it. `loadAgain`: without all it should
- * show, so it loads again soon (`followPartTrees`, #1625).
+ * show, so it loads again soon (`followPartTrees`, #1625). `server` is the
+ * server's own answer under it, without the changes waiting here, or null
+ * where it shows what's kept.
  */
-export type SpaceTree = Awaited<ReturnType<typeof spaceOperations.loadTree>> & {
-  loadAgain?: true;
-};
+export type SpaceTree = LoadedTree & { loadAgain?: { server: LoadedTree | null } };
 
 /**
  * A space's tree; offline, its kept pages only (`keptTree`). With the
@@ -168,13 +170,15 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
       const left = (await ctx.heldChanges?.shown(tree)) ?? tree;
       // What's kept, though the app is online by now: the server's is wanted.
       const wanting = kept && connection.get().online;
-      if (wanting) {
-        // A tree already waiting for that stays: it may list more than is kept.
-        const now = client.getQueryData<SpaceTree>([PLAIN, 'tree', spaceId]);
-        if (now?.loadAgain) return now;
-      }
-      const shown = entries ? queueOperations.withQueued(left, spaceId, entries) : left;
-      return entries && !wanting ? shown : { ...shown, loadAgain: true };
+      // A tree waiting for that goes by the server's last answer, if it has
+      // one, as that may list more than is kept; the changes are today's.
+      const before = wanting
+        ? client.getQueryData<SpaceTree>([PLAIN, 'tree', spaceId])?.loadAgain?.server
+        : undefined;
+      const server = kept ? (before ?? null) : left;
+      const from = server ?? left;
+      const shown = entries ? queueOperations.withQueued(from, spaceId, entries) : from;
+      return entries && !wanting ? shown : { ...shown, loadAgain: { server } };
     },
   });
 

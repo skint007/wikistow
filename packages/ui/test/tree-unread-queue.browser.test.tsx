@@ -124,6 +124,8 @@ async function app() {
         .map((page) => page.id),
     move: (id: PageId) =>
       keptContent.queue.move({ spaceId: SPACE, id, node: 'page', name: 'Moved', parentId: FOLDER }),
+    trash: (id: PageId) =>
+      keptContent.queue.delete({ spaceId: SPACE, id, node: 'page', name: 'Trashed' }),
     changed: (id: PageId) => followQueue(queryClient, ctx, { kind: 'changed', spaceId: SPACE, id }),
   };
 }
@@ -347,4 +349,44 @@ it('keeps the server’s tree while a proxy answers for it, rather than what is 
   await settled();
   expect(pages()).toEqual([PAGE, OTHER]);
   expect(inFolder()).toEqual([PAGE]);
+});
+
+it('hides a page deleted while a proxy answers for the server, over the server’s tree', async () => {
+  const { queryClient, ctx, fails, settled, pages, trash, changed } = await app();
+  fails.next = 1;
+  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  await settled();
+  expect(pages()).toEqual([PAGE, OTHER]);
+  server.refuses = new ApiError(502, 'unreadable-response', 'Bad Gateway');
+  await vi.advanceTimersByTimeAsync(5_000);
+  await settled();
+  await trash(PAGE);
+  changed(PAGE);
+  await settled();
+  // Not only gone: what isn't kept on this device still shows.
+  expect(pages()).toEqual([OTHER]);
+  await trash(OTHER);
+  changed(OTHER);
+  await settled();
+  expect(pages()).toEqual([]);
+});
+
+it('hides a page deleted while a proxy answers for the server, over what is kept', async () => {
+  const { queryClient, ctx, settled, pages, trash, changed } = await app();
+  queryClient.removeQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  server.refuses = new ApiError(502, 'unreadable-response', 'Bad Gateway');
+  await queryClient.fetchQuery(treeQuery(ctx, SPACE));
+  const shown = () =>
+    queryClient.getQueryData(treeQuery(ctx, SPACE).queryKey)?.pages.map((page) => page.id);
+  expect(shown()).toEqual([PAGE]);
+  await trash(PAGE);
+  changed(PAGE);
+  await queryClient.fetchQuery(treeQuery(ctx, SPACE));
+  await settled();
+  expect(shown()).toEqual([]);
+  // The server's own once it answers, and nothing asked after that.
+  server.refuses = null;
+  await queryClient.fetchQuery(treeQuery(ctx, SPACE));
+  expect(shown()).toEqual([OTHER]);
+  expect(pages()).toBeDefined();
 });
