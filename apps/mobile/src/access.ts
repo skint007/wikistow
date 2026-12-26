@@ -165,7 +165,6 @@ function heldOf(kept: Kept): Held {
   const access = new Map<PageId, Access>();
   const hidden = new Map<PageId, SpaceId>();
   const plain = kept.keepSpace.bind(kept);
-  const drop = kept.dropSpace.bind(kept);
   const last = new Map<SpaceId, Promise<unknown>>();
   const held: Held = {
     access,
@@ -195,8 +194,6 @@ function heldOf(kept: Kept): Held {
   };
   answered.set(kept, held);
   kept.keepSpace = (spaceId, space) => held.inTurn(spaceId, () => held.write(spaceId, space));
-  // After a write under way, which would put the space back (#1608).
-  kept.dropSpace = (spaceId) => held.inTurn(spaceId, () => drop(spaceId));
   return held;
 }
 
