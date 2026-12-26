@@ -21,20 +21,25 @@ import {
   orderOperations,
   PageId,
   pageOperations,
+  publicLinkOperations,
   publicationOperations,
   RevisionId,
   SpaceId,
+  spaceOperations,
 } from '../src/index.ts';
 
 const installationId = newId(InstallationId);
 const spaceId = newId(SpaceId);
 const folderId = newId(FolderId);
 const other = newId(FolderId);
+// A folder whose delete waits, and one in it.
+const going = newId(FolderId);
+const inside = newId(FolderId);
 const [queued, moved, free] = [newId(PageId), newId(PageId), newId(PageId)];
 
 /**
  * A session under a second key, whose device keeps a Publish of `queued`, a
- * move of `moved` and an order of `folderId`, queued under the first. With
+ * move of `moved`, an order of `folderId` and a delete of `going`, queued under the first. With
  * `held`, its storage fails as they are sealed again.
  */
 async function opened({ held = true, unlisted = false } = {}) {
@@ -54,6 +59,7 @@ async function opened({ held = true, unlisted = false } = {}) {
     name: 'Folder',
     positions: [{ nodeId: free, position: 'a0' as Position }],
   });
+  await before.queue.delete({ spaceId, id: going, node: 'folder', name: 'Going' });
   const read = store.queue.read.bind(store.queue);
   if (held) {
     store.queue.read = async () => {
@@ -68,8 +74,11 @@ async function opened({ held = true, unlisted = false } = {}) {
   const asked: string[] = [];
   // Only what a delete reads of the space's tree, given as parsed.
   const tree = {
-    folders: [folderId, other].map((id) => ({ id })),
-    pages: [queued, moved, free].map((id) => ({ id })),
+    folders: [
+      ...[folderId, other, going].map((id) => ({ id, parentId: null })),
+      { id: inside, parentId: going },
+    ],
+    pages: [queued, moved, free].map((id) => ({ id, parentId: folderId })),
   };
   const ctx = await openSession(
     createApiClient({
@@ -114,6 +123,14 @@ async function outcome({ asked }: Opened, run: Promise<unknown>) {
 const seen = { publishedHead: newId(RevisionId), permissionVersion: 1 };
 const draft = { draftHead: newId(RevisionId), publishedHead: null };
 
+const copyInto = (ctx: Opened['ctx'], parentId: FolderId | null, sourceIds: readonly string[]) =>
+  copyOperations.makeCopy(ctx, {
+    copyId: 'copy-1',
+    source: { spaceId, nodeId: sourceIds[0] },
+    destination: { spaceId, parentId },
+    nodes: sourceIds.map((sourceId) => ({ sourceId })),
+  } as unknown as copyOperations.CopyPreview);
+
 const actions: Record<string, (ctx: Opened['ctx'], pageId: PageId) => Promise<unknown>> = {
   Publish: (ctx, pageId) =>
     pageOperations.publishPage(ctx, { spaceId, pageId }, { expected: draft }),
@@ -123,12 +140,6 @@ const actions: Record<string, (ctx: Opened['ctx'], pageId: PageId) => Promise<un
   Move: (ctx, nodeId) =>
     moveOperations.moveNode(ctx, {
       preview: { spaceId, nodeId, crossing: false } as unknown as moveOperations.MovePreview,
-    }),
-  Reorder: (ctx, nodeId) =>
-    orderOperations.arrange(ctx, {
-      spaceId,
-      parentId: null,
-      positions: [{ nodeId, position: null }],
     }),
   'Publish to another space': (ctx, pageId) =>
     publicationOperations.publishToSpace(ctx, {
@@ -141,22 +152,16 @@ const actions: Record<string, (ctx: Opened['ctx'], pageId: PageId) => Promise<un
       } as unknown as publicationOperations.PublicationPreview,
       attachmentIds: new Set(),
     }),
-  Copy: (ctx, sourceId) =>
-    copyOperations.makeCopy(ctx, {
-      copyId: 'copy-1',
-      source: { spaceId },
-      destination: { spaceId },
-      nodes: [{ sourceId }],
-    } as unknown as copyOperations.CopyPreview),
+  Copy: (ctx, sourceId) => copyInto(ctx, other, [sourceId]),
 };
 
 describe('a session that couldn’t take up the changes waiting on its device (#1549)', () => {
   it('says how many wait, and leaves them for the next session', async () => {
     const { ctx, store, read } = await opened();
     expect(ctx.keptContent).toBeUndefined();
-    expect(await ctx.heldChanges?.count()).toBe(3);
+    expect(await ctx.heldChanges?.count()).toBe(4);
     store.queue.read = read;
-    expect((await store.queue.list()).length).toBe(3);
+    expect((await store.queue.list()).length).toBe(4);
   });
 
   for (const [name, act] of Object.entries(actions)) {
@@ -182,6 +187,57 @@ describe('a session that couldn’t take up the changes waiting on its device (#
       orderOperations.sortByName(session.ctx, { spaceId, parentId });
     expect(await outcome(session, sort(folderId))).toBe('held');
     expect(await outcome(session, sort(null))).toBe('sent');
+  });
+
+  it('refuses a reorder of the folder whose order waits, or of a page whose move does', async () => {
+    const session = await opened();
+    const place = (parentId: FolderId | null, nodeId: PageId) =>
+      orderOperations.arrange(session.ctx, {
+        spaceId,
+        parentId,
+        positions: [{ nodeId, position: null }],
+      });
+    expect(await outcome(session, place(folderId, free))).toBe('held');
+    expect(await outcome(session, place(null, moved))).toBe('held');
+    // Its Publish goes wherever the page is.
+    expect(await outcome(session, place(null, queued))).toBe('sent');
+  });
+
+  const into: Record<string, (ctx: Opened['ctx'], parentId: FolderId | null) => Promise<unknown>> =
+    {
+      'New page': (ctx, parentId) =>
+        pageOperations.createPage(ctx, { spaceId, parentId, title: 'New' }),
+      'New folder': (ctx, parentId) =>
+        spaceOperations.createFolder(ctx, { spaceId, parentId, name: 'New' }),
+      'a move': (ctx, parentId) =>
+        moveOperations.moveNode(ctx, {
+          preview: {
+            spaceId,
+            nodeId: free,
+            parentId,
+            crossing: false,
+          } as unknown as moveOperations.MovePreview,
+        }),
+      'a copy': (ctx, parentId) => copyInto(ctx, parentId, [free]),
+    };
+  for (const [name, act] of Object.entries(into)) {
+    it(`refuses ${name} into a folder whose delete waits, or one in it`, async () => {
+      const session = await opened();
+      expect(await outcome(session, act(session.ctx, going))).toBe('held');
+      expect(await outcome(session, act(session.ctx, inside))).toBe('held');
+      expect(await outcome(session, act(session.ctx, other))).toBe('sent');
+    });
+  }
+
+  it('refuses a copy before it is made where placing it would be refused', async () => {
+    const session = await opened();
+    expect(await outcome(session, copyInto(session.ctx, folderId, [free]))).toBe('held');
+  });
+
+  it('refuses to turn on a public link while a Publish waits, which it would stop', async () => {
+    const session = await opened();
+    expect(await outcome(session, publicLinkOperations.turnOn(session.ctx, queued))).toBe('held');
+    expect(await outcome(session, publicLinkOperations.turnOn(session.ctx, moved))).toBe('sent');
   });
 
   it('refuses to delete any folder while a move in its space waits', async () => {

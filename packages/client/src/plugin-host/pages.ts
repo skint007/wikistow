@@ -119,7 +119,9 @@ export type PagesApp = {
 
 /** Whether `page` has a change waiting on this device, which would come after a save as a conflict. */
 export const waitingHere = async (ctx: ClientContext, pageId: string): Promise<boolean> =>
-  !!(await ctx.keptContent?.queue.entry(PageId.parse(pageId)).catch(() => null));
+  ctx.heldChanges
+    ? ctx.heldChanges.holds(pageId)
+    : !!(await ctx.keptContent?.queue.entry(PageId.parse(pageId)).catch(() => null));
 
 /**
  * A caller whose saves to a page open in this window's draft view go

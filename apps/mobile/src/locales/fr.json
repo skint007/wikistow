@@ -2561,7 +2561,7 @@
   "offlineChanges": {
     "ok": "OK",
     "held": "Des modifications faites hors ligne attendent sur cet appareil, mais ne peuvent pas être lues pour le moment.",
-    "heldHow": "Pour réessayer, verrouillez le coffre et déverrouillez-le en étant en ligne. D’ici là, les pages et dossiers concernés ne peuvent pas être publiés, dépubliés, déplacés, copiés, triés ni supprimés.",
+    "heldHow": "Pour réessayer, verrouillez le coffre et déverrouillez-le en étant en ligne. D’ici là, certaines actions sont impossibles sur les pages et dossiers concernés, comme les publier, les déplacer ou les supprimer.",
     "heldFirst": "Une modification faite hors ligne attend ici et ne peut pas être lue pour le moment ; elle doit partir d’abord. Verrouillez le coffre et déverrouillez-le en étant en ligne pour réessayer.",
     "goneNewPage": "Le dossier où ceci a été créé a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
     "goneFolder": "Le dossier où ceci a été créé a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",

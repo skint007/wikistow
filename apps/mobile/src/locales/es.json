@@ -2561,7 +2561,7 @@
   "offlineChanges": {
     "ok": "Aceptar",
     "held": "Hay cambios hechos sin conexión esperando en este dispositivo, pero ahora no se pueden leer.",
-    "heldHow": "Para volver a intentarlo, bloquea la bóveda y desbloquéala con conexión. Hasta entonces, las páginas y carpetas a las que afectan no se pueden publicar, despublicar, mover, copiar, ordenar ni eliminar.",
+    "heldHow": "Para volver a intentarlo, bloquea la bóveda y desbloquéala con conexión. Hasta entonces, algunas cosas no se pueden hacer con las páginas y carpetas a las que afectan, como publicarlas, moverlas o eliminarlas.",
     "heldFirst": "Un cambio hecho sin conexión espera aquí y ahora no se puede leer; tiene que enviarse primero. Bloquea la bóveda y desbloquéala con conexión para volver a intentarlo.",
     "goneNewPage": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
     "goneFolder": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",

@@ -57,6 +57,7 @@ const places = () => ({
  */
 export function knownMessage(error: unknown): string | undefined {
   if (typeof error === 'string') return textOf('auth', error);
+  if (error instanceof ChangesHeld) return shellText('errors.changesHeld');
   if (typeof error === 'object' && error !== null && 'code' in error) {
     return typeof error.code === 'string' ? textOf('auth', error.code) : undefined;
   }

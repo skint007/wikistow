@@ -64,6 +64,7 @@ import {
   withFreshKeys,
   type OpenedRevision,
 } from './records.ts';
+import { refuseDelete, refuseInto } from './held.ts';
 import type { ClientContext } from './session.ts';
 import { opensNoMore } from '../trust.ts';
 import { loadTree } from './spaces.ts';
@@ -254,6 +255,7 @@ export async function createPage(
     requestFailed?: (error: unknown) => void;
   },
 ): Promise<PageId> {
+  await refuseInto(ctx, spaceId, parentId);
   const generation = ctx.revisions.generation;
   const linkTree = linkTreeFor(ctx, spaceId, tree);
   // Before reading its links, which takes longest on a page too large to save.
@@ -1714,21 +1716,12 @@ export async function restorePublished(
 /**
  * Delete a folder or page and everything beneath it: it goes to the
  * space's trash (`trashOperations`), where its owners can restore it.
- * Refused while a change to it waits in a queue this session couldn't take
- * up, or for a folder, any move in its space, which may take something out
- * of it (`ClientContext.heldChanges`).
+ * Refused while a change waits that it would go ahead of (`refuseDelete`).
  */
 export async function deleteNode(
   ctx: ClientContext,
   { spaceId, nodeId }: { spaceId: SpaceId; nodeId: FolderId | PageId },
 ): Promise<void> {
-  if (ctx.heldChanges) {
-    await ctx.heldChanges.refuse([nodeId]);
-    const tree = await ctx.api.call(structureRoutes.tree, { params: { spaceId }, query: {} });
-    if (tree.folders.some((folder) => folder.id === nodeId)) {
-      const inSpace = [...tree.folders, ...tree.pages].map((node) => node.id);
-      await ctx.heldChanges.refuse(inSpace, ['move']);
-    }
-  }
+  await refuseDelete(ctx, spaceId, nodeId);
   await ctx.api.call(pageRoutes.deleteNode, { params: { spaceId, nodeId } });
 }

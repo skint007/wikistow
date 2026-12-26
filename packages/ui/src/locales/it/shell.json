@@ -538,7 +538,7 @@
   "offlineNote": {
     "label": "Modifiche fatte offline",
     "held": "Su questo dispositivo ci sono modifiche fatte offline in attesa, ma al momento non si possono leggere.",
-    "heldHow": "Per riprovare, blocca la cassaforte e sbloccala mentre sei online. Fino ad allora, le pagine e le cartelle interessate non si possono pubblicare, spostare, copiare, ordinare o eliminare, né se ne può annullare la pubblicazione.",
+    "heldHow": "Per riprovare, blocca la cassaforte e sbloccala mentre sei online. Fino ad allora, alcune cose non si possono fare con le pagine e le cartelle interessate, come pubblicarle, spostarle o eliminarle.",
     "conflicts_one": "{{count, number}} pagina cambiata mentre eri offline richiede una scelta",
     "conflicts_other": "{{count, number}} pagine cambiate mentre eri offline richiedono una scelta",
     "conflicts_many": "{{count, number}} pagine cambiate mentre eri offline richiedono una scelta",

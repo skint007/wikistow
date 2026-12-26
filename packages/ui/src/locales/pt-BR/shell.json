@@ -538,7 +538,7 @@
   "offlineNote": {
     "label": "Alterações feitas offline",
     "held": "Alterações feitas offline estão aguardando neste dispositivo, mas não podem ser lidas agora.",
-    "heldHow": "Para tentar de novo, tranque o cofre e destranque-o enquanto estiver online. Até lá, as páginas e pastas afetadas não podem ser publicadas, despublicadas, movidas, copiadas, ordenadas nem excluídas.",
+    "heldHow": "Para tentar de novo, tranque o cofre e destranque-o enquanto estiver online. Até lá, algumas coisas não podem ser feitas com as páginas e pastas afetadas, como publicá-las, movê-las ou excluí-las.",
     "conflicts_one": "{{count, number}} página alterada enquanto você estava offline precisa de uma escolha",
     "conflicts_other": "{{count, number}} páginas alteradas enquanto você estava offline precisam de uma escolha",
     "conflicts_many": "{{count, number}} páginas alteradas enquanto você estava offline precisam de uma escolha",

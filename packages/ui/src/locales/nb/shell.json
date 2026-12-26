@@ -515,7 +515,7 @@
   "offlineNote": {
     "label": "Endringer gjort frakoblet",
     "held": "Endringer gjort frakoblet venter på denne enheten, men kan ikke leses akkurat nå.",
-    "heldHow": "For å prøve igjen, lås hvelvet og lås det opp mens du er tilkoblet. Inntil da kan sidene og mappene de gjelder, ikke publiseres, avpubliseres, flyttes, kopieres, sorteres eller slettes.",
+    "heldHow": "For å prøve igjen, lås hvelvet og lås det opp mens du er tilkoblet. Inntil da er det noe som ikke kan gjøres med sidene og mappene de gjelder, som å publisere, flytte eller slette dem.",
     "conflicts_one": "{{count, number}} side som ble endret mens du var frakoblet, trenger et valg",
     "conflicts_other": "{{count, number}} sider som ble endret mens du var frakoblet, trenger et valg",
     "tryAgain": "Prøv igjen",

@@ -19,11 +19,32 @@ export async function arrange(
   }: { spaceId: SpaceId; parentId: FolderId | null; positions: readonly PositionWrite[] },
 ): Promise<void> {
   if (positions.length === 0) return;
-  await ctx.heldChanges?.refuse([parentId ?? spaceId, ...positions.map((p) => p.nodeId)]);
+  await refusePlacing(ctx, { spaceId, parentId, positions });
   await ctx.api.call(structureRoutes.arrange, {
     params: { spaceId },
     body: { parentId, positions: [...positions] },
   });
+}
+
+/**
+ * Refuse `positions` while a change waits that this session couldn't take up
+ * and they would go ahead of: an order of the folder, or a move of any of
+ * them (`ClientContext.heldChanges`). For all of them, before the first of
+ * several `arrange`s.
+ */
+export async function refusePlacing(
+  ctx: ClientContext,
+  {
+    spaceId,
+    parentId,
+    positions,
+  }: { spaceId: SpaceId; parentId: FolderId | null; positions: readonly PositionWrite[] },
+): Promise<void> {
+  await ctx.heldChanges?.refuse([parentId ?? spaceId], ['order']);
+  await ctx.heldChanges?.refuse(
+    positions.map((p) => p.nodeId),
+    ['move'],
+  );
 }
 
 /** Sort by name: everything in `parentId`, or at the top, lists by name again. */

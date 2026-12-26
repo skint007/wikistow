@@ -515,7 +515,7 @@
   "offlineNote": {
     "label": "Offline gemachte Änderungen",
     "held": "Offline gemachte Änderungen warten auf diesem Gerät, können aber gerade nicht gelesen werden.",
-    "heldHow": "Um es erneut zu versuchen, sperre den Tresor und entsperre ihn, während du online bist. Bis dahin können die betroffenen Seiten und Ordner nicht veröffentlicht, verschoben, kopiert, sortiert oder gelöscht werden, und ihre Veröffentlichung kann nicht aufgehoben werden.",
+    "heldHow": "Um es erneut zu versuchen, sperre den Tresor und entsperre ihn, während du online bist. Bis dahin geht manches mit den betroffenen Seiten und Ordnern nicht, etwa sie zu veröffentlichen, zu verschieben oder zu löschen.",
     "conflicts_one": "{{count, number}} Seite, die sich geändert hat, während du offline warst, braucht eine Entscheidung",
     "conflicts_other": "{{count, number}} Seiten, die sich geändert haben, während du offline warst, brauchen eine Entscheidung",
     "tryAgain": "Noch einmal versuchen",

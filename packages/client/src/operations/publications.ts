@@ -38,6 +38,7 @@ import {
 } from '../payload.ts';
 import { writeRegion, type Region } from '../regions.ts';
 import { resealAttachment, revisionRecordBytes, revisionRecordV2Bytes } from '../revision.ts';
+import { refuseInto } from './held.ts';
 import { spaceKeys } from './keys.ts';
 import { audienceOf, type Reach } from './moves.ts';
 import {
@@ -372,6 +373,9 @@ export async function publishToSpace(
   const generation = ctx.revisions.generation;
   const { source, destination } = preview;
   await ctx.heldChanges?.refuse([source.pageId]);
+  if (destination.state === 'new') {
+    await refuseInto(ctx, destination.spaceId, destination.parentId);
+  }
   const page = { spaceId: destination.spaceId, pageId: destination.pageId };
   const { value: original, repaired } = repairText(
     withoutLiveState(revisePayload(preview.opened.opened, {})),

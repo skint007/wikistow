@@ -35,6 +35,7 @@ import {
 import { tick } from '../access';
 import { noteActivity } from '../activity';
 import { isolated, shown } from '../pages';
+import { heldText } from '../publishing';
 import type { SharePlace } from '../share';
 import { space, themed, useColors } from '../theme';
 import { editorOpen } from '../unsaved';
@@ -99,7 +100,7 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
   if (error instanceof NeedsServer) return tools.words.newTab.needsConnection;
   if (error instanceof ApiError && error.code === 'unauthenticated') return null;
   if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
-  return tools.words.newTab.failed;
+  return heldText(tools.words, error) ?? tools.words.newTab.failed;
 }
 
 /**

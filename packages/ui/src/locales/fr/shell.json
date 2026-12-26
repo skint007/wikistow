@@ -538,7 +538,7 @@
   "offlineNote": {
     "label": "Modifications faites hors ligne",
     "held": "Des modifications faites hors ligne attendent sur cet appareil, mais ne peuvent pas être lues pour le moment.",
-    "heldHow": "Pour réessayer, verrouillez le coffre et déverrouillez-le en étant en ligne. D’ici là, les pages et dossiers concernés ne peuvent pas être publiés, dépubliés, déplacés, copiés, triés ni supprimés.",
+    "heldHow": "Pour réessayer, verrouillez le coffre et déverrouillez-le en étant en ligne. D’ici là, certaines actions sont impossibles sur les pages et dossiers concernés, comme les publier, les déplacer ou les supprimer.",
     "conflicts_one": "{{count, number}} page modifiée pendant que vous étiez hors ligne demande un choix",
     "conflicts_other": "{{count, number}} pages modifiées pendant que vous étiez hors ligne demandent un choix",
     "conflicts_many": "{{count, number}} pages modifiées pendant que vous étiez hors ligne demandent un choix",

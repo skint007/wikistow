@@ -247,6 +247,7 @@ async function writePositions(
     waitingFor(entries, parentId ?? spaceId) !== 'none' ||
     writes.some((write) => waitingFor(entries, write.nodeId) !== 'none');
   if (live(tools) && !waits) {
+    await tools.library.manage.refusePlacing(tools.ctx, { spaceId, parentId, positions: writes });
     for (let at = 0; at < writes.length; at += BATCH) {
       await tools.library.manage.arrange(tools.ctx, {
         spaceId,
