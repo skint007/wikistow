@@ -2,6 +2,7 @@
 // fake server, and what the store holds afterwards.
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
+  AccountId,
   AttachmentId,
   createApiClient,
   FolderKeyring,
@@ -11,6 +12,7 @@ import {
   InstallationId,
   keptOperations,
   keptSealer,
+  keptUnlock,
   keyHash,
   memoryKeptStore,
   MemoryKeyVersionMarks,
@@ -18,6 +20,7 @@ import {
   newFolderMetadata,
   newId,
   newPayload,
+  openKeptSession,
   pageOperations,
   PageId,
   searchOperations,
@@ -31,6 +34,7 @@ import {
   type ClientContext,
   type KeptStore,
   type PrivateIdentity,
+  type UnlockedVault,
 } from '../src/index.ts';
 import { DRAFT_PAUSE_MS, MeaningIndexer } from '../src/meaning-search/index.ts';
 import { JoinId, LiveSessionId } from '@wikistow/contracts';
@@ -1418,6 +1422,127 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await opens(1)).toBe(true);
       const after = await session(second, store);
       expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+  });
+
+  describe('an index under an earlier key that can’t be read (#1626)', () => {
+    const HOUR = 60 * 60 * 1000;
+    const START = Date.parse('2026-12-26T08:00:00.000Z');
+
+    /** A page kept under a first key, since replaced, its index held by another program. */
+    async function heldIndex() {
+      const first = person();
+      const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+      const store = memoryKeptStore();
+      await keptUnlock(store).keepInstallationId(installationId);
+      const server = fakeServer(first);
+      const { draft } = server.addPage(newId(SpaceId), 'Recipes');
+      const ctx = await session(first, store);
+      await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+      const index = keptSealer({ identity: first, installationId }).name('index');
+      const items = { ...store.items };
+      const who = { identity: second, installationId, retired: [first] };
+      const vault: UnlockedVault = {
+        accountId: AccountId.parse('kept-account'),
+        identity: second,
+        retired: [first],
+        vaultKey: new Uint8Array(32),
+      };
+      return {
+        store,
+        server,
+        second,
+        draft,
+        index,
+        /** The index can't be read: as a read that fails, or as the desktop app answers one. */
+        hold: (how: 'fails' | 'missing' = 'fails') => {
+          store.items.read = async (name) => {
+            if (name !== index) return items.read(name);
+            if (how === 'missing') return null;
+            throw new Error('Held by another program');
+          };
+        },
+        release: () => void Object.assign(store.items, items, { listOrFail: undefined }),
+        offline: () =>
+          openKeptSession(
+            createApiClient({ fetch: () => Promise.reject(new TypeError()) }),
+            vault,
+            {
+              kept: { read: async () => null, write: async () => {} },
+              content: store,
+              vaultVersion: 2,
+            },
+          ),
+        /** An online session opening `hours` after the first: what it keeps, or null if nothing. */
+        online: async (hours: number) => {
+          const sealed = await keptOperations
+            .sealKeptAgain(store, { ...who, now: START + hours * HOUR })
+            .then(
+              async () => !(await keptOperations.keptUnderEarlierKeys(store, who)),
+              () => false,
+            );
+          return sealed ? session(second, store) : null;
+        },
+      };
+    }
+
+    for (const how of ['fails', 'missing'] as const) {
+      it(`doesn’t open offline while it is held (${how}), and keeps the pages`, async () => {
+        const { draft, hold, release, offline, online } = await heldIndex();
+        hold(how);
+        expect(await online(0)).toBeNull();
+        expect(await offline()).toBeNull();
+        release();
+        // Readable, but still under the earlier key.
+        expect(await offline()).toBeNull();
+        expect((await online(1))?.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+        expect((await offline())?.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+      });
+    }
+
+    it('moves the pages if it can be read just as it would be given up', async () => {
+      const { store, draft, index, hold, release, online } = await heldIndex();
+      hold();
+      expect(await online(0)).toBeNull();
+      expect(await online(1)).toBeNull();
+      const held = store.items.read;
+      store.items.read = async (name) => {
+        // The run's first read of it fails, the last.
+        if (name === index) release();
+        return held(name);
+      };
+      expect((await online(24))?.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+    });
+
+    it('doesn’t open offline while what’s kept can’t be listed', async () => {
+      const { store, hold, offline } = await heldIndex();
+      hold();
+      Object.assign(store.items, {
+        list: async () => [],
+        listOrFail: async () => {
+          throw new Error('The folder is held');
+        },
+      });
+      expect(await offline()).toBeNull();
+    });
+
+    it('opens offline where nothing is kept under an earlier key', async () => {
+      const { store, offline } = await heldIndex();
+      await store.items.remove((await store.items.list()).map((item) => item.name));
+      expect(await offline()).not.toBeNull();
+    });
+
+    it('keeps pages afresh once it can’t be read for good', async () => {
+      const { store, server, draft, index, hold, offline, online } = await heldIndex();
+      hold();
+      expect(await online(0)).toBeNull();
+      expect(await online(1)).toBeNull();
+      expect(await online(23)).toBeNull();
+      const after = await online(24);
+      expect(after?.keptContent?.hasVersion(draft.revisionId)).toBe(false);
+      expect((await store.items.list()).map((item) => item.name)).not.toContain(index);
+      await keptOperations.keep(after!, { scope: 'every', source: server.source });
+      expect((await offline())?.keptContent?.hasVersion(draft.revisionId)).toBe(true);
     });
   });
 
