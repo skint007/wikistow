@@ -2,13 +2,13 @@ import {
   createPageWriter,
   FolderId,
   PageId,
+  queueOperations,
   RevisionId,
   sendLaterDeadline,
   serverWrites,
   SpaceId,
   type ClientContext,
   type PageWriter,
-  type queueOperations,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -24,10 +24,12 @@ import { keepChanged, pageOpened } from './keeper';
 import {
   invalidateAfresh,
   pageQuery,
+  queued,
   queueOf,
   searchIndexChanged,
   trashQuery,
   treeQuery,
+  type SpaceTree,
 } from './queries';
 
 // Changes made offline (ADR 0009, decision 7), as the app makes, follows and sends them.
@@ -233,6 +235,46 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   keepChanged(ctx, { spaces: [event.spaceId] });
 }
 
+/**
+ * Until the returned function is called, lay the changes waiting on this
+ * device over the trees on screen that loaded while those couldn't be
+ * listed (`changesUnread`, #1625). While there are any, the queue is tried
+ * every few seconds. The server isn't asked: each tree gets what its own
+ * load would have given it, and keeps all else, a failed load's error too.
+ * One loading by now is left to that load, and one that began to load since
+ * the queue was read, whether that load ended or failed, to the next try:
+ * what was read may be out of date.
+ */
+export function followUnreadTrees(queryClient: QueryClient, ctx: ClientContext): () => void {
+  const unread = () =>
+    queryClient.getQueryCache().findAll({
+      queryKey: [PLAIN, 'tree'],
+      type: 'active',
+      fetchStatus: 'idle',
+      predicate: (query) => (query.state.data as SpaceTree | undefined)?.changesUnread === true,
+    });
+  let ended = false;
+  // Each try is on its own: a read that hangs holds up no other.
+  const attempt = async () => {
+    const before = new Map(unread().map((query) => [query, query.state]));
+    if (before.size === 0) return;
+    const entries = await queued(ctx);
+    if (entries === null || ended) return;
+    for (const query of unread()) {
+      // Anything that happened to it meanwhile, a load that failed too, makes it another.
+      if (before.get(query) !== query.state) continue;
+      const tree = query.state.data as SpaceTree;
+      const shown = queueOperations.withQueued(tree, query.queryKey[2] as SpaceId, entries);
+      query.setState({ data: { ...shown, changesUnread: false } });
+    }
+  };
+  const timer = setInterval(() => void attempt(), READ_AGAIN_MS);
+  return () => {
+    ended = true;
+    clearInterval(timer);
+  };
+}
+
 /** How long the queue waits after a change before sending it, as typing goes on. */
 const SEND_AFTER_MS = 1_000;
 
@@ -276,6 +318,10 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
       channel?.close();
     };
   }, [ctx, queue, queryClient]);
+  useEffect(
+    () => (ctx && queue ? followUnreadTrees(queryClient, ctx) : undefined),
+    [ctx, queue, queryClient],
+  );
   // Sending.
   const sending = online && confirmed;
   useEffect(() => {

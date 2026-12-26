@@ -128,11 +128,20 @@ export const spaceOrderQuery = (ctx: ClientContext) =>
 export const queueOf = (ctx: ClientContext): queueOperations.QueueReader | null =>
   ctx.keptContent?.queue ?? null;
 
-/** The changes waiting on this device, none where it keeps no queue. */
-const queued = async (ctx: ClientContext) =>
-  (await queueOf(ctx)
-    ?.entries()
-    .catch(() => null)) ?? [];
+/** The changes waiting on this device, none where it keeps no queue, or null where it can't be listed for now. */
+export const queued = async (ctx: ClientContext): Promise<queueOperations.QueueEntry[] | null> => {
+  const queue = queueOf(ctx);
+  return queue ? queue.entriesOrFail().catch(() => null) : [];
+};
+
+/**
+ * A space's tree as the app shows it. `changesUnread`: without the changes
+ * waiting on this device, which couldn't be listed as it loaded. They are
+ * laid over it once they can (`followUnreadTrees`, #1625).
+ */
+export type SpaceTree = Awaited<ReturnType<typeof spaceOperations.loadTree>> & {
+  changesUnread?: boolean;
+};
 
 /**
  * A space's tree; offline, its kept pages only (`keptTree`). With the
@@ -142,7 +151,7 @@ const queued = async (ctx: ClientContext) =>
 export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'tree', spaceId],
-    queryFn: async () => {
+    queryFn: async (): Promise<SpaceTree> => {
       const [tree, entries] = await Promise.all([
         orKept(
           () => spaceOperations.loadTree(ctx, spaceId),
@@ -151,7 +160,9 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
         queued(ctx),
       ]);
       const shown = (await ctx.heldChanges?.shown(tree)) ?? tree;
-      return queueOperations.withQueued(shown, spaceId, entries);
+      return entries
+        ? queueOperations.withQueued(shown, spaceId, entries)
+        : { ...shown, changesUnread: true };
     },
   });
 
