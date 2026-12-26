@@ -1,4 +1,4 @@
-import type { RotationOffer, RotationPlan } from '@wikistow/client';
+import type { RotationOffer, RotationPlan, SpaceId } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { Trans } from 'react-i18next';
 import { Name, plainText } from '@/components/name';
@@ -25,6 +25,9 @@ export type LabelledPlan = { label: string; plan: RotationPlan };
  */
 export type Ticks = ReadonlyMap<string, ReadonlyMap<string, 'reader' | 'editor'>>;
 
+/** Who owns the space of each plan shown: one confirmation may rotate shares of several. */
+export type OwnerIds = ReadonlySet<string> | ((spaceId: SpaceId) => ReadonlySet<string>);
+
 /**
  * Who keeps each share after a key rotation, and who doesn't, by name
  * (protocol section 7.5), for the owner to confirm. The people kept come
@@ -40,7 +43,7 @@ export function RotationReview({
   plain = false,
 }: {
   plans: readonly LabelledPlan[];
-  ownerIds: ReadonlySet<string>;
+  ownerIds: OwnerIds;
   /** Whether the plans are being worked out or sent, so no key can be reviewed. */
   busy?: boolean;
   /** Show the key-change warning for someone left out over an unconfirmed key. */
@@ -68,7 +71,7 @@ export function RotationReview({
           plan={plan}
           // Plain, with no footnote to name it, even one folder is named.
           titled={plain || plans.length > 1}
-          ownerIds={ownerIds}
+          ownerIds={typeof ownerIds === 'function' ? ownerIds(plan.spaceId) : ownerIds}
           person={person}
           busy={busy}
           {...(onReviewKey ? { onReviewKey } : {})}
