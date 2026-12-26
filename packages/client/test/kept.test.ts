@@ -1429,8 +1429,8 @@ describe('after replacing keys (section 4.6)', () => {
     const HOUR = 60 * 60 * 1000;
     const START = Date.parse('2026-12-26T08:00:00.000Z');
 
-    /** A page kept under a first key, since replaced, its index held by another program. */
-    async function heldIndex() {
+    /** A page kept under a first key, since replaced, its index to be held by another program; with `older`, a key from before. */
+    async function heldIndex(older?: PrivateIdentity) {
       const first = person();
       const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
       const store = memoryKeptStore();
@@ -1441,11 +1441,12 @@ describe('after replacing keys (section 4.6)', () => {
       await keptOperations.keep(ctx, { scope: 'every', source: server.source });
       const index = keptSealer({ identity: first, installationId }).name('index');
       const items = { ...store.items };
-      const who = { identity: second, installationId, retired: [first] };
+      const retired = older ? [older, first] : [first];
+      const who = { identity: second, installationId, retired };
       const vault: UnlockedVault = {
         accountId: AccountId.parse('kept-account'),
         identity: second,
-        retired: [first],
+        retired,
         vaultKey: new Uint8Array(32),
       };
       return {
@@ -1500,30 +1501,46 @@ describe('after replacing keys (section 4.6)', () => {
       });
     }
 
-    it('counts from the start again once it was read as it would be given up, though the run then failed', async () => {
-      const { store, draft, index, hold, release, online } = await heldIndex();
+    it('counts from the start again once it was read, though the run then failed', async () => {
+      const { store, draft, hold, release, online } = await heldIndex();
       hold();
       expect(await online(0)).toBeNull();
       expect(await online(1)).toBeNull();
-      // The run's first read of it fails, the last works, but no page can be written then.
-      const held = store.items.read;
-      const write = store.items.write.bind(store.items);
-      store.items.read = async (name) => {
-        if (name === index) {
-          release();
-          store.items.write = async () => {
-            throw new Error('No room');
-          };
-        }
-        return held(name);
-      };
-      expect(await online(24)).toBeNull();
-      store.items.write = write;
-      // Held again for a moment: not for good.
-      hold();
-      expect(await online(25)).toBeNull();
+      // Read this time, but there is no room to move the pages.
       release();
-      expect((await online(26))?.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+      const write = store.items.write.bind(store.items);
+      store.items.write = async () => {
+        throw new Error('No room');
+      };
+      expect(await online(2)).toBeNull();
+      store.items.write = write;
+      hold();
+      expect(await online(24)).toBeNull();
+      release();
+      expect((await online(25))?.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+    });
+
+    it('never takes an older index left behind in place of one given up', async () => {
+      const older = person();
+      const { store, hold, offline, online } = await heldIndex(older);
+      // Kept under the key before, and taken away from the person since.
+      const removed = fakeServer(older);
+      const { draft } = removed.addPage(newId(SpaceId), 'Taken away');
+      const newer = await Promise.all(
+        (await store.items.list()).map(
+          async ({ name }) => [name, await store.items.read(name)] as const,
+        ),
+      );
+      await keptOperations.keep(await session(older, store), {
+        scope: 'every',
+        source: removed.source,
+      });
+      // That keeper let go of what its index doesn't name: back, beside it.
+      for (const [name, sealed] of newer) await store.items.write(name, sealed!);
+      hold();
+      for (const hours of [0, 1]) expect(await online(hours)).toBeNull();
+      expect((await online(24))?.keptContent?.hasVersion(draft.revisionId)).toBe(false);
+      expect((await offline())?.keptContent?.hasVersion(draft.revisionId)).toBe(false);
     });
 
     it('doesn’t open offline while what’s kept can’t be listed', async () => {

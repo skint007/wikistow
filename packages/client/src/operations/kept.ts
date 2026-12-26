@@ -325,7 +325,7 @@ async function pagesUnderEarlier(
  * pages are still under an earlier key, a queued change that can't be read
  * stops the run before they move, as the keeper would let go of the version
  * it is based on (#1596), until it can't be read for good (`stillHeld`). So
- * does an earlier key's index, which then goes, and what it named is kept
+ * does an earlier key's index, and then every one goes, and pages are kept
  * afresh (#1626).
  */
 export async function sealKeptAgain(
@@ -384,6 +384,16 @@ export async function sealKeptAgain(
       }
     }
     if (sealedAgain) return;
+    if (earlier.unread.length > 0) {
+      // Unreadable for good, or the run had stopped above. It goes, or no
+      // session would keep anything here again, and any older one before it: a
+      // run that couldn't remove it left it, so it may name pages taken away since.
+      for (const key of retired) {
+        const name = keptSealer({ identity: key, installationId }).name(INDEX);
+        if (listed.has(name)) await store.items.remove([name]);
+      }
+      return;
+    }
     for (const key of [...retired].reverse()) {
       const from = keptSealer({ identity: key, installationId });
       const read = async (what: string) => {
@@ -402,19 +412,7 @@ export async function sealKeptAgain(
           return null;
         }
       };
-      const index = await read(INDEX).catch((error: unknown) => {
-        const name = from.name(INDEX);
-        if (earlier.unread.includes(name)) return { name, plaintext: null, dead: true };
-        throw error;
-      });
-      if ('dead' in index) {
-        // Unreadable for good, or the run had stopped above, and just now
-        // still: it goes, or no session would keep anything here again.
-        await store.items.remove([index.name]);
-        continue;
-      }
-      // Read after all: counted afresh, should the rest of the run fail.
-      if (earlier.unread.includes(index.name)) await startAgain();
+      const index = await read(INDEX);
       if (!index.plaintext) continue;
       // An index this app can't read is sealed again as it is, with nothing it names.
       const kept = json(index.plaintext, KeptIndexJson);
