@@ -611,6 +611,7 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     if (locks) kept.close();
     land();
     await Promise.allSettled([refused, closed]);
+    expect(kept.spaceIds()).toEqual([]);
     expect((await reopened()).spaceIds()).toEqual([]);
     if (locks) return;
     // Nor does another answer after.
