@@ -229,6 +229,23 @@ describe('a session that couldn’t take up the changes waiting on its device (#
     });
   }
 
+  it('refuses a move to a place among what an order waiting there would move', async () => {
+    const session = await opened();
+    const place = (parentId: FolderId, position?: string | null) =>
+      moveOperations.moveNode(session.ctx, {
+        preview: {
+          spaceId,
+          nodeId: free,
+          parentId,
+          crossing: false,
+          ...(position !== undefined && { position }),
+        } as unknown as moveOperations.MovePreview,
+      });
+    expect(await outcome(session, place(folderId, 'a1'))).toBe('held');
+    expect(await outcome(session, place(folderId))).toBe('sent');
+    expect(await outcome(session, place(other, 'a1'))).toBe('sent');
+  });
+
   it('refuses a copy before it is made where placing it would be refused', async () => {
     const session = await opened();
     expect(await outcome(session, copyInto(session.ctx, folderId, [free]))).toBe('held');
@@ -267,6 +284,8 @@ describe('a session that couldn’t take up the changes waiting on its device (#
   it('refuses for every page while the queue can’t be listed', async () => {
     const session = await opened({ unlisted: true });
     expect(await outcome(session, actions.Publish!(session.ctx, free))).toBe('held');
+    // At the top too, so an import makes no folder before it is refused.
+    expect(await outcome(session, into['New folder']!(session.ctx, null))).toBe('held');
   });
 
   it('holds nothing once the changes were taken up', async () => {

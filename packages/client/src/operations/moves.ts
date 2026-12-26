@@ -368,6 +368,10 @@ export async function moveNode(
   const { spaceId, nodeId } = preview;
   await ctx.heldChanges?.refuse([nodeId]);
   await refuseInto(ctx, spaceId, preview.parentId);
+  // A place among what is there, which an order of it waiting would move.
+  if (preview.position !== undefined) {
+    await ctx.heldChanges?.refuse([preview.parentId ?? spaceId], ['order']);
+  }
   const send = (material: Partial<KeyMaterial>) =>
     ctx.api.call(sharingRoutes.move, {
       params: { spaceId, nodeId },

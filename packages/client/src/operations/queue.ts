@@ -862,7 +862,12 @@ export class HeldChanges {
    * `withQueued` shows it, so nobody goes on working in what then goes to the
    * trash. As it is where the queue can't be listed.
    */
-  async shown(tree: Tree): Promise<Tree> {
+  async shown<
+    T extends {
+      folders: readonly { id: string; parentId: string | null }[];
+      pages: readonly { id: string; parentId: string | null }[];
+    },
+  >(tree: T): Promise<T> {
     const waiting = await this.#names().catch(() => null);
     if (!waiting || waiting.size === 0) return tree;
     const parents = new Map<string, string | null>(

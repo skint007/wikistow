@@ -767,6 +767,8 @@ function FillTemplate({
           markdown: library.templates.fillTemplate(payload.markdown, filledIn),
         });
       } catch (error) {
+        // Refused here for a change waiting on this phone: nothing was sent.
+        if (heldText(words, error)) throw error;
         // A template with files makes the page first, then adds them: a
         // failure may leave it made, which a second try would make twice.
         throw new MayBeMade(error);

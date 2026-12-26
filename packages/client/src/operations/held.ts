@@ -11,8 +11,15 @@ const treeOf = (ctx: ClientContext, spaceId: SpaceId) =>
  * delete of that folder, or of one above it, waits, which would take it to
  * the trash too. The queue would show the folder as gone.
  */
-export async function refuseInto(ctx: ClientContext, spaceId: SpaceId, parentId: FolderId | null) {
-  if (!ctx.heldChanges || parentId === null) return;
+export async function refuseInto(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  parentId: FolderId | null,
+): Promise<void> {
+  if (!ctx.heldChanges) return;
+  // Nothing above the top: refused only where what waits can't be told, so
+  // an import stops before its first folder, not in it.
+  if (parentId === null) return ctx.heldChanges.refuse([]);
   const { folders } = await treeOf(ctx, spaceId);
   const above = new Map(folders.map((folder) => [folder.id, folder.parentId]));
   const path = new Set<FolderId>();
