@@ -10,7 +10,7 @@ import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { afterEach, it, vi } from 'vite-plus/test';
 import { sharesQuery, spacesQuery, treeQuery } from '../src/data/queries.ts';
 import { FinishRotationDialog } from '../src/sharing/finish-rotation.tsx';
 import { peopleQuery, type Person } from '../src/sharing/people.ts';
