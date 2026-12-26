@@ -159,7 +159,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                   : !live()
                     ? words.manage.deleteOffline
                     : words.manage.deleteNote,
-                words.manage.deleteButton,
+                kind === 'made' ? words.trash.deleteForGood : words.manage.deleteButton,
                 undefined,
                 drop,
               );
@@ -180,7 +180,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                   const agreed = await ask(
                     question,
                     words.manage.deleteMade,
-                    words.manage.deleteButton,
+                    words.trash.deleteForGood,
                     undefined,
                     undefined,
                     SETTLE_MS,

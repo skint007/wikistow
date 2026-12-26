@@ -201,7 +201,10 @@ export function NodeSheet({
         // went, and the sheet asks again, saying it goes for good (#1618).
         const again = await deleteKind().catch(() => null);
         if (gone.current) return;
-        setKind(again?.kind === 'madeMoved' ? 'madeMoved' : 'made');
+        // A folder's still unread, by the text for what may have been moved
+        // into it, which goes to the trash.
+        const unread = acting.kind === 'folder' ? 'madeMoved' : 'made';
+        setKind(!again || again.kind === 'trash' ? unread : again.kind);
         setDropOffered(false);
         setSettling(true);
         setProblem(words.manage.madeHere);
@@ -395,7 +398,11 @@ export function NodeSheet({
               testID="node-delete-confirm"
               busy={busy}
               disabled={kind === null || settling}
-              label={words.manage.deleteButton}
+              label={
+                kind === 'made' || kind === 'madeMoved'
+                  ? words.trash.deleteForGood
+                  : words.manage.deleteButton
+              }
               onPress={() => void go('delete')}
             />
           )}

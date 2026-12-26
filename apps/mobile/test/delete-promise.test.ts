@@ -41,6 +41,9 @@ const { usePageManage } = await import('../src/screens/page-manage.ts');
 const { deleteNode } = await import('../src/screens/node-actions.ts');
 
 const words = wordsFor('en');
+// What each question says, with the button that agrees to it.
+const trash = `${words.manage.deleteOffline} [${words.manage.deleteButton}]`;
+const forGood = `${words.manage.deleteMade} [${words.trash.deleteForGood}]`;
 const spaceId = newId(SpaceId);
 
 /** A phone, offline, with a page made on it and not sent. */
@@ -102,9 +105,9 @@ async function deletePage(
   answers: readonly ((message: string) => boolean)[],
 ): Promise<string[]> {
   const asked: string[] = [];
-  const ask: Ask = async (_title, message) => {
+  const ask: Ask = async (_title, message, go) => {
     const answer = answers[asked.length];
-    asked.push(message);
+    asked.push(`${message} [${go}]`);
     if (!answer) throw new Error(`Asked again: ${message}`);
     return answer(message);
   };
@@ -150,7 +153,7 @@ beforeEach(() => {
 describe('Delete page, of a page made here and never sent', () => {
   it('says it goes for good, and drops it once agreed', async () => {
     const made = await phone();
-    expect(await deletePage(made, [() => true])).toEqual([words.manage.deleteMade]);
+    expect(await deletePage(made, [() => true])).toEqual([forGood]);
     expect(await made.held()).toBe(false);
   });
 
@@ -164,7 +167,7 @@ describe('Delete page, of a page made here and never sent', () => {
       },
       () => false,
     ]);
-    expect(asked).toEqual([words.manage.deleteOffline, words.manage.deleteMade]);
+    expect(asked).toEqual([trash, forGood]);
     expect(await made.held()).toBe(true);
     expect(alerts).toEqual([]);
   });
