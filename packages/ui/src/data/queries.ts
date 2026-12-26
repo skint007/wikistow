@@ -153,7 +153,7 @@ export type SpaceTree = Awaited<ReturnType<typeof spaceOperations.loadTree>> & {
 export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'tree', spaceId],
-    queryFn: async (): Promise<SpaceTree> => {
+    queryFn: async ({ client }): Promise<SpaceTree> => {
       let kept = false;
       const [tree, entries] = await Promise.all([
         orKept(
@@ -165,9 +165,15 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
         ),
         queued(ctx),
       ]);
+      // What's kept, though the app is online by now: the server's is wanted.
+      const wanting = kept && connection.get().online;
+      if (wanting) {
+        // A tree already waiting for that stays: it may list more than is kept.
+        const now = client.getQueryData<SpaceTree>([PLAIN, 'tree', spaceId]);
+        if (now?.loadAgain) return now;
+      }
       const shown = entries ? queueOperations.withQueued(tree, spaceId, entries) : tree;
-      const whole = entries !== null && !(kept && connection.get().online);
-      return whole ? shown : { ...shown, loadAgain: true };
+      return entries && !wanting ? shown : { ...shown, loadAgain: true };
     },
   });
 

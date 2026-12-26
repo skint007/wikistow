@@ -11,6 +11,7 @@ import {
   SpaceId,
   type ClientContext,
 } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { connection } from '../src/data/connection.ts';
@@ -21,11 +22,14 @@ import { treeQuery } from '../src/data/queries.ts';
 const server = vi.hoisted(() => ({
   loads: 0,
   answer: null as (() => Promise<void>) | null,
+  /** Why the server's own answer never comes; what's kept still loads. */
+  refuses: null as Error | null,
 }));
 vi.mock(import('@wikistow/client'), async (original) => {
   const client = await original();
   const loadTree = async () => {
     server.loads += 1;
+    if (server.refuses) throw server.refuses;
     await server.answer?.();
     return structuredClone(TREE) as never;
   };
@@ -58,6 +62,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   server.loads = 0;
   server.answer = null;
+  server.refuses = null;
 });
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
@@ -173,9 +178,13 @@ it('never cancels a load someone awaits (#1606)', async () => {
   const awaited = queryClient.fetchQuery(treeQuery(ctx, SPACE));
   const loads = server.loads;
   fails.next = 0;
+  // Another joins it: a load cancelled for a new one fails only for those.
+  const joined = queryClient.fetchQuery(treeQuery(ctx, SPACE));
   await vi.advanceTimersByTimeAsync(5_000);
+  expect(server.loads).toBe(loads);
   answer.resolve();
   await expect(awaited).resolves.toBeDefined();
+  await expect(joined).resolves.toBeDefined();
   await settled();
   // It read the queue as it began, too soon: one more load, and no others.
   await vi.advanceTimersByTimeAsync(60_000);
@@ -319,4 +328,23 @@ it('shows the server’s tree when the app comes back online as it tries', async
   await settled();
   expect(pages()).toEqual([PAGE, OTHER]);
   expect(server.loads).toBe(loads + 1);
+});
+
+it('keeps the server’s tree while a proxy answers for it, rather than what is kept', async () => {
+  const { queryClient, ctx, fails, settled, pages, inFolder, move } = await app();
+  await move(PAGE);
+  fails.next = 1;
+  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  await settled();
+  expect(pages()).toEqual([PAGE, OTHER]);
+  // An answer, so the app stays online, but not the server's.
+  server.refuses = new ApiError(502, 'unreadable-response', 'Bad Gateway');
+  await vi.advanceTimersByTimeAsync(10_000);
+  await settled();
+  expect(pages()).toEqual([PAGE, OTHER]);
+  server.refuses = null;
+  await vi.advanceTimersByTimeAsync(5_000);
+  await settled();
+  expect(pages()).toEqual([PAGE, OTHER]);
+  expect(inFolder()).toEqual([PAGE]);
 });
