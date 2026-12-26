@@ -150,15 +150,13 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'tree', spaceId],
     queryFn: async (): Promise<SpaceTree> => {
-      const [tree, first] = await Promise.all([
+      const [tree, entries] = await Promise.all([
         orKept(
           () => spaceOperations.loadTree(ctx, spaceId),
           () => keptOperations.keptTree(ctx, spaceId),
         ),
         queued(ctx),
       ]);
-      // One that failed only for a moment often reads by now, with no other load.
-      const entries = first ?? (await queued(ctx));
       return entries
         ? queueOperations.withQueued(tree, spaceId, entries)
         : { ...tree, queueUnread: true };

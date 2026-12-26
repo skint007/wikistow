@@ -58,12 +58,13 @@ afterEach(() => {
 async function app() {
   const memory = memoryKeptStore();
   /** How many of the next listings fail. */
-  const fails = { next: 0, when: null as (() => boolean) | null };
+  const fails = { next: 0, when: null as (() => boolean) | null, hangs: false };
   const store = {
     ...memory,
     queue: {
       ...memory.queue,
       list: async () => {
+        if (fails.hangs) return new Promise<never>(() => {});
         if (fails.when?.()) throw new Error('EBUSY');
         if (fails.next > 0) {
           fails.next -= 1;
@@ -137,7 +138,7 @@ it('reads the queue again itself, where only the tree’s own reads failed', asy
   const { queryClient, ctx, fails, settled, unread, inFolder, move } = await app();
   // Another tab's, whose message is still on its way.
   await move(PAGE);
-  fails.next = 2;
+  fails.next = 1;
   void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
   await settled();
   expect(unread()).toBe(false);
@@ -146,16 +147,6 @@ it('reads the queue again itself, where only the tree’s own reads failed', asy
   await settled();
   expect(inFolder()).toEqual([PAGE]);
   expect(server.loads).toBe(3);
-});
-
-it('asks the server for nothing more after a read that failed once', async () => {
-  const { queryClient, ctx, fails, settled, inFolder, move } = await app();
-  await move(PAGE);
-  fails.next = 1;
-  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
-  await settled();
-  expect(inFolder()).toEqual([PAGE]);
-  expect(server.loads).toBe(2);
 });
 
 it('never cancels a load someone awaits (#1606)', async () => {
@@ -174,10 +165,11 @@ it('never cancels a load someone awaits (#1606)', async () => {
   answer.resolve();
   await expect(awaited).resolves.toBeDefined();
   await settled();
-  expect(inFolder()).toEqual([PAGE]);
-  // It read the queue as it ended, so nothing follows it.
+  // It read the queue as it began, too soon: one more load, and no others.
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(server.loads).toBe(loads);
+  await settled();
+  expect(inFolder()).toEqual([PAGE]);
+  expect(server.loads).toBe(loads + 1);
 });
 
 it('isn’t misled by a load replaced since, which read the queue', async () => {
@@ -234,9 +226,9 @@ it('isn’t misled by a replaced load, where the one that replaced it failed', a
 it('loads at most once in five seconds where only the tree’s reads keep failing', async () => {
   const { queryClient, ctx, fails, settled, inFolder, move } = await app();
   await move(PAGE);
-  // Each try lists the queue, then the load it starts fails to, twice.
+  // Each try lists the queue, then the load it starts fails to.
   let listings = 0;
-  fails.when = () => listings++ % 3 !== 2;
+  fails.when = () => listings++ % 2 === 0;
   void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
   await settled();
   const loads = server.loads;
@@ -270,4 +262,19 @@ it('goes on trying a tree left and shown again, whose first load then is refused
   await vi.advanceTimersByTimeAsync(5_000);
   await settled();
   expect(inFolder()).toEqual([PAGE]);
+});
+
+it('isn’t held up by a try whose read hangs', async () => {
+  const { fails, settled, inFolder, move, changed } = await app();
+  await move(PAGE);
+  fails.next = Infinity;
+  changed(PAGE);
+  await settled();
+  fails.next = 0;
+  fails.hangs = true;
+  await vi.advanceTimersByTimeAsync(5_000);
+  fails.hangs = false;
+  await vi.advanceTimersByTimeAsync(5_000);
+  // Not `settled`: the queue's own list hangs too.
+  await vi.waitFor(() => expect(inFolder()).toEqual([PAGE]));
 });

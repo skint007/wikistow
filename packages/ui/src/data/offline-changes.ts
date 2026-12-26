@@ -256,17 +256,11 @@ export function followUnread(queryClient: QueryClient, ctx: ClientContext): () =
     predicate: (query) => (query.state.data as SpaceTree | undefined)?.queueUnread === true,
   } satisfies QueryFilters;
   let ended = false;
-  let trying = false;
+  // Each try is on its own: a read or a load that hangs holds up no other.
   const attempt = async () => {
-    if (trying || queryClient.getQueryCache().findAll(unread).length === 0) return;
-    trying = true;
-    try {
-      if ((await queued(ctx)) === null || ended) return;
-      // Not waited for: a space whose load hangs holds up no other's.
-      void queryClient.invalidateQueries(unread, { cancelRefetch: false });
-    } finally {
-      trying = false;
-    }
+    if (queryClient.getQueryCache().findAll(unread).length === 0) return;
+    if ((await queued(ctx)) === null || ended) return;
+    void queryClient.invalidateQueries(unread, { cancelRefetch: false });
   };
   const timer = setInterval(() => void attempt(), READ_AGAIN_MS);
   return () => {
