@@ -25,6 +25,7 @@ import {
 import { CryptoError } from '../errors.ts';
 import { repairText } from '../json.ts';
 import { regionInTree, sameRegion, writeRegion, type Region } from '../regions.ts';
+import { refuseInto } from './held.ts';
 import { spaceKeys } from './keys.ts';
 import { pageLabels, type PageLabel } from './pages.ts';
 import {
@@ -321,6 +322,7 @@ export async function createFolderAs(
     metadata: NodeMetadata;
   },
 ): Promise<void> {
+  await refuseInto(ctx, spaceId, parentId);
   await withFreshKeys(ctx, spaceId, async (keys) => {
     const { permissionVersion, share, region } = await newNodeTarget(ctx, spaceId, parentId);
     const { metadata, envelopes, wrap } = sealMetadataV2({

@@ -45,6 +45,7 @@ import { sealMetadataV2 } from '../metadata.ts';
 import { revisePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { sameRegion, type Region } from '../regions.ts';
 import { resealAttachment } from '../revision.ts';
+import { refuseLanding } from './held.ts';
 import { spaceKeys } from './keys.ts';
 import { audienceOf, type AccessChange, type Reach } from './moves.ts';
 import {
@@ -658,6 +659,13 @@ export async function makeCopy(
     signal,
   }: { onProgress?: (progress: CopyProgress) => void; signal?: AbortSignal } = {},
 ): Promise<MadeCopy> {
+  // What waits for any of it would be left out, the order of its top for a
+  // whole space, and a move deletes its source.
+  await ctx.heldChanges?.refuse([
+    ...preview.nodes.map((node) => node.sourceId),
+    ...(preview.source.nodeId === null ? [preview.source.spaceId] : []),
+  ]);
+  await refuseLanding(ctx, preview.destination.spaceId, preview.destination.parentId);
   // Only sending stops on `signal`; the finish, and a cancel, never do.
   const sending = patient(ctx, stopped, signal);
   ctx = patient(ctx, stopped);

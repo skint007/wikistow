@@ -532,7 +532,7 @@
     "deleteNote": "Va a la papelera con todo lo que contiene y se queda allí 30 días. Hasta entonces puedes restaurarlo desde la Papelera. Cualquier enlace público a él termina.",
     "deleteOffline": "Va a la papelera con todo lo que contiene y se queda allí 30 días. Hasta entonces puedes restaurarlo desde la Papelera. Cualquier enlace público a él termina. Estás sin conexión: va a la papelera cuando vuelvas a estar en línea.",
     "deleteMade": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con todo lo que contiene.",
-    "deleteMadeMoved": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con lo que se creó en él. Lo que moviste a él va a la papelera.",
+    "deleteMadeMoved": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre, con todo lo que contiene que nunca se envió. Lo que el servidor ya tiene va a la papelera.",
     "madeHere": "Se creó en este dispositivo y aún no se ha enviado, así que se elimina para siempre. Pulsa el botón otra vez para eliminarlo.",
     "deleteButton": "Mover a la papelera",
     "changed": "Alguien cambió esto mientras trabajabas, así que no se cambió nada. Vuelve a mirarlo.",
@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "Aceptar",
+    "held": "Hay cambios hechos sin conexión esperando en este dispositivo, pero ahora no se pueden leer.",
+    "heldHow": "Para volver a intentarlo, bloquea la bóveda y desbloquéala con conexión. Hasta entonces, algunas cosas no se pueden hacer con las páginas y carpetas a las que afectan, como publicarlas, moverlas o eliminarlas.",
+    "heldFirst": "Un cambio hecho sin conexión espera aquí y ahora no se puede leer; tiene que enviarse primero. Bloquea la bóveda y desbloquéala con conexión para volver a intentarlo.",
     "goneNewPage": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
     "goneFolder": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
     "goneRename": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se le cambió el nombre.",

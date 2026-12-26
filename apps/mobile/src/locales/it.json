@@ -532,7 +532,7 @@
     "deleteNote": "Finisce nel cestino con tutto ciò che contiene e ci resta per 30 giorni. Fino ad allora puoi ripristinarlo dal Cestino. Qualsiasi link pubblico verso di esso termina.",
     "deleteOffline": "Finisce nel cestino con tutto ciò che contiene e ci resta per 30 giorni. Fino ad allora puoi ripristinarlo dal Cestino. Qualsiasi link pubblico verso di esso termina. Sei offline: finirà nel cestino appena tornerai online.",
     "deleteMade": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con tutto ciò che contiene.",
-    "deleteMadeMoved": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con ciò che vi è stato creato. Ciò che vi hai spostato finisce nel cestino.",
+    "deleteMadeMoved": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre, con tutto ciò che contiene che non è mai stato inviato. Ciò che il server ha già finisce nel cestino.",
     "madeHere": "È stato creato su questo dispositivo e non è ancora stato inviato, quindi viene eliminato per sempre. Premi di nuovo il pulsante per eliminarlo.",
     "deleteButton": "Sposta nel cestino",
     "changed": "Qualcuno ha cambiato questo mentre lavoravi, quindi non è cambiato nulla. Ricontrolla.",
@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "OK",
+    "held": "Su questo dispositivo ci sono modifiche fatte offline in attesa, ma al momento non si possono leggere.",
+    "heldHow": "Per riprovare, blocca la cassaforte e sbloccala mentre sei online. Fino ad allora, alcune cose non si possono fare con le pagine e le cartelle interessate, come pubblicarle, spostarle o eliminarle.",
+    "heldFirst": "Una modifica fatta offline è in attesa qui e al momento non si può leggere; deve essere inviata per prima. Blocca la cassaforte e sbloccala mentre sei online per riprovare.",
     "goneNewPage": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
     "goneFolder": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
     "goneRename": "Questa cartella è stata eliminata, oppure hai perso l’accesso, mentre eri offline, quindi non è stata rinominata.",

@@ -38,6 +38,7 @@
     "version": "Version {{version}}",
     "signOutWarning_one": "1 Änderung, die du offline gemacht hast, ist noch nicht gespeichert. Abmelden löscht sie.",
     "signOutWarning_other": "{{count}} Änderungen, die du offline gemacht hast, sind noch nicht gespeichert. Abmelden löscht sie.",
+    "signOutUnsaved": "Deine letzten Änderungen konnten nicht rechtzeitig gespeichert werden. Trotzdem abmelden und sie verlieren?",
     "signOutUnknown": "Es konnte nicht geprüft werden, ob alle Änderungen gespeichert sind, die du offline gemacht hast. Abmelden löscht alle, die es nicht sind."
   },
   "update": {
@@ -79,6 +80,7 @@
     "notKept": "Das ist nicht auf diesem Gerät gespeichert und kann erst angezeigt werden, wenn du wieder online bist.",
     "publishSending": "Die Seite wird möglicherweise gerade veröffentlicht, daher lässt sich das jetzt nicht mehr abbrechen. Sobald sie veröffentlicht ist, kannst du die Veröffentlichung aufheben.",
     "queueUnread": "Eine auf diesem Gerät gespeicherte Änderung konnte gerade nicht gelesen werden. Versuche es gleich noch einmal.",
+    "changesHeld": "Eine offline gemachte Änderung wartet hier und kann gerade nicht gelesen werden. Sie muss zuerst gesendet werden. Sperre den Tresor und entsperre ihn, während du online bist, um es erneut zu versuchen.",
     "pageNotFound": "Diese Seite gibt es nicht, oder sie wurde nicht mit dir geteilt.",
     "pageNotKeptEveryPage": "Diese Seite ist nicht auf diesem Gerät gespeichert. Um jede Seite offline zu behalten, ändere in den Einstellungen „{{setting}}“.",
     "pageNotKept": "Diese Seite ist noch nicht auf diesem Gerät gespeichert. Sie öffnet sich, sobald du wieder online bist.",
@@ -513,6 +515,8 @@
   },
   "offlineNote": {
     "label": "Offline gemachte Änderungen",
+    "held": "Offline gemachte Änderungen warten auf diesem Gerät, können aber gerade nicht gelesen werden.",
+    "heldHow": "Um es erneut zu versuchen, sperre den Tresor und entsperre ihn, während du online bist. Bis dahin geht manches mit den betroffenen Seiten und Ordnern nicht, etwa sie zu veröffentlichen, zu verschieben oder zu löschen.",
     "conflicts_one": "{{count, number}} Seite, die sich geändert hat, während du offline warst, braucht eine Entscheidung",
     "conflicts_other": "{{count, number}} Seiten, die sich geändert haben, während du offline warst, brauchen eine Entscheidung",
     "tryAgain": "Noch einmal versuchen",

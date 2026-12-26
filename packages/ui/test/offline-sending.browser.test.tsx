@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { connection } from '../src/data/connection.ts';
 import { useOfflineChanges } from '../src/data/offline-changes.ts';
 
 // When the app sends the queue again, with the browser's own Web Locks.
@@ -16,14 +17,15 @@ beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] 
 afterEach(async () => {
   await unmount?.();
   unmount = null;
+  connection.heard();
   vi.useRealTimers();
   document.body.replaceChildren();
 });
 
 type Listener = (event: queueOperations.QueueEvent) => void;
 
-/** The app sending a queue whose one change is to `pageId`; `sends` says of each send whether it was held back. */
-async function sending() {
+/** The app sending a queue whose one change is to `pageId`, each send ending as `outcome`; `sends` says of each whether it was held back. */
+async function sending(outcome: queueOperations.SendOutcome = 'sent') {
   const sends: ('held' | 'went')[] = [];
   const listeners = new Set<Listener>();
   // What happens during the next send.
@@ -38,7 +40,7 @@ async function sending() {
       sends.push((await held(pageId)) ? 'held' : 'went');
       meanwhile();
       meanwhile = () => {};
-      return 'sent';
+      return outcome;
     }),
   };
   const ctx = { keptContent: { queue } } as unknown as ClientContext;
@@ -58,6 +60,7 @@ async function sending() {
   return {
     sends,
     send: queue.send,
+    ending: (next: queueOperations.SendOutcome) => (outcome = next),
     during: (run: () => void) => (meanwhile = run),
     tell: (event: queueOperations.QueueEvent) => {
       for (const listener of listeners) listener(event);
@@ -106,4 +109,33 @@ it('sends a change saved while another is held back as soon as any other (#1573)
   await vi.advanceTimersByTimeAsync(1_000);
   await vi.waitFor(() => expect(sends).toEqual(['held', 'held', 'held']));
   await close();
+});
+
+// As at a proxy's error in JSON: no answer to the queue, but one to the app.
+it('sends again after a while once a send got no answer and the app stayed online (#1614)', async () => {
+  const { send, sends, ending } = await sending('offline');
+  await vi.waitFor(() => expect(sends).toHaveLength(1));
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
+  expect(send).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await vi.waitFor(() => expect(sends).toHaveLength(2));
+  ending('sent');
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await vi.waitFor(() => expect(sends).toHaveLength(3));
+  // It went: nothing more to send.
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+it('stops looking again once the app goes offline, and sends at once when it is back (#1614)', async () => {
+  const { send, sends } = await sending('offline');
+  await vi.waitFor(() => expect(sends).toHaveLength(1));
+  // Online still: looked at again, which leaves another look waiting.
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await vi.waitFor(() => expect(sends).toHaveLength(2));
+  await act(async () => connection.lost());
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(send).toHaveBeenCalledTimes(2);
+  await act(async () => connection.heard());
+  await vi.waitFor(() => expect(sends).toHaveLength(3));
 });

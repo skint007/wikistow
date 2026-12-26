@@ -11,9 +11,12 @@ import type { HeldShare, ShareProgress } from './shares-in';
 export const signedOutError = (error: unknown) =>
   error instanceof ApiError && error.code === 'unauthenticated';
 
-/** A refusal that says the request did nothing: a 4xx, not an answer lost or a 5xx. */
+/** Refused on this phone, unsent, for a change waiting here (`ChangesHeld`, #1549), by its name. */
+const heldHere = (error: unknown) => error instanceof Error && error.name === 'ChangesHeld';
+
+/** A refusal that says the request did nothing: a 4xx, not an answer lost or a 5xx, or one unsent. */
 const refused = (error: unknown) =>
-  error instanceof ApiError && error.status >= 400 && error.status < 500;
+  heldHere(error) || (error instanceof ApiError && error.status >= 400 && error.status < 500);
 
 /**
  * The server's word that this file can't go in: too large, or of a kind it
@@ -54,7 +57,8 @@ export type Outcome =
   /** None of its files went in, and it has no text: its page stays, empty. */
   | { kind: 'empty' }
   | { kind: 'tooLong' }
-  | { kind: 'failed' }
+  /** `held`: for a change waiting on this phone that it can't read now. */
+  | { kind: 'failed'; held?: true }
   | { kind: 'signedOut' }
   | { kind: 'gone' };
 
@@ -100,7 +104,9 @@ export async function saveShare(
   const { shared, progress } = share;
   const writer = library.pageWriter(ctx, online);
   const failure = (error: unknown): Outcome =>
-    signedOutError(error) ? { kind: 'signedOut' } : { kind: 'failed' };
+    signedOutError(error)
+      ? { kind: 'signedOut' }
+      : { kind: 'failed', ...(heldHere(error) && { held: true as const }) };
   const target = progress.target ?? { spaceId: place.spaceId, folderId: place.folderId, title };
   if (!progress.made) {
     // Too long for a page is said before anything is made or queued.

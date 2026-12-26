@@ -236,6 +236,7 @@ export interface PagesLibrary {
     copySaid: typeof import('@wikistow/client').copySaid;
     /** Write positions in a folder, or at the top (`orderOperations.arrange`). */
     arrange: typeof orderOperations.arrange;
+    refusePlacing: typeof orderOperations.refusePlacing;
     sortByName: typeof orderOperations.sortByName;
     stepping: typeof orderOperations.stepping;
     /** Positions for what a whole space brought into a folder with an order of its own (#1368). */

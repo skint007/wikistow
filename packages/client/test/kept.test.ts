@@ -2,6 +2,7 @@
 // fake server, and what the store holds afterwards.
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
+  AccountId,
   AttachmentId,
   createApiClient,
   FolderKeyring,
@@ -11,6 +12,7 @@ import {
   InstallationId,
   keptOperations,
   keptSealer,
+  keptUnlock,
   keyHash,
   memoryKeptStore,
   MemoryKeyVersionMarks,
@@ -18,6 +20,7 @@ import {
   newFolderMetadata,
   newId,
   newPayload,
+  openKeptSession,
   pageOperations,
   PageId,
   searchOperations,
@@ -31,6 +34,7 @@ import {
   type ClientContext,
   type KeptStore,
   type PrivateIdentity,
+  type UnlockedVault,
 } from '../src/index.ts';
 import { DRAFT_PAUSE_MS, MeaningIndexer } from '../src/meaning-search/index.ts';
 import { JoinId, LiveSessionId } from '@wikistow/contracts';
@@ -1418,6 +1422,83 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await opens(1)).toBe(true);
       const after = await session(second, store);
       expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+  });
+
+  describe('an index under an earlier key that can’t be read (#1626)', () => {
+    /** A page kept under a first key, since replaced, its index to be held by another program. */
+    async function heldIndex() {
+      const first = person();
+      const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+      const store = memoryKeptStore();
+      await keptUnlock(store).keepInstallationId(installationId);
+      const server = fakeServer(first);
+      const { draft } = server.addPage(newId(SpaceId), 'Recipes');
+      const ctx = await session(first, store);
+      await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+      const index = keptSealer({ identity: first, installationId }).name('index');
+      const items = { ...store.items };
+      const who = { identity: second, installationId, retired: [first] };
+      const vault: UnlockedVault = {
+        accountId: AccountId.parse('kept-account'),
+        identity: second,
+        retired: [first],
+        vaultKey: new Uint8Array(32),
+      };
+      const noServer = createApiClient({ fetch: () => Promise.reject(new TypeError('Offline')) });
+      return {
+        store,
+        /** The index is listed but can't be read: the read fails, or finds nothing. */
+        hold: (how: 'fails' | 'missing' = 'fails') => {
+          store.items.read = async (name) => {
+            if (name !== index) return items.read(name);
+            if (how === 'missing') return null;
+            throw new Error('Held by another program');
+          };
+        },
+        release: () => void Object.assign(store.items, items, { listOrFail: undefined }),
+        /** An online session's run, which moves the pages if it can. */
+        online: () => keptOperations.sealKeptAgain(store, who).catch(() => {}),
+        /** Whether a session opened offline has the page, or null if none opens. */
+        offline: async () => {
+          const ctx = await openKeptSession(noServer, vault, {
+            kept: { read: async () => null, write: async () => {} },
+            content: store,
+            vaultVersion: 2,
+          });
+          return ctx && (ctx.keptContent?.hasVersion(draft.revisionId) ?? false);
+        },
+      };
+    }
+
+    for (const how of ['fails', 'missing'] as const) {
+      it(`doesn’t open offline until the pages could be moved (${how})`, async () => {
+        const { hold, release, offline, online } = await heldIndex();
+        hold(how);
+        await online();
+        expect(await offline()).toBeNull();
+        release();
+        // Read, and still under the earlier key.
+        expect(await offline()).toBeNull();
+        await online();
+        expect(await offline()).toBe(true);
+      });
+    }
+
+    it('doesn’t open offline while what’s kept can’t be listed', async () => {
+      const { store, hold, release, offline } = await heldIndex();
+      hold();
+      Object.assign(store.items, {
+        list: async () => [],
+        listOrFail: async () => {
+          throw new Error('The folder is held');
+        },
+      });
+      expect(await offline()).toBeNull();
+      // Listed, with nothing kept: it opens.
+      release();
+      await store.items.remove((await store.items.list()).map((item) => item.name));
+      expect(await offline()).toBe(false);
     });
   });
 

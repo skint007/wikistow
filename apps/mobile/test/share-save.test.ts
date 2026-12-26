@@ -3,7 +3,9 @@
 // (#1048), refuses any upload past its limit, bytes it has too.
 import {
   checkPayloadSize,
+  ChangesHeld,
   createPageWriter,
+  FolderId,
   generateIdentity,
   hash,
   IdentityId,
@@ -316,6 +318,25 @@ describe('saving a share', () => {
       throw noAnswer();
     };
   };
+
+  it('lets another place be chosen after one refused for a change waiting here (#1549)', async () => {
+    const device = await phone();
+    const share = shareOf();
+    const { made } = device.state;
+    device.state.made = async () => {
+      throw new ChangesHeld();
+    };
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+      held: true,
+    });
+    expect(share.progress).toMatchObject({ sent: false, target: null });
+    device.state.made = made;
+    const elsewhere = { ...place, folderId: newId(FolderId) };
+    const outcome = await saveShare(device.saving(), share, elsewhere, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved' });
+    expect(share.progress.target).toMatchObject({ folderId: elsewhere.folderId });
+  });
 
   it('says a share of text found made is on the server, beside another window’s change (#1127)', async () => {
     const device = await phone();

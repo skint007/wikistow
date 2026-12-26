@@ -532,7 +532,7 @@
     "deleteNote": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends.",
     "deleteOffline": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends. You’re offline: it goes to the trash once you’re back online.",
     "deleteMade": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it.",
-    "deleteMadeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with what was made in it. What you moved into it goes to the trash.",
+    "deleteMadeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it that was never sent. What the server already has goes to the trash.",
     "madeHere": "It was made on this device and isn’t sent yet, so it goes for good. Press the button again to delete it.",
     "deleteButton": "Move to trash",
     "changed": "Someone changed this while you were working, so nothing changed. Look again.",
@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "OK",
+    "held": "Changes made offline are waiting on this phone, but can’t be read right now.",
+    "heldHow": "To try again, lock the vault and unlock it while online. Until then, some things can’t be done with the pages and folders they’re for, such as publishing, moving or deleting them.",
+    "heldFirst": "A change made offline waits here and can’t be read right now, so it has to go first. Lock the vault and unlock it while online to try again.",
     "goneNewPage": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
     "goneFolder": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
     "goneRename": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t renamed.",

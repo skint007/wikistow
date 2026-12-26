@@ -261,8 +261,9 @@ export function placeAt(
 /**
  * What deleting says goes for good, as the web's `deleteNote`: `made`, made
  * on this phone and never sent (`droppedOnDelete`), so it goes with what
- * was made in it; `madeMoved`, the same, but something the server has was
- * moved into it offline, which goes to the trash; else `trash`.
+ * is in it; `madeMoved`, the same, but something the server has was moved
+ * into it offline, which goes to the trash, unlike what was never sent,
+ * wherever that was made (#1635); else `trash`.
  */
 export function deleteKind<E extends Entry & { parentId?: string | null }>(
   tree: Tree,

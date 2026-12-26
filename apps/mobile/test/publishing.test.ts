@@ -1,4 +1,4 @@
-import { PublishSending } from '@wikistow/client';
+import { ChangesHeld, PublishSending } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
 import { doneOn, runningOn, startOn } from '../src/page-running.ts';
@@ -84,6 +84,11 @@ describe('what a failure says', () => {
     expect(publishMessage(words, refused('stale-head'))).toBe(words.pagePublish.staleHead);
     expect(publishMessage(words, refused('storage-full'))).toBe(words.pagePublish.storageFull);
     expect(publishMessage(words, new Error('other'))).toBe(words.pagePublish.generic);
+  });
+
+  it('says what a change the phone couldn’t take up holds back, by the client’s name for it (#1549)', () => {
+    expect(publishMessage(words, new ChangesHeld())).toBe(words.offlineChanges.heldFirst);
+    expect(unpublishMessage(words, new ChangesHeld())).toBe(words.offlineChanges.heldFirst);
   });
 
   it('says a Publish on its way can’t be cancelled, by the client’s name for it (#1310)', () => {

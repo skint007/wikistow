@@ -110,8 +110,8 @@ export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose
   const { panel, review, labels } = useKeyReview(open);
   const { locked, hold } = useHoldOpen();
   const { ticks, onTick, chosen, reset } = useTicks();
-  // The owners the server lists in each space, shown as owners in the review.
-  const [ownerIds, setOwnerIds] = useState<ReadonlySet<string>>(new Set());
+  // The owners the server lists in each space, shown as owners in its plans.
+  const [owners, setOwners] = useState<ReadonlyMap<SpaceId, ReadonlySet<string>>>(new Map());
   // Each time it is shown, everyone offered starts unticked.
   useEffect(() => {
     if (open) reset();
@@ -124,22 +124,23 @@ export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose
   };
   const make = async (): Promise<Made> => {
     const finishing = await rotatedShareOperations.planFinishing(ctx);
-    const owners = new Set<string>([ctx.identity.public.id]);
+    const owners = new Map<SpaceId, ReadonlySet<string>>();
     // Only to mark owners in the list: a space that can't be read is named among the failures.
     for (const { spaceId, rotations } of finishing) {
       if (rotations.length === 0) continue;
+      const here = new Set<string>([ctx.identity.public.id]);
       try {
-        for (const { identity } of (await spaceKeys(ctx, spaceId)).listed) owners.add(identity.id);
+        for (const { identity } of (await spaceKeys(ctx, spaceId)).listed) here.add(identity.id);
       } catch {
         // Its rotations show without its other owners marked.
       }
+      owners.set(spaceId, here);
     }
-    setOwnerIds(owners);
-    return {
-      finishing,
-      plans: await labelled(ctx, queryClient, finishing),
-      failed: await failedNames(ctx, queryClient, finishing),
-    };
+    const plans = await labelled(ctx, queryClient, finishing);
+    const failed = await failedNames(ctx, queryClient, finishing);
+    // With the plans they are for: if naming those fails, the ones shown keep theirs.
+    setOwners(owners);
+    return { finishing, plans, failed };
   };
   const apply = async ({ finishing }: Made) => {
     const all = finishing.flatMap(({ rotations }) => rotations);
@@ -188,7 +189,7 @@ export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose
                   )
                 }
                 apply={apply}
-                ownerIds={ownerIds}
+                ownerIds={(spaceId) => owners.get(spaceId) ?? new Set([ctx.identity.public.id])}
                 review={review}
                 ticks={ticks}
                 onTick={onTick}

@@ -4,18 +4,22 @@
 // moment, which Android's plain listing answers as empty.
 import {
   createPageWriter,
+  FolderId,
   generateIdentity,
   IdentityId,
   InstallationId,
   keptOperations,
   memoryKeptStore,
+  newFolderMetadata,
   newId,
+  PageId,
   queueOperations,
   type ClientContext,
   type ServerWrites,
 } from '@wikistow/client';
 import { SpaceId } from '@wikistow/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { deleteKind } from '../src/manage.ts';
 import type { Tree } from '../src/pages.ts';
 import { wordsFor } from '../src/words.ts';
 import type { Ask } from '../src/screens/WaitingChanges.tsx';
@@ -240,6 +244,41 @@ describe('Delete page, of a page made here and never sent', () => {
     expect(await made.held()).toBe(true);
     // Done with, it can be pressed again.
     expect(await deletePage(made, [() => false])).toEqual([forGood]);
+  });
+});
+
+describe('a folder made here, with pages moved into it', () => {
+  it('says by what was sent what goes for good, and what goes to the trash (#1635)', async () => {
+    const { tools, pageId } = await phone();
+    const queue = tools.ctx.keptContent!.queue;
+    const { id } = await queue.newFolder({
+      spaceId,
+      parentId: null,
+      metadata: newFolderMetadata('Trips'),
+    });
+    const folder = FolderId.parse(id);
+    // One made here and never sent, and one the server has.
+    const sent = newId(PageId);
+    for (const moved of [pageId, sent]) {
+      await queue.move({ spaceId, id: moved, node: 'page', name: 'Seeds', parentId: folder });
+    }
+    const tree = {
+      space: null,
+      folders: [{ id: folder, parentId: null }],
+      pages: [pageId, sent].map((moved) => ({ id: moved, parentId: folder })),
+    } as unknown as Tree;
+    const acting = { spaceId, id: folder, kind: 'folder' as const, name: 'Trips', parentId: null };
+    const kind = deleteKind(tree, acting, await queue.entries(), queueOperations.droppedOnDelete);
+    expect(kind).toBe('madeMoved');
+    await deleteNode({ tools, queries: {} as never, tree, entries: [] }, acting, {
+      dropChanges: false,
+      mayDrop: true,
+    });
+    // Both were moved in: only the one the server has goes to the trash.
+    const left = await queue.entries();
+    expect(left.map((entry) => [entry.kind, entry.id])).toEqual([['delete', sent]]);
+    expect(words.manage.deleteMadeMoved).toContain('everything in it that was never sent');
+    expect(words.manage.deleteMadeMoved).toContain('What the server already has goes to the trash');
   });
 });
 

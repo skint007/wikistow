@@ -1,4 +1,10 @@
-import { RevisionId, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
+import {
+  ChangesHeld,
+  RevisionId,
+  type ClientContext,
+  type PageId,
+  type SpaceId,
+} from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { pageRoutes } from '@wikistow/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -143,10 +149,10 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 /** History's restore with `steps`, as its sheet makes it. */
-async function historyRestore(steps: RestoreSteps) {
+async function historyRestore(steps: RestoreSteps, session = ctx) {
   let restore: ReturnType<typeof useRestoreAsDraft> | null = null;
   function Restorer() {
-    restore = useRestoreAsDraft(ctx, page, steps);
+    restore = useRestoreAsDraft(session, page, steps);
     return null;
   }
   const container = document.createElement('div');
@@ -369,4 +375,19 @@ it('can’t tell, within the tries, when no lookup gets an answer', async () => 
   expect(outcome).toBeInstanceOf(RestoreUnknown);
   // The first lookup, one each try, and the last.
   expect(fake.calls).toEqual(['restore', ...Array.from({ length: 6 }, () => 'lookup-failed')]);
+});
+
+it('stays in the live session when a change waiting on this device refuses the restore (#1549)', async () => {
+  const refuse = vi.fn(async () => {
+    throw new ChangesHeld();
+  });
+  const beforeRestore = vi.fn(async () => {});
+  const restore = await historyRestore({ restoreLive: lostLive, beforeRestore }, {
+    ...ctx,
+    heldChanges: { refuse },
+  } as unknown as ClientContext);
+  await expect(restore()).rejects.toBeInstanceOf(ChangesHeld);
+  expect(refuse).toHaveBeenCalledWith([page.pageId]);
+  expect(beforeRestore).not.toHaveBeenCalled();
+  expect(fake.calls).toEqual([]);
 });

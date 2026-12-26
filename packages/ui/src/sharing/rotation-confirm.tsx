@@ -6,7 +6,7 @@ import { useT } from '../i18n';
 import type { KeyOutcome } from './key-change';
 import { isStale, sharingMessage } from './messages';
 import type { Person } from './people';
-import { RotationReview, type LabelledPlan, type Ticks } from './rotation-review';
+import { RotationReview, type LabelledPlan, type OwnerIds, type Ticks } from './rotation-review';
 import { Named } from './text';
 import type { RotationOffer } from '@wikistow/client';
 import { ErrorLine, useAction } from '@/components/use-action';
@@ -52,7 +52,7 @@ export function RotationConfirm<T>({
   plansOf: (made: T) => LabelledPlan[];
   summary?: (made: T) => ReactNode;
   apply: (made: T) => Promise<void>;
-  ownerIds: ReadonlySet<string>;
+  ownerIds: OwnerIds;
   review: (person: Person) => Promise<KeyOutcome>;
   /** Offers the owner ticked, and how a tick changes: without `onTick`, offers wait. */
   ticks?: Ticks;

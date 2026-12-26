@@ -185,7 +185,14 @@ export function ShareSheet({
         return;
       }
       if (outcome.kind === 'failed' || outcome.kind === 'tooLong') {
-        setProblem(outcome.kind === 'tooLong' ? words.share.tooLong : words.share.failed);
+        const held = outcome.kind === 'failed' && outcome.held;
+        setProblem(
+          outcome.kind === 'tooLong'
+            ? words.share.tooLong
+            : held
+              ? words.offlineChanges.heldFirst
+              : words.share.failed,
+        );
         return;
       }
       if (outcome.kind === 'empty') {

@@ -1,4 +1,5 @@
 import {
+  ChangesHeld,
   draftLinkTargets,
   pageOperations,
   PublishSending,
@@ -16,6 +17,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { contentChanged } from '../data/content-changed';
 import { onQueueChanged, onSent, pageWriter, queueChoices } from '../data/offline-changes';
 import { pageQuery, queueOf, revisionQuery, treeQuery } from '../data/queries';
+import { errorMessage } from '../errors';
 import { vaultStore } from '../vault/store';
 import { connection } from '../data/connection';
 import { availability, waitingOf } from '../shell/availability';
@@ -201,7 +203,9 @@ export async function saveOpenDraft(pageId: PageId): Promise<string | null> {
     offline: !connection.get().online,
     waiting: waitingOf(entries ?? []),
   });
-  return now.allowed ? null : now.hint;
+  if (!now.allowed) return now.hint;
+  const held = vault.status === 'unlocked' && (await vault.ctx.heldChanges?.holds([pageId]));
+  return held ? errorMessage(new ChangesHeld()) : null;
 }
 
 export function appPorts(
@@ -215,9 +219,12 @@ export function appPorts(
 ): DraftPorts {
   const tree = treeQuery(ctx, page.spaceId);
   const info = pageQuery(ctx, page.pageId);
+  const opened = vaultStore.epoch();
   return {
     saveDraft: (input) => drafts.save({ read: readWikilinks, ...input }),
     live: livePorts(ctx, page, queryClient, ({ revisionId, basedOn, payload: written, region }) => {
+      // Locked since: what the app holds now may be another person's (#1621).
+      if (vaultStore.epoch() !== opened) return;
       editorSaved(page, revisionId);
       void contentChanged(queryClient, ctx, {
         saved: { ...page, basedOn, revisionId, payload: written, region },

@@ -39,6 +39,7 @@
     "signOutWarning_one": "{{count}} cambio que hiciste sin conexión aún no se ha guardado. Cerrar sesión lo borra.",
     "signOutWarning_other": "{{count}} cambios que hiciste sin conexión aún no se han guardado. Cerrar sesión los borra.",
     "signOutWarning_many": "{{count}} cambios que hiciste sin conexión aún no se han guardado. Cerrar sesión los borra.",
+    "signOutUnsaved": "Tus últimos cambios no se pudieron guardar a tiempo. ¿Cerrar sesión de todos modos y perderlos?",
     "signOutUnknown": "No se ha podido comprobar si todos los cambios que hiciste sin conexión se han guardado. Cerrar sesión borra los que no."
   },
   "update": {
@@ -80,6 +81,7 @@
     "notKept": "Esto no está guardado en este dispositivo, así que no se puede mostrar hasta que vuelvas a estar en línea.",
     "publishSending": "Puede que la página ya se esté publicando, así que ahora no se puede cancelar. Cuando esté publicada, puedes despublicarla.",
     "queueUnread": "No se ha podido leer ahora un cambio guardado en este dispositivo. Inténtalo de nuevo en un momento.",
+    "changesHeld": "Un cambio hecho sin conexión espera aquí y ahora no se puede leer; tiene que enviarse primero. Bloquea la bóveda y desbloquéala con conexión para volver a intentarlo.",
     "pageNotFound": "Esta página no existe o no se ha compartido contigo.",
     "pageNotKeptEveryPage": "Esta página no está guardada en este dispositivo. Para tener todas las páginas sin conexión, cambia «{{setting}}» en Ajustes.",
     "pageNotKept": "Esta página aún no está guardada en este dispositivo, así que se abrirá cuando vuelvas a estar en línea.",
@@ -536,6 +538,8 @@
   },
   "offlineNote": {
     "label": "Cambios hechos sin conexión",
+    "held": "Hay cambios hechos sin conexión esperando en este dispositivo, pero ahora no se pueden leer.",
+    "heldHow": "Para volver a intentarlo, bloquea la bóveda y desbloquéala con conexión. Hasta entonces, algunas cosas no se pueden hacer con las páginas y carpetas a las que afectan, como publicarlas, moverlas o eliminarlas.",
     "conflicts_one": "{{count, number}} página que cambió mientras estabas sin conexión necesita una decisión",
     "conflicts_other": "{{count, number}} páginas que cambiaron mientras estabas sin conexión necesitan una decisión",
     "conflicts_many": "{{count, number}} páginas que cambiaron mientras estabas sin conexión necesitan una decisión",

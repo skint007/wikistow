@@ -117,6 +117,8 @@ export function useDroppedOnDelete(id: FolderId | PageId | null): {
 /**
  * Whether something the server has was moved offline into folder `id`, or
  * under it: deleting the folder made offline puts that in the trash (#331).
+ * Something made offline and never sent, moved in too, goes for good with
+ * the folder: the queue moves it in its own entry, so no move waits (#1635).
  */
 export function useMovedInto(spaceId: SpaceId, id: FolderId | null): boolean {
   const ctx = useClient();
@@ -135,7 +137,8 @@ export function useMovedInto(spaceId: SpaceId, id: FolderId | null): boolean {
 /**
  * What deleting a page or folder does: into the trash, once back online if
  * offline, or for one made offline and not sent, gone for good with what
- * is in it (ADR 0009, decision 7), apart from what was `moved` into it.
+ * is in it (ADR 0009, decision 7), apart from what the server has, `moved`
+ * into it.
  */
 export const deleteNote = ({
   made,
@@ -217,7 +220,7 @@ export function DeleteButton({
       <ErrorLine error={error} />
       <DialogFooter>
         <Button variant="destructive" disabled={busy} onClick={() => void remove()}>
-          {t('delete.button')}
+          {t(dropped ? 'delete.buttonForGood' : 'delete.button')}
         </Button>
       </DialogFooter>
     </>
