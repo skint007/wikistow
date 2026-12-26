@@ -33,10 +33,12 @@ const fake = vi.hoisted(() => ({
   copy: { land: () => {}, fail: (_error: unknown) => {} },
   /** Each load of the tree, answered when the test says. */
   loads: [] as (() => void)[],
-  /** Each order written, by page. */
-  written: [] as string[][],
-  /** Whether writing the copy's own place fails. */
-  refuse: false,
+  /** Each page deleted, as Undo does. */
+  deleted: [] as string[],
+  /** Each write of an order: the places it gives. */
+  written: [] as PositionWrite[][],
+  /** What writing the copy's own place fails with, if it does. */
+  refusal: null as unknown,
 }));
 const listed = (id: PageId) => ({ id, parentId: null, position: null, title: null });
 const tree = (...pages: PageId[]) =>
@@ -79,14 +81,19 @@ vi.mock('@wikistow/client', async (importOriginal) => {
     orderOperations: {
       ...actual.orderOperations,
       arrange: async (_ctx: unknown, { positions }: { positions: readonly PositionWrite[] }) => {
-        const ids = positions.map((p) => p.nodeId as string);
-        fake.written.push(ids);
-        if (fake.refuse && ids.includes(COPY)) throw new ApiError(0, 'network', 'No answer');
+        fake.written.push([...positions]);
+        if (fake.refusal && positions.some((p) => p.nodeId === COPY)) throw fake.refusal;
       },
     },
   };
 });
 
+vi.mock(import('../src/data/offline-changes.ts'), async (actual) => ({
+  ...(await actual()),
+  pageWriter: (() => ({
+    deleteNode: async ({ nodeId }: { nodeId: string }) => void fake.deleted.push(nodeId),
+  })) as never,
+}));
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
   useNavigate: () => async () => {},
@@ -111,7 +118,7 @@ function Sidebar() {
 
 let cleanup = () => {};
 beforeEach(() => {
-  Object.assign(fake, { loads: [], written: [], refuse: false });
+  Object.assign(fake, { loads: [], deleted: [], written: [], refusal: null });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(spacesQuery(ctx).queryKey, []);
   queryClient.setQueryData(treeQuery(ctx, GARDEN).queryKey, tree(BEANS, PEAS));
@@ -156,6 +163,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The last place written for each page. */
+const places = () =>
+  Object.fromEntries(fake.written.flat().map(({ nodeId, position }) => [nodeId, position]));
+/** The pages given places, in their order. */
+const order = () =>
+  Object.entries(places())
+    .sort(([, a], [, b]) => (String(a) < String(b) ? -1 : 1))
+    .map(([id]) => id);
 const said = () => document.querySelector('[role=status], [role=alert]')?.textContent ?? '';
 const failure = () => document.querySelector('[role=alert]')?.textContent;
 const loadsAnswer = () => act(async () => fake.loads.splice(0).forEach((answer) => answer()));
@@ -187,11 +202,11 @@ it('puts a copy where it was dropped when the tree’s load starts over meanwhil
   expect(failure()).toBeUndefined();
   expect(said()).toContain('Copied “Bean plan”');
   expect(said()).toContain('Undo');
-  expect(fake.written.at(-1)).toEqual([COPY]);
+  expect(order()).toEqual([BEANS, COPY, PEAS]);
 });
 
-it('says a copy was made though its place couldn’t be written, and puts the others back', async () => {
-  fake.refuse = true;
+it('says a copy was made though its place was refused, and puts the others back', async () => {
+  fake.refusal = new ApiError(403, 'forbidden', 'No');
   await dropped();
   await act(async () => fake.copy.land());
   await settle();
@@ -199,10 +214,30 @@ it('says a copy was made though its place couldn’t be written, and puts the ot
   expect(failure()).toBeUndefined();
   expect(said()).toContain('Copied “Bean plan”');
   expect(said()).toContain('Undo');
-  const [others, own, back] = fake.written;
-  expect(own).toEqual([COPY]);
-  expect(others).toContain(BEANS);
-  expect(back).toEqual(others);
+  expect(places()).toEqual({ [BEANS]: null, [PEAS]: null, [COPY]: expect.any(String) });
+  expect(fake.written.at(-1)?.map((p) => p.nodeId)).toEqual([BEANS, PEAS]);
+});
+
+it('leaves the others in place for a copy that may be on its line, until Undo', async () => {
+  fake.refusal = new ApiError(0, 'network', 'No answer');
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+
+  expect(failure()).toBeUndefined();
+  expect(said()).toContain('Copied “Bean plan”');
+  expect(order()).toEqual([BEANS, COPY, PEAS]);
+
+  const undo = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Undo');
+  await act(async () => undo?.click());
+  // Which loads the tree again first.
+  await expect
+    .poll(async () => {
+      await loadsAnswer();
+      return places();
+    })
+    .toMatchObject({ [BEANS]: null, [PEAS]: null });
+  expect(fake.deleted).toEqual([COPY]);
 });
 
 it('says a copy that wasn’t made failed', async () => {

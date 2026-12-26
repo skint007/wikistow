@@ -12,6 +12,7 @@ import {
   type Region,
   type SpaceId,
 } from '@wikistow/client';
+import { outcomeUnknown } from '@wikistow/client/api';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Fragment, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
@@ -690,6 +691,9 @@ export async function landCopy(
           writes: [{ nodeId: made.nodeId, position: landed.position }],
           offline: availability.offline,
           waiting: availability.waiting,
+        }).catch((caught: unknown) => {
+          // It may be on its line, so the others stay as that needs; Undo puts them back.
+          if (!outcomeUnknown(caught)) throw caught;
         }),
       );
     }
