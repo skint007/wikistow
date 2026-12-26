@@ -167,7 +167,9 @@ export const vaultStore = {
   ): Promise<boolean> {
     // Asked once: a save that hangs may hold up more than one guard.
     let goesWithout = false;
-    for (const guard of [...lockGuards]) {
+    // The set itself, not a copy: a page opened while another's save is
+    // waited for has a guard too, and its turn comes.
+    for (const guard of lockGuards) {
       const answer = await answerOf(guard, ask, limit);
       if (answer === 'late' && !goesWithout) goesWithout = ask(limit!.question());
       if (!answer || (answer === 'late' && !goesWithout)) return false;

@@ -88,6 +88,23 @@ describe('the vault store', () => {
     expect([keys.draftKey, keys.publishedKey].every((key) => key.every((b) => b === 0))).toBe(true);
   });
 
+  it('runs the guard of a page opened while it waits for another’s save (#1621)', async () => {
+    openVault();
+    const saved = Promise.withResolvers<void>();
+    cleanups.push(
+      vaultStore.guardLock(async () => {
+        await saved.promise;
+        return true;
+      }),
+    );
+    const locking = vaultStore.requestLock();
+    const opened = vi.fn(async () => true);
+    cleanups.push(vaultStore.guardLock(opened));
+    saved.resolve();
+    expect(await locking).toBe(true);
+    expect(opened).toHaveBeenCalledOnce();
+  });
+
   it('stays open when a guard says so', async () => {
     const vault = openVault();
     cleanups.push(vaultStore.guardLock(async () => false));
@@ -104,7 +121,8 @@ describe('the vault store', () => {
     let answered: boolean | null = null;
     cleanups.push(
       vaultStore.guardLock(async (ask) => {
-        // Answered at length, which isn't the guard's time.
+        // Its time starts over once this is answered.
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
         if (!ask('Leave the file out?')) return false;
         await saved.promise;
         answered = ask('Lose what is typed?');
@@ -123,7 +141,7 @@ describe('the vault store', () => {
         { limit },
       );
     const first = lock();
-    await vi.advanceTimersByTimeAsync(4_999);
+    await vi.advanceTimersByTimeAsync(3_000 + 4_999);
     expect(asked).toEqual(['Leave the file out?']);
     await vi.advanceTimersByTimeAsync(1);
     expect(await first).toBe(false);
@@ -131,7 +149,7 @@ describe('the vault store', () => {
     expect(vaultStore.get().status).toBe('unlocked');
     yes = true;
     const second = lock();
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(3_000 + 5_000);
     expect(await second).toBe(true);
     expect(vaultStore.get().status).toBe('locked');
     // What the guard asks once the person answered for it isn't put to them.
