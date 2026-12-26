@@ -167,17 +167,19 @@ export const vaultStore = {
   ): Promise<boolean> {
     // Every guard there is as it begins, then those of pages opened while it
     // waited and still open, until none is left that never ran (#1621).
-    const ran = new Set<LockGuard>();
+    const ran = new WeakSet<LockGuard>();
     let due = [...lockGuards];
     do {
-      // Asked once for them all: a save that hangs may hold up more than one.
-      let goesWithout = false;
+      let late = false;
       for (const guard of due) {
         ran.add(guard);
         const answer = await answerOf(guard, ask, limit);
-        if (answer === 'late' && !goesWithout) goesWithout = ask(limit!.question());
-        if (!answer || (answer === 'late' && !goesWithout)) return false;
+        if (!answer) return false;
+        late ||= answer === 'late';
       }
+      // Asked once, when all have had their time: a save that hangs may hold
+      // up more than one, and what is typed meanwhile is asked about too.
+      if (late && !ask(limit!.question())) return false;
       due = [...lockGuards].filter((guard) => !ran.has(guard));
       if (due.length > 0) continue;
       if (!(await goOn())) return false;

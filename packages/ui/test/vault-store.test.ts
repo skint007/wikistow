@@ -143,22 +143,23 @@ describe('the vault store', () => {
     expect(visited).not.toHaveBeenCalled();
   });
 
-  it('asks again past its limit for a page opened once the person had answered', async () => {
+  it('asks again past its limit for a page opened while it waited', async () => {
     vi.useFakeTimers();
     cleanups.push(() => vi.useRealTimers());
     openVault();
     const stalls = () => vaultStore.guardLock(() => new Promise(() => {}));
-    cleanups.push(stalls(), stalls());
+    cleanups.push(stalls());
     const answers = [true, false];
     const ask = vi.fn(() => answers.shift()!);
     const locking = vaultStore.requestLock(ask, {
       limit: { ms: 5_000, question: () => 'Go on without it?' },
     });
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(ask).toHaveBeenCalledTimes(1);
-    // Typed there after that answer, which wasn't about it.
+    await vi.advanceTimersByTimeAsync(3_000);
     cleanups.push(stalls());
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    // The page opened since has its own time, and its own answer.
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(await locking).toBe(false);
     expect(ask).toHaveBeenCalledTimes(2);
     expect(vaultStore.get().status).toBe('unlocked');
@@ -256,7 +257,10 @@ describe('the vault store', () => {
     }
     const ask = vi.fn(() => true);
     const locked = vaultStore.requestLock(ask, { limit: { ms: 5_000, question: () => 'Go on?' } });
-    await vi.advanceTimersByTimeAsync(10_000);
+    // Only once both have had their time: what was typed by then goes too.
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(ask).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(await locked).toBe(true);
     expect(ran).toEqual(['every page', 'this page']);
     expect(ask.mock.calls).toEqual([['Go on?']]);
