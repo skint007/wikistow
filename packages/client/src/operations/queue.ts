@@ -4099,7 +4099,8 @@ const lookAgainIn = (error: unknown): number =>
  * or 5xx) or unreadable, as a proxy's own page or JSON whatever its status,
  * the app stays online, so the send asks to go again `later`: `'offline'`,
  * for no answer or a session that ended, waits for the connection or the
- * next session, and nothing else would start it.
+ * next session, though the browser's sender looks again after a while if the
+ * app stays online all the same (#1614).
  */
 function unsaid(error: unknown): 'offline' | { later: number } | null {
   const garbled = error instanceof ApiError && error.code === 'unreadable-response';
