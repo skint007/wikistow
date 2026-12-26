@@ -110,15 +110,21 @@ export const vaultStore = {
   /**
    * Lock the vault the way a person asks to: every guard runs first, and any
    * of them can keep it open. Guards ask with `ask`, by default a confirm
-   * dialog. Resolves whether it locked. `forget` as for `lock`.
+   * dialog. Resolves whether it locked. `forget` as for `lock`. `goOn` is
+   * asked last, once every guard has saved what it could and with the vault
+   * still open: false keeps it open too.
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
-    { forget = true }: { forget?: boolean } = {},
+    {
+      forget = true,
+      goOn = async () => true,
+    }: { forget?: boolean; goOn?: () => Promise<boolean> } = {},
   ): Promise<boolean> {
     for (const guard of [...lockGuards]) {
       if (!(await guard(ask))) return false;
     }
+    if (!(await goOn())) return false;
     vaultStore.lock({ forget });
     return true;
   },

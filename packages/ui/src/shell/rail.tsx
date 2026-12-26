@@ -585,11 +585,20 @@ function NewSpaceDialog({
 const notWikiStow = (error: { status: number }) =>
   error.status === 404 || !['code', 'message', 'error'].some((key) => key in error);
 
-/** Whether to go on signing out, asked first if changes made offline would go with it. */
-async function keepsChanges(): Promise<boolean> {
-  const waiting = await changesNotSent();
-  return !waiting || window.confirm(signOutWarning(waiting.count));
-}
+/**
+ * Lock the vault to sign out: whether to go on. What is typed is saved first,
+ * or the person chose to drop it, and only then are the changes waiting on
+ * this device counted, as a save that got no answer is one of them (#1621).
+ * They go with the session, so it asks if there are any, while the vault is
+ * still open: a no leaves everything as it was.
+ */
+const lockToSignOut = (): Promise<boolean> =>
+  vaultStore.requestLock(undefined, {
+    goOn: async () => {
+      const waiting = await changesNotSent();
+      return !waiting || window.confirm(signOutWarning(waiting.count));
+    },
+  });
 
 /**
  * Sign out, and why the last try failed: the server refused it (`refused`),
@@ -624,10 +633,7 @@ export function useSignOut() {
       if (desktop) setFailed('gone');
       return;
     }
-    // Changes made offline and not sent yet go with the session: it asks first.
-    if (!(await keepsChanges())) return;
-    // Unsaved edits are saved first, or the person chose to drop them.
-    if (!(await vaultStore.requestLock())) return;
+    if (!(await lockToSignOut())) return;
     const outcome = await authClient.signOut().then(
       ({ error }) => (error ? (notWikiStow(error) ? 'gone' : 'refused') : null),
       () => 'gone' as const,
@@ -640,9 +646,8 @@ export function useSignOut() {
     await leave();
   }, [leave]);
   const signOutHere = useCallback(async () => {
-    if (!(await keepsChanges())) return;
-    // Nothing is saved first: the server that would take it is gone.
-    vaultStore.lock();
+    // With the server gone, what is typed is saved on this device, and counted.
+    if (!(await lockToSignOut())) return;
     await desktop?.signOutHere();
     await forgetKept();
     setFailed(null);
