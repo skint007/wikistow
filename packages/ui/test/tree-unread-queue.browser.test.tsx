@@ -13,6 +13,7 @@ import {
 } from '@wikistow/client';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { connection } from '../src/data/connection.ts';
 import { followQueue, followUnread, queueQuery } from '../src/data/offline-changes.ts';
 import { treeQuery } from '../src/data/queries.ts';
 
@@ -28,7 +29,16 @@ vi.mock(import('@wikistow/client'), async (original) => {
     await server.answer?.();
     return structuredClone(TREE) as never;
   };
-  return { ...client, spaceOperations: { ...client.spaceOperations, loadTree } };
+  // This device keeps every page but one.
+  const keptTree = async () => {
+    await server.answer?.();
+    return structuredClone({ ...TREE, pages: [node(PAGE)] }) as never;
+  };
+  return {
+    ...client,
+    spaceOperations: { ...client.spaceOperations, loadTree },
+    keptOperations: { ...client.keptOperations, keptTree },
+  };
 });
 
 const SPACE = SpaceId.parse('garden-space');
@@ -99,6 +109,8 @@ async function app() {
     leave: () => leave(),
     comeBack: () => void (leave = tree.subscribe(() => {})),
     unread: () => waiting.getCurrentResult().isError,
+    /** Every page the sidebar shows. */
+    pages: () => tree.getCurrentResult().data?.pages.map((page) => page.id),
     /** What the sidebar shows in the folder. */
     inFolder: () =>
       tree
@@ -277,4 +289,27 @@ it('isn’t held up by a try whose read hangs', async () => {
   await vi.advanceTimersByTimeAsync(5_000);
   // Not `settled`: the queue's own list hangs too.
   await vi.waitFor(() => expect(inFolder()).toEqual([PAGE]));
+});
+
+it('shows the server’s tree when the app comes back online as it tries', async () => {
+  const { queryClient, ctx, fails, settled, pages } = await app();
+  connection.lost();
+  cleanups.push(() => connection.heard());
+  fails.next = 1;
+  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  await settled();
+  expect(pages()).toEqual([PAGE]);
+  const answer = Promise.withResolvers<void>();
+  server.answer = () => answer.promise;
+  await vi.advanceTimersByTimeAsync(5_000);
+  // Back online while the kept tree loads: what follows that joins the load.
+  connection.heard();
+  void queryClient.invalidateQueries(
+    { queryKey: treeQuery(ctx, SPACE).queryKey },
+    { cancelRefetch: false },
+  );
+  answer.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  await settled();
+  expect(pages()).toEqual([PAGE, OTHER]);
 });
