@@ -32,6 +32,7 @@ import {
 } from './src/device';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { forgetShares } from './src/shares-in';
+import type { KeptAtSignIn } from './src/kept';
 import { forgetMeaningModel } from './src/meaning';
 import { RecoveryScreen } from './src/screens/RecoveryScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
@@ -66,7 +67,7 @@ type Showing =
   /** `run` counts the times the checks' link was opened: each runs them afresh. */
   | { screen: 'checks'; run: number; meaning: boolean }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
-  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; keptFor?: string; notSent?: boolean }
+  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; kept: KeptAtSignIn }
   /** `id` names the screen: a session whose cookie the server replaced is still the same one. */
   | { screen: 'account'; session: Session; id: number };
 
@@ -150,15 +151,11 @@ export default function App() {
       await kept.finishClearing();
       const session = await startingSession(sessionSecret, note, sha256, leaving);
       if (session) return show({ screen: 'account', session, id: ++screens.current });
-      const keptFor = (await kept.whose())?.name;
-      // Changes made offline among them, which signing in as someone else
-      // deletes too (ADR 0009, decision 10): one that can't be counted warns.
-      const notSent = keptFor ? (await kept.changesNotSent()) !== 0 : false;
-      const whose = { ...(keptFor && { keptFor }), ...(notSent && { notSent }) };
+      const held = await kept.atSignIn();
       // Opened by a sign-in link, with no sign-in here to take it.
       if (opened && isReturnLink(opened)) {
-        show({ screen: 'sign-in', notice: 'expired', ...whose });
-      } else show({ screen: 'sign-in', ...whose });
+        show({ screen: 'sign-in', notice: 'expired', kept: held });
+      } else show({ screen: 'sign-in', kept: held });
     })();
     // The checks' link, while the app is running.
     return onLink((link) => {
@@ -209,15 +206,13 @@ export default function App() {
       await turns.leave(session, () =>
         endSession(sessionSecret, note, session, sha256, leaving, byServer),
       );
-      const keptFor = (await kept.whose())?.name;
-      const notSent = keptFor ? (await kept.changesNotSent()) !== 0 : false;
+      const held = await kept.atSignIn();
       setShowing((now) =>
         now.screen === 'account' && now.session === session
           ? {
               screen: 'sign-in',
               ...(byServer && { notice: 'signedOut' as const }),
-              ...(keptFor && { keptFor }),
-              ...(notSent && { notSent }),
+              kept: held,
             }
           : now,
       );
@@ -255,8 +250,7 @@ export default function App() {
               onLink={onLink}
               openInBrowser={openInBrowser}
               {...(showing.notice && { notice: { why: showing.notice } })}
-              {...(showing.keptFor && { keptFor: showing.keptFor })}
-              {...(showing.notSent && { notSent: true })}
+              kept={showing.kept}
             />
           )}
           {showing.screen === 'account' && accountLeaving && (
