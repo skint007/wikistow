@@ -16,6 +16,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { changesNotSent, forgetKept, keptStore } from '../src/data/kept-store.ts';
 import { Route as SignIn } from '../src/routes/sign-in.tsx';
 import { useSignOut } from '../src/shell/rail.tsx';
+import { vaultStore } from '../src/vault/store.ts';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -105,6 +106,43 @@ it('asks before signing out when it can’t count them, and stays if told to', a
   expect(sent).not.toContain('/api/auth/sign-out');
   const { store } = await keptStore();
   expect(await store.queue.read('eAAAA')).not.toBeNull();
+});
+
+it('counts what is typed once it is saved, and a no leaves the vault open (#1621)', async () => {
+  const { store } = await keptStore();
+  await store.queue.remove(['eAAAA']);
+  // The editor's: its save gets no answer, so it goes into the queue.
+  cleanups.push(
+    vaultStore.guardLock(async () => {
+      await store.queue.write('eTyped', new Uint8Array([1]));
+      return true;
+    }),
+  );
+  const sent: string[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    sent.push(
+      new URL(input instanceof Request ? input.url : String(input), location.href).pathname,
+    );
+    return Response.json({});
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const open = vaultStore.epoch();
+  const container = await mount('/');
+  const press = () => act(async () => container.querySelector('button')!.click());
+  await press();
+  await expect.poll(() => confirm.mock.calls.length).toBe(1);
+  expect(confirm.mock.calls[0]![0]).toContain('1 change you made offline');
+  expect(vaultStore.epoch()).toBe(open);
+  expect(sent).not.toContain('/api/auth/sign-out');
+  expect(await store.queue.read('eTyped')).not.toBeNull();
+
+  // Agreed, once: it signs out, and the change goes.
+  confirm.mockReturnValue(true);
+  await press();
+  await expect.poll(() => container.textContent).toContain('Sign in');
+  expect(confirm.mock.calls.length).toBe(2);
+  expect(sent).toContain('/api/auth/sign-out');
+  expect(await changesNotSent()).toBeNull();
 });
 
 it('says so before signing in as someone else', async () => {

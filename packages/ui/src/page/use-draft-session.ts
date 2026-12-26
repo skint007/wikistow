@@ -219,9 +219,12 @@ export function appPorts(
 ): DraftPorts {
   const tree = treeQuery(ctx, page.spaceId);
   const info = pageQuery(ctx, page.pageId);
+  const opened = vaultStore.epoch();
   return {
     saveDraft: (input) => drafts.save({ read: readWikilinks, ...input }),
     live: livePorts(ctx, page, queryClient, ({ revisionId, basedOn, payload: written, region }) => {
+      // Locked since: what the app holds now may be another person's (#1621).
+      if (vaultStore.epoch() !== opened) return;
       editorSaved(page, revisionId);
       void contentChanged(queryClient, ctx, {
         saved: { ...page, basedOn, revisionId, payload: written, region },

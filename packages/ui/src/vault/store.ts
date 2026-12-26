@@ -35,6 +35,48 @@ let epoch = 0;
 export type LockGuard = (ask: Ask) => Promise<boolean>;
 export type Ask = (question: string) => boolean;
 
+/**
+ * For a lock that must not wait on the server: how long each guard may take,
+ * and what to ask of one that takes longer, whose work is lost if the answer
+ * is yes.
+ */
+export type LockLimit = { ms: number; question: () => string };
+
+/** What `guard` answers, or `'late'` past `limit`, which starts over at each question it puts to the person. */
+async function answerOf(
+  guard: LockGuard,
+  ask: Ask,
+  limit: LockLimit | undefined,
+): Promise<boolean | 'late'> {
+  if (!limit) return guard(ask);
+  let late = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let giveUp = () => {};
+  const over = new Promise<'late'>((resolve) => {
+    giveUp = () => {
+      late = true;
+      resolve('late');
+    };
+  });
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(giveUp, limit.ms);
+  };
+  // Given up on: nothing it asks after that is put to the person.
+  const asked: Ask = (question) => {
+    if (late) return false;
+    const yes = ask(question);
+    wait();
+    return yes;
+  };
+  wait();
+  try {
+    return await Promise.race([guard(asked), over]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Overwrite a vault's secret keys, so they can't be read from memory later. */
 export function zeroVault(vault: UnlockedVault) {
   vault.vaultKey.fill(0);
@@ -110,15 +152,39 @@ export const vaultStore = {
   /**
    * Lock the vault the way a person asks to: every guard runs first, and any
    * of them can keep it open. Guards ask with `ask`, by default a confirm
-   * dialog. Resolves whether it locked. `forget` as for `lock`.
+   * dialog. Resolves whether it locked. `forget` as for `lock`. `goOn` is
+   * asked last, once every guard has saved what it could and with the vault
+   * still open: false keeps it open too. `limit` keeps a guard from holding
+   * it up.
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
-    { forget = true }: { forget?: boolean } = {},
+    {
+      forget = true,
+      goOn = async () => true,
+      limit,
+    }: { forget?: boolean; goOn?: () => Promise<boolean>; limit?: LockLimit } = {},
   ): Promise<boolean> {
-    for (const guard of [...lockGuards]) {
-      if (!(await guard(ask))) return false;
-    }
+    // Every guard there is as it begins, then those of pages opened while it
+    // waited and still open, until none is left that never ran (#1621).
+    const ran = new WeakSet<LockGuard>();
+    let due = [...lockGuards];
+    do {
+      let late = false;
+      for (const guard of due) {
+        ran.add(guard);
+        const answer = await answerOf(guard, ask, limit);
+        if (!answer) return false;
+        late ||= answer === 'late';
+      }
+      // Asked once, when all have had their time: a save that hangs may hold
+      // up more than one, and what is typed meanwhile is asked about too.
+      if (late && !ask(limit!.question())) return false;
+      due = [...lockGuards].filter((guard) => !ran.has(guard));
+      if (due.length > 0) continue;
+      if (!(await goOn())) return false;
+      due = [...lockGuards].filter((guard) => !ran.has(guard));
+    } while (due.length > 0);
     vaultStore.lock({ forget });
     return true;
   },
