@@ -55,6 +55,13 @@ const spaceId = newId(SpaceId);
 /** A phone, offline, with a page made on it and not sent. */
 async function phone() {
   const store = memoryKeptStore();
+  const files = { ...store.queue };
+  const can = { list: true, read: true };
+  store.queue.list = async () => (can.list ? files.list() : []);
+  store.queue.read = async (name) => {
+    if (!can.read) throw new Error('Too many open files');
+    return files.read(name);
+  };
   const kept = await keptOperations.KeptContent.open(store, {
     identity: generateIdentity({ id: newId(IdentityId), kind: 'human' }),
     installationId: newId(InstallationId),
@@ -72,7 +79,6 @@ async function phone() {
     folders: [],
     pages: [{ id: pageId, parentId: null, title: 'Seeds' }],
   } as unknown as Tree;
-  const { list, read } = store.queue;
   const tools = {
     words,
     ctx,
@@ -94,21 +100,11 @@ async function phone() {
     /** Whether the page is still on the phone. */
     held: async () => (await kept.queue.entry(pageId)) !== null,
     /** The queue's folder can't be listed: none in it, as Android answers. */
-    unlisted: () => {
-      store.queue.list = async () => [];
-    },
-    listed: () => {
-      store.queue.list = list;
-    },
+    unlisted: () => void (can.list = false),
+    listed: () => void (can.list = true),
     /** Nothing in the queue can be read, by name either. */
-    unread: () => {
-      store.queue.read = async () => {
-        throw new Error('Too many open files');
-      };
-    },
-    read: () => {
-      store.queue.read = read;
-    },
+    unread: () => void (can.read = false),
+    read: () => void (can.read = true),
   };
 }
 
