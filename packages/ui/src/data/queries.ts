@@ -134,51 +134,35 @@ export const queued = async (ctx: ClientContext): Promise<queueOperations.QueueE
   return queue ? queue.entriesOrFail().catch(() => null) : [];
 };
 
-type LoadedTree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
-
 /**
- * A space's tree as the app shows it. `loadAgain`: without all it should
- * show, so it loads again soon (`followPartTrees`, #1625). `server` is the
- * server's own answer under it, without the changes waiting here, or null
- * where it shows what's kept.
+ * A space's tree as the app shows it. `changesUnread`: without the changes
+ * waiting on this device, which couldn't be listed as it loaded. They are
+ * laid over it once they can (`followUnreadTrees`, #1625).
  */
-export type SpaceTree = LoadedTree & { loadAgain?: { server: LoadedTree | null } };
+export type SpaceTree = Awaited<ReturnType<typeof spaceOperations.loadTree>> & {
+  changesUnread?: boolean;
+};
 
 /**
  * A space's tree; offline, its kept pages only (`keptTree`). With the
  * changes waiting on this device: folders and pages made offline, and
- * pages labelled from a draft saved here (`withQueued`). It says it needs
- * loading again (`loadAgain`) where those can't be listed for now, and it
- * is as the server has it, or where the app came back online while it
- * loaded what's kept, as the load that follows that joined this one.
+ * pages labelled from a draft saved here (`withQueued`).
  */
 export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'tree', spaceId],
-    queryFn: async ({ client }): Promise<SpaceTree> => {
-      let kept = false;
+    queryFn: async (): Promise<SpaceTree> => {
       const [tree, entries] = await Promise.all([
         orKept(
           () => spaceOperations.loadTree(ctx, spaceId),
-          () => {
-            kept = true;
-            return keptOperations.keptTree(ctx, spaceId);
-          },
+          () => keptOperations.keptTree(ctx, spaceId),
         ),
         queued(ctx),
       ]);
-      const left = (await ctx.heldChanges?.shown(tree)) ?? tree;
-      // What's kept, though the app is online by now: the server's is wanted.
-      const wanting = kept && connection.get().online;
-      // A tree waiting for that goes by the server's last answer, if it has
-      // one, as that may list more than is kept; the changes are today's.
-      const before = wanting
-        ? client.getQueryData<SpaceTree>([PLAIN, 'tree', spaceId])?.loadAgain?.server
-        : undefined;
-      const server = kept ? (before ?? null) : left;
-      const from = server ?? left;
-      const shown = entries ? queueOperations.withQueued(from, spaceId, entries) : from;
-      return entries && !wanting ? shown : { ...shown, loadAgain: { server } };
+      const shown = (await ctx.heldChanges?.shown(tree)) ?? tree;
+      return entries
+        ? queueOperations.withQueued(shown, spaceId, entries)
+        : { ...shown, changesUnread: true };
     },
   });
 

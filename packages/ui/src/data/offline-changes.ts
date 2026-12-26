@@ -2,21 +2,16 @@ import {
   createPageWriter,
   FolderId,
   PageId,
+  queueOperations,
   RevisionId,
   sendLaterDeadline,
   serverWrites,
   SpaceId,
   type ClientContext,
   type PageWriter,
-  type queueOperations,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import {
-  queryOptions,
-  useQueryClient,
-  type QueryClient,
-  type QueryFilters,
-} from '@tanstack/react-query';
+import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { z } from 'zod';
 import { desktop } from '../desktop';
@@ -241,27 +236,35 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
 }
 
 /**
- * Until the returned function is called, load again the trees on screen that
- * loaded without all they should show (`loadAgain`, #1625), as while the
- * queue couldn't be listed. While there are any, the queue is tried every
- * few seconds, and the server asked only once it reads. It goes by the trees
- * as they are at each try, so one left, shown again or refused by the server
- * meanwhile is met at the next. A load already running is left alone, never
- * cancelled, which would fail whoever awaits it (#1606).
+ * Until the returned function is called, lay the changes waiting on this
+ * device over the trees on screen that loaded while those couldn't be
+ * listed (`changesUnread`, #1625). While there are any, the queue is tried
+ * every few seconds. The server isn't asked: each tree gets what its own
+ * load would have given it, and keeps all else, a failed load's error too.
+ * One loading by now is left to that load, and one loaded since the queue
+ * was read to the next try.
  */
-export function followPartTrees(queryClient: QueryClient, ctx: ClientContext): () => void {
-  const part = {
-    queryKey: [PLAIN, 'tree'],
-    type: 'active',
-    fetchStatus: 'idle',
-    predicate: (query) => (query.state.data as SpaceTree | undefined)?.loadAgain !== undefined,
-  } satisfies QueryFilters;
+export function followUnreadTrees(queryClient: QueryClient, ctx: ClientContext): () => void {
+  const unread = () =>
+    queryClient.getQueryCache().findAll({
+      queryKey: [PLAIN, 'tree'],
+      type: 'active',
+      fetchStatus: 'idle',
+      predicate: (query) => (query.state.data as SpaceTree | undefined)?.changesUnread === true,
+    });
   let ended = false;
-  // Each try is on its own: a read or a load that hangs holds up no other.
+  // Each try is on its own: a read that hangs holds up no other.
   const attempt = async () => {
-    if (queryClient.getQueryCache().findAll(part).length === 0) return;
-    if ((await queued(ctx)) === null || ended) return;
-    void queryClient.invalidateQueries(part, { cancelRefetch: false });
+    const before = new Map(unread().map((query) => [query, query.state.dataUpdateCount]));
+    if (before.size === 0) return;
+    const entries = await queued(ctx);
+    if (entries === null || ended) return;
+    for (const query of unread()) {
+      if (before.get(query) !== query.state.dataUpdateCount) continue;
+      const tree = query.state.data as SpaceTree;
+      const shown = queueOperations.withQueued(tree, query.queryKey[2] as SpaceId, entries);
+      query.setState({ data: { ...shown, changesUnread: false } });
+    }
   };
   const timer = setInterval(() => void attempt(), READ_AGAIN_MS);
   return () => {
@@ -314,7 +317,7 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     };
   }, [ctx, queue, queryClient]);
   useEffect(
-    () => (ctx && queue ? followPartTrees(queryClient, ctx) : undefined),
+    () => (ctx && queue ? followUnreadTrees(queryClient, ctx) : undefined),
     [ctx, queue, queryClient],
   );
   // Sending.
