@@ -105,6 +105,49 @@ describe('the vault store', () => {
     expect(opened).toHaveBeenCalledOnce();
   });
 
+  it('still asks the guard of a page left while it waits for another’s save', async () => {
+    openVault();
+    const saved = Promise.withResolvers<void>();
+    cleanups.push(
+      vaultStore.guardLock(async () => {
+        await saved.promise;
+        return true;
+      }),
+    );
+    // What it held couldn't be saved.
+    const leave = vaultStore.guardLock(async (ask) => ask('Lose it?'));
+    const ask = vi.fn(() => false);
+    const locking = vaultStore.requestLock(ask);
+    leave();
+    saved.resolve();
+    expect(await locking).toBe(false);
+    expect(ask).toHaveBeenCalledWith('Lose it?');
+    expect(vaultStore.get().status).toBe('unlocked');
+  });
+
+  it('runs the guard of a page opened during the last question, then asks it again (#1621)', async () => {
+    openVault();
+    const order: string[] = [];
+    const counted = Promise.withResolvers<void>();
+    const locking = vaultStore.requestLock(undefined, {
+      goOn: async () => {
+        order.push('counted');
+        await counted.promise;
+        return true;
+      },
+    });
+    await vi.waitFor(() => expect(order).toEqual(['counted']));
+    cleanups.push(
+      vaultStore.guardLock(async () => {
+        order.push('saved');
+        return true;
+      }),
+    );
+    counted.resolve();
+    expect(await locking).toBe(true);
+    expect(order).toEqual(['counted', 'saved', 'counted']);
+  });
+
   it('stays open when a guard says so', async () => {
     const vault = openVault();
     cleanups.push(vaultStore.guardLock(async () => false));
