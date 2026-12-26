@@ -620,6 +620,8 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
 
     // Given back, it is kept again as listed.
     await listing(() => ({ ...tree }));
-    expect((await reopened()).space(page.spaceId)?.tree.pages.map((each) => each.id)).toEqual([page.pageId]);
+    expect((await reopened()).space(page.spaceId)?.tree.pages.map((each) => each.id)).toEqual([
+      page.pageId,
+    ]);
   });
 });
