@@ -128,29 +128,58 @@ export const spaceOrderQuery = (ctx: ClientContext) =>
 export const queueOf = (ctx: ClientContext): queueOperations.QueueReader | null =>
   ctx.keptContent?.queue ?? null;
 
-/** The changes waiting on this device, none where it keeps no queue. */
-const queued = async (ctx: ClientContext) =>
-  (await queueOf(ctx)
-    ?.entries()
-    .catch(() => null)) ?? [];
+/** The key of the list of changes waiting on this device (`queueQuery`). */
+export const queueKey = [PLAIN, 'queue'] as const;
+
+/** The changes waiting on this device, none where it keeps no queue, or null where it can't be listed for now. */
+const queued = async (ctx: ClientContext): Promise<queueOperations.QueueEntry[] | null> => {
+  const queue = queueOf(ctx);
+  return queue ? queue.entriesOrFail().catch(() => null) : [];
+};
+
+/** The last load of each space's tree, by when it began, and whether it could list the queue. */
+const treeLoads = new WeakMap<ClientContext, Map<SpaceId, { load: number; listed: boolean }>>();
+let loads = 0;
+
+/** Note a load of a tree done, unless one begun after it is: that one's answer is the tree shown. */
+function noteTreeLoad(ctx: ClientContext, spaceId: SpaceId, load: number, listed: boolean) {
+  const spaces = treeLoads.get(ctx) ?? new Map<SpaceId, { load: number; listed: boolean }>();
+  treeLoads.set(ctx, spaces);
+  if ((spaces.get(spaceId)?.load ?? 0) < load) spaces.set(spaceId, { load, listed });
+}
+
+/**
+ * The spaces whose tree last loaded while the queue couldn't be listed, so
+ * it may leave out what waits. Loaded again once it can be (`queueQuery`).
+ */
+export const treesUnread = (ctx: ClientContext): SpaceId[] =>
+  [...(treeLoads.get(ctx) ?? [])].flatMap(([spaceId, { listed }]) => (listed ? [] : [spaceId]));
 
 /**
  * A space's tree; offline, its kept pages only (`keptTree`). With the
  * changes waiting on this device: folders and pages made offline, and
- * pages labelled from a draft saved here (`withQueued`).
+ * pages labelled from a draft saved here (`withQueued`). Where the queue
+ * can't be listed, that is as the app last listed it, and the queue is read
+ * again, which loads this again once it works (`treesUnread`, #1625).
  */
 export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'tree', spaceId],
-    queryFn: async () => {
-      const [tree, entries] = await Promise.all([
+    queryFn: async ({ client }) => {
+      const load = ++loads;
+      const [tree, first] = await Promise.all([
         orKept(
           () => spaceOperations.loadTree(ctx, spaceId),
           () => keptOperations.keptTree(ctx, spaceId),
         ),
         queued(ctx),
       ]);
-      return queueOperations.withQueued(tree, spaceId, entries);
+      // One that failed only for a moment often reads by now, with no other load.
+      const entries = first ?? (await queued(ctx));
+      noteTreeLoad(ctx, spaceId, load, entries !== null);
+      if (!entries) void client.invalidateQueries({ queryKey: queueKey });
+      const last = () => client.getQueryData<queueOperations.QueueEntry[]>(queueKey) ?? [];
+      return queueOperations.withQueued(tree, spaceId, entries ?? last());
     },
   });
 

@@ -1,0 +1,206 @@
+// A space's tree that loads while the queue of changes made offline can't be
+// listed (#1625): it shows what the app last listed, and loads once more when
+// the queue reads again, so a folder's contents are right for its Delete.
+import {
+  FolderId,
+  generateIdentity,
+  IdentityId,
+  InstallationId,
+  keptOperations,
+  memoryKeptStore,
+  PageId,
+  SpaceId,
+  type ClientContext,
+} from '@wikistow/client';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { followQueue, queueQuery } from '../src/data/offline-changes.ts';
+import { treeQuery } from '../src/data/queries.ts';
+
+/** The server's tree: how often it was asked, and what its answers wait for. */
+const server = vi.hoisted(() => ({
+  loads: 0,
+  answer: null as (() => Promise<void>) | null,
+}));
+vi.mock(import('@wikistow/client'), async (original) => {
+  const client = await original();
+  const loadTree = async () => {
+    server.loads += 1;
+    await server.answer?.();
+    return structuredClone(TREE) as never;
+  };
+  return { ...client, spaceOperations: { ...client.spaceOperations, loadTree } };
+});
+
+const SPACE = SpaceId.parse('garden-space');
+const FOLDER = FolderId.parse('beds');
+const PAGE = PageId.parse('beans');
+const OTHER = PageId.parse('soup');
+const node = (id: string) => ({ id, parentId: null, position: null });
+const TREE = {
+  space: null,
+  folders: [node(FOLDER)],
+  pages: [node(PAGE), node(OTHER)],
+  shares: [],
+};
+
+const cleanups: (() => void)[] = [];
+beforeEach(() => {
+  vi.useFakeTimers();
+  server.loads = 0;
+  server.answer = null;
+});
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  vi.useRealTimers();
+});
+
+/** The app with the space's tree and the queue's list on screen, over a queue that can be made to fail. */
+async function app() {
+  const memory = memoryKeptStore();
+  /** How many of the next listings fail. */
+  const fails = { next: 0 };
+  const store = {
+    ...memory,
+    queue: {
+      ...memory.queue,
+      list: async () => {
+        if (fails.next > 0) {
+          fails.next -= 1;
+          throw new Error('EBUSY');
+        }
+        return memory.queue.list();
+      },
+    },
+  };
+  const keptContent = await keptOperations.KeptContent.open(store, {
+    identity: generateIdentity({ id: IdentityId.parse('self'), kind: 'human' }),
+    installationId: InstallationId.parse('test-installation'),
+  });
+  const ctx = { keptContent } as unknown as ClientContext;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tree = new QueryObserver(queryClient, treeQuery(ctx, SPACE));
+  const waiting = new QueryObserver(queryClient, queueQuery(ctx));
+  cleanups.push(
+    tree.subscribe(() => {}),
+    waiting.subscribe(() => {}),
+  );
+  const settled = () => vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await settled();
+  return {
+    ctx,
+    queryClient,
+    fails,
+    settled,
+    unread: () => waiting.getCurrentResult().isError,
+    /** What the sidebar shows in the folder. */
+    inFolder: () =>
+      tree
+        .getCurrentResult()
+        .data?.pages.filter((page) => page.parentId === FOLDER)
+        .map((page) => page.id),
+    move: (id: PageId) =>
+      keptContent.queue.move({ spaceId: SPACE, id, node: 'page', name: 'Moved', parentId: FOLDER }),
+    changed: (id: PageId) => followQueue(queryClient, ctx, { kind: 'changed', spaceId: SPACE, id }),
+  };
+}
+
+it('shows a page moved offline where it went once the queue reads again', async () => {
+  const { fails, settled, unread, inFolder, move, changed } = await app();
+  await move(PAGE);
+  fails.next = Infinity;
+  changed(PAGE);
+  await settled();
+  expect(unread()).toBe(true);
+  expect(inFolder()).toEqual([]);
+  // Nothing more is asked of the server while the queue can't be read.
+  const loads = server.loads;
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(server.loads).toBe(loads);
+
+  fails.next = 0;
+  await vi.advanceTimersByTimeAsync(5_000);
+  await settled();
+  expect(inFolder()).toEqual([PAGE]);
+  // Once, and no more after it.
+  expect(server.loads).toBe(loads + 1);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(server.loads).toBe(loads + 1);
+});
+
+it('keeps showing what waited while the queue can’t be read', async () => {
+  const { queryClient, ctx, fails, settled, inFolder, move, changed } = await app();
+  await move(PAGE);
+  changed(PAGE);
+  await settled();
+  expect(inFolder()).toEqual([PAGE]);
+  // The server tells of a change to the space.
+  fails.next = Infinity;
+  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  await settled();
+  expect(inFolder()).toEqual([PAGE]);
+});
+
+it('reads the queue again itself, where only the tree’s own reads failed', async () => {
+  const { queryClient, ctx, fails, settled, unread, inFolder, move } = await app();
+  // Another tab's, whose message is still on its way.
+  await move(PAGE);
+  fails.next = 2;
+  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  await settled();
+  expect(unread()).toBe(false);
+  expect(inFolder()).toEqual([PAGE]);
+  expect(server.loads).toBe(3);
+});
+
+it('asks the server for nothing more after a read that failed once', async () => {
+  const { queryClient, ctx, fails, settled, inFolder, move } = await app();
+  await move(PAGE);
+  fails.next = 1;
+  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  await settled();
+  expect(inFolder()).toEqual([PAGE]);
+  expect(server.loads).toBe(2);
+});
+
+it('never cancels a load someone awaits (#1606)', async () => {
+  const { queryClient, ctx, fails, settled, inFolder, move, changed } = await app();
+  await move(PAGE);
+  fails.next = Infinity;
+  changed(PAGE);
+  await settled();
+  // A copy just made reads the tree, whose answer takes a while.
+  const answer = Promise.withResolvers<void>();
+  server.answer = () => answer.promise;
+  const awaited = queryClient.fetchQuery(treeQuery(ctx, SPACE));
+  const loads = server.loads;
+  fails.next = 0;
+  await vi.advanceTimersByTimeAsync(5_000);
+  answer.resolve();
+  await expect(awaited).resolves.toBeDefined();
+  await settled();
+  expect(inFolder()).toEqual([PAGE]);
+  // It read the queue as it ended, so nothing follows it.
+  expect(server.loads).toBe(loads);
+});
+
+it('isn’t misled by a load replaced since, which read the queue', async () => {
+  const { queryClient, ctx, fails, settled, inFolder, move, changed } = await app();
+  // Reads the queue before the move, and its answer comes last.
+  const late = Promise.withResolvers<void>();
+  server.answer = () => late.promise;
+  void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, SPACE).queryKey });
+  await vi.advanceTimersByTimeAsync(0);
+  server.answer = null;
+  await move(PAGE);
+  fails.next = Infinity;
+  changed(PAGE);
+  await settled();
+  expect(inFolder()).toEqual([]);
+  late.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  fails.next = 0;
+  await vi.advanceTimersByTimeAsync(5_000);
+  await settled();
+  expect(inFolder()).toEqual([PAGE]);
+});
