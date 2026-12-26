@@ -28,23 +28,45 @@ export type PlaceList = {
 
 /**
  * The row of `place`, of the spaces then what is shared: a whole space
- * shared is in both. Not in either, it is `'gone'` only once both lists
- * have loaded without it, as when the space was deleted or the share
- * ended. While one loads it is `'loading'`, and where one failed,
- * `'failed'`: the list may only be out of date, so the person stays.
+ * shared is in both. Not in either, it is `'missing'` once both lists have
+ * loaded without it, which doesn't say it is gone: they may be what the
+ * phone kept a while ago, or from before a space was made. `isListed` asks.
+ * While one loads it is `'loading'`, and where one failed, `'failed'`.
  */
 export function placeNow(
   place: Place,
   spaces: PlaceList,
   shared: PlaceList,
-): PlaceRow | 'loading' | 'failed' | 'gone' {
+): PlaceRow | 'loading' | 'failed' | 'missing' {
   const row =
     spaces.rows?.find((each) => samePlace(each, place)) ??
     shared.rows?.find((each) => samePlace(each, place));
   if (row) return row;
   if (spaces.loading || shared.loading) return 'loading';
   if (spaces.failed || shared.failed) return 'failed';
-  return spaces.rows && shared.rows ? 'gone' : 'loading';
+  return spaces.rows && shared.rows ? 'missing' : 'loading';
+}
+
+/**
+ * Whether the server lists `place` now, asked afresh: never answered by a
+ * request already under way, nor from what the phone kept. False only for a
+ * space deleted or a share ended; throws where the server can't say.
+ */
+export async function isListed<Ctx>(
+  place: Place,
+  ctx: Ctx,
+  library: {
+    loadSpaces(ctx: Ctx): Promise<readonly { id: SpaceId }[]>;
+    sharedWithMe(
+      ctx: Ctx,
+    ): Promise<readonly { share: { spaceId: SpaceId }; folderId: FolderId | null }[]>;
+  },
+): Promise<boolean> {
+  const [spaces, shared] = await Promise.all([library.loadSpaces(ctx), library.sharedWithMe(ctx)]);
+  return (
+    (place.folderId === null && spaces.some((space) => space.id === place.spaceId)) ||
+    shared.some(({ share, folderId }) => samePlace({ spaceId: share.spaceId, folderId }, place))
+  );
 }
 
 /** The Pages tab's first screens as the app opens: the spaces, and over them the place used last. */

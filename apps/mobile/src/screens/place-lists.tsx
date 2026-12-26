@@ -25,8 +25,8 @@ import { placeSections } from './place-menu';
 
 /** What the tab keeps of its places, for as long as it is there. */
 type PlacesHeld = {
-  /** Each place's open folders, so that opening it again finds them as left. */
-  opened: Map<string, ReadonlySet<string>>;
+  /** Each place's open folders and filter, so that opening it again finds them as left. */
+  asLeft: Map<string, { open: ReadonlySet<string>; filter: string }>;
   /** Waiting for you was dismissed: it stays so until it is asked for in a "…". */
   workDismissed: boolean;
   dismissWork: () => void;
@@ -39,17 +39,17 @@ const PlacesHeldContext = createContext<PlacesHeld | null>(null);
 
 /** Around the Pages tab: holds that while the tab is there. */
 export function HoldsPlaces({ children }: { children: ReactNode }) {
-  const [opened] = useState(() => new Map<string, ReadonlySet<string>>());
+  const [asLeft] = useState<PlacesHeld['asLeft']>(() => new Map());
   const [work, setWork] = useState({ dismissed: false, asked: 0 });
   const held = useMemo<PlacesHeld>(
     () => ({
-      opened,
+      asLeft,
       workDismissed: work.dismissed,
       dismissWork: () => setWork((now) => ({ ...now, dismissed: true })),
       workAsked: work.asked,
       askForWork: () => setWork((now) => ({ dismissed: false, asked: now.asked + 1 })),
     }),
-    [opened, work],
+    [asLeft, work],
   );
   return <PlacesHeldContext value={held}>{children}</PlacesHeldContext>;
 }

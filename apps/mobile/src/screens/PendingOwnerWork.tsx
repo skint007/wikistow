@@ -105,24 +105,7 @@ export function useOwnerWork(tools: PagesTools) {
     retry: false,
   });
   useSignedOutOn(tools, work.error);
-  // What lookups follow lands in the session's record as it goes: read again
-  // every few seconds, as the web reads it, to hear of a change.
-  const follows = useQuery({
-    queryKey: [...WORK, 'follows'],
-    queryFn: () => followsNow(library.owner.followsOf(ctx)),
-    refetchInterval: 3_000,
-    enabled: online,
-  });
   const queries = useQueryClient();
-  const workedOut =
-    work.data?.followed ??
-    (typeof work.error === 'object' && work.error !== null
-      ? failedUnder.get(work.error)
-      : undefined);
-  useEffect(() => {
-    if (follows.data === undefined || workedOut === undefined || follows.data === workedOut) return;
-    void queries.invalidateQueries({ queryKey: [...WORK, 'spaces'] });
-  }, [follows.data, workedOut, queries]);
   // Shares still at keys the person's old key opens, after they replaced theirs.
   const keyVersion = ctx.identity.public.keyVersion;
   const finishing = useQuery({
@@ -161,6 +144,7 @@ export function useOwnerWork(tools: PagesTools) {
   const spaces = work.data?.spaces ?? [];
   const unchecked = work.data?.unchecked ?? 0;
   return {
+    read: work,
     finishing,
     agentNote,
     toFinish,
@@ -170,6 +154,35 @@ export function useOwnerWork(tools: PagesTools) {
     waits:
       spaces.length > 0 || unchecked > 0 || toFinish > 0 || finishing.isError || agentNote !== null,
   };
+}
+
+/**
+ * Works the owner work out again once a follow lands. For the list of
+ * spaces alone, which is always there: from each screen that shows the
+ * work, one follow would start it once for each.
+ */
+export function useOwnerWorkFollows(
+  tools: PagesTools,
+  { data, error }: ReturnType<typeof useOwnerWork>['read'],
+) {
+  const { ctx, library } = tools;
+  const online = useLive(tools);
+  // What lookups follow lands in the session's record as it goes: read again
+  // every few seconds, as the web reads it, to hear of a change.
+  const follows = useQuery({
+    queryKey: [...WORK, 'follows'],
+    queryFn: () => followsNow(library.owner.followsOf(ctx)),
+    refetchInterval: 3_000,
+    enabled: online,
+  });
+  const queries = useQueryClient();
+  const workedOut =
+    data?.followed ??
+    (typeof error === 'object' && error !== null ? failedUnder.get(error) : undefined);
+  useEffect(() => {
+    if (follows.data === undefined || workedOut === undefined || follows.data === workedOut) return;
+    void queries.invalidateQueries({ queryKey: [...WORK, 'spaces'] });
+  }, [follows.data, workedOut, queries]);
 }
 
 /** The card, at the top of the spaces: `useOwnerWork`'s `work`, until it is dismissed. */

@@ -10,10 +10,10 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
-import { use, useCallback, useEffect, useMemo, useState } from 'react';
+import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { noteActivity } from '../activity';
-import { placeNow } from '../current-place';
+import { isListed, placeNow } from '../current-place';
 import type { Action } from '../manage';
 import { isolated, placeName, shown, type PlaceRow } from '../pages';
 import { space, themed, useColors } from '../theme';
@@ -68,13 +68,41 @@ export function SpaceHome({ navigation, route }: Props) {
       if (found) usedPlace(tools, { spaceId, folderId });
     }, [found, tools, spaceId, folderId]),
   );
-  // The space deleted, or the share ended: back to what is under it.
-  const gone = now === 'gone' && !lists.signedOut;
+  // In neither list: the server is asked. Gone, as a space deleted or a
+  // share ended, back to what is under it; else the lists were out of date.
+  const missing = now === 'missing' && !lists.signedOut;
+  const online = useLive(tools);
+  const [unsure, setUnsure] = useState(false);
+  const reload = useRef(lists.reload);
+  reload.current = lists.reload;
   useEffect(() => {
-    if (!gone) return;
-    forgetPlace(tools, { spaceId, folderId });
-    leaveRoute(navigation, route.key);
-  }, [gone, tools, spaceId, folderId, navigation, route.key]);
+    if (!missing || !online) return;
+    let left = false;
+    setUnsure(false);
+    isListed({ spaceId, folderId }, tools.ctx, tools.library).then(
+      (listed) => {
+        if (left) return;
+        if (listed) return reload.current();
+        forgetPlace(tools, { spaceId, folderId });
+        leaveRoute(navigation, route.key);
+      },
+      () => {
+        if (!left) setUnsure(true);
+      },
+    );
+    return () => {
+      left = true;
+    };
+  }, [missing, online, tools, spaceId, folderId, navigation, route.key]);
+  // Why it can't be shown, where that is known: Try again loads the lists, and asks again.
+  const failure =
+    now === 'failed'
+      ? lists.failure
+      : missing && !online
+        ? 'unreachable'
+        : missing && unsure
+          ? 'failed'
+          : null;
   if (lists.signedOut) {
     return (
       <BarredScreen>
@@ -83,18 +111,18 @@ export function SpaceHome({ navigation, route }: Props) {
     );
   }
   if (typeof now === 'string') {
-    // Not in the lists: loading, or a list couldn't be read, which says so
-    // with Try again rather than that the place is gone.
+    // Not in the lists: loading, being asked about, or a list couldn't be
+    // read, which says so with Try again.
     return (
       <BarredScreen>
         <BareBar tools={tools} navigation={navigation} />
-        {now === 'failed' && lists.failure ? (
+        {failure ? (
           <ScrollView
             {...underTabBar}
             contentContainerStyle={sheet.middle}
             refreshControl={<Refresh refreshing={asking} refresh={() => void ask(lists.reload)} />}
           >
-            <Failed failure={lists.failure} retry={() => void ask(lists.reload)} />
+            <Failed failure={failure} retry={() => void ask(lists.reload)} />
           </ScrollView>
         ) : (
           <Loading />
@@ -133,7 +161,7 @@ function BareBar({ tools, navigation }: Pick<Props, 'navigation'> & { tools: Pag
         navigation={navigation}
         place={{ row: null, name: '' }}
         onMenu={() => setShown(true)}
-        menuLabel={words.comments.newTitle}
+        menuLabel={filled(words.manage.actionsFor, { name: words.pages.tab })}
         fresh={news.fresh}
         native={{ scope: '', sections: newsSections(words, news.items) }}
       />
@@ -176,13 +204,14 @@ function PlaceTree({
   const { library, words } = tools;
   const spaceId = place.spaceId as SpaceId;
   const folderId = place.folderId;
-  // Its open folders, kept by the tab, so opening it again finds them as left.
-  const { opened } = usePlacesHeld();
+  // Its open folders and filter, kept by the tab, so opening it again finds them as left.
+  const { asLeft } = usePlacesHeld();
   const placeKey = `${spaceId}/${folderId ?? ''}`;
-  const [open, setOpen] = useState(() => opened.get(placeKey) ?? NONE_OPEN);
+  const [open, setOpen] = useState(() => asLeft.get(placeKey)?.open ?? NONE_OPEN);
+  const [filter, setFilter] = useState(() => asLeft.get(placeKey)?.filter ?? '');
   useEffect(() => {
-    opened.set(placeKey, open);
-  }, [opened, placeKey, open]);
+    asLeft.set(placeKey, { open, filter });
+  }, [asLeft, placeKey, open, filter]);
   const toggle = (id: FolderId) =>
     setOpen((before) => {
       const now = new Set(before);
@@ -218,7 +247,6 @@ function PlaceTree({
   const closeSheet = useCallback(() => setSheetOpen(null), []);
   const standing = useOwnerStanding(tools, spaceId, tree);
   const online = useLive(tools);
-  const [filter, setFilter] = useState('');
   const queue = useQuery(queueQuery(tools));
   const rows = useMemo(
     () =>

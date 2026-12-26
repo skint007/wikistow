@@ -31,7 +31,7 @@ import {
   type PagesParams,
   type PagesTools,
 } from './PagesTab';
-import { PendingOwnerWork } from './PendingOwnerWork';
+import { PendingOwnerWork, useOwnerWorkFollows } from './PendingOwnerWork';
 import { BarredScreen, MenuSheet, PlaceBar } from './PlaceBar';
 import { newsSections, usePlaceLists, usePlaceNews, usePlacesHeld } from './place-lists';
 import { PlaceTile } from './PlaceTile';
@@ -47,6 +47,7 @@ export function SpacesScreen({ navigation }: NativeStackScreenProps<PagesParams,
   const lists = usePlaceLists(tools);
   const orders = useSpaceOrders(tools);
   const news = usePlaceNews(tools, navigation);
+  useOwnerWorkFollows(tools, news.work.read);
   const { workDismissed, dismissWork, workAsked } = usePlacesHeld();
   const [asking, ask] = useAskingFirst(tools.connection);
   const [menu, setMenu] = useState(false);
@@ -146,6 +147,13 @@ export function SpacesScreen({ navigation }: NativeStackScreenProps<PagesParams,
         {shared.map((row) => (
           <PlaceLine key={row.key} row={row} onPress={() => open(row)} />
         ))}
+        {spaces && !lists.shared.rows && lists.shared.loading && (
+          <ActivityIndicator
+            style={styles.line}
+            color={colors.primary}
+            accessibilityLabel={words.pages.loading}
+          />
+        )}
       </ScrollView>
       {menu && (
         <MenuSheet

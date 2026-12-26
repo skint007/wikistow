@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
   firstRoutes,
+  isListed,
   LastPlaces,
   MOST_KEPT,
   placeNow,
@@ -44,14 +45,14 @@ describe('placeNow', () => {
     expect(placeNow(at('club'), failed, loaded(shared))).toMatchObject({ key: 'share:b' });
   });
 
-  it('is gone once both lists have loaded without it', () => {
-    expect(placeNow(at('deleted'), loaded(spaces), loaded(shared))).toBe('gone');
+  it('is missing once both lists have loaded without it', () => {
+    expect(placeNow(at('deleted'), loaded(spaces), loaded(shared))).toBe('missing');
     // The same space at its top is another place than a folder of it.
-    expect(placeNow(at('garden'), loaded(spaces), loaded(shared))).toBe('gone');
-    expect(placeNow(at('kitchen'), loaded([]), loaded([]))).toBe('gone');
+    expect(placeNow(at('garden'), loaded(spaces), loaded(shared))).toBe('missing');
+    expect(placeNow(at('kitchen'), loaded([]), loaded([]))).toBe('missing');
   });
 
-  it('is not gone while a list loads, or where one failed', () => {
+  it('is not missing while a list loads, or where one failed', () => {
     expect(placeNow(at('garden', 'f-veg'), loaded(spaces), loading)).toBe('loading');
     expect(placeNow(at('garden', 'f-veg'), loaded(spaces), failed)).toBe('failed');
     // Loaded before, as when a space was just made, and loading or failing to load again.
@@ -59,6 +60,33 @@ describe('placeNow', () => {
     expect(placeNow(at('new'), again, loaded(shared))).toBe('loading');
     const stale = { rows: spaces, loading: false, failed: true };
     expect(placeNow(at('new'), stale, loaded(shared))).toBe('failed');
+  });
+});
+
+describe('isListed', () => {
+  const library = {
+    loadSpaces: async () => [{ id: 'kitchen' }, { id: 'garden' }] as never,
+    sharedWithMe: async () =>
+      [
+        { share: { spaceId: 'garden' }, folderId: 'f-veg' },
+        { share: { spaceId: 'club' }, folderId: null },
+      ] as never,
+  };
+
+  it('finds a space, a folder shared, and a whole space shared', async () => {
+    expect(await isListed(at('kitchen'), {}, library)).toBe(true);
+    expect(await isListed(at('garden', 'f-veg'), {}, library)).toBe(true);
+    expect(await isListed(at('club'), {}, library)).toBe(true);
+  });
+
+  it('doesn’t take a space for a folder of it whose share ended', async () => {
+    expect(await isListed(at('garden', 'f-old'), {}, library)).toBe(false);
+    expect(await isListed(at('deleted'), {}, library)).toBe(false);
+  });
+
+  it('says nothing where either list can’t be read', async () => {
+    const down = { ...library, sharedWithMe: () => Promise.reject(new Error('down')) };
+    await expect(isListed(at('deleted'), {}, down)).rejects.toThrow('down');
   });
 });
 
