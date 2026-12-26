@@ -280,6 +280,8 @@ A folder's or space's menu lists what its sheet lists (`placeSections`, `src/scr
 
 Titles grow with the phone's text size only as far as iOS's header holds (`TITLE_GROWS`).
 
+**Back on Android** (#1632) reaches the app past the keyboard from Android 16. By Android's older way a Back goes to the keyboard first, and Gboard can go on sending it to a text field whose screen is gone, which drops it: Back then did nothing anywhere until another field was used. `plugins/android-back.js` turns on the newer way (`android:enableOnBackInvokedCallback`) for Android 16 and later only, as React Native can't take a Back by it before then, and any Back would close the app ([react-native#58407](https://github.com/react/react-native/issues/58407)). So on Android 15 and before, the older way stays, with what the keyboard may do there. Once React Native handles it on those too, Expo's `predictiveBackGestureEnabled: true` can take the plugin's place.
+
 ## Menus and sheets
 
 On iOS both are the system's (#1518). React Native has no view for the first and no size for the second, so the app has a small native module of its own (`modules/wikistow-ios`); a change to it needs a new build. Android keeps its own, in the files of the same names without `.ios`.
