@@ -94,12 +94,12 @@ export function useNativeHeader(
   const shows = shownBy(header);
   const places = menuPlaces(header);
   const { key: screen } = useRoute();
-  const tint = colors.foreground;
+  const { foreground: tint, dot } = colors;
   useEffect(() => {
     if (!NATIVE_HEADER) return;
     const count = timesMoved(screen, places);
     const items = (side: 'left' | 'right') =>
-      (now.current[side] ?? []).map((item) => drawn(item, side, now, tint, count));
+      (now.current[side] ?? []).map((item) => drawn(item, side, now, { tint, dot }, count));
     const left = items('left');
     const right = items('right');
     navigation.setOptions({
@@ -108,7 +108,7 @@ export function useNativeHeader(
       unstable_headerRightItems: () => right,
     });
     // `shows` stands for the header, whose functions differ at every draw.
-  }, [navigation, screen, shows, places, tint]);
+  }, [navigation, screen, shows, places, tint, dot]);
   // Gone, as at a sign-out: its buttons go with it.
   useEffect(() => {
     if (!NATIVE_HEADER) return;
@@ -125,7 +125,7 @@ function drawn(
   item: HeaderItem,
   side: 'left' | 'right',
   now: { readonly current: Header },
-  tint: string,
+  { tint, dot }: { tint: string; dot: string },
   /** How many times the menus' places have changed (`useNativeHeader`). */
   moved: number,
 ): NativeStackHeaderItem {
@@ -165,7 +165,7 @@ function drawn(
         icon: { type: 'sfSymbol', name: 'ellipsis' },
         tintColor: tint,
         // No text: the system draws it as a dot.
-        ...(item.fresh ? { badge: { value: '' } } : {}),
+        ...(item.fresh ? { badge: { value: '', style: { backgroundColor: dot } } } : {}),
         menu: { items: menuItems(item.sections, moved, choose) },
       };
     }

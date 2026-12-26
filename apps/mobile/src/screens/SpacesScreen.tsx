@@ -129,6 +129,7 @@ export function SpacesScreen({ navigation }: NativeStackScreenProps<PagesParams,
         <Pressable
           testID="places-new-space"
           accessibilityRole="button"
+          accessibilityLabel={words.spaces.newSpace}
           onPress={() => navigation.navigate('NewSpace')}
           style={({ pressed }) => [styles.line, pressed && styles.pressed]}
         >
@@ -311,7 +312,7 @@ function OrderStep({ tools, row, done }: { tools: PagesTools; row: PlaceRow; don
 
 const useStyles = themed((colors) => ({
   list: { paddingHorizontal: space.small, paddingBottom: space.large, gap: 2 },
-  work: { marginHorizontal: space.small },
+  work: { marginHorizontal: space.small, marginTop: space.small },
   grow: { flex: 1 },
   sheet: { paddingHorizontal: space.small, paddingTop: space.small },
   lines: { gap: 2, paddingBottom: space.small },

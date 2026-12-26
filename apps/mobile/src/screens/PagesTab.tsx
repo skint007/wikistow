@@ -412,6 +412,8 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
             ...(NATIVE_HEADER && {
               headerTitle: tools.words.pages.spaces,
               headerLargeTitleEnabled: true,
+              // Over a background of its own, iOS 26 draws no large title.
+              headerStyle: { backgroundColor: 'transparent' },
               headerLargeTitleStyle: { ...fonts.heavy, color: colors.foreground },
             }),
           }}
