@@ -8,7 +8,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### App
 
-- On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1622)
+- On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1634)
 
 ## 0.42.0 - 2026-12-25
 
