@@ -10,6 +10,7 @@ import { actionName, heldText, type ExtraItem } from './NodeSheet';
 /** The symbols of the entries that aren't the tree's own actions, by their keys. */
 const EXTRA_SYMBOLS: Readonly<Record<string, SymbolName>> = {
   'new-comments': 'bubble.left',
+  waiting: 'key',
   share: 'square.and.arrow.up',
   members: 'person.2',
   trash: 'trash',
@@ -23,6 +24,7 @@ const EXTRA_SYMBOLS: Readonly<Record<string, SymbolName>> = {
 /** The entries about the place itself, which come first, apart from those that change it. */
 const PLACE: ReadonlySet<string> = new Set([
   'new-comments',
+  'waiting',
   'share',
   'members',
   'trash',

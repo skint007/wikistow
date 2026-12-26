@@ -2808,7 +2808,6 @@
   },
   "spaceHome": {
     "offline": "Offline",
-    "switchSpace": "Switch space",
     "openFolder": "Open folder",
     "pageCount": "Pages: {{count}}"
   },

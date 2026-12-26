@@ -1,8 +1,8 @@
-// The place the Pages tab shows (#1501): one space's tree, or the folder
-// shared with the person, as the space switcher picks it. The app opens on
-// the place used last, kept on this phone by a tag of the person, or else
-// the first space, or else the first thing shared with them. Kept apart
-// from the screens, so it runs in Node's tests.
+// The places the Pages tab opens (#1501, #1630): a space's tree, or a folder
+// shared with the person. The app opens in the place used last, kept on this
+// phone by a tag of the person, with the list of spaces under it, or on that
+// list where there is none. Kept apart from the screens, so it runs in
+// Node's tests.
 import type { FolderId, SpaceId } from '@wikistow/contracts';
 import type { PlaceRow } from './pages';
 import type { PlainNote } from './session';
@@ -16,59 +16,66 @@ export const MOST_KEPT = 20;
 const samePlace = (row: Place, place: Place) =>
   row.spaceId === place.spaceId && row.folderId === place.folderId;
 
-/**
- * The row the tab shows, of the spaces then what is shared, as the switcher
- * lists them: `remembered` where either list has it; else, once both lists
- * are known (`settled`, loaded or failed), the first space, or the first
- * thing shared. Undefined while it can't be told yet, so the tab never
- * shows one place and then jumps to the one used last; null for none.
- */
-export function shownPlace(
-  spaces: readonly PlaceRow[] | undefined,
-  shared: readonly PlaceRow[] | undefined,
-  remembered: Place | null,
-  settled: boolean,
-): PlaceRow | null | undefined {
-  if (remembered) {
-    const found =
-      spaces?.find((row) => samePlace(row, remembered)) ??
-      shared?.find((row) => samePlace(row, remembered));
-    if (found) return found;
-  }
-  if (!settled) return undefined;
-  return spaces?.[0] ?? shared?.[0] ?? null;
-}
-
-/** The place shown, and the place used last as it was when that was chosen. */
-export type Shown = { remembered: Place | null; shown: Place };
+/** One of the two lists a place is in, as its query stands. */
+export type PlaceList = {
+  /** What it shows, or undefined with nothing to show. */
+  rows: readonly PlaceRow[] | undefined;
+  /** It is being loaded, the first time or again. */
+  loading: boolean;
+  /** Its last load failed, whatever it still shows. */
+  failed: boolean;
+};
 
 /**
- * As `shownPlace`, but the place already shown (`before`) stays while the
- * lists still have it and the place used last is as it was then: a list
- * loading late, as after a failure, never takes the person from what they
- * are doing to the place used last. Only choosing another (a new
- * `remembered`, or `before` dropped) shows another.
+ * The row of `place`, of the spaces then what is shared: a whole space
+ * shared is in both. Not in either, it is `'missing'` once both lists have
+ * loaded without it, which doesn't say it is gone: they may be what the
+ * phone kept a while ago, or from before a space was made. `isListed` asks.
+ * While one loads it is `'loading'`, and where one failed, `'failed'`.
  */
-export function keptPlace(
-  spaces: readonly PlaceRow[] | undefined,
-  shared: readonly PlaceRow[] | undefined,
-  remembered: Place | null,
-  settled: boolean,
-  before: Shown | null,
-): PlaceRow | null | undefined {
-  const same =
-    before !== null &&
-    (before.remembered === null
-      ? remembered === null
-      : remembered !== null && samePlace(before.remembered, remembered));
-  if (before && same) {
-    const kept =
-      spaces?.find((row) => samePlace(row, before.shown)) ??
-      shared?.find((row) => samePlace(row, before.shown));
-    if (kept) return kept;
-  }
-  return shownPlace(spaces, shared, remembered, settled);
+export function placeNow(
+  place: Place,
+  spaces: PlaceList,
+  shared: PlaceList,
+): PlaceRow | 'loading' | 'failed' | 'missing' {
+  const row =
+    spaces.rows?.find((each) => samePlace(each, place)) ??
+    shared.rows?.find((each) => samePlace(each, place));
+  if (row) return row;
+  if (spaces.loading || shared.loading) return 'loading';
+  if (spaces.failed || shared.failed) return 'failed';
+  return spaces.rows && shared.rows ? 'missing' : 'loading';
 }
+
+/**
+ * Whether the server lists `place` now, asked afresh: never answered by a
+ * request already under way, nor from what the phone kept. False only for a
+ * space deleted or a share ended; throws where the server can't say.
+ */
+export async function isListed<Ctx>(
+  place: Place,
+  ctx: Ctx,
+  library: {
+    loadSpaces(ctx: Ctx): Promise<readonly { id: SpaceId }[]>;
+    sharedWithMe(
+      ctx: Ctx,
+    ): Promise<readonly { share: { spaceId: SpaceId }; folderId: FolderId | null }[]>;
+  },
+): Promise<boolean> {
+  const [spaces, shared] = await Promise.all([library.loadSpaces(ctx), library.sharedWithMe(ctx)]);
+  return (
+    (place.folderId === null && spaces.some((space) => space.id === place.spaceId)) ||
+    shared.some(({ share, folderId }) => samePlace({ spaceId: share.spaceId, folderId }, place))
+  );
+}
+
+/** The Pages tab's first screens as the app opens: the spaces, and over them the place used last. */
+export const firstRoutes = (last: Place | null) => [
+  { name: 'Places' as const },
+  ...(last
+    ? [{ name: 'Space' as const, params: { spaceId: last.spaceId, folderId: last.folderId } }]
+    : []),
+];
 
 /** A place as kept, read so that anything else in the file reads as none. */
 function placeOf(raw: unknown): Place | null {
@@ -87,7 +94,6 @@ function placeOf(raw: unknown): Place | null {
  */
 export class LastPlaces {
   #kept: Map<string, Place> | null = null;
-  readonly #listeners = new Set<() => void>();
   readonly #note: PlainNote;
 
   constructor(note: PlainNote) {
@@ -112,12 +118,7 @@ export class LastPlaces {
     return kept;
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
-
-  /** The person's last place, or null. Stable while it stays. */
+  /** The person's last place, or null. */
   get(person: string): Place | null {
     return this.#all().get(person) ?? null;
   }
@@ -133,11 +134,24 @@ export class LastPlaces {
       if (all.size <= MOST_KEPT) break;
       all.delete(old);
     }
+    this.#write(all);
+  }
+
+  /** No place for the person, if their last is still `gone`: a place, or anywhere in a space. */
+  forget(person: string, gone: Place | Pick<Place, 'spaceId'>): void {
+    const all = this.#all();
+    const last = all.get(person);
+    if (!last || !('folderId' in gone ? samePlace(last, gone) : last.spaceId === gone.spaceId))
+      return;
+    all.delete(person);
+    this.#write(all);
+  }
+
+  #write(all: ReadonlyMap<string, Place>): void {
     try {
       this.#note.write(JSON.stringify(Object.fromEntries(all)));
     } catch {
       // Not kept: it holds for this session.
     }
-    for (const listener of this.#listeners) listener();
   }
 }

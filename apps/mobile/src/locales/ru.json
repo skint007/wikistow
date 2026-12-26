@@ -2808,7 +2808,6 @@
   },
   "spaceHome": {
     "offline": "Офлайн",
-    "switchSpace": "Сменить пространство",
     "openFolder": "Открыть папку",
     "pageCount": "Страниц: {{count}}"
   },

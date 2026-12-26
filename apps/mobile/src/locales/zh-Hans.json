@@ -2808,7 +2808,6 @@
   },
   "spaceHome": {
     "offline": "离线",
-    "switchSpace": "切换空间",
     "openFolder": "打开文件夹",
     "pageCount": "页面：{{count}}"
   },

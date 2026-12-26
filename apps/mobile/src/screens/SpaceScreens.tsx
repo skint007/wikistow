@@ -56,6 +56,8 @@ import type { ExtraItem } from './NodeSheet';
 import { showNotice } from './Notice';
 import { ownerWorkChanged } from './PendingOwnerWork';
 import { Button, Problem } from './parts';
+import { usePlacesHeld } from './place-lists';
+import { forgetPlace } from './space-place';
 import { useResumedLook } from './resumed-look';
 import {
   live,
@@ -288,8 +290,8 @@ export function NewSpaceScreen({
       tools.keepSpace(spaceId);
       await spacesChanged(queries);
       leave(navigation, route.key, {
-        name: 'Tree',
-        params: { spaceId, folderId: null, title: shown(typed) },
+        name: 'Space',
+        params: { spaceId, folderId: null },
       });
     });
   return (
@@ -646,6 +648,7 @@ export function DeleteSpaceScreen({
   const { words, ctx } = tools;
   const w = words.spaces;
   const { spaceId } = route.params;
+  const { spaceDeleted } = usePlacesHeld();
   const queries = useQueryClient();
   const tree = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, tree.error);
@@ -697,6 +700,9 @@ export function DeleteSpaceScreen({
         }
         throw caught;
       }
+      // Nowhere to go back to, however late the lists hear of it.
+      spaceDeleted(spaceId);
+      forgetPlace(tools, { spaceId });
       // Every screen of the space goes, and only those: others a Search jump put here stay.
       const routes = navigation
         .getState()
@@ -827,7 +833,7 @@ export const actionLabel = (words: Words, action: SpaceAction) => {
 
 /**
  * Move up and Move down for a space in the spaces list, from a long press
- * on its row in the space switcher (#1501), as the web's rail tile menu
+ * on its row in the list of spaces (#1630), as the web's rail tile menu
  * offers them: what can be offered now, each dimmed while it can't run,
  * and the move itself. The list shows the new order at once, and puts the
  * old one back if saving it fails, saying so.
@@ -876,7 +882,10 @@ export function useSpaceOrders(tools: PagesTools): {
         order.map((each) => each.id),
       ),
   });
-  const listed = () => queries.getQueryData<Space[]>(SPACES_KEY) ?? [];
+  // As the list shows them: a move past one deleted, and still in what was read, would change nothing.
+  const { deleted } = usePlacesHeld();
+  const listed = () =>
+    (queries.getQueryData<Space[]>(SPACES_KEY) ?? []).filter(({ id }) => !deleted.has(id));
   const offers = (spaceId: SpaceId) => {
     const spaces = listed();
     const index = spaces.findIndex((each) => each.id === spaceId);
@@ -897,10 +906,11 @@ export function useSpaceOrders(tools: PagesTools): {
   const move = async (spaceId: SpaceId, action: 'moveUp' | 'moveDown') => {
     const step = action === 'moveUp' ? -1 : 1;
     const before = queries.getQueryData<Space[]>(SPACES_KEY);
-    const from = before?.findIndex((each) => each.id === spaceId) ?? -1;
+    const spaces = listed();
+    const from = spaces.findIndex((each) => each.id === spaceId);
     if (!before || from < 0 || !live(tools)) return true;
     if (queries.isMutating({ mutationKey: SPACE_ORDER }) > 0) return true;
-    const after = moved(before, from, step < 0 ? from - 1 : from + 2);
+    const after = moved(spaces, from, step < 0 ? from - 1 : from + 2);
     queries.setQueryData(SPACES_KEY, after);
     try {
       await save(after);

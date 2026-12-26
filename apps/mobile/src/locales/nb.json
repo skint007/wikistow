@@ -2808,7 +2808,6 @@
   },
   "spaceHome": {
     "offline": "Frakoblet",
-    "switchSpace": "Bytt område",
     "openFolder": "Åpne mappe",
     "pageCount": "Sider: {{count}}"
   },
