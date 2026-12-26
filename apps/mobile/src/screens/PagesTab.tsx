@@ -74,7 +74,7 @@ import {
   type Tree,
   type Unnamed,
 } from '../pages';
-import { headerButtons, space, themed, themeStyle, tokensCss, useColors } from '../theme';
+import { fonts, headerButtons, space, themed, themeStyle, tokensCss, useColors } from '../theme';
 import { treeRows, type TreeRow } from '../tree-rows';
 import { noteActivity } from '../activity';
 import { filled, useShownLanguage, type Words } from '../words';
@@ -119,6 +119,7 @@ import { useManage, type Target } from './ManageSheet';
 import { TreeSheet } from './tree-sheet';
 import { TreeItem } from './TreeItem';
 import { SpaceHome } from './SpaceHome';
+import { SpacesScreen } from './SpacesScreen';
 import { NoticeBar } from './Notice';
 import { replaceOwn } from './own-route';
 import { useMovedPlaces } from './moved-places';
@@ -126,7 +127,6 @@ import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import type { Action } from '../manage';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
-import type { ExtraItem } from './NodeSheet';
 import { placeSections, rowOffers, runsUnseen } from './place-menu';
 import { ShareScreen, ShareTreeButton, useShareRoot } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
@@ -136,14 +136,12 @@ import { GroupScreen, GroupsScreen } from './GroupsScreen';
 import { GiveAccessScreen } from './GiveAccess';
 import { FinishRotationScreen } from './FinishRotation';
 import { SpaceMoveScreen } from './SpaceMoveScreen';
-import { OwnerConfirm } from './OwnerConfirm';
-import { useLive, useOwnerStanding } from './sharing-parts';
+import { useLive } from './sharing-parts';
 import {
   DeleteSpaceScreen,
   NewSpaceScreen,
   SpaceLookScreen,
   spacesMakingPersonal,
-  useSpaceMenu,
 } from './SpaceScreens';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import {
@@ -248,10 +246,14 @@ function useTools(): PagesTools {
 }
 
 export type PagesParams = {
+  /** The list of spaces and what is shared (#1630), under everything else. */
   Places: undefined;
+  /** A space's tree at its top, or that of a folder shared with this person. */
+  Space: { spaceId: SpaceId; folderId: FolderId | null };
+  /** A folder's own screen, with List and Table (#1246). */
   Tree: {
     spaceId: SpaceId;
-    folderId: FolderId | null;
+    folderId: FolderId;
     title: string;
     /** A folder shared with this person, opened from the places list: the top of what they see of the space. */
     top?: true;
@@ -367,7 +369,7 @@ export type PagesParams = {
 const Stack = createNativeStackNavigator<PagesParams>();
 
 /** The lists run under the tab bar, and the page has its own bar in its place (#1518). */
-const layout = aboveTabBar('Places', 'Tree', 'Comments', 'Trash', 'Page');
+const layout = aboveTabBar('Places', 'Space', 'Tree', 'Comments', 'Trash', 'Page');
 
 /** What New comments reads (#1259): the server, and each space's tree as the tab loads it. */
 export const newComments = (tools: PagesTools, queries: QueryClient) => ({
@@ -383,7 +385,7 @@ export const newComments = (tools: PagesTools, queries: QueryClient) => ({
     ),
 });
 
-/** The Pages tab: one space's tree with the space switcher (#1501), a folder's own screen, then a page. */
+/** The Pages tab: the list of spaces (#1630), a space's tree (#1501), a folder's own screen, then a page. */
 export function PagesTab({ tools }: { tools: PagesTools }) {
   const colors = useColors();
   const queries = useQueryClient();
@@ -402,14 +404,31 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
       >
         <Stack.Screen
           name="Places"
+          component={SpacesScreen}
+          // On Android it draws its own bar (`PlaceBar`), as a place's screen does.
+          options={{
+            title: tools.words.pages.spaces,
+            headerShown: NATIVE_HEADER,
+            ...(NATIVE_HEADER && {
+              headerTitle: tools.words.pages.spaces,
+              headerLargeTitleEnabled: true,
+              headerLargeTitleStyle: { ...fonts.heavy, color: colors.foreground },
+            }),
+          }}
+        />
+        <Stack.Screen
+          name="Space"
           component={SpaceHome}
-          // Its top bar, with the space switcher (#1501), is the header's on
-          // iOS (#1518), and its own on Android.
+          // The place's look and name stand for a title, beside the back
+          // button; the screens after still say its name to go back.
           options={{
             title: tools.words.pages.tab,
             headerShown: NATIVE_HEADER,
-            // The switcher stands for a title; the screens after still say Pages to go back.
-            ...(NATIVE_HEADER && { headerTitle: '' }),
+            ...(NATIVE_HEADER && {
+              headerTitle: '',
+              headerBackVisible: true,
+              headerBackButtonDisplayMode: 'minimal',
+            }),
           }}
         />
         <Stack.Screen
@@ -989,7 +1008,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // The pages with a public link, marked on their rows as the web's tree marks them (#1356).
   const publicPages = usePublicPages(tools, spaceId);
   // The page or folder whose sheet is open, from a long press on its row
-  // (#1241), or the folder shown here, or the top, from the header's "…" (#1300).
+  // (#1241), or the folder shown here, from the header's "…" (#1300).
   // With "start", an action chosen for it in iOS's header menu, which the
   // sheet starts at: kept together, so it is never done to another.
   const [sheetOpen, setSheetOpen] = useState<{ target: Target; start?: Action } | null>(null);
@@ -1003,32 +1022,27 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   );
   const closeSheet = useCallback(() => setSheetOpen(null), []);
   const manage = useManage(tools, spaceId);
-  // Who may manage the space's members and groups (#1261), as the web's space menu.
-  const standing = useOwnerStanding(tools, spaceId, shownData(query));
-  // The folder shown here, or the top of the space, as its "…" acts on it.
+  // The folder shown here, as its "…" acts on it.
   const shownFolder = shownData(query)?.folders.find((each) => each.id === folderId);
-  const headerTarget: Target | null =
-    folderId === null
-      ? { kind: 'top', spaceId }
-      : shownFolder
-        ? {
-            kind: 'node',
-            acting: {
-              spaceId,
-              id: folderId,
-              kind: 'folder',
-              name: route.params.title,
-              parentId: shownFolder.parentId,
-            },
-          }
-        : null;
+  const headerTarget: Target | null = shownFolder
+    ? {
+        kind: 'node',
+        acting: {
+          spaceId,
+          id: folderId,
+          kind: 'folder',
+          name: route.params.title,
+          parentId: shownFolder.parentId,
+        },
+      }
+    : null;
   const headerOffers = headerTarget ? manage.offersFor(headerTarget).length > 0 : false;
   // **Filter pages**, and the marks on rows, as the web's sidebar has them (#1245).
   const [filter, setFilter] = useState('');
   const queue = useQuery(queueQuery(tools));
   // A folder's pages as a list or a table, as the web's folder view (#1246).
   const view = useFolderView(tools, spaceId, folderId);
-  const table = view?.layout === 'table' && folderId !== null;
+  const table = view?.layout === 'table';
   // The filter narrows the list only: the table lists all of the folder's pages.
   const filtering = table ? '' : filter;
   const rows = useMemo(
@@ -1046,55 +1060,16 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const listed = table ? rows.filter((row) => row.kind === 'folder') : rows;
   // The name as the tree now has it, which may have changed since the row was tapped.
   const name = query.data ? placeName(query.data, folderId, unnamedIn(words)) : null;
-  // The space's trash, at its top, for its owner, who alone has one (#1242).
-  const owner = folderId === null && shownData(query)?.space?.role === 'owner';
   const headerNow = useRef(headerTarget);
   headerNow.current = headerTarget;
-  // Name and look… and Delete space…, in the top's "…", as the web's space menu (#1243).
-  const spaceItems = useSpaceMenu({
-    tools,
-    spaceId,
-    tree: shownData(query),
-    owner: folderId === null && standing === 'owner',
-    onPick: (action) =>
-      action === 'moveInto' || action === 'copyInto'
-        ? navigation.push('MoveSpace', { spaceId, ...(action === 'copyInto' && { copy: true }) })
-        : navigation.push(action === 'look' ? 'SpaceLook' : 'DeleteSpace', { spaceId }),
-  });
-  const actionsShown = headerOffers || spaceItems.length > 0;
   // On iOS, Share and one "…" with the rest, in the system's own buttons and
   // menu (#1518), as the Pages tab's first screen gathers them.
   const online = useLive(tools);
   const shareRoot = useShareRoot(tools, spaceId, folderId, { covering: false });
   const headerTitle = name ?? route.params.title;
-  const headerExtra: ExtraItem[] = [
-    ...(folderId === null && standing === 'owner'
-      ? [
-          {
-            key: 'members',
-            label: words.sharing.membersButton,
-            held: null,
-            first: true,
-            onPress: () => navigation.push('Members', { spaceId }),
-          },
-        ]
-      : []),
-    ...(owner
-      ? [
-          {
-            key: 'trash',
-            label: words.trash.title,
-            held: null,
-            first: true,
-            onPress: () => navigation.push('Trash', { spaceId, title: headerTitle }),
-          },
-        ]
-      : []),
-    ...spaceItems,
-  ];
   const headerSections = placeSections({
     words,
-    extra: headerExtra,
+    extra: [],
     // Share has its own button beside the menu.
     offered: headerTarget
       ? manage.offersFor(headerTarget).filter(({ action }) => !shareRoot || action !== 'share')
@@ -1132,7 +1107,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             {
               kind: 'button' as const,
               key: 'share',
-              label: folderId === null ? words.sharing.shareSpace : words.sharing.shareFolder,
+              label: words.sharing.shareFolder,
               symbol: 'square.and.arrow.up' as const,
               why: online ? null : words.pagePublish.needsConnection,
               run: () =>
@@ -1150,7 +1125,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               kind: 'menu' as const,
               key: 'menu',
               label: filled(words.manage.actionsFor, { name: isolated(shown(headerTitle)) }),
-              scope: `${spaceId}/${folderId ?? ''}`,
+              scope: `${spaceId}/${folderId}`,
               sections: headerSections,
             },
           ]
@@ -1167,7 +1142,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       title,
       headerRight: () => (
         <View style={styles.headerButtons}>
-          {/* Share… for this folder, or the space at its top (#1260). */}
+          {/* Share… for this folder (#1260). */}
           <ShareTreeButton
             tools={tools}
             spaceId={spaceId}
@@ -1176,31 +1151,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               navigation.push('Share', { spaceId, rootId, title: shareTitle })
             }
           />
-          {/* Members and owners, at the space's top, as the web's space menu (#1261). */}
-          {folderId === null && standing === 'owner' && (
-            <Pressable
-              testID="tree-members"
-              accessibilityRole="button"
-              accessibilityLabel={words.sharing.membersButton}
-              onPress={() => navigation.push('Members', { spaceId })}
-              hitSlop={12}
-            >
-              <Ionicons name="people-outline" size={22} color={colors.primary} />
-            </Pressable>
-          )}
-          {owner && (
-            <Pressable
-              testID="tree-trash"
-              accessibilityRole="button"
-              accessibilityLabel={words.trash.title}
-              onPress={() => navigation.push('Trash', { spaceId, title })}
-              hitSlop={12}
-            >
-              <Ionicons name="trash-outline" size={22} color={colors.primary} />
-            </Pressable>
-          )}
-          {/* The folder shown here, or the top, and what may be done to it (#1300, #1243). */}
-          {actionsShown && (
+          {/* The folder shown here, and what may be done to it (#1300). */}
+          {headerOffers && (
             <Pressable
               testID="tree-actions"
               accessibilityRole="button"
@@ -1216,18 +1168,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         </View>
       ),
     });
-  }, [
-    name,
-    route.params.title,
-    navigation,
-    owner,
-    actionsShown,
-    spaceId,
-    folderId,
-    words,
-    tools,
-    standing,
-  ]);
+  }, [name, route.params.title, navigation, headerOffers, spaceId, folderId, words, tools]);
   const list = (
     <Loaded query={query}>
       {() => (
@@ -1245,10 +1186,6 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           }
         >
           <OfflineNote />
-          {/* Who added you as an owner, asked at the space's top (#1262). */}
-          {folderId === null && (
-            <OwnerConfirm tools={tools} spaceId={spaceId} tree={shownData(query)} atTop />
-          )}
           {view && <LayoutSwitch tools={tools} view={view} />}
           {/* The filter narrows the tree's list; the table lists the folder's pages. */}
           {!table && (
@@ -1271,11 +1208,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           )}
           {rows.length === 0 && !table && (
             <Text style={styles.empty}>
-              {filtering.trim() !== ''
-                ? words.treeExtras.noMatch
-                : folderId === null
-                  ? words.pages.noPages
-                  : words.pages.emptyFolder}
+              {filtering.trim() !== '' ? words.treeExtras.noMatch : words.pages.emptyFolder}
             </Text>
           )}
           <View>
@@ -1323,9 +1256,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             />
           )}
           {/* The space's latest agent edit, at the top of what this person sees of
-              it, as the web's sidebar has it (#1266): the space's top, or a folder
-              shared with them, opened from the places list. */}
-          {(folderId === null || route.params.top === true) && (
+              it, as the web's sidebar has it (#1266): here, a folder shared with them. */}
+          {route.params.top === true && (
             <AgentActivityCard
               tools={tools}
               tree={shownData(query)}
@@ -1351,8 +1283,6 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       navigation={navigation}
       spaceId={spaceId}
       target={target}
-      // The space's own actions, on the top's sheet only.
-      {...(target.kind === 'top' && { extra: spaceItems })}
       start={sheetOpen?.start}
       close={closeSheet}
       // A row's sheet while the filter hides the rows around it; not the header's.
@@ -1376,7 +1306,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       {list}
       {sheet}
       {/* A table cell's sheet, kept whatever the tree does meanwhile (#1246). */}
-      {view && folderId !== null && (
+      {view && (
         <FolderCellSheet
           tools={tools}
           spaceId={spaceId}

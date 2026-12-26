@@ -19,7 +19,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { IdentityId } from '@wikistow/client';
 import { followsNow, leftToFinish } from '@wikistow/client/sharing-model';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Text, View } from 'react-native';
 import { agentWorkAgain, agentWorkNote, agentWorkStarts, type AgentWork } from '../agents';
 import { workList } from '../owner-work';
@@ -69,25 +69,13 @@ async function agentWorkOnce<Ctx extends object>(
   return run;
 }
 
-export function PendingOwnerWork({
-  tools,
-  navigation,
-  dismissed: dismissedHere,
-  onDismiss,
-}: {
-  tools: PagesTools;
-  navigation: NativeStackNavigationProp<PagesParams, 'Places'>;
-  /**
-   * Dismissed, as the screen that draws it keeps it (#1501): it stays
-   * dismissed while the card is drawn again, as when the place shown changes.
-   */
-  dismissed?: boolean;
-  onDismiss?: () => void;
-}) {
-  const colors = useColors();
-  const styles = useStyles();
+/**
+ * What waits for this person as an owner, read by the card and by each "…"
+ * that says so (#1630). Every screen that asks shares the one read, and
+ * coming back to any of them reads it again once it is out of date.
+ */
+export function useOwnerWork(tools: PagesTools) {
   const { words, ctx, library } = tools;
-  const w = words.ownerWork;
   // A vault opened offline waits for the server, rather than finding every space unchecked.
   const online = useLive(tools);
   const work = useQuery({
@@ -169,28 +157,45 @@ export function PendingOwnerWork({
   }, [again, runAgain]);
   useSignedOutOn(tools, agents.data && 'failed' in agents.data ? agents.data.failed : undefined);
   const agentNote = agentWorkNote(words, agents.data, library.sharing);
-  // The Agents screen is the You tab's; Back there comes to the You tab.
-  const tabs = useNavigation<NavigationProp<ParamListBase>>();
   const toFinish = leftToFinish(finishing.data) ?? 0;
-  const [dismissedOwn, setDismissedOwn] = useState(false);
-  const dismissed = dismissedHere ?? dismissedOwn;
-  const setDismissed = (now: boolean) => (onDismiss ? onDismiss() : setDismissedOwn(now));
   const spaces = work.data?.spaces ?? [];
   const unchecked = work.data?.unchecked ?? 0;
+  return {
+    finishing,
+    agentNote,
+    toFinish,
+    spaces,
+    unchecked,
+    /** Whether there is anything to say. */
+    waits:
+      spaces.length > 0 || unchecked > 0 || toFinish > 0 || finishing.isError || agentNote !== null,
+  };
+}
+
+/** The card, at the top of the spaces: `useOwnerWork`'s `work`, until it is dismissed. */
+export function PendingOwnerWork({
+  tools,
+  navigation,
+  work,
+  onDismiss,
+}: {
+  tools: PagesTools;
+  navigation: NativeStackNavigationProp<PagesParams, 'Places'>;
+  work: ReturnType<typeof useOwnerWork>;
+  onDismiss: () => void;
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const { words, ctx } = tools;
+  const w = words.ownerWork;
+  const { finishing, agentNote, toFinish, spaces, unchecked } = work;
+  // The Agents screen is the You tab's; Back there comes to the You tab.
+  const tabs = useNavigation<NavigationProp<ParamListBase>>();
   const person = usePeople(
     tools,
     spaces.flatMap((s) => s.addAgain.map((o) => o.identity.id)),
   );
-  if (
-    dismissed ||
-    (spaces.length === 0 &&
-      unchecked === 0 &&
-      toFinish === 0 &&
-      !finishing.isError &&
-      agentNote === null)
-  ) {
-    return null;
-  }
+  if (!work.waits) return null;
   return (
     <View
       style={[styles.note, { marginBottom: 12 }]}
@@ -208,7 +213,7 @@ export function PendingOwnerWork({
             testID="owner-work-dismiss"
             label="×"
             accessibilityLabel={w.dismiss}
-            onPress={() => setDismissed(true)}
+            onPress={onDismiss}
           />
         </View>
         {finishing.isError && (
@@ -247,7 +252,7 @@ export function PendingOwnerWork({
                     if (confirming) {
                       // Asks again, even if the person put the question off.
                       askAgain(ctx, spaceId);
-                      navigation.push('Tree', { spaceId, folderId: null, title });
+                      navigation.push('Space', { spaceId, folderId: null });
                     } else navigation.push('Members', { spaceId });
                   }}
                 >

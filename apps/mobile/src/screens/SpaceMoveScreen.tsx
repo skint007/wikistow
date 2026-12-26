@@ -130,15 +130,19 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
   const leave = (next?: { name: string; params: object }) =>
     leaveRoute(navigation, route.key, next);
   /** Where it went: its folder, or the top of the space. */
-  const openPlace = (to: Chosen) =>
-    leave({
-      name: 'Tree',
-      params: {
-        spaceId: to.spaceId,
-        folderId: to.place.parentId,
-        title: to.place.path.at(-1) ?? to.spaceName,
-      },
-    });
+  const openPlace = ({ spaceId: into, spaceName, place }: Chosen) =>
+    leave(
+      place.parentId === null
+        ? { name: 'Space', params: { spaceId: into, folderId: null } }
+        : {
+            name: 'Tree',
+            params: {
+              spaceId: into,
+              folderId: place.parentId,
+              title: place.path.at(-1) ?? spaceName,
+            },
+          },
+    );
 
   return (
     <ScrollView

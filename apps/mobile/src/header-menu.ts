@@ -47,8 +47,8 @@ export type HeaderItem =
       scope: string;
       /** Its entries in groups, a line between each two; an empty one is left out. */
       sections: readonly (readonly MenuEntry[])[];
-      /** How many things are new behind it, on its button. */
-      fresh?: number;
+      /** Something in it is new, or waits for the person: a dot on its button. */
+      fresh?: boolean;
     }
   /** Something running, as a Publish. */
   | { kind: 'busy'; key: string; label: string }

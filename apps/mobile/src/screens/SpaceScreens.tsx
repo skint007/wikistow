@@ -288,8 +288,8 @@ export function NewSpaceScreen({
       tools.keepSpace(spaceId);
       await spacesChanged(queries);
       leave(navigation, route.key, {
-        name: 'Tree',
-        params: { spaceId, folderId: null, title: shown(typed) },
+        name: 'Space',
+        params: { spaceId, folderId: null },
       });
     });
   return (
@@ -827,7 +827,7 @@ export const actionLabel = (words: Words, action: SpaceAction) => {
 
 /**
  * Move up and Move down for a space in the spaces list, from a long press
- * on its row in the space switcher (#1501), as the web's rail tile menu
+ * on its row in the list of spaces (#1630), as the web's rail tile menu
  * offers them: what can be offered now, each dimmed while it can't run,
  * and the move itself. The list shows the new order at once, and puts the
  * old one back if saving it fails, saying so.

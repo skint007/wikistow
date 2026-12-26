@@ -2808,7 +2808,6 @@
   },
   "spaceHome": {
     "offline": "오프라인",
-    "switchSpace": "스페이스 전환",
     "openFolder": "폴더 열기",
     "pageCount": "페이지: {{count}}"
   },

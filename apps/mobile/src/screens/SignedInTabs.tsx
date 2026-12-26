@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
+import { firstRoutes } from '../current-place';
 import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
 import { followRefusals } from '../own-refusals';
@@ -44,6 +45,8 @@ import {
   type PagesTools,
 } from './PagesTab';
 import { useResumePicks } from './resumed-picks';
+import { HoldsPlaces } from './place-lists';
+import { lastPlace } from './space-place';
 import { pageTabBar } from './page-tab-bar';
 import { stackTitle } from './stack-header';
 import { SearchTab } from './SearchTab';
@@ -738,6 +741,10 @@ export function SignedInTabs({
     };
   }, []);
   const navigation = useNavigationContainerRef<TabParams>();
+  // The app opens in the place used last, with the list of spaces under it (#1630).
+  const [opensAt] = useState(() => ({
+    routes: [{ name: 'Pages', state: { routes: firstRoutes(lastPlace(given)) } }],
+  }));
   // A photo or file picked before the vault locked goes on in the screen that asked (#1378).
   useResumePicks(navigation);
   const { words } = pages;
@@ -762,7 +769,9 @@ export function SignedInTabs({
         {() => (
           // Adding an assistant (#1274) asks for a recent sign-in, as the You tab's screens do.
           <AgentToolsProvider value={agentTools}>
-            <PagesTab tools={pages} />
+            <HoldsPlaces>
+              <PagesTab tools={pages} />
+            </HoldsPlaces>
           </AgentToolsProvider>
         )}
       </Tab.Screen>
@@ -842,7 +851,11 @@ export function SignedInTabs({
         {colors !== palette && <StatusBar style={colors.scheme === 'dark' ? 'light' : 'dark'} />}
         <QueryClientProvider client={queries}>
           <AccessChanged.Provider value={accessChanged}>
-            <NavigationContainer theme={navigationTheme(colors)} ref={navigation}>
+            <NavigationContainer
+              theme={navigationTheme(colors)}
+              ref={navigation}
+              initialState={opensAt}
+            >
               <Tab.Navigator
                 screenListeners={tabListeners}
                 screenOptions={{

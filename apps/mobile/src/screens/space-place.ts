@@ -1,8 +1,6 @@
-// The place the Pages tab shows (#1501), as this phone keeps it for the
-// person signed in (`LastPlaces`): read as it changes, and changed only by
-// choosing a place in the space switcher.
+// The place the person used last (#1501, #1630), as this phone keeps it for
+// them (`LastPlaces`): set as a place opens, and read as the app opens.
 import type { ClientContext } from '@wikistow/client';
-import { useSyncExternalStore } from 'react';
 import { LastPlaces, type Place } from '../current-place';
 import { lastPlacesNote } from '../device';
 import type { PagesTools } from './PagesTab';
@@ -22,13 +20,14 @@ function personTag({ ctx, library }: Pick<PagesTools, 'ctx' | 'library'>): strin
   return tag;
 }
 
-/** The place the person used last, or null; read again as it changes. */
-export function useLastPlace(tools: Pick<PagesTools, 'ctx' | 'library'>): Place | null {
-  const store = lastPlaces();
-  return useSyncExternalStore(store.subscribe, () => store.get(personTag(tools)));
-}
+/** The place the person used last, or null. */
+export const lastPlace = (tools: Pick<PagesTools, 'ctx' | 'library'>): Place | null =>
+  lastPlaces().get(personTag(tools));
 
-/** Show `place` in the Pages tab, now and when the app opens next. */
-export function showPlace(tools: Pick<PagesTools, 'ctx' | 'library'>, place: Place): void {
+/** `place` is in use: the app opens there next. */
+export const usedPlace = (tools: Pick<PagesTools, 'ctx' | 'library'>, place: Place): void =>
   lastPlaces().set(personTag(tools), place);
-}
+
+/** `place` is gone: the app opens on the list of spaces, unless another was used since. */
+export const forgetPlace = (tools: Pick<PagesTools, 'ctx' | 'library'>, place: Place): void =>
+  lastPlaces().forget(personTag(tools), place);

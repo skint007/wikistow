@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { keptPlace, LastPlaces, MOST_KEPT, shownPlace } from '../src/current-place.ts';
+import {
+  firstRoutes,
+  LastPlaces,
+  MOST_KEPT,
+  placeNow,
+  type PlaceList,
+} from '../src/current-place.ts';
 import type { PlaceRow } from '../src/pages.ts';
 
 const row = (key: string, spaceId: string, folderId: string | null = null) =>
@@ -17,27 +23,55 @@ const spaces = [row('space:home', 'home'), row('space:kitchen', 'kitchen')];
 const shared = [row('share:a', 'garden', 'f-veg'), row('share:b', 'club')];
 const at = (spaceId: string, folderId: string | null = null) => ({ spaceId, folderId }) as never;
 
-describe('shownPlace', () => {
-  it('shows the place used last, a space or a folder shared', () => {
-    expect(shownPlace(spaces, shared, at('kitchen'), true)?.key).toBe('space:kitchen');
-    expect(shownPlace(spaces, shared, at('garden', 'f-veg'), true)?.key).toBe('share:a');
+const loaded = (rows: PlaceRow[]): PlaceList => ({ rows, loading: false, failed: false });
+const loading: PlaceList = { rows: undefined, loading: true, failed: false };
+const failed: PlaceList = { rows: undefined, loading: false, failed: true };
+
+describe('placeNow', () => {
+  it('finds a space, or a folder shared, in either list', () => {
+    expect(placeNow(at('kitchen'), loaded(spaces), loaded(shared))).toMatchObject({
+      key: 'space:kitchen',
+    });
+    expect(placeNow(at('garden', 'f-veg'), loaded(spaces), loaded(shared))).toMatchObject({
+      key: 'share:a',
+    });
+  });
+
+  it('finds it without waiting for the other list', () => {
+    expect(placeNow(at('kitchen'), loaded(spaces), loading)).toMatchObject({
+      key: 'space:kitchen',
+    });
+    expect(placeNow(at('club'), failed, loaded(shared))).toMatchObject({ key: 'share:b' });
+  });
+
+  it('is gone once both lists have loaded without it', () => {
+    expect(placeNow(at('deleted'), loaded(spaces), loaded(shared))).toBe('gone');
     // The same space at its top is another place than a folder of it.
-    expect(shownPlace(spaces, shared, at('garden'), true)?.key).toBe('space:home');
+    expect(placeNow(at('garden'), loaded(spaces), loaded(shared))).toBe('gone');
+    expect(placeNow(at('kitchen'), loaded([]), loaded([]))).toBe('gone');
   });
 
-  it('shows the first space, or the first thing shared, with none used or it gone', () => {
-    expect(shownPlace(spaces, shared, null, true)?.key).toBe('space:home');
-    expect(shownPlace(spaces, shared, at('deleted'), true)?.key).toBe('space:home');
-    expect(shownPlace([], shared, null, true)?.key).toBe('share:a');
-    expect(shownPlace(undefined, shared, null, true)?.key).toBe('share:a');
-    expect(shownPlace([], [], null, true)).toBeNull();
+  it('is not gone while a list loads, or where one failed', () => {
+    expect(placeNow(at('garden', 'f-veg'), loaded(spaces), loading)).toBe('loading');
+    expect(placeNow(at('garden', 'f-veg'), loaded(spaces), failed)).toBe('failed');
+    // Loaded before, as when a space was just made, and loading or failing to load again.
+    const again = { rows: spaces, loading: true, failed: false };
+    expect(placeNow(at('new'), again, loaded(shared))).toBe('loading');
+    const stale = { rows: spaces, loading: false, failed: true };
+    expect(placeNow(at('new'), stale, loaded(shared))).toBe('failed');
+  });
+});
+
+describe('firstRoutes', () => {
+  it('opens the place used last over the list of spaces', () => {
+    expect(firstRoutes(at('garden', 'f-veg'))).toEqual([
+      { name: 'Places' },
+      { name: 'Space', params: { spaceId: 'garden', folderId: 'f-veg' } },
+    ]);
   });
 
-  it('waits for both lists before showing another place than the one used last', () => {
-    expect(shownPlace(spaces, undefined, at('garden', 'f-veg'), false)).toBeUndefined();
-    expect(shownPlace(spaces, undefined, null, false)).toBeUndefined();
-    // Found already: no need to wait.
-    expect(shownPlace(spaces, undefined, at('kitchen'), false)?.key).toBe('space:kitchen');
+  it('opens on the list of spaces with none used', () => {
+    expect(firstRoutes(null)).toEqual([{ name: 'Places' }]);
   });
 });
 
@@ -82,16 +116,15 @@ describe('LastPlaces', () => {
     expect(places.get('cy')).toBeNull();
   });
 
-  it('tells listeners of a change, and only of a change', () => {
-    const places = new LastPlaces(note());
-    let told = 0;
-    const stop = places.subscribe(() => told++);
+  it('forgets a place gone, unless another was used since', () => {
+    const file = note();
+    const places = new LastPlaces(file);
     places.set('ann', at('kitchen'));
-    places.set('ann', at('kitchen'));
-    places.set('ann', at('home'));
-    stop();
-    places.set('ann', at('kitchen'));
-    expect(told).toBe(2);
+    places.forget('ann', at('garden'));
+    expect(places.get('ann')).toEqual({ spaceId: 'kitchen', folderId: null });
+    places.forget('ann', at('kitchen'));
+    expect(places.get('ann')).toBeNull();
+    expect(new LastPlaces(file).get('ann')).toBeNull();
   });
 
   it('keeps only so many people, the oldest going first', () => {
@@ -113,29 +146,5 @@ describe('LastPlaces', () => {
     });
     places.set('ann', at('kitchen'));
     expect(places.get('ann')).toEqual({ spaceId: 'kitchen', folderId: null });
-  });
-});
-
-describe('keptPlace', () => {
-  it('keeps the place shown while it is listed and nothing else was chosen', () => {
-    const before = { remembered: at('garden', 'f-veg'), shown: at('kitchen') };
-    // The share failed to load at first, so Kitchen showed; it loads now.
-    expect(keptPlace(spaces, shared, at('garden', 'f-veg'), true, before)?.key).toBe(
-      'space:kitchen',
-    );
-  });
-
-  it('shows what was chosen since, and what is listed once the place shown is gone', () => {
-    const before = { remembered: at('garden', 'f-veg'), shown: at('kitchen') };
-    expect(keptPlace(spaces, shared, at('club'), true, before)?.key).toBe('share:b');
-    const gone = { remembered: at('home'), shown: at('deleted') };
-    expect(keptPlace(spaces, shared, at('home'), true, gone)?.key).toBe('space:home');
-    expect(keptPlace(spaces, shared, at('kitchen'), true, null)?.key).toBe('space:kitchen');
-  });
-
-  it('tells no place used last from one', () => {
-    const before = { remembered: null, shown: at('kitchen') };
-    expect(keptPlace(spaces, shared, null, true, before)?.key).toBe('space:kitchen');
-    expect(keptPlace(spaces, shared, at('home'), true, before)?.key).toBe('space:home');
   });
 });

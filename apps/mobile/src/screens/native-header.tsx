@@ -164,7 +164,8 @@ function drawn(
         accessibilityLabel: item.label,
         icon: { type: 'sfSymbol', name: 'ellipsis' },
         tintColor: tint,
-        ...(item.fresh ? { badge: { value: item.fresh } } : {}),
+        // No text: the system draws it as a dot.
+        ...(item.fresh ? { badge: { value: '' } } : {}),
         menu: { items: menuItems(item.sections, moved, choose) },
       };
     }

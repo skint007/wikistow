@@ -2808,7 +2808,6 @@
   },
   "spaceHome": {
     "offline": "オフライン",
-    "switchSpace": "スペースを切り替え",
     "openFolder": "フォルダーを開く",
     "pageCount": "ページ: {{count}}"
   },
