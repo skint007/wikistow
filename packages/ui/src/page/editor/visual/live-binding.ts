@@ -100,10 +100,11 @@ export class VisualBinding {
   #theirs = 0;
   #destroyed = false;
 
-  constructor(body: BoundText, editor: BoundEditor) {
+  /** `held`: the text the editor was made from, if it may have been typed in since; else its text now. */
+  constructor(body: BoundText, editor: BoundEditor, held = editor.written()) {
     this.#body = body;
     this.#editor = editor;
-    this.#held = editor.written();
+    this.#held = held;
     this.#synced();
     const observer = (event: Y.YTextEvent, transaction: Y.Transaction) => {
       const delta = event.delta as Delta;
