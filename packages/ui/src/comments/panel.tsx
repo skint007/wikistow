@@ -15,7 +15,7 @@ import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Check, ChevronRight, MessageSquare, MoreHorizontal, RotateCcw, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Name } from '@/components/name';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -286,7 +286,8 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
                       onQuoteDropped: () => (withoutQuote = true),
                     },
                   );
-                  commentsStore.dropQuote(newKey);
+                  // Only the passage that went: one chosen since stays.
+                  if (quote) commentsStore.dropQuote(newKey, quote);
                   setDropped(withoutQuote);
                   changed();
                 }}
@@ -554,6 +555,7 @@ function ThreadCard({
             rows={1}
             autoFocus
             onCancel={() => setReplying(false)}
+            onSent={() => setReplying(false)}
             send={async (text) => {
               if (!page.region) throw new Error(t('comments.stillOpening'));
               await commentOperations.addComment(
@@ -571,7 +573,6 @@ function ThreadCard({
                   reply: { thread: thread.thread, threadAuthor: first.authorId },
                 },
               );
-              setReplying(false);
               onChanged();
             }}
           />
@@ -680,6 +681,7 @@ function CommentItem({
             rows={2}
             autoFocus
             onCancel={() => setEditing(false)}
+            onSent={() => setEditing(false)}
             send={async (text) => {
               await commentOperations.editComment(
                 ctx,
@@ -687,7 +689,6 @@ function CommentItem({
                 { commentId: comment.commentId, state },
                 text,
               );
-              setEditing(false);
               onChanged();
             }}
           />
@@ -713,7 +714,9 @@ function CommentItem({
 /**
  * A box for a comment, a reply or an edit, saying whom it is for. It
  * offers no link, title or property completion (decision 13), and keeps
- * what is typed for its page, view and box only (`unsent`), in memory.
+ * what is typed for its page, view and box only (`unsent`), in memory, as
+ * it does that it is being sent (`commentsStore.send`): a box that went
+ * meanwhile, as the panel closed, comes back still sending.
  * The button, or Ctrl+Enter (Cmd+Enter on a Mac), sends it.
  */
 function CommentBox({
@@ -726,6 +729,7 @@ function CommentBox({
   focus,
   quote,
   onCancel,
+  onSent,
   send,
 }: {
   unsent: string;
@@ -739,6 +743,8 @@ function CommentBox({
   /** The passage it comments on, above it. */
   quote?: ReactNode;
   onCancel?: () => void;
+  /** Its text was sent, by this box or by one shown here before it. */
+  onSent?: () => void;
   send: (text: string) => Promise<void>;
 }) {
   const { t } = useT('sharing');
@@ -757,7 +763,18 @@ function CommentBox({
     const frame = requestAnimationFrame(() => box.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [autoFocus]);
-  const { busy, error, setError, run } = useAction(commentMessage);
+  const { error, setError, run } = useAction(commentMessage);
+  const sending = useCommentsStore().sends.get(unsent);
+  const busy = sending?.failed === null;
+  const wasBusy = useRef(busy);
+  // Before the box can be used again: its text, sent, mustn't be there to send once more.
+  useLayoutEffect(() => {
+    const ended = wasBusy.current && !busy;
+    wasBusy.current = busy;
+    if (!ended || sending) return;
+    setText('');
+    onSent?.();
+  }, [busy, sending, onSent]);
   const change = (next: string) => {
     setText(next);
     commentsStore.setUnsent(unsent, next === initial ? '' : next);
@@ -769,11 +786,7 @@ function CommentBox({
       setError(t('comments.tooLongText', { max: MAX_COMMENT_TEXT.toLocaleString(formatLocale()) }));
       return;
     }
-    await run(async () => {
-      await send(text);
-      commentsStore.setUnsent(unsent, '');
-      setText('');
-    });
+    await run(() => commentsStore.send(unsent, () => send(text), commentMessage));
   };
   return (
     <form
@@ -808,7 +821,7 @@ function CommentBox({
         }}
         className="max-h-60 min-h-9 w-full resize-y rounded-control border border-input bg-background px-3 py-2 text-base outline-ring focus-visible:outline-2 md:text-sm"
       />
-      <ErrorLine error={error} />
+      <ErrorLine error={error ?? sending?.failed} />
       <div className="flex justify-end gap-2">
         {onCancel && (
           // Not while sending: the box would go, and come back as if nothing were on its way.
