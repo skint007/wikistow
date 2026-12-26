@@ -30,6 +30,9 @@ export type CommentsPage = {
   published: boolean;
 };
 
+/** A box's send: on its way while `failed` is null, else why it failed. */
+type Send = { failed: string | null };
+
 type State = {
   /** Whether the panel is open, in the chat's place. */
   open: boolean;
@@ -42,6 +45,12 @@ type State = {
    * from a version of it this app opened, and shown in no other box.
    */
   quotes: ReadonlyMap<string, CommentQuote>;
+  /**
+   * Boxes being sent, or whose last send failed, by box (`unsentKey`). Kept
+   * here rather than in the box, which can go meanwhile: one shown again is
+   * still sending, or says why it failed, so nothing is sent twice (#1536).
+   */
+  sends: ReadonlyMap<string, Send>;
   /** Counts asks to put the focus in the box for a new comment, as after choosing a passage. */
   composing: number;
 };
@@ -51,6 +60,7 @@ const CLOSED = {
   page: null,
   showing: null,
   quotes: new Map<string, CommentQuote>(),
+  sends: new Map<string, Send>(),
 };
 let state: State = { ...CLOSED, composing: 0 };
 const listeners = new Set<() => void>();
@@ -58,6 +68,13 @@ const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
   for (const listener of listeners) listener();
+}
+
+function setSend(key: string, send: Send | null) {
+  const sends = new Map(state.sends);
+  if (send) sends.set(key, send);
+  else sends.delete(key);
+  set({ sends });
 }
 
 /**
@@ -105,8 +122,10 @@ export const commentsStore = {
       composing: state.composing + 1,
     });
   },
-  dropQuote(key: string) {
-    if (!state.quotes.has(key)) return;
+  /** Take the quote off; given the one that went with a comment sent, only if it is still the one chosen. */
+  dropQuote(key: string, sent?: CommentQuote) {
+    const chosen = state.quotes.get(key);
+    if (!chosen || (sent && chosen !== sent)) return;
     const quotes = new Map(state.quotes);
     quotes.delete(key);
     set({ quotes });
@@ -115,8 +134,33 @@ export const commentsStore = {
   shown: () => set({ showing: null }),
   unsent: (key: string) => unsent.get(key) ?? '',
   setUnsent(key: string, text: string) {
-    if (text) unsent.set(key, text);
-    else unsent.delete(key);
+    if (text) {
+      unsent.set(key, text);
+      return;
+    }
+    unsent.delete(key);
+    // Why it failed goes with the text it was about.
+    if (state.sends.get(key)?.failed) setSend(key, null);
+  },
+  /**
+   * Send a box's text with `work`, unless it is being sent already. Its
+   * unsent text stays until `work` lands, and if it fails, with why
+   * (`describe`). One that ends after the app locked changes nothing: what
+   * is in the box by then was typed since.
+   */
+  async send(key: string, work: () => Promise<void>, describe: (error: unknown) => string) {
+    if (state.sends.get(key)?.failed === null) return;
+    const send: Send = { failed: null };
+    setSend(key, send);
+    let failed: string | null = null;
+    try {
+      await work();
+    } catch (caught) {
+      failed = describe(caught);
+    }
+    if (state.sends.get(key) !== send) return;
+    if (failed === null) unsent.delete(key);
+    setSend(key, failed === null ? null : { failed });
   },
 };
 
