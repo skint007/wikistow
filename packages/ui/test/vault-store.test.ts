@@ -141,6 +141,27 @@ describe('the vault store', () => {
     expect(asked).toHaveLength(4);
   });
 
+  it('asks once past its limit, though more than one guard waits for the same save', async () => {
+    vi.useFakeTimers();
+    cleanups.push(() => vi.useRealTimers());
+    openVault();
+    const ran: string[] = [];
+    for (const name of ['every page', 'this page']) {
+      cleanups.push(
+        vaultStore.guardLock(() => {
+          ran.push(name);
+          return new Promise(() => {});
+        }),
+      );
+    }
+    const ask = vi.fn(() => true);
+    const locked = vaultStore.requestLock(ask, { limit: { ms: 5_000, question: () => 'Go on?' } });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await locked).toBe(true);
+    expect(ran).toEqual(['every page', 'this page']);
+    expect(ask.mock.calls).toEqual([['Go on?']]);
+  });
+
   // Lock (and sign-out, which locks first) must end AI work: a tool that
   // finishes afterwards can't send its result or start another step.
   it('closes AI conversations, so nothing answered after the lock is sent on', async () => {

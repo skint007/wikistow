@@ -42,8 +42,12 @@ export type Ask = (question: string) => boolean;
  */
 export type LockLimit = { ms: number; question: () => string };
 
-/** What `guard` answers, or past `limit`, what the person does. Time spent on its questions doesn't count. */
-async function answerOf(guard: LockGuard, ask: Ask, limit: LockLimit | undefined) {
+/** What `guard` answers, or `'late'` past `limit`, which starts over at each question it puts to the person. */
+async function answerOf(
+  guard: LockGuard,
+  ask: Ask,
+  limit: LockLimit | undefined,
+): Promise<boolean | 'late'> {
   if (!limit) return guard(ask);
   let late = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +62,7 @@ async function answerOf(guard: LockGuard, ask: Ask, limit: LockLimit | undefined
     clearTimeout(timer);
     timer = setTimeout(giveUp, limit.ms);
   };
-  // Asked of already: nothing it asks after that is put to the person.
+  // Given up on: nothing it asks after that is put to the person.
   const asked: Ask = (question) => {
     if (late) return false;
     const yes = ask(question);
@@ -67,8 +71,7 @@ async function answerOf(guard: LockGuard, ask: Ask, limit: LockLimit | undefined
   };
   wait();
   try {
-    const answer = await Promise.race([guard(asked), over]);
-    return answer === 'late' ? ask(limit.question()) : answer;
+    return await Promise.race([guard(asked), over]);
   } finally {
     clearTimeout(timer);
   }
@@ -162,8 +165,12 @@ export const vaultStore = {
       limit,
     }: { forget?: boolean; goOn?: () => Promise<boolean>; limit?: LockLimit } = {},
   ): Promise<boolean> {
+    // Asked once: a save that hangs may hold up more than one guard.
+    let goesWithout = false;
     for (const guard of [...lockGuards]) {
-      if (!(await answerOf(guard, ask, limit))) return false;
+      const answer = await answerOf(guard, ask, limit);
+      if (answer === 'late' && !goesWithout) goesWithout = ask(limit!.question());
+      if (!answer || (answer === 'late' && !goesWithout)) return false;
     }
     if (!(await goOn())) return false;
     vaultStore.lock({ forget });
