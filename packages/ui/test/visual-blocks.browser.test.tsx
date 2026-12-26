@@ -4,13 +4,14 @@ import { Fragment, Slice, type Node, type Schema } from '@milkdown/kit/prose/mod
 import { EditorState, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
 import { StepMap, Transform } from '@milkdown/kit/prose/transform';
 import { compared, replaceIn, replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
 import { transformer, withoutEndBreaks } from '../src/page/editor/visual/config.ts';
 import { undoablePlugin } from '../src/page/editor/visual/plugins.ts';
 import {
+  BLOCK_READ_MS,
   checkFidelity,
   fidelityOf,
   withLf,
@@ -20,6 +21,8 @@ import { inText, spansOf } from '../src/page/editor/visual/sources.ts';
 import { wordEndIn } from '../src/page/editor/visual/words.ts';
 import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
+import { MarkdownTimeout } from '../src/page/markdown-worker.ts';
+import { checkReader } from '../src/page/page-reader.ts';
 import { viewOf } from './editor-view.ts';
 import { pollActing } from './acting.ts';
 import { proseWork } from './prose-work.ts';
@@ -75,6 +78,7 @@ type Mounted = {
 
 const mounted: Mounted[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const m of mounted.splice(0)) m.unmount();
 });
 
@@ -600,17 +604,46 @@ describe('text taken in by block', () => {
   });
 
   it('checks what may be slow to read in the check’s worker, refusing what the whole check would', async () => {
-    const slow = '*a'.repeat(6_500);
-    const page = `One.\n\n${slow}\n\nThree.\n`;
-    const next = page.replace(slow, `${slow}${'*a'.repeat(200)}`);
-    const m = await mount(page);
-    let taking: boolean | Promise<boolean> = false;
-    act(() => void (taking = m.handle.take?.(next) ?? false));
-    expect(taking).toBeInstanceOf(Promise);
-    let taken = false;
-    await act(async () => void (taken = await taking));
-    expect(m.handle.read()).toBe(taken ? next : page);
-    if (!(await checkFidelity(next)).visual) expect(taken).toBe(false);
+    const long = '*a'.repeat(1_000);
+    const page = `One.\n\n${long}\n\nThree.\n`;
+    const edited = `${long}${'*a'.repeat(200)}`;
+    const next = page.replace(long, edited);
+    // How long the worker takes over the block is what each case says, not
+    // this machine's speed (#1628): the clock moves only as the block is read.
+    const read = checkReader.run.bind(checkReader);
+    let clock = 0;
+    let took = 0;
+    const asked: string[] = [];
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const reading: typeof checkReader.run = async (job, input, { budgetMs }) => {
+      asked.push(input);
+      if (input.includes(edited)) {
+        if (took > budgetMs) throw new MarkdownTimeout();
+        clock += took;
+      }
+      return read(job, input, { budgetMs: 40_000 });
+    };
+    vi.spyOn(checkReader, 'run').mockImplementation(reading as typeof checkReader.run);
+    for (const [ms, whole] of [
+      [BLOCK_READ_MS, { visual: true }],
+      // Read whole in time, but its block not, as an edit there would be.
+      [BLOCK_READ_MS + 1, { visual: false, reason: { why: 'slowPart' } }],
+      [60_000, { visual: false, reason: { why: 'slow' } }],
+    ] as const) {
+      const m = await mount(page);
+      took = ms;
+      asked.length = 0;
+      let taking: boolean | Promise<boolean> = false;
+      act(() => void (taking = m.handle.take?.(next) ?? false));
+      expect(taking, `${ms} ms`).toBeInstanceOf(Promise);
+      let taken = false;
+      await act(async () => void (taken = await taking));
+      expect(asked.some((text) => text.includes(edited))).toBe(true);
+      expect(taken, `${ms} ms`).toBe(whole.visual);
+      expect(m.handle.read()).toBe(taken ? next : page);
+      expect(await checkFidelity(next), `${ms} ms`).toEqual(whole);
+      m.unmount();
+    }
   });
 
   it('shows text given to replace at once, checked already, however it goes in', async () => {

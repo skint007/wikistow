@@ -8,7 +8,10 @@
     "inBrowser": "Terminez la connexion dans votre navigateur.",
     "cancel": "Annuler",
     "keptFor": "Ce téléphone conserve les pages de {{name}} pour une utilisation hors ligne. Se connecter à un autre compte les supprime.",
-    "notSentFor": "Cet appareil contient des modifications faites hors ligne par {{name}} qui n’ont pas encore été enregistrées. Se connecter avec un autre compte les supprime."
+    "notSentFor": "Cet appareil contient des modifications faites hors ligne par {{name}} qui n’ont pas encore été enregistrées. Se connecter avec un autre compte les supprime.",
+    "notSentUnknown": "Impossible de vérifier si cet appareil contient des modifications faites hors ligne qui n’ont pas encore été enregistrées. Se connecter avec un autre compte supprime celles qui s’y trouvent.",
+    "notSentAny": "Cet appareil contient des modifications faites hors ligne qui n’ont pas encore été enregistrées, mais impossible de lire à qui elles sont. Se connecter, même avec le même compte, peut les supprimer.",
+    "notSentUnknownAny": "Impossible de vérifier si cet appareil contient des modifications faites hors ligne qui n’ont pas encore été enregistrées, ni à qui elles sont. Se connecter, même avec le même compte, peut supprimer celles qui s’y trouvent."
   },
   "problem": {
     "address": "Saisissez l’adresse du serveur, par exemple {{example}}.",
@@ -530,6 +533,7 @@
     "deleteOffline": "Il va dans la corbeille avec tout son contenu et y reste 30 jours. D’ici là, vous pouvez le restaurer depuis la Corbeille. Tout lien public vers lui prend fin. Vous êtes hors ligne : il ira dans la corbeille dès que vous serez de nouveau en ligne.",
     "deleteMade": "Il a été créé sur cet appareil et n’est pas encore envoyé, il disparaît donc définitivement, avec tout son contenu.",
     "deleteMadeMoved": "Il a été créé sur cet appareil et n’est pas encore envoyé, il disparaît donc définitivement, avec ce qui y a été créé. Ce que vous y avez déplacé va dans la corbeille.",
+    "madeHere": "Il a été créé sur cet appareil et n’est pas encore envoyé, il disparaît donc définitivement. Appuyez de nouveau sur le bouton pour le supprimer.",
     "deleteButton": "Mettre à la corbeille",
     "changed": "Quelqu’un a modifié ceci pendant que vous travailliez : rien n’a été changé. Regardez à nouveau.",
     "renameStale": "Quelqu’un a modifié ce dossier entre-temps : rien n’a été changé. Enregistrez à nouveau pour le renommer.",

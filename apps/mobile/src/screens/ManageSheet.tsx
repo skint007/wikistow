@@ -223,14 +223,17 @@ export function ManageSheet({
   const run = async (
     action: RunAction,
     typed?: string,
-    options: { dropChanges?: boolean; shown?: string } = {},
+    options: { dropChanges?: boolean; mayDrop?: boolean; shown?: string } = {},
   ) => {
     switch (action) {
       case 'rename':
         await act.renameFolder(here, acting, typed ?? '', options.shown ?? acting.name);
         break;
       case 'delete':
-        await act.deleteNode(here, acting, options);
+        await act.deleteNode(here, acting, {
+          dropChanges: options.dropChanges ?? false,
+          mayDrop: options.mayDrop ?? false,
+        });
         break;
       case 'sortByName': {
         const folderId = target.kind === 'top' ? null : (acting.id as FolderId);

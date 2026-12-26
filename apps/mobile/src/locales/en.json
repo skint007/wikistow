@@ -8,7 +8,10 @@
     "inBrowser": "Finish signing in in your browser.",
     "cancel": "Cancel",
     "keptFor": "This phone keeps the pages of {{name}} for offline use. Signing in to another account deletes them.",
-    "notSentFor": "This phone has changes {{name}} made offline that haven’t been saved yet. Signing in to another account deletes them."
+    "notSentFor": "This phone has changes {{name}} made offline that haven’t been saved yet. Signing in to another account deletes them.",
+    "notSentUnknown": "Couldn’t check whether this phone has changes made offline that haven’t been saved yet. Signing in to another account deletes any there are.",
+    "notSentAny": "This phone has changes made offline that haven’t been saved yet, but couldn’t read whose they are. Signing in can delete them, even to the same account.",
+    "notSentUnknownAny": "Couldn’t check whether this phone has changes made offline that haven’t been saved yet, or whose they are. Signing in can delete any there are, even to the same account."
   },
   "problem": {
     "address": "Enter the server’s address, such as {{example}}.",
@@ -530,6 +533,7 @@
     "deleteOffline": "It goes to the trash with everything in it, and stays there for 30 days. You can restore it from Trash until then. Any public link to it ends. You’re offline: it goes to the trash once you’re back online.",
     "deleteMade": "It was made on this device and isn’t sent yet, so it goes for good, with everything in it.",
     "deleteMadeMoved": "It was made on this device and isn’t sent yet, so it goes for good, with what was made in it. What you moved into it goes to the trash.",
+    "madeHere": "It was made on this device and isn’t sent yet, so it goes for good. Press the button again to delete it.",
     "deleteButton": "Move to trash",
     "changed": "Someone changed this while you were working, so nothing changed. Look again.",
     "renameStale": "Someone changed this folder meanwhile, so nothing changed. Save again to rename it.",

@@ -170,6 +170,46 @@ describe('what the phone keeps', () => {
     expect(await kept.changesNotSent()).toBeNull();
   });
 
+  describe('at sign-in', () => {
+    /** What's kept for Pat, with a change not sent. */
+    async function withChange() {
+      const folders = memoryFolders();
+      const kept = phoneKept(folders, tag);
+      await kept.keptFor(PAT, SERVER, kept.signOuts());
+      await kept.forSession().content.queue.write('eAAAA', bytes('change'));
+      return { folders, kept };
+    }
+    const fails = async () => {
+      throw new Error('Too many open files');
+    };
+
+    it('says whose changes wait, and nothing where nothing is kept', async () => {
+      const { kept } = await withChange();
+      expect(await kept.atSignIn()).toEqual({ name: PAT.name, notSent: 1 });
+      await kept.forgetAll();
+      expect(await kept.atSignIn()).toEqual({ name: null, notSent: 0 });
+    });
+
+    it('counts the changes a sign-in would delete when whose they are can’t be read (#1622)', async () => {
+      const { folders, kept } = await withChange();
+      const read = folders.meta.read;
+      folders.meta.read = fails;
+      expect(await kept.atSignIn()).toEqual({ name: null, notSent: 1 });
+      // Signing in while it can't be read deletes them, the same account too.
+      expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe('kept');
+      folders.meta.read = read;
+      expect(await kept.changesNotSent()).toBe(0);
+    });
+
+    it('says so when they can’t be counted either, never as none', async () => {
+      const { folders, kept } = await withChange();
+      folders.queue.names = fails;
+      expect(await kept.atSignIn()).toEqual({ name: PAT.name, notSent: null });
+      folders.meta.read = fails;
+      expect(await kept.atSignIn()).toEqual({ name: null, notSent: null });
+    });
+  });
+
   it('reads an account file it can’t make sense of as nothing kept', async () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders, tag);

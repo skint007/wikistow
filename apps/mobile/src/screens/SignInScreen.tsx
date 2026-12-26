@@ -10,8 +10,9 @@ import {
   type SignInTools,
 } from '../sign-in';
 import { space, themed, useColors } from '../theme';
-import { isolated, shown } from '../pages';
-import { filled, problemText, type Words } from '../words';
+import type { KeptAtSignIn } from '../kept';
+import { keptWarnings } from '../kept-warnings';
+import { problemText, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
 
 type Notice = Parameters<typeof problemText>[1];
@@ -27,8 +28,7 @@ export function SignInScreen({
   keep,
   closeBrowser,
   onLink,
-  keptFor,
-  notSent = false,
+  kept,
   openInBrowser,
 }: {
   words: Words;
@@ -42,17 +42,17 @@ export function SignInScreen({
   /** Calls its listener with each link that reaches the app. Answers how to stop. */
   onLink: (listener: (link: string) => void) => () => void;
   /**
-   * Whose pages the phone keeps for offline use, if any: signing in to
-   * another account deletes them (ADR 0009, decision 10), so it says so first.
+   * What the phone keeps for offline use, and the changes made offline
+   * waiting among it: signing in to another account deletes it (ADR 0009,
+   * decision 10), so it says so first (`keptWarnings`).
    */
-  keptFor?: string;
-  /** Whether changes made offline wait among them, not yet sent, which go too. */
-  notSent?: boolean;
+  kept: KeptAtSignIn;
   /** Opens a page in the phone's browser. */
   openInBrowser: (url: string) => Promise<void>;
 }) {
   const colors = useColors();
   const styles = useStyles();
+  const warnings = keptWarnings(words, kept);
   const [address, setAddress] = useState('');
   const [waiting, setWaiting] = useState(false);
   // The moment between the server's answer and the phone having kept it.
@@ -184,14 +184,14 @@ export function SignInScreen({
             />
           </>
         )}
-        {keptFor && (
+        {warnings.keptFor && (
           <Text testID="kept-for" style={styles.hint}>
-            {filled(words.signIn.keptFor, { name: isolated(shown(keptFor)) })}
+            {warnings.keptFor}
           </Text>
         )}
-        {keptFor && notSent && (
+        {warnings.notSent && (
           <Text testID="not-sent-for" style={[styles.hint, styles.problem]}>
-            {filled(words.signIn.notSentFor, { name: isolated(shown(keptFor)) })}
+            {warnings.notSent}
           </Text>
         )}
       </Centered>

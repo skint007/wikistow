@@ -24,6 +24,9 @@ module.exports = {
     // and `wikistow://checks` opens the checks (docs/mobile.md).
     scheme: 'wikistow',
     plugins: [
+      // Back on Android, past the keyboard where React Native can take it so
+      // (#1632). It decides what `predictiveBackGestureEnabled` otherwise would.
+      './plugins/android-back',
       'expo-web-browser',
       // iOS asks the person before an app first uses Face ID, with this line.
       // The vault key is kept behind it (src/unlock.ts).
@@ -97,7 +100,6 @@ module.exports = {
         backgroundImage: './assets/android-icon-background.png',
         monochromeImage: './assets/android-icon-monochrome.png',
       },
-      predictiveBackGestureEnabled: false,
       // Share to WikiStow (#1046): text and links, and images, one or many,
       // which the app's own module reads (modules/wikistow-share).
       intentFilters: [

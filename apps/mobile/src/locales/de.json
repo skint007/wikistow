@@ -8,7 +8,10 @@
     "inBrowser": "Schließe die Anmeldung in deinem Browser ab.",
     "cancel": "Abbrechen",
     "keptFor": "Dieses Telefon speichert die Seiten von {{name}} für die Offline-Nutzung. Die Anmeldung bei einem anderen Konto löscht sie.",
-    "notSentFor": "Auf diesem Gerät gibt es Änderungen, die {{name}} offline gemacht hat und die noch nicht gespeichert sind. Wenn du dich mit einem anderen Konto anmeldest, werden sie gelöscht."
+    "notSentFor": "Auf diesem Gerät gibt es Änderungen, die {{name}} offline gemacht hat und die noch nicht gespeichert sind. Wenn du dich mit einem anderen Konto anmeldest, werden sie gelöscht.",
+    "notSentUnknown": "Es konnte nicht geprüft werden, ob es auf diesem Gerät offline gemachte Änderungen gibt, die noch nicht gespeichert sind. Wenn du dich mit einem anderen Konto anmeldest, werden sie gelöscht.",
+    "notSentAny": "Auf diesem Gerät gibt es offline gemachte Änderungen, die noch nicht gespeichert sind, aber es konnte nicht gelesen werden, von wem sie sind. Wenn du dich anmeldest, können sie gelöscht werden, auch mit demselben Konto.",
+    "notSentUnknownAny": "Es konnte nicht geprüft werden, ob es auf diesem Gerät offline gemachte Änderungen gibt, die noch nicht gespeichert sind, oder von wem sie sind. Wenn du dich anmeldest, können sie gelöscht werden, auch mit demselben Konto."
   },
   "problem": {
     "address": "Gib die Adresse des Servers ein, zum Beispiel {{example}}.",
@@ -530,6 +533,7 @@
     "deleteOffline": "Es kommt mit allem, was darin ist, in den Papierkorb und bleibt dort 30 Tage. Bis dahin kannst du es aus dem Papierkorb wiederherstellen. Ein öffentlicher Link darauf endet. Du bist offline: Es kommt in den Papierkorb, sobald du wieder online bist.",
     "deleteMade": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg, mit allem, was darin ist.",
     "deleteMadeMoved": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg, mit allem, was darin erstellt wurde. Was du hineinverschoben hast, kommt in den Papierkorb.",
+    "madeHere": "Es wurde auf diesem Gerät erstellt und noch nicht gesendet, daher ist es endgültig weg. Drücke die Schaltfläche noch einmal, um es zu löschen.",
     "deleteButton": "In den Papierkorb",
     "changed": "Jemand hat das geändert, während du gearbeitet hast, deshalb wurde nichts geändert. Sieh es dir noch einmal an.",
     "renameStale": "Jemand hat diesen Ordner inzwischen geändert, deshalb wurde nichts geändert. Speichere noch einmal, um ihn umzubenennen.",
