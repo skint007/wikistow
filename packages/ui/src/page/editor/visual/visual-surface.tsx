@@ -1,5 +1,6 @@
 import {
   defaultValueCtx,
+  editorStateOptionsCtx,
   editorViewCtx,
   EditorStatus,
   parserCtx,
@@ -719,9 +720,10 @@ function Surface({
   /**
    * Bind to `live`'s `body`, or to none: the edit not yet in the old one
    * goes in first. Left `leaving` a session, what it hadn't taken in
-   * yet is given it as text from outside (`onBehind`).
+   * yet is given it as text from outside (`onBehind`). An editor bound as
+   * it's made is bound `from` the text it was made from.
    */
-  const [bind] = useState(() => (next: LiveSource | null, leaving: boolean) => {
+  const [bind] = useState(() => (next: LiveSource | null, leaving: boolean, from?: string) => {
     const was = bound.current;
     if (was?.live === next) return;
     if (was) {
@@ -742,8 +744,10 @@ function Surface({
     // the binding's to take now: it goes in no more.
     changes.current++;
     // Typed since the session took the page's text and before it's bound:
-    // that goes in as the page's text did, so it's in `body` already.
-    if (edited.current) {
+    // that goes in as the page's text did, so it's in `body` already. Not
+    // as the editor is made: `body` may have moved on from the text it was
+    // made from, so the binding puts what was typed in, beside others' changes.
+    if (from === undefined && edited.current) {
       waiting.current?.();
       waiting.current = null;
       surface.report();
@@ -766,6 +770,7 @@ function Surface({
         cantShow: (by, reason) => latest.current.onCantShow?.(by, reason),
         canShow: () => latest.current.onCanShow?.(),
       },
+      from,
     );
     const stops: (() => void)[] = [];
     // Others' bars, drawn again as their carets or the text move.
@@ -845,6 +850,8 @@ function Surface({
   useEditor((root) => {
     const generation = ++made.current;
     const given = text.current;
+    // The document as `given` was read, before anything typed.
+    let read: Node | undefined;
     const next = visualEditor({
       root,
       plugins: [
@@ -891,7 +898,13 @@ function Surface({
           class: 'page-body min-h-full px-4 py-3 outline-none',
         }),
       },
-    }).config((ctx) => ctx.set(defaultValueCtx, withLf(given)));
+    }).config((ctx) => {
+      ctx.set(defaultValueCtx, withLf(given));
+      ctx.set(editorStateOptionsCtx, (options) => {
+        read = options.doc;
+        return options;
+      });
+    });
     next.onStatusChange((status) => {
       if (status === EditorStatus.Created && generation === made.current) {
         editor.current = next;
@@ -899,7 +912,9 @@ function Surface({
           (ctx) => new Writer({ parse: ctx.get(parserCtx), serialize: ctx.get(serializerCtx) }),
         );
         writer.current = write;
-        const doc = docOf(next);
+        // Not the document now: the editor is on the page a moment before
+        // this, and what was typed in it then is an edit (#1660).
+        const doc = read ?? docOf(next);
         origin.current = { markdown: given, doc };
         // Where each block was read from, as Milkdown read the page (`readingSpans`).
         sourceAs(write, doc, given, doc);
@@ -910,7 +925,7 @@ function Surface({
         // Ready for the first edit, written meanwhile.
         else surface.later();
         // In a live session, `body` is what it shows, caught up with by block.
-        bind(latest.current.live ?? null, false);
+        bind(latest.current.live ?? null, false, given);
         // Focus asked for meanwhile, unless the person went elsewhere.
         const free = !document.activeElement || document.activeElement === document.body;
         if (focusing.current && free) surface.focus(focusing.current.at);
