@@ -910,7 +910,7 @@ export async function spaceTree(
     library,
     lost,
   );
-  return library.withQueued(tree, spaceId, entries);
+  return library.withQueued((await ctx.heldChanges?.shown(tree)) ?? tree, spaceId, entries);
 }
 
 /**

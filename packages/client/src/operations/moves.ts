@@ -18,6 +18,7 @@ import {
 } from '@wikistow/contracts';
 import type { z } from 'zod';
 import { requireCurrentPlan, type NewChange } from '../key-versions.ts';
+import { refuseInto } from './held.ts';
 import { sendShareChange } from './share-changes.ts';
 import { ApiError } from '../api/client.ts';
 import { CryptoError } from '../errors.ts';
@@ -365,6 +366,12 @@ export async function moveNode(
   { preview, onProgress }: { preview: MovePreview; onProgress?: Progress },
 ): Promise<void> {
   const { spaceId, nodeId } = preview;
+  await ctx.heldChanges?.refuse([nodeId]);
+  await refuseInto(ctx, spaceId, preview.parentId);
+  // A place among what is there, which an order of it waiting would move.
+  if (preview.position !== undefined) {
+    await ctx.heldChanges?.refuse([preview.parentId ?? spaceId], ['order']);
+  }
   const send = (material: Partial<KeyMaterial>) =>
     ctx.api.call(sharingRoutes.move, {
       params: { spaceId, nodeId },

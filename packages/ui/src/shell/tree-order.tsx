@@ -159,6 +159,7 @@ export async function writePositions(
     waiting(parentId ?? spaceId) !== 'none' ||
     writes.some((write) => waiting(write.nodeId as PageId) !== 'none');
   if (!offline && !waits) {
+    await orderOperations.refusePlacing(ctx, { spaceId, parentId, positions: writes });
     for (let i = 0; i < writes.length; i += BATCH) {
       await orderOperations.arrange(ctx, {
         spaceId,

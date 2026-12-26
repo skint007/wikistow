@@ -15,6 +15,7 @@ import {
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
 import { isolated, shown } from '../pages';
 import { noteActivity } from '../activity';
+import { heldText } from '../publishing';
 import { renameHere, RenameUncertain } from '../rename-page';
 import { showNotice } from './Notice';
 import { space, themed, useColors } from '../theme';
@@ -299,7 +300,7 @@ export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) 
       return reason === null ? null : filled(said_.uncertain, { error: reason });
     }
     if (noAnswer(error)) return filled(words.pages.unreachable, { server: tools.server });
-    return words.trash.failed;
+    return heldText(words, error) ?? words.trash.failed;
   };
 
   if (told) {

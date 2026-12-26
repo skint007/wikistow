@@ -98,6 +98,8 @@ export function useEditorRename({
     const why: DraftOnly | InEditor | null = draftOnly(now, linked) ?? inEditor(handle, now);
     // Over the latest title, as the editor holds it, which may hold changes the heads don't.
     if (handle.title() === title) return titledSo(now, inEditor(handle, now) !== null);
+    // Its publish would be refused, with the title in the draft already.
+    await ctx.heldChanges?.refuse([page.pageId]);
     handle.revise(() => ({ title }));
     // Whatever stops it from here, the title is in the draft already.
     const unpublished = (error: unknown) =>

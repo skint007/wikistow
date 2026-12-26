@@ -14,6 +14,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - A change made offline no longer waits until something else changes, or the app is reloaded, when a proxy in front of the server answered it with a 5xx error of its own in JSON: it is sent again after 30 seconds at the latest. (#1640)
 - Deleting a folder made offline and never sent says that everything in it never sent goes for good, a page moved into it too, and that only what the server already has goes to the trash. On the web and desktop, the button then says **Delete for good**. (#1641)
 - After you replace your keys, unlocking offline while the index of the pages kept for offline use can't be read no longer deletes those pages once you are back online: nothing opens offline until an online unlock has moved them to the new keys. (#1642)
+- When changes made offline can't be read after you replaced your keys, the app says they wait on the device, and holds back what would get ahead of them, such as publishing, moving or deleting the pages they're for, until they can be. It acted as though nothing waited, so a Publish sent later could undo an Unpublish. (#1653)
 
 ## 0.42.0 - 2026-12-25
 

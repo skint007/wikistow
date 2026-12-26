@@ -87,11 +87,21 @@ export const letGoMessage = (words: Words, error: unknown): string =>
 
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : null);
 
+/**
+ * What an action refused for changes this phone keeps but couldn't take up
+ * says (`ChangesHeld`, #1549), or null for any other failure. Told by its
+ * name, as the client's root loads only once libsodium is ready.
+ */
+export const heldText = (words: Words, error: unknown): string | null =>
+  error instanceof Error && error.name === 'ChangesHeld' ? words.offlineChanges.heldFirst : null;
+
 /** Why Publish failed, in the phone's words, as the web says it (`errorMessage`). */
 export function publishMessage(words: Words, error: unknown): string {
   const said = words.pagePublish;
   if (error instanceof LinkedPage) return words.pageLinks.linkedNow;
   if (error instanceof NeedsConnection) return said.needsConnection;
+  const held = heldText(words, error);
+  if (held) return held;
   switch (codeOf(error)) {
     case 'stale-head':
       return said.staleHead;
@@ -143,6 +153,8 @@ export function unpublishMessage(words: Words, error: unknown): string {
   const said = words.pagePublish;
   if (error instanceof NeedsConnection) return said.needsConnection;
   if (error instanceof PublishFirst) return words.pagePublish.sendsFirst;
+  const held = heldText(words, error);
+  if (held) return held;
   switch (codeOf(error)) {
     case 'stale-head':
       return said.unpublishStale;

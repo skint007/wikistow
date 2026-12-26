@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "OK",
+    "held": "Endringer gjort frakoblet venter på denne enheten, men kan ikke leses akkurat nå.",
+    "heldHow": "For å prøve igjen, lås hvelvet og lås det opp mens du er tilkoblet. Inntil da er det noe som ikke kan gjøres med sidene og mappene de gjelder, som å publisere, flytte eller slette dem.",
+    "heldFirst": "En endring gjort frakoblet venter her og kan ikke leses akkurat nå. Den må sendes først. Lås hvelvet og lås det opp mens du er tilkoblet for å prøve igjen.",
     "goneNewPage": "Mappen dette ble laget i, ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
     "goneFolder": "Mappen dette ble laget i, ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
     "goneRename": "Denne mappen ble slettet, eller du mistet tilgangen til den, mens du var frakoblet, så den fikk ikke nytt navn.",

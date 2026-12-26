@@ -110,6 +110,8 @@ export * as queueOperations from './operations/queue.ts';
 export * as pageMerge from './merge/index.ts';
 export * from './operations/page-writer.ts';
 export {
+  ChangesHeld,
+  HeldChanges,
   QueueClosed,
   PublishSending,
   DropsForGood,

@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "OK",
+    "held": "Offline gemachte Änderungen warten auf diesem Gerät, können aber gerade nicht gelesen werden.",
+    "heldHow": "Um es erneut zu versuchen, sperre den Tresor und entsperre ihn, während du online bist. Bis dahin geht manches mit den betroffenen Seiten und Ordnern nicht, etwa sie zu veröffentlichen, zu verschieben oder zu löschen.",
+    "heldFirst": "Eine offline gemachte Änderung wartet hier und kann gerade nicht gelesen werden. Sie muss zuerst gesendet werden. Sperre den Tresor und entsperre ihn, während du online bist, um es erneut zu versuchen.",
     "goneNewPage": "Der Ordner, in dem das erstellt wurde, wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
     "goneFolder": "Der Ordner, in dem das erstellt wurde, wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
     "goneRename": "Dieser Ordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde er nicht umbenannt.",

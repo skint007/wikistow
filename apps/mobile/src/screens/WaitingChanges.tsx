@@ -266,6 +266,40 @@ export async function saveAsNew(
 }
 
 /**
+ * Says that changes made offline wait on this phone and this session can't
+ * read them, as the web's note does (`HeldChanges`, #1549).
+ */
+function HeldChanges({
+  held,
+  words,
+}: {
+  held: NonNullable<PagesTools['ctx']['heldChanges']>;
+  words: Words;
+}) {
+  const styles = useStyles();
+  const [waits, setWaits] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    void held.count().then(
+      (count) => !gone && setWaits(count > 0),
+      // A queue that can't be listed may hold some.
+      () => !gone && setWaits(true),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [held]);
+  if (!waits) return null;
+  return (
+    <View style={styles.card} testID="changes-held">
+      <Text style={styles.label}>{words.edit.changesHere}</Text>
+      <Text style={styles.title}>{words.offlineChanges.held}</Text>
+      <Text style={styles.detail}>{words.offlineChanges.heldHow}</Text>
+    </View>
+  );
+}
+
+/**
  * The changes made on this phone that wait to be sent, under You, as the
  * web's offline note lists them (#1286): every kind the phone makes, a
  * page's text, a page or folder made here, a folder's rename, a delete, a
@@ -311,6 +345,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
     () => changeRows(library.offlineChanges, words, entries),
     [library, words, entries],
   );
+  if (ctx.heldChanges) return <HeldChanges held={ctx.heldChanges} words={words} />;
   // A question still open stays, its list gone or not, until answered.
   if (!queue || rows.length === 0) return confirm;
   const key = (entry: QueueEntry) => ({ kind: entry.kind, id: entry.id });

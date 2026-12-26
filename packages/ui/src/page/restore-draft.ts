@@ -147,6 +147,8 @@ export function useRestoreAsDraft(
         throw error;
       }
     };
+    // Refused either way, so before the draft view leaves its session for it.
+    await ctx.heldChanges?.refuse([page.pageId]);
     // In the session already: the draft view goes on, everyone seeing it.
     const went = (await restoreLive?.(write)) ?? false;
     if (refused) throw (refused as { error: unknown }).error;
