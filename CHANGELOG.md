@@ -11,7 +11,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - On the phone, deleting a page or folder made offline and never sent asks again, saying it goes for good, if it first said the trash because the phone couldn't list its unsent changes. (#1633)
 - On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1634)
 - On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#1638)
-- Sign out counts the changes waiting on this device after saving what you typed just before, so it warns about that too. Sign out on this computer, in the desktop app, now saves it first as well. If you say no, the vault stays open. (#PRNUM)
+- Sign out counts the changes waiting on this device after saving what you typed just before, so it warns about that too. Sign out on this computer, in the desktop app, now saves it first as well. If you say no, the vault stays open. (#1659)
 
 ## 0.42.0 - 2026-12-25
 
