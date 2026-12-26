@@ -55,6 +55,7 @@ function keptWith(space: KeptSpace, bases: Map<PageId, string> = new Map()) {
     closed: false,
     space: (id: SpaceId) => spaces.get(id),
     keepSpace: async (id: SpaceId, written: KeptSpace) => void spaces.set(id, written),
+    dropSpace: async (id: SpaceId) => void spaces.delete(id),
     // The versions changes waiting on this phone are based on.
     queue: { bases: async () => bases },
     store: { exclusive: inTurn(), queueExclusive: inTurn() },
@@ -572,5 +573,48 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     land();
     await Promise.all([refused, newer]);
     expect(kept.space(page.spaceId)?.tree.pages.map((each) => each.id)).toEqual([other.id]);
+  });
+
+  it('brings no space back that the keeper lets go of meanwhile (#1608)', async () => {
+    const { kept, ctx, page, tree } = await keptPage();
+    const listing = (listed: () => typeof tree | null) =>
+      keptOperations.keep(ctx, {
+        scope: 'every',
+        spaces: [page.spaceId],
+        source: {
+          spaces: () => Promise.reject(new Error('Not asked')),
+          tree: () => listedNow(async () => listed()),
+          versions: async () => new Map(),
+          blob: () => Promise.reject(new Error('Not asked')),
+        },
+      });
+    // The refusal's write is under way as the keeper finds the space closed.
+    const write = kept.store.items.write.bind(kept.store.items);
+    let land = () => {};
+    const landing = new Promise<void>((resolve) => (land = resolve));
+    let first = true;
+    kept.store.items.write = async (name, sealed) => {
+      if (first) {
+        first = false;
+        await landing;
+      }
+      return write(name, sealed);
+    };
+    const refused = keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    const closed = listing(() => null);
+    // Long enough for a drop that doesn't wait for the write before.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    land();
+    await Promise.all([refused, closed]);
+    expect(kept.spaceIds()).toEqual([]);
+    // Nor another answer after, or for the next session, from the index as written.
+    await keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    await kept.reload();
+    expect(kept.spaceIds()).toEqual([]);
+
+    // Given back, it is kept again as listed.
+    await listing(() => ({ ...tree }));
+    await kept.reload();
+    expect(kept.space(page.spaceId)?.tree.pages.map((each) => each.id)).toEqual([page.pageId]);
   });
 });
