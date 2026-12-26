@@ -17,18 +17,17 @@ import { z } from 'zod';
 import { desktop } from '../desktop';
 import { readWikilinks } from '../page/page-reader';
 import { livePageHeld, onLivePageReleased } from '../page/live/live-lock';
+import { PLAIN } from '../vault/store';
 import { connection, useConnection } from './connection';
 import { contentChanged } from './content-changed';
 import { keepChanged, pageOpened } from './keeper';
 import {
   invalidateAfresh,
   pageQuery,
-  queueKey,
   queueOf,
   searchIndexChanged,
   trashQuery,
   treeQuery,
-  treesUnread,
 } from './queries';
 
 // Changes made offline (ADR 0009, decision 7), as the app makes, follows and sends them.
@@ -58,35 +57,16 @@ const READ_AGAIN_MS = 5_000;
  * fails, on the desktop too, leaves the last list (#1600): the queue is
  * never taken for empty, as what waits would then be deleted or published
  * over. It is read again until a read works, as the list left may show a
- * change sent or discarded since. Once one works, the trees that loaded
- * without the queue load again (`treesUnread`).
+ * change sent or discarded since.
  */
 export const queueQuery = (ctx: ClientContext) =>
   queryOptions({
-    queryKey: queueKey,
-    queryFn: async ({ client }) => {
-      const entries = (await queueOf(ctx)?.entriesOrFail()) ?? [];
-      for (const spaceId of treesUnread(ctx)) void readTreeAgain(client, ctx, spaceId);
-      return entries;
-    },
+    queryKey: [PLAIN, 'queue'],
+    queryFn: async () => (await queueOf(ctx)?.entriesOrFail()) ?? [],
     // Loaded again whenever the queue changes, here or in another tab.
     staleTime: Infinity,
     refetchInterval: (query) => (query.state.status === 'error' ? READ_AGAIN_MS : false),
   });
-
-/**
- * Load again a tree that loaded while the queue couldn't be listed. A load
- * already running is never cancelled, which would fail whoever awaits it
- * (#1606): it may read the queue, and if it didn't, another follows it.
- */
-async function readTreeAgain(queryClient: QueryClient, ctx: ClientContext, spaceId: SpaceId) {
-  const { queryKey } = treeQuery(ctx, spaceId);
-  const running = queryClient.isFetching({ queryKey }) > 0;
-  await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
-  if (running && treesUnread(ctx).includes(spaceId)) {
-    await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
-  }
-}
 
 /**
  * Discard mine, for a draft view whose change waits here: only the version
