@@ -20,13 +20,17 @@ export class ModalTurn {
     this.#next = null;
   }
 
-  /** `show` a question: now, or once the one closing has gone, the last asked only. */
-  open(show: () => void) {
-    if (this.#closing) this.#next = show;
+  /**
+   * `show` a question, in place of any waiting: now, or, for one that
+   * `follows` the last, once that has gone.
+   */
+  open(show: () => void, follows: boolean) {
+    this.#next = null;
+    if (follows && this.#closing) this.#next = show;
     else show();
   }
 
-  /** It has gone (`onDismiss`): what waited shows. */
+  /** It has gone (`onDismiss`), or was taken off the screen, which says nothing: what waited shows. */
   dismissed() {
     this.#up = false;
     this.#closing = false;

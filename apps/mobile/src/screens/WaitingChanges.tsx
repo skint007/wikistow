@@ -67,8 +67,9 @@ export type AskOption = { label: string; on: boolean };
 /**
  * Ask whether to go on, with `title` and `message`, `go` saying yes (`keep`
  * no): true to go on. With `option`, a switch beside it, whose choice is
- * written into it. `settleMs`: how long its buttons wait before they take a
- * tap, for one asked straight after another (`useConfirm`'s otherwise).
+ * written into it. `follows`: asked straight after another was answered: on
+ * iOS it waits until that has gone (`ModalTurn`), and its buttons wait
+ * `SETTLE_MS` before they take a tap.
  */
 export type Ask = (
   title: string,
@@ -76,7 +77,7 @@ export type Ask = (
   go: string,
   keep?: string,
   option?: AskOption,
-  settleMs?: number,
+  follows?: boolean,
 ) => Promise<boolean>;
 
 /** How long a question that takes another's place waits, so a double tap can't answer both. */
@@ -103,13 +104,12 @@ export function useConfirm(
     go: string;
     keep?: string;
     option?: AskOption;
-    settleMs?: number;
+    follows: boolean;
     resolve: (go: boolean) => void;
   } | null>(null);
   const [optionOn, setOptionOn] = useState(false);
   const asked = useRef(0);
   const open = useRef<((go: boolean) => void) | null>(null);
-  // Asked while the last one still closes, it waits for it on iOS (`ModalTurn`).
   const turn = useRef<ModalTurn>(null);
   turn.current ??= new ModalTurn();
   // Gone, a question asked after is no at once: nobody could answer it.
@@ -122,7 +122,7 @@ export function useConfirm(
     };
   }, []);
   const ask = useCallback<Ask>(
-    (title, message, go, keep, option, settles) =>
+    (title, message, go, keep, option, follows = false) =>
       new Promise<boolean>((resolve) => {
         if (!mounted.current) return resolve(false);
         open.current?.(false);
@@ -138,10 +138,10 @@ export function useConfirm(
             go,
             ...(keep !== undefined && { keep }),
             ...(option !== undefined && { option }),
-            ...(settles !== undefined && { settleMs: settles }),
+            follows,
             resolve,
           });
-        });
+        }, follows);
       }),
     [],
   );
@@ -155,15 +155,7 @@ export function useConfirm(
     setAsking(null);
   };
   const element = (
-    <Modal
-      visible={asking !== null}
-      transparent
-      animationType="fade"
-      onRequestClose={() => answer(false)}
-      // Only iOS says when it has gone, so only there does one wait for it.
-      onShow={Platform.OS === 'ios' ? () => turn.current?.shown() : undefined}
-      onDismiss={() => turn.current?.dismissed()}
-    >
+    <QuestionModal visible={asking !== null} turn={turn.current} close={() => answer(false)}>
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="confirm">
           {/* However long the names or files it holds: the choices stay in reach. */}
@@ -186,12 +178,12 @@ export function useConfirm(
             key={asking?.id ?? 0}
             keep={asking?.keep ?? words.edit.cancel}
             go={asking?.go ?? ''}
-            settleMs={asking?.settleMs ?? settleMs}
+            settleMs={asking?.follows ? SETTLE_MS : settleMs}
             answer={answer}
           />
         </View>
       </View>
-    </Modal>
+    </QuestionModal>
   );
   // Gone unanswered, as when what it asks about was taken away: no.
   const cancel = useCallback(() => {
@@ -201,6 +193,35 @@ export function useConfirm(
     setAsking(null);
   }, []);
   return [element, ask, cancel];
+}
+
+/** The window a question is asked in, telling `turn` when it opens and goes. */
+function QuestionModal({
+  visible,
+  turn,
+  close,
+  children,
+}: {
+  visible: boolean;
+  turn: ModalTurn;
+  close: () => void;
+  children: ReactNode;
+}) {
+  // Taken away with what it was drawn in, it has gone with no `onDismiss`.
+  useEffect(() => () => turn.dismissed(), [turn]);
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={close}
+      // Only iOS says when it has gone, so only there does one wait for it.
+      onShow={Platform.OS === 'ios' ? () => turn.shown() : undefined}
+      onDismiss={() => turn.dismissed()}
+    >
+      {children}
+    </Modal>
+  );
 }
 
 /** A question's two answers: drawn afresh for each, taking no tap for `settleMs` first. */

@@ -4,7 +4,11 @@ import { ModalTurn } from '../src/modal-turn.ts';
 function turn() {
   const shows: string[] = [];
   const modal = new ModalTurn();
-  return { modal, shows, ask: (name: string) => modal.open(() => shows.push(name)) };
+  return {
+    modal,
+    shows,
+    ask: (name: string, follows = true) => modal.open(() => shows.push(name), follows),
+  };
 }
 
 describe('a question asked after another', () => {
@@ -54,6 +58,17 @@ describe('a question asked after another', () => {
     modal.closes();
     ask('four');
     modal.closes();
+    modal.dismissed();
+    expect(shows).toEqual(['one', 'three']);
+  });
+
+  it('shows one that doesn’t follow at once, in place of one waiting', () => {
+    const { modal, shows, ask } = turn();
+    ask('one');
+    modal.shown();
+    modal.closes();
+    ask('two');
+    ask('three', false);
     modal.dismissed();
     expect(shows).toEqual(['one', 'three']);
   });

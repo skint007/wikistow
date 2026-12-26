@@ -28,7 +28,6 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
 vi.mock('../src/screens/ManageSheet', () => ({ useManage: () => manage.now }));
-vi.mock('../src/screens/WaitingChanges', () => ({ SETTLE_MS: 600 }));
 vi.mock('../src/screens/Notice', () => ({ showNotice: () => {} }));
 vi.mock('../src/screens/TrashScreen', () => ({ inTrash: async () => true }));
 vi.mock('../src/screens/PagesTab', () => ({
@@ -105,9 +104,11 @@ async function deletePage(
   answers: readonly ((message: string) => boolean)[],
 ): Promise<string[]> {
   const asked: string[] = [];
-  const ask: Ask = async (_title, message, go) => {
+  const ask: Ask = async (_title, message, go, _keep, _option, follows) => {
     const answer = answers[asked.length];
     asked.push(`${message} [${go}]`);
+    // One after another says so, so it waits for the last to go (`Ask`).
+    expect(follows ?? false).toBe(asked.length > 1);
     if (!answer) throw new Error(`Asked again: ${message}`);
     return answer(message);
   };

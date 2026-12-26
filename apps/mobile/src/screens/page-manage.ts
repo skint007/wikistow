@@ -11,7 +11,6 @@ import { filled, type Words } from '../words';
 import { useManage } from './ManageSheet';
 import * as act from './node-actions';
 import type { PageShown } from './PageActions';
-import { SETTLE_MS } from './WaitingChanges';
 import { titleTrust } from '../trust-checked';
 
 const heldText = (words: Words, held: Held | null) =>
@@ -183,7 +182,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                     words.trash.deleteForGood,
                     undefined,
                     undefined,
-                    SETTLE_MS,
+                    true,
                   );
                   if (!agreed) return;
                   await remove(true);
