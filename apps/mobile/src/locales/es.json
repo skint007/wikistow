@@ -159,7 +159,6 @@
   "keep": {
     "title": "Sin conexión y búsqueda",
     "name": "Guardar sin conexión",
-    "explanation": "Todas las páginas, o solo las que abres aquí. Las páginas siguen legibles en este dispositivo después de que alguien te quite el acceso, hasta que la app vuelva a estar en línea.",
     "every": "Todas las páginas",
     "opened": "Las páginas que abro",
     "everyState": "Todas las páginas que puedes abrir",
@@ -660,12 +659,12 @@
   "vaultKeys": {
     "title": "Bóveda y claves",
     "idle": "Bloquear por inactividad",
-    "idleNote": "Bloquea la bóveda cuando nadie usa WikiStow. Lo que escribes se guarda antes.",
+    "idleNote": "Bloquea la bóveda cuando nadie usa WikiStow.",
     "idleOff": "Desactivado",
     "idleMinutes": "{{number}} minutos",
     "idleHour": "1 hora",
     "background": "Bloquear al salir de la app",
-    "backgroundNote": "Bloquea tu bóveda cada vez que cambias a otra app o bloqueas el teléfono. Lo que escribes se guarda antes.",
+    "backgroundNote": "Bloquea tu bóveda cada vez que cambias a otra app o bloqueas el teléfono.",
     "choiceNotKept": "Este teléfono no pudo guardar esa elección. Vuelve a intentarlo.",
     "passphrase": "Frase de contraseña",
     "passphraseState": "Tus claves y tu clave de recuperación no cambian",

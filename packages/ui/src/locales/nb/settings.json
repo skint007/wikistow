@@ -116,7 +116,7 @@
     },
     "lock-when-idle": {
       "name": "Lås ved inaktivitet",
-      "explanation": "Låser hvelvet når ingen bruker WikiStow. Det du skriver, lagres først.",
+      "explanation": "Låser hvelvet når ingen bruker WikiStow.",
       "words": "tidsavbrudd automatisk lås inaktiv"
     },
     "remember-unlock": {

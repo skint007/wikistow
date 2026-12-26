@@ -159,7 +159,6 @@
   "keep": {
     "title": "Offline e busca",
     "name": "Manter para uso offline",
-    "explanation": "Todas as páginas, ou só as que você abre aqui. As páginas continuam legíveis neste dispositivo depois que alguém remove seu acesso, até o app voltar a ficar online.",
     "every": "Todas as páginas",
     "opened": "Páginas que eu abro",
     "everyState": "Todas as páginas que você pode abrir",
@@ -660,12 +659,12 @@
   "vaultKeys": {
     "title": "Cofre e chaves",
     "idle": "Bloquear quando inativo",
-    "idleNote": "Bloqueia o cofre quando ninguém está usando o WikiStow. O que você digita é salvo antes.",
+    "idleNote": "Bloqueia o cofre quando ninguém está usando o WikiStow.",
     "idleOff": "Desativado",
     "idleMinutes": "{{number}} minutos",
     "idleHour": "1 hora",
     "background": "Bloquear ao sair do app",
-    "backgroundNote": "Bloqueia seu cofre sempre que você muda para outro app ou bloqueia o celular. O que você digita é salvo antes.",
+    "backgroundNote": "Bloqueia seu cofre sempre que você muda para outro app ou bloqueia o celular.",
     "choiceNotKept": "Este celular não conseguiu guardar essa escolha. Tente de novo.",
     "passphrase": "Frase secreta",
     "passphraseState": "Suas chaves e sua chave de recuperação continuam as mesmas",

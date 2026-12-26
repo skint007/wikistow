@@ -116,7 +116,7 @@
     },
     "lock-when-idle": {
       "name": "闲置时锁定",
-      "explanation": "没有人使用 WikiStow 时锁定保险库。输入的内容会先保存。",
+      "explanation": "没有人使用 WikiStow 时锁定保险库。",
       "words": "超时 自动锁定 闲置"
     },
     "remember-unlock": {

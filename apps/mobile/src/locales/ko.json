@@ -159,7 +159,6 @@
   "keep": {
     "title": "오프라인과 검색",
     "name": "오프라인용으로 보관",
-    "explanation": "모든 페이지 또는 여기서 연 페이지만 보관합니다. 누군가 내 접근 권한을 없애도 앱이 다시 온라인이 될 때까지 이 기기에서 페이지를 읽을 수 있습니다.",
     "every": "모든 페이지",
     "opened": "내가 연 페이지",
     "everyState": "열 수 있는 모든 페이지",
@@ -660,12 +659,12 @@
   "vaultKeys": {
     "title": "보관함과 키",
     "idle": "사용하지 않을 때 잠금",
-    "idleNote": "아무도 WikiStow를 사용하지 않으면 보관함을 잠급니다. 입력 중인 내용은 먼저 저장됩니다.",
+    "idleNote": "아무도 WikiStow를 사용하지 않으면 보관함을 잠급니다.",
     "idleOff": "끔",
     "idleMinutes": "{{number}}분",
     "idleHour": "1시간",
     "background": "앱을 나가면 잠그기",
-    "backgroundNote": "다른 앱으로 전환하거나 휴대폰을 잠글 때마다 보관함을 잠급니다. 입력한 내용은 먼저 저장됩니다.",
+    "backgroundNote": "다른 앱으로 전환하거나 휴대폰을 잠글 때마다 보관함을 잠급니다.",
     "choiceNotKept": "이 휴대폰에 그 선택을 저장하지 못했습니다. 다시 시도하세요.",
     "passphrase": "암호 문구",
     "passphraseState": "키와 복구 키는 그대로입니다",

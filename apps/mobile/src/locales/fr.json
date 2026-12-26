@@ -159,7 +159,6 @@
   "keep": {
     "title": "Hors ligne et recherche",
     "name": "Garder hors ligne",
-    "explanation": "Toutes les pages, ou seulement celles que vous ouvrez ici. Les pages restent lisibles sur cet appareil après qu’on vous en a retiré l’accès, jusqu’à ce que l’application soit de nouveau en ligne.",
     "every": "Toutes les pages",
     "opened": "Pages que j’ouvre",
     "everyState": "Toutes les pages que vous pouvez ouvrir",
@@ -660,12 +659,12 @@
   "vaultKeys": {
     "title": "Coffre et clés",
     "idle": "Verrouiller en cas d’inactivité",
-    "idleNote": "Verrouille le coffre quand personne n’utilise WikiStow. Ce que vous tapez est enregistré d’abord.",
+    "idleNote": "Verrouille le coffre quand personne n’utilise WikiStow.",
     "idleOff": "Désactivé",
     "idleMinutes": "{{number}} minutes",
     "idleHour": "1 heure",
     "background": "Verrouiller en quittant l’application",
-    "backgroundNote": "Verrouille votre coffre chaque fois que vous passez à une autre application ou verrouillez le téléphone. Ce que vous tapez est enregistré avant.",
+    "backgroundNote": "Verrouille votre coffre chaque fois que vous passez à une autre application ou verrouillez le téléphone.",
     "choiceNotKept": "Ce téléphone n’a pas pu garder ce choix. Réessayez.",
     "passphrase": "Phrase secrète",
     "passphraseState": "Vos clés et votre clé de récupération restent les mêmes",

@@ -116,7 +116,7 @@
     },
     "lock-when-idle": {
       "name": "Bei Inaktivität sperren",
-      "explanation": "Sperrt den Tresor, wenn niemand WikiStow verwendet. Was du tippst, wird vorher gespeichert.",
+      "explanation": "Sperrt den Tresor, wenn niemand WikiStow verwendet.",
       "words": "zeitlimit automatisch sperre inaktiv"
     },
     "remember-unlock": {
