@@ -23,8 +23,6 @@ const listeners = new Set<() => void>();
 // Each URL made for decrypted bytes, and its bytes, so they can be copied without fetching it.
 const blobUrls = new Map<string, Blob>();
 const lockGuards = new Set<LockGuard>();
-// The guards each lock under way runs, which take in the ones added meanwhile.
-const locking = new Set<LockGuard[]>();
 let queryClient: QueryClient | null = null;
 // Counts locks, so work started before one can tell it happened.
 let epoch = 0;
@@ -167,33 +165,30 @@ export const vaultStore = {
       limit,
     }: { forget?: boolean; goOn?: () => Promise<boolean>; limit?: LockLimit } = {},
   ): Promise<boolean> {
-    // Every guard there is from now until it locks: a page left meanwhile may
-    // still hold what it couldn't save, and one opened meanwhile is asked too.
-    const due = [...lockGuards];
-    locking.add(due);
-    try {
-      // Asked once: a save that hangs may hold up more than one guard.
+    // Every guard there is as it begins, then those of pages opened while it
+    // waited and still open, until none is left that never ran (#1621).
+    const ran = new Set<LockGuard>();
+    let due = [...lockGuards];
+    do {
+      // Asked once for them all: a save that hangs may hold up more than one.
       let goesWithout = false;
-      let done = 0;
-      do {
-        for (; done < due.length; done++) {
-          const answer = await answerOf(due[done]!, ask, limit);
-          if (answer === 'late' && !goesWithout) goesWithout = ask(limit!.question());
-          if (!answer || (answer === 'late' && !goesWithout)) return false;
-        }
-        if (!(await goOn())) return false;
-        // A page opened during `goOn` saves too, and then it is asked again.
-      } while (done < due.length);
-    } finally {
-      locking.delete(due);
-    }
+      for (const guard of due) {
+        ran.add(guard);
+        const answer = await answerOf(guard, ask, limit);
+        if (answer === 'late' && !goesWithout) goesWithout = ask(limit!.question());
+        if (!answer || (answer === 'late' && !goesWithout)) return false;
+      }
+      due = [...lockGuards].filter((guard) => !ran.has(guard));
+      if (due.length > 0) continue;
+      if (!(await goOn())) return false;
+      due = [...lockGuards].filter((guard) => !ran.has(guard));
+    } while (due.length > 0);
     vaultStore.lock({ forget });
     return true;
   },
   /** Run `guard` before each requested lock until the returned function is called. */
   guardLock(guard: LockGuard): () => void {
     lockGuards.add(guard);
-    for (const due of locking) due.push(guard);
     return () => {
       lockGuards.delete(guard);
     };
