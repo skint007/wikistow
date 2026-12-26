@@ -120,7 +120,7 @@ export type PagesApp = {
 /** Whether `page` has a change waiting on this device, which would come after a save as a conflict. */
 export const waitingHere = async (ctx: ClientContext, pageId: string): Promise<boolean> =>
   ctx.heldChanges
-    ? ctx.heldChanges.holds(pageId)
+    ? ctx.heldChanges.holds([pageId])
     : !!(await ctx.keptContent?.queue.entry(PageId.parse(pageId)).catch(() => null));
 
 /**

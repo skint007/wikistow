@@ -836,9 +836,9 @@ export class HeldChanges {
     return queuedChanges(this.#store);
   }
 
-  /** Whether a change to `id` waits, or may, for a caller that says so itself. */
-  holds(id: string): Promise<boolean> {
-    return this.refuse([id]).then(
+  /** Whether `refuse` would, for a caller that says so itself, or goes on. */
+  holds(ids: readonly string[], kinds?: readonly QueueEntry['kind'][]): Promise<boolean> {
+    return this.refuse(ids, kinds).then(
       () => false,
       () => true,
     );

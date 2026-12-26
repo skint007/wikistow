@@ -35,11 +35,14 @@ const other = newId(FolderId);
 // A folder whose delete waits, and one in it.
 const going = newId(FolderId);
 const inside = newId(FolderId);
+// A folder whose move waits, into the one whose delete does.
+const movedIn = newId(FolderId);
 const [queued, moved, free] = [newId(PageId), newId(PageId), newId(PageId)];
 
 /**
  * A session under a second key, whose device keeps a Publish of `queued`, a
- * move of `moved`, an order of `folderId` and a delete of `going`, queued under the first. With
+ * move of `moved`, an order of `folderId`, a move of `movedIn` into `going` and a
+ * delete of `going`, queued under the first. With
  * `held`, its storage fails as they are sealed again.
  */
 async function opened({ held = true, unlisted = false } = {}) {
@@ -59,6 +62,7 @@ async function opened({ held = true, unlisted = false } = {}) {
     name: 'Folder',
     positions: [{ nodeId: free, position: 'a0' as Position }],
   });
+  await before.queue.move({ spaceId, id: movedIn, node: 'folder', name: 'In', parentId: going });
   await before.queue.delete({ spaceId, id: going, node: 'folder', name: 'Going' });
   const read = store.queue.read.bind(store.queue);
   if (held) {
@@ -75,7 +79,7 @@ async function opened({ held = true, unlisted = false } = {}) {
   // Only what a delete reads of the space's tree, given as parsed.
   const tree = {
     folders: [
-      ...[folderId, other, going].map((id) => ({ id, parentId: null })),
+      ...[folderId, other, going, movedIn].map((id) => ({ id, parentId: null })),
       { id: inside, parentId: going },
     ],
     pages: [queued, moved, free].map((id) => ({ id, parentId: folderId })),
@@ -159,9 +163,9 @@ describe('a session that couldn’t take up the changes waiting on its device (#
   it('says how many wait, and leaves them for the next session', async () => {
     const { ctx, store, read } = await opened();
     expect(ctx.keptContent).toBeUndefined();
-    expect(await ctx.heldChanges?.count()).toBe(4);
+    expect(await ctx.heldChanges?.count()).toBe(5);
     store.queue.read = read;
-    expect((await store.queue.list()).length).toBe(4);
+    expect((await store.queue.list()).length).toBe(5);
   });
 
   for (const [name, act] of Object.entries(actions)) {
@@ -225,6 +229,7 @@ describe('a session that couldn’t take up the changes waiting on its device (#
       const session = await opened();
       expect(await outcome(session, act(session.ctx, going))).toBe('held');
       expect(await outcome(session, act(session.ctx, inside))).toBe('held');
+      expect(await outcome(session, act(session.ctx, movedIn))).toBe('held');
       expect(await outcome(session, act(session.ctx, other))).toBe('sent');
     });
   }

@@ -642,7 +642,7 @@ function Messages({
         live: () => live(tools),
         waiting: async () => {
           const queue = tools.ctx.keptContent?.queue;
-          if (!queue) return (await tools.ctx.heldChanges?.holds(pageId)) ? 1 : 0;
+          if (!queue) return (await tools.ctx.heldChanges?.holds([pageId])) ? 1 : 0;
           const waiting = await queue.waitingNow(pageId).catch(() => null);
           return waiting === null ? null : waiting.length;
         },

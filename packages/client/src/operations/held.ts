@@ -9,7 +9,8 @@ const treeOf = (ctx: ClientContext, spaceId: SpaceId) =>
 /**
  * Putting something new into `parentId`, or moving it there: refused while a
  * delete of that folder, or of one above it, waits, which would take it to
- * the trash too. The queue would show the folder as gone.
+ * the trash too, or while one of them may move into a folder whose delete
+ * waits. The queue would show the folder as gone.
  */
 export async function refuseInto(
   ctx: ClientContext,
@@ -28,6 +29,14 @@ export async function refuseInto(
     id = above.get(id) ?? null;
   }
   await ctx.heldChanges.refuse([...path], ['delete']);
+  // Where a move waiting takes one of them can't be told: it may be into a
+  // folder whose delete goes after it.
+  if (await ctx.heldChanges.holds([...path], ['move'])) {
+    await ctx.heldChanges.refuse(
+      folders.map((folder) => folder.id),
+      ['delete'],
+    );
+  }
 }
 
 /**

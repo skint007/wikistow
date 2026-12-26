@@ -204,7 +204,7 @@ export async function saveOpenDraft(pageId: PageId): Promise<string | null> {
     waiting: waitingOf(entries ?? []),
   });
   if (!now.allowed) return now.hint;
-  const held = vault.status === 'unlocked' && (await vault.ctx.heldChanges?.holds(pageId));
+  const held = vault.status === 'unlocked' && (await vault.ctx.heldChanges?.holds([pageId]));
   return held ? errorMessage(new ChangesHeld()) : null;
 }
 
