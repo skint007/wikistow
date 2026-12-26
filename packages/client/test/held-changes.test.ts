@@ -234,6 +234,21 @@ describe('a session that couldn’t take up the changes waiting on its device (#
     expect(await outcome(session, copyInto(session.ctx, folderId, [free]))).toBe('held');
   });
 
+  it('shows a space without what a waiting delete takes, as a queue it could read would', async () => {
+    const { ctx, store } = await opened();
+    const node = (id: string, parentId: string | null) => ({ id, parentId });
+    const tree = {
+      folders: [node(other, null), node(going, null), node(inside, going)],
+      pages: [node(free, inside), node(queued, going), node(moved, null)],
+    } as unknown as Parameters<NonNullable<typeof ctx.heldChanges>['shown']>[0];
+    const shown = await ctx.heldChanges!.shown(tree);
+    expect(shown.folders.map(({ id }) => id)).toEqual([other]);
+    expect(shown.pages.map(({ id }) => id)).toEqual([moved]);
+    // As the server has it, where what waits can't be told.
+    store.queue.list = () => Promise.reject(new Error('The folder is held'));
+    expect(await ctx.heldChanges!.shown(tree)).toBe(tree);
+  });
+
   it('refuses to turn on a public link while a Publish waits, which it would stop', async () => {
     const session = await opened();
     expect(await outcome(session, publicLinkOperations.turnOn(session.ctx, queued))).toBe('held');

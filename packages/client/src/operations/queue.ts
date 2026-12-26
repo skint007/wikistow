@@ -804,7 +804,8 @@ export class QueueReadFailed extends Error {
 
 /**
  * Changes made offline wait on this device, but this session couldn't take
- * them up (`HeldChanges`), and what was asked would go ahead of one. Nothing went.
+ * them up (`HeldChanges`), and what was asked would go ahead of one. The
+ * operation refused sent nothing.
  */
 export class ChangesHeld extends Error {
   constructor(options?: ErrorOptions) {
@@ -854,6 +855,39 @@ export class HeldChanges {
       kinds.some((kind) => this.#sealers.some((by) => waiting.has(entryNameOf(by, kind, id)))),
     );
     if (held) throw new ChangesHeld();
+  }
+
+  /**
+   * `tree`, a space's as loaded, without what a waiting delete takes, as
+   * `withQueued` shows it, so nobody goes on working in what then goes to the
+   * trash. As it is where the queue can't be listed.
+   */
+  async shown(tree: Tree): Promise<Tree> {
+    const waiting = await this.#names().catch(() => null);
+    if (!waiting || waiting.size === 0) return tree;
+    const parents = new Map<string, string | null>(
+      tree.folders.map((folder) => [folder.id, folder.parentId]),
+    );
+    const known = new Map<string, boolean>();
+    const goes = (id: string): boolean => {
+      const before = known.get(id);
+      if (before !== undefined) return before;
+      // Set first, so folders that go round in a loop end.
+      known.set(id, false);
+      const above = parents.get(id) ?? null;
+      const gone =
+        this.#sealers.some((by) => waiting.has(entryNameOf(by, 'delete', id))) ||
+        (above !== null && goes(above));
+      known.set(id, gone);
+      return gone;
+    };
+    return {
+      ...tree,
+      folders: tree.folders.filter((folder) => !goes(folder.id)),
+      pages: tree.pages.filter(
+        (page) => !goes(page.id) && !(page.parentId !== null && goes(page.parentId)),
+      ),
+    };
   }
 
   async #names(): Promise<ReadonlySet<string>> {

@@ -150,7 +150,8 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
         ),
         queued(ctx),
       ]);
-      return queueOperations.withQueued(tree, spaceId, entries);
+      const shown = (await ctx.heldChanges?.shown(tree)) ?? tree;
+      return queueOperations.withQueued(shown, spaceId, entries);
     },
   });
 

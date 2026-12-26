@@ -634,6 +634,8 @@ export async function landWhereDropped(
   },
 ): Promise<Landed | undefined> {
   if (before === undefined) return undefined;
+  // Its move would be refused, with the others placed already.
+  await ctx.heldChanges?.refuse([nodeId]);
   const { own, others } = landing(tree, availability, { nodeId, parentId, before });
   const shown = childrenOf(tree, parentId).map(({ node }) => ({
     id: node.id,
