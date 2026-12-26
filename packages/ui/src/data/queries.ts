@@ -129,62 +129,27 @@ export const queueOf = (ctx: ClientContext): queueOperations.QueueReader | null 
   ctx.keptContent?.queue ?? null;
 
 /** The changes waiting on this device, none where it keeps no queue, or null where it can't be listed for now. */
-const queued = async (ctx: ClientContext): Promise<queueOperations.QueueEntry[] | null> => {
+export const queued = async (ctx: ClientContext): Promise<queueOperations.QueueEntry[] | null> => {
   const queue = queueOf(ctx);
   return queue ? queue.entriesOrFail().catch(() => null) : [];
 };
 
-/** How long until a tree that loaded without the queue tries it again. */
-const QUEUE_AGAIN_MS = 5_000;
-
-// The next try of each such tree, by its key.
-const nextTries = new WeakMap<QueryClient, Map<string, ReturnType<typeof setTimeout>>>();
-
-/**
- * Load a space's tree again once the queue can be listed, for one that
- * loaded while it couldn't (`queueUnread`): the queue is tried every few
- * seconds, and the server asked only when it reads, until the tree shown has
- * it. A load already running is joined, never cancelled, which would fail
- * whoever awaits it (#1606).
- */
-function readQueueAgain(client: QueryClient, ctx: ClientContext, spaceId: SpaceId) {
-  const { queryKey } = treeQuery(ctx, spaceId);
-  const tries = nextTries.get(client) ?? new Map<string, ReturnType<typeof setTimeout>>();
-  nextTries.set(client, tries);
-  const key = hashKey(queryKey);
-  // Asked of the tree shown: loaded again since, or gone with a lock, it needs nothing.
-  const lacksQueue = () => client.getQueryData(queryKey)?.queueUnread === true;
-  const attempt = async () => {
-    tries.delete(key);
-    if (!lacksQueue()) return;
-    if (await queued(ctx)) {
-      await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
-      // One not on screen loads as it is shown.
-      if (client.getQueryCache().find({ queryKey, exact: true })?.isActive() !== true) return;
-    }
-    if (lacksQueue() && !tries.has(key)) readQueueAgain(client, ctx, spaceId);
-  };
-  clearTimeout(tries.get(key));
-  tries.set(
-    key,
-    setTimeout(() => void attempt(), QUEUE_AGAIN_MS),
-  );
-}
-
 /** A space's tree as the app shows it. `queueUnread`: without the changes waiting here, which couldn't be listed. */
-type SpaceTree = Awaited<ReturnType<typeof spaceOperations.loadTree>> & { queueUnread?: true };
+export type SpaceTree = Awaited<ReturnType<typeof spaceOperations.loadTree>> & {
+  queueUnread?: true;
+};
 
 /**
  * A space's tree; offline, its kept pages only (`keptTree`). With the
  * changes waiting on this device: folders and pages made offline, and
  * pages labelled from a draft saved here (`withQueued`). Where those can't
  * be listed for now, it is as the server has it, says so (`queueUnread`),
- * and loads again once they can (#1625).
+ * and loads again once they can (`followUnread`, #1625).
  */
 export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
   queryOptions({
     queryKey: [PLAIN, 'tree', spaceId],
-    queryFn: async ({ client }): Promise<SpaceTree> => {
+    queryFn: async (): Promise<SpaceTree> => {
       const [tree, first] = await Promise.all([
         orKept(
           () => spaceOperations.loadTree(ctx, spaceId),
@@ -194,9 +159,9 @@ export const treeQuery = (ctx: ClientContext, spaceId: SpaceId) =>
       ]);
       // One that failed only for a moment often reads by now, with no other load.
       const entries = first ?? (await queued(ctx));
-      if (entries) return queueOperations.withQueued(tree, spaceId, entries);
-      readQueueAgain(client, ctx, spaceId);
-      return { ...tree, queueUnread: true };
+      return entries
+        ? queueOperations.withQueued(tree, spaceId, entries)
+        : { ...tree, queueUnread: true };
     },
   });
 

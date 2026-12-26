@@ -13,7 +13,7 @@ import {
 } from '@wikistow/client';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
-import { followQueue, queueQuery } from '../src/data/offline-changes.ts';
+import { followQueue, followUnread, queueQuery } from '../src/data/offline-changes.ts';
 import { treeQuery } from '../src/data/queries.ts';
 
 /** The server's tree: how often it was asked, and what its answers wait for. */
@@ -81,9 +81,11 @@ async function app() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = new QueryObserver(queryClient, treeQuery(ctx, SPACE));
   const waiting = new QueryObserver(queryClient, queueQuery(ctx));
+  let leave = tree.subscribe(() => {});
   cleanups.push(
-    tree.subscribe(() => {}),
+    () => leave(),
     waiting.subscribe(() => {}),
+    followUnread(queryClient, ctx),
   );
   const settled = () => vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
   await settled();
@@ -92,6 +94,9 @@ async function app() {
     queryClient,
     fails,
     settled,
+    /** The space goes off screen, and comes back. */
+    leave: () => leave(),
+    comeBack: () => void (leave = tree.subscribe(() => {})),
     unread: () => waiting.getCurrentResult().isError,
     /** What the sidebar shows in the folder. */
     inFolder: () =>
@@ -240,6 +245,28 @@ it('loads at most once in five seconds where only the tree’s reads keep failin
   expect(inFolder()).toEqual([]);
   expect(server.loads).toBe(loads + 4);
   fails.when = null;
+  await vi.advanceTimersByTimeAsync(5_000);
+  await settled();
+  expect(inFolder()).toEqual([PAGE]);
+});
+
+it('goes on trying a tree left and shown again, whose first load then is refused', async () => {
+  const { fails, settled, inFolder, move, changed, leave, comeBack } = await app();
+  await move(PAGE);
+  fails.next = Infinity;
+  changed(PAGE);
+  await settled();
+  leave();
+  fails.next = 0;
+  // Nobody looks at it, so nothing is asked.
+  const loads = server.loads;
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(server.loads).toBe(loads);
+  server.answer = () => Promise.reject(new Error('500'));
+  comeBack();
+  await settled();
+  expect(inFolder()).toEqual([]);
+  server.answer = null;
   await vi.advanceTimersByTimeAsync(5_000);
   await settled();
   expect(inFolder()).toEqual([PAGE]);

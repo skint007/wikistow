@@ -11,7 +11,12 @@ import {
   type queueOperations,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useQueryClient,
+  type QueryClient,
+  type QueryFilters,
+} from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { z } from 'zod';
 import { desktop } from '../desktop';
@@ -24,10 +29,12 @@ import { keepChanged, pageOpened } from './keeper';
 import {
   invalidateAfresh,
   pageQuery,
+  queued,
   queueOf,
   searchIndexChanged,
   trashQuery,
   treeQuery,
+  type SpaceTree,
 } from './queries';
 
 // Changes made offline (ADR 0009, decision 7), as the app makes, follows and sends them.
@@ -233,6 +240,41 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   keepChanged(ctx, { spaces: [event.spaceId] });
 }
 
+/**
+ * Until the returned function is called, load again the trees on screen that
+ * loaded while the queue couldn't be listed (`queueUnread`, #1625). While
+ * there are any, the queue is tried every few seconds, and the server asked
+ * only once it reads. It goes by the trees as they are at each try, so one
+ * left, shown again or refused by the server meanwhile is met at the next. A
+ * load already running is joined, never cancelled, which would fail whoever
+ * awaits it (#1606).
+ */
+export function followUnread(queryClient: QueryClient, ctx: ClientContext): () => void {
+  const unread = {
+    queryKey: [PLAIN, 'tree'],
+    type: 'active',
+    predicate: (query) => (query.state.data as SpaceTree | undefined)?.queueUnread === true,
+  } satisfies QueryFilters;
+  let ended = false;
+  let trying = false;
+  const attempt = async () => {
+    if (trying || queryClient.getQueryCache().findAll(unread).length === 0) return;
+    trying = true;
+    try {
+      if ((await queued(ctx)) === null || ended) return;
+      // Not waited for: a space whose load hangs holds up no other's.
+      void queryClient.invalidateQueries(unread, { cancelRefetch: false });
+    } finally {
+      trying = false;
+    }
+  };
+  const timer = setInterval(() => void attempt(), READ_AGAIN_MS);
+  return () => {
+    ended = true;
+    clearInterval(timer);
+  };
+}
+
 /** How long the queue waits after a change before sending it, as typing goes on. */
 const SEND_AFTER_MS = 1_000;
 
@@ -275,6 +317,10 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
       channel?.close();
     };
   }, [ctx, queue, queryClient]);
+  useEffect(
+    () => (ctx && queue ? followUnread(queryClient, ctx) : undefined),
+    [ctx, queue, queryClient],
+  );
   // Sending.
   const sending = online && confirmed;
   useEffect(() => {
