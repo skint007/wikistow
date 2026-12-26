@@ -166,6 +166,23 @@ const typeAsItEnds = (m: Mounted, after: string, place: (markdown: string) => bo
   });
   return editor;
 };
+/**
+ * Type NEW at the end of `after` in the visual side as its element is put on
+ * the page, before Milkdown says the editor is created.
+ */
+const typeAsItAppears = (m: Mounted, after: string, first = () => {}) =>
+  new Promise<HTMLElement>((resolve) => {
+    const seen = new MutationObserver(() => {
+      const editor = visual(m);
+      if (!editor) return;
+      seen.disconnect();
+      first();
+      const view = viewOf(editor);
+      view.dispatch(view.state.tr.insertText('NEW', after.length + 1));
+      resolve(editor);
+    });
+    seen.observe(m.container, { childList: true, subtree: true });
+  });
 const turnToSplit = (m: Mounted) => {
   const button = [...m.container.querySelectorAll('button')].find((b) => b.textContent === 'Split');
   act(() => button?.click());
@@ -508,6 +525,15 @@ describe('the page editor', () => {
     });
   });
 
+  it('keeps a key typed as the visual editor appears, the rest as written (#1660)', async () => {
+    const m = mount('Start\n\n* one\n', 'visual');
+    const editor = await typeAsItAppears(m, 'Start');
+    const page = 'StartNEW\n\n* one\n';
+    await expect.poll(() => m.changes.at(-1)).toBe(page);
+    expect(m.handle.read()).toBe(page);
+    expect(editor.textContent).toContain('StartNEW');
+  });
+
   it('holds the newest text the session gives while text pasted is checked', async () => {
     const m = mount('', 'visual');
     await expect.poll(() => shown(m)).toBe('visual');
@@ -618,6 +644,22 @@ describe('in a live session', () => {
     await expect.poll(() => editor.textContent).toContain('Sam. One. Source');
   });
 
+  it('puts a key typed as the visual editor appears in the shared text, beside someone else’s change (#1660)', async () => {
+    const { text, live, theirs } = liveBody('Start\n\nEnd\n');
+    const m = mount('Start\n\nEnd\n', 'visual', live);
+    const before = m.changes.length;
+    const editor = await typeAsItAppears(m, 'Start', () =>
+      theirs('sam', (body) => body.insert(body.length - 1, ' Sam')),
+    );
+    const page = 'StartNEW\n\nEnd Sam\n';
+    await expect.poll(() => text.toJSON()).toBe(page);
+    await expect.poll(() => editor.textContent).toBe('StartNEWEnd Sam');
+    expect(m.handle.read()).toBe(page);
+    // The page is never given text without Sam's change, which would take it out.
+    await expect.poll(() => m.changes.at(-1)).toBe(page);
+    expect(m.changes.slice(before).filter((change) => !change.includes(' Sam'))).toEqual([]);
+  });
+
   // A guard: the visual side's binding merges the two, with nothing taken first (#1595).
   it('in split, keeps a key typed in the visual side as a file added in the source is uploaded', async () => {
     const { text, live } = liveBody('Start\n\nMiddle\n\nEnd\n');
@@ -627,7 +669,9 @@ describe('in a live session', () => {
     await expect.poll(() => text.toJSON()).toBe(page);
     await expect.poll(() => editor.textContent).toContain('photo.png');
     expect(editor.textContent).toContain('StartNEW');
-    expect(code.state.doc.toString()).toBe(page);
+    // The source side has the key once the visual side reports it, which can
+    // be after its binding put it in the shared text.
+    await expect.poll(() => code.state.doc.toString()).toBe(page);
     expect(m.handle.read()).toBe(page);
   });
 
