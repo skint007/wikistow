@@ -9,10 +9,21 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
+import {
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { DEFAULT_LOOK, storedImage, storedSymbol } from '../looks';
 import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
+import { ModalTurn } from '../modal-turn';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
@@ -98,6 +109,9 @@ export function useConfirm(
   const [optionOn, setOptionOn] = useState(false);
   const asked = useRef(0);
   const open = useRef<((go: boolean) => void) | null>(null);
+  // Asked while the last one still closes, it waits for it on iOS (`ModalTurn`).
+  const turn = useRef<ModalTurn>(null);
+  turn.current ??= new ModalTurn();
   // Gone, a question asked after is no at once: nobody could answer it.
   const mounted = useRef(true);
   useEffect(() => {
@@ -114,24 +128,30 @@ export function useConfirm(
         open.current?.(false);
         open.current = resolve;
         asked.current += 1;
-        setOptionOn(false);
-        setAsking({
-          id: asked.current,
-          title,
-          message,
-          go,
-          ...(keep !== undefined && { keep }),
-          ...(option !== undefined && { option }),
-          ...(settles !== undefined && { settleMs: settles }),
-          resolve,
+        const id = asked.current;
+        turn.current?.open(() => {
+          setOptionOn(false);
+          setAsking({
+            id,
+            title,
+            message,
+            go,
+            ...(keep !== undefined && { keep }),
+            ...(option !== undefined && { option }),
+            ...(settles !== undefined && { settleMs: settles }),
+            resolve,
+          });
         });
       }),
     [],
   );
   const answer = (go: boolean) => {
-    if (go && asking?.option) asking.option.on = optionOn;
-    asking?.resolve(go);
+    // Tapped as it fades, answered already: one waiting its turn isn't answered by it.
+    if (!asking) return;
+    if (go && asking.option) asking.option.on = optionOn;
+    asking.resolve(go);
     open.current = null;
+    turn.current?.closes();
     setAsking(null);
   };
   const element = (
@@ -140,6 +160,9 @@ export function useConfirm(
       transparent
       animationType="fade"
       onRequestClose={() => answer(false)}
+      // Only iOS says when it has gone, so only there does one wait for it.
+      onShow={Platform.OS === 'ios' ? () => turn.current?.shown() : undefined}
+      onDismiss={() => turn.current?.dismissed()}
     >
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="confirm">
@@ -174,6 +197,7 @@ export function useConfirm(
   const cancel = useCallback(() => {
     open.current?.(false);
     open.current = null;
+    turn.current?.closes();
     setAsking(null);
   }, []);
   return [element, ask, cancel];
