@@ -413,6 +413,8 @@ export async function sealKeptAgain(
         await store.items.remove([index.name]);
         continue;
       }
+      // Read after all: counted afresh, should the rest of the run fail.
+      if (earlier.unread.includes(index.name)) await startAgain();
       if (!index.plaintext) continue;
       // An index this app can't read is sealed again as it is, with nothing it names.
       const kept = json(index.plaintext, KeptIndexJson);

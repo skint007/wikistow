@@ -1500,22 +1500,34 @@ describe('after replacing keys (section 4.6)', () => {
       });
     }
 
-    it('moves the pages if it can be read just as it would be given up', async () => {
+    it('counts from the start again once it was read as it would be given up, though the run then failed', async () => {
       const { store, draft, index, hold, release, online } = await heldIndex();
       hold();
       expect(await online(0)).toBeNull();
       expect(await online(1)).toBeNull();
+      // The run's first read of it fails, the last works, but no page can be written then.
       const held = store.items.read;
+      const write = store.items.write.bind(store.items);
       store.items.read = async (name) => {
-        // The run's first read of it fails, the last.
-        if (name === index) release();
+        if (name === index) {
+          release();
+          store.items.write = async () => {
+            throw new Error('No room');
+          };
+        }
         return held(name);
       };
-      expect((await online(24))?.keptContent?.hasVersion(draft.revisionId)).toBe(true);
+      expect(await online(24)).toBeNull();
+      store.items.write = write;
+      // Held again for a moment: not for good.
+      hold();
+      expect(await online(25)).toBeNull();
+      release();
+      expect((await online(26))?.keptContent?.hasVersion(draft.revisionId)).toBe(true);
     });
 
     it('doesn’t open offline while what’s kept can’t be listed', async () => {
-      const { store, hold, offline } = await heldIndex();
+      const { store, hold, release, offline } = await heldIndex();
       hold();
       Object.assign(store.items, {
         list: async () => [],
@@ -1524,10 +1536,8 @@ describe('after replacing keys (section 4.6)', () => {
         },
       });
       expect(await offline()).toBeNull();
-    });
-
-    it('opens offline where nothing is kept under an earlier key', async () => {
-      const { store, offline } = await heldIndex();
+      // Listed, with nothing kept: it opens.
+      release();
       await store.items.remove((await store.items.list()).map((item) => item.name));
       expect(await offline()).not.toBeNull();
     });
