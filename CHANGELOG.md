@@ -8,7 +8,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### Phone apps
 
-- On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#PRNUM)
+- On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#1638)
 
 ## 0.42.0 - 2026-12-25
 
