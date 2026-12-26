@@ -803,6 +803,62 @@ export class QueueReadFailed extends Error {
 }
 
 /**
+ * Changes made offline wait on this device, but this session couldn't take
+ * them up (`HeldChanges`), and what was asked would go ahead of one. Nothing went.
+ */
+export class ChangesHeld extends Error {
+  constructor(options?: ErrorOptions) {
+    super('Changes made offline wait on this device and can’t be read now', options);
+    this.name = 'ChangesHeld';
+  }
+}
+
+/**
+ * The changes waiting on a device whose session keeps nothing there, as
+ * sealing them again under the person's new key failed for now (#1549). It
+ * can't read or send them; the next session may. An entry's name is worked out from
+ * what it is for, so this says for a page or folder whether one waits,
+ * without opening any. A listing that fails counts as one waiting.
+ */
+export class HeldChanges {
+  readonly #store: Pick<KeptStore, 'queue'>;
+  readonly #sealers: readonly KeptSealer[];
+
+  /** `sealers`: the person's current key's and every earlier one's, as a run that stopped may have moved some. */
+  constructor(store: Pick<KeptStore, 'queue'>, sealers: readonly KeptSealer[]) {
+    this.#store = store;
+    this.#sealers = sealers;
+  }
+
+  /** How many wait, for the app to say. Fails where the queue can't be listed. */
+  count(): Promise<number> {
+    return queuedChanges(this.#store);
+  }
+
+  /** Fails (`ChangesHeld`) while a change to any of `ids` waits, of `kinds` alone if given. */
+  async refuse(
+    ids: readonly string[],
+    kinds: readonly QueueEntry['kind'][] = ['page', ...CHANGE_KINDS],
+  ): Promise<void> {
+    const waiting = await this.#names();
+    if (waiting.size === 0) return;
+    const held = ids.some((id) =>
+      kinds.some((kind) => this.#sealers.some((by) => waiting.has(entryNameOf(by, kind, id)))),
+    );
+    if (held) throw new ChangesHeld();
+  }
+
+  async #names(): Promise<ReadonlySet<string>> {
+    try {
+      const items = await listOrFail(this.#store.queue);
+      return new Set(items.map((item) => item.name).filter((name) => name.startsWith(ENTRY)));
+    } catch (error) {
+      throw new ChangesHeld({ cause: error });
+    }
+  }
+}
+
+/**
  * A delete that would drop an item for good, made offline and never sent,
  * where the person was told it goes to the trash (#1600). Nothing went.
  */

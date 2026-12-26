@@ -79,6 +79,7 @@
     "notKept": "Dette er ikke lagret på denne enheten, så det kan ikke vises før du er tilkoblet igjen.",
     "publishSending": "Siden er kanskje allerede i ferd med å bli publisert, så det kan ikke avbrytes nå. Når den er publisert, kan du avpublisere den.",
     "queueUnread": "En endring lagret på denne enheten kunne ikke leses akkurat nå. Prøv igjen om litt.",
+    "changesHeld": "En endring gjort frakoblet venter her og kan ikke leses akkurat nå. Den må sendes først. Lås hvelvet og lås det opp mens du er tilkoblet for å prøve igjen.",
     "pageNotFound": "Denne siden finnes ikke, eller den er ikke delt med deg.",
     "pageNotKeptEveryPage": "Denne siden er ikke lagret på denne enheten. For å ha alle sider frakoblet, endre «{{setting}}» i Innstillinger.",
     "pageNotKept": "Denne siden er ikke lagret på denne enheten ennå, så den åpnes når du er tilkoblet igjen.",
@@ -513,6 +514,8 @@
   },
   "offlineNote": {
     "label": "Endringer gjort frakoblet",
+    "held": "Endringer gjort frakoblet venter på denne enheten, men kan ikke leses akkurat nå.",
+    "heldHow": "For å prøve igjen, lås hvelvet og lås det opp mens du er tilkoblet. Inntil da kan sidene og mappene de gjelder, ikke publiseres, avpubliseres, flyttes, kopieres, sorteres eller slettes.",
     "conflicts_one": "{{count, number}} side som ble endret mens du var frakoblet, trenger et valg",
     "conflicts_other": "{{count, number}} sider som ble endret mens du var frakoblet, trenger et valg",
     "tryAgain": "Prøv igjen",

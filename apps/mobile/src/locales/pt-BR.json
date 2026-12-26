@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "OK",
+    "held": "Alterações feitas offline estão aguardando neste dispositivo, mas não podem ser lidas agora.",
+    "heldHow": "Para tentar de novo, tranque o cofre e destranque-o enquanto estiver online. Até lá, as páginas e pastas afetadas não podem ser publicadas, despublicadas, movidas, copiadas, ordenadas nem excluídas.",
+    "heldFirst": "Uma alteração feita offline está aguardando aqui e não pode ser lida agora; ela precisa ser enviada primeiro. Tranque o cofre e destranque-o enquanto estiver online para tentar de novo.",
     "goneNewPage": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
     "goneFolder": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
     "goneRename": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi renomeada.",

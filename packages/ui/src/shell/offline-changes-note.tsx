@@ -7,6 +7,7 @@ import {
   REFUSED_KEY,
   renameYours,
   type ClientContext,
+  type HeldChanges,
   type PageId,
   type spaceOperations,
 } from '@wikistow/client';
@@ -29,6 +30,7 @@ import { queueOf, spaceOrderQuery, treeQuery } from '../data/queries';
 import { FolderTile, folderLook } from './folder-look';
 import { Trans } from 'react-i18next';
 import { useT } from '../i18n';
+import { PLAIN } from '../vault/store';
 import { shellText } from '../lib/shell-text';
 
 type Entry = queueOperations.QueueEntry;
@@ -37,6 +39,40 @@ const nameOf = (entry: Entry): string => changeName(entry, shellText('sidebar.un
 
 /** What the note says of a change the server refused as gone or out of reach. */
 const goneText = (entry: Entry): string => shellText(`offlineNote.gone.${goneKey(entry)}`);
+
+/**
+ * Says that changes made offline wait on this device and this session can't
+ * read them (`HeldChanges`, #1549), until the person hides it. Counted
+ * again now and then, as another tab may have taken them up and sent them.
+ */
+function HeldChangesNote({ held }: { held: HeldChanges }) {
+  const { t } = useT('shell');
+  const [hidden, setHidden] = useState(false);
+  const { data: count, isError } = useQuery({
+    queryKey: [PLAIN, 'held-changes'],
+    queryFn: () => held.count(),
+    refetchInterval: 30_000,
+  });
+  // A queue that can't be listed may hold some.
+  if (hidden || (!count && !isError)) return null;
+  return (
+    <section
+      aria-label={t('offlineNote.label')}
+      className="fixed right-4 bottom-4 z-50 grid max-h-[60svh] w-[min(24rem,calc(100vw-2rem))] gap-3 overflow-y-auto rounded-card bg-card p-4 text-sm shadow-card"
+    >
+      <p className="font-bold">{t('offlineNote.held')}</p>
+      <p>{t('offlineNote.heldHow')}</p>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="justify-self-start"
+        onClick={() => setHidden(true)}
+      >
+        {t('offlineNote.ok')}
+      </Button>
+    </section>
+  );
+}
 
 /**
  * The changes made offline that stopped and wait for the person (ADR 0009,
@@ -62,6 +98,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   // waits now (#1600). It shows again once the queue is read.
   const stopped = unread ? [] : (entries?.filter((entry) => entry.failure !== null) ?? []);
   const queue = queueChoices(ctx);
+  if (ctx.heldChanges) return <HeldChangesNote held={ctx.heldChanges} />;
   if (stopped.length === 0 || !queue) return null;
   const conflicts = stopped.filter(
     (entry): entry is queueOperations.QueuedPage =>

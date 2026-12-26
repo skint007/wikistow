@@ -17,6 +17,7 @@ import type { ClientContext, publicationOperations } from '@wikistow/client';
 import type { FolderId, SpaceId } from '@wikistow/contracts';
 import { coveringShare } from './manage';
 import { isolated, openedName, shown, type Tree } from './pages';
+import { heldText } from './publishing';
 import { filled, type Words } from './words';
 
 type Ops = typeof publicationOperations;
@@ -285,7 +286,7 @@ export function publicationMessage(
   const stopped =
     error instanceof library.CryptoError ? PUBLICATION_STOPPED[error.code] : undefined;
   if (stopped) return said[stopped];
-  return words.pagePublish.generic;
+  return heldText(words, error) ?? words.pagePublish.generic;
 }
 
 /** Why ending a copy failed, as the web says it (`endMessage`). */

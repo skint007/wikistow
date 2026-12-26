@@ -15,6 +15,7 @@ import type {
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import type { PageId, RevisionId } from '@wikistow/contracts';
+import { heldText } from './publishing';
 import { filled, type Words } from './words';
 
 type PageRef = pageOperations.PageRef;
@@ -168,6 +169,8 @@ export function restoreMessage(
 ): string {
   if (error instanceof library.RestoreUnknown) return words.pageHistory.restoreUnknown;
   if (error instanceof RestoreWaits) return error.message;
+  const held = heldText(words, error);
+  if (held) return held;
   switch (codeOf(error)) {
     case 'stale-head':
       return words.pagePublish.staleHead;

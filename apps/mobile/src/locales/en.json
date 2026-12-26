@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "OK",
+    "held": "Changes made offline are waiting on this phone, but can’t be read right now.",
+    "heldHow": "To try again, lock the vault and unlock it while online. Until then, the pages and folders they’re for can’t be published, unpublished, moved, copied, sorted or deleted.",
+    "heldFirst": "A change made offline waits here and can’t be read right now, so it has to go first. Lock the vault and unlock it while online to try again.",
     "goneNewPage": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
     "goneFolder": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
     "goneRename": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t renamed.",

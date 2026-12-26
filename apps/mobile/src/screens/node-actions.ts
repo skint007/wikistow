@@ -18,6 +18,7 @@ import {
 import { chosenText, saidText, unreadableText, type Chosen } from '../moves';
 import { isolated, openedName, shown as shownText, shownChildren, type Tree } from '../pages';
 import { unreadableIn } from '../sharing';
+import { heldText } from '../publishing';
 import { filled } from '../words';
 import { showNotice, type Notice } from './Notice';
 import { inTrash } from './TrashScreen';
@@ -79,7 +80,7 @@ export function failureText(tools: PagesTools, error: unknown): string | null {
   if (error instanceof ApiError && error.code === 'not-found') return tools.words.manage.gone;
   if (error instanceof ApiError && error.code === 'forbidden') return tools.words.trash.forbidden;
   if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
-  return tools.words.trash.failed;
+  return heldText(tools.words, error) ?? tools.words.trash.failed;
 }
 
 /** What changed: the space's tree, the trash, what's kept of the space, and the queue. */
@@ -353,6 +354,8 @@ export function moveFailureText(
   if (error instanceof Changed) return tools.words.moves.changed;
   if (error instanceof Unreadable) return unreadableText(tools.words, error.count);
   if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
+  const held = heldText(tools.words, error);
+  if (held) return held;
   const said = tools.library.manage.moveSaid(error, kind);
   return saidText(tools.words, said, error, tools.library.sharing);
 }
@@ -371,6 +374,8 @@ export function copyFailureText(
   if (error instanceof ApiError && error.code === 'unauthenticated') return null;
   if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
   const { library, words } = tools;
+  const held = heldText(words, error);
+  if (held) return held;
   const text = saidText(words, library.manage.copySaid(error, copy, tried), error, library.sharing);
   return text;
 }

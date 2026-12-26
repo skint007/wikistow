@@ -658,6 +658,8 @@ export async function makeCopy(
     signal,
   }: { onProgress?: (progress: CopyProgress) => void; signal?: AbortSignal } = {},
 ): Promise<MadeCopy> {
+  // What waits for any of it would be left out, and a move deletes its source.
+  await ctx.heldChanges?.refuse(preview.nodes.map((node) => node.sourceId));
   // Only sending stops on `signal`; the finish, and a cancel, never do.
   const sending = patient(ctx, stopped, signal);
   ctx = patient(ctx, stopped);

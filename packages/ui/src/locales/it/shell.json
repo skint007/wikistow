@@ -80,6 +80,7 @@
     "notKept": "Questo non è conservato su questo dispositivo, quindi non si può mostrare finché non torni online.",
     "publishSending": "La pagina potrebbe essere già in corso di pubblicazione, quindi ora non si può annullare. Una volta pubblicata, puoi annullarne la pubblicazione.",
     "queueUnread": "Al momento non è stato possibile leggere una modifica salvata su questo dispositivo. Riprova tra poco.",
+    "changesHeld": "Una modifica fatta offline è in attesa qui e al momento non si può leggere; deve essere inviata per prima. Blocca la cassaforte e sbloccala mentre sei online per riprovare.",
     "pageNotFound": "Questa pagina non esiste, oppure non è stata condivisa con te.",
     "pageNotKeptEveryPage": "Questa pagina non è conservata su questo dispositivo. Per tenere ogni pagina offline, cambia «{{setting}}» nelle Impostazioni.",
     "pageNotKept": "Questa pagina non è ancora conservata su questo dispositivo, quindi si aprirà quando torni online.",
@@ -536,6 +537,8 @@
   },
   "offlineNote": {
     "label": "Modifiche fatte offline",
+    "held": "Su questo dispositivo ci sono modifiche fatte offline in attesa, ma al momento non si possono leggere.",
+    "heldHow": "Per riprovare, blocca la cassaforte e sbloccala mentre sei online. Fino ad allora, le pagine e le cartelle interessate non si possono pubblicare, spostare, copiare, ordinare o eliminare, né se ne può annullare la pubblicazione.",
     "conflicts_one": "{{count, number}} pagina cambiata mentre eri offline richiede una scelta",
     "conflicts_other": "{{count, number}} pagine cambiate mentre eri offline richiedono una scelta",
     "conflicts_many": "{{count, number}} pagine cambiate mentre eri offline richiedono una scelta",

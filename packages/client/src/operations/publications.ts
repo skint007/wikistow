@@ -371,6 +371,7 @@ export async function publishToSpace(
 ): Promise<{ pageId: PageId; revisionId: RevisionId; repaired: boolean }> {
   const generation = ctx.revisions.generation;
   const { source, destination } = preview;
+  await ctx.heldChanges?.refuse([source.pageId]);
   const page = { spaceId: destination.spaceId, pageId: destination.pageId };
   const { value: original, repaired } = repairText(
     withoutLiveState(revisePayload(preview.opened.opened, {})),

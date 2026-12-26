@@ -1431,6 +1431,7 @@ export async function publishPage(
     requestFailed?: (error: unknown) => void;
   } = {},
 ): Promise<Written> {
+  await ctx.heldChanges?.refuse([page.pageId]);
   const generation = ctx.revisions.generation;
   const heads = expected ?? (await loadPage(ctx, page.pageId)).heads;
   if (!heads.draftHead) throw new ApiError(404, 'not-found', 'There is no draft to publish');
@@ -1552,6 +1553,8 @@ export async function unpublishPage(
   page: PageRef,
   seen: { publishedHead: RevisionId; permissionVersion: number },
 ): Promise<void> {
+  // Only a Publish waiting would undo it.
+  await ctx.heldChanges?.refuse([page.pageId], ['publish']);
   await ctx.api.call(pageRoutes.unpublish, {
     params: { pageId: page.pageId },
     body: { expectedPublishedHead: seen.publishedHead, permissionVersion: seen.permissionVersion },
@@ -1625,6 +1628,7 @@ export async function restorePublished(
     onSend?: (sent: SentRestore | null) => void;
   } = {},
 ): Promise<Written> {
+  await ctx.heldChanges?.refuse([page.pageId]);
   const generation = ctx.revisions.generation;
   const { heads } = basedOn ? { heads: { draftHead: basedOn } } : await loadPage(ctx, page.pageId);
   if (!heads.draftHead) throw new ApiError(404, 'not-found', 'There is no draft to restore into');
@@ -1710,10 +1714,21 @@ export async function restorePublished(
 /**
  * Delete a folder or page and everything beneath it: it goes to the
  * space's trash (`trashOperations`), where its owners can restore it.
+ * Refused while a change to it waits in a queue this session couldn't take
+ * up, or for a folder, any move in its space, which may take something out
+ * of it (`ClientContext.heldChanges`).
  */
 export async function deleteNode(
   ctx: ClientContext,
   { spaceId, nodeId }: { spaceId: SpaceId; nodeId: FolderId | PageId },
 ): Promise<void> {
+  if (ctx.heldChanges) {
+    await ctx.heldChanges.refuse([nodeId]);
+    const tree = await ctx.api.call(structureRoutes.tree, { params: { spaceId }, query: {} });
+    if (tree.folders.some((folder) => folder.id === nodeId)) {
+      const inSpace = [...tree.folders, ...tree.pages].map((node) => node.id);
+      await ctx.heldChanges.refuse(inSpace, ['move']);
+    }
+  }
   await ctx.api.call(pageRoutes.deleteNode, { params: { spaceId, nodeId } });
 }

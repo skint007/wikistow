@@ -365,6 +365,7 @@ export async function moveNode(
   { preview, onProgress }: { preview: MovePreview; onProgress?: Progress },
 ): Promise<void> {
   const { spaceId, nodeId } = preview;
+  await ctx.heldChanges?.refuse([nodeId]);
   const send = (material: Partial<KeyMaterial>) =>
     ctx.api.call(sharingRoutes.move, {
       params: { spaceId, nodeId },

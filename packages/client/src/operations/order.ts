@@ -19,6 +19,7 @@ export async function arrange(
   }: { spaceId: SpaceId; parentId: FolderId | null; positions: readonly PositionWrite[] },
 ): Promise<void> {
   if (positions.length === 0) return;
+  await ctx.heldChanges?.refuse([parentId ?? spaceId, ...positions.map((p) => p.nodeId)]);
   await ctx.api.call(structureRoutes.arrange, {
     params: { spaceId },
     body: { parentId, positions: [...positions] },
@@ -30,6 +31,7 @@ export async function sortByName(
   ctx: ClientContext,
   { spaceId, parentId }: { spaceId: SpaceId; parentId: FolderId | null },
 ): Promise<void> {
+  await ctx.heldChanges?.refuse([parentId ?? spaceId]);
   await ctx.api.call(structureRoutes.sortByName, { params: { spaceId }, body: { parentId } });
 }
 

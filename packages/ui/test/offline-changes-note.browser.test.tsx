@@ -214,3 +214,38 @@ for (const fromSession of [false, true]) {
     expect(queue.retry).not.toHaveBeenCalled();
   });
 }
+
+// Changes this session couldn't take up, as after the person's keys were replaced (#1549).
+async function showHeld(count: () => Promise<number>) {
+  const ctx = { heldChanges: { count } } as unknown as ClientContext;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient.setQueryData(spaceOrderQuery(ctx).queryKey, null as never);
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <OfflineChangesNote ctx={ctx} />
+      </QueryClientProvider>,
+    ),
+  );
+  unmount = () => act(() => root.unmount());
+  return container;
+}
+
+it('says that changes wait here and can’t be read, until hidden', async () => {
+  const container = await showHeld(async () => 2);
+  await expect.poll(() => container.textContent).toContain('can’t be read right now');
+  await userEvent.click(container.querySelector('button')!);
+  expect(container.textContent).toBe('');
+});
+
+it('says so too where the queue can’t be listed, and nothing where none waits', async () => {
+  const failing = await showHeld(() => Promise.reject(new Error('The folder is held')));
+  await expect.poll(() => failing.textContent).toContain('can’t be read right now');
+  unmount?.();
+  const count = vi.fn(async () => 0);
+  const none = await showHeld(count);
+  await expect.poll(() => count.mock.settledResults.length).toBe(1);
+  expect(none.textContent).toBe('');
+});

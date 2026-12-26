@@ -2560,6 +2560,9 @@
   },
   "offlineChanges": {
     "ok": "OK",
+    "held": "Su questo dispositivo ci sono modifiche fatte offline in attesa, ma al momento non si possono leggere.",
+    "heldHow": "Per riprovare, blocca la cassaforte e sbloccala mentre sei online. Fino ad allora, le pagine e le cartelle interessate non si possono pubblicare, spostare, copiare, ordinare o eliminare, né se ne può annullare la pubblicazione.",
+    "heldFirst": "Una modifica fatta offline è in attesa qui e al momento non si può leggere; deve essere inviata per prima. Blocca la cassaforte e sbloccala mentre sei online per riprovare.",
     "goneNewPage": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
     "goneFolder": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
     "goneRename": "Questa cartella è stata eliminata, oppure hai perso l’accesso, mentre eri offline, quindi non è stata rinominata.",
