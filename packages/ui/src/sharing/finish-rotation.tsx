@@ -136,12 +136,11 @@ export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose
       }
       owners.set(spaceId, here);
     }
+    const plans = await labelled(ctx, queryClient, finishing);
+    const failed = await failedNames(ctx, queryClient, finishing);
+    // With the plans they are for: if naming those fails, the ones shown keep theirs.
     setOwners(owners);
-    return {
-      finishing,
-      plans: await labelled(ctx, queryClient, finishing),
-      failed: await failedNames(ctx, queryClient, finishing),
-    };
+    return { finishing, plans, failed };
   };
   const apply = async ({ finishing }: Made) => {
     const all = finishing.flatMap(({ rotations }) => rotations);

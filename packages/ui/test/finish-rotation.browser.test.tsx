@@ -129,11 +129,11 @@ async function open() {
   };
 }
 
-/** What each folder's list says of Sam, in the order shown. */
+/** What each folder's list says Sam is, in the order shown. */
 const sam = () =>
-  [...document.querySelectorAll('[role=dialog] li, dialog li')]
+  [...document.querySelectorAll('dialog li')]
     .filter((row) => row.textContent?.includes('Sam'))
-    .map((row) => (row.textContent?.includes('Owner') ? 'Owner' : 'Can read'));
+    .map((row) => row.lastElementChild?.textContent);
 
 it('marks a co-owner of one space as Owner there only', async () => {
   fake.owners = new Map([
@@ -142,5 +142,5 @@ it('marks a co-owner of one space as Owner there only', async () => {
   ]);
   fake.finishing = [finishing(HOUSE, RECIPES, 'editor'), finishing(CLUB, FIXTURES, 'reader')];
   await open();
-  await pollActing(sam).toEqual(['Owner', 'Can read']);
+  await pollActing(sam).toEqual(['Owner', 'Reader']);
 });
