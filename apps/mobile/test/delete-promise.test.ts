@@ -58,7 +58,13 @@ async function phone() {
   const files = { ...store.queue };
   const can = { list: true, read: true };
   store.queue.list = async () => (can.list ? files.list() : []);
+  /** What the next reads wait for, before they fail. */
+  let stall: Promise<void> | null = null;
   store.queue.read = async (name) => {
+    if (stall) {
+      await stall;
+      throw new Error('Too many open files');
+    }
     if (!can.read) throw new Error('Too many open files');
     return files.read(name);
   };
@@ -105,6 +111,14 @@ async function phone() {
     /** Nothing in the queue can be read, by name either. */
     unread: () => void (can.read = false),
     read: () => void (can.read = true),
+    /** Reads begun until `begins` wait, then fail once `fails` is called. */
+    stalled: () => {
+      let fails = () => {};
+      stall = new Promise((resolve) => {
+        fails = resolve;
+      });
+      return { begins: () => void (stall = null), fails };
+    },
   };
 }
 
@@ -113,7 +127,9 @@ type Phone = Awaited<ReturnType<typeof phone>>;
 /** Delete page chosen in the page's menu; `answers` each question, in turn. */
 async function deletePage(
   { tools, tree, pageId }: Phone,
-  answers: readonly ((message: string) => boolean)[],
+  answers: readonly ((message: string) => boolean | Promise<boolean>)[],
+  /** Runs once Delete was pressed, given the press, to press it again. */
+  pressed: (press: () => void) => void = () => {},
 ): Promise<string[]> {
   const asked: string[] = [];
   const ask: Ask = async (_title, message, go) => {
@@ -153,7 +169,9 @@ async function deletePage(
       reset: () => left(),
     },
   } as unknown as PageShown);
-  items.find((item) => item?.id === 'delete')!.run();
+  const press = () => items.find((item) => item?.id === 'delete')!.run();
+  press();
+  pressed(press);
   await done;
   return asked;
 }
@@ -197,6 +215,31 @@ describe('Delete page, of a page made here and never sent', () => {
     // Pressed again, as it says.
     expect(await deletePage(made, [() => true])).toEqual([forGood]);
     expect(await made.held()).toBe(false);
+  });
+
+  it('asks once, however often it is pressed, so no other question takes its place', async () => {
+    const made = await phone();
+    const { begins, fails } = made.stalled();
+    const asked = await deletePage(
+      made,
+      [
+        async () => {
+          // Long enough for another press's read, which works, to ask over it.
+          await made.held();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          return false;
+        },
+      ],
+      (press) => {
+        begins();
+        press();
+        fails();
+      },
+    );
+    expect(asked).toEqual([trash]);
+    expect(await made.held()).toBe(true);
+    // Done with, it can be pressed again.
+    expect(await deletePage(made, [() => false])).toEqual([forGood]);
   });
 });
 
