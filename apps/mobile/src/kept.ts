@@ -243,6 +243,23 @@ export function phoneKept(
     return { content, marks };
   };
 
+  /**
+   * How many changes made on this phone wait to be sent (the queue's
+   * entries, named so they can be counted while the vault is locked, as
+   * `queuedChanges` counts them): signing out deletes them, so it warns.
+   * Null if they can't be counted, which warns too.
+   */
+  const changesNotSent = async (): Promise<number | null> => {
+    try {
+      // Android's plain listing answers none for a folder it can't list (#1599).
+      const { queue } = forSession().content;
+      const listed = await (queue.listOrFail?.() ?? queue.list());
+      return listed.filter((item) => item.name.startsWith(QUEUED_ENTRY)).length;
+    } catch {
+      return null;
+    }
+  };
+
   /** In turn, `work`, unless a sign-out came since `since`. */
   const stillThen = <T>(since: number, work: () => Promise<T>): Promise<T | null> =>
     accountTurn(async () => (since === signOuts ? work() : null));
@@ -345,22 +362,16 @@ export function phoneKept(
         () => false,
       );
     },
+    changesNotSent,
     /**
-     * How many changes made on this phone wait to be sent (the queue's
-     * entries, named so they can be counted while the vault is locked, as
-     * `queuedChanges` counts them): signing out deletes them, so it warns.
-     * Null if they can't be counted, which warns too.
+     * What the sign-in screen says of what's kept, as signing in may delete
+     * it (decision 10, `keptFor`). Counted whether or not whose it is could
+     * be read: unread, any sign-in deletes it (#1622).
      */
-    changesNotSent: async (): Promise<number | null> => {
-      try {
-        // Android's plain listing answers none for a folder it can't list (#1599).
-        const { queue } = forSession().content;
-        const listed = await (queue.listOrFail?.() ?? queue.list());
-        return listed.filter((item) => item.name.startsWith(QUEUED_ENTRY)).length;
-      } catch {
-        return null;
-      }
-    },
+    atSignIn: async (): Promise<KeptAtSignIn> => ({
+      name: (await whose())?.name ?? null,
+      notSent: await changesNotSent(),
+    }),
     /**
      * Signing out: delete everything kept, once the keeper has stopped.
      * Counts at once, so work begun before keeps nothing after. False if
@@ -381,6 +392,13 @@ export function phoneKept(
       accountTurn(() => folders.finishClearing()).catch(() => {}),
   };
 }
+
+/**
+ * What's kept as a sign-in is asked for: whose it is, null for nothing kept
+ * or a record that doesn't read, and how many changes made offline wait to
+ * be sent, null where they couldn't be counted.
+ */
+export type KeptAtSignIn = { name: string | null; notSent: number | null };
 
 export type PhoneKept = ReturnType<typeof phoneKept>;
 

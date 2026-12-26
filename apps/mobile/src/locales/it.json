@@ -8,7 +8,10 @@
     "inBrowser": "Completa l’accesso nel tuo browser.",
     "cancel": "Annulla",
     "keptFor": "Questo telefono conserva le pagine di {{name}} per l’uso offline. Accedere a un altro account le elimina.",
-    "notSentFor": "Su questo dispositivo ci sono modifiche fatte offline da {{name}} non ancora salvate. Se accedi con un altro account, verranno eliminate."
+    "notSentFor": "Su questo dispositivo ci sono modifiche fatte offline da {{name}} non ancora salvate. Se accedi con un altro account, verranno eliminate.",
+    "notSentUnknown": "Impossibile verificare se su questo dispositivo ci sono modifiche fatte offline non ancora salvate. Se accedi con un altro account, quelle presenti verranno eliminate.",
+    "notSentAny": "Su questo dispositivo ci sono modifiche fatte offline non ancora salvate, ma non è stato possibile leggere di chi sono. Se accedi, anche con lo stesso account, potrebbero essere eliminate.",
+    "notSentUnknownAny": "Impossibile verificare se su questo dispositivo ci sono modifiche fatte offline non ancora salvate, o di chi sono. Se accedi, anche con lo stesso account, quelle presenti potrebbero essere eliminate."
   },
   "problem": {
     "address": "Inserisci l’indirizzo del server, ad esempio {{example}}.",
