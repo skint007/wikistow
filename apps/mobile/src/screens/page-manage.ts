@@ -126,10 +126,13 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
           waits: heldText(words, del.held),
           run: () =>
             void (async () => {
-              // What deleting does, read afresh from what waits here, as the tree's sheet reads it.
-              // Unread, or its folder not listed: said as what it would be for the
-              // server's, with the trash, and asked again if it isn't so (#1618).
-              const entries = await tools.ctx.keptContent?.queue.entries().catch(() => null);
+              // What deleting does, read afresh from what waits here for the page,
+              // by its name: the queue's folder may not be listed for now, which
+              // Android answers as empty (#1618). Unread: said as what it would be
+              // for the server's, with the trash.
+              const entries = await tools.ctx.keptContent?.queue
+                .waitingNow(page.pageId)
+                .catch(() => null);
               const kind = entries
                 ? deleteKind(tree, acting, entries, tools.library.manage.droppedOnDelete)
                 : 'trash';
@@ -148,11 +151,8 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                 entries && tools.library.manage.dropOffered(entries, page.pageId)
                   ? { label: words.manage.dropChanges, on: false }
                   : undefined;
-              const question = filled(words.manage.deleteTitle, {
-                name: isolated(shown(named.name)),
-              });
               const go = await ask(
-                question,
+                filled(words.manage.deleteTitle, { name: isolated(shown(named.name)) }),
                 kind === 'made'
                   ? words.manage.deleteMade
                   : !live()
@@ -163,30 +163,11 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                 drop,
               );
               if (!go) return;
-              const remove = (mayDrop: boolean) =>
-                act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
-                  dropChanges: drop?.on ?? false,
-                  mayDrop,
-                });
               try {
-                try {
-                  await remove(kind === 'made');
-                } catch (error) {
-                  if (!(error instanceof tools.library.manage.DropsForGood)) throw error;
-                  // Told the trash, but it goes for good: nothing went, and
-                  // the person says so knowing that, of the page still in front.
-                  if (onScreen() !== page.pageId || !navigation.isFocused()) return;
-                  const agreed = await ask(
-                    question,
-                    words.manage.deleteMade,
-                    words.trash.deleteForGood,
-                    undefined,
-                    undefined,
-                    true,
-                  );
-                  if (!agreed) return;
-                  await remove(true);
-                }
+                await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
+                  dropChanges: drop?.on ?? false,
+                  mayDrop: kind === 'made',
+                });
               } catch (error) {
                 const text = act.failureText(tools, error);
                 if (text === null) tools.signedOut();

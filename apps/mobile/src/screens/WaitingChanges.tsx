@@ -9,21 +9,10 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import {
-  Alert,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Share,
-  Switch,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { DEFAULT_LOOK, storedImage, storedSymbol } from '../looks';
 import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
-import { ModalTurn } from '../modal-turn';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
@@ -67,9 +56,7 @@ export type AskOption = { label: string; on: boolean };
 /**
  * Ask whether to go on, with `title` and `message`, `go` saying yes (`keep`
  * no): true to go on. With `option`, a switch beside it, whose choice is
- * written into it. `follows`: asked straight after another was answered: on
- * iOS it waits until that has gone (`ModalTurn`), and its buttons wait
- * `SETTLE_MS` before they take a tap.
+ * written into it.
  */
 export type Ask = (
   title: string,
@@ -77,11 +64,7 @@ export type Ask = (
   go: string,
   keep?: string,
   option?: AskOption,
-  follows?: boolean,
 ) => Promise<boolean>;
-
-/** How long a question that takes another's place waits, so a double tap can't answer both. */
-export const SETTLE_MS = 600;
 
 /**
  * A question asked in the screen itself, not a system alert: it goes with
@@ -104,14 +87,11 @@ export function useConfirm(
     go: string;
     keep?: string;
     option?: AskOption;
-    follows: boolean;
     resolve: (go: boolean) => void;
   } | null>(null);
   const [optionOn, setOptionOn] = useState(false);
   const asked = useRef(0);
   const open = useRef<((go: boolean) => void) | null>(null);
-  const turn = useRef<ModalTurn>(null);
-  turn.current ??= new ModalTurn();
   // Gone, a question asked after is no at once: nobody could answer it.
   const mounted = useRef(true);
   useEffect(() => {
@@ -122,40 +102,38 @@ export function useConfirm(
     };
   }, []);
   const ask = useCallback<Ask>(
-    (title, message, go, keep, option, follows = false) =>
+    (title, message, go, keep, option) =>
       new Promise<boolean>((resolve) => {
         if (!mounted.current) return resolve(false);
         open.current?.(false);
         open.current = resolve;
         asked.current += 1;
-        const id = asked.current;
-        turn.current?.open(() => {
-          setOptionOn(false);
-          setAsking({
-            id,
-            title,
-            message,
-            go,
-            ...(keep !== undefined && { keep }),
-            ...(option !== undefined && { option }),
-            follows,
-            resolve,
-          });
-        }, follows);
+        setOptionOn(false);
+        setAsking({
+          id: asked.current,
+          title,
+          message,
+          go,
+          ...(keep !== undefined && { keep }),
+          ...(option !== undefined && { option }),
+          resolve,
+        });
       }),
     [],
   );
   const answer = (go: boolean) => {
-    // Tapped as it fades, answered already: one waiting its turn isn't answered by it.
-    if (!asking) return;
-    if (go && asking.option) asking.option.on = optionOn;
-    asking.resolve(go);
+    if (go && asking?.option) asking.option.on = optionOn;
+    asking?.resolve(go);
     open.current = null;
-    turn.current?.closes();
     setAsking(null);
   };
   const element = (
-    <QuestionModal visible={asking !== null} turn={turn.current} close={() => answer(false)}>
+    <Modal
+      visible={asking !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => answer(false)}
+    >
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="confirm">
           {/* However long the names or files it holds: the choices stay in reach. */}
@@ -178,50 +156,20 @@ export function useConfirm(
             key={asking?.id ?? 0}
             keep={asking?.keep ?? words.edit.cancel}
             go={asking?.go ?? ''}
-            settleMs={asking?.follows ? SETTLE_MS : settleMs}
+            settleMs={settleMs}
             answer={answer}
           />
         </View>
       </View>
-    </QuestionModal>
+    </Modal>
   );
   // Gone unanswered, as when what it asks about was taken away: no.
   const cancel = useCallback(() => {
     open.current?.(false);
     open.current = null;
-    turn.current?.closes();
     setAsking(null);
   }, []);
   return [element, ask, cancel];
-}
-
-/** The window a question is asked in, telling `turn` when it opens and goes. */
-function QuestionModal({
-  visible,
-  turn,
-  close,
-  children,
-}: {
-  visible: boolean;
-  turn: ModalTurn;
-  close: () => void;
-  children: ReactNode;
-}) {
-  // Taken away with what it was drawn in, it has gone with no `onDismiss`.
-  useEffect(() => () => turn.dismissed(), [turn]);
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={close}
-      // Only iOS says when it has gone, so only there does one wait for it.
-      onShow={Platform.OS === 'ios' ? () => turn.shown() : undefined}
-      onDismiss={() => turn.dismissed()}
-    >
-      {children}
-    </Modal>
-  );
 }
 
 /** A question's two answers: drawn afresh for each, taking no tap for `settleMs` first. */

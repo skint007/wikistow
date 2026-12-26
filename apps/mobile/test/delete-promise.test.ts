@@ -22,9 +22,16 @@ import type { Ask } from '../src/screens/WaitingChanges.tsx';
 import type { PageShown } from '../src/screens/PageActions.tsx';
 
 const alerts: string[] = [];
+/** Told as an alert shows, which ends a delete that failed. */
+let alerted = () => {};
 const manage = vi.hoisted(() => ({ now: null as unknown }));
 vi.mock('react-native', () => ({
-  Alert: { alert: (_title: string, text: string) => alerts.push(text) },
+  Alert: {
+    alert: (_title: string, text: string) => {
+      alerts.push(text);
+      alerted();
+    },
+  },
 }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}) }));
 vi.mock('../src/screens/ManageSheet', () => ({ useManage: () => manage.now }));
@@ -65,7 +72,7 @@ async function phone() {
     folders: [],
     pages: [{ id: pageId, parentId: null, title: 'Seeds' }],
   } as unknown as Tree;
-  const list = store.queue.list;
+  const { list, read } = store.queue;
   const tools = {
     words,
     ctx,
@@ -93,6 +100,15 @@ async function phone() {
     listed: () => {
       store.queue.list = list;
     },
+    /** Nothing in the queue can be read, by name either. */
+    unread: () => {
+      store.queue.read = async () => {
+        throw new Error('Too many open files');
+      };
+    },
+    read: () => {
+      store.queue.read = read;
+    },
   };
 }
 
@@ -104,11 +120,9 @@ async function deletePage(
   answers: readonly ((message: string) => boolean)[],
 ): Promise<string[]> {
   const asked: string[] = [];
-  const ask: Ask = async (_title, message, go, _keep, _option, follows) => {
+  const ask: Ask = async (_title, message, go) => {
     const answer = answers[asked.length];
     asked.push(`${message} [${go}]`);
-    // One after another says so, so it waits for the last to go (`Ask`).
-    expect(follows ?? false).toBe(asked.length > 1);
     if (!answer) throw new Error(`Asked again: ${message}`);
     return answer(message);
   };
@@ -122,6 +136,7 @@ async function deletePage(
   const done = new Promise<void>((resolve) => {
     left = resolve;
   });
+  alerted = () => left();
   const state = { routes: [{ key: 'space' }, { key: 'page' }], index: 1 };
   const items = usePageManage({
     tools,
@@ -158,32 +173,33 @@ describe('Delete page, of a page made here and never sent', () => {
     expect(await made.held()).toBe(false);
   });
 
-  it('asks again, saying so, where it said the trash as the queue could not be listed', async () => {
+  it('says so though the queue can’t be listed for now', async () => {
     const made = await phone();
     made.unlisted();
     const asked = await deletePage(made, [
       () => {
         made.listed();
-        return true;
+        return false;
       },
-      () => false,
     ]);
-    expect(asked).toEqual([trash, forGood]);
+    expect(asked).toEqual([forGood]);
     expect(await made.held()).toBe(true);
-    expect(alerts).toEqual([]);
   });
 
-  it('drops it once the person agrees to that', async () => {
+  it('drops nothing where it said the trash, unread, and says so the next time', async () => {
     const made = await phone();
-    made.unlisted();
+    made.unread();
     const asked = await deletePage(made, [
       () => {
-        made.listed();
+        made.read();
         return true;
       },
-      () => true,
     ]);
-    expect(asked).toHaveLength(2);
+    expect(asked).toEqual([trash]);
+    expect(alerts).toEqual([words.manage.madeHere]);
+    expect(await made.held()).toBe(true);
+    // Pressed again, as it says.
+    expect(await deletePage(made, [() => true])).toEqual([forGood]);
     expect(await made.held()).toBe(false);
   });
 });

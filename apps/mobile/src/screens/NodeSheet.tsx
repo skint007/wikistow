@@ -9,7 +9,6 @@ import { failureText, Renamed, type Acting } from './node-actions';
 import { showNotice } from './Notice';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
-import { SETTLE_MS } from './WaitingChanges';
 
 /**
  * An action of the space's own beside the tree's, at the top of a space
@@ -25,6 +24,9 @@ export type ExtraItem = {
   destructive?: boolean;
   onPress: () => void;
 };
+
+/** How long Delete's second question waits, so a double tap on the first can't answer it. */
+const SETTLE_MS = 600;
 
 /** What the sheet shows: its actions, the rename form, or the delete question. */
 type Step = 'actions' | 'rename' | 'delete';
