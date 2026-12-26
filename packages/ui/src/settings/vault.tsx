@@ -25,7 +25,6 @@ import { useSettingsText } from './text';
 
 export function IdleLock() {
   const { t } = useT('settings');
-  const settingText = useSettingsText().setting;
   const minutes = useIdleLockDelay();
   const options = [
     { value: 'off', label: t('vault.idle.off') },
@@ -38,7 +37,6 @@ export function IdleLock() {
     <SettingRow
       id="lock-when-idle"
       state={t('vault.idle.state')}
-      info={settingText('lock-when-idle').explanation}
       action={
         <Picker
           label={t('vault.idle.label')}

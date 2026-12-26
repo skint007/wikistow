@@ -116,7 +116,7 @@
     },
     "lock-when-idle": {
       "name": "使っていないときにロック",
-      "explanation": "誰も WikiStow を使っていないときに保管庫をロックします。入力中の内容は先に保存されます。",
+      "explanation": "誰も WikiStow を使っていないときに保管庫をロックします。",
       "words": "タイムアウト 自動ロック 無操作"
     },
     "remember-unlock": {

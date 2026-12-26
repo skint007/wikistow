@@ -159,7 +159,6 @@
   "keep": {
     "title": "Offline and search",
     "name": "Keep for offline",
-    "explanation": "Every page, or only the pages you open here. Pages stay readable on this device after someone removes your access, until the app is back online.",
     "every": "Every page",
     "opened": "Pages I open",
     "everyState": "Every page you can open",
@@ -660,12 +659,12 @@
   "vaultKeys": {
     "title": "Vault and keys",
     "idle": "Lock when idle",
-    "idleNote": "Locks the vault with nobody using WikiStow. Typing is saved first.",
+    "idleNote": "Locks the vault with nobody using WikiStow.",
     "idleOff": "Off",
     "idleMinutes": "{{number}} minutes",
     "idleHour": "1 hour",
     "background": "Lock when you leave the app",
-    "backgroundNote": "Locks your vault each time you switch to another app or lock the phone. Typing is saved first.",
+    "backgroundNote": "Locks your vault each time you switch to another app or lock the phone.",
     "choiceNotKept": "This phone couldn’t keep that choice. Try again.",
     "passphrase": "Passphrase",
     "passphraseState": "Your keys and recovery key stay the same",

@@ -83,7 +83,6 @@ export function KeepForOffline({
               })
             : `${state}${kept}`}
         </Text>
-        <Text style={styles.note}>{words.keep.explanation}</Text>
       </View>
       {children}
     </View>

@@ -116,7 +116,7 @@
     },
     "lock-when-idle": {
       "name": "Verrouiller en cas d’inactivité",
-      "explanation": "Verrouille le coffre quand personne n’utilise WikiStow. Ce que vous tapez est enregistré d’abord.",
+      "explanation": "Verrouille le coffre quand personne n’utilise WikiStow.",
       "words": "délai verrouillage automatique inactif"
     },
     "remember-unlock": {

@@ -116,7 +116,7 @@
     },
     "lock-when-idle": {
       "name": "Blocca se inattivo",
-      "explanation": "Blocca la cassaforte quando nessuno usa WikiStow. Ciò che scrivi viene salvato prima.",
+      "explanation": "Blocca la cassaforte quando nessuno usa WikiStow.",
       "words": "timeout blocco automatico inattivo"
     },
     "remember-unlock": {

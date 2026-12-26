@@ -116,7 +116,7 @@
     },
     "lock-when-idle": {
       "name": "Bloquear quando inativo",
-      "explanation": "Bloqueia o cofre quando ninguém está usando o WikiStow. O que você digita é salvo antes.",
+      "explanation": "Bloqueia o cofre quando ninguém está usando o WikiStow.",
       "words": "tempo bloqueio automático inativo"
     },
     "remember-unlock": {

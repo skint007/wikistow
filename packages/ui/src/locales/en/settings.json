@@ -102,7 +102,7 @@
     },
     "lock-when-idle": {
       "name": "Lock when idle",
-      "explanation": "Locks the vault with nobody using WikiStow. Typing is saved first.",
+      "explanation": "Locks the vault with nobody using WikiStow.",
       "words": "timeout autolock inactive"
     },
     "remember-unlock": {

@@ -19,6 +19,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - Closing the comments panel, or going to another page, while a comment is being sent no longer brings its text back to be sent a second time. If sending fails, the text is there with why. (#1643)
 - **Finish replacing your keys** marks people as Owner only in the spaces they own. (#1646)
 - A copy that was made is no longer said to have failed when its space's pages were loading again just then, in the sidebar and when copying or moving a whole space. (#1651)
+- **Lock when idle** in Settings no longer has an info button: it only repeated what the row says. On the phone, the notes under **Lock when idle**, **Lock when you leave the app** and **Keep for offline** are shorter. (#1665)
 - Anything typed in the visual editor in the instant it appears is saved, and reaches everyone in a live session. (#1666)
 
 ## 0.42.0 - 2026-12-25

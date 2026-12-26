@@ -116,7 +116,7 @@
     },
     "lock-when-idle": {
       "name": "Bloquear por inactividad",
-      "explanation": "Bloquea la bóveda cuando nadie usa WikiStow. Lo que escribes se guarda antes.",
+      "explanation": "Bloquea la bóveda cuando nadie usa WikiStow.",
       "words": "tiempo bloqueo automático inactivo"
     },
     "remember-unlock": {

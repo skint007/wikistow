@@ -159,7 +159,6 @@
   "keep": {
     "title": "Offline e ricerca",
     "name": "Conserva offline",
-    "explanation": "Tutte le pagine, o solo quelle che apri qui. Le pagine restano leggibili su questo dispositivo dopo che qualcuno ti toglie l’accesso, finché l’app non torna online.",
     "every": "Tutte le pagine",
     "opened": "Pagine che apro",
     "everyState": "Tutte le pagine che puoi aprire",
@@ -660,12 +659,12 @@
   "vaultKeys": {
     "title": "Cassaforte e chiavi",
     "idle": "Blocca se inattivo",
-    "idleNote": "Blocca la cassaforte quando nessuno usa WikiStow. Ciò che scrivi viene salvato prima.",
+    "idleNote": "Blocca la cassaforte quando nessuno usa WikiStow.",
     "idleOff": "Disattivato",
     "idleMinutes": "{{number}} minuti",
     "idleHour": "1 ora",
     "background": "Blocca quando esci dall’app",
-    "backgroundNote": "Blocca la cassaforte ogni volta che passi a un’altra app o blocchi il telefono. Ciò che scrivi viene salvato prima.",
+    "backgroundNote": "Blocca la cassaforte ogni volta che passi a un’altra app o blocchi il telefono.",
     "choiceNotKept": "Questo telefono non è riuscito a salvare la scelta. Riprova.",
     "passphrase": "Passphrase",
     "passphraseState": "Le tue chiavi e la chiave di recupero restano le stesse",

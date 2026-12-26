@@ -288,7 +288,7 @@ const Rows = () => (
       <FormRow id="passkeys" label="Manage" close="Close">
         <input aria-label="Passkey name" />
       </FormRow>
-      <SettingRow id="lock-when-idle" state="Locks your vault" info="Typing is saved first." />
+      <SettingRow id="lock-when-idle" state="Locks your vault" info="More about it." />
     </SettingsCard>
   </OneOpen>
 );
@@ -348,14 +348,14 @@ it('heads rows kept on this device, names each from the list, and keeps the rest
   );
   const about = button('About Lock when idle');
   expect(about.getAttribute('aria-expanded')).toBe('false');
-  expect(row.textContent).not.toContain('Typing is saved first.');
+  expect(row.textContent).not.toContain('More about it.');
   await userEvent.click(about);
   expect(about.getAttribute('aria-expanded')).toBe('true');
   expect(document.getElementById(about.getAttribute('aria-controls')!)!.textContent).toBe(
-    'Typing is saved first.',
+    'More about it.',
   );
   await userEvent.click(about);
-  expect(row.textContent).not.toContain('Typing is saved first.');
+  expect(row.textContent).not.toContain('More about it.');
 });
 
 /** A row holding what can't be shown again, as Two-factor sign-in holds new backup codes. */

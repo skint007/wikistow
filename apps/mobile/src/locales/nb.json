@@ -159,7 +159,6 @@
   "keep": {
     "title": "Frakoblet og søk",
     "name": "Behold for frakoblet bruk",
-    "explanation": "Alle sider, eller bare sidene du åpner her. Sidene kan fortsatt leses på denne enheten etter at noen fjerner tilgangen din, til appen er på nett igjen.",
     "every": "Alle sider",
     "opened": "Sider jeg åpner",
     "everyState": "Alle sider du kan åpne",
@@ -660,12 +659,12 @@
   "vaultKeys": {
     "title": "Hvelv og nøkler",
     "idle": "Lås ved inaktivitet",
-    "idleNote": "Låser hvelvet når ingen bruker WikiStow. Det du skriver, lagres først.",
+    "idleNote": "Låser hvelvet når ingen bruker WikiStow.",
     "idleOff": "Av",
     "idleMinutes": "{{number}} minutter",
     "idleHour": "1 time",
     "background": "Lås når du forlater appen",
-    "backgroundNote": "Låser hvelvet hver gang du bytter til en annen app eller låser telefonen. Det du skriver, lagres først.",
+    "backgroundNote": "Låser hvelvet hver gang du bytter til en annen app eller låser telefonen.",
     "choiceNotKept": "Denne telefonen fikk ikke lagret det valget. Prøv igjen.",
     "passphrase": "Passordfrase",
     "passphraseState": "Nøklene dine og gjenopprettingsnøkkelen er de samme",

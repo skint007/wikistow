@@ -159,7 +159,6 @@
   "keep": {
     "title": "离线与搜索",
     "name": "离线保留",
-    "explanation": "所有页面，或只保留你在这里打开的页面。即使有人移除了你的访问权限，页面在这台设备上仍可阅读，直到应用重新联网。",
     "every": "所有页面",
     "opened": "我打开的页面",
     "everyState": "你能打开的所有页面",
@@ -660,12 +659,12 @@
   "vaultKeys": {
     "title": "保险库和密钥",
     "idle": "闲置时锁定",
-    "idleNote": "没有人使用 WikiStow 时锁定保险库。输入的内容会先保存。",
+    "idleNote": "没有人使用 WikiStow 时锁定保险库。",
     "idleOff": "关",
     "idleMinutes": "{{number}} 分钟",
     "idleHour": "1 小时",
     "background": "离开应用时锁定",
-    "backgroundNote": "每次切换到其他应用或锁定手机时锁定保险库。正在输入的内容会先保存。",
+    "backgroundNote": "每次切换到其他应用或锁定手机时锁定保险库。",
     "choiceNotKept": "这部手机无法保存该选择。请重试。",
     "passphrase": "密码短语",
     "passphraseState": "你的密钥和恢复密钥都不变",
