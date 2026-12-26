@@ -7,7 +7,7 @@ import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-q
 import { createContext, use, useMemo, useState, type ReactNode } from 'react';
 import type { PlaceList } from '../current-place';
 import { sharedRows, spaceRows } from '../pages';
-import type { Words } from '../words';
+import { filled, type Words } from '../words';
 import { useNewComments } from './CommentsScreen';
 import type { ExtraItem } from './NodeSheet';
 import {
@@ -144,7 +144,13 @@ export function usePlaceNews(
         ]
       : []),
   ];
-  return { items, fresh: count > 0 || work.waits, work };
+  /** What the "…" is called, saying which of the two its dot is for. */
+  const labelled = (label: string) =>
+    [
+      count > 0 ? filled(words.comments.buttonNew, { label }) : label,
+      ...(work.waits ? [words.ownerWork.waitingTitle] : []),
+    ].join(', ');
+  return { items, fresh: count > 0 || work.waits, labelled, work };
 }
 
 /** Those entries as iOS's header menu takes them, where there is nothing else in it. */

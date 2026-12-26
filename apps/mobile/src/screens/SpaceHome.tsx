@@ -14,6 +14,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { noteActivity } from '../activity';
 import { isListed, placeNow } from '../current-place';
+import { hearsSignOut } from '../hears-sign-out';
 import type { Action } from '../manage';
 import { isolated, placeName, shown, type PlaceRow } from '../pages';
 import { space, themed, useColors } from '../theme';
@@ -79,7 +80,9 @@ export function SpaceHome({ navigation, route }: Props) {
     if (!missing || !online) return;
     let left = false;
     setUnsure(false);
-    isListed({ spaceId, folderId }, tools.ctx, tools.library).then(
+    hearsSignOut(tools.signedOut, () =>
+      isListed({ spaceId, folderId }, tools.ctx, tools.library),
+    )().then(
       (listed) => {
         if (left) return;
         if (listed) return reload.current();
@@ -161,7 +164,7 @@ function BareBar({ tools, navigation }: Pick<Props, 'navigation'> & { tools: Pag
         navigation={navigation}
         place={{ row: null, name: '' }}
         onMenu={() => setShown(true)}
-        menuLabel={filled(words.manage.actionsFor, { name: words.pages.tab })}
+        menuLabel={news.labelled(filled(words.manage.actionsFor, { name: words.pages.tab }))}
         fresh={news.fresh}
         native={{ scope: '', sections: newsSections(words, news.items) }}
       />
@@ -212,6 +215,15 @@ function PlaceTree({
   useEffect(() => {
     asLeft.set(placeKey, { open, filter });
   }, [asLeft, placeKey, open, filter]);
+  // Another screen of the same place, over this one, may have changed them since.
+  useFocusEffect(
+    useCallback(() => {
+      const left = asLeft.get(placeKey);
+      if (!left) return;
+      setOpen(left.open);
+      setFilter(left.filter);
+    }, [asLeft, placeKey]),
+  );
   const toggle = (id: FolderId) =>
     setOpen((before) => {
       const now = new Set(before);
@@ -385,7 +397,7 @@ function PlaceTree({
         place={{ row: place, name }}
         // The folder shared not in the tree, as a share of it ending: what needs no tree only.
         onMenu={() => (tree && placeTarget ? openSheet(placeTarget) : setBare(true))}
-        menuLabel={actionsLabel}
+        menuLabel={news.labelled(actionsLabel)}
         fresh={news.fresh}
         busy={runsUnseen(sheetOpen?.start)}
         native={{

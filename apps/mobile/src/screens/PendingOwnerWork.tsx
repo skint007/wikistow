@@ -120,7 +120,9 @@ export function useOwnerWork(tools: PagesTools) {
   const stale = work.isStale || (keyVersion > 1 && finishing.isStale);
   useFocusEffect(
     useCallback(() => {
-      if (online && stale) void queries.refetchQueries({ queryKey: WORK, stale: true });
+      // One already under way, as after a follow, is left to end.
+      if (online && stale)
+        void queries.refetchQueries({ queryKey: WORK, stale: true }, { cancelRefetch: false });
     }, [online, stale, queries]),
   );
   // At every unlock (section 9.4), once: the tabs' queries go on Lock. After

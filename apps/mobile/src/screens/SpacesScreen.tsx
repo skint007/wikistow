@@ -77,7 +77,7 @@ export function SpacesScreen({ navigation }: NativeStackScreenProps<PagesParams,
         tools={tools}
         navigation={navigation}
         onMenu={() => setMenu(true)}
-        menuLabel={filled(words.manage.actionsFor, { name: words.pages.spaces })}
+        menuLabel={news.labelled(filled(words.manage.actionsFor, { name: words.pages.spaces }))}
         fresh={news.fresh}
         native={{ scope: '', sections: newsSections(words, news.items) }}
       />

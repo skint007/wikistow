@@ -137,11 +137,12 @@ export class LastPlaces {
     this.#write(all);
   }
 
-  /** No place for the person, if `place` is still their last. */
-  forget(person: string, place: Place): void {
+  /** No place for the person, if their last is still `gone`: a place, or anywhere in a space. */
+  forget(person: string, gone: Place | Pick<Place, 'spaceId'>): void {
     const all = this.#all();
     const last = all.get(person);
-    if (!last || !samePlace(last, place)) return;
+    if (!last || !('folderId' in gone ? samePlace(last, gone) : last.spaceId === gone.spaceId))
+      return;
     all.delete(person);
     this.#write(all);
   }

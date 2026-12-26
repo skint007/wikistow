@@ -46,7 +46,7 @@ export function PlaceBar({
   navigation: Pick<NativeStackNavigationProp<PagesParams>, 'setOptions' | 'goBack'>;
   /** The place shown: its name as its tree has it now, and its row, or null while not known. */
   place?: { row: PlaceRow | null; name: string };
-  /** The "…" pressed, on Android, and what it is called. */
+  /** The "…" pressed, on Android, and what it is called, with what is behind the dot (`labelled`). */
   onMenu: () => void;
   menuLabel: string;
   /** Something in it is new, or waits for the person. */
@@ -61,7 +61,6 @@ export function PlaceBar({
   const { words } = tools;
   const { width } = useWindowDimensions();
   const offline = useOfflineNote(tools);
-  const label = fresh ? filled(words.comments.buttonNew, { label: menuLabel }) : menuLabel;
   const title = place && (
     <View
       style={[
@@ -106,7 +105,7 @@ export function PlaceBar({
             },
           ]
         : []),
-      { kind: 'menu', key: 'menu', label, fresh, ...native },
+      { kind: 'menu', key: 'menu', label: menuLabel, fresh, ...native },
     ],
   });
   if (NATIVE_HEADER) return null;
@@ -136,7 +135,7 @@ export function PlaceBar({
       <Pressable
         testID="tree-actions"
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={menuLabel}
         onPress={onMenu}
         hitSlop={12}
         style={({ pressed }) => [sheet.button, pressed && sheet.dimmed]}

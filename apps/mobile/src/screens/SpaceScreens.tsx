@@ -56,6 +56,7 @@ import type { ExtraItem } from './NodeSheet';
 import { showNotice } from './Notice';
 import { ownerWorkChanged } from './PendingOwnerWork';
 import { Button, Problem } from './parts';
+import { forgetPlace } from './space-place';
 import { useResumedLook } from './resumed-look';
 import {
   live,
@@ -697,6 +698,8 @@ export function DeleteSpaceScreen({
         }
         throw caught;
       }
+      // Before its screens go, which would forget it otherwise.
+      forgetPlace(tools, { spaceId });
       // Every screen of the space goes, and only those: others a Search jump put here stay.
       const routes = navigation
         .getState()

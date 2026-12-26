@@ -28,6 +28,8 @@ export const lastPlace = (tools: Pick<PagesTools, 'ctx' | 'library'>): Place | n
 export const usedPlace = (tools: Pick<PagesTools, 'ctx' | 'library'>, place: Place): void =>
   lastPlaces().set(personTag(tools), place);
 
-/** `place` is gone: the app opens on the list of spaces, unless another was used since. */
-export const forgetPlace = (tools: Pick<PagesTools, 'ctx' | 'library'>, place: Place): void =>
-  lastPlaces().forget(personTag(tools), place);
+/** A place, or all of a space, is gone: the app opens on the list of spaces, unless another was used since. */
+export const forgetPlace = (
+  tools: Pick<PagesTools, 'ctx' | 'library'>,
+  gone: Place | Pick<Place, 'spaceId'>,
+): void => lastPlaces().forget(personTag(tools), gone);

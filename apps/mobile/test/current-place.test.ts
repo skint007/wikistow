@@ -155,6 +155,15 @@ describe('LastPlaces', () => {
     expect(new LastPlaces(file).get('ann')).toBeNull();
   });
 
+  it('forgets a place anywhere in a space deleted', () => {
+    const places = new LastPlaces(note());
+    places.set('ann', at('garden', 'f-veg'));
+    places.forget('ann', { spaceId: 'kitchen' } as never);
+    expect(places.get('ann')).not.toBeNull();
+    places.forget('ann', { spaceId: 'garden' } as never);
+    expect(places.get('ann')).toBeNull();
+  });
+
   it('keeps only so many people, the oldest going first', () => {
     const file = note();
     const places = new LastPlaces(file);
