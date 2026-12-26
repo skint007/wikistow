@@ -766,7 +766,8 @@ export class KeptContent {
    * Keep `space` as what's kept of `spaceId`, its versions and blobs written
    * first. Its tree is written without `draftRestored`, which only this
    * session holds (#978): a tab still on an older build reads what is kept
-   * strictly, and would let it all go.
+   * strictly, and would let it all go. A space let go of as it is written
+   * stays let go of (#1608): the item goes at the next `collect`.
    */
   async keepSpace(spaceId: SpaceId, space: KeptSpace): Promise<void> {
     const written = space.tree.pages.map((listed) => {
@@ -775,8 +776,9 @@ export class KeptContent {
     });
     const tree = { ...space.tree, pages: written };
     const json = { listedAt: space.listedAt, tree, pages: [...space.pages.values()] };
-    await this.#writeBytes(spaceItem(spaceId), utf8(JSON.stringify(json)));
     const known = this.#spaces.has(spaceId);
+    await this.#writeBytes(spaceItem(spaceId), utf8(JSON.stringify(json)));
+    if (known && !this.#spaces.has(spaceId)) return;
     this.#spaces.set(spaceId, space);
     this.#reindex();
     if (!known) await this.#writeIndex();
@@ -788,7 +790,11 @@ export class KeptContent {
     }
   }
 
-  /** Let go of a space whole: its versions and blobs go at the next `collect`. */
+  /**
+   * Let go of a space whole: its versions and blobs go at the next `collect`.
+   * At once, waiting for no write of it under way: a lock meanwhile would
+   * leave the space to open offline.
+   */
   async dropSpace(spaceId: SpaceId): Promise<void> {
     if (!this.#spaces.delete(spaceId)) return;
     this.#reindex();

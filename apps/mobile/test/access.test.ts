@@ -366,7 +366,9 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     };
     const versionsOf = () =>
       kept.page(page.spaceId, page.pageId)?.versions.map((version) => version.id);
-    return { kept, ctx, page, draft, published, tree, save, whileSaving, versionsOf };
+    /** What a later session finds kept. */
+    const reopened = () => keptOperations.KeptContent.open(store, { identity, installationId });
+    return { kept, ctx, page, draft, published, tree, save, whileSaving, versionsOf, reopened };
   }
 
   it('keeps its base as the server refuses the page', async () => {
@@ -572,5 +574,55 @@ describe('a change being saved as what’s kept is written (#1594)', () => {
     land();
     await Promise.all([refused, newer]);
     expect(kept.space(page.spaceId)?.tree.pages.map((each) => each.id)).toEqual([other.id]);
+  });
+
+  it.each([
+    ['', false],
+    [', though the vault locks before it lands', true],
+  ])('brings no space back that the keeper lets go of meanwhile%s (#1608)', async (_, locks) => {
+    const { kept, ctx, page, tree, reopened } = await keptPage();
+    const listing = (listed: () => typeof tree | null) =>
+      keptOperations.keep(ctx, {
+        scope: 'every',
+        spaces: [page.spaceId],
+        source: {
+          spaces: () => Promise.reject(new Error('Not asked')),
+          tree: () => listedNow(async () => listed()),
+          versions: async () => new Map(),
+          blob: () => Promise.reject(new Error('Not asked')),
+        },
+      });
+    // The refusal's write is under way as the keeper finds the space closed.
+    const write = kept.store.items.write.bind(kept.store.items);
+    let land = () => {};
+    const landing = new Promise<void>((resolve) => (land = resolve));
+    let first = true;
+    kept.store.items.write = async (name, sealed) => {
+      if (first) {
+        first = false;
+        await landing;
+      }
+      return write(name, sealed);
+    };
+    const refused = keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    const closed = listing(() => null);
+    // Long enough for a drop that waits for nothing.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (locks) kept.close();
+    land();
+    await Promise.allSettled([refused, closed]);
+    expect(kept.spaceIds()).toEqual([]);
+    expect((await reopened()).spaceIds()).toEqual([]);
+    if (locks) return;
+    // Nor does another answer after.
+    await keepAccess(ctx, page.spaceId, page.pageId, { refused: true });
+    expect(kept.spaceIds()).toEqual([]);
+    expect((await reopened()).spaceIds()).toEqual([]);
+
+    // Given back, it is kept again as listed.
+    await listing(() => ({ ...tree }));
+    expect((await reopened()).space(page.spaceId)?.tree.pages.map((each) => each.id)).toEqual([
+      page.pageId,
+    ]);
   });
 });
