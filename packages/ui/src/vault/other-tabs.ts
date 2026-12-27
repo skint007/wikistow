@@ -147,18 +147,21 @@ async function openTabs(): Promise<string[] | null> {
   );
 }
 
-/** Whether another tab is known to have its vault open. */
-export const otherTabsOpen = async (): Promise<boolean> => ((await openTabs()) ?? []).length > 0;
+/** Whether another tab is known to have its vault open, besides those of `without`. */
+export const otherTabsOpen = async (without: ReadonlySet<string>): Promise<boolean> =>
+  ((await openTabs()) ?? []).some((one) => !without.has(one));
 
 /**
  * Have the other tabs save and lock, for a sign-out that has begun its mark
- * (`whileSigningOut`), so none opens again meanwhile. Whether all of them
- * have, within `ms`: false for one that couldn't save, or is still saving,
- * or doesn't answer.
+ * (`whileSigningOut`), so none opens again meanwhile. Those that haven't
+ * within `ms`: they couldn't save, or are still saving, or don't answer. Not
+ * asked or named are those of `without`, which it goes on without.
  */
-export async function lockOtherTabs(ms: number): Promise<boolean> {
-  const open = await openTabs();
-  if (open?.length === 0) return true;
+export async function lockOtherTabs(ms: number, without: ReadonlySet<string>): Promise<string[]> {
+  const others = (all: Iterable<string>) => [...all].filter((one) => !without.has(one));
+  const found = await openTabs();
+  const open = found && others(found);
+  if (open?.length === 0) return [];
   const signOut = newId();
   const said = new Map<string, Message['answer']>();
   let look = () => {};
@@ -182,12 +185,12 @@ export async function lockOtherTabs(ms: number): Promise<boolean> {
   try {
     asking.postMessage({ signOut, tab: thisTab() } satisfies Message);
     if (!open) await until(() => false, HEAR_MS);
-    const tabs = () => open ?? [...said.keys()];
+    const tabs = () => open ?? others(said.keys());
     await until(() => tabs().every((one) => ![undefined, 'here'].includes(said.get(one))), ms);
     const left = tabs().filter((one) => said.get(one) !== 'locked');
     // One that closed meanwhile holds its lock no more.
     const still = left.length > 0 ? await openTabs() : [];
-    return !left.some((one) => still === null || still.includes(one));
+    return left.filter((one) => still === null || still.includes(one));
   } finally {
     asking.close();
   }

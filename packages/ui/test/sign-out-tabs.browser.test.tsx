@@ -67,8 +67,8 @@ async function lockHeld(name: string, mode: LockMode = 'exclusive'): Promise<() 
 }
 
 /** Another tab with its vault open, told of what this one asks: `asked` resolves to what answers it. */
-async function otherTab() {
-  const close = await lockHeld(`${OPEN}other`);
+async function otherTab(tab = 'other') {
+  const close = await lockHeld(OPEN + tab);
   const channel = new BroadcastChannel(CHANNEL);
   cleanups.push(() => channel.close());
   const asks = vi.fn();
@@ -76,7 +76,7 @@ async function otherTab() {
     channel.onmessage = ({ data }: MessageEvent<Message>) => {
       if (data.answer) return;
       asks();
-      resolve((answer) => channel.postMessage({ signOut: data.signOut, tab: 'other', answer }));
+      resolve((answer) => channel.postMessage({ signOut: data.signOut, tab, answer }));
     };
   });
   return { close, asked, asks };
@@ -211,6 +211,31 @@ it('has a tab that opened its vault as this one saved lock too', async () => {
   await expect.poll(() => saving.mock.calls.length).toBe(2);
   saved();
   await expect.poll(() => container.textContent).toContain('Signed out');
+});
+
+it('asks a tab that opened its vault after a yes to go on without another', async () => {
+  const { container, press, sent } = await mount();
+  open();
+  let saved: () => void = () => {};
+  const saving = vi.fn(() => new Promise<boolean>((resolve) => (saved = () => resolve(true))));
+  cleanups.push(vaultStore.guardLock(saving));
+  const stuck = await otherTab('stuck');
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await press();
+  (await stuck.asked)('unsaved');
+  await expect.poll(() => saving.mock.calls.length).toBe(1);
+  expect(ask).toHaveBeenCalledOnce();
+  const opened = await otherTab('opened');
+  saved();
+  const answer = await opened.asked;
+  expect(sent).not.toHaveBeenCalled();
+  await opened.close();
+  answer('locked');
+  await expect.poll(() => saving.mock.calls.length).toBe(2);
+  saved();
+  await expect.poll(() => container.textContent).toContain('Signed out');
+  // The one left out isn't asked about twice.
+  expect(ask).toHaveBeenCalledOnce();
 });
 
 /** Another tab signing out, with its mark: `says` is what this tab has answered it. */

@@ -605,15 +605,15 @@ const SAVE_AT_MOST_MS = 5_000;
  * long as they may take, so what is typed here meanwhile is saved after.
  */
 async function lockToSignOut(mark: SigningOutMark, limit?: LockLimit): Promise<boolean> {
-  let without = false;
+  // The tabs the person chose to go on without. One that opens its vault since is asked.
+  const without = new Set<string>();
   for (;;) {
     // The desktop app has one window.
-    if (!desktop && !without) {
+    if (!desktop) {
       await mark.begin();
-      if (!(await lockOtherTabs(SAVE_AT_MOST_MS))) {
-        if (!window.confirm(shellText('account.signOutOtherTab'))) return false;
-        without = true;
-      }
+      const left = await lockOtherTabs(SAVE_AT_MOST_MS, without);
+      if (left.length > 0 && !window.confirm(shellText('account.signOutOtherTab'))) return false;
+      for (const tab of left) without.add(tab);
       mark.end();
     }
     // Another tab's vault opened as this one saved: that one saves and locks first.
@@ -623,7 +623,7 @@ async function lockToSignOut(mark: SigningOutMark, limit?: LockLimit): Promise<b
       goBack: mark.end,
       goOn: async () => {
         await mark.begin();
-        if (!without && (await otherTabsOpen())) {
+        if (await otherTabsOpen(without)) {
           again = true;
           return false;
         }
