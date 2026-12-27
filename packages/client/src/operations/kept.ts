@@ -23,6 +23,7 @@ import { parseMetadata } from '../metadata.ts';
 import { Format, parsePayload, type PagePayload } from '../payload.ts';
 import { RegionJson } from '../regions.ts';
 import { keptSealer, listOrFail, type KeptSealer, type KeptStore } from '../kept-store.ts';
+import { requireKeys } from '../device-seal.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
 import { fetchRevisions, pageLabels, type PageRef, type Wanted } from './pages.ts';
@@ -321,6 +322,10 @@ async function pagesUnderEarlier(
  * pages are still under an earlier key, a queued change that can't be read
  * stops the run before they move, as the keeper would let go of the version
  * it is based on (#1596), until it can't be read for good (`stillHeld`).
+ * The keys may be wiped at any step, as by a lock or leaving the unlock page.
+ * No seal works from then on (`KeysWiped`), so each old item may go only
+ * after its new one was sealed, or opened, later than all that was read for
+ * it: one that didn't open for wiped keys then never counts as damaged (#1693).
  */
 export async function sealKeptAgain(
   store: KeptStore,
@@ -338,6 +343,8 @@ export async function sealKeptAgain(
 ): Promise<void> {
   if (retired.length === 0) return;
   const to = keptSealer({ identity, installationId });
+  // Named at once, so it goes even if the keys are wiped meanwhile.
+  const noted = to.name(UNREAD);
   await store.exclusive(async () => {
     const sealedAgain = await indexOpens(store, to);
     // One listing for all that moves the pages, so what it leaves out never
@@ -348,9 +355,12 @@ export async function sealKeptAgain(
       sealedAgain ? [] : (await listOrFail(store.items)).map((item) => item.name),
     );
     const strict = await pagesUnderEarlier(store, listed, { installationId, retired });
+    // Wiped by now, `strict` may be wrong; no queued change was read yet.
+    const requireAll = () => [identity, ...retired].forEach(requireKeys);
+    requireAll();
     // How many of the passes couldn't read each change.
     const unread = new Map<string, number>();
-    const startAgain = () => store.items.remove([to.name(UNREAD)]).catch(() => {});
+    const startAgain = () => store.items.remove([noted]).catch(() => {});
     try {
       // Within the keeper's turn: a run still under way under the earlier key
       // reads what queued changes are based on as it writes each space, and
@@ -360,19 +370,21 @@ export async function sealKeptAgain(
         const left = await store.queueExclusive(() => sealQueueAgain(store, { from, to, strict }));
         for (const name of left) unread.set(name, (unread.get(name) ?? 0) + 1);
       }
-    } catch (error) {
-      // Stopped for another reason, once it may have been read: counted afresh.
-      if (strict) await startAgain();
-      throw error;
-    }
-    if (strict) {
-      // One a pass could read isn't held for good, though it may be one of the
-      // key whose pass couldn't.
-      const read = [...unread.values()].some((passes) => passes < retired.length);
-      if (unread.size === 0 || read) await startAgain();
-      if (read || (unread.size > 0 && (await stillHeld(store, to, [...unread.keys()], now)))) {
-        throw new KeptReadFailed();
+      // Wiped meanwhile, it can't tell what it read.
+      requireAll();
+      if (strict) {
+        // One a pass could read isn't held for good, though it may be one of the
+        // key whose pass couldn't.
+        const read = [...unread.values()].some((passes) => passes < retired.length);
+        if (unread.size === 0 || read) await startAgain();
+        if (read || (unread.size > 0 && (await stillHeld(store, to, [...unread.keys()], now)))) {
+          throw new KeptReadFailed();
+        }
       }
+    } catch (error) {
+      // Stopped with nothing noted, once it may have been read: counted afresh.
+      if (strict && !(error instanceof KeptReadFailed)) await startAgain();
+      throw error;
     }
     if (sealedAgain) return;
     for (const key of [...retired].reverse()) {

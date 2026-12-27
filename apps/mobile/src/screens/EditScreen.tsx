@@ -704,20 +704,23 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     };
   }, [withdrawn]);
 
-  // Back online, what failed is saved again.
-  useEffect(
-    () =>
-      tools.connection.subscribe(() => {
-        if (
-          tools.connection.get().online &&
-          session.current?.status === 'error' &&
-          !stoppedByRefusal.current
-        ) {
-          void session.current.retry();
-        }
-      }),
-    [tools.connection],
-  );
+  // Back online, what failed is saved again, and a while after a save the
+  // server failed while it answered others (#1688).
+  useEffect(() => {
+    const again = () => {
+      if (
+        tools.connection.get().online &&
+        session.current?.status === 'error' &&
+        !stoppedByRefusal.current
+      ) {
+        void session.current.retry();
+      }
+    };
+    const stops = [tools.connection.subscribe(again), tools.connection.onAskAgain(again)];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [tools.connection]);
 
   // Merge… (ADR 0013): opening the versions, then shown in the editor's
   // page until saved or cancelled; and why the last couldn't be opened.

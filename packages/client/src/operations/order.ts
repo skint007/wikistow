@@ -9,7 +9,8 @@ import type { ClientContext } from './session.ts';
 /**
  * Give nodes in `parentId`, or at the top of the space for null, their
  * positions, or none for null, which lists them by name after the rest.
- * Each must be there now (`stale-head` otherwise).
+ * Each must be there now (`stale-head` otherwise). Sent again with the same
+ * `idempotencyKey`, as after a lost answer, it is done once.
  */
 export async function arrange(
   ctx: ClientContext,
@@ -17,14 +18,21 @@ export async function arrange(
     spaceId,
     parentId,
     positions,
-  }: { spaceId: SpaceId; parentId: FolderId | null; positions: readonly PositionWrite[] },
+    idempotencyKey,
+  }: {
+    spaceId: SpaceId;
+    parentId: FolderId | null;
+    positions: readonly PositionWrite[];
+    idempotencyKey?: string;
+  },
 ): Promise<void> {
   if (positions.length === 0) return;
   await refusePlacing(ctx, { spaceId, parentId, positions });
-  await ctx.api.call(structureRoutes.arrange, {
-    params: { spaceId },
-    body: { parentId, positions: [...positions] },
-  });
+  await ctx.api.call(
+    structureRoutes.arrange,
+    { params: { spaceId }, body: { parentId, positions: [...positions] } },
+    idempotencyKey === undefined ? {} : { idempotencyKey },
+  );
 }
 
 /**

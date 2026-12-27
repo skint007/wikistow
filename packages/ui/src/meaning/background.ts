@@ -47,7 +47,7 @@ export const LOCK_FLUSH_AT_MOST_MS = 3_000;
 export function startMeaningIndex(queryClient: QueryClient, ctx: ClientContext) {
   const embedder = new Embedder({ keep: !desktop });
   // Locking zeroes the keys before anything here hears of it: nothing is
-  // sealed or opened with them after (a seal under zeros wouldn't throw).
+  // sealed or opened with them after (opened with zeroes, what's kept would read as nothing).
   const epoch = vaultStore.epoch();
   const unlocked = () => {
     if (vaultStore.epoch() !== epoch) throw new Error('The vault locked');

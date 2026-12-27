@@ -43,7 +43,6 @@ export async function spaceTree(
   tools: TreeTools,
   spaceId: SpaceId,
   fromServer: boolean,
-  lost: () => void = () => {},
   /** Told when the server was asked, and whether it answered. */
   read?: ServedTree,
 ): Promise<SpaceTree> {
@@ -71,7 +70,6 @@ export async function spaceTree(
       }
     },
     library,
-    lost,
   );
   const shown = (await ctx.heldChanges?.shown(tree)) ?? tree;
   return entries ? library.withQueued(shown, spaceId, entries) : { ...shown, changesUnread: true };

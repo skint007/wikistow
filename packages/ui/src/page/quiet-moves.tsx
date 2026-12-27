@@ -650,7 +650,10 @@ export async function landWhereDropped(
     id: node.id,
     position: node.position,
   }));
-  const write = (writes: readonly PositionWrite[]) =>
+  const write = (
+    writes: readonly PositionWrite[],
+    again?: Pick<Parameters<typeof writePositions>[1], 'taken' | 'keyOf'>,
+  ) =>
     writePositions(ctx, {
       tree,
       spaceId,
@@ -658,10 +661,50 @@ export async function landWhereDropped(
       writes,
       offline: availability.offline,
       waiting: availability.waiting,
+      ...again,
     });
   await write(others);
-  const back = orderOperations.undoing(shown, others);
-  return { position: own.position, restore: () => write(back) };
+  // What is still to put back: less as the server takes it, so a try after a
+  // failure writes over nothing placed since.
+  let left = orderOperations.undoing(shown, others);
+  // Nor does one whose answer was lost, as the same request keeps its key.
+  const keys = new Map<string, string>();
+  const keyOf = (positions: readonly PositionWrite[]) => {
+    const request = JSON.stringify(positions);
+    const key = keys.get(request) ?? `order:${crypto.randomUUID()}`;
+    keys.set(request, key);
+    return key;
+  };
+  const putBack = () => {
+    const writes = left;
+    const taken = (count: number) => {
+      left = writes.slice(count);
+    };
+    return write(writes, { taken, keyOf });
+  };
+  const restore = async () => {
+    try {
+      await putBack();
+    } catch (caught) {
+      const refused =
+        caught instanceof ApiError && (caught.code === 'stale-head' || caught.code === 'not-found');
+      if (!refused) throw caught;
+      // The server takes all of a request or none: one moved or deleted since
+      // has no place here to put back, so the rest go without it. As the
+      // server lists them, not as kept here, or with changes waiting here.
+      const now = await spaceOperations.loadStructure(ctx, spaceId);
+      const here = new Set<string>(
+        [...now.folders, ...now.pages]
+          .filter((node) => node.parentId === parentId)
+          .map((node) => node.id),
+      );
+      const still = left.filter(({ nodeId }) => here.has(nodeId));
+      if (still.length === left.length) throw caught;
+      left = still;
+      await putBack();
+    }
+  };
+  return { position: own.position, restore };
 }
 
 /**
@@ -741,18 +784,26 @@ export async function landCopy(
   }
 }
 
-/** `undo`, then the order of the folder it went into as it was (`Landed`). */
-export const restoring = <U extends Undo | null>(undo: U, landed: Landed | undefined): U =>
-  undo && landed
-    ? ({
-        ...undo,
-        run: async () => {
-          await landed.clear?.();
-          await undo.run();
-          await landed.restore();
-        },
-      } as U)
-    : undo;
+/**
+ * `undo`, then the order of the folder it went into as it was (`Landed`).
+ * Pressed again after the order failed, it goes on from there: what it took
+ * back already can't be taken back twice (#1675).
+ */
+export function restoring<U extends Undo | null>(undo: U, landed: Landed | undefined): U {
+  if (!undo || !landed) return undo;
+  let undone = false;
+  return {
+    ...undo,
+    run: async () => {
+      if (!undone) {
+        await landed.clear?.();
+        await undo.run();
+        undone = true;
+      }
+      await landed.restore();
+    },
+  };
+}
 
 /** Run `work`; if it fails, put the folder's order back first (`Landed`). */
 export async function orRestore<T>(landed: Landed | undefined, work: () => Promise<T>) {

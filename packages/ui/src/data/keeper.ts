@@ -7,7 +7,7 @@ import {
 import { useSyncExternalStore } from 'react';
 import { desktop } from '../desktop';
 import { deviceSwitch, type DeviceSwitch } from '../shell/device-switch';
-import { keptStore } from './kept-store';
+import { keptStore, TurnLost } from './kept-store';
 
 /**
  * **Keep for offline** (ADR 0009, decision 1): on for **Every page**, off
@@ -42,8 +42,9 @@ export const useKeeping = () =>
 
 /**
  * For each session: what changed since the keeper last ran, what a run
- * couldn't keep as what's kept couldn't be read for now, which goes with the
- * next change (#1552), and whether it runs.
+ * couldn't keep as what's kept couldn't be read for now (#1552), or another
+ * tab took its turn (#1588), which goes with the next change, and whether it
+ * runs.
  */
 type Following = {
   spaces: Set<SpaceId> | 'all' | null;
@@ -143,7 +144,9 @@ async function run(ctx: ClientContext, state: Following) {
         // keeps the pages just opened too.
         if (ctx.keptContent?.closed) return;
         state.opened.push(...opened);
-        if (error instanceof keptOperations.KeptReadFailed) state.missed = due;
+        if (error instanceof keptOperations.KeptReadFailed || error instanceof TurnLost) {
+          state.missed = due;
+        }
       }
     }
   } finally {

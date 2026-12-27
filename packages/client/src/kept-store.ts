@@ -44,6 +44,20 @@ export interface KeptBytes {
 }
 
 /**
+ * The one sending the queue, where another may take over once it stalls, as
+ * the browser's tabs do without Web Locks: from then on it sends and writes
+ * nothing more (#1597).
+ */
+export interface Sender {
+  /** Whether it is the one sending still, asked before each request. Never again once it isn't. */
+  still(): Promise<boolean>;
+  /** Whether a request would go at once, rather than wait for the connection, by when another may send. */
+  online(): boolean;
+  /** `KeptStore.queueExclusive`, for what the send writes: refused once it isn't the one sending. */
+  queueExclusive<T>(work: () => Promise<T>): Promise<T>;
+}
+
+/**
  * Everything a device keeps for offline use (ADR 0009, decision 2): the
  * kept pages, trees and images (`items`), the changes made offline
  * (`queue`), and, unsealed beside them, the account they belong to and
@@ -76,9 +90,10 @@ export interface KeptStore {
   queueExclusive<T>(work: () => Promise<T>): Promise<T>;
   /**
    * Run `work`, the queue's sending, unless another user is sending it
-   * already: then false, at once. One sender at a time (ADR 0009, decision 7).
+   * already: then false. One sender at a time (ADR 0009, decision 7). Where
+   * another may take over from one that stalled, `work` is given a `Sender`.
    */
-  sending(work: () => Promise<void>): Promise<boolean>;
+  sending(work: (sender?: Sender) => Promise<void>): Promise<boolean>;
 }
 
 function memoryItems(): KeptItems & { clear(): void } {

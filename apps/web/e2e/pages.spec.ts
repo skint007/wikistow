@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, secretsOnServer, serverSnapshot, test } from './fixtures';
+import { expect, secretsOnServer, serverSnapshot, signIn, test } from './fixtures';
 import {
   adminTab,
   choosePassphrase,
@@ -181,6 +181,28 @@ test('two tabs editing one draft never overwrite each other', async ({
   await waitForSave(page);
   await other.reload();
   await expectSource(other, 'first, edited further');
+});
+
+// Only an end-to-end test has two tabs of one browser, each with its own
+// vault open, on the storage and session a sign-out in either takes from both (#1672).
+test('signing out in one tab saves what another was typing', async ({ page, admin }) => {
+  const { email } = await memberWithVault(page, admin);
+  await newPage(page, 'Typed in both');
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await unlockVault(tab);
+  // Not saved yet, as typing saves only after a pause.
+  await editor(tab).fill('typed just before signing out');
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(tab.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+  await tab.close();
+
+  await signIn(page, email);
+  await unlockVault(page);
+  await page.getByRole('treeitem', { name: 'Typed in both' }).click();
+  await expectSource(page, 'typed just before signing out');
 });
 
 test('a draft someone else saved meanwhile merges with what was typed here', async ({

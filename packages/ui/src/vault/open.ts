@@ -21,6 +21,7 @@ import { api, quietApi } from '../api';
 import { notSigningOut, openUnlessSigningOut } from '../auth/signing-out';
 import { browserTrustMarks, keptStore, tellKeysReplaced } from '../data/kept-store';
 import { desktop } from '../desktop';
+import { lockedForSignOut } from './other-tabs';
 import { forgetKeptUnlock, vaultStore } from './store';
 import { forgetInBrowser, rememberedInTab, rememberInBrowser } from './tab-unlock';
 import { workerVaultCrypto } from './worker-crypto';
@@ -125,6 +126,9 @@ export async function unlockWith(
       throw error;
     });
   const vault = vaultStore.stage(unlocked);
+  // Its own keys are zeroes: the vault locked, the page that asked was left,
+  // or another staged keys since, as recovery does (#1676).
+  const wiped = () => lockedSince() || !vaultStore.isStaged(vault);
   if (lockedSince()) {
     vaultStore.dropStaged(vault);
     throw refused();
@@ -141,13 +145,16 @@ export async function unlockWith(
   }
   if (content && !opened.keptAt) await keepWrapper(content, opened);
   const vaultVersion = version ?? opened.version;
-  const ctx = await startSession(vault, { vaultVersion });
+  const ctx = await startSession(vault, { vaultVersion }).catch((error: unknown) => {
+    // Wiped keys open nothing, which says nothing of the key given (`noLongerOpens`).
+    throw wiped() ? refused() : error;
+  });
   // The server answered the session but not the wrapper: what that skipped is checked now.
   if (opened.keptAt && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };
   try {
     // Another tab may have begun one meanwhile, which locks nothing here.
     await openUnlessSigningOut(() => {
-      if (lockedSince()) throw refused();
+      if (wiped()) throw refused();
       vaultStore.unlock(ctx, vault);
     });
   } catch (error) {
@@ -319,8 +326,10 @@ export async function rememberOpenVault(vault: UnlockedVault) {
  * browser remembers, if there is one for `accountId`. Otherwise the vault
  * stays locked, and opening a page asks.
  * Navigations while one runs share it: a second would stage over its keys.
+ * Not once it locked for a sign-out in another tab, given up or not.
  */
 export function restoreInTab(accountId: string): Promise<void> {
+  if (lockedForSignOut()) return Promise.resolve();
   restoring ??= restore(accountId).finally(() => {
     restoring = null;
   });

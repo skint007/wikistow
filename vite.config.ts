@@ -74,6 +74,9 @@ export default defineConfig({
           // pipelines can take more than 20 seconds together.
           testTimeout: 60_000,
           hookTimeout: 60_000,
+          // A poll's own limit is 1 second, which another person's joining a
+          // live session can take there. It still ends as soon as it matches.
+          expect: { poll: { timeout: 30_000 } },
         },
       },
       {
