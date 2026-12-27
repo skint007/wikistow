@@ -4,21 +4,46 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.43.0-beta.2 - 2026-12-27
+
 ### Highlights
 
 #### Fixes
 
-- In a browser that can't list its databases, such as Firefox before 126, signing out asks before it deletes changes you made offline, and the sign-in page warns of them.
 - The vault stays locked while a sign-out waits for the server, and the unlock page says why. What you typed after unlocking again was deleted once the server answered.
+- In a browser that can't list its databases, such as Firefox before 126, signing out asks before it deletes changes you made offline, and the sign-in page warns of them.
+- Sort by name, Publish to another space and Restore wait for a change you made offline that would undo them.
+- A change the assistant proposed waits for one you made offline that would undo it.
+- A Publish waiting to upload a file is tried again every 30 seconds, not every second, when something in front of the server refuses it.
 - A task ticked just before signing out, whose save the server never answered, no longer keeps the vault from locking after the next sign-in.
+- After you undo a copy dropped between two pages, the next new page is listed by name again, not first.
+- After you decline someone's new key, the app names the spaces it couldn't check, with Try again. It left them out before.
 
 ### Changes
 
 #### App
 
-- The warnings about changes not sent, before signing out or in as someone else, no longer need `indexedDB.databases()`. (#1678)
+##### Offline changes
+
+- **Sort by name** waits for a move to a place in that folder, **Publish to another space** for a delete that would take the copy, and **Restore** for the delete of any other folder in the space. Restoring an item drops its own waiting delete. (#1680)
+- Before a change the assistant proposed is made, the chat checks the person's own waiting changes. A move waits for any change to that page or folder, and any change for a delete that would take what it touches. It then says "Your own change made offline goes first. Try again once it is sent." (#1687)
+- A Publish put back after its file got no answer starts no send of its own, and waits the usual 30 seconds. (#1683)
+
+##### Signing out and locking
+
 - No tab of the browser unlocks the vault from when a sign-out last counts the changes not sent until it is done or has failed. Setup or recovery already under way still finishes. Over plain HTTP, only the tab signing out knows. (#1679)
+- The warnings about changes not sent, before signing out or in as someone else, no longer need `indexedDB.databases()`. (#1678)
 - A lock, a page's next save and its draft wait only for the saves of the session they belong to, in the web, desktop and phone apps. (#1682)
+
+##### Copies and keys
+
+- **Undo** of a copy dropped between two items takes away the order that drop gave the folder. Offline, it does nothing and says so. (#1677)
+- The warnings after **Not them?** name the spaces whose owner statements couldn't be read, on the web and the phone. On the phone they show again after each unlock until every space could be checked. (#1681)
+
+##### Phone
+
+- A page moved or a folder made offline shows in the right place even when the waiting changes couldn't be read as the tree loaded. (#1674)
+- A comment is no longer sent twice when its page goes and comes back while it is being sent. (#1673)
 
 #### Releases and packaging
 
