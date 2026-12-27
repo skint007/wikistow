@@ -1,4 +1,10 @@
-import type { FolderId, PageId, queueOperations, SpaceId } from '@wikistow/client';
+import {
+  undoesSort,
+  type FolderId,
+  type PageId,
+  type queueOperations,
+  type SpaceId,
+} from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useOffline } from '../data/connection';
@@ -265,6 +271,9 @@ export function useAvailability() {
     offline,
     waiting,
     of: (id: PageId | FolderId | SpaceId | null) => controls(offline, waiting(id)),
+    /** What waits for Sort by name of `parentId`, or the top: a move to a place in it too (#1656). */
+    toSort: (spaceId: SpaceId, parentId: FolderId | null): Waiting =>
+      (entries ?? []).some((entry) => undoesSort(entry, spaceId, parentId)) ? 'changed' : 'none',
     /** How moving `id` into `parentId`, or the top of the space, goes (`moveAvailability`). */
     move: (id: PageId | FolderId, parentId: FolderId | null, { across }: { across: boolean }) =>
       moveAvailability({ offline, item: waiting(id), place: waiting(parentId), across }),

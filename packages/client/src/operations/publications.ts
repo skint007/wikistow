@@ -38,7 +38,7 @@ import {
 } from '../payload.ts';
 import { writeRegion, type Region } from '../regions.ts';
 import { resealAttachment, revisionRecordBytes, revisionRecordV2Bytes } from '../revision.ts';
-import { refuseInto } from './held.ts';
+import { refuseTaken } from './held.ts';
 import { spaceKeys } from './keys.ts';
 import { audienceOf, type Reach } from './moves.ts';
 import {
@@ -373,9 +373,13 @@ export async function publishToSpace(
   const generation = ctx.revisions.generation;
   const { source, destination } = preview;
   await ctx.heldChanges?.refuse([source.pageId]);
-  if (destination.state === 'new') {
-    await refuseInto(ctx, destination.spaceId, destination.parentId);
-  }
+  // A delete waiting would take the copy to the trash after, new or there before (#1656).
+  await refuseTaken(
+    ctx,
+    destination.spaceId,
+    // One never sent a version is in no tree yet: it goes where it was opened.
+    destination.state === 'existing' ? destination.pageId : destination.parentId,
+  );
   const page = { spaceId: destination.spaceId, pageId: destination.pageId };
   const { value: original, repaired } = repairText(
     withoutLiveState(revisePayload(preview.opened.opened, {})),

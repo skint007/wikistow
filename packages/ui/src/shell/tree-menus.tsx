@@ -34,6 +34,8 @@ export type MenuAction = {
   kind: ActionKind;
   onSelect: () => void;
   destructive: boolean;
+  /** What it waits for, where that is more than what waits for the item. */
+  waiting?: Waiting | undefined;
 };
 
 /** What opening a page loads: the person's role there, publish rights, and its heads. */
@@ -77,6 +79,8 @@ export function folderActions({
     onRestyle: () => void;
     /** For a folder with an order of its own. */
     onSortByName: (() => void) | undefined;
+    /** What waits for that (`useAvailability().toSort`). */
+    toSort: Waiting;
     /** Where its person can put it in order in the folder it's in. */
     ordering: Ordering | null;
     onMove: () => void;
@@ -87,6 +91,7 @@ export function folderActions({
   onExport: () => void;
   onImport: (() => void) | undefined;
 }): MenuAction[] {
+  const sort = action(shellText('treeMenu.sortByName'), 'sort', editing?.onSortByName);
   return [
     action(shellText('treeMenu.open'), 'open', onOpen),
     action(shellText('treeMenu.newPage'), 'new-page', editing?.onNewPage),
@@ -94,7 +99,7 @@ export function folderActions({
     action(shellText('treeMenu.newFolder'), 'new-folder', editing?.onNewFolder),
     action(shellText('treeMenu.rename'), 'rename', editing?.onRename),
     action(shellText('treeMenu.restyle'), 'rename', editing?.onRestyle),
-    action(shellText('treeMenu.sortByName'), 'sort', editing?.onSortByName),
+    sort && { ...sort, waiting: editing?.toSort },
     ...orderingActions(editing?.ordering ?? null),
     action(shellText('treeMenu.move'), 'move', editing?.onMove),
     action(shellText('treeMenu.copy'), 'copy', editing?.onCopy),
@@ -188,12 +193,12 @@ function Items({
   Item: typeof DropdownMenuItem | typeof ContextMenuItem;
   waiting: Waiting;
 }) {
-  const here = controls(useOffline(), waiting);
-  return actions.map(({ label, kind, onSelect, destructive }) => (
+  const offline = useOffline();
+  return actions.map(({ label, kind, onSelect, destructive, waiting: own }) => (
     <Item
       key={label}
       variant={destructive ? 'destructive' : 'default'}
-      {...here.select(kind, onSelect)}
+      {...controls(offline, own ?? waiting).select(kind, onSelect)}
     >
       {label}
     </Item>

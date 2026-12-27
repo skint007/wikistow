@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 /** An editor's folder menu, open, with every action recorded as it runs. */
-async function openMenu(waiting: Waiting) {
+async function openMenu(waiting: Waiting, toSort = waiting) {
   const ran: string[] = [];
   const run = (name: string) => () => ran.push(name);
   const actions = folderActions({
@@ -27,6 +27,7 @@ async function openMenu(waiting: Waiting) {
       onRename: run('rename'),
       onRestyle: run('restyle'),
       onSortByName: run('sort by name'),
+      toSort,
       ordering: { onMoveUp: run('move up'), onMoveDown: run('move down') },
       onMove: run('move'),
       onCopy: run('copy'),
@@ -118,4 +119,14 @@ it('holds Unpublish… for a page while a Publish of it waits (#1313)', () => {
     ({ label }) => label === 'Unpublish…',
   );
   expect(unpublish?.kind).toBe('unpublish');
+});
+
+it('holds only Sort by name for a move waiting to go to a place in the folder (#1656)', async () => {
+  const { ran, item } = await openMenu('none', 'changed');
+  const sort = item('Sort by name');
+  expect(sort.getAttribute('aria-disabled')).toBe('true');
+  expect(sort.dataset.hint).toBe(sendsFirst());
+  await act(async () => sort.click());
+  expect(ran).toEqual([]);
+  expect(item('Copy to…').getAttribute('aria-disabled')).not.toBe('true');
 });

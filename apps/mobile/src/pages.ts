@@ -238,6 +238,8 @@ export interface PagesLibrary {
     arrange: typeof orderOperations.arrange;
     refusePlacing: typeof orderOperations.refusePlacing;
     sortByName: typeof orderOperations.sortByName;
+    /** Whether a change waiting here holds Sort by name back (#1656). */
+    undoesSort: typeof import('@wikistow/client').undoesSort;
     stepping: typeof orderOperations.stepping;
     /** Positions for what a whole space brought into a folder with an order of its own (#1368). */
     filling: typeof orderOperations.filling;

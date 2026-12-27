@@ -857,6 +857,11 @@ export class HeldChanges {
     if (held) throw new ChangesHeld();
   }
 
+  /** Fails (`ChangesHeld`) while any change waits, for what one that can't be told from the others would undo. */
+  async refuseAny(): Promise<void> {
+    if ((await this.#names()).size > 0) throw new ChangesHeld();
+  }
+
   /**
    * `tree`, a space's as loaded, without what a waiting delete takes, as
    * `withQueued` shows it, so nobody goes on working in what then goes to the
@@ -1360,9 +1365,18 @@ export class OfflineQueue {
    * (`QueueReadFailed`), never counting as none.
    */
   async movesWaiting(spaceId: SpaceId): Promise<boolean> {
-    return (await this.#entries({ listed: await this.#listNow() })).some(
+    return (await this.entriesNow()).some(
       (entry) => entry.kind === 'move' && entry.spaceId === spaceId && entry.failure === null,
     );
+  }
+
+  /**
+   * Every entry, in the order made, for a decision that writes on what it
+   * finds, as `waitingNow` is for one item: an entry that can't be read for
+   * now, or a queue that can't be listed, fails it (`QueueReadFailed`).
+   */
+  async entriesNow(): Promise<QueueEntry[]> {
+    return this.#entries({ listed: await this.#listNow() });
   }
 
   // The entry under `key`, or null.
@@ -2432,20 +2446,28 @@ export class OfflineQueue {
 
   /**
    * Forget a change, as the person chose: with `version`, only the page's
-   * change as it was then, never one saved into since, as in another tab.
+   * change as it was then, never one saved into since, as in another tab;
+   * with `at`, only the change made then, never one that took its place.
    * Not a publish whose own request may have gone (`publishUnderWay`,
    * `PublishSending`): one still to save its draft first goes, as nothing
    * publishes that draft without it.
    */
-  async discard(key: QueueKey, { version }: { version?: number } = {}): Promise<void> {
-    await this.#discard(key, { version });
+  async discard(
+    key: QueueKey,
+    { version, at }: { version?: number; at?: number } = {},
+  ): Promise<void> {
+    await this.#discard(key, { version, at });
   }
 
   // `discard` itself. Whether the change was still there: one gone already
   // was let go of before, or sent.
-  async #discard(key: QueueKey, { version }: { version?: number | undefined } = {}) {
+  async #discard(
+    key: QueueKey,
+    { version, at }: { version?: number | undefined; at?: number | undefined } = {},
+  ) {
     const entry = await this.#store.queueExclusive(async () => {
       const entry = await this.#keyed(key);
+      if (at !== undefined && entry?.at !== at) return null;
       if (version !== undefined && entry?.kind === 'page' && entry.version !== version) {
         throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
       }

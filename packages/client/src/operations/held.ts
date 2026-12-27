@@ -1,7 +1,51 @@
-// What a session refuses while changes wait that it couldn't take up
-// (`ClientContext.heldChanges`, #1549), where that hangs on the space's tree.
-import { structureRoutes, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
+// What is refused while a change waits on the device that would undo it
+// once sent, where that hangs on more than the item itself: the changes a
+// session couldn't take up (`ClientContext.heldChanges`, #1549), and, for
+// what goes to the server at once however much waits (#1656), those in its
+// own queue.
+import {
+  pageRoutes,
+  structureRoutes,
+  type FolderId,
+  type PageId,
+  type SpaceId,
+} from '@wikistow/contracts';
+import type { QueueEntry } from './queue.ts';
 import type { ClientContext } from './session.ts';
+
+/**
+ * A change made on this device waits to be sent, and would undo what was
+ * asked, so it goes first. The operation refused sent nothing.
+ */
+export class SendsFirst extends Error {
+  constructor() {
+    super('A change made on this device waits to be sent, and goes first');
+    this.name = 'SendsFirst';
+  }
+}
+
+/** A delete that takes its item to the trash once sent, or tried again: not one stopped as its item is gone. */
+const takes = (entry: QueueEntry): boolean =>
+  entry.kind === 'delete' && entry.failure?.kind !== 'gone';
+
+/**
+ * Whether `entry` holds back Sort by name of `parentId`, or the top of
+ * `spaceId` for null: a change to the folder itself, as an order of it, or
+ * a move to a place among what is in it, which gives it an order of its own
+ * again. Not a move that stopped, which never goes again, nor one into it
+ * with no place, which a folder sorted by name lists by name.
+ */
+export const undoesSort = (
+  entry: QueueEntry,
+  spaceId: SpaceId,
+  parentId: FolderId | null,
+): boolean =>
+  !(entry.kind === 'move' && entry.failure !== null) &&
+  (entry.id === (parentId ?? spaceId) ||
+    (entry.kind === 'move' &&
+      entry.spaceId === spaceId &&
+      entry.parentId === parentId &&
+      entry.position != null));
 
 const treeOf = (ctx: ClientContext, spaceId: SpaceId) =>
   ctx.api.call(structureRoutes.tree, { params: { spaceId }, query: {} });
@@ -21,22 +65,134 @@ export async function refuseInto(
   // Nothing above the top: refused only where what waits can't be told, so
   // an import stops before its first folder, not in it.
   if (parentId === null) return ctx.heldChanges.refuse([]);
-  const { folders } = await treeOf(ctx, spaceId);
-  const above = new Map(folders.map((folder) => [folder.id, folder.parentId]));
-  const path = new Set<FolderId>();
-  for (let id: FolderId | null = parentId; id !== null && !path.has(id);) {
-    path.add(id);
-    id = above.get(id) ?? null;
-  }
-  await ctx.heldChanges.refuse([...path], ['delete']);
+  const tree = await treeOf(ctx, spaceId);
+  const path = pathOf(tree, parentId);
+  await ctx.heldChanges.refuse(path, ['delete']);
   // Where a move waiting takes one of them can't be told: it may be into a
   // folder whose delete goes after it.
-  if (await ctx.heldChanges.holds([...path], ['move'])) {
+  if (await ctx.heldChanges.holds(path, ['move'])) {
     await ctx.heldChanges.refuse(
-      folders.map((folder) => folder.id),
+      tree.folders.map((folder) => folder.id),
       ['delete'],
     );
   }
+}
+
+// `nodeId`, a folder or page of `tree`, and each folder it is in; a loop ends it.
+function pathOf(
+  { folders, pages }: Awaited<ReturnType<typeof treeOf>>,
+  nodeId: FolderId | PageId,
+): (FolderId | PageId)[] {
+  const above = new Map<string, FolderId | null>(
+    [...folders, ...pages].map((node) => [node.id, node.parentId]),
+  );
+  const path = new Set<FolderId | PageId>();
+  for (let id: FolderId | PageId | null = nodeId; id !== null && !path.has(id);) {
+    path.add(id);
+    id = above.get(id) ?? null;
+  }
+  return [...path];
+}
+
+/**
+ * Writing `nodeId`, a page or a folder, or into it, on the server at once:
+ * refused while a delete waits that would take it to the trash after, its
+ * own or that of a folder it is in, where the server has it or where a move
+ * waiting puts it. For null, the top of the space, which nothing takes.
+ */
+export async function refuseTaken(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  nodeId: FolderId | PageId | null,
+): Promise<void> {
+  if (ctx.heldChanges) {
+    if (nodeId === null) return ctx.heldChanges.refuse([]);
+    // A move waiting may put it in a folder whose delete waits, even one the
+    // server doesn't have yet, which no tree lists to ask about by name.
+    const tree = await treeOf(ctx, spaceId);
+    const path = pathOf(tree, nodeId);
+    await ctx.heldChanges.refuse(path, ['delete', 'move']);
+    // The server leaves out a folder it can't serve: what is above one isn't known.
+    const listed = [...tree.folders, ...tree.pages].some((node) => node.id === path.at(-1));
+    return listed ? undefined : ctx.heldChanges.refuseAny();
+  }
+  const queue = ctx.keptContent?.queue;
+  if (!queue || nodeId === null) return;
+  const entries = (await queue.entriesNow()).filter((entry) => entry.spaceId === spaceId);
+  const deletes = entries.filter(takes);
+  const going = new Set<string>(deletes.map((entry) => entry.id));
+  if (going.size === 0) return;
+  const folderGoes = deletes.some((entry) => entry.kind === 'delete' && entry.node === 'folder');
+  const { folders, pages } = await treeOf(ctx, spaceId);
+  // Each place a node is in, on the server and once what waits goes, in a
+  // folder made here too: any of them deleted holds it, whichever moves are
+  // refused meanwhile.
+  const places = [
+    ...[...folders, ...pages].map(({ id, parentId }) => ({ id: id as string, parentId })),
+    ...entries.flatMap((entry) =>
+      entry.kind === 'folder' || (entry.kind === 'move' && entry.failure === null)
+        ? [{ id: entry.id as string, parentId: entry.parentId }]
+        : [],
+    ),
+  ];
+  const above = Map.groupBy(places, (place) => place.id);
+  // Where the server has it, or where it is made, never sent yet: a move alone
+  // doesn't say what it moves out of, nor a folder that may be made already
+  // where it is since.
+  const known = new Set<string>([
+    ...[...folders, ...pages].map((node) => node.id),
+    ...entries.flatMap((entry) => (entry.kind === 'folder' && !entry.tried ? [entry.id] : [])),
+  ]);
+  const seen = new Set<string>([nodeId]);
+  // Added to as it is walked, each once, so folders in a loop end it.
+  for (const id of seen) {
+    if (going.has(id)) throw new SendsFirst();
+    // The server leaves out a folder it can't serve: any delete may be of one above it.
+    if (!known.has(id) && folderGoes) throw new SendsFirst();
+    for (const { parentId } of above.get(id) ?? []) if (parentId !== null) seen.add(parentId);
+  }
+}
+
+/** Sort by name, of `parentId` or the top: refused while a change waits that would undo it (`undoesSort`). */
+export async function refuseSort(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  parentId: FolderId | null,
+): Promise<void> {
+  const entries = (await ctx.keptContent?.queue.entriesNow()) ?? [];
+  if (entries.some((entry) => undoesSort(entry, spaceId, parentId))) throw new SendsFirst();
+  // Any of those may be a move to a place in this folder, even of something
+  // the server doesn't have yet, which no tree lists to ask about by name.
+  await ctx.heldChanges?.refuseAny();
+}
+
+/**
+ * Before `trashId` is put back from the trash: refused while the delete of
+ * any folder in its space waits, as nothing says which folder it goes back
+ * into until it has, and that folder's delete would take it again. A delete
+ * of the item itself that waits, or stopped, is let go of: it has nothing
+ * left to do, the item being in the trash, and sent after, or tried again,
+ * it would undo the restore.
+ */
+export async function readyRestore(ctx: ClientContext, trashId: string): Promise<void> {
+  const queue = ctx.keptContent?.queue;
+  const going = ((await queue?.entriesNow()) ?? []).filter((entry) => entry.kind === 'delete');
+  if (going.length === 0 && !ctx.heldChanges) return;
+  const { items } = await ctx.api.call(pageRoutes.listTrash);
+  const item = items.find((each) => each.trashId === trashId);
+  // Gone from the trash meanwhile, which the server says.
+  if (!item) return;
+  const own = going.find((entry) => entry.id === item.nodeId);
+  const held = going.some(
+    (entry) =>
+      entry !== own && takes(entry) && entry.node === 'folder' && entry.spaceId === item.spaceId,
+  );
+  if (held) throw new SendsFirst();
+  // That one only, never one made since, as in another tab that restored it meanwhile.
+  if (own) await queue?.discard(own, { at: own.at });
+  // Any of those may take it, or the folder it goes back into, which the
+  // trash doesn't say, nor does the tree list every folder to ask about by name.
+  await ctx.heldChanges?.refuseAny();
 }
 
 /**
