@@ -2538,7 +2538,8 @@
     "mergeTitle": "Mesclar a edição de {{name}}",
     "tooLarge": "{{error}} Volte e encurte.",
     "ownEditUnsaved": "Sua própria edição desta página ainda não está salva. Salve-a ou resolva-a primeiro no editor.",
-    "chatSendsFirst": "Sua própria edição desta página está salva só neste dispositivo. Tente de novo depois que ela for enviada."
+    "chatSendsFirst": "Sua própria edição desta página está salva só neste dispositivo. Tente de novo depois que ela for enviada.",
+    "chatChangeFirst": "Sua própria alteração feita offline vai primeiro. Tente de novo depois que ela for enviada."
   },
   "publicMarker": {
     "open": "Link público ›",

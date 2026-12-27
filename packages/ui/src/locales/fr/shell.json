@@ -66,7 +66,8 @@
     "needsConnection": "Nécessite la connexion",
     "sendsFirst": "Attend l’envoi de votre modification faite hors ligne",
     "savedHere": "Hors ligne, c’est enregistré sur cet appareil et envoyé dès que vous êtes de nouveau en ligne.",
-    "chatSendsFirst": "Votre propre modification de cette page n’est enregistrée que sur cet appareil. Réessayez une fois qu’elle est envoyée."
+    "chatSendsFirst": "Votre propre modification de cette page n’est enregistrée que sur cet appareil. Réessayez une fois qu’elle est envoyée.",
+    "chatChangeFirst": "Votre propre modification faite hors ligne passe d’abord. Réessayez une fois qu’elle est envoyée."
   },
   "palette": {
     "lockVault": "Verrouiller le coffre",

@@ -1,3 +1,4 @@
+import { ChangesHeld, QueueReadFailed, SendsFirst } from '@wikistow/client';
 // The assistant on the phone (#1274): the chat kept for the session, the
 // person's own edits saved before an approved one, and the chat said in
 // the phone's words.
@@ -13,6 +14,7 @@ import {
   activityText,
   assistantStore,
   beforeEdit,
+  heldChange,
   diffLines,
   failureText,
   labelText,
@@ -188,5 +190,14 @@ describe('the chat in the phone’s words', () => {
       { kind: 'added', text: '+ x' },
       { kind: 'removed', text: '− y' },
     ]);
+  });
+});
+
+describe('before any other approved change (#1655)', () => {
+  it('says the person’s own change goes first, or why it couldn’t be told', () => {
+    expect(heldChange(words, new SendsFirst())).toBe(w.chatChangeFirst);
+    expect(heldChange(words, new QueueReadFailed())).toBe(w.chatChangeFirst);
+    expect(heldChange(words, new ChangesHeld())).toBe(words.offlineChanges.heldFirst);
+    expect(heldChange(words, new Error('no answer'))).toBe(words.pagePublish.generic);
   });
 });

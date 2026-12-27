@@ -2538,7 +2538,8 @@
     "mergeTitle": "Combinar la edición de {{name}}",
     "tooLarge": "{{error}} Vuelve atrás y acórtala.",
     "ownEditUnsaved": "Tu propia edición de esta página aún no está guardada. Guárdala o resuélvela primero en el editor.",
-    "chatSendsFirst": "Tu propia edición de esta página solo está guardada en este dispositivo. Inténtalo de nuevo cuando se haya enviado."
+    "chatSendsFirst": "Tu propia edición de esta página solo está guardada en este dispositivo. Inténtalo de nuevo cuando se haya enviado.",
+    "chatChangeFirst": "Tu propio cambio hecho sin conexión va primero. Inténtalo de nuevo cuando se haya enviado."
   },
   "publicMarker": {
     "open": "Enlace público ›",

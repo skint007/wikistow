@@ -2538,7 +2538,8 @@
     "mergeTitle": "合并 {{name}} 的编辑",
     "tooLarge": "{{error}} 请返回并缩短内容。",
     "ownEditUnsaved": "你自己对此页面的编辑尚未保存。请先在编辑器中保存或处理它。",
-    "chatSendsFirst": "你自己对此页面的编辑只保存在此设备上。等它发送后再试。"
+    "chatSendsFirst": "你自己对此页面的编辑只保存在此设备上。等它发送后再试。",
+    "chatChangeFirst": "你离线时所做的更改要先发送。等它发送后再试。"
   },
   "publicMarker": {
     "open": "公开链接 ›",

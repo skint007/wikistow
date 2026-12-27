@@ -2538,7 +2538,8 @@
     "mergeTitle": "Fusionner la modification de {{name}}",
     "tooLarge": "{{error}} Revenez en arrière et raccourcissez-la.",
     "ownEditUnsaved": "Votre propre modification de cette page n’est pas encore enregistrée. Enregistrez-la ou résolvez-la d’abord dans l’éditeur.",
-    "chatSendsFirst": "Votre propre modification de cette page n’est enregistrée que sur cet appareil. Réessayez une fois qu’elle est envoyée."
+    "chatSendsFirst": "Votre propre modification de cette page n’est enregistrée que sur cet appareil. Réessayez une fois qu’elle est envoyée.",
+    "chatChangeFirst": "Votre propre modification faite hors ligne passe d’abord. Réessayez une fois qu’elle est envoyée."
   },
   "publicMarker": {
     "open": "Lien public ›",

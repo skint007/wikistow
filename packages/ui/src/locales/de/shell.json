@@ -65,7 +65,8 @@
     "needsConnection": "Braucht die Verbindung",
     "sendsFirst": "Wartet, bis deine Offline-Änderung gesendet ist",
     "savedHere": "Offline wird es auf diesem Gerät gespeichert und gesendet, sobald du wieder online bist.",
-    "chatSendsFirst": "Deine eigene Änderung an dieser Seite ist nur auf diesem Gerät gespeichert. Versuch es noch einmal, sobald sie gesendet ist."
+    "chatSendsFirst": "Deine eigene Änderung an dieser Seite ist nur auf diesem Gerät gespeichert. Versuch es noch einmal, sobald sie gesendet ist.",
+    "chatChangeFirst": "Deine eigene Offline-Änderung geht vor. Versuch es noch einmal, sobald sie gesendet ist."
   },
   "palette": {
     "lockVault": "Tresor sperren",

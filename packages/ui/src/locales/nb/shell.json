@@ -65,7 +65,8 @@
     "needsConnection": "Trenger tilkobling",
     "sendsFirst": "Venter til endringen du gjorde frakoblet er sendt",
     "savedHere": "Frakoblet lagres det på denne enheten og sendes når du er tilkoblet igjen.",
-    "chatSendsFirst": "Din egen endring av denne siden er bare lagret på denne enheten. Prøv igjen når den er sendt."
+    "chatSendsFirst": "Din egen endring av denne siden er bare lagret på denne enheten. Prøv igjen når den er sendt.",
+    "chatChangeFirst": "Din egen endring gjort frakoblet går først. Prøv igjen når den er sendt."
   },
   "palette": {
     "lockVault": "Lås hvelvet",

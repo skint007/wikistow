@@ -153,6 +153,30 @@ export async function refuseTaken(
   }
 }
 
+/**
+ * A change by a session of its own with no queue, as an assistant's that
+ * this person approved (#1655): moving `moved`, if anything, and writing
+ * `place` or into it, the page edited, or the folder something goes into
+ * (null: the top). Refused while a change to what moves waits here, which
+ * sent after would undo it, or a delete that would take `place`
+ * (`refuseTaken`). `ctx` is the person's own session.
+ */
+export async function refuseApproved(
+  ctx: ClientContext,
+  {
+    spaceId,
+    moved,
+    place,
+  }: { spaceId: SpaceId; moved: FolderId | PageId | null; place: FolderId | PageId | null },
+): Promise<void> {
+  if (moved !== null) {
+    await ctx.heldChanges?.refuse([moved]);
+    const waiting = (await ctx.keptContent?.queue.waitingNow(moved)) ?? [];
+    if (waiting.length > 0) throw new SendsFirst();
+  }
+  await refuseTaken(ctx, spaceId, place);
+}
+
 /** Sort by name, of `parentId` or the top: refused while a change waits that would undo it (`undoesSort`). */
 export async function refuseSort(
   ctx: ClientContext,
