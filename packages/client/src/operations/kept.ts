@@ -212,7 +212,9 @@ const INDEX = 'index';
  * their keys (section 4.6), until `sealKeptAgain` seals it again. Where that
  * can't be told for now, as while another program holds the earlier index or
  * the listing fails, it may be, so the answer is yes: a session opened
- * meanwhile would keep nothing, and its keeper delete the pages (#1626).
+ * meanwhile would keep nothing, and its keeper delete the pages (#1626). An
+ * index under the current key that is there but can't be read for now means
+ * no, as it is written last: the pages were sealed again (#1645).
  */
 export async function keptUnderEarlierKeys(
   store: KeptStore,
@@ -227,10 +229,13 @@ export async function keptUnderEarlierKeys(
   },
 ): Promise<boolean> {
   if (retired.length === 0) return false;
-  if (await indexOpens(store, keptSealer({ identity, installationId }))) return false;
+  const current = keptSealer({ identity, installationId });
+  const index = await readIndex(store, current);
+  if (index === 'opens') return false;
   const listed = await listOrFail(store.items).catch(() => null);
   if (!listed) return true;
   const names = new Set(listed.map((item) => item.name));
+  if (index === 'unread' && names.has(current.name(INDEX))) return false;
   return pagesUnderEarlier(store, names, { installationId, retired });
 }
 
@@ -281,10 +286,18 @@ async function stillHeld(
   return notes.some((n) => n.tries < UNREADABLE_TRIES || now - n.since < UNREADABLE_MS);
 }
 
-const indexOpens = async (store: KeptStore, sealer: KeptSealer) => {
+/**
+ * How the index under `sealer`'s key reads: it opens, is damaged, or gave
+ * nothing, as when it isn't there or, if it is listed, is held for now.
+ */
+const readIndex = async (
+  store: KeptStore,
+  sealer: KeptSealer,
+): Promise<'opens' | 'damaged' | 'unread'> => {
   const name = sealer.name(INDEX);
   const sealed = await store.items.read(name).catch(() => null);
-  return sealed !== null && sealer.open(name, sealed) !== null;
+  if (!sealed) return 'unread';
+  return sealer.open(name, sealed) ? 'opens' : 'damaged';
 };
 
 /**
@@ -346,15 +359,20 @@ export async function sealKeptAgain(
   // Named at once, so it goes even if the keys are wiped meanwhile.
   const noted = to.name(UNREAD);
   await store.exclusive(async () => {
-    const sealedAgain = await indexOpens(store, to);
+    const index = await readIndex(store, to);
     // One listing for all that moves the pages, so what it leaves out never
     // moves. One that fails stops the run: read as empty, as the desktop app's
     // `list` answers, the session would open with nothing kept, and its keeper
     // would delete every page still under the earlier key.
     const listed = new Set(
-      sealedAgain ? [] : (await listOrFail(store.items)).map((item) => item.name),
+      index === 'opens' ? [] : (await listOrFail(store.items)).map((item) => item.name),
     );
-    const strict = await pagesUnderEarlier(store, listed, { installationId, retired });
+    // One that is there but can't be read for now, as while another program
+    // holds it, was written last too: an earlier index written over it would
+    // let go of what was kept since (#1645).
+    const sealedAgain = index === 'opens' || (index === 'unread' && listed.has(to.name(INDEX)));
+    const strict =
+      !sealedAgain && (await pagesUnderEarlier(store, listed, { installationId, retired }));
     // Wiped by now, `strict` may be wrong; no queued change was read yet.
     const requireAll = () => [identity, ...retired].forEach(requireKeys);
     requireAll();

@@ -1194,6 +1194,94 @@ describe('after replacing keys (section 4.6)', () => {
     });
   });
 
+  describe('the current index held as an earlier one is still there (#1645)', () => {
+    /** A run that sealed everything again but couldn't remove the old items, then a newer draft kept and changed. */
+    async function halfDone() {
+      const first = person();
+      const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+      const store = memoryKeptStore();
+      const server = fakeServer(first);
+      const spaceId = newId(SpaceId);
+      const { pageId } = server.addPage(spaceId, 'Recipes');
+      const before = await session(first, store);
+      await keptOperations.keep(before, { scope: 'every', source: server.source });
+      const { items } = store;
+      const [remove, read] = [items.remove.bind(items), items.read.bind(items)];
+      const who = { identity: second, installationId, retired: [first] };
+      items.remove = async () => {
+        throw new Error('Held by another program');
+      };
+      await expect(keptOperations.sealKeptAgain(store, who)).rejects.toThrow('Held');
+      // The session goes on: a newer draft is kept, and a change based on it queued.
+      const newer = server.saveDraft(spaceId, pageId, 'Theirs') as RevisionId;
+      const ctx = await session(second, store);
+      await keptOperations.keep(ctx, { scope: 'every', source: server.source }).catch(() => {});
+      await ctx.keptContent!.queue.saveDraft({
+        page: { spaceId, pageId },
+        basedOn: newer,
+        region: { kind: 'owner' },
+        payload: newPayload({ title: 'Mine', markdown: 'Mine' }),
+        seen: null,
+      });
+      expect(ctx.keptContent!.hasVersion(newer)).toBe(true);
+      items.remove = remove;
+      const index = keptSealer({ identity: second, installationId }).name('index');
+      const hold = (how: 'throws' | 'reads as missing') => {
+        items.read = async (name) => {
+          if (name !== index) return read(name);
+          if (how === 'throws') throw new Error('Held by another program');
+          return null;
+        };
+      };
+      const letGo = () => void (items.read = read);
+      return { store, server, second, spaceId, pageId, newer, who, hold, letGo };
+    }
+
+    for (const how of ['throws', 'reads as missing'] as const) {
+      it(`keeps the version a queued change is based on where its read ${how}`, async () => {
+        const { store, server, second, spaceId, pageId, newer, who, hold, letGo } =
+          await halfDone();
+        hold(how);
+        await keptOperations.sealKeptAgain(store, who);
+        letGo();
+        await keptOperations.sealKeptAgain(store, who);
+        // Someone saved a newer draft still.
+        server.saveDraft(spaceId, pageId, 'Theirs again');
+        const after = await session(second, store);
+        await keptOperations.keep(after, { scope: 'every', source: server.source });
+        expect(after.keptContent!.hasVersion(newer)).toBe(true);
+      });
+
+      it(`opens with the changes waiting, and lets nothing go, where its read ${how}`, async () => {
+        const { store, server, second, pageId, newer, who, hold, letGo } = await halfDone();
+        hold(how);
+        await keptOperations.sealKeptAgain(store, who);
+        // What both an online and an offline session ask before they open what is kept.
+        expect(await keptOperations.keptUnderEarlierKeys(store, who)).toBe(false);
+        const held = await session(second, store);
+        expect((await held.keptContent!.queue.entries()).map((entry) => entry.id)).toEqual([
+          pageId,
+        ]);
+        await expect(
+          keptOperations.keep(held, { scope: 'every', source: server.source }),
+        ).rejects.toThrow(keptOperations.KeptReadFailed);
+        letGo();
+        const after = await session(second, store);
+        expect(after.keptContent!.hasVersion(newer)).toBe(true);
+      });
+    }
+
+    it('goes back to the earlier one where it is damaged, not held', async () => {
+      const { store, second, who } = await halfDone();
+      const index = keptSealer({ identity: second, installationId }).name('index');
+      await store.items.write(index, new Uint8Array(64));
+      expect(await keptOperations.keptUnderEarlierKeys(store, who)).toBe(true);
+      await keptOperations.sealKeptAgain(store, who);
+      const after = await session(second, store);
+      expect(after.keptContent!.spaceIds()).toHaveLength(1);
+    });
+  });
+
   describe('a queued change that can’t be read as the keys are replaced (#1596)', () => {
     const HOUR = 60 * 60 * 1000;
     const START = Date.parse('2026-12-25T08:00:00.000Z');
