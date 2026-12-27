@@ -97,7 +97,9 @@ const { forgetKept } = await import('../src/data/kept-store.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
 const { useSignOut } = await import('../src/shell/rail.tsx');
-const { unlockWith } = await import('../src/vault/open.ts');
+const { restoreInTab, unlockWith } = await import('../src/vault/open.ts');
+const { signedOutElsewhere } = await import('../src/vault/other-tabs.ts');
+const { rememberInTab } = await import('../src/vault/tab-unlock.ts');
 const { vaultMessage } = await import('../src/vault/messages.ts');
 const { vaultStore } = await import('../src/vault/store.ts');
 
@@ -338,7 +340,7 @@ it.each([
     cleanups.push(() => channel.close());
     const says: unknown[] = [];
     channel.onmessage = ({ data }: MessageEvent<{ answer?: string }>) => says.push(data.answer);
-    channel.postMessage({ signOut: 'one', tab: 'asker' });
+    channel.postMessage({ signOut: 'one' });
     await expect.poll(() => says).toEqual(['here']);
     const opened = vi.fn();
     cleanups.push(
@@ -350,6 +352,23 @@ it.each([
     expect(vaultStore.get().status).toBe('locked');
   },
 );
+
+it('doesn’t open again from the unlock it kept once locked for another tab’s sign-out (#1672)', async () => {
+  await unlock();
+  await rememberInTab(SAM, new Uint8Array(32).fill(1));
+  const end = await signingOutElsewhere();
+  const channel = new BroadcastChannel('wikistow-lock-tabs');
+  cleanups.push(() => channel.close());
+  channel.postMessage({ signOut: 'one' });
+  await expect.poll(() => vaultStore.get().status).toBe('locked');
+  // Given up, or between its saving and its count.
+  await end();
+  await restoreInTab(SAM);
+  expect(vaultStore.get().status).toBe('locked');
+  signedOutElsewhere();
+  await restoreInTab(SAM);
+  expect(vaultStore.get().status).toBe('unlocked');
+});
 
 it('says so to the other tabs from before it counts what waits until it has ended', async () => {
   const { container, press, asked, answer } = await mount();

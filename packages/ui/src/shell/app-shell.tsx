@@ -37,6 +37,7 @@ import {
 import { lockVault, openSearch, requirementsHere, setTheme } from '../commands/ui-commands';
 import { Rail, UpdateDot, useSignOut } from './rail';
 import { useConfirmSession, useSessionConfirmed } from '../vault/confirm';
+import { signedOutElsewhere } from '../vault/other-tabs';
 import { useVault, vaultStore } from '../vault/store';
 import { UndoNotice } from '../page/undo-notice';
 import { FollowNotice } from '../sharing/follow-notice';
@@ -109,7 +110,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onSignedOutElsewhere(
-        () => vaultStore.lock(),
+        () => {
+          signedOutElsewhere();
+          vaultStore.lock();
+        },
         () => void vaultStore.requestLock(() => false, { forget: false }),
       ),
     [],
