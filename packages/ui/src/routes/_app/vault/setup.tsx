@@ -1,6 +1,5 @@
 import {
   AccountId,
-  closeSession,
   groupsTyped,
   MIN_PASSPHRASE,
   pickGroups,
@@ -12,20 +11,19 @@ import {
 } from '@wikistow/client';
 import { accountRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute, Navigate, redirect, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { Field } from '@/components/form/field';
 import { submitData } from '@/components/form/submit';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../../../api';
-import { notSigningOut, openUnlessSigningOut } from '../../../auth/signing-out';
-import { meKeeper } from '../../../data/kept-store';
+import { notSigningOut } from '../../../auth/signing-out';
 import { i18n, textLocale, useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
 import { confirmPassphrase } from '../../../vault/passphrase';
-import { useStaged, vaultStore } from '../../../vault/store';
+import { vaultStore } from '../../../vault/store';
 import { workerVaultCrypto } from '../../../vault/worker-crypto';
 
 export const Route = createFileRoute('/_app/vault/setup')({
@@ -100,11 +98,7 @@ export const readPassphrase = (form: FormData) =>
  * succeeds, so a retry sends the same one and the key shown stays valid.
  */
 function Setup() {
-  const [prepared, setPrepared] = useStaged<PreparedVault>();
-  const { data: me } = useQuery(meQuery);
-  // Registered, then locked before it opened, as by a sign-out that failed:
-  // it is there to unlock, and another can't be made.
-  if (!prepared && me?.identity) return <Navigate to="/vault/unlock" />;
+  const [prepared, setPrepared] = useState<PreparedVault | null>(null);
   return prepared ? (
     <SaveRecoveryKey prepared={prepared} />
   ) : (
@@ -112,11 +106,7 @@ function Setup() {
   );
 }
 
-function ChoosePassphrase({
-  onPrepared,
-}: {
-  onPrepared: (prepared: PreparedVault, at: number) => void;
-}) {
+function ChoosePassphrase({ onPrepared }: { onPrepared: (prepared: PreparedVault) => void }) {
   const { t } = useT('routes');
   const { data: me } = useQuery(meQuery);
   const [error, setError] = useState<string | null>(null);
@@ -134,7 +124,7 @@ function ChoosePassphrase({
         passphrase: passphrase.value,
       });
       vaultStore.stage(prepared.vault);
-      onPrepared(prepared, vaultStore.epoch());
+      onPrepared(prepared);
     } catch (caught) {
       setError(vaultMessage(caught));
     } finally {
@@ -169,24 +159,13 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
     if (!groupsTyped(groups, asked, typed)) {
       return setError(t('vaultSetup.groupsDiffer'));
     }
-    const started = vaultStore.epoch();
     setBusy(true);
     setError(null);
     try {
+      // Before anything is registered: a vault made now would open into what a sign-out deletes.
       await notSigningOut();
       // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
-      const keep = await meKeeper();
       await keepChangedWrapper(await registerVault(api, prepared));
-      // Who is signed in has a vault from now on. The answer that says so may
-      // come too late, as behind another tab's sign-out, and what's kept
-      // stands in for it, which would lead back here.
-      const me = queryClient.getQueryData(meQuery.queryKey);
-      // Someone else's by now, if the answer came after a sign-out: theirs stays.
-      if (me?.account.id === prepared.vault.accountId) {
-        const now = { ...me, identity: prepared.vault.identity.public };
-        queryClient.setQueryData(meQuery.queryKey, now);
-        await keep(now);
-      }
       const ctx = await startSession(prepared.vault);
       // Named in the language shown (English under the pseudo-language); it is
       // the person's own name from then on.
@@ -194,12 +173,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         name: i18n.t('space.personal', { ns: 'routes', lng: textLocale() }),
         emoji: '🏠',
       });
-      // The vault is made by now. Where it can't open yet, or a lock meanwhile
-      // zeroed its keys, going on leads to the unlock page instead.
-      await openUnlessSigningOut(() => {
-        if (vaultStore.epoch() === started) vaultStore.unlock(ctx, prepared.vault);
-        else closeSession(ctx);
-      }).catch(() => closeSession(ctx));
+      vaultStore.unlock(ctx, prepared.vault);
       // The keys this device last unlocked with (section 4.6).
       await keepAnchor(prepared.vault.identity.public).catch(() => {});
       await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });

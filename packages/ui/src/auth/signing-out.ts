@@ -32,22 +32,22 @@ export async function whileSigningOut(
   let standing: { ready: Promise<void>; over: () => void } | null = null;
   const begin = () => {
     if (standing) return standing.ready;
-    here += 1;
-    const ended = Promise.withResolvers<void>();
-    const ready = Promise.withResolvers<void>();
-    const held = locks();
-    if (!held) ready.resolve();
-    else {
+    let over = () => {};
+    const ended = new Promise<void>((resolve) => (over = resolve));
+    const ready = new Promise<void>((resolve, reject) => {
+      const held = locks();
+      if (!held) return resolve();
       // Shared, so two tabs signing out don't wait on each other.
       held
         .request(LOCK, { mode: 'shared' }, () => {
-          ready.resolve();
-          return ended.promise;
+          resolve();
+          return ended;
         })
-        .catch(ready.reject);
-    }
-    standing = { ready: ready.promise, over: ended.resolve };
-    return ready.promise;
+        .catch(reject);
+    });
+    here += 1;
+    standing = { ready, over };
+    return ready;
   };
   const end = () => {
     if (!standing) return;
