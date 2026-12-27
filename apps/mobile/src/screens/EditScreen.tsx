@@ -58,14 +58,8 @@ import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChange
 import { useEditorParts } from './editor-parts';
 import { quoteIn, selectionOf, unsentKey, unsentQuotes, type CommentsPage } from '../comments';
 import { CommentsSheet } from './CommentsSheet';
-import {
-  live,
-  spaceTree,
-  treeChanged,
-  type PageInfoOf,
-  type PagesParams,
-  type PagesTools,
-} from './PagesTab';
+import { live, treeChanged, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
+import { shownAnew, spaceTree } from '../space-tree';
 import { noteActivity } from '../activity';
 import { notOpened, PluginRefusal } from '../plugins';
 import { draftOpened } from '../plugin-drafts';
@@ -1556,7 +1550,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const { spaceId } = prepared.ref;
     return queries.getQueryCache().subscribe((event) => {
       const [kind, space] = event.query.queryKey as unknown[];
-      if (event.type !== 'updated' || event.action.type !== 'success') return;
+      if (!shownAnew(event)) return;
       if (kind === 'tree' && space === spaceId) void reloadLinks();
     });
   }, [prepared, queries]);

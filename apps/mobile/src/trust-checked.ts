@@ -51,8 +51,7 @@ export function titled<T extends object>(
     },
     structuralSharing: (before: unknown, data: unknown): unknown => {
       const shared = replaceEqualDeep(before, data);
-      const trustAt = isObject(data) ? checkedAt.get(data) : undefined;
-      if (isObject(shared) && trustAt !== undefined) checkedAt.set(shared, trustAt);
+      if (isObject(data) && isObject(shared)) carryChecked(data, shared);
       return shared;
     },
     meta: { untitled: untitled as Untitled<unknown> },
@@ -62,6 +61,12 @@ export function titled<T extends object>(
 /** What the phone trusted as `data`, an answer of a list that names pages (`titled`), was read. */
 export const checkedOf = (data: unknown): number | undefined =>
   isObject(data) ? checkedAt.get(data) : undefined;
+
+/** `to`, made from `from`, an answer of a list that names pages (`titled`), is checked as it was. */
+export function carryChecked(from: object, to: object): void {
+  const trustAt = checkedAt.get(from);
+  if (trustAt !== undefined) checkedAt.set(to, trustAt);
+}
 
 /** The Page route's note of what the phone trusted as a list gave its title (`trustAt`), where it says. */
 export function titleTrust(list: unknown): { trustAt?: number } {

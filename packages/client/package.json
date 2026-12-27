@@ -47,7 +47,8 @@
     "./workshop": "./src/workshop/index.ts",
     "./workshop-drafts": "./src/workshop/drafts.ts",
     "./testing": "./test/support/testing.ts",
-    "./trust-checked": "./src/trust-checked.ts"
+    "./trust-checked": "./src/trust-checked.ts",
+    "./unread-changes": "./src/unread-changes.ts"
   },
   "scripts": {
     "vectors": "node scripts/generate-vectors.ts"
