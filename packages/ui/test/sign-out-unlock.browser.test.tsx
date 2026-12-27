@@ -96,7 +96,6 @@ const { meQuery } = await import('../src/api.ts');
 const { ReauthProvider } = await import('../src/auth/reauth.tsx');
 const { openUnlessSigningOut } = await import('../src/auth/signing-out.ts');
 const { forgetKept } = await import('../src/data/kept-store.ts');
-const { Route: Home } = await import('../src/routes/_app/_vault.tsx');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
 const { useSignOut } = await import('../src/shell/rail.tsx');
@@ -485,23 +484,29 @@ it('goes nowhere where another account has signed in since (#1686)', async () =>
   await expect.poll(() => pages.register.mock.calls.length).toBe(1);
   await expect.poll(() => container.querySelector('button[type=submit]:disabled')).toBeNull();
   expect(container.textContent).not.toContain('Unlock page');
+  // Nor is the vault noted as theirs.
+  expect(queries.getQueryData(meQuery.queryKey)?.identity).toBeNull();
 });
 
-it('sets up no second vault while one is open, whatever the account’s last answer says (#1686)', async () => {
-  const { queries } = await mount();
-  const goHome = () =>
-    Promise.resolve(
-      Home.options.beforeLoad!({
-        context: { queryClient: queries },
-        location: { href: '/' },
-      } as never),
-    ).then(
-      () => 'home',
+it.each([
+  ['its keys were wiped', () => vaultStore.lock(), 'Unlock page'],
+  ['all went well', () => {}, null],
+])('never leads back to setup once a vault is registered: %s (#1686)', async (_, before, shows) => {
+  // Who is signed in is as it was before the vault, as where the server couldn't be asked again.
+  const { container, queries } = await mount(Setup.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  const setUp = () =>
+    Promise.resolve(Setup.options.beforeLoad!({ context: { queryClient: queries } } as never)).then(
+      () => 'setup',
       (redirect: unknown) => (redirect as { options: { to: string } }).options.to,
     );
-  expect(await goHome()).toBe('/vault/setup');
-  await unlock();
-  expect(await goHome()).toBe('home');
+  expect(await setUp()).toBe('setup');
+  await act(async () => before());
+  await submit(container);
+  if (shows) await expect.poll(() => container.textContent).toContain(shows);
+  // As Back, or home, asks.
+  await expect.poll(setUp).toBe('/vault/unlock');
 });
 
 it('goes nowhere once setup was left, and opens nothing (#1686)', async () => {

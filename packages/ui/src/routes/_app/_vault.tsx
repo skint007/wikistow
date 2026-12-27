@@ -9,12 +9,7 @@ import { useVault, vaultStore } from '../../vault/store';
 export const Route = createFileRoute('/_app/_vault')({
   beforeLoad: async ({ context, location }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
-    // An open vault is the account's, though the answer is from before it was
-    // made and couldn't be read again: a second one would never register, and
-    // its recovery key would open nothing (#1686).
-    if (!me?.identity && vaultStore.get().status === 'locked') {
-      throw redirect({ to: '/vault/setup' });
-    }
+    if (!me?.identity) throw redirect({ to: '/vault/setup' });
     if (vaultStore.get().status === 'locked') {
       // A search the address asks for waits in memory, not in the redirect.
       throw redirect({

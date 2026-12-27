@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../../../api';
 import { notSigningOut } from '../../../auth/signing-out';
 import { i18n, textLocale, useT } from '../../../i18n';
-import { useAskToUnlock } from '../../../vault/ask-to-unlock';
+import { noteVaultMade, useAskToUnlock } from '../../../vault/ask-to-unlock';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
 import { confirmPassphrase } from '../../../vault/passphrase';
@@ -154,7 +154,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
   const { t } = useT('routes');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const askToUnlock = useAskToUnlock(prepared.vault.accountId);
+  const askToUnlock = useAskToUnlock(prepared.vault);
   const groups = recoveryGroups(prepared.recoveryKey);
   const [asked] = useState(() => pickGroups(groups.length));
   const [error, setError] = useState<string | null>(null);
@@ -194,7 +194,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         opened = true;
         // The keys this device last unlocked with (section 4.6).
         await keepAnchor(prepared.vault.identity.public).catch(() => {});
-        await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+        await noteVaultMade(queryClient, prepared.vault);
       });
       await (opened ? navigate({ to: '/' }) : askToUnlock());
     } catch (caught) {
