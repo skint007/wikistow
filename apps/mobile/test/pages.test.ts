@@ -353,7 +353,18 @@ describe('reading what the phone kept', () => {
 
   it('reads what’s kept when WikiStow fails with a 5xx of its own', async () => {
     const failing = () => Promise.reject(new ApiError(500, 'internal', 'Oops'));
-    expect(await orKept(true, failing, () => 'kept', lib)).toBe('kept');
+    let lost = 0;
+    expect(
+      await orKept(
+        true,
+        failing,
+        () => 'kept',
+        lib,
+        () => (lost += 1),
+      ),
+    ).toBe('kept');
+    // The connection saw the 5xx, and tells an outage from a request that fails alone (#1688).
+    expect(lost).toBe(0);
   });
 
   it('reads nothing kept for a request the app gave up itself, as at Lock', async () => {

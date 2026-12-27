@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { Connection, PROBE_MS } from '../src/connection.ts';
+import { answerWithin } from '../src/deadline.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -164,6 +165,163 @@ describe('the connection', () => {
     // The account check, asking afresh, does.
     connection.heard();
     expect(connection.get().online).toBe(true);
+    connection.stop();
+  });
+});
+
+describe('requests that keep failing while the server answers others (#1688)', () => {
+  const SPACE = '0197a1b2-0000-7000-8000-000000000001';
+  const OTHER = '0197a1b2-0000-7000-8000-000000000002';
+  const statements = (id: string) => `/api/spaces/${id}/owner-statements`;
+
+  /**
+   * An app as the tabs are (`useFollowing`): it loads what's shown as it
+   * starts, and again each time the connection goes or comes back, asking
+   * the server nothing while offline. A load asks for `alone`, each by
+   * itself, and for lists in turn, which go on once begun. Every answer
+   * takes 20 ms, with the status `status` gives for its path.
+   */
+  function app(alone: string[], status: (path: string) => number) {
+    vi.useFakeTimers();
+    const connection = new Connection();
+    const asked: string[] = [];
+    const turns: boolean[] = [];
+    let loads = 0;
+    const server: typeof fetch = async (input) => {
+      const path = new URL(input as string).pathname;
+      asked.push(path);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return Response.json({}, { status: status(path) });
+    };
+    const send = answerWithin(connection.watch(server), 30_000, undefined, connection);
+    const ask = async (path: string) => {
+      const answer = await send(`https://w.example${path}`);
+      await answer.text();
+      return answer.ok;
+    };
+    const load = () => {
+      loads += 1;
+      if (!connection.get().online) return;
+      for (const path of alone) void ask(path);
+      void (async () => {
+        for (const path of ['/api/spaces', '/api/shared', '/api/moves']) {
+          if (!(await ask(path))) return;
+        }
+      })();
+    };
+    connection.setProbe(async () => {
+      const answered = await ask('/api/me');
+      if (answered) connection.heard();
+      return answered;
+    });
+    connection.subscribe(() => {
+      turns.push(connection.get().online);
+      load();
+    });
+    load();
+    return { connection, asked, turns, ask, load, loads: () => loads };
+  }
+
+  it('starts everything over once at most, not at each answer', async () => {
+    const { connection, turns, loads } = app([statements(SPACE)], (path) =>
+      path === statements(SPACE) ? 502 : 200,
+    );
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(loads()).toBeLessThanOrEqual(3);
+    expect(turns).toEqual([false, true]);
+    connection.stop();
+  });
+
+  it('nor with several failing at once, of one kind or more', async () => {
+    const failing = [statements(SPACE), statements(OTHER), '/api/comments/new'];
+    const { connection, turns } = app(failing, (path) => (failing.includes(path) ? 500 : 200));
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(turns).toEqual([false, true]);
+    connection.stop();
+  });
+
+  it('nor as one after another of a kind fails for the first time', async () => {
+    const page = (n: number) => `/api/pages/0197a1b2-0000-7000-8000-${String(n).padStart(12, '0')}`;
+    const { connection, turns, ask } = app([page(0)], (path) =>
+      path.startsWith('/api/pages/') ? 500 : 200,
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    void (async () => {
+      for (let n = 1; n <= 100; n += 1) {
+        await ask(page(n));
+        await ask('/api/spaces');
+      }
+    })();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(turns).toEqual([false, true]);
+    connection.stop();
+  });
+
+  it('asks again now and then for what fails, until it is answered', async () => {
+    let mended = false;
+    const { connection, asked, turns, load } = app([statements(SPACE)], (path) =>
+      path === statements(SPACE) && !mended ? 502 : 200,
+    );
+    connection.onAskAgain(load);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const count = () => asked.filter((path) => path === statements(SPACE)).length;
+    const before = count();
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 4);
+    expect(count()).toBe(before + 4);
+    expect(turns).toEqual([false, true]);
+    mended = true;
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 4);
+    // Asked once more, answered, and then no more.
+    expect(count()).toBe(before + 5);
+    connection.stop();
+  });
+
+  it('shows the app offline at the first failure of anything else, as when the server goes', async () => {
+    let down = false;
+    const { connection, turns, ask } = app([statements(SPACE)], (path) =>
+      down || path === statements(SPACE) ? 502 : 200,
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(turns).toEqual([false, true]);
+    down = true;
+    void ask('/api/spaces');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(connection.get().online).toBe(false);
+    // Found by the first check after it is back, and everything loaded again.
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 3);
+    expect(connection.get().online).toBe(false);
+    down = false;
+    await vi.advanceTimersByTimeAsync(PROBE_MS + 6_000);
+    // Once more for what still fails: what failed before the outage says nothing after it.
+    expect(turns).toEqual([false, true, false, true, false, true]);
+    connection.stop();
+  });
+
+  it('shows it offline though only what was failing is asked for, once nothing has answered for a while', async () => {
+    const { connection, ask } = app([statements(SPACE)], (path) =>
+      path === statements(SPACE) ? 502 : 200,
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(connection.get().online).toBe(true);
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 2);
+    void ask(statements(SPACE));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(connection.get().online).toBe(false);
+    connection.stop();
+  });
+
+  it('takes the first failure after an outage as one, what failed in it being answered since', async () => {
+    let down = true;
+    const { connection, ask, turns } = app(['/api/comments/new'], () => (down ? 502 : 200));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(turns).toEqual([false]);
+    down = false;
+    await vi.advanceTimersByTimeAsync(PROBE_MS + 100);
+    expect(turns).toEqual([false, true]);
+    down = true;
+    void ask('/api/comments/new');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(turns).toEqual([false, true, false]);
     connection.stop();
   });
 });
