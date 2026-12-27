@@ -49,8 +49,8 @@ const fake = vi.hoisted(() => ({
   written: [] as PositionWrite[][],
   /** The place of each page, by the writes the server took. */
   taken: {} as Record<string, string | null>,
-  /** The keys of the requests taken. */
-  keys: new Set<string>(),
+  /** The keys of the requests taken, with what each held. */
+  keys: new Map<string, string>(),
   /** Whether the answers to writes of the others' places are lost, though taken. */
   answerLost: false,
   /** What writing the copy's own place fails with, if it does. */
@@ -135,11 +135,17 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         if (positions.some((p) => p.nodeId === fake.moved)) {
           throw new ApiError(409, 'stale-head', 'It moved');
         }
-        // As the server: a request sent again with its key isn't done again.
-        if (idempotencyKey === undefined || !fake.keys.has(idempotencyKey)) {
+        // As the server: a request sent again with its key isn't done again,
+        // and a key is for one request.
+        const request = JSON.stringify(positions);
+        const before = idempotencyKey === undefined ? undefined : fake.keys.get(idempotencyKey);
+        if (before !== undefined && before !== request) {
+          throw new ApiError(409, 'duplicate', 'Another request had this key');
+        }
+        if (before === undefined) {
           for (const { nodeId, position } of positions) fake.taken[nodeId] = position;
         }
-        if (idempotencyKey !== undefined) fake.keys.add(idempotencyKey);
+        if (idempotencyKey !== undefined) fake.keys.set(idempotencyKey, request);
         if (!own && fake.answerLost) throw new ApiError(0, 'network', 'No answer');
       },
     },
@@ -194,7 +200,7 @@ beforeEach(() => {
     written: [],
     refusal: null,
     taken: {},
-    keys: new Set(),
+    keys: new Map(),
     answerLost: false,
     othersRefusal: null,
     others: [],
@@ -493,6 +499,9 @@ it('puts back only what is left where it failed partway, over nothing placed sin
   const sent = fake.written.map((writes) => writes.map((p) => p.nodeId));
   expect(sent.filter((ids) => ids.includes(first))).toHaveLength(1);
   expect(sent.at(-1)).not.toContain(last.nodeId);
+  // Every neighbour given a place has none again, but the one that moved.
+  const placed = Object.entries(fake.taken).filter(([, position]) => position !== null);
+  expect(placed.map(([id]) => id)).toEqual([last.nodeId]);
   expect(failure()).toBeUndefined();
 });
 
