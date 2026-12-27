@@ -14,7 +14,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### App
 
-- A lock, a page's next save and its draft wait only for the saves of the session they belong to, in the web, desktop and phone apps. (#PRNUM)
+- A lock, a page's next save and its draft wait only for the saves of the session they belong to, in the web, desktop and phone apps. (#1682)
 
 #### Releases and packaging
 
