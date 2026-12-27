@@ -14,7 +14,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### App
 
-- The warnings about changes not sent, before signing out or in as someone else, no longer need `indexedDB.databases()`. (#PRNUM)
+- The warnings about changes not sent, before signing out or in as someone else, no longer need `indexedDB.databases()`. (#1678)
 
 #### Releases and packaging
 
