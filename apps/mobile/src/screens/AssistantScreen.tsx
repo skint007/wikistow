@@ -37,6 +37,7 @@ import {
   aiSessionOpener,
   assistantStore,
   beforeEdit,
+  heldChange,
   diffLines,
   failureText,
   labelText,
@@ -324,6 +325,7 @@ export function startChat(
     },
     openSession: aiSessionOpener(lib, server, send),
     label: (proposal) => labelText(words.assistant, lib.proposalLabel(proposal)),
+    held: (error) => heldChange(words, error),
     connection: { baseUrl: server, fetch: (url, init) => own(url, init) },
   });
   return { chat, ended };

@@ -66,7 +66,8 @@
     "needsConnection": "Necesita conexión",
     "sendsFirst": "Espera a que se envíe tu cambio hecho sin conexión",
     "savedHere": "Sin conexión, se guarda en este dispositivo y se envía cuando vuelvas a estar en línea.",
-    "chatSendsFirst": "Tu propia edición de esta página solo está guardada en este dispositivo. Inténtalo de nuevo cuando se haya enviado."
+    "chatSendsFirst": "Tu propia edición de esta página solo está guardada en este dispositivo. Inténtalo de nuevo cuando se haya enviado.",
+    "chatChangeFirst": "Tu propio cambio hecho sin conexión va primero. Inténtalo de nuevo cuando se haya enviado."
   },
   "palette": {
     "lockVault": "Bloquear bóveda",

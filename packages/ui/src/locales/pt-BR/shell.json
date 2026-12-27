@@ -66,7 +66,8 @@
     "needsConnection": "Precisa de conexão",
     "sendsFirst": "Aguarda o envio da sua alteração feita offline",
     "savedHere": "Offline, fica salvo neste dispositivo e é enviado quando você voltar a ficar online.",
-    "chatSendsFirst": "Sua própria edição desta página está salva só neste dispositivo. Tente de novo depois que ela for enviada."
+    "chatSendsFirst": "Sua própria edição desta página está salva só neste dispositivo. Tente de novo depois que ela for enviada.",
+    "chatChangeFirst": "Sua própria alteração feita offline vai primeiro. Tente de novo depois que ela for enviada."
   },
   "palette": {
     "lockVault": "Trancar cofre",

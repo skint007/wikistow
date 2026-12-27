@@ -16,6 +16,7 @@ import type {
 } from '@wikistow/client';
 import type * as assistant from '@wikistow/client/assistant';
 import type { headingId, readComment, streamingMarkdown } from '@wikistow/client/reader';
+import { heldText } from './publishing';
 import { filled, type Words } from './words';
 
 type AssistantWords = Words['assistant'];
@@ -166,6 +167,18 @@ export async function beforeEdit(
   // Read strictly: one that can't be read for now holds it too.
   if (count === null || count > 0) return words.assistant.chatSendsFirst;
   return null;
+}
+
+/**
+ * Why a change of an assistant's that was approved can't go now, as the web
+ * says it (`AssistantChatOptions.held`): a change made offline goes first,
+ * or can't be read for now, told by their names, as the client's root loads
+ * only once libsodium is ready; else that something went wrong.
+ */
+export function heldChange(words: Words, error: unknown): string {
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'SendsFirst' || name === 'QueueReadFailed') return words.assistant.chatChangeFirst;
+  return heldText(words, error) ?? words.pagePublish.generic;
 }
 
 /** What a proposal does, in a few words (`proposalLabel`), in the phone's words. */

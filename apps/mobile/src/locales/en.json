@@ -2537,7 +2537,8 @@
     "mergeTitle": "Merge {{name}}’s edit",
     "tooLarge": "{{error}} Go back and make it shorter.",
     "ownEditUnsaved": "Your own edit to this page isn’t saved yet. Save it or resolve it in the editor first.",
-    "chatSendsFirst": "Your own edit to this page is saved on this device only. Try again once it is sent."
+    "chatSendsFirst": "Your own edit to this page is saved on this device only. Try again once it is sent.",
+    "chatChangeFirst": "Your own change made offline goes first. Try again once it is sent."
   },
   "publicMarker": {
     "open": "Public link ›",

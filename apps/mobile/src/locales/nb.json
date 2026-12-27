@@ -2537,7 +2537,8 @@
     "mergeTitle": "Slå sammen redigeringen fra {{name}}",
     "tooLarge": "{{error}} Gå tilbake og gjør den kortere.",
     "ownEditUnsaved": "Din egen redigering av denne siden er ikke lagret ennå. Lagre den eller løs den i redigeringen først.",
-    "chatSendsFirst": "Din egen endring av denne siden er bare lagret på denne enheten. Prøv igjen når den er sendt."
+    "chatSendsFirst": "Din egen endring av denne siden er bare lagret på denne enheten. Prøv igjen når den er sendt.",
+    "chatChangeFirst": "Din egen endring gjort frakoblet går først. Prøv igjen når den er sendt."
   },
   "publicMarker": {
     "open": "Offentlig lenke ›",

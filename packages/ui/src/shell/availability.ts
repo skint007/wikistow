@@ -33,6 +33,9 @@ export const savedHere = () => shellText('availability.savedHere');
 /** What the chat says when the person approves its edit to a page with a change waiting. */
 export const chatSendsFirst = () => shellText('availability.chatSendsFirst');
 
+/** What the chat says when the person approves another change of its, while one of theirs goes first. */
+export const chatChangeFirst = () => shellText('availability.chatChangeFirst');
+
 /** What an action is, as far as the connection and the queue go. */
 export type ActionKind =
   | 'open'

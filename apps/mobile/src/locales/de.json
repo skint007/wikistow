@@ -2537,7 +2537,8 @@
     "mergeTitle": "Bearbeitung von {{name}} zusammenführen",
     "tooLarge": "{{error}} Geh zurück und kürze es.",
     "ownEditUnsaved": "Deine eigene Bearbeitung dieser Seite ist noch nicht gespeichert. Speichere sie oder kläre sie zuerst im Editor.",
-    "chatSendsFirst": "Deine eigene Änderung an dieser Seite ist nur auf diesem Gerät gespeichert. Versuch es noch einmal, sobald sie gesendet ist."
+    "chatSendsFirst": "Deine eigene Änderung an dieser Seite ist nur auf diesem Gerät gespeichert. Versuch es noch einmal, sobald sie gesendet ist.",
+    "chatChangeFirst": "Deine eigene Offline-Änderung geht vor. Versuch es noch einmal, sobald sie gesendet ist."
   },
   "publicMarker": {
     "open": "Öffentlicher Link ›",

@@ -2537,7 +2537,8 @@
     "mergeTitle": "Unisci la modifica di {{name}}",
     "tooLarge": "{{error}} Torna indietro e accorciala.",
     "ownEditUnsaved": "La tua modifica a questa pagina non è ancora salvata. Salvala o risolvila prima nell’editor.",
-    "chatSendsFirst": "La tua modifica a questa pagina è salvata solo su questo dispositivo. Riprova quando sarà stata inviata."
+    "chatSendsFirst": "La tua modifica a questa pagina è salvata solo su questo dispositivo. Riprova quando sarà stata inviata.",
+    "chatChangeFirst": "La tua modifica fatta offline va inviata prima. Riprova quando sarà stata inviata."
   },
   "publicMarker": {
     "open": "Link pubblico ›",

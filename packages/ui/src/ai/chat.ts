@@ -3,6 +3,7 @@ import {
   appAgentOperations,
   closeSession,
   listAppAgents,
+  SendsFirst,
   type ClientContext,
   type IdentityId,
 } from '@wikistow/client';
@@ -15,7 +16,9 @@ import {
   type PageRef,
 } from '@wikistow/client/assistant';
 import { useSyncExternalStore } from 'react';
+import { errorMessage } from '../errors';
 import { i18n } from '../i18n';
+import { chatChangeFirst } from '../shell/availability';
 import { vaultStore } from '../vault/store';
 import type { WorkshopChat } from '../workshop/workshop-chat';
 import { openAiSession } from './session';
@@ -55,6 +58,7 @@ export class AgentChat extends AssistantChat {
       onChanged,
       openSession: openAiSession,
       label: labelOf,
+      held: (error) => (error instanceof SendsFirst ? chatChangeFirst() : errorMessage(error)),
       ports: {
         openAppAgent: (ctx, agentId) => appAgentOperations.openAppAgent(ctx, agentId),
         closeSession: (ctx) => closeSession(ctx),
