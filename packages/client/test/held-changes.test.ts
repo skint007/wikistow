@@ -249,6 +249,11 @@ describe('a session that couldn’t take up the changes waiting on its device (#
     const into = { spaceId, node: 'page' as const, name: 'Plan', parentId: newId(FolderId) };
     const moving = await opened({ waiting: (queue) => queue.move({ ...into, id: trashed }) });
     expect(await outcome(moving, restore(moving))).toBe('held');
+    // So may a folder it goes back into.
+    const above = await opened({
+      waiting: (queue) => queue.move({ ...into, id: folderId, node: 'folder' }),
+    });
+    expect(await outcome(above, restore(above))).toBe('held');
   });
 
   it('refuses Publish to another space over a copy a waiting delete takes (#1656)', async () => {

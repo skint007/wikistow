@@ -10,7 +10,7 @@ import {
   type PageId,
   type SpaceId,
 } from '@wikistow/contracts';
-import type { HeldChanges, QueueEntry } from './queue.ts';
+import type { QueueEntry } from './queue.ts';
 import type { ClientContext } from './session.ts';
 
 /**
@@ -152,32 +152,36 @@ export async function refuseSort(
 }
 
 /**
- * Putting `trashId` back from the trash: refused while a delete of it waits,
- * or of any folder in its space, as nothing says which folder it goes back
- * into until it has, and that folder's delete would take it again. Not a
- * delete of the item that waits behind a change to it that stopped, as its
- * draft does once it is in the trash: only a restore lets that go on.
+ * Before `trashId` is put back from the trash: refused while the delete of
+ * any folder in its space waits, as nothing says which folder it goes back
+ * into until it has, and that folder's delete would take it again. A delete
+ * of the item itself that waits, or stopped, is let go of: it has nothing
+ * left to do, the item being in the trash, and sent after, or tried again,
+ * it would undo the restore.
  */
-export async function refuseRestore(ctx: ClientContext, trashId: string): Promise<void> {
-  const entries = (await ctx.keptContent?.queue.entriesNow()) ?? [];
-  const going = entries.filter(takes);
+export async function readyRestore(ctx: ClientContext, trashId: string): Promise<void> {
+  const queue = ctx.keptContent?.queue;
+  const going = ((await queue?.entriesNow()) ?? []).filter((entry) => entry.kind === 'delete');
   if (going.length === 0 && !ctx.heldChanges) return;
   const { items } = await ctx.api.call(pageRoutes.listTrash);
   const item = items.find((each) => each.trashId === trashId);
   // Gone from the trash meanwhile, which the server says.
   if (!item) return;
-  const stuck = entries.some((entry) => entry.id === item.nodeId && entry.failure !== null);
-  const held = going.some((entry) =>
-    entry.id === item.nodeId
-      ? !stuck
-      : entry.kind === 'delete' && entry.node === 'folder' && entry.spaceId === item.spaceId,
+  const own = going.find((entry) => entry.id === item.nodeId);
+  const held = going.some(
+    (entry) =>
+      entry !== own && takes(entry) && entry.node === 'folder' && entry.spaceId === item.spaceId,
   );
   if (held) throw new SendsFirst();
+  if (own) await queue?.discard(own);
   if (!ctx.heldChanges) return;
+  // A move waiting, of it or of a folder it may go back into, may be into a
+  // folder whose delete waits, even one no tree lists to ask about by name.
   const { folders } = await treeOf(ctx, item.spaceId);
-  await ctx.heldChanges.refuse([item.nodeId, ...folders.map((folder) => folder.id)], ['delete']);
-  // It may move into a folder whose delete waits, one no tree lists yet too.
-  await ctx.heldChanges.refuse([item.nodeId], ['move']);
+  await ctx.heldChanges.refuse(
+    [item.nodeId, ...folders.map((folder) => folder.id)],
+    ['delete', 'move'],
+  );
 }
 
 /**

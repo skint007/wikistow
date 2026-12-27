@@ -5,7 +5,7 @@ import { pageRoutes, type FolderId, type PageId, type SpaceId } from '@wikistow/
 import { ApiError } from '../api/client.ts';
 import { CryptoError } from '../errors.ts';
 import { FolderId as FolderIdSchema, PageId as PageIdSchema } from '../ids.ts';
-import { refuseRestore } from './held.ts';
+import { readyRestore } from './held.ts';
 import { pageLabels } from './pages.ts';
 import { openName } from './records.ts';
 import type { ClientContext } from './session.ts';
@@ -96,11 +96,11 @@ export async function loadTrash(ctx: ClientContext): Promise<TrashEntry[]> {
 /**
  * Put something back from the trash: under the folder it was in, or the top
  * of the space or of its shared folder if that folder is in the trash too.
- * Where it went. Refused while a delete waits that may take it back there
- * (`refuseRestore`).
+ * Where it went. Refused while a folder's delete waits that may take it back
+ * there, and lets go of one of its own waiting (`readyRestore`).
  */
 export async function restoreTrash(ctx: ClientContext, trashId: string) {
-  await refuseRestore(ctx, trashId);
+  await readyRestore(ctx, trashId);
   return ctx.api.call(pageRoutes.restoreTrash, { params: { trashId } });
 }
 
