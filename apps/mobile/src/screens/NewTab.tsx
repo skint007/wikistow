@@ -46,6 +46,7 @@ import { checkedNow, checkedUnder } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
 import { loadPlaces, pathText, placeKey } from './places';
+import { onceListed } from '../waiting-reads';
 import { underTabBar } from './tab-bar';
 
 type Making = 'page' | 'folder' | 'template';
@@ -245,6 +246,7 @@ function MakeForm({
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
+    let stop = () => {};
     void loadPlaces(toolsNow.current)
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
@@ -255,8 +257,9 @@ function MakeForm({
         }
       })
       .then(
-        ({ places: found, home }) => {
+        ({ places: found, home, unread }) => {
           if (!current()) return;
+          if (unread) stop = onceListed(toolsNow.current.ctx, reloadPlaces);
           setPlaces(found);
           // Only the home space's top, the person's own: never another place,
           // as a shared folder others would read, without their choosing it.
@@ -285,6 +288,7 @@ function MakeForm({
           else setPlaces([]);
         },
       );
+    return () => stop();
   }, [online, changes]);
   const chosenNow = useRef(chosen);
   chosenNow.current = chosen;

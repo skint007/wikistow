@@ -20,6 +20,7 @@ import { filled } from '../words';
 import { Button } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { loadPlaces, pathText, placeKey } from './places';
+import { onceListed } from '../waiting-reads';
 import { noteActivity } from '../activity';
 
 type Said = { title: string; notes: string[]; open: { spaceId: SpaceId; pageId: string } | null };
@@ -104,7 +105,8 @@ export function ShareSheet({
   // Loaded again once online and confirmed, as when the sheet opened
   // offline before the phone kept anything: the server's answer stands.
   const online = live(tools);
-  // And a while after one of its reads failed while the server answered others (#1688).
+  // And a while after one of its reads failed while the server answered
+  // others (#1688), and once the changes waiting here can be listed (#1671).
   const [asks, setAsks] = useState(0);
   useEffect(() => tools.connection.onAskAgain(() => setAsks((n) => n + 1)), [tools.connection]);
   const loads = useRef(0);
@@ -115,9 +117,11 @@ export function ShareSheet({
     loads.current += 1;
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
+    let stop = () => {};
     void loadPlaces(toolsNow.current).then(
-      ({ places: found, home }) => {
+      ({ places: found, home, unread }) => {
         if (!current()) return;
+        if (unread) stop = onceListed(toolsNow.current.ctx, () => setAsks((n) => n + 1));
         setPlaces(found);
         const first =
           found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
@@ -143,6 +147,7 @@ export function ShareSheet({
         else setPlaces([]);
       },
     );
+    return () => stop();
   }, [online, asks]);
 
   // Where it goes once a request to make it may have gone: that place, listed or not.

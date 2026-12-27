@@ -6,6 +6,7 @@ import { noWord } from '../connection';
 import { openedName, shown, type Tree } from '../pages';
 import { sharePlaces, type SharePlace } from '../share';
 import { signedOutError } from '../share-save';
+import { waitingOrLast } from '../waiting-reads';
 import type { Words } from '../words';
 import { live, type PagesTools } from './PagesTab';
 import { homeSpace } from './WaitingChanges';
@@ -24,10 +25,13 @@ export const pathText = (place: SharePlace, words: Words) =>
  * from the server; else, or where it doesn't answer, as kept. A space of
  * their own whose tree the phone doesn't keep offers its top, if they
  * write there, and the server checks it once sent, as the clipper does.
+ * `unread`: the changes waiting on this phone couldn't be listed, so those
+ * last read stand in: whoever shows the places loads them again once they
+ * can (`onceListed`, #1671).
  */
 export async function loadPlaces(
   tools: PagesTools,
-): Promise<{ places: SharePlace[]; home: SpaceId | null }> {
+): Promise<{ places: SharePlace[]; home: SpaceId | null; unread: boolean }> {
   const { ctx, library } = tools;
   const online = live(tools);
   const fromServer = async <T>(read: () => Promise<T>): Promise<T | null> =>
@@ -50,7 +54,8 @@ export async function loadPlaces(
   // applies them (`withQueued`), so places are named and placed as it shows
   // them: renamed, moved, or gone with a folder deleted here (#1241). Not
   // folders made here, which the phone doesn't offer yet (#1292).
-  const changes = ((await ctx.keptContent?.queue.entries().catch(() => [])) ?? []).filter(
+  const waiting = await waitingOrLast(ctx);
+  const changes = waiting.entries.filter(
     (entry) => !(entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
   );
   const ids = [
@@ -99,5 +104,5 @@ export async function loadPlaces(
       });
     }),
   );
-  return { places: lists.flat(), home };
+  return { places: lists.flat(), home, unread: waiting.unread };
 }
