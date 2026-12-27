@@ -53,11 +53,14 @@ const ACTIVITY = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'
  * again.
  */
 export function useIdleLock() {
-  const unlocked = useVault().status === 'unlocked';
+  const vault = useVault();
+  // The session, as replacing the keys opens another with no lock between:
+  // the one before may still wait for a save, which this one's lock doesn't (#1684).
+  const session = vault.status === 'unlocked' ? vault.ctx : null;
   const minutes = useIdleLockDelay();
 
   useEffect(() => {
-    if (!unlocked || minutes === null) return;
+    if (!session || minutes === null) return;
     const delay = minutes * 60_000;
     let lastActive = Date.now();
     let shared = 0;
@@ -95,7 +98,12 @@ export function useIdleLock() {
         return;
       }
       locking = true;
-      const locked = await vaultStore.requestLock(() => false).catch(() => false);
+      // Never the session after its own, once what it waited for has settled.
+      const goOn = async () => {
+        const now = vaultStore.get();
+        return now.status !== 'unlocked' || now.ctx === session;
+      };
+      const locked = await vaultStore.requestLock(() => false, { goOn }).catch(() => false);
       locking = false;
       if (locked || stopped) return;
       lastActive = Date.now();
@@ -116,5 +124,5 @@ export function useIdleLock() {
       for (const type of ACTIVITY) window.removeEventListener(type, active, { capture: true });
       document.removeEventListener('visibilitychange', shown);
     };
-  }, [unlocked, minutes]);
+  }, [session, minutes]);
 }
