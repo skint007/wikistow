@@ -341,6 +341,7 @@ describe('a contact', () => {
         spaceId: lib.spaceId,
         addedBy: [carol.vault.identity.public.id],
         known: true,
+        unchecked: false,
         owner: false,
         stillOwner: true,
       },

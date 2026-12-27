@@ -23,7 +23,8 @@ import {
 import { useAccessChanged } from './access-changed';
 import { Modal, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isolated, openedName, shown } from '../pages';
+import { namedSpaces } from '../agents';
+import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
@@ -304,15 +305,19 @@ function useDeclinedSpaces(
   found: followOperations.DeclinedOwnerSpace[] | null,
 ) {
   const [spaces, setSpaces] = useState(found);
+  // What the last read found: one it confirmed stays, if it can't be read again.
+  const before = useRef(found ?? []);
   const [failed, setFailed] = useState<unknown>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
     if (spaces !== null) return;
     let over = false;
     setFailed(null);
-    client.declinedOwnerSpaces(ctx, id as IdentityId).then(
+    client.declinedOwnerSpaces(ctx, id as IdentityId, before.current).then(
       (read) => {
-        if (!over) setSpaces(read);
+        if (over) return;
+        before.current = read;
+        setSpaces(read);
       },
       (error: unknown) => {
         if (!over) setFailed(error);
@@ -322,26 +327,55 @@ function useDeclinedSpaces(
       over = true;
     };
   }, [ctx, client, id, spaces, tries]);
-  return { spaces, failed, retry: () => setTries((count) => count + 1) };
+  return {
+    spaces,
+    failed,
+    /** Read them again, after a failure or for those that couldn't be checked. */
+    retry: () => {
+      setSpaces(null);
+      setTries((count) => count + 1);
+    },
+  };
 }
 
-/** The spaces' names, for the warnings: read once, without them a space is named as unknown. */
-function useSpaceNames(ctx: ClientContext, client: KeysLibrary, wanted: boolean) {
-  const [spaces, setSpaces] = useState<Awaited<ReturnType<KeysLibrary['loadSpaces']>> | null>(null);
+/**
+ * The spaces' names, for the warnings, one held through shared folders by
+ * those (`namedSpaces`): read once. What keeps a space from being checked
+ * may keep a list from loading, so then it is as the phone kept it (#1349);
+ * without either a space is named as unknown.
+ */
+function useSpaceNames(ctx: ClientContext, client: KeysLibrary, words: Words, wanted: boolean) {
+  const [spaces, setSpaces] = useState<Awaited<ReturnType<KeysLibrary['loadSpaces']>>>([]);
+  const [shared, setShared] = useState<Awaited<ReturnType<KeysLibrary['sharedWithMe']>>>([]);
   useEffect(() => {
     if (!wanted) return;
     let over = false;
-    client.loadSpaces(ctx).then(
-      (read) => {
-        if (!over) setSpaces(read);
-      },
-      () => {},
-    );
+    const kept = () => {
+      try {
+        return client.keptSpaceList(ctx);
+      } catch {
+        return null;
+      }
+    };
+    // Each as it comes: one that takes long holds up no other's names. With
+    // no answer and none kept, the names shown stay.
+    void client
+      .loadSpaces(ctx)
+      .catch(() => kept()?.spaces)
+      .then((read) => {
+        if (!over && read) setSpaces(read);
+      });
+    void client
+      .sharedWithMe(ctx)
+      .catch(() => kept()?.shared)
+      .then((read) => {
+        if (!over && read) setShared(read);
+      });
     return () => {
       over = true;
     };
   }, [ctx, client, wanted]);
-  return spaces;
+  return namedSpaces(words, spaces, shared);
 }
 
 // Each Members route the warnings open, told apart (`opened`).
@@ -389,13 +423,16 @@ function DeclinedWarnings({
 }) {
   const styles = useStyles();
   const w = words.replacedKeys;
-  const { spaces, failed, retry } = useDeclinedSpaces(ctx, client, id, found);
+  const { spaces: all, failed, retry } = useDeclinedSpaces(ctx, client, id, found);
+  const spaces = all && all.filter((space) => !space.unchecked);
+  // Those the app couldn't check (#1349): until it can, the warnings stay owed.
+  const unchecked = (all ?? []).filter((space) => space.unchecked);
+  const finish = all === null || unchecked.length > 0 ? onLater : onDone;
   const openMembers = useOpenMembers();
-  const names = useSpaceNames(ctx, client, (spaces?.length ?? 0) > 0);
+  const names = useSpaceNames(ctx, client, words, (all?.length ?? 0) > 0);
   const spaceName = (spaceId: string) => {
-    const metadata = names?.find((space) => space.id === spaceId)?.metadata ?? null;
-    const named = metadata && openedName(metadata);
-    return named ? isolated(shown(named)) : w.unnamedSpace;
+    const name = names.find((space) => space.spaceId === spaceId)?.name;
+    return name === undefined ? w.unnamedSpace : isolated(name);
   };
   const whoText = (space: followOperations.DeclinedOwnerSpace) =>
     !space.known
@@ -448,17 +485,32 @@ function DeclinedWarnings({
                   quiet
                   label={w.openPeople}
                   onPress={() => {
-                    onDone();
+                    finish();
                     openMembers(space.spaceId);
                   }}
                 />
               )}
             </View>
           ))}
+          {unchecked.length > 0 && (
+            <>
+              <Text testID="declined-unchecked" style={styles.body}>
+                {filled(w.notChecked, {
+                  names: unchecked.map((space) => spaceName(space.spaceId)).join(', '),
+                })}
+              </Text>
+              <Button
+                testID="declined-check-again"
+                quiet
+                label={words.replaceKeys.retry}
+                onPress={retry}
+              />
+            </>
+          )}
         </>
       )}
-      {/* Seen only once they could be read: until then they stay owed. */}
-      <Button testID="follow-done" label={w.done} onPress={spaces === null ? onLater : onDone} />
+      {/* Seen only once all of them could be read: until then they stay owed. */}
+      <Button testID="follow-done" label={w.done} onPress={finish} />
     </>
   );
 }

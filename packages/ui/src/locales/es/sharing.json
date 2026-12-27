@@ -363,6 +363,7 @@
     "declinedAboutSpaces": "Ahora esta app no comparte nada nuevo con ninguna de sus claves. Pero en los espacios de abajo un propietario aceptó la clave que rechazaste, así que quien tenga esa clave puede leer lo que cualquiera guarde allí hasta que un propietario quite a esa persona. Las personas y propietarios que entraron con esa clave, y que otros propietarios aceptaron, pueden quedarse.",
     "spacesLabel": "Espacios donde un propietario aceptó la clave",
     "unknownAdder": "El servidor no dijo qué propietario la aceptó; inténtalo más tarde para verlo.",
+    "notChecked": "Esta app no pudo comprobar si un propietario aceptó esa clave en estos espacios: <names/>.",
     "acceptedBy": "Aceptada por <names/>.",
     "firstSeen": "Esta app tomó esa clave como la del propietario del espacio cuando vio el espacio por primera vez.",
     "noLongerOwner": "<name/> era propietario allí cuando esta app aceptó la clave; el servidor ya no lo indica como tal.",

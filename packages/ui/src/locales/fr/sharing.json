@@ -363,6 +363,7 @@
     "declinedAboutSpaces": "Cette app ne partage plus rien de nouveau avec aucune de ses clés. Mais dans les espaces ci-dessous, un propriétaire a accepté la clé que vous avez refusée : quiconque détient cette clé peut donc lire ce que chacun y enregistre, jusqu’à ce qu’un propriétaire retire cette personne. Les personnes et propriétaires entrés avec cette clé, et que d’autres propriétaires ont acceptés, peuvent rester.",
     "spacesLabel": "Espaces où un propriétaire a accepté la clé",
     "unknownAdder": "Le serveur n’a pas indiqué quel propriétaire l’a acceptée ; réessayez plus tard pour le voir.",
+    "notChecked": "Cette app n’a pas pu vérifier si un propriétaire a accepté cette clé dans ces espaces : <names/>.",
     "acceptedBy": "Acceptée par <names/>.",
     "firstSeen": "Cette app a pris cette clé comme celle du propriétaire de l’espace quand elle a vu l’espace pour la première fois.",
     "noLongerOwner": "<name/> était propriétaire de cet espace quand cette app a accepté la clé ; le serveur ne l’indique plus comme tel.",
