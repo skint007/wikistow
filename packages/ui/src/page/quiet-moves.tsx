@@ -12,7 +12,7 @@ import {
   type Region,
   type SpaceId,
 } from '@wikistow/client';
-import { outcomeUnknown, refusedForNow } from '@wikistow/client/api';
+import { ApiError, outcomeUnknown, refusedForNow } from '@wikistow/client/api';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Fragment, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
@@ -693,6 +693,9 @@ export async function landCopy(
       [...tree.folders, ...tree.pages].find((node) => node.id === made.nodeId);
     let tree = await read();
     if (!copyIn(tree)) tree = await read();
+    const copy = copyIn(tree);
+    // Not listed, as in a tree kept for offline: it stays where the server put it.
+    if (!copy) return undefined;
     const where = { tree, spaceId: made.spaceId, parentId };
     const landed = await landWhereDropped(ctx, availability, {
       ...where,
@@ -713,7 +716,7 @@ export async function landCopy(
     );
     // The server gives a copy a place in a folder with an order of its own,
     // its trash's included, and none in one listed by name.
-    if (copyIn(tree)?.position !== null) return landed;
+    if (copy.position !== null) return landed;
     return {
       ...landed,
       // On the server at once, never on this device: an order sent from here
@@ -726,9 +729,11 @@ export async function landCopy(
             positions: [{ nodeId: made.nodeId, position: null }],
           })
           .catch((caught: unknown) => {
-            // Refused, as for a copy moved or deleted since: Undo goes on. Else
-            // nothing is undone yet, and Undo can be pressed again.
-            if (outcomeUnknown(caught) || refusedForNow(caught)) throw caught;
+            // The server refused, as for a copy moved or deleted since: Undo goes
+            // on. Else nothing is undone yet, and Undo can be pressed again.
+            const refused =
+              caught instanceof ApiError && !outcomeUnknown(caught) && !refusedForNow(caught);
+            if (!refused) throw caught;
           }),
     };
   } catch {

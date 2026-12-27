@@ -34,6 +34,8 @@ const fake = vi.hoisted(() => ({
   copy: { land: () => {}, fail: (_error: unknown) => {} },
   /** Whether the copy is made, so a load of the tree begun since lists it. */
   made: false,
+  /** Whether loads give a tree kept for offline, from before the copy. */
+  kept: false,
   /** Orders waiting on this device, by the places they give. */
   queued: [] as PositionWrite[][],
   /** Each load of the tree, answered when the test says. */
@@ -92,7 +94,7 @@ vi.mock('@wikistow/client', async (importOriginal) => {
     spaceOperations: {
       ...actual.spaceOperations,
       loadTree: () => {
-        const listing = fake.made ? tree(BEANS, PEAS, COPY) : tree(BEANS, PEAS);
+        const listing = fake.made && !fake.kept ? tree(BEANS, PEAS, COPY) : tree(BEANS, PEAS);
         return new Promise((done) => void fake.loads.push(() => done(listing)));
       },
     },
@@ -144,6 +146,7 @@ beforeEach(() => {
   Object.assign(fake, {
     loads: [],
     made: false,
+    kept: false,
     queued: [],
     deleted: [],
     writtenBefore: [],
@@ -308,6 +311,15 @@ it('takes it off where the tree’s load it joined began before the copy was mad
   expect(placeInTrash()).toBeNull();
 });
 
+it('leaves a copy the tree doesn’t list where the server put it', async () => {
+  await dropped();
+  fake.kept = true;
+  await act(async () => fake.copy.land());
+  await settle();
+  expect(said()).toContain('Copied “Bean plan”');
+  expect(fake.written).toEqual([]);
+});
+
 it('takes it off on the server, though the folder had an order waiting here at the drop', async () => {
   queryClient.setQueryData(queueQuery(ctx).queryKey, [
     { kind: 'order', id: GARDEN, spaceId: GARDEN, failure: null } as never,
@@ -342,6 +354,16 @@ it('undoes nothing while the copy’s place can’t be taken off, and can be pre
   await undo();
   await pollActing(() => fake.deleted).toEqual([COPY]);
   expect(placeInTrash()).toBeNull();
+});
+
+it('undoes nothing where the write never left this device', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.refusal = new Error('A change waits that this session can’t take up');
+  await undo();
+  await pollActing(failure).toBeDefined();
+  expect(fake.deleted).toEqual([]);
 });
 
 it('undoes a copy moved elsewhere since, whose place is refused', async () => {
