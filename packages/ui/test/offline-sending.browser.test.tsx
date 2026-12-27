@@ -141,7 +141,7 @@ it('stops looking again once the app goes offline, and sends at once when it is 
 });
 
 it('waits as long after a send that put a publish back, unanswered (#1644)', async () => {
-  const { sends, tell, during } = await sending('offline');
+  const { send, sends, tell, during } = await sending('offline');
   await vi.waitFor(() => expect(sends).toHaveLength(1));
   const changed = { kind: 'changed', spaceId: 'space', id: pageId } as queueOperations.QueueEvent;
   during(() => tell({ ...changed, putBack: true } as queueOperations.QueueEvent));
@@ -149,7 +149,8 @@ it('waits as long after a send that put a publish back, unanswered (#1644)', asy
   // Counted once the locks are read, right before the put-back is told.
   await vi.waitFor(() => expect(sends).toHaveLength(2));
   await act(() => vi.advanceTimersByTimeAsync(20_000));
-  expect(sends).toHaveLength(2);
+  // Asked for, not counted: a send that began isn't in `sends` until it has read the locks.
+  expect(send).toHaveBeenCalledTimes(2);
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   await vi.waitFor(() => expect(sends).toHaveLength(3));
   // A change the person makes meanwhile goes as soon as any other.
