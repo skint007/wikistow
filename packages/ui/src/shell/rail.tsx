@@ -46,6 +46,7 @@ import { meQuery } from '../api';
 import { runCommand } from '../commands/command';
 import { lockVault, requirementsHere } from '../commands/ui-commands';
 import { authClient } from '../auth/client';
+import { whileSigningOut, type SigningOutMark } from '../auth/signing-out';
 import { desktop, desktopServerQuery, desktopUpdateQuery, linkHint } from '../desktop';
 import { changesNotSent, forgetKept, signOutWarning } from '../data/kept-store';
 import { connection } from '../data/connection';
@@ -594,12 +595,15 @@ const SAVE_AT_MOST_MS = 5_000;
  * or the person chose to drop it, and only then are the changes waiting on
  * this device counted, as a save that got no answer is one of them (#1621).
  * They go with the session, so it asks if there are any, while the vault is
- * still open: a no leaves everything as it was.
+ * still open: a no leaves everything as it was. `mark` is
+ * `whileSigningOut`'s.
  */
-const lockToSignOut = (limit?: LockLimit): Promise<boolean> =>
+const lockToSignOut = (mark: SigningOutMark, limit?: LockLimit): Promise<boolean> =>
   vaultStore.requestLock(undefined, {
     ...(limit && { limit }),
+    goBack: mark.end,
     goOn: async () => {
+      await mark.begin();
       const waiting = await changesNotSent();
       return !waiting || window.confirm(signOutWarning(waiting.count));
     },
@@ -638,29 +642,33 @@ export function useSignOut() {
       if (desktop) setFailed('gone');
       return;
     }
-    if (!(await lockToSignOut())) return;
-    const outcome = await authClient.signOut().then(
-      ({ error }) => (error ? (notWikiStow(error) ? 'gone' : 'refused') : null),
-      () => 'gone' as const,
-    );
-    setFailed(outcome);
-    if (outcome) return;
-    await desktop?.signedOut();
-    // Everything kept for offline goes with the session (ADR 0009, decision 10).
-    await forgetKept();
-    await leave();
+    await whileSigningOut(async (mark) => {
+      if (!(await lockToSignOut(mark))) return;
+      const outcome = await authClient.signOut().then(
+        ({ error }) => (error ? (notWikiStow(error) ? 'gone' : 'refused') : null),
+        () => 'gone' as const,
+      );
+      setFailed(outcome);
+      if (outcome) return;
+      await desktop?.signedOut();
+      // Everything kept for offline goes with the session (ADR 0009, decision 10).
+      await forgetKept();
+      await leave();
+    });
   }, [leave]);
   const signOutHere = useCallback(async () => {
     // With the server gone, what is typed is saved on this device, and counted.
     // One that takes requests and never answers them can't hold this up.
     const question = () => shellText('account.signOutUnsaved');
-    if (!(await lockToSignOut({ ms: SAVE_AT_MOST_MS, question }))) return;
-    await desktop?.signOutHere();
-    await forgetKept();
-    setFailed(null);
-    // Sign-in asks for a server again, not the one forgotten.
-    queryClient.setQueryData(desktopServerQuery.queryKey, null);
-    await leave();
+    await whileSigningOut(async (mark) => {
+      if (!(await lockToSignOut(mark, { ms: SAVE_AT_MOST_MS, question }))) return;
+      await desktop?.signOutHere();
+      await forgetKept();
+      setFailed(null);
+      // Sign-in asks for a server again, not the one forgotten.
+      queryClient.setQueryData(desktopServerQuery.queryKey, null);
+      await leave();
+    });
   }, [leave, queryClient]);
   return { signOut, signOutHere: desktop ? signOutHere : null, failed };
 }

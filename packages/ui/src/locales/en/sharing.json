@@ -534,6 +534,8 @@
       "rollback": "This vault holds older keys than the ones this device last unlocked with, or keys that don’t follow from them. That may be an attack: don’t unlock here, and tell whoever runs your server.",
       "malformed": "That doesn’t look like a recovery key. It has 64 characters in groups of four.",
       "lockedWhileOpening": "The vault was locked while it opened",
+      "signingOut": "This browser is signing out, so the vault stays locked. If that doesn’t finish, reload the tab where you chose Sign out, then try again.",
+      "signingOutDesktop": "WikiStow is signing out, so the vault stays locked. If that doesn’t finish, restart WikiStow, then try again.",
       "lockedWhileDecrypting": "The vault locked while this was decrypted",
       "workerFailed": "The vault worker failed"
     },

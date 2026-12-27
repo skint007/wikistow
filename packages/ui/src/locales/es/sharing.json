@@ -548,6 +548,8 @@
       "rollback": "Esta bóveda tiene claves más antiguas que las que usó este dispositivo en su último desbloqueo, o claves que no derivan de ellas. Podría ser un ataque: no desbloquees aquí y avisa a quien administre tu servidor.",
       "malformed": "Eso no parece una clave de recuperación. Tiene 64 caracteres en grupos de cuatro.",
       "lockedWhileOpening": "La bóveda se bloqueó mientras se abría",
+      "signingOut": "Este navegador está cerrando la sesión, así que la bóveda sigue bloqueada. Si no termina, recarga la pestaña donde elegiste Cerrar sesión e inténtalo de nuevo.",
+      "signingOutDesktop": "WikiStow está cerrando la sesión, así que la bóveda sigue bloqueada. Si no termina, reinicia WikiStow e inténtalo de nuevo.",
       "lockedWhileDecrypting": "La bóveda se bloqueó mientras se descifraba esto",
       "workerFailed": "Falló el proceso de la bóveda"
     },

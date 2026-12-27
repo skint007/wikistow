@@ -548,6 +548,8 @@
       "rollback": "Ce coffre contient des clés plus anciennes que celles avec lesquelles cet appareil a été déverrouillé la dernière fois, ou des clés qui n’en découlent pas. Il pourrait s’agir d’une attaque : ne déverrouillez pas ici, et prévenez la personne qui gère votre serveur.",
       "malformed": "Cela ne ressemble pas à une clé de récupération. Elle compte 64 caractères en groupes de quatre.",
       "lockedWhileOpening": "Le coffre a été verrouillé pendant son ouverture",
+      "signingOut": "Ce navigateur est en train de se déconnecter, le coffre reste donc verrouillé. Si cela n’aboutit pas, rechargez l’onglet où vous avez choisi Se déconnecter, puis réessayez.",
+      "signingOutDesktop": "WikiStow est en train de se déconnecter, le coffre reste donc verrouillé. Si cela n’aboutit pas, redémarrez WikiStow, puis réessayez.",
       "lockedWhileDecrypting": "Le coffre s’est verrouillé pendant le déchiffrement",
       "workerFailed": "Le processus du coffre a échoué"
     },

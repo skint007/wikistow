@@ -144,8 +144,12 @@ export const vaultStore = {
     staged = vault;
     return vault;
   },
-  /** Zero staged keys that were never opened: the page that made them was left. */
-  dropStaged() {
+  /**
+   * Zero staged keys that were never opened: the page that made them was
+   * left. With `only`, those alone, not others staged since.
+   */
+  dropStaged(only?: UnlockedVault) {
+    if (only && staged !== only) return;
     if (staged) zeroVault(staged);
     staged = null;
   },
@@ -162,8 +166,15 @@ export const vaultStore = {
     {
       forget = true,
       goOn = async () => true,
+      // Told when a page opened while `goOn` was asked saves first, before it is asked again.
+      goBack = () => {},
       limit,
-    }: { forget?: boolean; goOn?: () => Promise<boolean>; limit?: LockLimit } = {},
+    }: {
+      forget?: boolean;
+      goOn?: () => Promise<boolean>;
+      goBack?: () => void;
+      limit?: LockLimit;
+    } = {},
   ): Promise<boolean> {
     // Every guard there is as it begins, then those of pages opened while it
     // waited and still open, until none is left that never ran (#1621).
@@ -184,6 +195,7 @@ export const vaultStore = {
       if (due.length > 0) continue;
       if (!(await goOn())) return false;
       due = [...lockGuards].filter((guard) => !ran.has(guard));
+      if (due.length > 0) goBack();
     } while (due.length > 0);
     vaultStore.lock({ forget });
     return true;

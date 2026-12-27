@@ -548,6 +548,8 @@
       "rollback": "Questa cassaforte contiene chiavi più vecchie di quelle dell’ultimo sblocco di questo dispositivo, o chiavi che non derivano da quelle. Potrebbe essere un attacco: non sbloccare qui e avvisa chi gestisce il tuo server.",
       "malformed": "Non sembra una chiave di recupero. Ha 64 caratteri in gruppi di quattro.",
       "lockedWhileOpening": "La cassaforte è stata bloccata mentre si apriva",
+      "signingOut": "Questo browser si sta disconnettendo, quindi la cassaforte resta bloccata. Se non finisce, ricarica la scheda in cui hai scelto Esci, poi riprova.",
+      "signingOutDesktop": "WikiStow si sta disconnettendo, quindi la cassaforte resta bloccata. Se non finisce, riavvia WikiStow, poi riprova.",
       "lockedWhileDecrypting": "La cassaforte si è bloccata mentre questo veniva decifrato",
       "workerFailed": "Il processo della cassaforte non è riuscito"
     },

@@ -534,6 +534,8 @@
       "rollback": "Dette hvelvet har eldre nøkler enn de denne enheten sist ble låst opp med, eller nøkler som ikke følger av dem. Det kan være et angrep: ikke lås opp her, og si fra til den som drifter serveren din.",
       "malformed": "Det ser ikke ut som en gjenopprettingsnøkkel. Den har 64 tegn i grupper på fire.",
       "lockedWhileOpening": "Hvelvet ble låst mens det åpnet seg",
+      "signingOut": "Denne nettleseren logger av, så hvelvet forblir låst. Hvis det ikke blir ferdig, last inn fanen der du valgte Logg av, på nytt, og prøv igjen.",
+      "signingOutDesktop": "WikiStow logger av, så hvelvet forblir låst. Hvis det ikke blir ferdig, start WikiStow på nytt, og prøv igjen.",
       "lockedWhileDecrypting": "Hvelvet ble låst mens dette ble dekryptert",
       "workerFailed": "Hvelvprosessen feilet"
     },

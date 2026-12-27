@@ -548,6 +548,8 @@
       "rollback": "Este cofre tem chaves mais antigas do que as do último desbloqueio deste dispositivo, ou chaves que não derivam delas. Isso pode ser um ataque: não desbloqueie aqui e avise quem administra seu servidor.",
       "malformed": "Isso não parece uma chave de recuperação. Ela tem 64 caracteres em grupos de quatro.",
       "lockedWhileOpening": "O cofre foi bloqueado enquanto abria",
+      "signingOut": "Este navegador está saindo da conta, então o cofre continua bloqueado. Se isso não terminar, recarregue a aba em que você escolheu Sair e tente de novo.",
+      "signingOutDesktop": "O WikiStow está saindo da conta, então o cofre continua bloqueado. Se isso não terminar, reinicie o WikiStow e tente de novo.",
       "lockedWhileDecrypting": "O cofre foi bloqueado enquanto isto era descriptografado",
       "workerFailed": "O processo do cofre falhou"
     },
