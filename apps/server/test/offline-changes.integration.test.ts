@@ -4103,6 +4103,26 @@ describe('moves and publishes made offline', () => {
     expect(await parentNow(ctx, spaceId, inside)).toBeNull();
   });
 
+  it('let Restore bring back a page whose own delete waits behind its stopped draft (#1656)', async () => {
+    const { ctx, queue, spaceId, page, based, payload, draft } = await device();
+    const save = { page, basedOn: based, region: null, seen: null };
+    await queue.saveDraft({ ...save, payload: payload('typed offline') });
+    await queue.delete({ spaceId, id: page.pageId, node: 'page', name: 'Plan' });
+    await expect(trash.restoreDeleted(ctx, page.pageId)).rejects.toBeInstanceOf(ApiError);
+    // Trashed by another device first: the draft stops, and the delete waits behind it.
+    await pages.deleteNode(ctx, { spaceId, nodeId: page.pageId });
+    await expect(trash.restoreDeleted(ctx, page.pageId)).rejects.toMatchObject({
+      name: 'SendsFirst',
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([
+      { kind: 'page', failure: { kind: 'gone' } },
+      { kind: 'delete', failure: null },
+    ]);
+    await trash.restoreDeleted(ctx, page.pageId);
+    expect((await draft()).markdown).toBe('first words');
+  });
+
   it('keep a page moved out of a folder deleted online before the move went (#1306)', async () => {
     const { ctx, queue, spaceId, page } = await device();
     const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });

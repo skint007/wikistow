@@ -65,15 +65,24 @@ export async function refuseInto(
   // Nothing above the top: refused only where what waits can't be told, so
   // an import stops before its first folder, not in it.
   if (parentId === null) return ctx.heldChanges.refuse([]);
-  await refuseGoing(ctx.heldChanges, await treeOf(ctx, spaceId), parentId);
+  const tree = await treeOf(ctx, spaceId);
+  const path = pathOf(tree, parentId);
+  await ctx.heldChanges.refuse(path, ['delete']);
+  // Where a move waiting takes one of them can't be told: it may be into a
+  // folder whose delete goes after it.
+  if (await ctx.heldChanges.holds(path, ['move'])) {
+    await ctx.heldChanges.refuse(
+      tree.folders.map((folder) => folder.id),
+      ['delete'],
+    );
+  }
 }
 
-// `refuseInto` for a folder or page of `tree`: itself, and each folder it is in.
-async function refuseGoing(
-  held: HeldChanges,
+// `nodeId`, a folder or page of `tree`, and each folder it is in; a loop ends it.
+function pathOf(
   { folders, pages }: Awaited<ReturnType<typeof treeOf>>,
   nodeId: FolderId | PageId,
-): Promise<void> {
+): (FolderId | PageId)[] {
   const above = new Map<string, FolderId | null>(
     [...folders, ...pages].map((node) => [node.id, node.parentId]),
   );
@@ -82,15 +91,7 @@ async function refuseGoing(
     path.add(id);
     id = above.get(id) ?? null;
   }
-  await held.refuse([...path], ['delete']);
-  // Where a move waiting takes one of them can't be told: it may be into a
-  // folder whose delete goes after it.
-  if (await held.holds([...path], ['move'])) {
-    await held.refuse(
-      folders.map((folder) => folder.id),
-      ['delete'],
-    );
-  }
+  return [...path];
 }
 
 /**
@@ -106,7 +107,10 @@ export async function refuseTaken(
 ): Promise<void> {
   if (ctx.heldChanges) {
     if (nodeId === null) return ctx.heldChanges.refuse([]);
-    return refuseGoing(ctx.heldChanges, await treeOf(ctx, spaceId), nodeId);
+    // A move waiting may put it in a folder whose delete waits, even one the
+    // server doesn't have yet, which no tree lists to ask about by name.
+    const path = pathOf(await treeOf(ctx, spaceId), nodeId);
+    return ctx.heldChanges.refuse(path, ['delete', 'move']);
   }
   const queue = ctx.keptContent?.queue;
   if (!queue || nodeId === null) return;
@@ -150,24 +154,30 @@ export async function refuseSort(
 /**
  * Putting `trashId` back from the trash: refused while a delete of it waits,
  * or of any folder in its space, as nothing says which folder it goes back
- * into until it has, and that folder's delete would take it again.
+ * into until it has, and that folder's delete would take it again. Not a
+ * delete of the item that waits behind a change to it that stopped, as its
+ * draft does once it is in the trash: only a restore lets that go on.
  */
 export async function refuseRestore(ctx: ClientContext, trashId: string): Promise<void> {
-  const going = ((await ctx.keptContent?.queue.entriesNow()) ?? []).filter(takes);
+  const entries = (await ctx.keptContent?.queue.entriesNow()) ?? [];
+  const going = entries.filter(takes);
   if (going.length === 0 && !ctx.heldChanges) return;
   const { items } = await ctx.api.call(pageRoutes.listTrash);
   const item = items.find((each) => each.trashId === trashId);
   // Gone from the trash meanwhile, which the server says.
   if (!item) return;
-  const held = going.some(
-    (entry) =>
-      entry.id === item.nodeId ||
-      (entry.kind === 'delete' && entry.node === 'folder' && entry.spaceId === item.spaceId),
+  const stuck = entries.some((entry) => entry.id === item.nodeId && entry.failure !== null);
+  const held = going.some((entry) =>
+    entry.id === item.nodeId
+      ? !stuck
+      : entry.kind === 'delete' && entry.node === 'folder' && entry.spaceId === item.spaceId,
   );
   if (held) throw new SendsFirst();
   if (!ctx.heldChanges) return;
   const { folders } = await treeOf(ctx, item.spaceId);
   await ctx.heldChanges.refuse([item.nodeId, ...folders.map((folder) => folder.id)], ['delete']);
+  // It may move into a folder whose delete waits, one no tree lists yet too.
+  await ctx.heldChanges.refuse([item.nodeId], ['move']);
 }
 
 /**
