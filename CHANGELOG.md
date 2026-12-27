@@ -4,24 +4,80 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.43.0-beta.1 - 2026-12-27
+
+### Highlights
+
+#### Fixes
+
+- Signing out asks first when the app can't tell whether your offline changes have been saved, and the sign-in page says so before someone else signs in. It took that for no changes, and deleted them without a word.
+- Sign out saves what you typed just before, and warns about it too if it hasn't been sent. If you say no, the vault stays open.
+- Deleting a folder you made offline says that everything in it never sent goes for good, and the button says Delete for good.
+- In the desktop app, Delete and Publish do nothing when the changes waiting on the device can't be read for a moment, and say so. Delete could remove a page for good after promising the trash, and Publish could publish an older draft than the one you typed.
+- After you replace your keys, pages kept for offline and changes made offline stay on the device when they can't be read for a moment.
+- A change made offline is sent again after 30 seconds when the server or a proxy refused it for now, or when a tab in the page's live session was closed. It could wait until you reloaded the app.
+- The sidebar shows a page moved, renamed or deleted offline even when that happened, or couldn't be read, while the sidebar was loading.
+- A copy or move that finishes into a folder someone just deleted is refused, instead of leaving the page where nobody can find it.
+- A copy that was made is no longer said to have failed.
+- In split view, text typed in the visual side stays when a file added in the source side finishes uploading.
+- What you type in the instant the visual editor appears is saved.
+- A comment being sent no longer comes back as unsent text when you close the comments panel or go to another page.
+- Finish replacing your keys marks people as Owner only in the spaces they own.
+
+#### UI polish
+
+- Lock when idle in Settings no longer has an info button, which only repeated what the row says.
+
 ### Changes
 
 #### App
 
-- On the phone, deleting a page or folder made offline and never sent asks again, saying it goes for good, if it first said the trash because the phone couldn't list its unsent changes. (#1633)
-- On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1634)
-- On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#1638)
-- When the changes waiting on this device can't be read for a moment as the sidebar loads, it shows them once they can be, instead of leaving them out until something else changes. A page moved offline into a folder could show in its old place, and deleting the folder said it held no pages. (#1658)
-- A change made offline no longer waits until something else changes, or the app is reloaded, when a proxy in front of the server answered it with a 5xx error of its own in JSON: it is sent again after 30 seconds at the latest. (#1640)
+##### Offline changes
+
+- **Sign out** and **Sign out on this computer** ask first when the changes waiting on the device can't be counted, and the sign-in page says that signing in as someone else may delete some. (#1624)
+- Sign out counts the changes waiting on this device after saving what you typed just before, so it warns about that too. Sign out on this computer, in the desktop app, now saves it first as well. If you say no, the vault stays open. (#1659)
+- On the desktop, a queue folder that can't be listed is no longer read as empty: the last list stays, and is read again every 5 seconds. **Delete** and **Publish** read what waits before they act, and do nothing if that fails. An item that would go for good stays if the dialog said the trash, until it is confirmed again. (#1627)
+- A page whose waiting changes can't be read as it opens is no longer blank: a publication shows with a line saying so and **Try again**, and no editor opens until they are read. (#1627)
 - Deleting a folder made offline and never sent says that everything in it never sent goes for good, a page moved into it too, and that only what the server already has goes to the trash. On the web and desktop, the button then says **Delete for good**. (#1641)
+- A change held back because another tab is in the page's live session is tried again after 30 seconds, so it goes even if that tab was closed. (#1611)
+- A queued draft, or a moved page's files, that the server refuses for now with a 429 or a 5xx of its own is sent again by `Retry-After` or after 30 seconds. What waited behind it, such as its Publish, goes then too. (#1616)
+- A change made offline no longer waits until something else changes, or the app is reloaded, when a proxy in front of the server answered it with a 5xx error of its own in JSON: it is sent again after 30 seconds at the latest. (#1640)
+- A change another tab makes offline while this one loads a space's sidebar for the first time shows once that load ends. (#1612)
+- When the changes waiting on this device can't be read for a moment as the sidebar loads, it shows them once they can be, instead of leaving them out until something else changes. A page moved offline into a folder could show in its old place, and deleting the folder said it held no pages. (#1658)
+
+##### Pages, copies and comments
+
+- A copy, or a move into another space, that finishes into a folder deleted meanwhile is refused, and a page being moved stays where it was. The page showed in no tree and not in the trash. (#1615)
+- A copy that was made is no longer said to have failed when its space's pages were loading again just then, in the sidebar and when copying or moving a whole space. (#1651)
+- Closing the comments panel, or going to another page, while a comment is being sent no longer brings its text back to be sent a second time. If sending fails, the text is there with why. (#1643)
+
+##### Visual editor
+
+- In split, what was typed in the visual side goes into the source before the link of a file that finished uploading there does. (#1619)
+- Anything typed in the visual editor in the instant it appears is saved, and reaches everyone in a live session. (#1666)
+
+##### Keys and settings
+
+- After you replace your keys, a queued change that can't be read stops the kept pages from moving to the new keys, so the version it is based on isn't let go of. The next session tries again. After three sessions over at least a day, the pages move without it, and the change stays on the device. (#1620)
 - After you replace your keys, unlocking offline while the index of the pages kept for offline use can't be read no longer deletes those pages once you are back online: nothing opens offline until an online unlock has moved them to the new keys. (#1642)
 - When changes made offline can't be read after you replaced your keys, the app says they wait on the device, and holds back what would get ahead of them, such as publishing, moving or deleting the pages they're for, until they can be. It acted as though nothing waited, so a Publish sent later could undo an Unpublish. (#1653)
-- Sign out counts the changes waiting on this device after saving what you typed just before, so it warns about that too. Sign out on this computer, in the desktop app, now saves it first as well. If you say no, the vault stays open. (#1659)
-- Closing the comments panel, or going to another page, while a comment is being sent no longer brings its text back to be sent a second time. If sending fails, the text is there with why. (#1643)
 - **Finish replacing your keys** marks people as Owner only in the spaces they own. (#1646)
-- A copy that was made is no longer said to have failed when its space's pages were loading again just then, in the sidebar and when copying or moving a whole space. (#1651)
 - **Lock when idle** in Settings no longer has an info button: it only repeated what the row says. On the phone, the notes under **Lock when idle**, **Lock when you leave the app** and **Keep for offline** are shorter. (#1665)
-- Anything typed in the visual editor in the instant it appears is saved, and reaches everyone in a live session. (#1666)
+
+##### Phone
+
+- The Pages tab starts with a **Spaces** screen, with **New space** and **Shared with me**, in place of the switcher sheet. A space opens over it, so swiping back from a space reaches the list. The app still opens in the space used last. (#1631)
+- The **…** of the list and of each space holds **New comments** and **Waiting for you**, and has a dot while there is either. (#1631)
+- On the phone, deleting a page or folder made offline and never sent asks again, saying it goes for good, if it first said the trash because the phone couldn't list its unsent changes. (#1633)
+- On the phone, the sign-in screen warns that signing in can delete changes made offline even when it can't read whose they are, and says so when it can't count them. (#1634)
+- When the server refuses a page while a draft of it is being saved on the phone, the version the draft is based on stays until the change is settled. (#1610)
+- A space the phone let go of after its access ended no longer comes back offline when a write of it was under way. (#1637)
+- After **Not them?**, the phone downloads each page for the search index once, not twice. (#1623)
+- On Android 16 and later, Back keeps working after a text field was used on a screen left since. (#1638)
+
+#### Development
+
+- A flaky test of slow text in the visual editor says how long a read takes instead of timing the machine. (#1636)
 
 ## 0.42.0 - 2026-12-25
 
