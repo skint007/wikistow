@@ -174,21 +174,26 @@ function persist() {
 }
 
 /**
- * Load the tree again for a change queued. A load of a tree shown already
- * starts over, reading the queue afresh. A first load, which an invalidation
- * joins, may have read the queue before the change, so while the tree is
- * shown, another follows it (#1592), shared by all the changes heard during
- * the first. That first load isn't cancelled (`invalidateAfresh`), which
- * would fail whoever awaits it, as a copy does (`fetchQuery`).
+ * Load the tree again for a change queued. A load of a tree on screen, shown
+ * already, starts over, reading the queue afresh. Any other load running, a
+ * first one (#1592) or one of a tree off screen (#1657), goes on, as
+ * cancelling it (`invalidateAfresh`) would fail whoever awaits it, as a copy
+ * does (`fetchQuery`). It may have read the queue before the change, and its
+ * answer clears the mark that the tree is out of date. So once it ends, the
+ * tree is marked again: on screen by then, it loads again, once for all the
+ * changes heard meanwhile, else as it is next shown.
  */
 async function treeQueued(
   queryClient: QueryClient,
   queryKey: ReturnType<typeof treeQuery>['queryKey'],
 ) {
-  const state = queryClient.getQueryState(queryKey);
-  const first = state?.fetchStatus === 'fetching' && state.data === undefined;
-  await queryClient.invalidateQueries({ queryKey });
-  if (first) await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  const tree = queryClient.getQueryCache().find({ queryKey, exact: true });
+  const startsOver = tree?.state.data !== undefined && tree.isActive();
+  const running = startsOver ? undefined : tree?.promise;
+  void queryClient.invalidateQueries({ queryKey });
+  if (!running) return;
+  await running.catch(() => {});
+  await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
 }
 
 /** What the app does as it hears of `event` in the queue, from this tab or another. */
