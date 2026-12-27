@@ -33,14 +33,22 @@ const fake = vi.hoisted(() => ({
   copy: { land: () => {}, fail: (_error: unknown) => {} },
   /** Each load of the tree, answered when the test says. */
   loads: [] as (() => void)[],
-  /** Each page deleted, as Undo does. */
+  /** Each page deleted, as Undo does, with what was written by then. */
   deleted: [] as string[],
+  writtenBefore: [] as PositionWrite[],
+  /** The place the server gives the copy, as in a folder with an order of its own. */
+  given: null as string | null,
   /** Each write of an order: the places it gives. */
   written: [] as PositionWrite[][],
   /** What writing the copy's own place fails with, if it does. */
   refusal: null as unknown,
 }));
-const listed = (id: PageId) => ({ id, parentId: null, position: null, title: null });
+const listed = (id: PageId) => ({
+  id,
+  parentId: null,
+  position: id === COPY ? fake.given : null,
+  title: null,
+});
 const tree = (...pages: PageId[]) =>
   ({ space: { role: 'owner' }, shares: [], folders: [], pages: pages.map(listed) }) as never;
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -91,7 +99,10 @@ vi.mock('@wikistow/client', async (importOriginal) => {
 vi.mock(import('../src/data/offline-changes.ts'), async (actual) => ({
   ...(await actual()),
   pageWriter: (() => ({
-    deleteNode: async ({ nodeId }: { nodeId: string }) => void fake.deleted.push(nodeId),
+    deleteNode: async ({ nodeId }: { nodeId: string }) => {
+      fake.deleted.push(nodeId);
+      fake.writtenBefore = fake.written.flat();
+    },
   })) as never,
 }));
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -118,7 +129,14 @@ function Sidebar() {
 
 let cleanup = () => {};
 beforeEach(() => {
-  Object.assign(fake, { loads: [], deleted: [], written: [], refusal: null });
+  Object.assign(fake, {
+    loads: [],
+    deleted: [],
+    writtenBefore: [],
+    given: null,
+    written: [],
+    refusal: null,
+  });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(spacesQuery(ctx).queryKey, []);
   queryClient.setQueryData(treeQuery(ctx, GARDEN).queryKey, tree(BEANS, PEAS));
@@ -174,6 +192,12 @@ const order = () =>
 const said = () => document.querySelector('[role=status], [role=alert]')?.textContent ?? '';
 const failure = () => document.querySelector('[role=alert]')?.textContent;
 const loadsAnswer = () => act(async () => fake.loads.splice(0).forEach((answer) => answer()));
+const undo = () =>
+  act(async () =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Undo')?.click(),
+  );
+/** The copy's place, by what was written before it was deleted. */
+const placeInTrash = () => fake.writtenBefore.findLast((p) => p.nodeId === COPY)?.position;
 /** Load the tree again, as for a change queued. */
 const loadAgain = () =>
   void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, GARDEN).queryKey });
@@ -228,8 +252,8 @@ it('leaves the others in place for a copy that may be on its line, until Undo', 
   expect(said()).toContain('Copied “Bean plan”');
   expect(order()).toEqual([BEANS, COPY, PEAS]);
 
-  const undo = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Undo');
-  await act(async () => undo?.click());
+  fake.refusal = null;
+  await undo();
   // Which loads the tree again first.
   await expect
     .poll(async () => {
@@ -238,6 +262,52 @@ it('leaves the others in place for a copy that may be on its line, until Undo', 
     })
     .toMatchObject({ [BEANS]: null, [PEAS]: null });
   expect(fake.deleted).toEqual([COPY]);
+});
+
+/** Drop the copy where it goes, then Undo until it is deleted. */
+async function undone() {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  expect(order()).toEqual([BEANS, COPY, PEAS]);
+  await undo();
+}
+
+it('takes the copy’s place off before Undo trashes it, where the drop gave the folder its order', async () => {
+  await undone();
+  await pollActing(() => fake.deleted).toEqual([COPY]);
+  // A place in the trash counts: the folder would keep its order (#1652).
+  expect(placeInTrash()).toBeNull();
+});
+
+it('leaves the copy its place in the trash of a folder that had an order', async () => {
+  fake.given = 'a5';
+  await undone();
+  await pollActing(() => fake.deleted).toEqual([COPY]);
+  expect(placeInTrash()).toEqual(expect.any(String));
+});
+
+it('undoes nothing while the copy’s place can’t be taken off, and can be pressed again', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.refusal = new ApiError(0, 'network', 'No answer');
+  await undo();
+  await pollActing(failure).toBeDefined();
+  expect(fake.deleted).toEqual([]);
+  fake.refusal = null;
+  await undo();
+  await pollActing(() => fake.deleted).toEqual([COPY]);
+  expect(placeInTrash()).toBeNull();
+});
+
+it('undoes a copy moved elsewhere since, whose place is refused', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.refusal = new ApiError(409, 'stale-head', 'It moved');
+  await undo();
+  await pollActing(() => fake.deleted).toEqual([COPY]);
 });
 
 it('says a copy that wasn’t made failed', async () => {
