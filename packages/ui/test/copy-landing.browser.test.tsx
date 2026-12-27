@@ -47,12 +47,24 @@ const fake = vi.hoisted(() => ({
   given: null as string | null,
   /** Each write of an order: the places it gives. */
   written: [] as PositionWrite[][],
+  /** The place of each page, by the writes the server took. */
+  taken: {} as Record<string, string | null>,
+  /** The keys of the requests taken, with what each held. */
+  keys: new Map<string, string>(),
+  /** Whether the answers to writes of the others' places are lost, though taken. */
+  answerLost: false,
   /** What writing the copy's own place fails with, if it does. */
   refusal: null as unknown,
+  /** What writing the others' places alone fails with, if it does. */
+  othersRefusal: null as unknown,
+  /** More pages in the space, for a folder that takes several requests. */
+  others: [] as PageId[],
+  /** A page someone moved to another folder since. */
+  moved: null as string | null,
 }));
 const listed = (id: PageId) => ({
   id,
-  parentId: null,
+  parentId: fake.moved === id ? 'shed-folder' : null,
   position: id === COPY ? fake.given : null,
   title: null,
 });
@@ -93,16 +105,48 @@ vi.mock('@wikistow/client', async (importOriginal) => {
     },
     spaceOperations: {
       ...actual.spaceOperations,
+      // The space as the server lists it, whatever is kept or waiting here.
+      loadStructure: async () => ({
+        folders: [],
+        pages: [BEANS, PEAS, ...fake.others].map(listed),
+      }),
       loadTree: () => {
-        const listing = fake.made && !fake.kept ? tree(BEANS, PEAS, COPY) : tree(BEANS, PEAS);
+        const listing =
+          fake.made && !fake.kept
+            ? tree(BEANS, PEAS, ...fake.others, COPY)
+            : tree(BEANS, PEAS, ...fake.others);
         return new Promise((done) => void fake.loads.push(() => done(listing)));
       },
     },
     orderOperations: {
       ...actual.orderOperations,
-      arrange: async (_ctx: unknown, { positions }: { positions: readonly PositionWrite[] }) => {
+      arrange: async (
+        _ctx: unknown,
+        {
+          positions,
+          idempotencyKey,
+        }: { positions: readonly PositionWrite[]; idempotencyKey?: string },
+      ) => {
         fake.written.push([...positions]);
-        if (fake.refusal && positions.some((p) => p.nodeId === COPY)) throw fake.refusal;
+        const own = positions.some((p) => p.nodeId === COPY);
+        if (own && fake.refusal) throw fake.refusal;
+        if (!own && fake.othersRefusal) throw fake.othersRefusal;
+        // As the server: none of them, where one is somewhere else now.
+        if (positions.some((p) => p.nodeId === fake.moved)) {
+          throw new ApiError(409, 'stale-head', 'It moved');
+        }
+        // As the server: a request sent again with its key isn't done again,
+        // and a key is for one request.
+        const request = JSON.stringify(positions);
+        const before = idempotencyKey === undefined ? undefined : fake.keys.get(idempotencyKey);
+        if (before !== undefined && before !== request) {
+          throw new ApiError(409, 'duplicate', 'Another request had this key');
+        }
+        if (before === undefined) {
+          for (const { nodeId, position } of positions) fake.taken[nodeId] = position;
+        }
+        if (idempotencyKey !== undefined) fake.keys.set(idempotencyKey, request);
+        if (!own && fake.answerLost) throw new ApiError(0, 'network', 'No answer');
       },
     },
   };
@@ -114,6 +158,8 @@ vi.mock(import('../src/data/offline-changes.ts'), async (actual) => ({
     order: async ({ positions }: { positions: PositionWrite[] }) =>
       void fake.queued.push(positions),
     deleteNode: async ({ nodeId }: { nodeId: string }) => {
+      // As the server: what is in the trash isn't there to delete.
+      if (fake.deleted.includes(nodeId)) throw new ApiError(404, 'not-found', 'Not found');
       fake.deleted.push(nodeId);
       fake.writtenBefore = fake.written.flat();
     },
@@ -153,6 +199,12 @@ beforeEach(() => {
     given: null,
     written: [],
     refusal: null,
+    taken: {},
+    keys: new Map(),
+    answerLost: false,
+    othersRefusal: null,
+    others: [],
+    moved: null,
   });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(spacesQuery(ctx).queryKey, []);
@@ -373,6 +425,84 @@ it('undoes a copy moved elsewhere since, whose place is refused', async () => {
   fake.refusal = new ApiError(409, 'stale-head', 'It moved');
   await undo();
   await pollActing(() => fake.deleted).toEqual([COPY]);
+});
+
+/** Load what Undo reads until `done`. */
+const loadedUntil = (done: () => boolean) =>
+  expect
+    .poll(async () => {
+      await loadsAnswer();
+      return done();
+    })
+    .toBe(true);
+
+it('goes on with putting the others back when Undo is pressed again after that failed (#1675)', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.othersRefusal = new ApiError(429, 'rate-limited', 'Too many requests');
+  await undo();
+  await loadedUntil(() => failure() !== undefined);
+  expect(fake.deleted).toEqual([COPY]);
+  fake.othersRefusal = null;
+  await undo();
+  await loadedUntil(() => fake.taken[BEANS] === null);
+  expect(fake.taken).toEqual({ [BEANS]: null, [PEAS]: null, [COPY]: null });
+  expect(failure()).toBeUndefined();
+  expect(fake.deleted).toEqual([COPY]);
+});
+
+it('writes over nothing placed since where the answer was lost (#1675)', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.answerLost = true;
+  await undo();
+  await loadedUntil(() => failure() !== undefined);
+  expect(fake.taken[BEANS]).toBeNull();
+  // Someone puts it in a place of its own meanwhile.
+  fake.taken[BEANS] = 'theirs';
+  fake.answerLost = false;
+  const sent = fake.written.length;
+  await undo();
+  await loadedUntil(() => fake.written.length > sent && failure() === undefined);
+  expect(fake.taken[BEANS]).toBe('theirs');
+});
+
+it('puts back the others though one of them moved elsewhere since (#1675)', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.moved = PEAS;
+  await undo();
+  await loadedUntil(() => fake.taken[BEANS] === null);
+  expect(fake.taken[PEAS]).toEqual(expect.any(String));
+  expect(failure()).toBeUndefined();
+});
+
+it('puts back only what is left where it failed partway, over nothing placed since (#1675)', async () => {
+  // More neighbours than one request takes, a thousand.
+  const many = Array.from(
+    { length: 1_001 },
+    (_, n) => `page-${String(n).padStart(4, '0')}` as PageId,
+  );
+  fake.others = many;
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  const [first, last] = [many[0]!, fake.written[1]!.find((p) => many.includes(p.nodeId as never))!];
+  fake.moved = last.nodeId;
+  fake.written = [];
+  await undo();
+  await loadedUntil(() => fake.taken[COPY] === null && fake.written.length >= 4);
+  // The copy's own, then each request, and the second again without what moved.
+  const sent = fake.written.map((writes) => writes.map((p) => p.nodeId));
+  expect(sent.filter((ids) => ids.includes(first))).toHaveLength(1);
+  expect(sent.at(-1)).not.toContain(last.nodeId);
+  // Every neighbour given a place has none again, but the one that moved.
+  const placed = Object.entries(fake.taken).filter(([, position]) => position !== null);
+  expect(placed.map(([id]) => id)).toEqual([last.nodeId]);
+  expect(failure()).toBeUndefined();
 });
 
 it('says a copy that wasn’t made failed', async () => {
