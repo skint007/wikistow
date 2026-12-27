@@ -33,6 +33,8 @@ const ME = {
 const pages = vi.hoisted(() => ({
   /** Setup's vault registered. */
   register: vi.fn(async () => {}),
+  /** Before a new passphrase is saved. */
+  beforeRewrap: vi.fn(async () => {}),
   /** The vault keys a new passphrase was asked for. */
   rewrapped: [] as Uint8Array[],
   /** Before an unlock's session starts, as while the server answers. */
@@ -82,6 +84,7 @@ vi.mock('@wikistow/client', async (original) => {
     spaceOperations: { ...client.spaceOperations, createSpace: async () => {} },
     openVault: async () => vault(),
     changeVaultPassphrase: async (given: { vault: UnlockedVault }) => {
+      await pages.beforeRewrap();
       pages.rewrapped.push(given.vault.vaultKey.slice());
       return {};
     },
@@ -94,7 +97,9 @@ const { forgetKept } = await import('../src/data/kept-store.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
 const { useSignOut } = await import('../src/shell/rail.tsx');
-const { noLongerOpens, unlockWith } = await import('../src/vault/open.ts');
+const { noLongerOpens, restoreInTab, unlockWith } = await import('../src/vault/open.ts');
+const { signedOutElsewhere } = await import('../src/vault/other-tabs.ts');
+const { rememberInTab } = await import('../src/vault/tab-unlock.ts');
 const { vaultMessage } = await import('../src/vault/messages.ts');
 const { vaultStore } = await import('../src/vault/store.ts');
 
@@ -106,6 +111,7 @@ afterEach(async () => {
   vaultStore.lock();
   pages.beforeSession = async () => {};
   pages.register.mockClear();
+  pages.beforeRewrap.mockClear();
   vi.restoreAllMocks();
   await forgetKept();
 });
@@ -343,6 +349,55 @@ it('changes no passphrase in recovery while another tab signs out', async () => 
   await submit(container);
   await expect.poll(() => vaultStore.get().status).toBe('unlocked');
   expect(pages.rewrapped).toEqual([new Uint8Array(32).fill(1)]);
+});
+
+it.each([
+  ['setup', Setup, pages.register],
+  ['recovery', Recover, pages.beforeRewrap],
+])(
+  'lets %s end as another tab signs out, then locks what it opened (#1672)',
+  async (_, Page, sends) => {
+    const { container } = await mount(Page.options.component as ComponentType);
+    await submit(container);
+    await expect.poll(() => container.querySelector('#recovery-key')).toBeNull();
+    let answered: () => void = () => {};
+    sends.mockImplementationOnce(() => new Promise((resolve) => (answered = resolve)));
+    await submit(container);
+    await expect.poll(() => sends.mock.calls.length).toBe(1);
+    // Another tab's Sign out, chosen while the server hasn't answered yet.
+    await signingOutElsewhere();
+    const channel = new BroadcastChannel('wikistow-lock-tabs');
+    cleanups.push(() => channel.close());
+    const says: unknown[] = [];
+    channel.onmessage = ({ data }: MessageEvent<{ answer?: string }>) => says.push(data.answer);
+    channel.postMessage({ signOut: 'one' });
+    await expect.poll(() => says).toEqual(['here']);
+    const opened = vi.fn();
+    cleanups.push(
+      vaultStore.subscribe(() => vaultStore.get().status === 'unlocked' && void opened()),
+    );
+    await act(async () => answered());
+    await expect.poll(() => says).toEqual(['here', 'locked']);
+    expect(opened).toHaveBeenCalledOnce();
+    expect(vaultStore.get().status).toBe('locked');
+  },
+);
+
+it('doesn’t open again from the unlock it kept once locked for another tab’s sign-out (#1672)', async () => {
+  await unlock();
+  await rememberInTab(SAM, new Uint8Array(32).fill(1));
+  const end = await signingOutElsewhere();
+  const channel = new BroadcastChannel('wikistow-lock-tabs');
+  cleanups.push(() => channel.close());
+  channel.postMessage({ signOut: 'one' });
+  await expect.poll(() => vaultStore.get().status).toBe('locked');
+  // Given up, or between its saving and its count.
+  await end();
+  await restoreInTab(SAM);
+  expect(vaultStore.get().status).toBe('locked');
+  signedOutElsewhere();
+  await restoreInTab(SAM);
+  expect(vaultStore.get().status).toBe('unlocked');
 });
 
 it('says so to the other tabs from before it counts what waits until it has ended', async () => {

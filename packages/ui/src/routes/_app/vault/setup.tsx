@@ -23,6 +23,7 @@ import { i18n, textLocale, useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
 import { confirmPassphrase } from '../../../vault/passphrase';
+import { whileOpening } from '../../../vault/other-tabs';
 import { vaultStore } from '../../../vault/store';
 import { workerVaultCrypto } from '../../../vault/worker-crypto';
 
@@ -162,21 +163,23 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
     setBusy(true);
     setError(null);
     try {
-      // Before anything is registered: a vault made now would open into what a sign-out deletes.
-      await notSigningOut();
-      // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
-      await keepChangedWrapper(await registerVault(api, prepared));
-      const ctx = await startSession(prepared.vault);
-      // Named in the language shown (English under the pseudo-language); it is
-      // the person's own name from then on.
-      await spaceOperations.createSpace(ctx, {
-        name: i18n.t('space.personal', { ns: 'routes', lng: textLocale() }),
-        emoji: '🏠',
+      await whileOpening(async () => {
+        // Before anything is registered: a vault made now would open into what a sign-out deletes.
+        await notSigningOut();
+        // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
+        await keepChangedWrapper(await registerVault(api, prepared));
+        const ctx = await startSession(prepared.vault);
+        // Named in the language shown (English under the pseudo-language); it is
+        // the person's own name from then on.
+        await spaceOperations.createSpace(ctx, {
+          name: i18n.t('space.personal', { ns: 'routes', lng: textLocale() }),
+          emoji: '🏠',
+        });
+        vaultStore.unlock(ctx, prepared.vault);
+        // The keys this device last unlocked with (section 4.6).
+        await keepAnchor(prepared.vault.identity.public).catch(() => {});
+        await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
       });
-      vaultStore.unlock(ctx, prepared.vault);
-      // The keys this device last unlocked with (section 4.6).
-      await keepAnchor(prepared.vault.identity.public).catch(() => {});
-      await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
       await navigate({ to: '/' });
     } catch (caught) {
       setError(vaultMessage(caught));
