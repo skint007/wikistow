@@ -2446,20 +2446,28 @@ export class OfflineQueue {
 
   /**
    * Forget a change, as the person chose: with `version`, only the page's
-   * change as it was then, never one saved into since, as in another tab.
+   * change as it was then, never one saved into since, as in another tab;
+   * with `at`, only the change made then, never one that took its place.
    * Not a publish whose own request may have gone (`publishUnderWay`,
    * `PublishSending`): one still to save its draft first goes, as nothing
    * publishes that draft without it.
    */
-  async discard(key: QueueKey, { version }: { version?: number } = {}): Promise<void> {
-    await this.#discard(key, { version });
+  async discard(
+    key: QueueKey,
+    { version, at }: { version?: number; at?: number } = {},
+  ): Promise<void> {
+    await this.#discard(key, { version, at });
   }
 
   // `discard` itself. Whether the change was still there: one gone already
   // was let go of before, or sent.
-  async #discard(key: QueueKey, { version }: { version?: number | undefined } = {}) {
+  async #discard(
+    key: QueueKey,
+    { version, at }: { version?: number | undefined; at?: number | undefined } = {},
+  ) {
     const entry = await this.#store.queueExclusive(async () => {
       const entry = await this.#keyed(key);
+      if (at !== undefined && entry?.at !== at) return null;
       if (version !== undefined && entry?.kind === 'page' && entry.version !== version) {
         throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
       }

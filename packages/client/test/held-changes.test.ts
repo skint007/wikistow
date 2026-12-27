@@ -41,8 +41,9 @@ const inside = newId(FolderId);
 // A folder whose move waits, into the one whose delete does.
 const movedIn = newId(FolderId);
 const [queued, moved, free] = [newId(PageId), newId(PageId), newId(PageId)];
-// A page in the folder whose delete waits, and one in the trash.
-const [goes, trashed] = [newId(PageId), newId(PageId)];
+// A page in the folder whose delete waits, one in a folder the server leaves
+// out of its tree, and one in the trash.
+const [goes, astray, trashed] = [newId(PageId), newId(PageId), newId(PageId)];
 
 /** A move of a folder the server has not listed yet, to a place in `parentId`. */
 const unseenMove = (parentId: FolderId) => ({
@@ -112,6 +113,7 @@ async function opened({
     pages: [
       ...[queued, moved, free].map((id) => ({ id, parentId: folderId })),
       { id: goes, parentId: going },
+      { id: astray, parentId: newId(FolderId) },
     ],
   };
   const ctx = await openSession(
@@ -183,7 +185,7 @@ const actions: Record<string, (ctx: Opened['ctx'], pageId: PageId) => Promise<un
     publicationOperations.publishToSpace(ctx, {
       preview: {
         source: { spaceId, pageId },
-        destination: { spaceId, pageId: newId(PageId), state: 'new' },
+        destination: { spaceId, pageId: newId(PageId), parentId: null, state: 'new' },
         opened: {
           opened: { kind: 'current', payload: newPayload({ title: 'Plan', markdown: 'ready' }) },
         },
@@ -233,27 +235,12 @@ describe('a session that couldn’t take up the changes waiting on its device (#
     expect(await outcome(unseen, sorting)).toBe('held');
   });
 
-  it('refuses Restore while a folder’s delete waits, which may take it again (#1656)', async () => {
+  it('refuses Restore while any change waits, as one may take what it brings back (#1656)', async () => {
     const restore = ({ ctx }: Opened) => trashOperations.restoreTrash(ctx, 'trash-1');
     const session = await opened();
     expect(await outcome(session, restore(session))).toBe('held');
-    const publish = (queue: Queue) =>
-      queue.publish({
-        page: { spaceId, pageId: queued },
-        title: 'Plan',
-        draftHead: newId(RevisionId),
-      });
-    const without = await opened({ waiting: publish });
-    expect(await outcome(without, restore(without))).toBe('sent');
-    // Moved into a folder made here, whose delete no tree gives a name to ask by.
-    const into = { spaceId, node: 'page' as const, name: 'Plan', parentId: newId(FolderId) };
-    const moving = await opened({ waiting: (queue) => queue.move({ ...into, id: trashed }) });
-    expect(await outcome(moving, restore(moving))).toBe('held');
-    // So may a folder it goes back into.
-    const above = await opened({
-      waiting: (queue) => queue.move({ ...into, id: folderId, node: 'folder' }),
-    });
-    expect(await outcome(above, restore(above))).toBe('held');
+    await session.store.queue.remove((await session.store.queue.list()).map((item) => item.name));
+    expect(await outcome(session, restore(session))).toBe('sent');
   });
 
   it('refuses Publish to another space over a copy a waiting delete takes (#1656)', async () => {
@@ -288,6 +275,8 @@ describe('a session that couldn’t take up the changes waiting on its device (#
     const moving = await opened({ waiting: (queue) => queue.move({ ...into, id: free }) });
     const copy = publish({ state: 'existing', pageId: free }, moving);
     expect(await outcome(moving, copy)).toBe('held');
+    // One in a folder the server can't list, which may be in the one deleted.
+    expect(await outcome(session, over(astray))).toBe('held');
     // One opened there whose first version never arrived, which no tree lists.
     const pending = (parentId: FolderId) =>
       publish({ state: 'pending', pageId: newId(PageId), parentId });

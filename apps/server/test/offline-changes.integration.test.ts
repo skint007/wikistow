@@ -4029,6 +4029,28 @@ describe('moves and publishes made offline', () => {
     const move = { spaceId: board, id: pageId, node: 'page' as const, name: 'Plan' };
     await queue.move({ ...move, parentId: going });
     await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    // In a folder the server leaves out of its tree, which may be in the one deleted.
+    await drop(pageId);
+    const preview = await publications.previewPublication(ctx, {
+      source: page,
+      revisionId,
+      audience: 'published',
+      spaceId: board,
+      parentId: folder,
+    });
+    const { call } = ctx.api;
+    const without = (async (route: unknown, ...rest: unknown[]) => {
+      const answer = await (call as (...args: unknown[]) => Promise<unknown>)(route, ...rest);
+      if (route !== structureRoutes.tree) return answer;
+      const tree = answer as { folders: { id: string }[] };
+      return { ...tree, folders: tree.folders.filter((each) => each.id !== folder) };
+    }) as typeof call;
+    await expect(
+      publications.publishToSpace(
+        { ...ctx, api: { ...ctx.api, call: without } },
+        { preview, attachmentIds: new Set() },
+      ),
+    ).rejects.toMatchObject({ name: 'SendsFirst' });
     // Into a folder made here, in the one deleted.
     const made = await queue.newFolder({
       spaceId: board,
@@ -4130,6 +4152,14 @@ describe('moves and publishes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect((await draft()).markdown).toBe('typed offline');
+
+    // One made since the restore read the queue, as another tab's, stays.
+    await queueDelete();
+    const [first] = await queue.waitingNow(page.pageId);
+    await queue.discard(first!);
+    await queueDelete();
+    await queue.discard(first!, { at: first!.at });
+    expect(await queue.entries()).toMatchObject([{ kind: 'delete' }]);
 
     // Refused for a folder's delete, a restore leaves the item's own as it is.
     const folder = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Book' });
