@@ -15,7 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { forgetKept } from '../src/data/kept-store.ts';
 import { useSignOut } from '../src/shell/rail.tsx';
-import { lockedForSignOut, whileOpening } from '../src/vault/other-tabs.ts';
+import { lockedForSignOut, signedOutElsewhere, whileOpening } from '../src/vault/other-tabs.ts';
 import { vaultStore } from '../src/vault/store.ts';
 
 // A stand-in session holds nothing to close.
@@ -48,7 +48,7 @@ const open = () =>
 
 const CHANNEL = 'wikistow-lock-tabs';
 const OPEN = 'wikistow-vault-open ';
-type Message = { signOut: string; tab: string; answer?: string };
+type Message = { signOut: string; tab?: string; answer?: string };
 
 /** Hold the Web Lock `name` as another tab would, until the function it resolves to is called. */
 async function lockHeld(name: string, mode: LockMode = 'exclusive'): Promise<() => Promise<void>> {
@@ -134,6 +134,9 @@ it('counts what waits only once the other tabs have locked, then what was typed 
   cleanups.push(vaultStore.guardLock(saved));
   await press();
   const answer = await other.asked;
+  // None opens again meanwhile, and one asked knows the sign-out is under way.
+  const held = (await navigator.locks.query()).held!.map(({ name }) => name);
+  expect(held).toContain('wikistow-signing-out');
   answer('here');
   expect(counted).not.toHaveBeenCalled();
   expect(saved).not.toHaveBeenCalled();
@@ -238,6 +241,21 @@ it('asks a tab that opened its vault after a yes to go on without another', asyn
   expect(ask).toHaveBeenCalledOnce();
 });
 
+it('goes by a new name each time its vault opens, so one it was gone on without is asked again', async () => {
+  const names = async () =>
+    (await navigator.locks.query())
+      .held!.map(({ name }) => name!)
+      .filter((name) => name.startsWith(OPEN));
+  open();
+  await expect.poll(names).toHaveLength(1);
+  const [first] = await names();
+  vaultStore.lock();
+  await expect.poll(names).toEqual([]);
+  open();
+  await expect.poll(names).toHaveLength(1);
+  expect(await names()).not.toContain(first);
+});
+
 /** Another tab signing out, with its mark: `says` is what this tab has answered it. */
 async function signingOutElsewhere() {
   const giveUp = await lockHeld('wikistow-signing-out', 'shared');
@@ -245,7 +263,7 @@ async function signingOutElsewhere() {
   const channel = new BroadcastChannel(CHANNEL);
   cleanups.push(() => channel.close());
   channel.onmessage = ({ data }: MessageEvent<Message>) => says.push(data.answer);
-  channel.postMessage({ signOut: 'one', tab: 'asker' });
+  channel.postMessage({ signOut: 'one' });
   return { says, giveUp };
 }
 
@@ -262,7 +280,8 @@ it('saves, then locks, as another tab signs out, and doesn’t open by itself', 
   await expect.poll(() => says).toEqual(['here', 'locked']);
   expect(vaultStore.get().status).toBe('locked');
   expect(lockedForSignOut()).toBe(true);
-  open();
+  // Once it has ended, the next session's opens as ever.
+  signedOutElsewhere();
   expect(lockedForSignOut()).toBe(false);
 });
 
@@ -345,7 +364,7 @@ it('saves and locks as another tab signs out, without Web Locks', async () => {
   const channel = new BroadcastChannel(CHANNEL);
   cleanups.push(() => channel.close());
   channel.onmessage = ({ data }: MessageEvent<Message>) => says.push(data.answer);
-  channel.postMessage({ signOut: 'one', tab: 'asker' });
+  channel.postMessage({ signOut: 'one' });
   await expect.poll(() => says).toEqual(['here', 'locked']);
   expect(saved).toHaveBeenCalledOnce();
   expect(lockedForSignOut()).toBe(true);

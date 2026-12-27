@@ -15,49 +15,50 @@ import { vaultStore } from './store';
  * window.
  */
 const CHANNEL = 'wikistow-lock-tabs';
-/** The lock a tab holds while its vault is open or opening: this, and the tab. */
+/** The lock a tab holds while its vault is open or opening: this, and a name new each time. */
 const OPEN = 'wikistow-vault-open ';
 // How long a page without Web Locks waits to hear which other tabs there are.
 const HEAR_MS = 1_000;
 
 const newId = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('');
-let tab: string | null = null;
-const thisTab = () => (tab ??= newId());
+// The names this tab has held.
+const mine = new Set<string>();
 
-/** Of the sign-out `signOut`: its tab asking the others to lock, or, with `answer`, how `tab` stands. */
-type Message = { signOut: string; tab: string; answer?: 'here' | 'locked' | 'unsaved' };
+/** Of the sign-out `signOut`: its tab asking the others to lock, or how the one named `tab` stands. */
+type Message = { signOut: string; tab?: string; answer?: 'here' | 'locked' | 'unsaved' };
 const isMessage = (data: unknown): data is Message =>
-  typeof data === 'object' &&
-  data !== null &&
-  typeof Reflect.get(data, 'signOut') === 'string' &&
-  typeof Reflect.get(data, 'tab') === 'string';
+  typeof data === 'object' && data !== null && typeof Reflect.get(data, 'signOut') === 'string';
 
 const locks = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 const alone = () => desktop !== null || typeof BroadcastChannel === 'undefined';
 
 // What opens a vault at its end, under way in this tab.
 const openings = new Set<Promise<unknown>>();
-let held: { taken: Promise<void>; letGo: () => void } | null = null;
+let held: { name: string; taken: Promise<void>; letGo: () => void } | null = null;
 let channel: BroadcastChannel | null = null;
+// The sign-outs this tab asked the others to lock for, which it hears itself.
+const asking = new Set<string>();
 let locked = false;
 
 function hold() {
   channel ??= listen();
+  const name = newId();
+  mine.add(name);
   let letGo = () => {};
   const over = new Promise<void>((resolve) => (letGo = resolve));
   const taken = new Promise<void>((resolve) => {
     const web = locks();
     if (!web) return resolve();
     web
-      .request(OPEN + thisTab(), () => {
+      .request(OPEN + name, () => {
         resolve();
         return over;
       })
       // The other tabs then can't tell this one has a vault open.
       .catch(() => resolve());
   });
-  return { taken, letGo };
+  return { name, taken, letGo };
 }
 
 /** Hold this tab's lock while its vault is open or opening. Resolves once it is held. */
@@ -102,11 +103,16 @@ export async function whileOpening(work: () => Promise<void>): Promise<void> {
  */
 export const lockedForSignOut = () => locked;
 
+/** That sign-out has ended, and the unlock kept with it: the next session's opens as ever. */
+export function signedOutElsewhere() {
+  locked = false;
+}
+
 function listen(): BroadcastChannel {
   const heard = new BroadcastChannel(CHANNEL);
   heard.onmessage = ({ data }) => {
-    if (!isMessage(data) || data.answer || data.tab === thisTab()) return;
-    if (held) void lockForSignOut(data.signOut);
+    if (!isMessage(data) || data.answer || asking.has(data.signOut)) return;
+    if (held) void lockForSignOut(data.signOut, held.name);
   };
   return heard;
 }
@@ -116,9 +122,9 @@ function listen(): BroadcastChannel {
  * went. The unlock kept for a reload stays, as the sign-out may be given up;
  * if it isn't, it forgets it.
  */
-async function lockForSignOut(signOut: string): Promise<void> {
+async function lockForSignOut(signOut: string, tab: string): Promise<void> {
   const say = (answer: NonNullable<Message['answer']>) =>
-    channel?.postMessage({ signOut, tab: thisTab(), answer } satisfies Message);
+    channel?.postMessage({ signOut, tab, answer } satisfies Message);
   say('here');
   while (openings.size > 0) await Promise.all(openings);
   if (vaultStore.get().status === 'unlocked') {
@@ -143,7 +149,7 @@ async function openTabs(): Promise<string[] | null> {
   const all = await locks()?.query();
   if (!all) return null;
   return [...(all.held ?? []), ...(all.pending ?? [])].flatMap(({ name }) =>
-    name?.startsWith(OPEN) && name !== OPEN + thisTab() ? [name.slice(OPEN.length)] : [],
+    name?.startsWith(OPEN) && !mine.has(name.slice(OPEN.length)) ? [name.slice(OPEN.length)] : [],
   );
 }
 
@@ -163,11 +169,12 @@ export async function lockOtherTabs(ms: number, without: ReadonlySet<string>): P
   const open = found && others(found);
   if (open?.length === 0) return [];
   const signOut = newId();
+  asking.add(signOut);
   const said = new Map<string, Message['answer']>();
   let look = () => {};
-  const asking = new BroadcastChannel(CHANNEL);
-  asking.onmessage = ({ data }) => {
-    if (!isMessage(data) || !data.answer || data.signOut !== signOut) return;
+  const answers = new BroadcastChannel(CHANNEL);
+  answers.onmessage = ({ data }) => {
+    if (!isMessage(data) || !data.answer || !data.tab || data.signOut !== signOut) return;
     said.set(data.tab, data.answer);
     look();
   };
@@ -183,7 +190,7 @@ export async function lockOtherTabs(ms: number, without: ReadonlySet<string>): P
       look();
     });
   try {
-    asking.postMessage({ signOut, tab: thisTab() } satisfies Message);
+    answers.postMessage({ signOut } satisfies Message);
     if (!open) await until(() => false, HEAR_MS);
     const tabs = () => open ?? others(said.keys());
     await until(() => tabs().every((one) => ![undefined, 'here'].includes(said.get(one))), ms);
@@ -192,6 +199,6 @@ export async function lockOtherTabs(ms: number, without: ReadonlySet<string>): P
     const still = left.length > 0 ? await openTabs() : [];
     return left.filter((one) => still === null || still.includes(one));
   } finally {
-    asking.close();
+    answers.close();
   }
 }
