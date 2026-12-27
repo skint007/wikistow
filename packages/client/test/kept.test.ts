@@ -1630,83 +1630,97 @@ describe('after replacing keys (section 4.6)', () => {
     expect(steps).toBeGreaterThan(40);
   });
 
-  it('counts a queued change that can’t be read afresh once a run may have read it, its keys wiped at any step (#1693)', async () => {
-    const first = person();
-    const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
-    const noted = keptSealer({ identity: second, installationId });
-    /** What the note counts after a run that reads one change noted before, not the other, wiped at `step`. */
-    const wipedAt = async (step: number) => {
-      const store = memoryKeptStore();
-      const ctx = await session(first, store);
-      await ctx.keptContent!.keepList({
-        spaces: [],
-        order: { homeId: null, spaceIds: [] },
-        shared: [],
-      });
-      for (const name of ['One', 'Another']) {
-        await ctx.keptContent!.queue.newFolder({
-          spaceId: newId(SpaceId),
-          parentId: null,
-          metadata: newFolderMetadata(name),
+  it.each([
+    ['one earlier key', false],
+    ['two, the queue not listed again for the second', true],
+  ])(
+    'counts an unread change afresh once a run whose keys were wiped read it: %s (#1693)',
+    async (_keys, two) => {
+      const first = person();
+      const older = two ? [person()] : [];
+      const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+      const noted = keptSealer({ identity: second, installationId });
+      /** What the note counts after a run that reads one change noted before, not the other, wiped at `step`. */
+      const wipedAt = async (step: number) => {
+        const store = memoryKeptStore();
+        const ctx = await session(first, store);
+        await ctx.keptContent!.keepList({
+          spaces: [],
+          order: { homeId: null, spaceIds: [] },
+          shared: [],
         });
-      }
-      const [readable, other] = (await store.queue.list()).map((item) => item.name);
-      const held = new Set([readable, other]);
-      const wiped = [first, second].map((key) => ({
-        ...key,
-        boxSecretKey: key.boxSecretKey.slice(),
-      }));
-      const run = () =>
-        keptOperations
-          .sealKeptAgain(store, {
-            identity: wiped[1]!,
-            installationId,
-            retired: [wiped[0]!],
-          })
-          .catch(() => {});
-      const items = { ...store.items };
-      const queue = { ...store.queue };
-      let steps = -Infinity;
-      const stepped =
-        <A extends unknown[], T>(call: (...args: A) => Promise<T>) =>
-        async (...args: A): Promise<T> => {
-          if (++steps === step) for (const key of wiped) key.boxSecretKey.fill(0);
-          return call(...args);
+        for (const name of ['One', 'Another']) {
+          await ctx.keptContent!.queue.newFolder({
+            spaceId: newId(SpaceId),
+            parentId: null,
+            metadata: newFolderMetadata(name),
+          });
+        }
+        const [readable, other] = (await store.queue.list()).map((item) => item.name);
+        const held = new Set([readable, other]);
+        const wiped = [...older, first, second].map((key) => ({
+          ...key,
+          boxSecretKey: key.boxSecretKey.slice(),
+        }));
+        const run = () =>
+          keptOperations
+            .sealKeptAgain(store, {
+              identity: wiped.at(-1)!,
+              installationId,
+              retired: wiped.slice(0, -1),
+            })
+            .catch(() => {});
+        const items = { ...store.items };
+        const queue = { ...store.queue };
+        let steps = -Infinity;
+        const stepped =
+          <A extends unknown[], T>(call: (...args: A) => Promise<T>) =>
+          async (...args: A): Promise<T> => {
+            if (++steps === step) for (const key of wiped) key.boxSecretKey.fill(0);
+            return call(...args);
+          };
+        Object.assign(store.items, {
+          read: stepped(items.read),
+          write: stepped(items.write),
+          remove: stepped(items.remove),
+          list: stepped(items.list),
+        });
+        let lists = 0;
+        let read = false;
+        Object.assign(store.queue, {
+          list: stepped(async () => {
+            if (++lists === 2 && two && steps > 0) throw new Error('Held by another program');
+            return queue.list();
+          }),
+          read: stepped(async (name: string) => {
+            if (name === readable && !held.has(name)) read = true;
+            if (held.has(name)) throw new Error('Held by another program');
+            return queue.read(name);
+          }),
+        });
+        const note = noted.name('unread changes');
+        const counted = async () => {
+          const sealed = await items.read(note);
+          const opened = sealed && noted.open(note, sealed);
+          return opened ? Object.keys(JSON.parse(new TextDecoder().decode(opened))) : [];
         };
-      Object.assign(store.items, {
-        read: stepped(items.read),
-        write: stepped(items.write),
-        remove: stepped(items.remove),
-        list: stepped(items.list),
-      });
-      Object.assign(store.queue, {
-        list: stepped(queue.list),
-        read: stepped(async (name: string) => {
-          if (held.has(name)) throw new Error('Held by another program');
-          return queue.read(name);
-        }),
-      });
-      const note = noted.name('unread changes');
-      const counted = async () => {
-        const sealed = await items.read(note);
-        const opened = sealed && noted.open(note, sealed);
-        return opened ? Object.keys(JSON.parse(new TextDecoder().decode(opened))) : [];
+        await run();
+        expect((await counted()).sort()).toEqual([readable, other].sort());
+        held.delete(readable);
+        steps = 0;
+        lists = 0;
+        await run();
+        return { ran: steps >= step, counted: await counted(), readable, read };
       };
-      await run();
-      expect((await counted()).sort()).toEqual([readable, other].sort());
-      held.delete(readable);
-      steps = 0;
-      await run();
-      return { ran: steps >= step, counted: await counted(), readable };
-    };
-    let step = 1;
-    for (; ; step += 1) {
-      const { ran, counted, readable } = await wipedAt(step);
-      expect(counted, `wiped before step ${step}`).not.toContain(readable);
-      if (!ran) break;
-    }
-    expect(step).toBeGreaterThan(6);
-  });
+      let step = 1;
+      for (; ; step += 1) {
+        const { ran, counted, readable, read } = await wipedAt(step);
+        if (read) expect(counted, `wiped before step ${step}`).not.toContain(readable);
+        if (!ran) break;
+      }
+      expect(step).toBeGreaterThan(6);
+    },
+  );
 
   it('drops the earlier key’s notes of loose files, to note them afresh (#1049)', async () => {
     const store = memoryKeptStore();

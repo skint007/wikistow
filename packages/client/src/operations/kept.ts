@@ -23,7 +23,7 @@ import { parseMetadata } from '../metadata.ts';
 import { Format, parsePayload, type PagePayload } from '../payload.ts';
 import { RegionJson } from '../regions.ts';
 import { keptSealer, listOrFail, type KeptSealer, type KeptStore } from '../kept-store.ts';
-import { KeysWiped, requireKeys } from '../device-seal.ts';
+import { requireKeys } from '../device-seal.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
 import { fetchRevisions, pageLabels, type PageRef, type Wanted } from './pages.ts';
@@ -355,6 +355,9 @@ export async function sealKeptAgain(
       sealedAgain ? [] : (await listOrFail(store.items)).map((item) => item.name),
     );
     const strict = await pagesUnderEarlier(store, listed, { installationId, retired });
+    // Wiped by now, `strict` may be wrong; no queued change was read yet.
+    const requireAll = () => [identity, ...retired].forEach(requireKeys);
+    requireAll();
     // How many of the passes couldn't read each change.
     const unread = new Map<string, number>();
     const startAgain = () => store.items.remove([noted]).catch(() => {});
@@ -367,11 +370,11 @@ export async function sealKeptAgain(
         const left = await store.queueExclusive(() => sealQueueAgain(store, { from, to, strict }));
         for (const name of left) unread.set(name, (unread.get(name) ?? 0) + 1);
       }
-      // Wiped meanwhile, the run can't tell what it read (`strict` included).
-      for (const key of [identity, ...retired]) requireKeys(key);
+      // Wiped meanwhile, it can't tell what it read.
+      requireAll();
     } catch (error) {
       // Stopped for another reason, once it may have been read: counted afresh.
-      if (strict || error instanceof KeysWiped) await startAgain();
+      if (strict) await startAgain();
       throw error;
     }
     if (strict) {
@@ -379,16 +382,9 @@ export async function sealKeptAgain(
       // key whose pass couldn't.
       const read = [...unread.values()].some((passes) => passes < retired.length);
       if (unread.size === 0 || read) await startAgain();
-      const held = async () => {
-        try {
-          return await stillHeld(store, to, [...unread.keys()], now);
-        } catch (error) {
-          // Wiped before this run was noted: another change may have been read in it.
-          await startAgain();
-          throw error;
-        }
-      };
-      if (read || (unread.size > 0 && (await held()))) throw new KeptReadFailed();
+      if (read || (unread.size > 0 && (await stillHeld(store, to, [...unread.keys()], now)))) {
+        throw new KeptReadFailed();
+      }
     }
     if (sealedAgain) return;
     for (const key of [...retired].reverse()) {
