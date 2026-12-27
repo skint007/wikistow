@@ -1,9 +1,4 @@
-import {
-  changeVaultPassphrase,
-  closeSession,
-  openVault,
-  type UnlockedVault,
-} from '@wikistow/client';
+import { changeVaultPassphrase, openVault, type UnlockedVault } from '@wikistow/client';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Field } from '@/components/form/field';
@@ -12,10 +7,9 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
-import { notSigningOut, openUnlessSigningOut } from '../../../auth/signing-out';
+import { notSigningOut } from '../../../auth/signing-out';
 import { desktop } from '../../../desktop';
 import { useT } from '../../../i18n';
-import { sharingT } from '../../../sharing/text';
 import { vaultMessage } from '../../../vault/messages';
 import {
   judgeOpened,
@@ -102,12 +96,12 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function submit(form: FormData) {
-    const started = vaultStore.epoch();
     setBusy(true);
     setError(null);
     try {
       const passphrase = await readPassphrase(form);
       if ('error' in passphrase) return setError(passphrase.error);
+      // Before the passphrase is changed: the vault then opens, into what a sign-out deletes.
       await notSigningOut();
       const changed = await withReauth(() =>
         changeVaultPassphrase({
@@ -121,16 +115,7 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
       await keepChangedWrapper(changed);
       // A browser remembering the unlock asks for the new passphrase next visit.
       if (!desktop) await forgetInBrowser();
-      const ctx = await startSession(vault);
-      await openUnlessSigningOut(() => {
-        // Locked meanwhile, which zeroed the keys.
-        if (vaultStore.epoch() !== started)
-          throw new Error(sharingT()('vault.errors.lockedWhileOpening'));
-        vaultStore.unlock(ctx, vault);
-      }).catch((error: unknown) => {
-        closeSession(ctx);
-        throw error;
-      });
+      vaultStore.unlock(await startSession(vault), vault);
       await keepAnchor(vault.identity.public).catch(() => {});
       await navigate({ to: '/' });
     } catch (caught) {

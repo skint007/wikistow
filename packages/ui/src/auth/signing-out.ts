@@ -71,7 +71,7 @@ export class SigningOut extends Error {
   }
 }
 
-/** Throws `SigningOut` while any tab of this browser signs out: asked before work that ends in `openUnlessSigningOut`. */
+/** Throws `SigningOut` while any tab of this browser signs out: asked before work that opens a vault at its end. */
 export async function notSigningOut(): Promise<void> {
   const held = here > 0 ? [] : ((await locks()?.query())?.held ?? []);
   // Asked last, as this tab may have begun one meanwhile.
