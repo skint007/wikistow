@@ -372,19 +372,19 @@ export async function sealKeptAgain(
       }
       // Wiped meanwhile, it can't tell what it read.
       requireAll();
-    } catch (error) {
-      // Stopped for another reason, once it may have been read: counted afresh.
-      if (strict) await startAgain();
-      throw error;
-    }
-    if (strict) {
-      // One a pass could read isn't held for good, though it may be one of the
-      // key whose pass couldn't.
-      const read = [...unread.values()].some((passes) => passes < retired.length);
-      if (unread.size === 0 || read) await startAgain();
-      if (read || (unread.size > 0 && (await stillHeld(store, to, [...unread.keys()], now)))) {
-        throw new KeptReadFailed();
+      if (strict) {
+        // One a pass could read isn't held for good, though it may be one of the
+        // key whose pass couldn't.
+        const read = [...unread.values()].some((passes) => passes < retired.length);
+        if (unread.size === 0 || read) await startAgain();
+        if (read || (unread.size > 0 && (await stillHeld(store, to, [...unread.keys()], now)))) {
+          throw new KeptReadFailed();
+        }
       }
+    } catch (error) {
+      // Stopped with nothing noted, once it may have been read: counted afresh.
+      if (strict && !(error instanceof KeptReadFailed)) await startAgain();
+      throw error;
     }
     if (sealedAgain) return;
     for (const key of [...retired].reverse()) {

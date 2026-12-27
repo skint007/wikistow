@@ -1722,6 +1722,42 @@ describe('after replacing keys (section 4.6)', () => {
     },
   );
 
+  it('counts a queue that can’t be listed afresh once a run listed it, its keys wiped as it noted that (#1693)', async () => {
+    const first = person();
+    const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+    const store = memoryKeptStore();
+    const ctx = await session(first, store);
+    await ctx.keptContent!.keepList({
+      spaces: [],
+      order: { homeId: null, spaceIds: [] },
+      shared: [],
+    });
+    await ctx.keptContent!.queue.newFolder({
+      spaceId: newId(SpaceId),
+      parentId: null,
+      metadata: newFolderMetadata('Made offline'),
+    });
+    const wiped = { ...second, boxSecretKey: second.boxSecretKey.slice() };
+    const run = () =>
+      keptOperations.sealKeptAgain(store, { identity: wiped, installationId, retired: [first] });
+    const fails = async () => {
+      throw new Error('Held by another program');
+    };
+    const note = keptSealer({ identity: second, installationId }).name('unread changes');
+    Object.assign(store.queue, { listOrFail: fails, read: fails });
+    await expect(run()).rejects.toThrow('couldn’t be read');
+    expect(await store.items.read(note)).not.toBeNull();
+    // Listed this time, its change still unread.
+    delete store.queue.listOrFail;
+    const read = store.items.read.bind(store.items);
+    store.items.read = async (name) => {
+      if (name === note) wiped.boxSecretKey.fill(0);
+      return read(name);
+    };
+    await expect(run()).rejects.toThrow('wiped');
+    expect(await read(note)).toBeNull();
+  });
+
   it('drops the earlier key’s notes of loose files, to note them afresh (#1049)', async () => {
     const store = memoryKeptStore();
     const id = IdentityId.parse('kept-person');
