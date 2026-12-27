@@ -237,7 +237,7 @@ const closed = (error: unknown) =>
  * server serves, as a co-owner's add after this device last looked. And
  * those where that couldn't be told, as the statements couldn't be read
  * (`unchecked`), so the warning is never taken for complete. Read again,
- * one found `before` stays as it was found where it can't be read now.
+ * what was found `before` stands where it can't be read now.
  */
 export async function declinedOwnerSpaces(
   ctx: ClientContext,
@@ -269,19 +269,22 @@ export async function declinedOwnerSpaces(
         removed.has(s.owner.keyHash) &&
         owners.has(s.signerId),
     );
+    const { spaceId } = entry;
+    const found = before.find((space) => space.spaceId === spaceId);
+    if (unread && found?.known) {
+      out.push(found);
+      continue;
+    }
     if (!accepted && naming.length === 0) {
-      const { spaceId } = entry;
       if (unread) {
-        out.push(
-          before.find((space) => space.spaceId === spaceId) ?? {
-            spaceId,
-            addedBy: [],
-            known: false,
-            unchecked: true,
-            owner: null,
-            stillOwner: null,
-          },
-        );
+        out.push({
+          spaceId,
+          addedBy: [],
+          known: false,
+          unchecked: true,
+          owner: null,
+          stillOwner: null,
+        });
       }
       continue;
     }
@@ -297,8 +300,8 @@ export async function declinedOwnerSpaces(
       addedBy: [...new Set(naming.map((s) => s.signerId))],
       known: statements !== null,
       unchecked: false,
-      owner: served && served.includes(ctx.identity.public.id),
-      stillOwner: served && served.includes(id),
+      owner: served ? served.includes(ctx.identity.public.id) : (found?.owner ?? null),
+      stillOwner: served ? served.includes(id) : (found?.stillOwner ?? null),
     });
   }
   return out;

@@ -345,7 +345,8 @@ function useDeclinedSpaces(
  * without either a space is named as unknown.
  */
 function useSpaceNames(ctx: ClientContext, client: KeysLibrary, words: Words, wanted: boolean) {
-  const [names, setNames] = useState<ReturnType<typeof namedSpaces>>([]);
+  const [spaces, setSpaces] = useState<Awaited<ReturnType<KeysLibrary['loadSpaces']>>>([]);
+  const [shared, setShared] = useState<Awaited<ReturnType<KeysLibrary['sharedWithMe']>>>([]);
   useEffect(() => {
     if (!wanted) return;
     let over = false;
@@ -356,17 +357,24 @@ function useSpaceNames(ctx: ClientContext, client: KeysLibrary, words: Words, wa
         return null;
       }
     };
-    void Promise.all([
-      client.loadSpaces(ctx).catch(() => kept()?.spaces ?? []),
-      client.sharedWithMe(ctx).catch(() => kept()?.shared ?? []),
-    ]).then(([spaces, shared]) => {
-      if (!over) setNames(namedSpaces(words, spaces, shared));
-    });
+    // Each as it comes: one that takes long holds up no other's names.
+    void client
+      .loadSpaces(ctx)
+      .catch(() => kept()?.spaces ?? [])
+      .then((read) => {
+        if (!over) setSpaces(read);
+      });
+    void client
+      .sharedWithMe(ctx)
+      .catch(() => kept()?.shared ?? [])
+      .then((read) => {
+        if (!over) setShared(read);
+      });
     return () => {
       over = true;
     };
-  }, [ctx, client, words, wanted]);
-  return names;
+  }, [ctx, client, wanted]);
+  return namedSpaces(words, spaces, shared);
 }
 
 // Each Members route the warnings open, told apart (`opened`).

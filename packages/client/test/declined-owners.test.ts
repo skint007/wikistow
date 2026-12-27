@@ -64,21 +64,25 @@ describe('the spaces a declined key may still own', () => {
     ]);
   });
 
-  it('keeps what it found of a space that can’t be read again', async () => {
-    const failing = new ApiError(502, 'unreadable-response', 'Bad Gateway');
-    const first = await declinedOwnerSpaces(
-      session({ garden: 'names-the-key', shed: failing }),
-      SAM,
-    );
-    const again = await declinedOwnerSpaces(
-      session({ garden: failing, shed: 'names-nobody' }),
-      SAM,
-      first,
-    );
-    expect(again).toEqual([
-      expect.objectContaining({ spaceId: 'garden', addedBy: [ALEX], unchecked: false }),
-    ]);
-  });
+  // Whether or not the record itself lists the key there.
+  it.each([[[]], [['garden']]])(
+    'keeps what it found of a space that can’t be read again (accepted in %j)',
+    async (accepted: string[]) => {
+      const failing = new ApiError(502, 'unreadable-response', 'Bad Gateway');
+      const first = await declinedOwnerSpaces(
+        session({ garden: 'names-the-key', shed: failing }, accepted),
+        SAM,
+      );
+      expect(first.map((space) => space.spaceId)).toEqual(['garden', 'shed']);
+      const again = await declinedOwnerSpaces(
+        session({ garden: failing, shed: 'names-nobody' }, accepted),
+        SAM,
+        first,
+      );
+      expect(again).toEqual([first[0]]);
+      expect(again[0]).toMatchObject({ addedBy: [ALEX], known: true });
+    },
+  );
 
   it('leaves out a space the server says is gone or closed to this person', async () => {
     const spaces = await declinedOwnerSpaces(
