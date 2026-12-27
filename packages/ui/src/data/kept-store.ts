@@ -421,10 +421,15 @@ function tabLease(
     // it: renewing or giving it back would only make the database afresh.
     let lost = false;
     const still: Still = async () => {
-      if (lost || deletes !== at) return false;
-      const { claimed } = await claimLease(key, token, 'renew only');
-      lost ||= !claimed;
-      return !lost;
+      for (;;) {
+        if (lost || deletes !== at) return false;
+        const asked = performance.now();
+        const { claimed } = await claimLease(key, token, 'renew only');
+        lost ||= !claimed;
+        // Heard late, as in a tab that stalled just then, the answer is old:
+        // another may have taken the lease since.
+        if (lost || performance.now() - asked < leaseMs / 2) return !lost;
+      }
     };
     renew = () => void still().catch(() => {});
     const renewing = setInterval(renew, renewMs);

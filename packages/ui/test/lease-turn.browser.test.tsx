@@ -299,6 +299,31 @@ it('leaves sending to the tab at it, and tells that tab when another took over',
   expect(sent).toBe(1);
 });
 
+it('asks again whether it still sends when the answer comes late, as after a stall', async () => {
+  let stalled = 0;
+  const now = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + stalled);
+  const answers: boolean[] = [];
+  await leaseOnce('sending', { renewMs: 60_000 })(async (still) => {
+    const begin = IDBDatabase.prototype.transaction;
+    vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(function (
+      this: IDBDatabase,
+      ...asked
+    ) {
+      const tx = begin.apply(this, asked);
+      // Renewed, then stalled before it hears so, as another tab takes it.
+      tx.addEventListener('complete', () => {
+        stalled = 60_000;
+        const store = this.transaction('meta', 'readwrite').objectStore('meta');
+        store.put({ token: 'other tab', beat: 0 }, 'lock sending');
+      });
+      return tx;
+    });
+    answers.push(await still());
+  });
+  expect(answers).toEqual([false]);
+});
+
 it('leaves sending for later when its lease can’t be taken for now', async () => {
   const once = leaseOnce('sending');
   await once(async () => {});
