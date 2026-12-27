@@ -10,6 +10,7 @@ import type {
 import { ApiError } from '@wikistow/client/api';
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -38,6 +39,7 @@ import {
   commentsKey,
   NEW_COMMENTS,
   NeedsConnection,
+  sends,
   StillOpening,
   textProblem,
   unsent,
@@ -168,11 +170,12 @@ export function CommentsSheet(props: CommentsSheetProps) {
   const { open, close, onShow, onNewComments, onLink } = props;
   // Android's sheet takes the whole screen, under the status bar: iOS's is a page sheet below it.
   const insets = useSafeAreaInsets();
-  // How many of its boxes are sending: the sheet stays until each has its
-  // answer, so no box is opened again on a comment still on its way.
-  const [sending, setSending] = useState(0);
-  const onSending = (now: boolean) => setSending((count) => Math.max(0, count + (now ? 1 : -1)));
-  const idle = sending === 0;
+  // Any of its boxes sending: the sheet stays until each has its answer, so
+  // no box is opened again on a comment still on its way. One that went with
+  // its page meanwhile comes back so (`sends`, #1647).
+  const { ctx } = props.tools;
+  const { pageId } = props.page;
+  const idle = !useSyncExternalStore(sends.subscribe, () => sends.running(ctx, pageId));
   const staying = {
     close: () => {
       if (idle) close();
@@ -213,7 +216,6 @@ export function CommentsSheet(props: CommentsSheetProps) {
             {...props}
             {...staying}
             sending={!idle}
-            onSending={onSending}
           />
         )}
       </KeyboardAvoidingView>
@@ -263,7 +265,6 @@ function Threads({
   tools,
   close,
   sending: anySending,
-  onSending,
   page,
   live: isLive,
   owner,
@@ -276,7 +277,7 @@ function Threads({
   onNewComments,
   pages,
   onLink,
-}: CommentsSheetProps & { sending: boolean; onSending: (now: boolean) => void }) {
+}: CommentsSheetProps & { sending: boolean }) {
   const colors = useColors();
   const styles = useStyles();
   const { ctx, library, words, connection } = tools;
@@ -379,7 +380,6 @@ function Threads({
     names,
     live: isLive,
     onChanged: changed,
-    onSending,
     sending: anySending,
     pages,
     onLink,
@@ -435,7 +435,6 @@ function Threads({
                   focusOn={
                     quote && `${quote.revisionId} ${quote.prefix}${quote.exact}${quote.suffix}`
                   }
-                  onBusy={onSending}
                   quote={quoteShown}
                   testID="comments-new"
                   send={async (text) => {
@@ -548,8 +547,6 @@ type Shared = {
   names: (id: IdentityId) => string;
   live: () => boolean;
   onChanged: () => void;
-  /** A box starts or stops sending (`CommentsSheet` stays meanwhile). */
-  onSending: (now: boolean) => void;
   /** Any box of the sheet is sending. */
   sending: boolean;
   pages: readonly LinkablePage[] | null;
@@ -671,7 +668,6 @@ function ThreadCard({
           <CommentBox
             tools={tools}
             unsent={unsentKey(page, `reply ${thread.thread}`)}
-            onBusy={shared.onSending}
             anySending={shared.sending}
             label={boxLabel(words, thread.audience, 'reply')}
             action={said.reply}
@@ -726,7 +722,6 @@ function CommentItem({
   names,
   live,
   onChanged,
-  onSending,
   sending,
   resolve,
   pages,
@@ -816,7 +811,6 @@ function CommentItem({
           <CommentBox
             tools={tools}
             unsent={unsentKey(page, `edit ${comment.commentId}`)}
-            onBusy={onSending}
             anySending={sending}
             initial={state.payload.text}
             label={boxLabel(words, audience, 'comment')}
@@ -855,8 +849,8 @@ function CommentItem({
 
 /**
  * A box for a comment, a reply or an edit, saying whom it is for. It keeps
- * what is typed for its page, view and box only (`unsent`), in memory, as
- * the web's does. Its button sends it.
+ * what is typed for its page, view and box only (`unsent`), and that it is
+ * being sent (`sends`), in memory, as the web's does. Its button sends it.
  */
 function CommentBox({
   tools,
@@ -866,7 +860,6 @@ function CommentBox({
   action,
   autoFocus = false,
   focusOn = null,
-  onBusy,
   anySending = false,
   quote,
   onCancel,
@@ -881,8 +874,6 @@ function CommentBox({
   autoFocus?: boolean;
   /** Changes whenever the box should take the focus, as after a passage is chosen. */
   focusOn?: string | null;
-  /** Told as it starts and ends sending. */
-  onBusy?: (busy: boolean) => void;
   /** Any box of the sheet is sending, this one or another. */
   anySending?: boolean;
   quote?: ReactNode;
@@ -894,22 +885,24 @@ function CommentBox({
   const styles = useStyles();
   const { ctx, words, library } = tools;
   const [text, setText] = useState(() => unsent.get(ctx, box) || initial);
-  const [busy, setBusyHere] = useState(false);
-  const setBusy = (now: boolean) => {
-    setBusyHere(now);
-    onBusy?.(now);
-  };
+  const sending = useSyncExternalStore(sends.subscribe, () => sends.get(ctx, box));
+  const busy = sending?.failed === null;
   // Every box waits while any comment of the sheet is on its way, its own
   // or another's, whatever reaches it: touch, keyboard or a screen reader.
   const held = busy || anySending;
-  // A box come back while a send ran (as its thread moved) shows what that
-  // send left once it is done; one opened before keeps what is typed in it.
+  // Its own send landed, or a box come back while one ran (as its thread
+  // moved) and that is done: it shows what the send left. One opened before
+  // another's keeps what is typed in it. Before it can be used again: its
+  // text, sent, mustn't be there to send once more.
+  const wasBusy = useRef(busy);
   const cameDuring = useRef(anySending);
-  useEffect(() => {
-    if (anySending || !cameDuring.current) return;
-    cameDuring.current = false;
-    setText(unsent.get(ctx, box) || initial);
-  }, [anySending]);
+  useLayoutEffect(() => {
+    const landed = wasBusy.current && sending === null;
+    const over = cameDuring.current && !held;
+    wasBusy.current = busy;
+    if (over) cameDuring.current = false;
+    if (landed || over) setText(unsent.get(ctx, box) || initial);
+  }, [busy, sending, held]);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const focused = useRef(focusOn);
@@ -932,15 +925,13 @@ function CommentBox({
       setError(problem);
       return;
     }
-    setBusy(true);
     setError(null);
-    void send(text)
-      .then(() => {
-        unsent.set(ctx, box, '');
-        setText('');
-      })
-      .catch((caught: unknown) => setError(commentMessage(words, caught)))
-      .finally(() => setBusy(false));
+    void sends.send(
+      ctx,
+      box,
+      () => send(text),
+      (caught) => commentMessage(words, caught),
+    );
   };
   return (
     <View style={styles.box}>
@@ -959,7 +950,7 @@ function CommentBox({
         maxLength={20_000}
         style={styles.input}
       />
-      {error && <Text style={styles.problem}>{error}</Text>}
+      {(error ?? sending?.failed) && <Text style={styles.problem}>{error ?? sending?.failed}</Text>}
       <View style={styles.boxButtons}>
         {onCancel && (
           <Pressable

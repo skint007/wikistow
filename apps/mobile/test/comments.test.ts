@@ -11,7 +11,7 @@ import {
   type IdentityId,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   authorName,
   badgeOf,
@@ -22,6 +22,7 @@ import {
   passagesOf,
   quoteIn,
   selectionOf,
+  sends,
   textProblem,
   unsent,
   unsentKey,
@@ -169,6 +170,70 @@ describe('unsent text', () => {
     expect(unsent.get(other, key)).toBe('');
     unsent.set(session, key, '');
     expect(unsent.get(session, key)).toBe('');
+  });
+});
+
+describe('a box’s send (#1647)', () => {
+  const page = { pageId: 'p1' as never, view: 'published' as const };
+  const key = unsentKey(page, 'new');
+  const describeIt = (error: unknown) => commentMessage(words, error);
+  /** A comment on its way, answered when the test says. */
+  const onItsWay = (session: object) => {
+    const answer = Promise.withResolvers<void>();
+    const work = vi.fn(() => answer.promise);
+    unsent.set(session, key, 'half a thought');
+    return { ...answer, work, sent: sends.send(session, key, work, describeIt) };
+  };
+
+  it('is sent once, whichever sheet the box is shown in meanwhile', async () => {
+    const session = {};
+    const first = onItsWay(session);
+    // The page went and came back: another sheet's box, on the same text.
+    expect(sends.running(session, page.pageId)).toBe(true);
+    expect(sends.get(session, key)).toEqual({ failed: null });
+    void sends.send(session, key, first.work, describeIt);
+    expect(first.work).toHaveBeenCalledTimes(1);
+
+    first.resolve();
+    await first.sent;
+    expect(sends.running(session, page.pageId)).toBe(false);
+    expect(sends.get(session, key)).toBeNull();
+    expect(unsent.get(session, key)).toBe('');
+  });
+
+  it('keeps its text and says why when it fails, until sent again or emptied', async () => {
+    const session = {};
+    const first = onItsWay(session);
+    first.reject(new ApiError(404, 'not-found', ''));
+    await first.sent;
+    expect(sends.running(session, page.pageId)).toBe(false);
+    expect(sends.get(session, key)).toEqual({ failed: words.comments.errorForbidden });
+    expect(unsent.get(session, key)).toBe('half a thought');
+    unsent.set(session, key, '');
+    expect(sends.get(session, key)).toBeNull();
+  });
+
+  it('holds its own page only, in its own session', async () => {
+    const session = {};
+    const first = onItsWay(session);
+    expect(sends.running(session, 'p10' as never)).toBe(false);
+    expect(sends.running({}, page.pageId)).toBe(false);
+    first.resolve();
+    await first.sent;
+  });
+
+  it('tells the screens as it starts and ends, and as a passage is let go', async () => {
+    const session = {};
+    const told = vi.fn();
+    const stop = sends.subscribe(told);
+    const first = onItsWay(session);
+    expect(told).toHaveBeenCalledTimes(1);
+    unsentQuotes.set(session, key, null);
+    expect(told).toHaveBeenCalledTimes(2);
+    first.resolve();
+    await first.sent;
+    expect(told).toHaveBeenCalledTimes(3);
+    stop();
   });
 });
 
