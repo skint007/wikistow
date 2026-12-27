@@ -1073,25 +1073,27 @@ export class OfflineQueue {
     return this.#store.queue;
   }
 
-  // Before each of a send's requests and writes: throws once another tab
+  // Before each of a send's writes, as its requests do (`#whileSending`): throws once another tab
   // took over sending, as from one that stalled, or that can't be told, and
   // from then on for the rest of this send (`untilRefused`, #1597). What it
   // had under way is then as one whose answer was lost: the next send takes
   // it up under the IDs recorded for it.
-  async #stillSending(sender = this.#sender) {
-    if (sender && !(await sender.still())) throw new SendingTaken();
+  async #stillSending() {
+    if (this.#sender && !(await this.#sender.still())) throw new SendingTaken();
   }
 
   // `ctx` for a send another tab may take over from: each request asks
   // first, one that is left once the send has ended too, as of two asked
   // for at once whose other failed. Offline, none waits for the connection.
   // Locked as it asked, none goes, as where a wait ended just before (`#waitingOut`).
+  // One held back counts as unanswered: what the person does meanwhile may wait on
+  // the same load of a space's keys (`spaceKeys`), and is kept here then.
   #whileSending(ctx: ClientContext, sender: Sender): ClientContext {
     const { api } = ctx;
     const ask = async <T>(request: () => Promise<T>): Promise<T> => {
-      await this.#stillSending(sender);
+      const goes = (await sender.still()) && sender.online();
       if (this.#closed) throw new QueueClosed();
-      if (!sender.online()) throw new ApiError(0, 'network', 'Offline');
+      if (!goes) throw new ApiError(0, 'network', 'Not sent: offline, or another tab sends now');
       return request();
     };
     const sending: ApiClient = {

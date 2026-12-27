@@ -11,6 +11,7 @@ import {
   newId,
   newFolderMetadata,
   newPayload,
+  noAnswer,
   openSession,
   positionBetween,
   positionsBetween,
@@ -31,6 +32,7 @@ import {
   type SpaceId,
   RevisionId,
   serverWrites,
+  spaceKeys,
   spaceOperations as spaces,
   type ServerWrites,
   trashOperations as trash,
@@ -1772,6 +1774,39 @@ describe('changes made offline', () => {
       };
       expect(await queue.send(watched)).toBe('offline');
       expect(asked).toEqual([]);
+    });
+
+    it('leave what the person does on the same load of a space’s keys as one with no answer, which is kept here', async () => {
+      const { person, store, spaceId, page, ctx: before } = await device();
+      const to = await spaces.createFolder(before, { spaceId, parentId: null, name: 'Trips' });
+      let shared: Promise<unknown> | undefined;
+      const ctx = await openSession(person.api, person.vault, {
+        content: {
+          ...store,
+          sending: async (work) => {
+            await work({
+              still: async () => {
+                // Once the load that asks has been noted as the space's.
+                await new Promise((resolve) => setImmediate(resolve));
+                if (!ctx.spaces.has(spaceId)) return true;
+                // Taken over as the send loads the keys, which a save made here waits on too.
+                shared ??= spaceKeys(ctx, spaceId).catch((error: unknown) => error);
+                return false;
+              },
+              online: () => true,
+              queueExclusive: (turn) => store.queueExclusive(turn),
+            });
+            return true;
+          },
+        },
+      });
+      // A session that hasn't asked for the space's keys yet.
+      const queue = ctx.keptContent!.queue;
+      await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+      expect(await queue.send(ctx)).toBe('offline');
+      // As the page writer keeps a save on this device for.
+      expect(noAnswer(await shared)).toBe(true);
+      expect(await queue.entries()).toMatchObject([{ kind: 'move', failure: null }]);
     });
 
     it('keep what is typed meanwhile, and leave a save under way to the tab that took over', async () => {
