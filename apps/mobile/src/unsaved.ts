@@ -82,9 +82,11 @@ export async function saveEditorsOf(pageId: string): Promise<boolean> {
   await Promise.all(editors.map((editor) => editor.settle()));
   const unsaved = editors.some((editor) => editor.unsaved());
   // Saving held each editor; it takes edits again, unless a lock or sign-out
-  // holds it now, which decides for itself whether it stays.
+  // holds it now, which decides for itself whether it stays, or its text is
+  // being kept for the person to copy, and it closes.
   if (![...leaving].some((wanted) => wanted()))
-    for (const editor of editors) if (open.includes(editor)) editor.resume();
+    for (const editor of editors)
+      if (open.includes(editor) && !rescues.has(editor)) editor.resume();
   return unsaved;
 }
 

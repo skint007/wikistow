@@ -258,6 +258,19 @@ describe('saving an editor before an assistant’s edit (#1274)', () => {
     expect(calls.at(-1)).toBe('resume');
     closing();
   });
+
+  it('leaves an editor alone whose text is being kept to copy', async () => {
+    let done!: () => void;
+    const settling = new Promise<void>((resolve) => (done = resolve));
+    const { calls, closing } = editor({ pageId: 'plan', text: 'typed', settling });
+    const saving = saveEditorsOf('plan');
+    const rescuing = rescueEdits();
+    done();
+    await Promise.all([saving, rescuing]);
+    expect(calls).not.toContain('resume');
+    dismissRescued();
+    closing();
+  });
 });
 
 describe('a lock whose session ended while it waited (#1685)', () => {
