@@ -134,7 +134,8 @@ export interface KeysLibrary {
   planFinishing: typeof rotatedShareOperations.planFinishing;
   listShares: typeof sharingOperations.listShares;
   loadSpaces: typeof spaceOperations.loadSpaces;
-  /** The space list as the phone kept it; throws `NotKept` with none. */
+  sharedWithMe(ctx: ClientContext): ReturnType<typeof sharingOperations.sharedWithMe>;
+  /** The space list and Shared with me as last kept; throws `NotKept` with none. */
   keptSpaceList: typeof keptOperations.keptSpaceList;
   /** People who replaced their keys. */
   followsOf: typeof followOperations.followsOf;

@@ -236,11 +236,13 @@ const closed = (error: unknown) =>
  * owner, or where an owner it accepts there names one in a statement the
  * server serves, as a co-owner's add after this device last looked. And
  * those where that couldn't be told, as the statements couldn't be read
- * (`unchecked`), so the warning is never taken for complete.
+ * (`unchecked`), so the warning is never taken for complete. Read again,
+ * one found `before` stays as it was found where it can't be read now.
  */
 export async function declinedOwnerSpaces(
   ctx: ClientContext,
   id: IdentityId,
+  before: readonly DeclinedOwnerSpace[] = [],
 ): Promise<DeclinedOwnerSpace[]> {
   const { shared } = ctx.contacts.book.payloads;
   const removed = new Set(shared.removed.filter((r) => r.id === id).map((r) => r.keyHash));
@@ -268,16 +270,18 @@ export async function declinedOwnerSpaces(
         owners.has(s.signerId),
     );
     if (!accepted && naming.length === 0) {
+      const { spaceId } = entry;
       if (unread) {
-        const { spaceId } = entry;
-        out.push({
-          spaceId,
-          addedBy: [],
-          known: false,
-          unchecked: true,
-          owner: null,
-          stillOwner: null,
-        });
+        out.push(
+          before.find((space) => space.spaceId === spaceId) ?? {
+            spaceId,
+            addedBy: [],
+            known: false,
+            unchecked: true,
+            owner: null,
+            stillOwner: null,
+          },
+        );
       }
       continue;
     }

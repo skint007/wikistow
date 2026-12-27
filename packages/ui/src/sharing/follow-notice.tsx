@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useSpaceNames } from '../agents/pick-form';
-import { refreshAccess } from '../data/queries';
+import { refreshAccess, sharedWithMeQuery, spacesQuery } from '../data/queries';
 import { PLAIN, useVault } from '../vault/store';
 import { describePerson } from './people';
 import { Explanation, FormRow } from '../settings/rows';
@@ -213,7 +213,12 @@ function FollowDialog({
             ctx={ctx}
             busy={busy}
             onCheckAgain={() =>
-              void run(async () => setWarnings(await followOperations.declinedOwnerSpaces(ctx, id)))
+              void run(async () => {
+                // Their names too, which the same failure may have kept from loading.
+                void queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
+                void queryClient.invalidateQueries({ queryKey: sharedWithMeQuery(ctx).queryKey });
+                setWarnings(await followOperations.declinedOwnerSpaces(ctx, id, warnings));
+              })
             }
             onDone={() => onDone(null)}
           />

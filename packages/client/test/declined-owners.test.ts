@@ -64,6 +64,22 @@ describe('the spaces a declined key may still own', () => {
     ]);
   });
 
+  it('keeps what it found of a space that can’t be read again', async () => {
+    const failing = new ApiError(502, 'unreadable-response', 'Bad Gateway');
+    const first = await declinedOwnerSpaces(
+      session({ garden: 'names-the-key', shed: failing }),
+      SAM,
+    );
+    const again = await declinedOwnerSpaces(
+      session({ garden: failing, shed: 'names-nobody' }),
+      SAM,
+      first,
+    );
+    expect(again).toEqual([
+      expect.objectContaining({ spaceId: 'garden', addedBy: [ALEX], unchecked: false }),
+    ]);
+  });
+
   it('leaves out a space the server says is gone or closed to this person', async () => {
     const spaces = await declinedOwnerSpaces(
       session({

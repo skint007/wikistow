@@ -8,6 +8,7 @@ import type { agentOperations, CryptoError } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { GROUP_ORDINALS } from '@wikistow/client/agent-model';
 import type { Access } from '@wikistow/client/sharing-model';
+import { openedName, shown, type PagesLibrary } from './pages';
 import { sharingMessage, type Refusals } from './sharing';
 import { filled, type Words } from './words';
 
@@ -258,3 +259,21 @@ export function spaceChoices(
   }));
   return [...listed.sort(byName), ...others.sort(byName)];
 }
+
+/** `spaceChoices` from the lists as loaded, or as the phone kept them, each name as it shows. */
+export const namedSpaces = (
+  words: Words,
+  spaces: Awaited<ReturnType<PagesLibrary['loadSpaces']>>,
+  shared: Awaited<ReturnType<PagesLibrary['sharedWithMe']>>,
+): { spaceId: string; name: string }[] =>
+  spaceChoices(
+    words.agents,
+    words.sharing.listSeparator,
+    spaces.map((space) => ({ id: space.id, name: openedName(space.metadata) })),
+    shared.map((item) => ({
+      spaceId: item.share.spaceId,
+      shareId: item.share.shareId,
+      root: openedName(item.root),
+      by: item.sharedBy?.label ?? null,
+    })),
+  ).map((option) => ({ ...option, name: shown(option.name) }));

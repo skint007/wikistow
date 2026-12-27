@@ -9,7 +9,7 @@ import { grantOf, type Access } from '@wikistow/client/sharing-model';
 import type { FolderId, ShareId, SpaceId } from '@wikistow/contracts';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { agentAccessLabel, placeLabel, spaceChoices } from '../agents';
+import { agentAccessLabel, namedSpaces, placeLabel } from '../agents';
 import { openedName, shown } from '../pages';
 import { useColors } from '../theme';
 import { filled } from '../words';
@@ -70,31 +70,16 @@ export function SheetChoice({
 
 /**
  * The spaces this person can pick in, each named so two can be told apart
- * (`spaceChoices`), with the lists they come from.
+ * (`namedSpaces`), with the lists they come from.
  */
 export function useSpaceChoices(tools: PagesTools) {
   const { words } = tools;
-  const w = words.agents;
   const queries = useQueryClient();
   const spaces = useQuery(spacesOptions(tools, queries));
   const shared = useQuery(sharedOptions(tools));
   const options = useMemo(
-    () =>
-      spaceChoices(
-        w,
-        words.sharing.listSeparator,
-        (spaces.data ?? []).map((space) => ({
-          id: space.id,
-          name: openedName(space.metadata),
-        })),
-        (shared.data ?? []).map((item) => ({
-          spaceId: item.share.spaceId,
-          shareId: item.share.shareId,
-          root: openedName(item.root),
-          by: item.sharedBy?.label ?? null,
-        })),
-      ).map((option) => ({ ...option, name: shown(option.name) })),
-    [spaces.data, shared.data, w, words.sharing.listSeparator],
+    () => namedSpaces(words, spaces.data ?? [], shared.data ?? []),
+    [spaces.data, shared.data, words],
   );
   return { options, spaces, shared };
 }
