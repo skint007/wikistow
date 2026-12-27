@@ -37,6 +37,8 @@ const pages = vi.hoisted(() => ({
   beforeRewrap: vi.fn(async () => {}),
   /** The vault keys a new passphrase was asked for. */
   rewrapped: [] as Uint8Array[],
+  /** A wrapper kept for unlocking offline. */
+  keep: vi.fn(async () => {}),
   /** Before an unlock's session starts, as while the server answers. */
   beforeSession: async () => {},
 }));
@@ -69,7 +71,7 @@ vi.mock('@wikistow/client', async (original) => {
       return {};
     },
     closeSession: () => {},
-    keepWrapper: async () => {},
+    keepWrapper: pages.keep,
     replaceKeysOperations: { ...client.replaceKeysOperations, judgeUnlock: () => 'ok' },
     // The pages' steps, whatever is typed in them.
     confirmNewPassphrase: async () => ({ value: 'a passphrase' }),
@@ -111,6 +113,8 @@ afterEach(async () => {
   vaultStore.lock();
   pages.beforeSession = async () => {};
   pages.register.mockClear();
+  pages.keep.mockClear();
+  pages.rewrapped = [];
   pages.beforeRewrap.mockClear();
   vi.restoreAllMocks();
   await forgetKept();
@@ -148,8 +152,13 @@ async function mount(Page: ComponentType = () => null) {
     path: '/sign-in',
     component: () => <p>Signed out</p>,
   });
+  const unlockPage = createRoute({
+    getParentRoute: () => root,
+    path: '/vault/unlock',
+    component: () => <p>Unlock page</p>,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([home, signIn]),
+    routeTree: root.addChildren([home, signIn, unlockPage]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -173,6 +182,7 @@ async function mount(Page: ComponentType = () => null) {
   const press = () => act(async () => container.querySelector('button')!.click());
   return {
     container,
+    queries,
     press,
     asked,
     answer: (response: Response) => answer(response),
@@ -382,6 +392,146 @@ it.each([
     expect(vaultStore.get().status).toBe('locked');
   },
 );
+
+/** Choose Sign out, and have the server refuse it. */
+async function failToSignOut({
+  container,
+  press,
+  asked,
+  answer,
+}: Awaited<ReturnType<typeof mount>>) {
+  await press();
+  await expect.poll(() => asked.mock.calls.length).toBe(1);
+  await act(async () => answer(Response.json({ message: 'No' }, { status: 500 })));
+  await expect.poll(() => container.textContent).toContain('Not signed out');
+}
+
+/** Told of a vault opening, for a test that none does. */
+function vaultOpened() {
+  const opened = vi.fn();
+  cleanups.push(
+    vaultStore.subscribe(() => vaultStore.get().status === 'unlocked' && void opened()),
+  );
+  return opened;
+}
+
+it('registers the vault it made after a failed sign-out, and asks for its passphrase (#1686)', async () => {
+  const app = await mount(Setup.options.component as ComponentType);
+  const { container } = app;
+  const opened = vaultOpened();
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  await failToSignOut(app);
+  // The recovery key shown is still the one: nothing starts over.
+  expect(container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  await submit(container);
+  await expect.poll(() => container.textContent).toContain('Unlock page');
+  expect(pages.register).toHaveBeenCalledOnce();
+  expect(opened).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['setup', Setup, pages.register],
+  ['recovery', Recover, pages.beforeRewrap],
+])(
+  'asks for the passphrase when %s lands after a lock, and keeps nothing (#1686)',
+  async (_, Page, sends) => {
+    const { container } = await mount(Page.options.component as ComponentType);
+    const opened = vaultOpened();
+    await submit(container);
+    await expect.poll(() => container.querySelector('#recovery-key')).toBeNull();
+    let answered: () => void = () => {};
+    sends.mockImplementationOnce(() => new Promise((resolve) => (answered = resolve)));
+    await submit(container);
+    await expect.poll(() => sends.mock.calls.length).toBe(1);
+    await act(async () => vaultStore.lock());
+    // Not back a step while the change may still land.
+    expect(container.querySelector('#recovery-key')).toBeNull();
+    await act(async () => answered());
+    await expect.poll(() => container.textContent).toContain('Unlock page');
+    expect(opened).not.toHaveBeenCalled();
+    expect(pages.keep).not.toHaveBeenCalled();
+  },
+);
+
+it('asks for the recovery key again after a failed sign-out (#1686)', async () => {
+  const app = await mount(Recover.options.component as ComponentType);
+  const { container } = app;
+  await submit(container);
+  await expect.poll(() => container.querySelector('#recovery-key')).toBeNull();
+  await failToSignOut(app);
+  await expect.poll(() => container.querySelector('#recovery-key')).not.toBeNull();
+  expect(container.textContent).toContain('locked');
+  await submit(container);
+  await expect.poll(() => container.querySelector('#recovery-key')).toBeNull();
+  await submit(container);
+  await expect.poll(() => vaultStore.get().status).toBe('unlocked');
+  // With the keys opened again, never the wiped ones.
+  expect(pages.rewrapped).toEqual([new Uint8Array(32).fill(1)]);
+});
+
+it('goes nowhere where another account has signed in since (#1686)', async () => {
+  const { container, queries } = await mount(Setup.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  await act(async () => vaultStore.lock());
+  // As another tab signed in as them, read again here.
+  queries.setQueryData(meQuery.queryKey, {
+    ...ME,
+    account: { ...ME.account, id: '018f3f0a-0000-7000-8000-000000000009' },
+  } as never);
+  await submit(container);
+  await expect.poll(() => pages.register.mock.calls.length).toBe(1);
+  await expect.poll(() => container.querySelector('button[type=submit]:disabled')).toBeNull();
+  expect(container.textContent).not.toContain('Unlock page');
+  // Nor is the vault noted as theirs.
+  expect(queries.getQueryData(meQuery.queryKey)?.identity).toBeNull();
+});
+
+it.each([
+  ['its keys were wiped', () => vaultStore.lock(), 'Unlock page'],
+  ['all went well', () => {}, null],
+])('never leads back to setup once a vault is registered: %s (#1686)', async (_, before, shows) => {
+  // Who is signed in is as it was before the vault, as where the server couldn't be asked again.
+  const { container, queries } = await mount(Setup.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  const setUp = () =>
+    Promise.resolve(Setup.options.beforeLoad!({ context: { queryClient: queries } } as never)).then(
+      () => 'setup',
+      (redirect: unknown) => (redirect as { options: { to: string } }).options.to,
+    );
+  expect(await setUp()).toBe('setup');
+  await act(async () => before());
+  await submit(container);
+  if (shows) await expect.poll(() => container.textContent).toContain(shows);
+  // As Back, or home, asks.
+  await expect.poll(setUp).toBe('/vault/unlock');
+});
+
+it('goes nowhere once setup was left, and opens nothing (#1686)', async () => {
+  const app = await mount(Setup.options.component as ComponentType);
+  const { container } = app;
+  const opened = vaultOpened();
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  let answered: () => void = () => {};
+  pages.register.mockImplementationOnce(() => new Promise((resolve) => (answered = resolve)));
+  await submit(container);
+  await expect.poll(() => pages.register.mock.calls.length).toBe(1);
+  await app.press();
+  await expect.poll(() => app.asked.mock.calls.length).toBe(1);
+  await act(async () => app.answer(Response.json({ success: true })));
+  await expect.poll(() => container.textContent).toContain('Signed out');
+  await act(async () => answered());
+  // The other tabs' lock goes once setup has ended.
+  await expect
+    .poll(async () => (await navigator.locks.query()).held!.map(({ name }) => name))
+    .not.toContainEqual(expect.stringContaining('wikistow-vault-open'));
+  expect(container.textContent).toContain('Signed out');
+  expect(opened).not.toHaveBeenCalled();
+  expect(pages.keep).not.toHaveBeenCalled();
+});
 
 it('doesn’t open again from the unlock it kept once locked for another tab’s sign-out (#1672)', async () => {
   await unlock();

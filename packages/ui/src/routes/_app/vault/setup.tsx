@@ -1,5 +1,6 @@
 import {
   AccountId,
+  closeSession,
   groupsTyped,
   MIN_PASSPHRASE,
   pickGroups,
@@ -20,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../../../api';
 import { notSigningOut } from '../../../auth/signing-out';
 import { i18n, textLocale, useT } from '../../../i18n';
+import { noteVaultMade, useAskToUnlock } from '../../../vault/ask-to-unlock';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
 import { confirmPassphrase } from '../../../vault/passphrase';
@@ -96,7 +98,10 @@ export const readPassphrase = (form: FormData) =>
 /**
  * The vault is made on this device first and registered only once the
  * recovery key is confirmed. The prepared vault is kept until registration
- * succeeds, so a retry sends the same one and the key shown stays valid.
+ * succeeds, so a retry sends the same one and the key shown stays valid. A
+ * lock meanwhile, as a sign-out that then failed, wipes its keys: it is
+ * registered still, which takes none of them, and its passphrase opens it
+ * on the unlock page (#1686).
  */
 function Setup() {
   const [prepared, setPrepared] = useState<PreparedVault | null>(null);
@@ -149,6 +154,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
   const { t } = useT('routes');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const askToUnlock = useAskToUnlock(prepared.vault);
   const groups = recoveryGroups(prepared.recoveryKey);
   const [asked] = useState(() => pickGroups(groups.length));
   const [error, setError] = useState<string | null>(null);
@@ -162,27 +168,39 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
     }
     setBusy(true);
     setError(null);
+    const wiped = () => !vaultStore.isStaged(prepared.vault);
+    let registered = false;
+    let opened = false;
     try {
       await whileOpening(async () => {
         // Before anything is registered: a vault made now would open into what a sign-out deletes.
         await notSigningOut();
+        const made = await registerVault(api, prepared);
+        registered = true;
+        // Nothing is kept either: the answer may be to an account signed out since.
+        if (wiped()) return;
         // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
-        await keepChangedWrapper(await registerVault(api, prepared));
+        await keepChangedWrapper(made);
         const ctx = await startSession(prepared.vault);
+        if (wiped()) return closeSession(ctx);
         // Named in the language shown (English under the pseudo-language); it is
         // the person's own name from then on.
         await spaceOperations.createSpace(ctx, {
           name: i18n.t('space.personal', { ns: 'routes', lng: textLocale() }),
           emoji: '🏠',
         });
+        if (wiped()) return closeSession(ctx);
         vaultStore.unlock(ctx, prepared.vault);
+        opened = true;
         // The keys this device last unlocked with (section 4.6).
         await keepAnchor(prepared.vault.identity.public).catch(() => {});
-        await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+        await noteVaultMade(queryClient, prepared.vault);
       });
-      await navigate({ to: '/' });
+      await (opened ? navigate({ to: '/' }) : askToUnlock());
     } catch (caught) {
-      setError(vaultMessage(caught));
+      // What failed did with keys that were all zeroes.
+      if (registered && !opened && wiped()) await askToUnlock();
+      else setError(vaultMessage(caught));
     } finally {
       setBusy(false);
     }
