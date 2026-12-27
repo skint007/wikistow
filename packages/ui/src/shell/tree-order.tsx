@@ -145,12 +145,15 @@ export async function writePositions(
     writes,
     offline,
     waiting,
+    taken,
   }: {
     tree: Tree;
     spaceId: SpaceId;
     parentId: FolderId | null;
     writes: readonly PositionWrite[];
     offline: boolean;
+    /** Told how many of `writes`, from the first, the server has taken by now. */
+    taken?: (count: number) => void;
   } & Waits,
 ) {
   if (writes.length === 0) return;
@@ -166,6 +169,7 @@ export async function writePositions(
         parentId,
         positions: writes.slice(i, i + BATCH),
       });
+      taken?.(Math.min(i + BATCH, writes.length));
     }
     return;
   }

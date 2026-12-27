@@ -53,6 +53,8 @@ const fake = vi.hoisted(() => ({
   refusal: null as unknown,
   /** What writing the others' places alone fails with, if it does. */
   othersRefusal: null as unknown,
+  /** More pages in the space, for a folder that takes several requests. */
+  others: [] as PageId[],
   /** A page someone moved to another folder since. */
   moved: null as string | null,
 }));
@@ -99,8 +101,16 @@ vi.mock('@wikistow/client', async (importOriginal) => {
     },
     spaceOperations: {
       ...actual.spaceOperations,
+      // The space as the server lists it, whatever is kept or waiting here.
+      loadStructure: async () => ({
+        folders: [],
+        pages: [BEANS, PEAS, ...fake.others].map(listed),
+      }),
       loadTree: () => {
-        const listing = fake.made && !fake.kept ? tree(BEANS, PEAS, COPY) : tree(BEANS, PEAS);
+        const listing =
+          fake.made && !fake.kept
+            ? tree(BEANS, PEAS, ...fake.others, COPY)
+            : tree(BEANS, PEAS, ...fake.others);
         return new Promise((done) => void fake.loads.push(() => done(listing)));
       },
     },
@@ -170,6 +180,7 @@ beforeEach(() => {
     refusal: null,
     taken: {},
     othersRefusal: null,
+    others: [],
     moved: null,
   });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -426,6 +437,28 @@ it('puts back the others though one of them moved elsewhere since (#1675)', asyn
   await undo();
   await loadedUntil(() => fake.taken[BEANS] === null);
   expect(fake.taken[PEAS]).toEqual(expect.any(String));
+  expect(failure()).toBeUndefined();
+});
+
+it('puts back only what is left where it failed partway, over nothing placed since (#1675)', async () => {
+  // More neighbours than one request takes, a thousand.
+  const many = Array.from(
+    { length: 1_001 },
+    (_, n) => `page-${String(n).padStart(4, '0')}` as PageId,
+  );
+  fake.others = many;
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  const [first, last] = [many[0]!, fake.written[1]!.find((p) => many.includes(p.nodeId as never))!];
+  fake.moved = last.nodeId;
+  fake.written = [];
+  await undo();
+  await loadedUntil(() => fake.taken[COPY] === null && fake.written.length >= 4);
+  // The copy's own, then each request, and the second again without what moved.
+  const sent = fake.written.map((writes) => writes.map((p) => p.nodeId));
+  expect(sent.filter((ids) => ids.includes(first))).toHaveLength(1);
+  expect(sent.at(-1)).not.toContain(last.nodeId);
   expect(failure()).toBeUndefined();
 });
 

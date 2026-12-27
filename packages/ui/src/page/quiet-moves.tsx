@@ -626,7 +626,6 @@ export type Landed = {
  */
 export async function landWhereDropped(
   ctx: ClientContext,
-  queryClient: QueryClient,
   availability: Pick<ReturnType<typeof useAvailability>, 'offline' | 'waiting'>,
   {
     tree,
@@ -651,7 +650,7 @@ export async function landWhereDropped(
     id: node.id,
     position: node.position,
   }));
-  const write = (writes: readonly PositionWrite[]) =>
+  const write = (writes: readonly PositionWrite[], taken?: (count: number) => void) =>
     writePositions(ctx, {
       tree,
       spaceId,
@@ -659,23 +658,38 @@ export async function landWhereDropped(
       writes,
       offline: availability.offline,
       waiting: availability.waiting,
+      ...(taken && { taken }),
     });
   await write(others);
-  const back = orderOperations.undoing(shown, others);
+  // What is still to put back: less as the server takes it, so a try after a
+  // failure writes over nothing placed since.
+  let left = orderOperations.undoing(shown, others);
+  const putBack = () => {
+    const writes = left;
+    return write(writes, (count) => {
+      left = writes.slice(count);
+    });
+  };
   const restore = async () => {
     try {
-      await write(back);
+      await putBack();
     } catch (caught) {
       const refused =
         caught instanceof ApiError && (caught.code === 'stale-head' || caught.code === 'not-found');
       if (!refused) throw caught;
-      // The server takes all of them or none: one moved or deleted since has
-      // no place here to put back, so the rest go without it.
-      const now = await fetchLatest(queryClient, { ...treeQuery(ctx, spaceId), staleTime: 0 });
-      const here = new Set(childrenOf(now, parentId).map(({ node }) => node.id as string));
-      const left = back.filter(({ nodeId }) => here.has(nodeId));
-      if (left.length === back.length) throw caught;
-      await write(left);
+      // The server takes all of a request or none: one moved or deleted since
+      // has no place here to put back, so the rest go without it. As the
+      // server lists them, not as kept here, or with changes waiting here.
+      const now = await spaceOperations.loadStructure(ctx, spaceId);
+      const here = new Set<string>(
+        [...now.folders, ...now.pages]
+          .filter((node) => node.parentId === parentId)
+          .map((node) => node.id),
+      );
+      const still = left.filter(({ nodeId }) => here.has(nodeId));
+      if (still.length === left.length) throw caught;
+      left = still;
+      await putBack();
     }
   };
   return { position: own.position, restore };
@@ -714,7 +728,7 @@ export async function landCopy(
     // Not listed, as in a tree kept for offline: it stays where the server put it.
     if (!copy) return undefined;
     const where = { tree, spaceId: made.spaceId, parentId };
-    const landed = await landWhereDropped(ctx, queryClient, availability, {
+    const landed = await landWhereDropped(ctx, availability, {
       ...where,
       nodeId: made.nodeId,
       before,
@@ -827,7 +841,7 @@ export function useQuietMove() {
       const route = moveRoute(tree, moving, to.place.parentId, availability);
       if (route.route === null)
         throw new MoveRefused(route.hint ?? i18n.t('notice.cantMoveNow', { ns: 'page' }));
-      const landed = await landWhereDropped(ctx, queryClient, availability, {
+      const landed = await landWhereDropped(ctx, availability, {
         tree,
         spaceId,
         nodeId: moving.id,
