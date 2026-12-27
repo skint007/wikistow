@@ -738,9 +738,12 @@ export async function changesNotSent(): Promise<{
   name: string | null;
 } | null> {
   let count: number | null = null;
+  // Asked itself, not through `keptHere`, which takes a failure for nothing kept.
+  const made = desktop !== null || (await databaseMade().catch(() => null));
+  if (made === false) return null;
+  // Not known whether there is a database: reading whose it is could make one.
+  if (made === null) return { count, name: null };
   try {
-    // Asked itself, not through `keptHere`, which takes a failure for nothing kept.
-    if (!desktop && !(await databaseMade())) return null;
     count = await queueOperations.queuedChanges((await keptStore()).store);
     if (count === 0) return null;
   } catch {

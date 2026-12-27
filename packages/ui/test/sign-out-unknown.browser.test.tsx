@@ -85,7 +85,17 @@ it('says it couldn’t check where such a browser can’t open it either', async
   vi.spyOn(indexedDB, 'open').mockImplementation(() => {
     throw new Error('The database is busy');
   });
-  expect(await changesNotSent()).toMatchObject({ count: null });
+  expect(await changesNotSent()).toEqual({ count: null, name: null });
+});
+
+it('makes none after a sign-out when asking failed just then', async () => {
+  withoutList();
+  await forgetKept();
+  vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+    throw new Error('The database is busy');
+  });
+  expect(await changesNotSent()).toEqual({ count: null, name: null });
+  expect(await made()).toBe(false);
 });
 
 /** The app at `path`: a page with Sign out, and the sign-in page. */
