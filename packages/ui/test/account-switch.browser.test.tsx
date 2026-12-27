@@ -160,11 +160,19 @@ it.each([
 it('lets go of the recovery key as it hears of a sign-out, before the server says so', async () => {
   const app = await mount();
   await makeVault(app);
-  let answer: (response: Response) => void = () => {};
-  app.server.me = () => new Promise((resolve) => (answer = resolve));
+  // Every check there is, as the one from when the page opened may still wait its turn.
+  let answer: () => void = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  // One left unanswered would hold the session turn from the next test's.
+  cleanups.push(() => answer());
+  app.server.me = async () => {
+    await answered;
+    return refused(401, 'unauthenticated');
+  };
   await act(async () => said('signed-out'));
   await expect.poll(app.key).toBeNull();
-  await act(async () => answer(refused(401, 'unauthenticated')));
+  expect(here(app)).toBe('/vault/setup');
+  await act(async () => answer());
   await expect.poll(() => here(app)).toBe('/sign-in');
 });
 
