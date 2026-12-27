@@ -18,6 +18,7 @@ import { submitData } from '@/components/form/submit';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../../../api';
+import { notSigningOut } from '../../../auth/signing-out';
 import { i18n, textLocale, useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
@@ -161,6 +162,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
     setBusy(true);
     setError(null);
     try {
+      await notSigningOut();
       // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
       await keepChangedWrapper(await registerVault(api, prepared));
       const ctx = await startSession(prepared.vault);

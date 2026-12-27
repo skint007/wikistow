@@ -1,4 +1,9 @@
-import { changeVaultPassphrase, openVault, type UnlockedVault } from '@wikistow/client';
+import {
+  changeVaultPassphrase,
+  closeSession,
+  openVault,
+  type UnlockedVault,
+} from '@wikistow/client';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Field } from '@/components/form/field';
@@ -7,6 +12,7 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
+import { notSigningOut } from '../../../auth/signing-out';
 import { desktop } from '../../../desktop';
 import { useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
@@ -100,6 +106,7 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
     try {
       const passphrase = await readPassphrase(form);
       if ('error' in passphrase) return setError(passphrase.error);
+      await notSigningOut();
       const changed = await withReauth(() =>
         changeVaultPassphrase({
           api,
@@ -112,7 +119,12 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
       await keepChangedWrapper(changed);
       // A browser remembering the unlock asks for the new passphrase next visit.
       if (!desktop) await forgetInBrowser();
-      vaultStore.unlock(await startSession(vault), vault);
+      const ctx = await startSession(vault);
+      await notSigningOut().catch((error: unknown) => {
+        closeSession(ctx);
+        throw error;
+      });
+      vaultStore.unlock(ctx, vault);
       await keepAnchor(vault.identity.public).catch(() => {});
       await navigate({ to: '/' });
     } catch (caught) {

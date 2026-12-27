@@ -533,6 +533,8 @@
       "rollback": "Dieser Tresor enthält ältere Schlüssel als die, mit denen dieses Gerät zuletzt entsperrt wurde, oder Schlüssel, die nicht auf sie folgen. Das könnte ein Angriff sein: Entsperre hier nicht und sag es der Person, die deinen Server betreibt.",
       "malformed": "Das sieht nicht wie ein Wiederherstellungsschlüssel aus. Er hat 64 Zeichen in Vierergruppen.",
       "lockedWhileOpening": "Der Tresor wurde gesperrt, während er sich öffnete",
+      "signingOut": "Dieser Browser meldet sich gerade ab, daher bleibt der Tresor gesperrt. Wenn das nicht fertig wird, lade den Tab neu, in dem du „Abmelden“ gewählt hast, und versuche es noch einmal.",
+      "signingOutDesktop": "WikiStow meldet sich gerade ab, daher bleibt der Tresor gesperrt. Wenn das nicht fertig wird, starte WikiStow neu und versuche es noch einmal.",
       "lockedWhileDecrypting": "Der Tresor wurde gesperrt, während das hier entschlüsselt wurde",
       "workerFailed": "Der Tresor-Worker ist fehlgeschlagen"
     },

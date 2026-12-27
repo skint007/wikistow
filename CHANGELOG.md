@@ -4,7 +4,17 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- The vault stays locked while a sign-out waits for the server, and the unlock page says why. What you typed after unlocking again was deleted once the server answered.
+
 ### Changes
+
+#### App
+
+- No tab of the browser opens the vault from when Sign out is chosen until it is done or has failed. (#PRNUM)
 
 #### Releases and packaging
 

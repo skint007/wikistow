@@ -1,3 +1,4 @@
+import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
 import { KeptWrapperRefused } from './open';
 import { day } from '../lib/format';
@@ -24,6 +25,8 @@ export function vaultMessage(error: unknown): string {
     case 'keys-rollback':
       // Neither the keys this device last unlocked with, nor keys that follow from them.
       return t('vault.errors.rollback');
+    case 'signing-out':
+      return desktop ? t('vault.errors.signingOutDesktop') : t('vault.errors.signingOut');
     case 'malformed':
       return t('vault.errors.malformed');
     default:

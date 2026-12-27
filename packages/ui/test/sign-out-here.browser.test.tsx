@@ -111,11 +111,14 @@ it('saves what is typed before it asks, and a no leaves the vault open', async (
 
 it('asks rather than wait for a server that never answers a save', async () => {
   const { signedOut, container, press } = await mount();
-  cleanups.push(vaultStore.guardLock(() => new Promise(() => {})));
+  const save = vi.fn(() => new Promise<boolean>(() => {}));
+  cleanups.push(vaultStore.guardLock(save));
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   vi.useFakeTimers();
   cleanups.push(() => vi.useRealTimers());
   await press();
+  // Its time runs from when it is asked for, once the sign-out has its lock.
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
   expect(signedOut).not.toHaveBeenCalled();
   await act(() => vi.advanceTimersByTimeAsync(5_000));
   await vi.waitFor(() => expect(container.textContent).toContain('Signed out'));
