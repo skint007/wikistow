@@ -136,14 +136,18 @@ export async function refuseTaken(
     ),
   ];
   const above = Map.groupBy(places, (place) => place.id);
+  // Where the server has it, or where it is made: a move alone doesn't say what it moves out of.
+  const known = new Set<string>([
+    ...[...folders, ...pages].map((node) => node.id),
+    ...entries.flatMap((entry) => (entry.kind === 'folder' ? [entry.id] : [])),
+  ]);
   const seen = new Set<string>([nodeId]);
   // Added to as it is walked, each once, so folders in a loop end it.
   for (const id of seen) {
     if (going.has(id)) throw new SendsFirst();
-    const within = above.get(id);
     // The server leaves out a folder it can't serve: any delete may be of one above it.
-    if (!within && folderGoes) throw new SendsFirst();
-    for (const { parentId } of within ?? []) if (parentId !== null) seen.add(parentId);
+    if (!known.has(id) && folderGoes) throw new SendsFirst();
+    for (const { parentId } of above.get(id) ?? []) if (parentId !== null) seen.add(parentId);
   }
 }
 

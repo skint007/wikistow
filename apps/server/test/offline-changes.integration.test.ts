@@ -4045,12 +4045,16 @@ describe('moves and publishes made offline', () => {
       const tree = answer as { folders: { id: string }[] };
       return { ...tree, folders: tree.folders.filter((each) => each.id !== folder) };
     }) as typeof call;
-    await expect(
+    const unlisted = () =>
       publications.publishToSpace(
         { ...ctx, api: { ...ctx.api, call: without } },
         { preview, attachmentIds: new Set() },
-      ),
-    ).rejects.toMatchObject({ name: 'SendsFirst' });
+      );
+    await expect(unlisted()).rejects.toMatchObject({ name: 'SendsFirst' });
+    // A move of that folder waiting doesn't say where it is now, and may be refused.
+    await queue.move({ spaceId: board, id: folder, node: 'folder', name: 'In', parentId: null });
+    await expect(unlisted()).rejects.toMatchObject({ name: 'SendsFirst' });
+    await drop(folder);
     // Into a folder made here, in the one deleted.
     const made = await queue.newFolder({
       spaceId: board,
@@ -4155,10 +4159,17 @@ describe('moves and publishes made offline', () => {
 
     // One made since the restore read the queue, as another tab's, stays.
     await queueDelete();
-    const [first] = await queue.waitingNow(page.pageId);
-    await queue.discard(first!);
-    await queueDelete();
-    await queue.discard(first!, { at: first!.at });
+    await trashed();
+    const { call } = ctx.api;
+    const meanwhile = (async (route: unknown, ...rest: unknown[]) => {
+      if (route === pageRoutes.listTrash) {
+        await queue.discard({ kind: 'delete', id: page.pageId });
+        await queueDelete();
+      }
+      return (call as (...args: unknown[]) => Promise<unknown>)(route, ...rest);
+    }) as typeof call;
+    const { trashId } = (await trash.loadTrash(ctx)).find((item) => item.nodeId === page.pageId)!;
+    await trash.restoreTrash({ ...ctx, api: { ...ctx.api, call: meanwhile } }, trashId);
     expect(await queue.entries()).toMatchObject([{ kind: 'delete' }]);
 
     // Refused for a folder's delete, a restore leaves the item's own as it is.
