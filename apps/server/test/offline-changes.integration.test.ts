@@ -1499,6 +1499,170 @@ describe('changes made offline', () => {
     expect(await otherQueue.send(watched)).toBe('sent');
   });
 
+  // Without Web Locks, a tab that stalls past its lease loses the queue's
+  // sending to another (`KeptStore.sending`'s `still`).
+  describe('from a tab another may take over from (#1597)', () => {
+    /** A device's session told it is still the one sending `asks` times a send, noting what it does after. */
+    async function takenOver() {
+      const at = await device();
+      const late: string[] = [];
+      let left = Infinity;
+      let taken = false;
+      const note = (what: string) => {
+        if (taken) late.push(what);
+      };
+      const { queue: items } = at.store;
+      const ctx = await openSession(at.person.api, at.person.vault, {
+        content: {
+          ...at.store,
+          queue: {
+            ...items,
+            write: (name, sealed) => (note(`write ${name[0]}`), items.write(name, sealed)),
+            remove: (names) => (note('remove'), items.remove(names)),
+          },
+          sending: async (work) => {
+            await work(async () => {
+              taken ||= left-- <= 0;
+              return !taken;
+            });
+            taken = false;
+            return true;
+          },
+        },
+      });
+      const queue = ctx.keptContent!.queue;
+      const watched: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            note(`${init?.method ?? 'GET'} ${new URL(url, 'http://app').pathname}`);
+            return at.person.browser.fetch(url, init);
+          },
+        }),
+      };
+      const send = (asks = Infinity) => {
+        left = asks;
+        return queue.send(watched);
+      };
+      return { ...at, ctx, queue, late, send, take: () => (taken = true) };
+    }
+
+    it('send and record nothing more once taken over, whatever they were at, and all go in the end', async () => {
+      const { ctx, queue, spaceId, page, based, payload, attach, late, send } = await takenOver();
+      const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+      const trips = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Trips' });
+      const inner = await spaces.createFolder(ctx, { spaceId, parentId: old, name: 'Inner' });
+      const { folders } = await spaces.loadTree(ctx, spaceId);
+      const current = folders.find((folder) => folder.id === trips)!.metadata!;
+      // One change of each kind.
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: { ...payload('with a file'), attachments: [await attach('one.txt')] },
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      await queue.rename({ spaceId, folderId: trips, current, changes: { name: 'Holidays' } });
+      await queue.move({ spaceId, id: inner, node: 'folder', name: 'Inner', parentId: trips });
+      await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+      const folder = await queue.newFolder({
+        spaceId,
+        parentId: null,
+        metadata: newFolderMetadata('New'),
+      });
+      const made = await queue.newPage({
+        spaceId,
+        parentId: folder.id,
+        payload: newPayload({ title: 'Packing', markdown: 'socks' }),
+      });
+      await queue.order({
+        spaceId,
+        parentId: null,
+        positions: [{ nodeId: trips, position: positionBetween(null, null) }],
+      });
+      // Each change taken over a step later each time, until it goes.
+      let sends = 0;
+      for (let asks = 0, left = 0; ; sends += 1) {
+        const outcome = await send(asks);
+        const { length } = await queue.entries();
+        asks = length < left ? 0 : asks + 1;
+        left = length;
+        if (outcome !== 'offline') break;
+      }
+      expect(late).toEqual([]);
+      expect(sends).toBeGreaterThan(20);
+      expect(await queue.entries()).toEqual([]);
+      const tree = await spaces.loadTree(ctx, spaceId);
+      expect(tree.folders.map(({ id, parentId }) => [id, parentId]).sort()).toEqual(
+        [
+          [trips, null],
+          [inner, trips],
+          [folder.id, null],
+        ].sort(),
+      );
+      expect(tree.pages.find((p) => p.id === made.id)?.parentId).toBe(folder.id);
+      const { heads } = await pages.loadPage(ctx, page.pageId);
+      expect(heads.publishedHead).not.toBeNull();
+      expect(heads.publishedCount).toBe(1);
+    });
+
+    it('keep what is typed meanwhile, and leave a save under way to the tab that took over', async () => {
+      const { person, ctx, store, queue, page, based, payload, draft, late, take } =
+        await takenOver();
+      const seen = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('typed first'),
+        seen: null,
+      });
+      const savePath = pageRoutes.saveDraft.path
+        .replace(':spaceId', page.spaceId)
+        .replace(':pageId', page.pageId);
+      let saved = false;
+      const stalling: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const answer = await person.browser.fetch(url, init);
+            if (init?.method === 'POST' && new URL(url, 'http://app').pathname === savePath) {
+              // The tab stalls as its save lands, and another takes over; the
+              // person types on in this one.
+              await queue.saveDraft({
+                page,
+                basedOn: based,
+                region: null,
+                payload: payload('typed since'),
+                seen,
+              });
+              saved = true;
+              take();
+            }
+            return answer;
+          },
+        }),
+      };
+      expect(await queue.send(stalling)).toBe('offline');
+      expect(saved).toBe(true);
+      expect(late).toEqual([]);
+      const [waiting] = (await queue.entries()) as QueuedPage[];
+      expect(waiting).toMatchObject({
+        payload: { markdown: 'typed since' },
+        sending: { payload: { markdown: 'typed first' } },
+        failure: null,
+      });
+      // The other tab finds it landed, under its ID, and sends the rest on top.
+      const other = await openSession(person.api, person.vault, { content: store });
+      expect(await other.keptContent!.queue.send(other)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await draft()).toMatchObject({
+        markdown: 'typed since',
+        basedOn: waiting!.sending!.revisionId,
+      });
+    });
+  });
+
   it('take a send-later deadline set by a clock since set back for none (#1134)', async () => {
     const { ctx, person, queue, page, based, payload, attach } = await device();
     const files = [await attach('one.txt'), await attach('two.txt')];

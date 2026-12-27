@@ -82,10 +82,9 @@ let queueTurnAsked: Asked | null = null;
  */
 function stillKept(): void {
   const asked = queueTurnAsked;
-  if (asked && (asked.deletes !== deletes || asked.signOuts !== signOuts)) {
-    throw new Error('What’s kept was deleted at a sign-out');
-  }
+  if (asked && (asked.deletes !== deletes || asked.signOuts !== signOuts)) throw keptDeleted();
 }
+const keptDeleted = () => new Error('What’s kept was deleted at a sign-out');
 
 /** What `request` answers, once its transaction is done. */
 async function transact<T>(
@@ -111,20 +110,34 @@ const storedBytes = (value: unknown) =>
     ? value.sealed
     : null;
 
+/** A lease in the database (`tabLease`) as one of this tab's turns took it. */
+type Held = { key: string; token: string };
+
 /**
- * `change` to `store`, in one transaction with a check that the lease this
- * tab's turn holds (`guard`), if any, is still its own: a tab whose turn
+ * A write from a turn whose lease another tab took meanwhile, as this one
+ * stalled past it: nothing was written (`guarded`).
+ */
+export class TurnLost extends Error {
+  constructor() {
+    super('Another tab took this one’s turn meanwhile');
+    this.name = 'TurnLost';
+  }
+}
+
+/**
+ * `change` to `store`, in one transaction with a check that each lease this
+ * tab's turns hold (`guard`), if any, is still its own: a tab whose turn
  * stalled past its lease, as under a dialog that stops the page's scripts,
  * writes nothing once another tab has taken it (#1140).
  */
 async function guarded(
   store: 'items' | 'queue',
-  guard: () => { key: string; token: string } | null,
+  guard: () => readonly Held[],
   change: (store: IDBObjectStore) => void,
   checked: () => void,
 ): Promise<void> {
-  const lease = guard();
-  if (!lease) {
+  const leases = guard();
+  if (leases.length === 0) {
     await transact(store, 'readwrite', change, checked);
     return;
   }
@@ -133,20 +146,24 @@ async function guarded(
   checked();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction([store, 'meta'], 'readwrite');
+    let unchecked = leases.length;
     let lost = false;
-    const read = tx.objectStore('meta').get(lease.key);
-    read.onsuccess = () => {
-      const held: unknown = read.result;
-      if (isLease(held) && held.token === lease.token) {
-        change(tx.objectStore(store));
-        return;
-      }
-      lost = true;
-      tx.abort();
-    };
+    for (const lease of leases) {
+      const read = tx.objectStore('meta').get(lease.key);
+      read.onsuccess = () => {
+        const held: unknown = read.result;
+        if (isLease(held) && held.token === lease.token) {
+          unchecked -= 1;
+          if (unchecked === 0) change(tx.objectStore(store));
+          return;
+        }
+        lost = true;
+        // The other lease's read, if any is left, ends with it.
+        tx.abort();
+      };
+    }
     tx.oncomplete = () => resolve();
-    const failed = () =>
-      reject(lost ? new Error('Another tab took the queue’s turn meanwhile') : tx.error);
+    const failed = () => reject(lost ? new TurnLost() : tx.error);
     tx.onerror = failed;
     tx.onabort = failed;
   });
@@ -154,7 +171,7 @@ async function guarded(
 
 function browserItems(
   store: 'items' | 'queue',
-  guard: () => { key: string; token: string } | null = () => null,
+  guard: () => readonly Held[] = () => [],
 ): KeptItems {
   // The queue's items are bound to the turn they are read and written in.
   const checked = store === 'queue' ? stillKept : () => {};
@@ -221,8 +238,17 @@ const hasLocks = () => typeof navigator !== 'undefined' && navigator.locks !== u
 // time of day, which a correction can move under a live holder.
 const LEASE_MS = 10_000;
 const RENEW_MS = 2_000;
-// How soon a tab finding the lease held asks again.
+// How soon a tab finding the lease held looks again.
 const RETRY_MS = 25;
+// The same for the keeper's turn, which another tab's may hold for minutes.
+const KEEPER_RETRY_MS = 500;
+
+/**
+ * Where a tab waiting for a lease asks whoever holds it to renew it, by the
+ * lease's key: a browser slows a background tab's timers to one a minute,
+ * so its renewals alone would come too late, but not the messages it hears.
+ */
+const LEASES = `${DATABASE}-leases`;
 
 // Who holds it, and how many times they have renewed it.
 type Lease = { token: string; beat: number };
@@ -287,82 +313,177 @@ async function releaseLease(key: string, token: string): Promise<void> {
   });
 }
 
+/** Whether the work run with a lease still holds it, renewing it. Never again once it doesn't. */
+type Still = () => Promise<boolean>;
+
+type LeaseOptions = { leaseMs?: number; renewMs?: number; retryMs?: number };
+
 /**
- * One piece of work at a time across the browser's tabs, for a browser
- * without Web Locks, as a page served over plain HTTP has none (#1140): a
- * lease in the database, taken in one transaction, renewed while the work
- * runs, and given back after. Within this tab, in turn, as `inTurn`.
- * Another tab may take it once it has seen it unrenewed for `leaseMs`, as
- * a tab closed holding it leaves it; writes from a turn that lost it so fail.
+ * A lease `name` shared by the browser's tabs, for a browser without Web
+ * Locks, as a page served over plain HTTP has none (#1140): one tab at a
+ * time holds it, in the database, taken in one transaction, renewed while
+ * the work runs and whenever a tab waiting for it asks, and given back
+ * after. Another tab may take it once it has seen it unrenewed for
+ * `leaseMs`, though it asked, as a tab closed or frozen holding it leaves
+ * it. A tab that lost it so writes nothing more (`guarded`, by `holding`),
+ * and sends nothing more (`Still`).
  */
-export function leaseTurn(name: string, { leaseMs = LEASE_MS, renewMs = RENEW_MS } = {}) {
-  const here = inTurn();
+function tabLease(
+  name: string,
+  { leaseMs = LEASE_MS, renewMs = RENEW_MS, retryMs = RETRY_MS }: LeaseOptions,
+) {
   const key = `lock ${name}`;
-  // The lease this tab's turn holds now, which its writes check (`guarded`).
-  let holding: { key: string; token: string } | null = null;
-  const turn = <T>(work: () => Promise<T>): Promise<T> =>
-    here(async () => {
-      turns += 1;
-      const token = `${THIS_TAB}-${turns}`;
-      // The lease as last seen held by another, and since when: gone once
-      // seen unrenewed for a whole lease.
-      let seen: (Lease & { since: number }) | null = null;
-      const gone = (held: Lease) =>
-        seen !== null &&
-        seen.token === held.token &&
-        seen.beat === held.beat &&
-        performance.now() - seen.since >= leaseMs;
-      for (;;) {
-        const { claimed, held } = await claimLease(key, token, gone);
-        if (claimed) break;
-        if (held && (seen?.token !== held.token || seen.beat !== held.beat)) {
-          seen = { ...held, since: performance.now() };
+  // The lease this tab's work holds now, and what renews it.
+  let holding: Held | null = null;
+  let renew = () => {};
+  let channel: BroadcastChannel | null = null;
+  const listen = () => {
+    if (channel || typeof BroadcastChannel === 'undefined') return;
+    channel = new BroadcastChannel(LEASES);
+    channel.onmessage = (event) => {
+      if (event.data === key) renew();
+    };
+  };
+
+  /**
+   * Take it as `token`, waiting for whoever holds it. With `ifFree`, only
+   * until its holder shows it is there, answering in a moment as a rule:
+   * then false.
+   */
+  async function claim(token: string, ifFree: boolean): Promise<boolean> {
+    listen();
+    const at = deletes;
+    // The lease as last seen held by another, since when, and when this tab
+    // asked for its renewal: gone once seen unrenewed for a whole lease, and
+    // for half of one after asking.
+    let seen: (Lease & { since: number; asked: number | null }) | null = null;
+    const isSeen = (held: Lease) => seen?.token === held.token && seen.beat === held.beat;
+    const gone = (held: Lease) => {
+      if (!seen || seen.asked === null || !isSeen(held)) return false;
+      const now = performance.now();
+      return now - seen.since >= leaseMs && now - seen.asked >= leaseMs / 2;
+    };
+    for (;;) {
+      const { claimed, held } = await claimLease(key, token, gone);
+      if (claimed) return true;
+      if (held) {
+        const now = performance.now();
+        if (!isSeen(held)) {
+          if (seen && ifFree) return false;
+          seen = { ...held, since: now, asked: null };
         }
-        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+        if (seen && seen.asked === null && (ifFree || now - seen.since >= leaseMs / 2)) {
+          seen.asked = now;
+          channel?.postMessage(key);
+        }
       }
-      // A lease in a database deleted since, as at a sign-out, is gone with
-      // it: renewing or giving it back would only make the database afresh.
-      const at = deletes;
-      const renewing = setInterval(() => {
-        if (deletes !== at) return clearInterval(renewing);
-        claimLease(key, token, 'renew only')
-          .then(({ claimed }) => {
-            // Lost, as after a stall past it: its writes fail from now on.
-            if (!claimed) clearInterval(renewing);
-          })
-          .catch(() => {});
-      }, renewMs);
-      holding = { key, token };
-      try {
-        return await work();
-      } finally {
-        holding = null;
-        clearInterval(renewing);
-        if (deletes === at) await releaseLease(key, token).catch(() => {});
-      }
+      await new Promise((resolve) => setTimeout(resolve, retryMs));
+      // What's kept was deleted meanwhile, as at a sign-out: nothing asked
+      // for before then runs, and asking again would make the database afresh.
+      if (deletes !== at) throw keptDeleted();
+    }
+  }
+
+  /** Run `work` with the lease, taken as `token`, then give it back. */
+  async function hold<T>(token: string, work: (still: Still) => Promise<T>): Promise<T> {
+    // A lease in a database deleted since, as at a sign-out, is gone with
+    // it: renewing or giving it back would only make the database afresh.
+    const at = deletes;
+    let lost = false;
+    const still: Still = async () => {
+      if (lost || deletes !== at) return false;
+      const { claimed } = await claimLease(key, token, 'renew only');
+      lost ||= !claimed;
+      return !lost;
+    };
+    renew = () => void still().catch(() => {});
+    const renewing = setInterval(renew, renewMs);
+    holding = { key, token };
+    try {
+      return await work(still);
+    } finally {
+      holding = null;
+      renew = () => {};
+      clearInterval(renewing);
+      if (deletes === at) await releaseLease(key, token).catch(() => {});
+    }
+  }
+
+  const newToken = () => {
+    turns += 1;
+    return `${THIS_TAB}-${turns}`;
+  };
+  return {
+    holding: (): readonly Held[] => (holding ? [holding] : []),
+    /** `work` once no other tab holds the lease. */
+    async wait<T>(work: () => Promise<T>): Promise<T> {
+      const token = newToken();
+      await claim(token, false);
+      return hold(token, work);
+    },
+    /** `work` unless another tab holds the lease: then false. */
+    async ifFree(work: (still: Still) => Promise<void>): Promise<boolean> {
+      const token = newToken();
+      if (!(await claim(token, true))) return false;
+      await hold(token, work);
+      return true;
+    },
+  };
+}
+
+/**
+ * One piece of work at a time across the browser's tabs without Web Locks
+ * (`tabLease`). Within this tab, in turn, as `inTurn`.
+ */
+export function leaseTurn(name: string, options: LeaseOptions = {}) {
+  const here = inTurn();
+  const lease = tabLease(name, options);
+  const turn = <T>(work: () => Promise<T>): Promise<T> => here(() => lease.wait(work));
+  return Object.assign(turn, { holding: lease.holding });
+}
+
+/**
+ * `work` unless this tab or another is at it already, without Web Locks
+ * (`tabLease`), as `onlyOnce` does within one tab. A lease its tab left, as
+ * closed, is waited out here first, so what that tab was at goes on soon.
+ */
+export function leaseOnce(name: string, options: LeaseOptions = {}) {
+  const here = onlyOnce();
+  const lease = tabLease(name, options);
+  return async (work: (still: Still) => Promise<void>): Promise<boolean> => {
+    let ran = false;
+    await here(async () => {
+      ran = await lease.ifFree(work);
     });
-  return Object.assign(turn, { holding: () => holding });
+    return ran;
+  };
 }
 
 /**
  * The queue's items and its turns across tabs without Web Locks (#1140):
  * each write checks the lease its turn holds, if any.
  */
-export function leasedQueue(name: string, options?: { leaseMs?: number; renewMs?: number }) {
+export function leasedQueue(name: string, options?: LeaseOptions) {
   const turn = leaseTurn(name, options);
   return { turn, items: browserItems('queue', turn.holding) };
 }
 
-/** The browser's store: the `wikistow-kept` database, which its tabs share. */
-function browserKeptStore(): KeptStore {
-  const turn = inTurn();
+/**
+ * The browser's store: the `wikistow-kept` database, which its tabs share.
+ * Each made stands for a tab of its own; the app makes one (`keptStore`).
+ */
+export function browserKeptStore(): KeptStore {
   // The queue's turns hold for moments only, and keep tabs apart as they
   // read and write it, so they take turns across tabs even without Web
   // Locks (#1140).
   const { turn: queueTurn, items: queueItems } = leasedQueue(`${DATABASE}-queue`);
-  const sendingHere = onlyOnce();
+  // So do the keeper's runs (#1588), and one tab at a time sends (#1597).
+  const turn = leaseTurn(DATABASE, { retryMs: KEEPER_RETRY_MS });
+  const sendingHere = leaseOnce(`${DATABASE}-sending`);
   return {
-    items: browserItems('items'),
+    // The keeper writes a space in the queue's turn too, as what the space
+    // must hold hangs on what is queued: both must still be this tab's.
+    items: browserItems('items', () => [...turn.holding(), ...queueTurn.holding()]),
     queue: queueItems,
     unlock: browserUnlock,
     account: async () => {
@@ -387,7 +508,7 @@ function browserKeptStore(): KeptStore {
         request.onerror = () => reject(request.error);
       });
     },
-    // Tabs take turns through a Web Lock where there is one.
+    // Tabs take turns through a Web Lock where there is one, else a lease.
     exclusive: (work) => (hasLocks() ? navigator.locks.request(DATABASE, work) : turn(work)),
     // Each bound to what's kept as it was asked for (`stillKept`).
     queueExclusive: (work) => {

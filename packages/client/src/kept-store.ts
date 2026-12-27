@@ -76,9 +76,13 @@ export interface KeptStore {
   queueExclusive<T>(work: () => Promise<T>): Promise<T>;
   /**
    * Run `work`, the queue's sending, unless another user is sending it
-   * already: then false, at once. One sender at a time (ADR 0009, decision 7).
+   * already: then false. One sender at a time (ADR 0009, decision 7). Where
+   * another may take over from one that stalled, as the browser's tabs do
+   * without Web Locks, `work` is given `still`: whether it is the one
+   * sending still, never again once it isn't. It asks before each request
+   * and each write, and does neither once it isn't (#1597).
    */
-  sending(work: () => Promise<void>): Promise<boolean>;
+  sending(work: (still?: () => Promise<boolean>) => Promise<void>): Promise<boolean>;
 }
 
 function memoryItems(): KeptItems & { clear(): void } {

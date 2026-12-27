@@ -3,8 +3,12 @@
 import { keptOperations, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { keepChanged, pageOpened } from '../src/data/keeper';
+import { TurnLost } from '../src/data/kept-store';
 
-vi.mock('../src/data/kept-store', () => ({ keptStore: async () => ({ onDisk: false }) }));
+vi.mock('../src/data/kept-store', () => ({
+  keptStore: async () => ({ onDisk: false }),
+  TurnLost: class TurnLost extends Error {},
+}));
 
 const space = (id: string) => id as SpaceId;
 const GATHERED = 300;
@@ -41,6 +45,18 @@ it('keeps what a run couldn’t, as what’s kept couldn’t be read, with the n
     { spaces: [space('a')], opened: [] },
     { spaces: [space('b'), space('a')], opened: [] },
     { spaces: [space('c')], opened: [] },
+  ]);
+});
+
+it('keeps what a run couldn’t, as another tab took its turn, with the next change (#1588)', async () => {
+  const { ctx, runs } = keeping((run) => (run === 1 ? new TurnLost() : null));
+  for (const id of ['a', 'b']) {
+    keepChanged(ctx, { spaces: [space(id)] });
+    await vi.advanceTimersByTimeAsync(GATHERED);
+  }
+  expect(runs).toEqual([
+    { spaces: [space('a')], opened: [] },
+    { spaces: [space('b'), space('a')], opened: [] },
   ]);
 });
 

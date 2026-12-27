@@ -2,8 +2,14 @@
 // turns at the queue through a lease in the kept database (#1140). Each
 // `leaseTurn` stands for a tab of its own: its turns in this tab are its
 // own, and only the database is shared.
-import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { forgetKept, leasedQueue, leaseTurn } from '../src/data/kept-store.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import {
+  browserKeptStore,
+  forgetKept,
+  leasedQueue,
+  leaseOnce,
+  leaseTurn,
+} from '../src/data/kept-store.ts';
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -157,4 +163,164 @@ it('writes nothing from a turn whose lease another tab took, as after a stall, n
   // Outside a turn, as before: unchecked.
   await items.write('loose', new Uint8Array([4]));
   expect(await items.read('loose')).toEqual(new Uint8Array([4]));
+});
+
+it('keeps the lease of a tab whose timers a browser slowed, which renews it as another asks', async () => {
+  const leaseMs = 300;
+  // Its own renewals would come far too late.
+  const first = leaseTurn('slowed', { leaseMs, renewMs: 60_000 });
+  const second = leaseTurn('slowed', { leaseMs });
+  const held = gate();
+  const started = gate();
+  let secondIn = false;
+  const one = first(async () => {
+    started.open();
+    await held.opened;
+  });
+  await started.opened;
+  const two = second(async () => {
+    secondIn = true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, leaseMs * 4));
+  expect(secondIn).toBe(false);
+  held.open();
+  await Promise.all([one, two]);
+  expect(secondIn).toBe(true);
+});
+
+it('waits no longer once what’s kept is deleted, as at a sign-out, and doesn’t make it afresh', async () => {
+  const first = leaseTurn('deleted');
+  const held = gate();
+  const started = gate();
+  const one = first(async () => {
+    started.open();
+    await held.opened;
+  });
+  await started.opened;
+  let ran = false;
+  const two = leaseTurn('deleted')(async () => {
+    ran = true;
+  });
+  // Handled as it is made, as it may fail before it is looked at below.
+  const ended = expect(two).rejects.toThrow('deleted at a sign-out');
+  await forgetKept();
+  await ended;
+  held.open();
+  await one;
+  expect(ran).toBe(false);
+  const databases = await indexedDB.databases();
+  expect(databases.some((db) => db.name === 'wikistow-kept')).toBe(false);
+});
+
+// One tab sends the queue at a time (#1597).
+it('leaves sending to the tab at it, and tells that tab when another took over', async () => {
+  const leaseMs = 300;
+  const first = leaseOnce('sending', { leaseMs });
+  const second = leaseOnce('sending', { leaseMs });
+  const held = gate();
+  const started = gate();
+  const answers: boolean[] = [];
+  const one = first(async (still) => {
+    answers.push(await still());
+    started.open();
+    await held.opened;
+    answers.push(await still());
+    // The other tab is done: it never becomes this one's again.
+    await releaseLease('sending');
+    answers.push(await still());
+  });
+  await started.opened;
+  let sent = 0;
+  const send = async () => void (sent += 1);
+  expect(await second(send)).toBe(false);
+  // Nor twice from one tab.
+  expect(await first(send)).toBe(false);
+  expect(sent).toBe(0);
+  await leaveLease('sending', 'other tab');
+  held.open();
+  expect(await one).toBe(true);
+  expect(answers).toEqual([true, false, false]);
+  expect(await second(send)).toBe(true);
+  expect(sent).toBe(1);
+});
+
+it('sends in place of a tab that closed as it sent', async () => {
+  const leaseMs = 300;
+  await leaveLease('sending');
+  let sent = false;
+  const ran = await leaseOnce('sending', { leaseMs })(async () => {
+    sent = true;
+  });
+  expect(ran).toBe(true);
+  expect(sent).toBe(true);
+});
+
+describe('two tabs of a server reached over plain HTTP', () => {
+  // As there: no Web Locks. Each store made is a tab's own.
+  beforeEach(() => {
+    vi.spyOn(navigator, 'locks', 'get').mockReturnValue(undefined as unknown as LockManager);
+  });
+  const bytes = new Uint8Array([1]);
+
+  it('run their keepers one after another, so neither deletes what the other just kept (#1588)', async () => {
+    const [a, b] = [browserKeptStore(), browserKeptStore()];
+    const asked = gate();
+    const answered = gate();
+    // Tab A's keeper: reads what's kept, asks the server, and deletes the rest.
+    const keepingA = a.exclusive(async () => {
+      const named = new Set((await a.items.list()).map((item) => item.name));
+      await a.items.write('from-a', bytes);
+      named.add('from-a');
+      asked.open();
+      await answered.opened;
+      const unnamed = (await a.items.list()).map((item) => item.name);
+      await a.items.remove(unnamed.filter((name) => !named.has(name)));
+    });
+    await asked.opened;
+    let kept = false;
+    const keepingB = b.exclusive(async () => {
+      await b.items.write('from-b', bytes);
+      kept = true;
+    });
+    // Long enough for tab B to have looked more than once.
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(kept).toBe(false);
+    answered.open();
+    await Promise.all([keepingA, keepingB]);
+    expect((await a.items.list()).map((item) => item.name).sort()).toEqual(['from-a', 'from-b']);
+  });
+
+  it('keep and delete nothing more once another took the keeper’s turn, or the queue’s (#1588)', async () => {
+    const store = browserKeptStore();
+    await store.items.write('kept', bytes);
+    for (const lease of ['wikistow-kept', 'wikistow-kept-queue']) {
+      await store.exclusive(() =>
+        store.queueExclusive(async () => {
+          await store.items.write('kept', bytes);
+          await leaveLease(lease, 'other tab');
+          await expect(store.items.write('late', bytes)).rejects.toThrow(/Another tab/);
+          await expect(store.items.remove(['kept'])).rejects.toThrow(/Another tab/);
+        }),
+      );
+      await releaseLease(lease);
+    }
+    expect((await store.items.list()).map((item) => item.name)).toEqual(['kept']);
+  });
+
+  it('send the queue one at a time (#1597)', async () => {
+    const [a, b] = [browserKeptStore(), browserKeptStore()];
+    const sending = gate();
+    const answered = gate();
+    const one = a.sending(async () => {
+      sending.open();
+      await answered.opened;
+    });
+    await sending.opened;
+    let twice = false;
+    expect(await b.sending(async () => void (twice = true))).toBe(false);
+    expect(twice).toBe(false);
+    answered.open();
+    expect(await one).toBe(true);
+    expect(await b.sending(async () => {})).toBe(true);
+  });
 });
