@@ -1270,6 +1270,16 @@ describe('after replacing keys (section 4.6)', () => {
         expect(after.keptContent!.hasVersion(newer)).toBe(true);
       });
     }
+
+    it('goes back to the earlier one where it is damaged, not held', async () => {
+      const { store, second, who } = await halfDone();
+      const index = keptSealer({ identity: second, installationId }).name('index');
+      await store.items.write(index, new Uint8Array(64));
+      expect(await keptOperations.keptUnderEarlierKeys(store, who)).toBe(true);
+      await keptOperations.sealKeptAgain(store, who);
+      const after = await session(second, store);
+      expect(after.keptContent!.spaceIds()).toHaveLength(1);
+    });
   });
 
   describe('a queued change that can’t be read as the keys are replaced (#1596)', () => {
