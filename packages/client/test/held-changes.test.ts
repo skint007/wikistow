@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import { pageRoutes, structureRoutes, type Position } from '@wikistow/contracts';
 import {
   AccountId,
+  AttachmentId,
+  type AttachmentRef,
   ChangesHeld,
   copyOperations,
   createApiClient,
@@ -44,10 +46,10 @@ const [queued, moved, free] = [newId(PageId), newId(PageId), newId(PageId)];
  * A session under a second key, whose device keeps a Publish of `queued`, a
  * move of `moved`, an order of `folderId`, a move of `movedIn` into `going` and a
  * delete of `going`, queued under the first. With
- * `held`, its storage fails as they are sealed again. Without `moves` or
- * `deletes`, none of those wait.
+ * `held`, its storage fails as they are sealed again. Without
+ * `deletes`, the delete doesn't wait.
  */
-async function opened({ held = true, unlisted = false, moves = true, deletes = true } = {}) {
+async function opened({ held = true, unlisted = false, deletes = true } = {}) {
   const id = newId(IdentityId);
   const first = generateIdentity({ kind: 'human', id });
   const second = generateIdentity({ kind: 'human', id, keyVersion: 2 });
@@ -57,16 +59,14 @@ async function opened({ held = true, unlisted = false, moves = true, deletes = t
   await before.keepList({ spaces: [], order: { homeId: null, spaceIds: [] }, shared: [] });
   const page = { spaceId, pageId: queued };
   await before.queue.publish({ page, title: 'Plan', draftHead: newId(RevisionId) });
-  if (moves)
-    await before.queue.move({ spaceId, id: moved, node: 'page', name: 'Moved', parentId: null });
+  await before.queue.move({ spaceId, id: moved, node: 'page', name: 'Moved', parentId: null });
   await before.queue.order({
     spaceId,
     parentId: folderId,
     name: 'Folder',
     positions: [{ nodeId: free, position: 'a0' as Position }],
   });
-  if (moves)
-    await before.queue.move({ spaceId, id: movedIn, node: 'folder', name: 'In', parentId: going });
+  await before.queue.move({ spaceId, id: movedIn, node: 'folder', name: 'In', parentId: going });
   if (deletes) await before.queue.delete({ spaceId, id: going, node: 'folder', name: 'Going' });
   const read = store.queue.read.bind(store.queue);
   if (held) {
@@ -193,15 +193,14 @@ describe('a session that couldn’t take up the changes waiting on its device (#
     expect(await outcome(session, unpublish(moved))).toBe('sent');
   });
 
-  it('refuses Sort by name for the folder whose order waits', async () => {
-    const session = await opened({ moves: false });
-    const sort = ({ ctx }: Opened, parentId: FolderId | null) =>
-      orderOperations.sortByName(ctx, { spaceId, parentId });
-    expect(await outcome(session, sort(session, folderId))).toBe('held');
-    expect(await outcome(session, sort(session, null))).toBe('sent');
-    // Where a move waiting goes can't be told: it may be to a place there (#1656).
-    const moving = await opened();
-    expect(await outcome(moving, sort(moving, null))).toBe('held');
+  it('refuses Sort by name while any change waits, as one may move something into place there', async () => {
+    const session = await opened();
+    const sort = (parentId: FolderId | null) =>
+      orderOperations.sortByName(session.ctx, { spaceId, parentId });
+    expect(await outcome(session, sort(folderId))).toBe('held');
+    expect(await outcome(session, sort(null))).toBe('held');
+    await session.store.queue.remove((await session.store.queue.list()).map((item) => item.name));
+    expect(await outcome(session, sort(folderId))).toBe('sent');
   });
 
   it('refuses Restore while a folder’s delete waits, which may take it again (#1656)', async () => {
@@ -214,23 +213,36 @@ describe('a session that couldn’t take up the changes waiting on its device (#
 
   it('refuses Publish to another space over a copy a waiting delete takes (#1656)', async () => {
     const session = await opened();
-    const over = (pageId: PageId | FolderId) =>
+    // With a file, whose download is what first reaches the server.
+    const photo = {
+      ...{ id: newId(AttachmentId), name: 'photo.jpg', mediaType: 'image/jpeg', size: 1 },
+      ...{ blobHash: 'hash', key: 'key' },
+    } as unknown as AttachmentRef;
+    const publish = (destination: object) =>
       publicationOperations.publishToSpace(session.ctx, {
         preview: {
           source: { spaceId, pageId: free },
-          destination: { spaceId, pageId, state: 'existing' },
-          sourceRevisionId: newId(RevisionId),
+          sourceAudience: 'published',
+          destination: { spaceId, ...destination },
           opened: {
-            opened: { kind: 'current', payload: newPayload({ title: 'Plan', markdown: 'ready' }) },
-            record: { protocol: 1 },
+            opened: {
+              kind: 'current',
+              payload: { ...newPayload({ title: 'Plan', markdown: '' }), attachments: [photo] },
+            },
           },
         } as unknown as publicationOperations.PublicationPreview,
-        attachmentIds: new Set(),
+        attachmentIds: new Set([photo.id]),
       });
+    const over = (pageId: PageId | FolderId) => publish({ state: 'existing', pageId });
     // One in the folder whose delete waits, and one a move waiting may put there.
     expect(await outcome(session, over(inside))).toBe('held');
     expect(await outcome(session, over(moved))).toBe('held');
-    expect(await outcome(session, over(free))).not.toBe('held');
+    expect(await outcome(session, over(free))).toBe('sent');
+    // One opened there whose first version never arrived, which no tree lists.
+    const pending = (parentId: FolderId) =>
+      publish({ state: 'pending', pageId: newId(PageId), parentId });
+    expect(await outcome(session, pending(going))).toBe('held');
+    expect(await outcome(session, pending(other))).toBe('sent');
   });
 
   it('refuses a reorder of the folder whose order waits, or of a page whose move does', async () => {

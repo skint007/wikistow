@@ -377,7 +377,8 @@ export async function publishToSpace(
   await refuseTaken(
     ctx,
     destination.spaceId,
-    destination.state === 'new' ? destination.parentId : destination.pageId,
+    // One never sent a version is in no tree yet: it goes where it was opened.
+    destination.state === 'existing' ? destination.pageId : destination.parentId,
   );
   const page = { spaceId: destination.spaceId, pageId: destination.pageId };
   const { value: original, repaired } = repairText(

@@ -32,20 +32,20 @@ const takes = (entry: QueueEntry): boolean =>
  * Whether `entry` holds back Sort by name of `parentId`, or the top of
  * `spaceId` for null: a change to the folder itself, as an order of it, or
  * a move to a place among what is in it, which gives it an order of its own
- * again. Not a move that stopped, which never goes again, nor one with no
- * place, which a folder sorted by name lists by name.
+ * again. Not a move that stopped, which never goes again, nor one into it
+ * with no place, which a folder sorted by name lists by name.
  */
 export const undoesSort = (
   entry: QueueEntry,
   spaceId: SpaceId,
   parentId: FolderId | null,
 ): boolean =>
-  entry.id === (parentId ?? spaceId) ||
-  (entry.kind === 'move' &&
-    entry.spaceId === spaceId &&
-    entry.parentId === parentId &&
-    entry.position != null &&
-    entry.failure === null);
+  !(entry.kind === 'move' && entry.failure !== null) &&
+  (entry.id === (parentId ?? spaceId) ||
+    (entry.kind === 'move' &&
+      entry.spaceId === spaceId &&
+      entry.parentId === parentId &&
+      entry.position != null));
 
 const treeOf = (ctx: ClientContext, spaceId: SpaceId) =>
   ctx.api.call(structureRoutes.tree, { params: { spaceId }, query: {} });
@@ -114,12 +114,13 @@ export async function refuseTaken(
   const going = new Set<string>(entries.filter(takes).map((entry) => entry.id));
   if (going.size === 0) return;
   const { folders, pages } = await treeOf(ctx, spaceId);
-  // Each place a node is in, on the server and once the moves waiting go:
-  // any of them deleted holds it, whichever moves are refused meanwhile.
+  // Each place a node is in, on the server and once what waits goes, in a
+  // folder made here too: any of them deleted holds it, whichever moves are
+  // refused meanwhile.
   const places = [
     ...[...folders, ...pages].map(({ id, parentId }) => ({ id: id as string, parentId })),
     ...entries.flatMap((entry) =>
-      entry.kind === 'move' && entry.failure === null
+      entry.kind === 'folder' || (entry.kind === 'move' && entry.failure === null)
         ? [{ id: entry.id as string, parentId: entry.parentId }]
         : [],
     ),
@@ -141,14 +142,9 @@ export async function refuseSort(
 ): Promise<void> {
   const entries = (await ctx.keptContent?.queue.entriesNow()) ?? [];
   if (entries.some((entry) => undoesSort(entry, spaceId, parentId))) throw new SendsFirst();
-  if (!ctx.heldChanges) return;
-  await ctx.heldChanges.refuse([parentId ?? spaceId]);
-  // Where a move waiting goes can't be told: it may be to a place in this folder.
-  const { folders, pages } = await treeOf(ctx, spaceId);
-  await ctx.heldChanges.refuse(
-    [...folders, ...pages].map((node) => node.id),
-    ['move'],
-  );
+  // Any of those may be a move to a place in this folder, even of something
+  // the server doesn't have yet, which no tree lists to ask about by name.
+  await ctx.heldChanges?.refuseAny();
 }
 
 /**

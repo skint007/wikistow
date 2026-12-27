@@ -857,6 +857,11 @@ export class HeldChanges {
     if (held) throw new ChangesHeld();
   }
 
+  /** Fails (`ChangesHeld`) while any change waits, for what one that can't be told from the others would undo. */
+  async refuseAny(): Promise<void> {
+    if ((await this.#names()).size > 0) throw new ChangesHeld();
+  }
+
   /**
    * `tree`, a space's as loaded, without what a waiting delete takes, as
    * `withQueued` shows it, so nobody goes on working in what then goes to the

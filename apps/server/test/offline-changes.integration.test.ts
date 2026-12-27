@@ -44,6 +44,7 @@ import {
   JoinId,
   LiveSessionId,
   pageRoutes,
+  publicationRoutes,
   publicLinkRoutes,
   sharingRoutes,
   structureRoutes,
@@ -4025,8 +4026,52 @@ describe('moves and publishes made offline', () => {
     const going = await spaces.createFolder(ctx, { spaceId: board, parentId: null, name: 'Bin' });
     await queue.delete({ spaceId: board, id: going, node: 'folder', name: 'Bin' });
     await publish(folder);
-    await queue.move({ spaceId: board, id: pageId, node: 'page', name: 'Plan', parentId: going });
+    const move = { spaceId: board, id: pageId, node: 'page' as const, name: 'Plan' };
+    await queue.move({ ...move, parentId: going });
     await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    // Into a folder made here, in the one deleted.
+    const made = await queue.newFolder({
+      spaceId: board,
+      parentId: going,
+      metadata: newFolderMetadata('Made here'),
+    });
+    await queue.move({ ...move, parentId: made.id });
+    await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+  });
+
+  it('hold a publication into another space sent again into a folder deleted since (#1656)', async () => {
+    const { ctx, person, queue, page } = await device();
+    const { revisionId } = await pages.publishPage(ctx, page);
+    const board = await spaces.createSpace(ctx, { name: 'Board' });
+    const folder = await spaces.createFolder(ctx, { spaceId: board, parentId: null, name: 'In' });
+    const preview = () =>
+      publications.previewPublication(ctx, {
+        source: page,
+        revisionId,
+        audience: 'published',
+        spaceId: board,
+        parentId: folder,
+      });
+    // Opened there, its first version never sent.
+    const send = publicationRoutes.send.path.split(':pageId')[1]!;
+    const dropping: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          if (at.startsWith('/api/publications/') && at.endsWith(send)) throw new TypeError('Lost');
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    const first = { preview: await preview(), attachmentIds: new Set<string>() };
+    await expect(publications.publishToSpace(dropping, first)).rejects.toThrow();
+    const again = { ...first, preview: await preview() };
+    expect(again.preview.destination.state).toBe('pending');
+    await queue.delete({ spaceId: board, id: folder, node: 'folder', name: 'In' });
+    await expect(publications.publishToSpace(ctx, again)).rejects.toMatchObject({
+      name: 'SendsFirst',
+    });
   });
 
   it('hold Restore while the delete of a folder in its space waits (#1656)', async () => {

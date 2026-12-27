@@ -58,6 +58,7 @@ const places = () => ({
  */
 export function knownMessage(error: unknown): string | undefined {
   if (typeof error === 'string') return textOf('auth', error);
+  if (error instanceof QueueReadFailed) return shellText('errors.queueUnread');
   if (error instanceof ChangesHeld) return shellText('errors.changesHeld');
   if (error instanceof SendsFirst) return shellText('availability.sendsFirst');
   if (typeof error === 'object' && error !== null && 'code' in error) {
