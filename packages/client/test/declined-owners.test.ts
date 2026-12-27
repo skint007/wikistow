@@ -16,10 +16,13 @@ const ALEX = 'alex' as IdentityId;
 type Answers = Record<string, 'names-the-key' | 'names-nobody' | Error>;
 
 /** Sam's key `new` was declined. The record accepts Alex in each space, and Sam's declined key in `accepted`. */
-function session(answers: Answers, accepted: string[] = []) {
+function session(answers: Answers, accepted: string[] = [], owners: IdentityId[] | Error = [SAM]) {
   const call = async (route: unknown, { params }: { params: { spaceId: string } }) => {
     const answer = answers[params.spaceId]!;
-    if (route === ownerRoutes.owners) return { owners: [{ identity: { id: SAM } }] };
+    if (route === ownerRoutes.owners) {
+      if (owners instanceof Error) throw owners;
+      return { owners: owners.map((id) => ({ identity: { id } })) };
+    }
     if (answer instanceof Error) throw answer;
     const named = {
       installationId: 'here',
@@ -83,6 +86,19 @@ describe('the spaces a declined key may still own', () => {
       expect(again[0]).toMatchObject({ addedBy: [ALEX], known: true });
     },
   );
+
+  it('doesn’t say who owns a space now by what it heard before', async () => {
+    const failing = new ApiError(502, 'unreadable-response', 'Bad Gateway');
+    // Removed there at first, then added again since.
+    const first = await declinedOwnerSpaces(session({ garden: 'names-the-key' }, [], [ME]), SAM);
+    expect(first[0]).toMatchObject({ owner: true, stillOwner: false });
+    const again = await declinedOwnerSpaces(
+      session({ garden: 'names-the-key' }, [], failing),
+      SAM,
+      first,
+    );
+    expect(again[0]).toMatchObject({ known: true, owner: null, stillOwner: null });
+  });
 
   it('leaves out a space the server says is gone or closed to this person', async () => {
     const spaces = await declinedOwnerSpaces(

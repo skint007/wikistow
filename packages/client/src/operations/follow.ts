@@ -300,8 +300,8 @@ export async function declinedOwnerSpaces(
       addedBy: [...new Set(naming.map((s) => s.signerId))],
       known: statements !== null,
       unchecked: false,
-      owner: served ? served.includes(ctx.identity.public.id) : (found?.owner ?? null),
-      stillOwner: served ? served.includes(id) : (found?.stillOwner ?? null),
+      owner: served && served.includes(ctx.identity.public.id),
+      stillOwner: served && served.includes(id),
     });
   }
   return out;

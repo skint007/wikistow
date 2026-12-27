@@ -357,18 +357,19 @@ function useSpaceNames(ctx: ClientContext, client: KeysLibrary, words: Words, wa
         return null;
       }
     };
-    // Each as it comes: one that takes long holds up no other's names.
+    // Each as it comes: one that takes long holds up no other's names. With
+    // no answer and none kept, the names shown stay.
     void client
       .loadSpaces(ctx)
-      .catch(() => kept()?.spaces ?? [])
+      .catch(() => kept()?.spaces)
       .then((read) => {
-        if (!over) setSpaces(read);
+        if (!over && read) setSpaces(read);
       });
     void client
       .sharedWithMe(ctx)
-      .catch(() => kept()?.shared ?? [])
+      .catch(() => kept()?.shared)
       .then((read) => {
-        if (!over) setShared(read);
+        if (!over && read) setShared(read);
       });
     return () => {
       over = true;
