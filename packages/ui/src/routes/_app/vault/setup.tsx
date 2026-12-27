@@ -20,6 +20,7 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../../../api';
 import { notSigningOut, openUnlessSigningOut } from '../../../auth/signing-out';
+import { meKeeper } from '../../../data/kept-store';
 import { i18n, textLocale, useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
@@ -170,7 +171,17 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
     try {
       await notSigningOut();
       // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
+      const keep = await meKeeper();
       await keepChangedWrapper(await registerVault(api, prepared));
+      // Who is signed in has a vault from now on. The answer that says so may
+      // come too late, as behind another tab's sign-out, and what's kept
+      // stands in for it, which would lead back here.
+      const me = queryClient.getQueryData(meQuery.queryKey);
+      if (me) {
+        const now = { ...me, identity: prepared.vault.identity.public };
+        queryClient.setQueryData(meQuery.queryKey, now);
+        await keep(now);
+      }
       const ctx = await startSession(prepared.vault);
       // Named in the language shown (English under the pseudo-language); it is
       // the person's own name from then on.

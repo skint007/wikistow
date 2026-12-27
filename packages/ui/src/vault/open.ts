@@ -99,12 +99,9 @@ export async function unlockWith(
 ) {
   const crypto = secret.kind === 'vault-key' ? inlineVaultCrypto : workerVaultCrypto;
   // Locked since `started` (say, signed out while this ran): nothing opens,
-  // and the keys it opened are overwritten with the staged ones.
+  // and the keys it opened are overwritten, but none another page staged since.
   const lockedSince = () => vaultStore.epoch() !== started;
-  const refused = () => {
-    vaultStore.dropStaged();
-    return new Error(sharingT()('vault.errors.lockedWhileOpening'));
-  };
+  const refused = () => new Error(sharingT()('vault.errors.lockedWhileOpening'));
   await notSigningOut();
   const content = await keptContent();
   // A wrapper of the same keyring, as after a passphrase change elsewhere,
@@ -128,15 +125,18 @@ export async function unlockWith(
       throw error;
     });
   const vault = vaultStore.stage(unlocked);
-  if (lockedSince()) throw refused();
+  if (lockedSince()) {
+    vaultStore.dropStaged(vault);
+    throw refused();
+  }
   // Never down from the keys this device last unlocked with, nor below keys
   // the directory showed replaced them (section 4.6).
   const judged = await judgeOpened(vault, { online: !opened.keptAt }).catch((error: unknown) => {
-    vaultStore.dropStaged();
+    vaultStore.dropStaged(vault);
     throw error;
   });
   if (judged !== 'ok') {
-    vaultStore.dropStaged();
+    vaultStore.dropStaged(vault);
     throw new KeysRefused(judged);
   }
   if (content && !opened.keptAt) await keepWrapper(content, opened);
@@ -152,7 +152,7 @@ export async function unlockWith(
     });
   } catch (error) {
     closeSession(ctx);
-    vaultStore.dropStaged();
+    vaultStore.dropStaged(vault);
     throw error;
   }
   await keepAnchor(vault.identity.public).catch(() => {});

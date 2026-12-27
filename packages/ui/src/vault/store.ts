@@ -144,8 +144,12 @@ export const vaultStore = {
     staged = vault;
     return vault;
   },
-  /** Zero staged keys that were never opened: the page that made them was left. */
-  dropStaged() {
+  /**
+   * Zero staged keys that were never opened: the page that made them was
+   * left. With `only`, those alone, not others staged since.
+   */
+  dropStaged(only?: UnlockedVault) {
+    if (only && staged !== only) return;
     if (staged) zeroVault(staged);
     staged = null;
   },

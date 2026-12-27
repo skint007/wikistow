@@ -16,11 +16,27 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 
 const SAM = '018f3f0a-0000-7000-8000-000000000001';
+const ME = {
+  account: {
+    id: SAM,
+    email: 'sam@example.com',
+    name: 'Sam',
+    role: 'user' as const,
+    theme: 'system' as const,
+    language: 'system' as const,
+    languageChosenAt: null,
+    avatar: null,
+  },
+  session: { createdAt: '2026-12-27T00:00:00.000Z' },
+  identity: null,
+};
 const pages = vi.hoisted(() => ({
   /** Setup's first space, made only when told to. */
   makeSpace: async () => {},
   /** The vault keys a new passphrase was asked for. */
   rewrapped: [] as Uint8Array[],
+  /** Before an unlock's session starts, as while the server answers. */
+  beforeSession: async () => {},
 }));
 // The person's vault, opened with any key, and a session that asks no server.
 vi.mock('@wikistow/client', async (original) => {
@@ -30,7 +46,13 @@ vi.mock('@wikistow/client', async (original) => {
       accountId: 'sam',
       vaultKey: new Uint8Array(32).fill(1),
       identity: {
-        public: { id: 'sam', keyVersion: 1 },
+        public: {
+          id: '018f3f0a-0000-7000-8000-000000000002',
+          kind: 'human',
+          keyVersion: 1,
+          boxPublicKey: 'A'.repeat(43),
+          signPublicKey: 'A'.repeat(43),
+        },
         boxSecretKey: new Uint8Array(32),
         signSecretKey: new Uint8Array(32),
       },
@@ -40,7 +62,10 @@ vi.mock('@wikistow/client', async (original) => {
     ...client,
     vaultWrapper: async () => ({ wrapper: { format: 1 }, version: 1, keptAt: 1 }),
     inlineVaultCrypto: { ...client.inlineVaultCrypto, unlock: async () => vault() },
-    openSession: async () => ({}),
+    openSession: async () => {
+      await pages.beforeSession();
+      return {};
+    },
     closeSession: () => {},
     keepWrapper: async () => {},
     replaceKeysOperations: { ...client.replaceKeysOperations, judgeUnlock: () => 'ok' },
@@ -62,7 +87,7 @@ vi.mock('@wikistow/client', async (original) => {
 const { meQuery } = await import('../src/api.ts');
 const { ReauthProvider } = await import('../src/auth/reauth.tsx');
 const { openUnlessSigningOut } = await import('../src/auth/signing-out.ts');
-const { forgetKept } = await import('../src/data/kept-store.ts');
+const { forgetKept, keptMe } = await import('../src/data/kept-store.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
 const { useSignOut } = await import('../src/shell/rail.tsx');
@@ -76,6 +101,7 @@ const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
   vaultStore.lock();
+  pages.beforeSession = async () => {};
   vi.restoreAllMocks();
   await forgetKept();
 });
@@ -89,6 +115,8 @@ async function mount(Page: ComponentType = () => null) {
   const asked = vi.fn();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    // Who is signed in is asked behind the sign-out, too late to be told.
+    if (url.pathname === '/api/me') throw new TypeError('No turn in time');
     if (url.pathname !== '/api/auth/sign-out') return Response.json({});
     asked();
     return new Promise((resolve) => (answer = resolve));
@@ -117,7 +145,7 @@ async function mount(Page: ComponentType = () => null) {
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queries.setQueryData(meQuery.queryKey, { account: { id: SAM, name: 'Sam' } } as never);
+  queries.setQueryData(meQuery.queryKey, ME);
   const container = document.createElement('div');
   document.body.append(container);
   const drawn = createRoot(container);
@@ -135,7 +163,7 @@ async function mount(Page: ComponentType = () => null) {
     container.remove();
   });
   const press = () => act(async () => container.querySelector('button')!.click());
-  return { container, press, asked, answer: (response: Response) => answer(response) };
+  return { queries, container, press, asked, answer: (response: Response) => answer(response) };
 }
 
 it('keeps the vault locked until the server answers, and a failed one lets it open', async () => {
@@ -205,11 +233,41 @@ it('waits for another tab opening its vault, rather than say it signs out', asyn
       return opening;
     });
   });
+  // The other tab's vault is open once this one has found the lock taken.
+  const request = navigator.locks.request.bind(navigator.locks);
+  const taken = vi.fn(() => opened());
+  vi.spyOn(navigator.locks, 'request').mockImplementation(((
+    name: string,
+    options: LockOptions,
+    work: (lock: Lock | null) => unknown,
+  ) =>
+    request(name, options, (lock) => {
+      if (!lock) taken();
+      return work(lock);
+    })) as typeof request);
   const open = vi.fn();
-  const here = openUnlessSigningOut(open);
-  opened();
-  await Promise.all([other, here]);
+  await openUnlessSigningOut(open);
+  await other;
+  expect(taken).toHaveBeenCalled();
   expect(open).toHaveBeenCalledOnce();
+});
+
+it('wipes only its own keys when refused, not those another page opened since', async () => {
+  let start: () => void = () => {};
+  const waiting = vi.fn(() => new Promise<void>((resolve) => (start = resolve)));
+  pages.beforeSession = waiting;
+  const unlocking = unlock().catch(vaultMessage);
+  await expect.poll(() => waiting.mock.calls.length).toBe(1);
+  // Left for recovery, which opened the vault with the recovery key.
+  const recovered = vaultStore.stage({
+    vaultKey: new Uint8Array(32).fill(1),
+    identity: { boxSecretKey: new Uint8Array(32), signSecretKey: new Uint8Array(32) },
+    retired: [],
+  } as unknown as UnlockedVault);
+  await signingOutElsewhere();
+  start();
+  expect(await unlocking).toContain('signing out');
+  expect(recovered.vaultKey).toEqual(new Uint8Array(32).fill(1));
 });
 
 /** Press the page's own button, its form filled in however the browser asks. */
@@ -224,16 +282,17 @@ it('leaves a vault set up during another tab’s sign-out locked', async () => {
   let made: () => void = () => {};
   const space = vi.fn(() => new Promise<void>((resolve) => (made = resolve)));
   pages.makeSpace = space;
-  const { container } = await mount(Setup.options.component as ComponentType);
+  const { queries, container } = await mount(Setup.options.component as ComponentType);
   await submit(container);
   await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
   await submit(container);
   await expect.poll(() => space.mock.calls.length).toBe(1);
   await signingOutElsewhere();
-  const invalidated = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
   await act(async () => made());
-  // Made all the same: who is signed in is read again, and the app goes on to unlock it.
-  await expect.poll(() => invalidated.mock.calls.length).toBeGreaterThan(0);
+  // It has a vault from now on, kept too, so the app goes on to unlock it, not back to setup.
+  await expect.poll(async () => (await keptMe())?.identity).toMatchObject({ kind: 'human' });
+  await expect.poll(() => queries.isFetching()).toBe(0);
+  expect(queries.getQueryData(meQuery.queryKey)?.identity).toMatchObject({ kind: 'human' });
   expect(vaultStore.get().status).toBe('locked');
 });
 
