@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { sameHref } from './same-href';
 import { Menu, Search } from 'lucide-react';
@@ -13,7 +13,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { meQuery } from '../api';
 import { onSignedOutElsewhere } from '../data/kept-store';
 import { OfflinePill, useShellShown } from './offline-pill';
 import { useOfflineChanges } from '../data/offline-changes';
@@ -37,6 +46,7 @@ import {
 import { lockVault, openSearch, requirementsHere, setTheme } from '../commands/ui-commands';
 import { Rail, UpdateDot, useSignOut } from './rail';
 import { useConfirmSession, useSessionConfirmed } from '../vault/confirm';
+import { signedInAs, typingLostSeen, useTypingLost } from '../vault/account-switch';
 import { signedOutElsewhere } from '../vault/other-tabs';
 import { useVault, vaultStore } from '../vault/store';
 import { UndoNotice } from '../page/undo-notice';
@@ -103,7 +113,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Search by meaning's vectors, made in the background where it is on
   // (ADR 0016): from what the word index holds, so offline too.
   useMeaningIndex(ctx);
+  const queryClient = useQueryClient();
   // Another tab signing out deletes what's kept: this one stops keeping first.
+  // Who is signed in is then read afresh, with nothing shown meanwhile, a
+  // recovery key among it (`AppLayout`); and so as another tab signs in as
+  // someone else (#1709).
   // Another tab replacing the keys locks this one, which holds the old keys,
   // as an idle lock does: what can be saved first is, and typing that can't
   // be keeps the tab open rather than go.
@@ -113,12 +127,19 @@ export function AppShell({ children }: { children: ReactNode }) {
         () => {
           signedOutElsewhere();
           vaultStore.lock();
+          void queryClient.resetQueries({ queryKey: meQuery.queryKey });
         },
         () => void vaultStore.requestLock(() => false, { forget: false }),
+        (accountId) => {
+          if (queryClient.getQueryData(meQuery.queryKey)?.account.id === accountId) return;
+          signedInAs(accountId);
+          void queryClient.resetQueries({ queryKey: meQuery.queryKey });
+        },
       ),
-    [],
+    [queryClient],
   );
   const { signOut, signOutHere, failed: signOutFailed } = useSignOut();
+  const typingLost = useTypingLost();
   // What plugins draw with the app's reader, inside the app's own providers.
   const plugins = useAppPlugins();
   const [reader] = useState(() => appReader(plugins.location));
@@ -330,6 +351,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             {vault.status === 'unlocked' && <UndoNotice ctx={vault.ctx} />}
             {vault.status === 'unlocked' && <OfflineChangesNote ctx={vault.ctx} />}
           </SpaceMoves>
+          <Dialog open={typingLost} onOpenChange={(open) => !open && typingLostSeen()}>
+            <DialogContent showCloseButton={false}>
+              <DialogHeader>
+                <DialogTitle>{t('appShell.typingLostTitle')}</DialogTitle>
+                <DialogDescription>{t('appShell.typingLost')}</DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button onClick={typingLostSeen}>{t('restore.ok')}</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           {signOutFailed && (
             <div
               role="alert"

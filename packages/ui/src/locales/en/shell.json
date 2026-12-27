@@ -5,7 +5,9 @@
     "search": "Search",
     "navigation": "Navigation",
     "signOutRefused": "Couldn’t sign out. Try again.",
-    "signOutGone": "Couldn’t reach the server to sign out, so the session there is still open. Try again."
+    "signOutGone": "Couldn’t reach the server to sign out, so the session there is still open. Try again.",
+    "typingLostTitle": "Someone else signed in",
+    "typingLost": "Someone else signed in to this browser in another tab. Some of what you typed or changed here wasn’t saved, and is gone."
   },
   "rail": {
     "label": "Spaces and navigation",

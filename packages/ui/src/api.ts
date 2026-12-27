@@ -14,7 +14,9 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
-import { forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
+import { keptMe, meKeeper } from './data/kept-store';
+import { signedInAs } from './vault/account-switch';
+import { vaultStore } from './vault/store';
 
 // How long a read waits for the answer's headers, and then for each part of
 // its body, before it counts as no answer (ADR 0009, decision 4): a home
@@ -220,6 +222,10 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
   return null;
 }
 
+// How many times who is signed in was asked. An answer to any but the last is
+// from before what asked again, such as someone else signing in (#1709).
+let asked = 0;
+
 /**
  * The signed-in account, or null when there is no usable session (signed
  * out, suspended, or email unverified). With no answer from the server, the
@@ -227,30 +233,53 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
  * 5). Any other failure, or no answer and none kept, throws, which `/_app`
  * shows as `SessionError`. Read in the session turn (`inMeTurn`), as it
  * renews the session: so it goes with the newest cookie, never the one a
- * request replacing the session is ending (#1143, #1182).
+ * request replacing the session is ending (#1143, #1182). Someone else's
+ * than the last locks the vault before anything takes it (`signedInAs`).
  */
 export const meQuery = queryOptions({
   queryKey: ['me'],
   queryFn: async (): Promise<MeAnswer | null> => {
     // Before the read, so a sign-out while it's under way refuses its answer
     // (#929, #951).
+    const asking = ++asked;
+    const last = () => asking === asked;
     const keep = await meKeeper();
     try {
       const me = await api.call(accountRoutes.me);
-      await keep(me);
+      if (last()) {
+        signedInAs(me.account.id);
+        await keep(me);
+      }
       return me;
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        await forgetKeptMe();
+        if (last()) await keep(null);
         return null;
       }
       const kept = noAnswer(error) ? await keptMe() : null;
-      if (kept) return kept;
-      throw error;
+      if (!kept) throw error;
+      if (last()) signedInAs(kept.account.id);
+      return kept;
     }
   },
   staleTime: 30_000,
 });
+
+/**
+ * After a sign-in here, before anything asks who that was: it may be someone
+ * else than the last, whose vault is still open where the page was never
+ * loaded again. That locks, and neither the last answer nor the one kept
+ * stands in for the server's if it can't be read now (#1709). The same
+ * person's vault opens again by the unlock their tab keeps.
+ */
+export async function signedInHere(queryClient: QueryClient): Promise<void> {
+  asked += 1;
+  vaultStore.lock({ forget: false });
+  await (
+    await meKeeper()
+  )(null);
+  await queryClient.resetQueries({ queryKey: meQuery.queryKey });
+}
 
 /**
  * `fetch` for a change stream (`watchTreeChanges`, `watchCommentChanges`).

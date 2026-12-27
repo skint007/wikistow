@@ -108,13 +108,16 @@ export function useDraftSession({
   // An idle lock's `ask` always says no, so it never loses either.
   useEffect(
     () =>
-      vaultStore.guardLock(async (ask) => {
-        if (session.isUploading() && !ask(said('draft.lockUploading'))) return false;
-        await session.flushSaves();
-        // In a live session, what can't be saved now is kept on this device, put back on the next join.
-        if (session.hasUnsaved()) await session.keepOnDevice();
-        return !session.hasUnsaved() || ask(said('draft.lockUnsaved'));
-      }),
+      vaultStore.guardLock(
+        async (ask) => {
+          if (session.isUploading() && !ask(said('draft.lockUploading'))) return false;
+          await session.flushSaves();
+          // In a live session, what can't be saved now is kept on this device, put back on the next join.
+          if (session.hasUnsaved()) await session.keepOnDevice();
+          return !session.hasUnsaved() || ask(said('draft.lockUnsaved'));
+        },
+        () => session.hasUnsaved() || session.isBusy(),
+      ),
     [session],
   );
 

@@ -10,6 +10,7 @@ import {
   keptStore,
   meKeeper,
   onSignedOutElsewhere,
+  whileKeptBy,
 } from '../src/data/kept-store.ts';
 
 afterEach(async () => {
@@ -308,4 +309,87 @@ it('takes queue turns again after a sign-out', async () => {
   await signedOutInAnotherTab();
   await store.queueExclusive(() => store.queue.write('e-next', new Uint8Array([4])));
   expect(await store.queue.read('e-next')).toEqual(new Uint8Array([4]));
+});
+
+it('tells the browser’s other tabs, and not itself, as someone else signs in (#1709)', async () => {
+  await signedIn();
+  const channel = new BroadcastChannel('wikistow-kept');
+  const said: string[] = [];
+  channel.onmessage = ({ data }) => said.push(data);
+  const here = vi.fn();
+  const elsewhere = vi.fn();
+  const stop = onSignedOutElsewhere(here, here, elsewhere);
+  try {
+    // The same person again, which is nothing to the others.
+    await signedIn({ ...ME, session: { createdAt: '2026-12-05T01:00:00.000Z' } });
+    await signedIn(OTHER);
+    await expect
+      .poll(() => said)
+      .toEqual([expect.stringMatching(new RegExp(`^signed-in \\S+ ${OTHER.account.id}$`))]);
+    // Another tab says so, heard after this tab's own.
+    channel.postMessage(`signed-in another ${ME.account.id}`);
+    await expect.poll(() => elsewhere.mock.calls).toEqual([[ME.account.id]]);
+    expect(here).not.toHaveBeenCalled();
+  } finally {
+    stop();
+    channel.close();
+  }
+});
+
+it('keeps for unlocking offline only what is of the person signed in (#1709)', async () => {
+  await signedIn();
+  const keep = vi.fn(async () => {});
+  await whileKeptBy(ME.account.id, keep);
+  expect(keep).toHaveBeenCalledOnce();
+  await signedIn(OTHER);
+  await whileKeptBy(ME.account.id, keep);
+  await forgetKept();
+  await whileKeptBy(OTHER.account.id, keep);
+  expect(keep).toHaveBeenCalledOnce();
+  expect(await keptHere()).toBe(false);
+});
+
+it('forgets the answer kept as its own session ends, never the next person’s (#1709)', async () => {
+  await signedIn();
+  await (
+    await meKeeper()
+  )(null);
+  expect(await keptMe()).toBeNull();
+  await forgetKept();
+  // Asked as nobody was signed in, and answered once someone was.
+  const ended = await meKeeper();
+  await signedIn(OTHER);
+  await ended(null);
+  expect(await keptMe()).toMatchObject({ account: { id: OTHER.account.id } });
+});
+
+it('goes on without keeping where whose it is can’t be read (#1709)', async () => {
+  await signedIn();
+  const keep = vi.fn(async () => {});
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => {
+    throw new Error('No storage');
+  });
+  await whileKeptBy(ME.account.id, keep);
+  expect(keep).not.toHaveBeenCalled();
+});
+
+it('doesn’t take its own sign-out for one in another tab (#1709)', async () => {
+  await signedIn();
+  const heard = vi.fn();
+  const stop = onSignedOutElsewhere(heard);
+  const other = new BroadcastChannel('wikistow-kept');
+  const said: unknown[] = [];
+  other.onmessage = ({ data }) => said.push(data);
+  try {
+    // Heard, it asks who is signed in again, as this tab is on its way to sign-in.
+    await forgetKept();
+    await expect.poll(() => said).toEqual(['signed-out']);
+    expect(heard).not.toHaveBeenCalled();
+    // Another tab's, heard after its own would have been.
+    other.postMessage('signed-out');
+    await expect.poll(() => heard.mock.calls.length).toBe(1);
+  } finally {
+    stop();
+    other.close();
+  }
 });

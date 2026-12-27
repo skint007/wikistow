@@ -95,7 +95,8 @@ vi.mock('@wikistow/client', async (original) => {
 const { meQuery } = await import('../src/api.ts');
 const { ReauthProvider } = await import('../src/auth/reauth.tsx');
 const { openUnlessSigningOut } = await import('../src/auth/signing-out.ts');
-const { forgetKept } = await import('../src/data/kept-store.ts');
+const { forgetKept, meKeeper } = await import('../src/data/kept-store.ts');
+const { signedInAs } = await import('../src/vault/account-switch.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
 const { useSignOut } = await import('../src/shell/rail.tsx');
@@ -161,6 +162,10 @@ async function mount(Page: ComponentType = () => null) {
     routeTree: root.addChildren([home, signIn, unlockPage]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
+  // What's kept is theirs, as the app sees to before any page of it.
+  await (
+    await meKeeper()
+  )(ME);
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(meQuery.queryKey, ME);
   const container = document.createElement('div');
@@ -599,4 +604,50 @@ it('lets it open while a page opened during the count saves', async () => {
   vaultStore.lock();
   await unlock();
   expect(vaultStore.get().status).toBe('unlocked');
+});
+
+it.each([
+  ['setup', Setup, pages.register],
+  ['recovery', Recover, pages.beforeRewrap],
+])(
+  'keeps nothing of %s over what is kept for someone signed in since (#1709)',
+  async (_, Page, sends) => {
+    const { container } = await mount(Page.options.component as ComponentType);
+    await submit(container);
+    await expect.poll(() => container.querySelector('#recovery-key')).toBeNull();
+    let answered: () => void = () => {};
+    sends.mockImplementationOnce(() => new Promise((resolve) => (answered = resolve)));
+    await submit(container);
+    await expect.poll(() => sends.mock.calls.length).toBe(1);
+    // In another tab, which this one hasn't heard.
+    const alex = { ...ME.account, id: '018f3f0a-0000-7000-8000-000000000009', name: 'Alex' };
+    await (
+      await meKeeper()
+    )({ ...ME, account: alex });
+    await act(async () => answered());
+    await expect.poll(() => vaultStore.get().status).toBe('unlocked');
+    expect(pages.keep).not.toHaveBeenCalled();
+  },
+);
+
+it('keeps the wrapper setup registered for unlocking offline', async () => {
+  const { container } = await mount(Setup.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  await submit(container);
+  await expect.poll(() => vaultStore.get().status).toBe('unlocked');
+  expect(pages.keep).toHaveBeenCalledOnce();
+});
+
+it('opens nothing of an unlock under way as someone else signs in (#1709)', async () => {
+  signedInAs(SAM);
+  let start: () => void = () => {};
+  const waiting = vi.fn(() => new Promise<void>((resolve) => (start = resolve)));
+  pages.beforeSession = waiting;
+  const unlocking = unlock().catch((error: unknown) => error);
+  await expect.poll(() => waiting.mock.calls.length).toBe(1);
+  signedInAs('018f3f0a-0000-7000-8000-000000000009');
+  start();
+  expect(await unlocking).toBeInstanceOf(Error);
+  expect(vaultStore.get().status).toBe('locked');
 });

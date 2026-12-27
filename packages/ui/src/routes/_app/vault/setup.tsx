@@ -20,6 +20,7 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../../../api';
 import { notSigningOut } from '../../../auth/signing-out';
+import { whileKeptBy } from '../../../data/kept-store';
 import { i18n, textLocale, useT } from '../../../i18n';
 import { noteVaultMade, useAskToUnlock } from '../../../vault/ask-to-unlock';
 import { vaultMessage } from '../../../vault/messages';
@@ -168,6 +169,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
     }
     setBusy(true);
     setError(null);
+    const { accountId } = prepared.vault;
     const wiped = () => !vaultStore.isStaged(prepared.vault);
     let registered = false;
     let opened = false;
@@ -180,7 +182,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         // Nothing is kept either: the answer may be to an account signed out since.
         if (wiped()) return;
         // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
-        await keepChangedWrapper(made);
+        await whileKeptBy(accountId, () => keepChangedWrapper(made));
         const ctx = await startSession(prepared.vault);
         if (wiped()) return closeSession(ctx);
         // Named in the language shown (English under the pseudo-language); it is
@@ -193,7 +195,9 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         vaultStore.unlock(ctx, prepared.vault);
         opened = true;
         // The keys this device last unlocked with (section 4.6).
-        await keepAnchor(prepared.vault.identity.public).catch(() => {});
+        await whileKeptBy(accountId, () => keepAnchor(prepared.vault.identity.public)).catch(
+          () => {},
+        );
         await noteVaultMade(queryClient, prepared.vault);
       });
       await (opened ? navigate({ to: '/' }) : askToUnlock());
