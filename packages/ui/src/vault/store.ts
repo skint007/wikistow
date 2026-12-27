@@ -147,6 +147,8 @@ export const vaultStore = {
     staged = vault;
     return vault;
   },
+  /** Whether `vault` is still the one staged: once dropped or replaced, its keys are zeroed. */
+  isStaged: (vault: UnlockedVault) => staged === vault,
   /**
    * Zero staged keys that were never opened: the page that made them was
    * left. With `only`, those alone, not others staged since.
