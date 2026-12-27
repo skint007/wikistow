@@ -1502,6 +1502,168 @@ describe('after replacing keys (section 4.6)', () => {
     });
   });
 
+  it('loses nothing when the keys are wiped at any step of sealing it again (#1693)', async () => {
+    const first = person();
+    const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+    const copyOf = (key: PrivateIdentity): PrivateIdentity => ({
+      public: key.public,
+      boxSecretKey: key.boxSecretKey.slice(),
+      signSecretKey: key.signSecretKey.slice(),
+    });
+    const spaceId = newId(SpaceId);
+    // As a session under the first key left it: a page kept, a change to it
+    // with a file, in doubt, a folder made offline, and a file's note.
+    const before = memoryKeptStore();
+    const server = fakeServer(first);
+    const { pageId, draft } = server.addPage(spaceId, 'Recipes');
+    const page = { spaceId, pageId };
+    const ctx = await session(first, before);
+    await keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    const queue = ctx.keptContent!.queue;
+    const file = { name: 'a.txt', mediaType: 'text/plain', bytes: utf8('Added offline') };
+    const ref = await queue.attach(page, file);
+    await queue.attach(page, { ...file, bytes: utf8('Never saved') });
+    await queue.reclaim();
+    const payload = {
+      ...newPayload({ title: 'Mine', markdown: 'Typed offline' }),
+      attachments: [ref],
+    };
+    await queue.saveDraft({
+      page,
+      basedOn: draft.revisionId,
+      region: { kind: 'owner' },
+      payload,
+      seen: null,
+      live: {
+        base: newPayload({ title: 'Mine', markdown: '' }),
+        typed: payload,
+        sessionId: LiveSessionId.parse('session-1'),
+        joinId: JoinId.parse('join-1'),
+        baseSeq: 0,
+        seq: 1,
+        putIn: null,
+      },
+      liveInDoubt: true,
+    });
+    const folder = await queue.newFolder({
+      spaceId,
+      parentId: null,
+      metadata: newFolderMetadata('Made offline'),
+    });
+
+    /** The run on a copy of that, its keys wiped as the store's `step`th call begins, or once it has ended. */
+    const wipedAt = async (step: number, when: 'before' | 'after') => {
+      const store = memoryKeptStore();
+      for (const kind of ['items', 'queue'] as const) {
+        for (const { name } of await before[kind].list()) {
+          await store[kind].write(name, (await before[kind].read(name))!);
+        }
+      }
+      const keys = [copyOf(second), copyOf(first)] as const;
+      const wipe = () => {
+        for (const key of keys) {
+          key.boxSecretKey.fill(0);
+          key.signSecretKey.fill(0);
+        }
+      };
+      let steps = 0;
+      const stepped =
+        <A extends unknown[], T>(call: (...args: A) => Promise<T>) =>
+        async (...args: A): Promise<T> => {
+          const now = ++steps === step;
+          if (now && when === 'before') wipe();
+          const done = await call(...args);
+          if (now && when === 'after') wipe();
+          return done;
+        };
+      const plain = { items: { ...store.items }, queue: { ...store.queue } };
+      for (const kind of ['items', 'queue'] as const) {
+        const { read, write, remove, list } = plain[kind];
+        Object.assign(store[kind], {
+          read: stepped(read),
+          write: stepped(write),
+          remove: stepped(remove),
+          list: stepped(list),
+        });
+      }
+      await keptOperations
+        .sealKeptAgain(store, { identity: keys[0], installationId, retired: [keys[1]] })
+        .catch(() => {});
+      for (const kind of ['items', 'queue'] as const) Object.assign(store[kind], plain[kind]);
+      return { store, ran: steps >= step };
+    };
+
+    let steps = 0;
+    for (const when of ['before', 'after'] as const) {
+      for (let step = 1; ; step += 1) {
+        const { store, ran } = await wipedAt(step, when);
+        if (!ran) break;
+        steps += 1;
+        const at = `wiped ${when} step ${step}`;
+        // The next session, whose keys are good.
+        await keptOperations.sealKeptAgain(store, {
+          identity: second,
+          installationId,
+          retired: [first],
+        });
+        const { keptContent: after } = await session(second, store);
+        const change = await after!.queue.entryNow(pageId);
+        expect(change?.payload, at).toEqual(payload);
+        expect(await after!.queue.inDoubt(change!), at).toBe(true);
+        expect(await after!.queue.blob(ref.blobHash), at).not.toBeNull();
+        expect(await after!.queue.entry(folder.id), at).toMatchObject({ kind: 'folder' });
+        expect(after!.hasVersion(draft.revisionId), at).toBe(true);
+        expect(await after!.blob(draft.blobHash), at).not.toBeNull();
+        // And no item is left that neither key opens, as one sealed with wiped keys.
+        const sealers = [first, second].map((identity) => keptSealer({ identity, installationId }));
+        for (const items of [store.items, store.queue]) {
+          for (const { name } of await items.list()) {
+            const sealed = (await items.read(name))!;
+            expect(
+              sealers.some((sealer) => sealer.open(name, sealed) !== null),
+              at,
+            ).toBe(true);
+          }
+        }
+      }
+    }
+    expect(steps).toBeGreaterThan(40);
+  });
+
+  it('counts a queued change that can’t be read afresh when the keys were wiped since (#1693)', async () => {
+    const first = person();
+    const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+    const store = memoryKeptStore();
+    const ctx = await session(first, store);
+    await ctx.keptContent!.keepList({
+      spaces: [],
+      order: { homeId: null, spaceIds: [] },
+      shared: [],
+    });
+    await ctx.keptContent!.queue.newFolder({
+      spaceId: newId(SpaceId),
+      parentId: null,
+      metadata: newFolderMetadata('Made offline'),
+    });
+    const { read } = store.queue;
+    const again = (identity: PrivateIdentity) =>
+      keptOperations.sealKeptAgain(store, { identity, installationId, retired: [first] });
+    const note = keptSealer({ identity: second, installationId }).name('unread changes');
+    store.queue.read = async () => {
+      throw new Error('Held by another program');
+    };
+    await expect(again(second)).rejects.toThrow('couldn’t be read');
+    expect(await store.items.read(note)).not.toBeNull();
+    // Read this time, but the keys are wiped by then.
+    const wiped = { ...second, boxSecretKey: second.boxSecretKey.slice() };
+    store.queue.read = async (name) => {
+      wiped.boxSecretKey.fill(0);
+      return read(name);
+    };
+    await again(wiped).catch(() => {});
+    expect(await store.items.read(note)).toBeNull();
+  });
+
   it('drops the earlier key’s notes of loose files, to note them afresh (#1049)', async () => {
     const store = memoryKeptStore();
     const id = IdentityId.parse('kept-person');

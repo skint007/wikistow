@@ -321,6 +321,10 @@ async function pagesUnderEarlier(
  * pages are still under an earlier key, a queued change that can't be read
  * stops the run before they move, as the keeper would let go of the version
  * it is based on (#1596), until it can't be read for good (`stillHeld`).
+ * The keys may be wiped at any step, as by a lock or leaving the unlock page.
+ * No seal works from then on (`KeysWiped`), so each old item may go only
+ * after its new one was sealed, or opened, later than all that was read for
+ * it: one that didn't open for wiped keys then never counts as damaged (#1693).
  */
 export async function sealKeptAgain(
   store: KeptStore,
@@ -338,6 +342,8 @@ export async function sealKeptAgain(
 ): Promise<void> {
   if (retired.length === 0) return;
   const to = keptSealer({ identity, installationId });
+  // Named at once, so it goes even if the keys are wiped meanwhile.
+  const noted = to.name(UNREAD);
   await store.exclusive(async () => {
     const sealedAgain = await indexOpens(store, to);
     // One listing for all that moves the pages, so what it leaves out never
@@ -350,7 +356,7 @@ export async function sealKeptAgain(
     const strict = await pagesUnderEarlier(store, listed, { installationId, retired });
     // How many of the passes couldn't read each change.
     const unread = new Map<string, number>();
-    const startAgain = () => store.items.remove([to.name(UNREAD)]).catch(() => {});
+    const startAgain = () => store.items.remove([noted]).catch(() => {});
     try {
       // Within the keeper's turn: a run still under way under the earlier key
       // reads what queued changes are based on as it writes each space, and
