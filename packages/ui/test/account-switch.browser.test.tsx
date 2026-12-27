@@ -233,6 +233,13 @@ it('locks once for each change of who is signed in', () => {
   expect(vaultStore.epoch()).toBe(before + 1);
 });
 
+/** Type `text` in the field `id`, as React hears it. */
+function type({ container }: Awaited<ReturnType<typeof mount>>, id: string, text: string) {
+  const input = container.querySelector<HTMLInputElement>(`#${id}`)!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 /** Wait for the page that says who is signed in can’t be read, and press Try again. */
 async function tryAgain({ container }: Awaited<ReturnType<typeof mount>>) {
   const button = () =>
@@ -285,18 +292,13 @@ it('keeps no vault open for whoever signs in in the same tab, where who that is 
   // Back to sign-in, with no page loaded.
   await act(async () => app.router.navigate({ to: '/sign-in' }));
   await expect.poll(() => app.container.querySelector('#password')).not.toBeNull();
-  const type = (id: string, text: string) => {
-    const input = app.container.querySelector<HTMLInputElement>(`#${id}`)!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  };
   app.server.me = async () => {
     throw new TypeError('Failed to fetch');
   };
   cleanups.push(() => connection.heard());
   await act(async () => {
-    type('email', 'alex@example.test');
-    type('password', 'a password');
+    type(app, 'email', 'alex@example.test');
+    type(app, 'password', 'a password');
   });
   await act(async () => app.container.querySelector('form')!.requestSubmit());
   await expect.poll(() => app.container.textContent).toContain('Try again');
@@ -321,4 +323,30 @@ it('counts a comment typed and not sent as unsaved', () => {
   expect(vaultStore.unsaved()).toBe(true);
   commentsStore.setUnsent('box', '');
   expect(vaultStore.unsaved()).toBe(false);
+});
+
+it('takes no one kept for a new server’s administrator, where who signed in can’t be read', async () => {
+  // As on a server set up again at an address this browser knew.
+  const app = await mount();
+  vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+    const { pathname } = new URL(
+      input instanceof Request ? input.url : String(input),
+      location.href,
+    );
+    if (pathname === '/api/me') throw new TypeError('Failed to fetch');
+    return Response.json({ user: {} });
+  });
+  cleanups.push(() => connection.heard());
+  app.queryClient.setQueryData(['installation'], { setup: true });
+  await act(async () => app.router.navigate({ to: '/setup' }));
+  await expect.poll(() => app.container.querySelector('#confirm')).not.toBeNull();
+  await act(async () => {
+    type(app, 'name', 'Alex');
+    type(app, 'email', 'alex@example.test');
+    type(app, 'password', 'a long enough password');
+    type(app, 'confirm', 'a long enough password');
+  });
+  await act(async () => app.container.querySelector('form')!.requestSubmit());
+  await expect.poll(() => app.container.textContent).toContain('Try again');
+  expect(app.queryClient.getQueryData(meQuery.queryKey)).toBeUndefined();
 });

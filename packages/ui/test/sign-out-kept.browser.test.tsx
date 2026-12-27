@@ -372,3 +372,24 @@ it('goes on without keeping where whose it is can’t be read (#1709)', async ()
   await whileKeptBy(ME.account.id, keep);
   expect(keep).not.toHaveBeenCalled();
 });
+
+it('doesn’t take its own sign-out for one in another tab (#1709)', async () => {
+  await signedIn();
+  const heard = vi.fn();
+  const stop = onSignedOutElsewhere(heard);
+  const other = new BroadcastChannel('wikistow-kept');
+  const said: unknown[] = [];
+  other.onmessage = ({ data }) => said.push(data);
+  try {
+    // Heard, it asks who is signed in again, as this tab is on its way to sign-in.
+    await forgetKept();
+    await expect.poll(() => said).toEqual(['signed-out']);
+    expect(heard).not.toHaveBeenCalled();
+    // Another tab's, heard after its own would have been.
+    other.postMessage('signed-out');
+    await expect.poll(() => heard.mock.calls.length).toBe(1);
+  } finally {
+    stop();
+    other.close();
+  }
+});
