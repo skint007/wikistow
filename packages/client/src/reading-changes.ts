@@ -450,56 +450,85 @@ export async function flushChanges(
   }
 }
 
-// Each page's last flush, by page: a page's next flush starts once it has
-// settled, even from another queue, as one made on returning to the page
-// while the one left behind still saves.
-const flushing = new Map<string, Promise<unknown>>();
+/**
+ * A session's flushes under way. `flushing` has each page's last one, by
+ * page: a page's next flush starts once it has settled, even from another
+ * queue, as one made on returning to the page while the one left behind
+ * still saves. `leaving` has those started as pages were left, each until
+ * every batch it chains, the ones that start only once the one before has
+ * settled, is done.
+ */
+type Underway = { flushing: Map<string, Promise<unknown>>; leaving: Set<Promise<unknown>> };
+
+// By session, each only while it has any: one that never gets an answer
+// outlives its session, and holds up nothing of the next one's (#1654).
+const underway = new Map<object, Underway>();
+
+function underwayIn(session: object): Underway {
+  let own = underway.get(session);
+  if (!own) underway.set(session, (own = { flushing: new Map(), leaving: new Set() }));
+  return own;
+}
+
+/** Forgets `session` once nothing of it runs. */
+function settledIn(session: object, own: Underway) {
+  if (own.flushing.size === 0 && own.leaving.size === 0 && underway.get(session) === own) {
+    underway.delete(session);
+  }
+}
 
 /**
- * The page's flushes under way, from any queue, settled once all are: as
- * one the queue left behind still saves when the person turns to the
- * draft. Undefined while none runs.
+ * The page's flushes under way in `session`, from any queue, settled once
+ * all are: as one the queue left behind still saves when the person turns
+ * to the draft. Undefined while none runs.
  */
-export const pageFlushing = (pageId: string): Promise<unknown> | undefined => flushing.get(pageId);
-
-// The flushes started as pages were left, each until every batch it
-// chains, the ones that start only once the one before has settled, is done.
-const leaving = new Set<Promise<unknown>>();
+export const pageFlushing = (session: object, pageId: string): Promise<unknown> | undefined =>
+  underway.get(session)?.flushing.get(pageId);
 
 /** `work`, a queue's flush as its page is left, held among those `flushesUnderway` waits for until it settles. */
-export function holding<T>(work: Promise<T>): Promise<T> {
-  leaving.add(work);
-  const done = () => void leaving.delete(work);
+export function holding<T>(session: object, work: Promise<T>): Promise<T> {
+  const own = underwayIn(session);
+  own.leaving.add(work);
+  const done = () => {
+    own.leaving.delete(work);
+    settledIn(session, own);
+  };
   work.then(done, done);
   return work;
 }
 
 /**
- * Every page's flushes under way, settled once none is, or null while none
- * runs: closing the app or locking the vault waits for them, the pages
- * left included, whose own guards went with them. A batch a flush chains
- * behind itself counts, as do flushes started meanwhile.
+ * Every page's flushes under way in `session`, settled once none is, or
+ * null while none runs: locking the vault waits for them, the pages left
+ * included, whose own guards went with them. A batch a flush chains behind
+ * itself counts, as do flushes started meanwhile. Without a session, every
+ * one's, as closing the app asks.
  */
-export function flushesUnderway(): Promise<void> | null {
-  if (flushing.size === 0 && leaving.size === 0) return null;
+export function flushesUnderway(session?: object): Promise<void> | null {
+  const now = () => {
+    const own = session ? underway.get(session) : undefined;
+    const all = session ? (own ? [own] : []) : [...underway.values()];
+    return all.flatMap(({ flushing, leaving }) => [...flushing.values(), ...leaving]);
+  };
+  const first = now();
+  if (first.length === 0) return null;
   return (async () => {
-    for (let all = [...flushing.values(), ...leaving]; all.length > 0;) {
-      await Promise.allSettled(all);
-      all = [...flushing.values(), ...leaving];
-    }
+    for (let all = first; all.length > 0; all = now()) await Promise.allSettled(all);
   })();
 }
 
-/** `flush` run after the page's flushes before it have settled. */
-export function inTurn<T>(pageId: string, flush: () => Promise<T>): Promise<T> {
-  const run = (flushing.get(pageId) ?? Promise.resolve()).then(flush);
+/** `flush` run after the page's flushes before it in `session` have settled. */
+export function inTurn<T>(session: object, pageId: string, flush: () => Promise<T>): Promise<T> {
+  const own = underwayIn(session);
+  const run = (own.flushing.get(pageId) ?? Promise.resolve()).then(flush);
   const settled = run.then(
     () => {},
     () => {},
   );
-  flushing.set(pageId, settled);
+  own.flushing.set(pageId, settled);
   void settled.then(() => {
-    if (flushing.get(pageId) === settled) flushing.delete(pageId);
+    if (own.flushing.get(pageId) === settled) own.flushing.delete(pageId);
+    settledIn(session, own);
   });
   return run;
 }

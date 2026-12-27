@@ -120,7 +120,7 @@ export function useReadingTicks({
     ctx,
     pageId,
     () =>
-      new PageTicks(pageId, reading, given, (now, changes, on) =>
+      new PageTicks(ctx, pageId, reading, given, (now, changes, on) =>
         flushOf({
           ctx: now.tools.ctx,
           page: { spaceId: now.spaceId, pageId },
@@ -260,7 +260,7 @@ export function useReadingTicks({
   // Turning to the draft saves what waits first: the draft, and what can
   // be done to it, wait until that's done, as the web's page waits.
   const [, flushed] = useReducer((n: number) => n + 1, 0);
-  const earlier = reading.pageFlushing(pageId);
+  const earlier = reading.pageFlushing(ctx, pageId);
   useEffect(() => {
     let live = true;
     void earlier?.then(() => live && flushed());
@@ -303,8 +303,10 @@ export function useReadingTicks({
 
 /**
  * The session's ticks: what waits on every page saved as the app leaves
- * the foreground; the queues and the texts kept for them gone as the
- * session ends, once its flushes have settled, and as the next starts.
+ * the foreground; the queues gone as the session ends, so the next one's
+ * lock never waits for a save of this one's the server doesn't answer
+ * (#1654); the texts kept for them gone once its flushes have settled, and
+ * as the next starts.
  */
 export function useTicksSession(session: object, reading: ReadingLibrary): void {
   useEffect(() => {
@@ -314,10 +316,10 @@ export function useTicksSession(session: object, reading: ReadingLibrary): void 
     });
     return () => {
       app.remove();
-      void (reading.flushesUnderway() ?? Promise.resolve()).finally(() => {
-        forgetPageTicks(session);
-        forgetReading(reading);
-      });
+      forgetPageTicks(session);
+      void (reading.flushesUnderway(session) ?? Promise.resolve()).finally(() =>
+        forgetReading(reading),
+      );
     };
   }, [session, reading]);
 }

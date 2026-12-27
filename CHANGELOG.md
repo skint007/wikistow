@@ -4,7 +4,17 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- A task ticked just before signing out, whose save the server never answered, no longer keeps the vault from locking after the next sign-in.
+
 ### Changes
+
+#### App
+
+- A lock, a page's next save and its draft wait only for the saves of the session they belong to, in the web, desktop and phone apps. (#PRNUM)
 
 #### Releases and packaging
 

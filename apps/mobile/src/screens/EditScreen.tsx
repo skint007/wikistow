@@ -174,7 +174,7 @@ async function prepare(
   const { ctx, library } = tools;
   // What was ticked while reading the page saved first, as the web's draft
   // waits for it (#1251): the draft opens on top of it, never under it.
-  await readingSettled(pageId, library.reading, opening);
+  await readingSettled(ctx, pageId, library.reading, opening);
   // As the page's screen asks (`pageInfo`): what the server answers of
   // access to it is followed at once, in what's kept too, and a move found.
   const found = await pageInfo(tools, spaceId, pageId);
