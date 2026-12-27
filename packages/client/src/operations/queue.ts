@@ -1360,9 +1360,18 @@ export class OfflineQueue {
    * (`QueueReadFailed`), never counting as none.
    */
   async movesWaiting(spaceId: SpaceId): Promise<boolean> {
-    return (await this.#entries({ listed: await this.#listNow() })).some(
+    return (await this.entriesNow()).some(
       (entry) => entry.kind === 'move' && entry.spaceId === spaceId && entry.failure === null,
     );
+  }
+
+  /**
+   * Every entry, in the order made, for a decision that writes on what it
+   * finds, as `waitingNow` is for one item: an entry that can't be read for
+   * now, or a queue that can't be listed, fails it (`QueueReadFailed`).
+   */
+  async entriesNow(): Promise<QueueEntry[]> {
+    return this.#entries({ listed: await this.#listNow() });
   }
 
   // The entry under `key`, or null.

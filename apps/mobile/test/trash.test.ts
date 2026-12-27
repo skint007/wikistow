@@ -1,3 +1,4 @@
+import { SendsFirst } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
 import { doneText, refusalText, restoreProblem, trashRows } from '../src/trash.ts';
@@ -118,5 +119,7 @@ describe('refusalText', () => {
     );
     expect(refusalText(new ApiError(500, 'internal', 'down'), [], words)).toBeNull();
     expect(refusalText(new Error('no answer'), [], words)).toBeNull();
+    // Refused on this phone, for a delete waiting that would take it again (#1656).
+    expect(refusalText(new SendsFirst(), [], words)).toBe(words.pagePublish.sendsFirst);
   });
 });

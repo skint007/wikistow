@@ -73,6 +73,8 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
     cache.set(key, found);
     return found;
   };
+  const sortWaits = (parentId: FolderId | null) =>
+    entries.some((entry) => tools.library.manage.undoesSort(entry, spaceId, parentId));
   const workOut = (target: Target): Offered[] => {
     if (!tree) return [];
     const unnamed = unnamedIn(tools);
@@ -89,16 +91,7 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
               action: 'sortByName',
               // A reorder of the top waiting here goes first: sorted on the
               // server before it, it would put the old order back on landing.
-              held: offline
-                ? 'needsConnection'
-                : entries.some(
-                      (entry) =>
-                        entry.kind === 'order' &&
-                        entry.spaceId === spaceId &&
-                        (entry as { parentId?: string | null }).parentId === null,
-                    )
-                  ? 'sendsFirst'
-                  : null,
+              held: offline ? 'needsConnection' : sortWaits(null) ? 'sendsFirst' : null,
             },
           ]
         : transfers;
@@ -118,6 +111,7 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
             ? shownChildren(tree, acting.id as FolderId, tools.library, unnamed)
             : [],
         waiting: (id) => waitingFor(entries, id),
+        sortWaits: acting.kind === 'folder' && sortWaits(acting.id as FolderId),
         offline,
         // Delete only once what waits here is known: it decides what goes for good.
         deleter: owner && queue.data !== undefined,

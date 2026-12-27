@@ -3,6 +3,7 @@
 // who sees the folder sees it, and anyone who can edit there changes it.
 import { structureRoutes, type FolderId, type Position, type SpaceId } from '@wikistow/contracts';
 import { hasOwnOrder, positionsFor, type PositionWrite } from '../positions.ts';
+import { refuseSort } from './held.ts';
 import type { ClientContext } from './session.ts';
 
 /**
@@ -47,12 +48,15 @@ export async function refusePlacing(
   );
 }
 
-/** Sort by name: everything in `parentId`, or at the top, lists by name again. */
+/**
+ * Sort by name: everything in `parentId`, or at the top, lists by name
+ * again. Refused while a change waits that would undo it (`refuseSort`).
+ */
 export async function sortByName(
   ctx: ClientContext,
   { spaceId, parentId }: { spaceId: SpaceId; parentId: FolderId | null },
 ): Promise<void> {
-  await ctx.heldChanges?.refuse([parentId ?? spaceId]);
+  await refuseSort(ctx, spaceId, parentId);
   await ctx.api.call(structureRoutes.sortByName, { params: { spaceId }, body: { parentId } });
 }
 

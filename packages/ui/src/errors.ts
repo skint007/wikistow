@@ -4,6 +4,7 @@ import {
   keptOperations,
   PublishSending,
   QueueReadFailed,
+  SendsFirst,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { i18n } from './i18n';
@@ -58,6 +59,7 @@ const places = () => ({
 export function knownMessage(error: unknown): string | undefined {
   if (typeof error === 'string') return textOf('auth', error);
   if (error instanceof ChangesHeld) return shellText('errors.changesHeld');
+  if (error instanceof SendsFirst) return shellText('availability.sendsFirst');
   if (typeof error === 'object' && error !== null && 'code' in error) {
     return typeof error.code === 'string' ? textOf('auth', error.code) : undefined;
   }
@@ -76,6 +78,7 @@ export function errorMessage(error: unknown): string {
   if (error instanceof PublishSending) return shellText('errors.publishSending');
   if (error instanceof QueueReadFailed) return shellText('errors.queueUnread');
   if (error instanceof ChangesHeld) return shellText('errors.changesHeld');
+  if (error instanceof SendsFirst) return shellText('availability.sendsFirst');
   if (typeof error === 'object' && error !== null) {
     const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
     const known = code && textOf('auth', code);
