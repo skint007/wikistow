@@ -207,7 +207,16 @@ function FollowDialog({
       {/* Nor does a click outside it close it. */}
       <DialogContent dialogClassName="sm:max-w-lg" locked={busy} closesOnBackdrop={false}>
         {warnings !== null ? (
-          <DeclinedWarnings name={name} spaces={warnings} ctx={ctx} onDone={() => onDone(null)} />
+          <DeclinedWarnings
+            name={name}
+            spaces={warnings}
+            ctx={ctx}
+            busy={busy}
+            onCheckAgain={() =>
+              void run(async () => setWarnings(await followOperations.declinedOwnerSpaces(ctx, id)))
+            }
+            onDone={() => onDone(null)}
+          />
         ) : step === 'notice' ? (
           <>
             <DialogHeader>
@@ -306,18 +315,26 @@ function FocusOnOpen({ target }: { target: RefObject<HTMLElement | null> }) {
 
 // Where an owner accepted the declined key (protocol section 8.4, **An
 // owner's key the person declined**): the decline closes nothing there, so
-// the app says who accepted it and what the person can do.
-function DeclinedWarnings({
+// the app says who accepted it and what the person can do. And which spaces
+// it couldn't check, with Try again (#1349).
+export function DeclinedWarnings({
   name,
-  spaces,
+  spaces: found,
   ctx,
+  busy,
+  onCheckAgain,
   onDone,
 }: {
   name: string;
   spaces: readonly followOperations.DeclinedOwnerSpace[];
   ctx: ClientContext;
+  /** Checking again, or taking up the decline just made. */
+  busy: boolean;
+  onCheckAgain: () => void;
   onDone: () => void;
 }) {
+  const spaces = found.filter((space) => !space.unchecked);
+  const unchecked = found.filter((space) => space.unchecked);
   const { t } = useT('sharing');
   const spaceNames = useSpaceNames();
   const spaceName = (spaceId: string) =>
@@ -392,7 +409,29 @@ function DeclinedWarnings({
           ))}
         </ul>
       )}
+      {unchecked.length > 0 && (
+        <p className="text-sm">
+          <Trans
+            t={t}
+            i18nKey="follow.notChecked"
+            components={{
+              names: (
+                <Nodes
+                  nodes={listedIn(
+                    unchecked.map(({ spaceId }) => <Name key={spaceId}>{spaceName(spaceId)}</Name>),
+                  )}
+                />
+              ),
+            }}
+          />
+        </p>
+      )}
       <DialogFooter>
+        {unchecked.length > 0 && (
+          <Button variant="outline" disabled={busy} onClick={onCheckAgain}>
+            {t('common.tryAgain')}
+          </Button>
+        )}
         <Button onClick={onDone}>{t('follow.done')}</Button>
       </DialogFooter>
     </>

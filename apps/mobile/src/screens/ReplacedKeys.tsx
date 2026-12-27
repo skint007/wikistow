@@ -322,7 +322,15 @@ function useDeclinedSpaces(
       over = true;
     };
   }, [ctx, client, id, spaces, tries]);
-  return { spaces, failed, retry: () => setTries((count) => count + 1) };
+  return {
+    spaces,
+    failed,
+    /** Read them again, after a failure or for those that couldn't be checked. */
+    retry: () => {
+      setSpaces(null);
+      setTries((count) => count + 1);
+    },
+  };
 }
 
 /** The spaces' names, for the warnings: read once, without them a space is named as unknown. */
@@ -389,9 +397,13 @@ function DeclinedWarnings({
 }) {
   const styles = useStyles();
   const w = words.replacedKeys;
-  const { spaces, failed, retry } = useDeclinedSpaces(ctx, client, id, found);
+  const { spaces: all, failed, retry } = useDeclinedSpaces(ctx, client, id, found);
+  const spaces = all && all.filter((space) => !space.unchecked);
+  // Those the app couldn't check (#1349): until it can, the warnings stay owed.
+  const unchecked = (all ?? []).filter((space) => space.unchecked);
+  const finish = all === null || unchecked.length > 0 ? onLater : onDone;
   const openMembers = useOpenMembers();
-  const names = useSpaceNames(ctx, client, (spaces?.length ?? 0) > 0);
+  const names = useSpaceNames(ctx, client, (all?.length ?? 0) > 0);
   const spaceName = (spaceId: string) => {
     const metadata = names?.find((space) => space.id === spaceId)?.metadata ?? null;
     const named = metadata && openedName(metadata);
@@ -448,17 +460,32 @@ function DeclinedWarnings({
                   quiet
                   label={w.openPeople}
                   onPress={() => {
-                    onDone();
+                    finish();
                     openMembers(space.spaceId);
                   }}
                 />
               )}
             </View>
           ))}
+          {unchecked.length > 0 && (
+            <>
+              <Text testID="declined-unchecked" style={styles.body}>
+                {filled(w.notChecked, {
+                  names: unchecked.map((space) => spaceName(space.spaceId)).join(', '),
+                })}
+              </Text>
+              <Button
+                testID="declined-check-again"
+                quiet
+                label={words.replaceKeys.retry}
+                onPress={retry}
+              />
+            </>
+          )}
         </>
       )}
-      {/* Seen only once they could be read: until then they stay owed. */}
-      <Button testID="follow-done" label={w.done} onPress={spaces === null ? onLater : onDone} />
+      {/* Seen only once all of them could be read: until then they stay owed. */}
+      <Button testID="follow-done" label={w.done} onPress={finish} />
     </>
   );
 }

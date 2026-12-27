@@ -353,6 +353,7 @@
     "declinedAboutSpaces": "This app shares nothing new with either of their keys now. But in the spaces below an owner accepted the key you declined, so it may read what anyone saves there, until an owner removes that person. People and owners it brought in, whom other owners accepted, may stay.",
     "spacesLabel": "Spaces where an owner accepted the key",
     "unknownAdder": "The server didn’t say which owner accepted it; try again later to see.",
+    "notChecked": "This app couldn’t check whether an owner accepted that key in these spaces: <names/>.",
     "acceptedBy": "Accepted by <names/>.",
     "firstSeen": "This app took that key as the space’s owner when it first saw the space.",
     "noLongerOwner": "<name/> was an owner there when this app accepted the key; the server no longer lists them as one.",

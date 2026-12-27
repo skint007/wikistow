@@ -215,16 +215,28 @@ export type DeclinedOwnerSpace = {
   addedBy: IdentityId[];
   /** Whether the server's statements could be read, so `addedBy` is the whole list. */
   known: boolean;
+  /**
+   * They couldn't be read, and the record alone doesn't say an owner
+   * accepted a declined key there: whether one did isn't known (#1349).
+   */
+  unchecked: boolean;
   /** Whether the server lists this person as an owner there, who can remove them, then leave; null when it couldn't say. */
   owner: boolean | null;
   /** Whether the server still lists the declined person as an owner there; null when it couldn't say. */
   stillOwner: boolean | null;
 };
 
+// The server's word that a space is gone, or closed to this person, who
+// saves nothing there any more: an answer, not a failure to read.
+const closed = (error: unknown) =>
+  error instanceof ApiError && (error.code === 'not-found' || error.code === 'forbidden');
+
 /**
  * The spaces where the record accepts a key of `id` it removed as an
  * owner, or where an owner it accepts there names one in a statement the
- * server serves, as a co-owner's add after this device last looked.
+ * server serves, as a co-owner's add after this device last looked. And
+ * those where that couldn't be told, as the statements couldn't be read
+ * (`unchecked`), so the warning is never taken for complete.
  */
 export async function declinedOwnerSpaces(
   ctx: ClientContext,
@@ -238,11 +250,13 @@ export async function declinedOwnerSpaces(
     const accepted = entry.owners.some((o) => o.id === id && removed.has(o.keyHash));
     // Signers the record accepted there, even ones this person removed since.
     const owners = new Set<string>(entry.owners.map((o) => o.id));
+    let unread = false;
     const statements = await ctx.api
       .call(ownerRoutes.statements, { params: { spaceId: entry.spaceId } })
       .then((answer) => answer.statements)
       .catch((error: unknown) => {
         if (!notFollowed(error)) throw error;
+        unread = !closed(error);
         return null;
       });
     const naming = (statements ?? []).filter(
@@ -253,7 +267,20 @@ export async function declinedOwnerSpaces(
         removed.has(s.owner.keyHash) &&
         owners.has(s.signerId),
     );
-    if (!accepted && naming.length === 0) continue;
+    if (!accepted && naming.length === 0) {
+      if (unread) {
+        const { spaceId } = entry;
+        out.push({
+          spaceId,
+          addedBy: [],
+          known: false,
+          unchecked: true,
+          owner: null,
+          stillOwner: null,
+        });
+      }
+      continue;
+    }
     const served = await ctx.api
       .call(ownerRoutes.owners, { params: { spaceId: entry.spaceId } })
       .then((answer) => answer.owners.map((owner) => owner.identity.id as string))
@@ -265,6 +292,7 @@ export async function declinedOwnerSpaces(
       spaceId: entry.spaceId,
       addedBy: [...new Set(naming.map((s) => s.signerId))],
       known: statements !== null,
+      unchecked: false,
       owner: served && served.includes(ctx.identity.public.id),
       stillOwner: served && served.includes(id),
     });
