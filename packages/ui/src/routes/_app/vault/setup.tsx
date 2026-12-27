@@ -1,5 +1,6 @@
 import {
   AccountId,
+  closeSession,
   groupsTyped,
   MIN_PASSPHRASE,
   pickGroups,
@@ -18,12 +19,12 @@ import { submitData } from '@/components/form/submit';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api, meQuery } from '../../../api';
-import { notSigningOut } from '../../../auth/signing-out';
+import { notSigningOut, openUnlessSigningOut } from '../../../auth/signing-out';
 import { i18n, textLocale, useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
 import { confirmPassphrase } from '../../../vault/passphrase';
-import { vaultStore } from '../../../vault/store';
+import { useStaged, vaultStore } from '../../../vault/store';
 import { workerVaultCrypto } from '../../../vault/worker-crypto';
 
 export const Route = createFileRoute('/_app/vault/setup')({
@@ -98,7 +99,7 @@ export const readPassphrase = (form: FormData) =>
  * succeeds, so a retry sends the same one and the key shown stays valid.
  */
 function Setup() {
-  const [prepared, setPrepared] = useState<PreparedVault | null>(null);
+  const [prepared, setPrepared] = useStaged<PreparedVault>();
   return prepared ? (
     <SaveRecoveryKey prepared={prepared} />
   ) : (
@@ -106,7 +107,11 @@ function Setup() {
   );
 }
 
-function ChoosePassphrase({ onPrepared }: { onPrepared: (prepared: PreparedVault) => void }) {
+function ChoosePassphrase({
+  onPrepared,
+}: {
+  onPrepared: (prepared: PreparedVault, at: number) => void;
+}) {
   const { t } = useT('routes');
   const { data: me } = useQuery(meQuery);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +129,7 @@ function ChoosePassphrase({ onPrepared }: { onPrepared: (prepared: PreparedVault
         passphrase: passphrase.value,
       });
       vaultStore.stage(prepared.vault);
-      onPrepared(prepared);
+      onPrepared(prepared, vaultStore.epoch());
     } catch (caught) {
       setError(vaultMessage(caught));
     } finally {
@@ -159,6 +164,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
     if (!groupsTyped(groups, asked, typed)) {
       return setError(t('vaultSetup.groupsDiffer'));
     }
+    const started = vaultStore.epoch();
     setBusy(true);
     setError(null);
     try {
@@ -172,7 +178,12 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         name: i18n.t('space.personal', { ns: 'routes', lng: textLocale() }),
         emoji: '🏠',
       });
-      vaultStore.unlock(ctx, prepared.vault);
+      // The vault is made by now. Where it can't open yet, or a lock meanwhile
+      // zeroed its keys, going on leads to the unlock page instead.
+      await openUnlessSigningOut(() => {
+        if (vaultStore.epoch() === started) vaultStore.unlock(ctx, prepared.vault);
+        else closeSession(ctx);
+      }).catch(() => closeSession(ctx));
       // The keys this device last unlocked with (section 4.6).
       await keepAnchor(prepared.vault.identity.public).catch(() => {});
       await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });

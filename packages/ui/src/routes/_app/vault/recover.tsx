@@ -12,9 +12,10 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
-import { notSigningOut } from '../../../auth/signing-out';
+import { notSigningOut, openUnlessSigningOut } from '../../../auth/signing-out';
 import { desktop } from '../../../desktop';
 import { useT } from '../../../i18n';
+import { sharingT } from '../../../sharing/text';
 import { vaultMessage } from '../../../vault/messages';
 import {
   judgeOpened,
@@ -23,7 +24,7 @@ import {
   KeysRefused,
   startSession,
 } from '../../../vault/open';
-import { vaultStore } from '../../../vault/store';
+import { useStaged, vaultStore } from '../../../vault/store';
 import { forgetInBrowser } from '../../../vault/tab-unlock';
 import { workerVaultCrypto } from '../../../vault/worker-crypto';
 import { PassphraseFields, readPassphrase } from './setup';
@@ -36,11 +37,11 @@ export const Route = createFileRoute('/_app/vault/recover')({
 
 /** Open the vault with the recovery key, then choose a new passphrase before going on. */
 function Recover() {
-  const [vault, setVault] = useState<UnlockedVault | null>(null);
+  const [vault, setVault] = useStaged<UnlockedVault>();
   return vault ? <NewPassphrase vault={vault} /> : <RecoveryKey onOpened={setVault} />;
 }
 
-function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault) => void }) {
+function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault, at: number) => void }) {
   const { t } = useT('routes');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,6 +58,7 @@ function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault) => void })
           secret: { kind: 'recovery-key', recoveryKey: recoveryKey.trim() },
         }),
       );
+      const at = vaultStore.epoch();
       // As an unlock is judged: never below the keys this device last
       // unlocked with, nor past them but by their chain (section 4.6).
       const judged = await judgeOpened(vault, { online: true }).catch((error: unknown) => {
@@ -67,7 +69,7 @@ function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault) => void })
         vaultStore.dropStaged();
         throw new KeysRefused(judged);
       }
-      onOpened(vault);
+      onOpened(vault, at);
     } catch (caught) {
       setError(vaultMessage(caught));
     } finally {
@@ -101,6 +103,7 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function submit(form: FormData) {
+    const started = vaultStore.epoch();
     setBusy(true);
     setError(null);
     try {
@@ -120,11 +123,15 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
       // A browser remembering the unlock asks for the new passphrase next visit.
       if (!desktop) await forgetInBrowser();
       const ctx = await startSession(vault);
-      await notSigningOut().catch((error: unknown) => {
+      await openUnlessSigningOut(() => {
+        // Locked meanwhile, which zeroed the keys: the page asks for the recovery key again.
+        if (vaultStore.epoch() !== started)
+          throw new Error(sharingT()('vault.errors.lockedWhileOpening'));
+        vaultStore.unlock(ctx, vault);
+      }).catch((error: unknown) => {
         closeSession(ctx);
         throw error;
       });
-      vaultStore.unlock(ctx, vault);
       await keepAnchor(vault.identity.public).catch(() => {});
       await navigate({ to: '/' });
     } catch (caught) {

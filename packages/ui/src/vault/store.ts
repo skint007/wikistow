@@ -1,6 +1,6 @@
 import { closeSession, type ClientContext, type UnlockedVault } from '@wikistow/client';
 import type { QueryClient } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { desktop } from '../desktop';
 import { forgetInTab, rememberInTab } from './tab-unlock';
 import { sharingT } from '../sharing/text';
@@ -254,4 +254,17 @@ export function useClient(): ClientContext {
   const current = useVault();
   if (current.status !== 'unlocked') throw new Error('The vault is locked');
   return current.ctx;
+}
+
+/**
+ * What a page holds with the keys it staged (`vaultStore.stage`) for its
+ * next step, and how to hold it: null again once a lock, as at a sign-out,
+ * has zeroed them, so the page asks for them again. `at` is the epoch the
+ * keys were staged in.
+ */
+export function useStaged<T>(): [T | null, (value: T, at: number) => void] {
+  const epoch = useSyncExternalStore(vaultStore.subscribe, vaultStore.epoch);
+  const [held, setHeld] = useState<{ value: T; at: number } | null>(null);
+  const hold = useCallback((value: T, at: number) => setHeld({ value, at }), []);
+  return [held?.at === epoch ? held.value : null, hold];
 }

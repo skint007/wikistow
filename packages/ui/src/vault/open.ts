@@ -18,7 +18,7 @@ import {
 import { noAnswer } from '@wikistow/client/api';
 import { vaultRoutes } from '@wikistow/contracts';
 import { api, quietApi } from '../api';
-import { notSigningOut } from '../auth/signing-out';
+import { notSigningOut, openUnlessSigningOut } from '../auth/signing-out';
 import { browserTrustMarks, keptStore, tellKeysReplaced } from '../data/kept-store';
 import { desktop } from '../desktop';
 import { forgetKeptUnlock, vaultStore } from './store';
@@ -145,15 +145,16 @@ export async function unlockWith(
   // The server answered the session but not the wrapper: what that skipped is checked now.
   if (opened.keptAt && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };
   try {
-    // One another tab began meanwhile, which locks nothing here.
-    await notSigningOut();
-    if (lockedSince()) throw refused();
+    // Another tab may have begun one meanwhile, which locks nothing here.
+    await openUnlessSigningOut(() => {
+      if (lockedSince()) throw refused();
+      vaultStore.unlock(ctx, vault);
+    });
   } catch (error) {
     closeSession(ctx);
     vaultStore.dropStaged();
     throw error;
   }
-  vaultStore.unlock(ctx, vault);
   await keepAnchor(vault.identity.public).catch(() => {});
   return vault;
 }

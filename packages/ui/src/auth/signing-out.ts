@@ -36,9 +36,32 @@ export class SigningOut extends Error {
   }
 }
 
-/** Throws `SigningOut` while any tab of this browser signs out. */
+/** Throws `SigningOut` while any tab of this browser signs out: asked before work that ends in `openUnlessSigningOut`. */
 export async function notSigningOut(): Promise<void> {
   const held = here > 0 ? [] : ((await locks()?.query())?.held ?? []);
   // Asked last, as this tab may have begun one meanwhile.
-  if (here > 0 || held.some(({ name }) => name === LOCK)) throw new SigningOut();
+  if (here > 0 || held.some(({ name, mode }) => name === LOCK && mode === 'shared')) {
+    throw new SigningOut();
+  }
+}
+
+/**
+ * Run `open`, which opens a vault, in one step with the check that no tab
+ * signs out: under the lock held alone, which a sign-out begun meanwhile
+ * waits for. `notSigningOut` alone says only how things were as it asked.
+ */
+export async function openUnlessSigningOut(open: () => void): Promise<void> {
+  for (;;) {
+    await notSigningOut();
+    const held = locks();
+    if (!held) return open();
+    const opened = await held.request(LOCK, { ifAvailable: true }, (lock) => {
+      if (!lock) return false;
+      if (here > 0) throw new SigningOut();
+      open();
+      return true;
+    });
+    if (opened) return;
+    // Held: by a sign-out, which the next check finds, or for the moment another tab's vault opens.
+  }
 }
