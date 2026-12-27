@@ -300,23 +300,19 @@ it('registers no vault while another tab signs out', async () => {
   expect(pages.register).toHaveBeenCalledOnce();
 });
 
-it('asks for the recovery key again after a sign-out that failed, as its lock zeroed the keys', async () => {
-  const { container, press, asked, answer } = await mount(
-    Recover.options.component as ComponentType,
-  );
+it('changes no passphrase in recovery while another tab signs out', async () => {
+  const { container } = await mount(Recover.options.component as ComponentType);
   await submit(container);
   await expect.poll(() => container.querySelector('#recovery-key')).toBeNull();
-  await press();
-  await expect.poll(() => asked.mock.calls.length).toBe(1);
-  await act(async () => answer(Response.json({ message: 'No' }, { status: 500 })));
-  await expect.poll(() => container.textContent).toContain('Not signed out');
-  expect(container.querySelector('#recovery-key')).not.toBeNull();
-  // Given again, the new passphrase is for the keys it opens.
+  const end = await signingOutElsewhere();
   await submit(container);
-  await expect.poll(() => container.querySelector('#recovery-key')).toBeNull();
+  await expect.poll(() => container.textContent).toContain('signing out');
+  expect(pages.rewrapped).toEqual([]);
+  // With the keys it holds still, once that has ended.
+  await end();
   await submit(container);
-  await expect.poll(() => pages.rewrapped).toEqual([new Uint8Array(32).fill(1)]);
   await expect.poll(() => vaultStore.get().status).toBe('unlocked');
+  expect(pages.rewrapped).toEqual([new Uint8Array(32).fill(1)]);
 });
 
 it('says so to the other tabs from before it counts what waits until it has ended', async () => {

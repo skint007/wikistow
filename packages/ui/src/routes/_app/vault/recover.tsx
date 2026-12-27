@@ -24,7 +24,7 @@ import {
   KeysRefused,
   startSession,
 } from '../../../vault/open';
-import { useStaged, vaultStore } from '../../../vault/store';
+import { vaultStore } from '../../../vault/store';
 import { forgetInBrowser } from '../../../vault/tab-unlock';
 import { workerVaultCrypto } from '../../../vault/worker-crypto';
 import { PassphraseFields, readPassphrase } from './setup';
@@ -37,11 +37,11 @@ export const Route = createFileRoute('/_app/vault/recover')({
 
 /** Open the vault with the recovery key, then choose a new passphrase before going on. */
 function Recover() {
-  const [vault, setVault] = useStaged<UnlockedVault>();
+  const [vault, setVault] = useState<UnlockedVault | null>(null);
   return vault ? <NewPassphrase vault={vault} /> : <RecoveryKey onOpened={setVault} />;
 }
 
-function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault, at: number) => void }) {
+function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault) => void }) {
   const { t } = useT('routes');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +58,6 @@ function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault, at: number
           secret: { kind: 'recovery-key', recoveryKey: recoveryKey.trim() },
         }),
       );
-      const at = vaultStore.epoch();
       // As an unlock is judged: never below the keys this device last
       // unlocked with, nor past them but by their chain (section 4.6).
       const judged = await judgeOpened(vault, { online: true }).catch((error: unknown) => {
@@ -69,7 +68,7 @@ function RecoveryKey({ onOpened }: { onOpened: (vault: UnlockedVault, at: number
         vaultStore.dropStaged();
         throw new KeysRefused(judged);
       }
-      onOpened(vault, at);
+      onOpened(vault);
     } catch (caught) {
       setError(vaultMessage(caught));
     } finally {
@@ -124,7 +123,7 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
       if (!desktop) await forgetInBrowser();
       const ctx = await startSession(vault);
       await openUnlessSigningOut(() => {
-        // Locked meanwhile, which zeroed the keys: the page asks for the recovery key again.
+        // Locked meanwhile, which zeroed the keys.
         if (vaultStore.epoch() !== started)
           throw new Error(sharingT()('vault.errors.lockedWhileOpening'));
         vaultStore.unlock(ctx, vault);
