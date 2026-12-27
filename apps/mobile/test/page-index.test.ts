@@ -387,4 +387,31 @@ describe('the phone’s search index and the changes waiting', () => {
       vi.useRealTimers();
     }
   });
+
+  it('reads them again after a failure, though an older read ends well after it (#1671)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { index, builds, reads, hold, fail, queue, shown } = queueing();
+      index.want();
+      builds[0]!(plain('built'));
+      await vi.advanceTimersByTimeAsync(0);
+      hold();
+      queue([]);
+      fail(true);
+      queue([]);
+      await vi.advanceTimersByTimeAsync(0);
+      reads[0]!(['a move']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown()).toBe('built but a move');
+      fail(false);
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_MS);
+      reads.at(-1)!(['a delete']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads.length).toBeGreaterThan(1);
+      expect(shown()).toBe('built but a delete');
+      index.end();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

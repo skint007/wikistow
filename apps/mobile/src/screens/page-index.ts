@@ -263,8 +263,11 @@ export class PhoneIndex {
       }, READ_AGAIN_MS);
       return;
     }
-    clearTimeout(this.#readAgain);
-    this.#readAgain = undefined;
+    // Not for a read since that failed, whose changes this one may lack.
+    if (read === this.#reads) {
+      clearTimeout(this.#readAgain);
+      this.#readAgain = undefined;
+    }
     this.#entriesRead = read;
     this.#entries = entries;
   }

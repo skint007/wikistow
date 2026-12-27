@@ -46,7 +46,7 @@ import { checkedNow, checkedUnder } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
 import { loadPlaces, pathText, placeKey } from './places';
-import { untilRead } from '../waiting-reads';
+import { onceListed } from '../waiting-reads';
 import { underTabBar } from './tab-bar';
 
 type Making = 'page' | 'folder' | 'template';
@@ -247,29 +247,6 @@ function MakeForm({
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
     let stop = () => {};
-    const take = (found: SharePlace[], home: SpaceId | null) => {
-      setPlaces(found);
-      // Only the home space's top, the person's own: never another place,
-      // as a shared folder others would read, without their choosing it.
-      const first = found.find((each) => each.spaceId === home && each.folderId === null);
-      // The home space's top is chosen first, once. A place chosen that
-      // is gone since, or listed under another path, is let go, for the
-      // person to choose again, never another chosen for them, which
-      // might be read by others.
-      if (!defaulted.current) {
-        if (first) defaulted.current = true;
-        if (chosenPath.current === null) {
-          choose(first ?? null);
-          return;
-        }
-      }
-      if (chosenPath.current === null) return;
-      const still = found.find((each) => placeKey(each) === chosenNow.current);
-      if (!still || pathText(still, words) !== chosenPath.current) {
-        choose(null);
-        setPlaceNote(words.newTab.placeChanged);
-      }
-    };
     void loadPlaces(toolsNow.current)
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
@@ -282,9 +259,28 @@ function MakeForm({
       .then(
         ({ places: found, home, unread }) => {
           if (!current()) return;
-          take(found, home);
-          // Without the changes waiting here, which couldn't be read: with them once they can.
-          if (unread) stop = untilRead(unread, (then) => current() && take(then, home));
+          if (unread) stop = onceListed(toolsNow.current.ctx, reloadPlaces);
+          setPlaces(found);
+          // Only the home space's top, the person's own: never another place,
+          // as a shared folder others would read, without their choosing it.
+          const first = found.find((each) => each.spaceId === home && each.folderId === null);
+          // The home space's top is chosen first, once. A place chosen that
+          // is gone since, or listed under another path, is let go, for the
+          // person to choose again, never another chosen for them, which
+          // might be read by others.
+          if (!defaulted.current) {
+            if (first) defaulted.current = true;
+            if (chosenPath.current === null) {
+              choose(first ?? null);
+              return;
+            }
+          }
+          if (chosenPath.current === null) return;
+          const still = found.find((each) => placeKey(each) === chosenNow.current);
+          if (!still || pathText(still, words) !== chosenPath.current) {
+            choose(null);
+            setPlaceNote(words.newTab.placeChanged);
+          }
         },
         (error: unknown) => {
           if (!current()) return;

@@ -11,8 +11,6 @@ import type { Words } from '../words';
 import { live, type PagesTools } from './PagesTab';
 import { homeSpace } from './WaitingChanges';
 
-type Changes = Awaited<ReturnType<typeof waitingOrLast>>['entries'];
-
 export const placeKey = (place: { spaceId: string; folderId: string | null }) =>
   `${place.spaceId}/${place.folderId ?? ''}`;
 
@@ -27,16 +25,13 @@ export const pathText = (place: SharePlace, words: Words) =>
  * from the server; else, or where it doesn't answer, as kept. A space of
  * their own whose tree the phone doesn't keep offers its top, if they
  * write there, and the server checks it once sent, as the clipper does.
- * `unread` where the changes waiting on this phone couldn't be listed, so
- * the places may be without some (#1671): it reads them again, and gives
- * the places with them, or null while they still can't be. The server isn't
- * asked again (`untilRead`).
+ * `unread`: the changes waiting on this phone couldn't be listed, so those
+ * last read stand in: whoever shows the places loads them again once they
+ * can (`onceListed`, #1671).
  */
-export async function loadPlaces(tools: PagesTools): Promise<{
-  places: SharePlace[];
-  home: SpaceId | null;
-  unread: (() => Promise<SharePlace[] | null>) | null;
-}> {
+export async function loadPlaces(
+  tools: PagesTools,
+): Promise<{ places: SharePlace[]; home: SpaceId | null; unread: boolean }> {
   const { ctx, library } = tools;
   const online = live(tools);
   const fromServer = async <T>(read: () => Promise<T>): Promise<T | null> =>
@@ -55,7 +50,14 @@ export async function loadPlaces(tools: PagesTools): Promise<{
   const spaces = (await fromServer(() => library.loadSpaces(ctx))) ?? kept?.spaces ?? [];
   const shared = (await fromServer(() => library.sharedWithMe(ctx))) ?? kept?.shared ?? [];
   const home = (await homeSpace(tools)) as SpaceId | null;
+  // The changes waiting on this phone, applied as the Pages tab's tree
+  // applies them (`withQueued`), so places are named and placed as it shows
+  // them: renamed, moved, or gone with a folder deleted here (#1241). Not
+  // folders made here, which the phone doesn't offer yet (#1292).
   const waiting = await waitingOrLast(ctx);
+  const changes = waiting.entries.filter(
+    (entry) => !(entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
+  );
   const ids = [
     ...new Set<SpaceId>([
       ...(home ? [home] : []),
@@ -64,7 +66,7 @@ export async function loadPlaces(tools: PagesTools): Promise<{
     ]),
   ];
   const lists = await Promise.all(
-    ids.map(async (spaceId): Promise<(changes: Changes) => SharePlace[]> => {
+    ids.map(async (spaceId): Promise<SharePlace[]> => {
       // What the server says of the space stands: only with no answer from
       // it is what's kept read, whose roles may be older.
       let tree: Awaited<ReturnType<typeof library.loadStructure>> | null = null;
@@ -73,55 +75,34 @@ export async function loadPlaces(tools: PagesTools): Promise<{
           tree = await library.loadStructure(ctx, spaceId);
         } catch (error) {
           if (signedOutError(error)) throw error;
-          if (!noWord(error)) return () => [];
+          if (!noWord(error)) return [];
         }
       }
       tree ??= await library.keptTree(ctx, spaceId).catch(() => null);
       if (!tree) {
         const own = spaces.find((each) => each.id === spaceId);
         const name = own ? openedName(own.metadata) : null;
-        const top: SharePlace[] =
-          own && name !== null && (own.role === 'editor' || own.role === 'owner')
-            ? [{ spaceId, folderId: null, path: [name] }]
-            : [];
-        return () => top;
+        return own && name !== null && (own.role === 'editor' || own.role === 'owner')
+          ? [{ spaceId, folderId: null, path: [name] }]
+          : [];
       }
-      const listed = (await ctx.heldChanges?.shown(tree)) ?? tree;
-      return (changes) => {
-        // Its folders only: the pages don't decide where a share can go.
-        const queued = library.withQueued(
-          { ...listed, pages: [] } as unknown as Tree,
-          spaceId,
-          changes,
-        );
-        return sharePlaces(spaceId, {
-          space: queued.space && {
-            role: queued.space.role,
-            name: openedName(queued.space.metadata),
-          },
-          shares: queued.shares,
-          folders: queued.folders.map((folder) => ({
-            id: folder.id as FolderId,
-            parentId: folder.parentId as FolderId | null,
-            name: openedName(folder.metadata),
-          })),
-        });
-      };
+      tree = (await ctx.heldChanges?.shown(tree)) ?? tree;
+      // Its folders only: the pages don't decide where a share can go.
+      const queued = library.withQueued(
+        { ...tree, pages: [] } as unknown as Tree,
+        spaceId,
+        changes,
+      );
+      return sharePlaces(spaceId, {
+        space: queued.space && { role: queued.space.role, name: openedName(queued.space.metadata) },
+        shares: queued.shares,
+        folders: queued.folders.map((folder) => ({
+          id: folder.id as FolderId,
+          parentId: folder.parentId as FolderId | null,
+          name: openedName(folder.metadata),
+        })),
+      });
     }),
   );
-  // The changes waiting on this phone, applied as the Pages tab's tree
-  // applies them (`withQueued`), so places are named and placed as it shows
-  // them: renamed, moved, or gone with a folder deleted here (#1241). Not
-  // folders made here, which the phone doesn't offer yet (#1292).
-  const laid = (entries: Changes) => {
-    const changes = entries.filter(
-      (entry) => !(entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
-    );
-    return lists.flatMap((places) => places(changes));
-  };
-  const again = async () => {
-    const now = await waitingOrLast(ctx);
-    return now.unread ? null : laid(now.entries);
-  };
-  return { places: laid(waiting.entries), home, unread: waiting.unread ? again : null };
+  return { places: lists.flat(), home, unread: waiting.unread };
 }

@@ -24,41 +24,47 @@ export const waitingQuery = (ctx: ClientContext) => ({
     query.state.status === 'error' ? READ_AGAIN_MS : (false as const),
 });
 
-// By the queue itself, so a list goes with its session.
-const last = new WeakMap<object, Entries>();
+// By the queue itself, so a list goes with its session, and by when its
+// read began, so an older one that ends later replaces none.
+const last = new WeakMap<object, { entries: Entries; read: number }>();
+let reads = 0;
 
 /** The changes waiting on this phone, or while they can't be listed, `unread` with those last read here. */
 export async function waitingOrLast(
   ctx: ClientContext,
 ): Promise<{ entries: Entries; unread: boolean }> {
   const queue = ctx.keptContent?.queue;
+  reads += 1;
+  const read = reads;
   try {
     const entries = await listed(ctx);
-    if (queue) last.set(queue, entries);
+    if (queue && (last.get(queue)?.read ?? 0) < read) last.set(queue, { entries, read });
     return { entries, unread: false };
   } catch {
-    return { entries: (queue && last.get(queue)) ?? [], unread: true };
+    return { entries: (queue && last.get(queue)?.entries) ?? [], unread: true };
   }
 }
 
 /**
- * Tries `read` every few seconds until it gives something, which `take`
- * gets once. Returns its end. A try that hangs holds up no other.
+ * Reads the changes waiting on this phone every few seconds until they can
+ * be listed, then runs `then`, once. Returns its end. A read that hangs
+ * holds up no other.
  */
-export function untilRead<T>(read: () => Promise<T | null>, take: (found: T) => void): () => void {
+export function onceListed(ctx: ClientContext, then: () => void): () => void {
   let ended = false;
   const stop = () => {
     ended = true;
     clearInterval(timer);
   };
   const timer = setInterval(() => {
-    void read()
-      .catch(() => null)
-      .then((found) => {
-        if (ended || found === null) return;
+    listed(ctx).then(
+      () => {
+        if (ended) return;
         stop();
-        take(found);
-      });
+        then();
+      },
+      () => {},
+    );
   }, READ_AGAIN_MS);
   return stop;
 }
