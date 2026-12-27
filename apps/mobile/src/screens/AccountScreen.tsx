@@ -361,18 +361,23 @@ export function AccountScreen({
       // Held from the press, so no change starts while the person is asked.
       const release = openChanges.holdForLeaving();
       if (!release) return;
+      // The server may end the session meanwhile, whose sign-out keeps what
+      // this one deletes, and another be signed in to (#1685).
+      const wanted = () => !over.current && !rescuing.current;
       void settleEdits(
+        wanted,
         () => askToDrop(words, words.edit.leaveUnsaved),
         // Changes waiting on this phone go with what's kept: asked first,
         // as the web asks, and before the editor lets go of its text.
         async () => {
           const waiting = await kept.changesNotSent();
+          if (!wanted()) return false;
           return (
             waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
           );
         },
       ).then(
-        (go) => (go ? signOut() : release()),
+        (go) => (go && wanted() ? signOut() : release()),
         () => release(),
       );
     },

@@ -209,10 +209,10 @@ describe('a page’s ticks, one queue for every visit', () => {
       asked += 1;
       return false;
     };
-    expect(await settleEdits(ask)).toBe(false);
+    expect(await settleEdits(() => true, ask)).toBe(false);
     expect(asked).toBe(1);
     await ticks.end(visit);
-    expect(await settleEdits(ask)).toBe(true);
+    expect(await settleEdits(() => true, ask)).toBe(true);
     expect(asked).toBe(1);
     ticks.forget();
   });
@@ -259,7 +259,12 @@ describe('the session’s pages', () => {
     // The session ends, as the server ended it, with the save still out.
     const ended = endTicks(session, reading);
     // The next one's lock goes on, and its editor opens the page.
-    expect(await settleEdits(async () => false)).toBe(true);
+    expect(
+      await settleEdits(
+        () => true,
+        async () => false,
+      ),
+    ).toBe(true);
     await readingSettled({}, 'page-n', reading);
     letGo();
     await Promise.all([leaving, ended]);
@@ -377,7 +382,10 @@ describe('round 3 cases', () => {
     a.ticks.focus(visitA);
     a.ticks.queue.add(sow, made());
     const letGo = a.holdFlushes();
-    const locking = settleEdits(async () => false);
+    const locking = settleEdits(
+      () => true,
+      async () => false,
+    );
     await letGo.started;
     // While the lock waits, the person opens another page and ticks it.
     const b = page('page-t2b');
