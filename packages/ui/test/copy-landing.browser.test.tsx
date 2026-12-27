@@ -47,12 +47,18 @@ const fake = vi.hoisted(() => ({
   given: null as string | null,
   /** Each write of an order: the places it gives. */
   written: [] as PositionWrite[][],
+  /** The place of each page, by the writes the server took. */
+  taken: {} as Record<string, string | null>,
   /** What writing the copy's own place fails with, if it does. */
   refusal: null as unknown,
+  /** What writing the others' places alone fails with, if it does. */
+  othersRefusal: null as unknown,
+  /** A page someone moved to another folder since. */
+  moved: null as string | null,
 }));
 const listed = (id: PageId) => ({
   id,
-  parentId: null,
+  parentId: fake.moved === id ? 'shed-folder' : null,
   position: id === COPY ? fake.given : null,
   title: null,
 });
@@ -102,7 +108,14 @@ vi.mock('@wikistow/client', async (importOriginal) => {
       ...actual.orderOperations,
       arrange: async (_ctx: unknown, { positions }: { positions: readonly PositionWrite[] }) => {
         fake.written.push([...positions]);
-        if (fake.refusal && positions.some((p) => p.nodeId === COPY)) throw fake.refusal;
+        const own = positions.some((p) => p.nodeId === COPY);
+        if (own && fake.refusal) throw fake.refusal;
+        if (!own && fake.othersRefusal) throw fake.othersRefusal;
+        // As the server: none of them, where one is somewhere else now.
+        if (positions.some((p) => p.nodeId === fake.moved)) {
+          throw new ApiError(409, 'stale-head', 'It moved');
+        }
+        for (const { nodeId, position } of positions) fake.taken[nodeId] = position;
       },
     },
   };
@@ -114,6 +127,8 @@ vi.mock(import('../src/data/offline-changes.ts'), async (actual) => ({
     order: async ({ positions }: { positions: PositionWrite[] }) =>
       void fake.queued.push(positions),
     deleteNode: async ({ nodeId }: { nodeId: string }) => {
+      // As the server: what is in the trash isn't there to delete.
+      if (fake.deleted.includes(nodeId)) throw new ApiError(404, 'not-found', 'Not found');
       fake.deleted.push(nodeId);
       fake.writtenBefore = fake.written.flat();
     },
@@ -153,6 +168,9 @@ beforeEach(() => {
     given: null,
     written: [],
     refusal: null,
+    taken: {},
+    othersRefusal: null,
+    moved: null,
   });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(spacesQuery(ctx).queryKey, []);
@@ -373,6 +391,42 @@ it('undoes a copy moved elsewhere since, whose place is refused', async () => {
   fake.refusal = new ApiError(409, 'stale-head', 'It moved');
   await undo();
   await pollActing(() => fake.deleted).toEqual([COPY]);
+});
+
+/** Load what Undo reads until `done`. */
+const loadedUntil = (done: () => boolean) =>
+  expect
+    .poll(async () => {
+      await loadsAnswer();
+      return done();
+    })
+    .toBe(true);
+
+it('goes on with putting the others back when Undo is pressed again after that failed (#1675)', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.othersRefusal = new ApiError(429, 'rate-limited', 'Too many requests');
+  await undo();
+  await loadedUntil(() => failure() !== undefined);
+  expect(fake.deleted).toEqual([COPY]);
+  fake.othersRefusal = null;
+  await undo();
+  await loadedUntil(() => fake.taken[BEANS] === null);
+  expect(fake.taken).toEqual({ [BEANS]: null, [PEAS]: null, [COPY]: null });
+  expect(failure()).toBeUndefined();
+  expect(fake.deleted).toEqual([COPY]);
+});
+
+it('puts back the others though one of them moved elsewhere since (#1675)', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.moved = PEAS;
+  await undo();
+  await loadedUntil(() => fake.taken[BEANS] === null);
+  expect(fake.taken[PEAS]).toEqual(expect.any(String));
+  expect(failure()).toBeUndefined();
 });
 
 it('says a copy that wasn’t made failed', async () => {

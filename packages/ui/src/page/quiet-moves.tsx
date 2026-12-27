@@ -626,6 +626,7 @@ export type Landed = {
  */
 export async function landWhereDropped(
   ctx: ClientContext,
+  queryClient: QueryClient,
   availability: Pick<ReturnType<typeof useAvailability>, 'offline' | 'waiting'>,
   {
     tree,
@@ -661,7 +662,23 @@ export async function landWhereDropped(
     });
   await write(others);
   const back = orderOperations.undoing(shown, others);
-  return { position: own.position, restore: () => write(back) };
+  const restore = async () => {
+    try {
+      await write(back);
+    } catch (caught) {
+      const refused =
+        caught instanceof ApiError && (caught.code === 'stale-head' || caught.code === 'not-found');
+      if (!refused) throw caught;
+      // The server takes all of them or none: one moved or deleted since has
+      // no place here to put back, so the rest go without it.
+      const now = await fetchLatest(queryClient, { ...treeQuery(ctx, spaceId), staleTime: 0 });
+      const here = new Set(childrenOf(now, parentId).map(({ node }) => node.id as string));
+      const left = back.filter(({ nodeId }) => here.has(nodeId));
+      if (left.length === back.length) throw caught;
+      await write(left);
+    }
+  };
+  return { position: own.position, restore };
 }
 
 /**
@@ -697,7 +714,7 @@ export async function landCopy(
     // Not listed, as in a tree kept for offline: it stays where the server put it.
     if (!copy) return undefined;
     const where = { tree, spaceId: made.spaceId, parentId };
-    const landed = await landWhereDropped(ctx, availability, {
+    const landed = await landWhereDropped(ctx, queryClient, availability, {
       ...where,
       nodeId: made.nodeId,
       before,
@@ -741,18 +758,26 @@ export async function landCopy(
   }
 }
 
-/** `undo`, then the order of the folder it went into as it was (`Landed`). */
-export const restoring = <U extends Undo | null>(undo: U, landed: Landed | undefined): U =>
-  undo && landed
-    ? ({
-        ...undo,
-        run: async () => {
-          await landed.clear?.();
-          await undo.run();
-          await landed.restore();
-        },
-      } as U)
-    : undo;
+/**
+ * `undo`, then the order of the folder it went into as it was (`Landed`).
+ * Pressed again after the order failed, it goes on from there: what it took
+ * back already can't be taken back twice (#1675).
+ */
+export function restoring<U extends Undo | null>(undo: U, landed: Landed | undefined): U {
+  if (!undo || !landed) return undo;
+  let undone = false;
+  return {
+    ...undo,
+    run: async () => {
+      if (!undone) {
+        await landed.clear?.();
+        await undo.run();
+        undone = true;
+      }
+      await landed.restore();
+    },
+  };
+}
 
 /** Run `work`; if it fails, put the folder's order back first (`Landed`). */
 export async function orRestore<T>(landed: Landed | undefined, work: () => Promise<T>) {
@@ -802,7 +827,7 @@ export function useQuietMove() {
       const route = moveRoute(tree, moving, to.place.parentId, availability);
       if (route.route === null)
         throw new MoveRefused(route.hint ?? i18n.t('notice.cantMoveNow', { ns: 'page' }));
-      const landed = await landWhereDropped(ctx, availability, {
+      const landed = await landWhereDropped(ctx, queryClient, availability, {
         tree,
         spaceId,
         nodeId: moving.id,

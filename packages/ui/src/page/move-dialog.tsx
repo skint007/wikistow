@@ -762,7 +762,7 @@ function MoveHere({
       setChanged(false);
       const back = { spaceId, moving, parentId: parentIn(tree, moving), position: node?.position };
       // Where it was dropped, if this is the place it was dropped on (#400).
-      const landed = await landWhereDropped(ctx, availability, {
+      const landed = await landWhereDropped(ctx, queryClient, availability, {
         tree,
         spaceId,
         nodeId: moving.id,
