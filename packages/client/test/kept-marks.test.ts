@@ -504,3 +504,17 @@ describe('after replacing keys (section 4.6)', () => {
       .toBe(7);
   });
 });
+
+it('keeps the marks as they were when the keys are wiped before a write (#1693)', async () => {
+  const b = browser();
+  const before = await KeptMarks.open(b.tab(), who);
+  await before.settle([], [{ spaceId, shareId, keyVersion: 7 }]);
+  const wiped = { ...identity, boxSecretKey: identity.boxSecretKey.slice() };
+  const file = b.tab();
+  const opening = await KeptMarks.open(file, { identity: wiped, installationId });
+  expect(opening.get(spaceId, shareId)).toBe(7);
+  // The session never opened, so nothing closed its marks.
+  wiped.boxSecretKey.fill(0);
+  await opening.settle([], [{ spaceId, shareId: other, keyVersion: 2 }]);
+  expect((await KeptMarks.open(b.tab(), who)).get(spaceId, shareId)).toBe(7);
+});

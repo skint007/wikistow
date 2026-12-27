@@ -8,6 +8,23 @@ import { sodium } from './sodium.ts';
 // opens them; `ad` binds them to what they belong to, such as the server
 // and the account. The bytes are a nonce, then the ciphertext.
 
+/** The keys asked for were overwritten, as by a lock or leaving the unlock page. */
+export class KeysWiped extends Error {
+  constructor() {
+    super('The vault locked: its keys were wiped');
+    this.name = 'KeysWiped';
+  }
+}
+
+/**
+ * Throws (`KeysWiped`) once `identity`'s keys were overwritten with zeroes.
+ * They are in one go, so what follows in the same step, waiting for nothing,
+ * has the keys whole.
+ */
+export function requireKeys(identity: PrivateIdentity): void {
+  if (identity.boxSecretKey.every((byte) => byte === 0)) throw new KeysWiped();
+}
+
 const deviceKey = (identity: PrivateIdentity, keyDomain: string) =>
   sodium.crypto_generichash(32, canonical(keyDomain, []), identity.boxSecretKey);
 
@@ -20,13 +37,18 @@ const deviceKey = (identity: PrivateIdentity, keyDomain: string) =>
 export const deviceTag = (identity: PrivateIdentity, keyDomain: string, text: string): string =>
   toBase64(sodium.crypto_generichash(16, utf8(text), deviceKey(identity, keyDomain)));
 
-/** `plaintext` sealed under the key `keyDomain` names for this person, bound to `ad`. */
+/**
+ * `plaintext` sealed under the key `keyDomain` names for this person, bound
+ * to `ad`. Throws (`KeysWiped`) once their keys were wiped: sealed so, they
+ * could never open it again, and anyone else could (#1693).
+ */
 export function sealOnDevice(
   identity: PrivateIdentity,
   keyDomain: string,
   ad: Uint8Array,
   plaintext: Uint8Array,
 ): Uint8Array {
+  requireKeys(identity);
   const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
   const ciphertext = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
     plaintext,
@@ -41,7 +63,10 @@ export function sealOnDevice(
   return sealed;
 }
 
-/** What `sealOnDevice` sealed, or null if it was sealed for someone or something else, or is damaged. */
+/**
+ * What `sealOnDevice` sealed, or null if it was sealed for someone or
+ * something else, or is damaged, or once this person's keys were wiped.
+ */
 export function openOnDevice(
   identity: PrivateIdentity,
   keyDomain: string,
@@ -50,6 +75,7 @@ export function openOnDevice(
 ): Uint8Array | null {
   const split = sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
   try {
+    requireKeys(identity);
     return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
       null,
       sealed.subarray(split),
