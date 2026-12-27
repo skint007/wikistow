@@ -1473,11 +1473,14 @@ export function VaultPanel({
                 },
                 keepEdits: () =>
                   keepEditsBeforeLock(() => !gone.current && unlocked.current === open),
-                lock: (after) =>
-                  lockNow({
+                lock: async (after) => {
+                  // Left meanwhile, which locked it: another session may be open.
+                  if (gone.current) return;
+                  await lockNow({
                     notice: held.password ? 'replacedPassword' : 'lockedReplaced',
                     first: after,
-                  }),
+                  });
+                },
                 keepRotated: async () => {
                   // Signed out meanwhile: what's kept is no longer this session's.
                   if (gone.current || leaving()) return;

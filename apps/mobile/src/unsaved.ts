@@ -51,11 +51,11 @@ export function workAdded(): void {
  * Each work settled, again while more began meanwhile, as a page opened
  * and ticked while another's save ran; whether some is still unsaved.
  */
-async function settleWork(): Promise<boolean> {
+async function settleWork(wanted: Wanted): Promise<boolean> {
   for (;;) {
     const at = begun;
     await Promise.allSettled(settling.map((work) => work.settle()));
-    if (begun === at) return settling.some((work) => work.unsaved());
+    if (begun === at || !wanted()) return settling.some((work) => work.unsaved());
   }
 }
 
@@ -131,10 +131,14 @@ async function settleEditsNow(
    */
   andThen: () => Promise<boolean> = async () => true,
 ): Promise<boolean> {
-  const workUnsaved = await settleWork();
+  const workUnsaved = await settleWork(wanted);
   if (!wanted()) return false;
   const editors = open;
-  if (editors.length === 0) return (workUnsaved ? await ask() : true) && andThen();
+  if (editors.length === 0) {
+    const go = workUnsaved ? await ask() : true;
+    // Asked again after each answer, which may come once the session is over.
+    return go && wanted() && (await andThen()) && wanted();
+  }
   await Promise.all(editors.map((editor) => editor.settle()));
   // Ended meanwhile, or its text already being kept: the server's sign-out decides.
   const taken = () =>
@@ -162,7 +166,7 @@ export function keepEditsBeforeLock(wanted: Wanted): Promise<void> {
 }
 
 async function keepEditsNow(wanted: Wanted): Promise<void> {
-  await settleWork();
+  await settleWork(wanted);
   if (!wanted()) return;
   await Promise.all(
     open.map(async (editor) => {

@@ -362,6 +362,7 @@ export function AccountScreen({
         // as the web asks, and before the editor lets go of its text.
         async () => {
           const waiting = await kept.changesNotSent();
+          if (over.current) return false;
           return (
             waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
           );

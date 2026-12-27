@@ -313,4 +313,47 @@ describe('a lock whose session ended while it waited (#1685)', () => {
     await locking;
     closing();
   });
+
+  it('goes on with nothing where the session ends while the person is asked', async () => {
+    let wanted = true;
+    const andThen = vi.fn(async () => true);
+    const over = settleBeforeLeaving({ settle: async () => {}, unsaved: () => true });
+    const leaving = settleEdits(
+      () => wanted,
+      async () => {
+        wanted = false;
+        return true;
+      },
+      andThen,
+    );
+    expect(await leaving).toBe(false);
+    expect(andThen).not.toHaveBeenCalled();
+    over();
+    // Asked last, of the changes waiting here, too.
+    wanted = true;
+    const last = async () => {
+      wanted = false;
+      return true;
+    };
+    expect(
+      await settleEdits(
+        () => wanted,
+        async () => true,
+        last,
+      ),
+    ).toBe(false);
+  });
+
+  it('saves no work of the next session', async () => {
+    const lock = waiting();
+    const locking = settleEdits(lock.wanted, async () => true);
+    const { closing } = lock.next();
+    const settle = vi.fn(async () => {});
+    const theirs = settleBeforeLeaving({ settle, unsaved: () => false });
+    lock.saved();
+    await locking;
+    expect(settle).not.toHaveBeenCalled();
+    theirs();
+    closing();
+  });
 });
