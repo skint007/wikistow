@@ -158,15 +158,15 @@ export const vaultStore = {
    * of them can keep it open. Guards ask with `ask`, by default a confirm
    * dialog. Resolves whether it locked. `forget` as for `lock`. `goOn` is
    * asked last, once every guard has saved what it could and with the vault
-   * still open: false keeps it open too. A page opened while it was asked
-   * saves next, and it is asked again: `goBack` is told so. `limit` keeps a
-   * guard from holding it up.
+   * still open: false keeps it open too. `limit` keeps a guard from holding
+   * it up.
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
     {
       forget = true,
       goOn = async () => true,
+      // Told when a page opened while `goOn` was asked saves first, before it is asked again.
       goBack = () => {},
       limit,
     }: {
