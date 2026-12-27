@@ -394,15 +394,37 @@ describe('requests that fail while the server answers others (#1688)', () => {
   });
 
   it('asks once more for what fails while it waits to ask again', async () => {
-    const { connection, ask } = app([STATEMENTS], (path) => (path === STATEMENTS ? 502 : 200));
-    const again: number[] = [];
-    connection.onAskAgain(() => again.push(Date.now()));
+    vi.useFakeTimers();
+    const connection = new Connection();
+    connection.setProbe(
+      async () => true,
+      async () => true,
+    );
+    const failing = connection.watch(answering(() => Response.json({}, { status: 502 })));
+    // It sends nothing itself, as an editor whose save is still being answered.
+    const again = vi.fn();
+    connection.onAskAgain(again);
+    await failing('https://w.example/api/spaces');
     await vi.advanceTimersByTimeAsync(PROBE_MS - 1_000);
-    const failed = Date.now();
-    void ask('/api/spaces/garden/owner-statements');
-    await vi.advanceTimersByTimeAsync(PROBE_MS * 3);
-    expect(again).toHaveLength(2);
-    expect(again[1]! - failed).toBeGreaterThan(PROBE_MS);
+    await failing('https://w.example/api/spaces');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(again).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS);
+    expect(again).toHaveBeenCalledTimes(2);
+    connection.stop();
+  });
+
+  it('asks anew though a question from before it came back is still out', async () => {
+    const { connection, questions, requests, ask, settled } = told();
+    ask();
+    requests[0]!(502);
+    await settled();
+    connection.lost();
+    connection.heard();
+    ask();
+    requests[1]!(502);
+    await settled();
+    expect(questions).toHaveLength(2);
     connection.stop();
   });
 });
