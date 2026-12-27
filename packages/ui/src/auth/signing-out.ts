@@ -24,7 +24,8 @@ export type SigningOutMark = { begin: () => Promise<void>; end: () => void };
  * here, and stands until `work` is done, all it deletes gone, or has
  * failed. Not while it saves what was typed, before the count or again
  * after it: a save the server never answers would keep the next session's
- * vault shut.
+ * vault shut. It stands too for the moments the other tabs are given to
+ * save and lock (`lockOtherTabs`), so none opens again meanwhile.
  */
 export async function whileSigningOut(
   work: (mark: SigningOutMark) => Promise<void>,

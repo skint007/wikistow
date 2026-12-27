@@ -21,6 +21,7 @@ import { api, quietApi } from '../api';
 import { notSigningOut, openUnlessSigningOut } from '../auth/signing-out';
 import { browserTrustMarks, keptStore, tellKeysReplaced } from '../data/kept-store';
 import { desktop } from '../desktop';
+import { lockedForSignOut } from './other-tabs';
 import { forgetKeptUnlock, vaultStore } from './store';
 import { forgetInBrowser, rememberedInTab, rememberInBrowser } from './tab-unlock';
 import { workerVaultCrypto } from './worker-crypto';
@@ -319,8 +320,10 @@ export async function rememberOpenVault(vault: UnlockedVault) {
  * browser remembers, if there is one for `accountId`. Otherwise the vault
  * stays locked, and opening a page asks.
  * Navigations while one runs share it: a second would stage over its keys.
+ * Not once it locked for a sign-out in another tab, given up or not.
  */
 export function restoreInTab(accountId: string): Promise<void> {
+  if (lockedForSignOut()) return Promise.resolve();
   restoring ??= restore(accountId).finally(() => {
     restoring = null;
   });

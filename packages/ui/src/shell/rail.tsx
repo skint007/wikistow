@@ -63,6 +63,7 @@ import { Place, Replaceable } from '../plugins/places';
 import { isApple } from './search-model';
 import { SpaceIcon } from './space-look';
 import { RowMenu } from './tree-menus';
+import { lockOtherTabs, otherTabsOpen } from '../vault/other-tabs';
 import { useVault, vaultStore, type LockLimit, type VaultState } from '../vault/store';
 import { takeHeldSearch } from './search-link';
 import { ErrorLine } from '@/components/use-action';
@@ -587,7 +588,7 @@ function NewSpaceDialog({
 const notWikiStow = (error: { status: number }) =>
   error.status === 404 || !['code', 'message', 'error'].some((key) => key in error);
 
-/** How long Sign out on this computer waits for each save, before it asks whether to go on without. */
+/** How long Sign out on this computer waits for each save, and any sign-out for the other tabs, before it asks whether to go on without. */
 const SAVE_AT_MOST_MS = 5_000;
 
 /**
@@ -595,19 +596,44 @@ const SAVE_AT_MOST_MS = 5_000;
  * or the person chose to drop it, and only then are the changes waiting on
  * this device counted, as a save that got no answer is one of them (#1621).
  * They go with the session, so it asks if there are any, while the vault is
- * still open: a no leaves everything as it was. `mark` is
+ * still open: a no leaves everything here as it was. `mark` is
  * `whileSigningOut`'s.
+ *
+ * The browser's other tabs save and lock before that, as what they haven't
+ * saved goes too (#1672), and it asks about one that doesn't. A no there
+ * leaves those that did locked. They go first, with the mark standing for as
+ * long as they may take, so what is typed here meanwhile is saved after.
  */
-const lockToSignOut = (mark: SigningOutMark, limit?: LockLimit): Promise<boolean> =>
-  vaultStore.requestLock(undefined, {
-    ...(limit && { limit }),
-    goBack: mark.end,
-    goOn: async () => {
+async function lockToSignOut(mark: SigningOutMark, limit?: LockLimit): Promise<boolean> {
+  let without = false;
+  for (;;) {
+    // The desktop app has one window.
+    if (!desktop && !without) {
       await mark.begin();
-      const waiting = await changesNotSent();
-      return !waiting || window.confirm(signOutWarning(waiting.count));
-    },
-  });
+      if (!(await lockOtherTabs(SAVE_AT_MOST_MS))) {
+        if (!window.confirm(shellText('account.signOutOtherTab'))) return false;
+        without = true;
+      }
+      mark.end();
+    }
+    // Another tab's vault opened as this one saved: that one saves and locks first.
+    let again = false;
+    const locked = await vaultStore.requestLock(undefined, {
+      ...(limit && { limit }),
+      goBack: mark.end,
+      goOn: async () => {
+        await mark.begin();
+        if (!without && (await otherTabsOpen())) {
+          again = true;
+          return false;
+        }
+        const waiting = await changesNotSent();
+        return !waiting || window.confirm(signOutWarning(waiting.count));
+      },
+    });
+    if (!again) return locked;
+  }
+}
 
 /**
  * Sign out, and why the last try failed: the server refused it (`refused`),

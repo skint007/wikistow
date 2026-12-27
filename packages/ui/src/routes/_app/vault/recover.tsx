@@ -18,6 +18,7 @@ import {
   KeysRefused,
   startSession,
 } from '../../../vault/open';
+import { whileOpening } from '../../../vault/other-tabs';
 import { vaultStore } from '../../../vault/store';
 import { forgetInBrowser } from '../../../vault/tab-unlock';
 import { workerVaultCrypto } from '../../../vault/worker-crypto';
@@ -101,22 +102,24 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
     try {
       const passphrase = await readPassphrase(form);
       if ('error' in passphrase) return setError(passphrase.error);
-      // Before the passphrase is changed: the vault then opens, into what a sign-out deletes.
-      await notSigningOut();
-      const changed = await withReauth(() =>
-        changeVaultPassphrase({
-          api,
-          crypto: workerVaultCrypto,
-          vault,
-          passphrase: passphrase.value,
-        }),
-      );
-      // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
-      await keepChangedWrapper(changed);
-      // A browser remembering the unlock asks for the new passphrase next visit.
-      if (!desktop) await forgetInBrowser();
-      vaultStore.unlock(await startSession(vault), vault);
-      await keepAnchor(vault.identity.public).catch(() => {});
+      await whileOpening(async () => {
+        // Before the passphrase is changed: the vault then opens, into what a sign-out deletes.
+        await notSigningOut();
+        const changed = await withReauth(() =>
+          changeVaultPassphrase({
+            api,
+            crypto: workerVaultCrypto,
+            vault,
+            passphrase: passphrase.value,
+          }),
+        );
+        // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
+        await keepChangedWrapper(changed);
+        // A browser remembering the unlock asks for the new passphrase next visit.
+        if (!desktop) await forgetInBrowser();
+        vaultStore.unlock(await startSession(vault), vault);
+        await keepAnchor(vault.identity.public).catch(() => {});
+      });
       await navigate({ to: '/' });
     } catch (caught) {
       setError(vaultMessage(caught));
