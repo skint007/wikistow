@@ -136,10 +136,12 @@ export async function refuseTaken(
     ),
   ];
   const above = Map.groupBy(places, (place) => place.id);
-  // Where the server has it, or where it is made: a move alone doesn't say what it moves out of.
+  // Where the server has it, or where it is made, never sent yet: a move alone
+  // doesn't say what it moves out of, nor a folder that may be made already
+  // where it is since.
   const known = new Set<string>([
     ...[...folders, ...pages].map((node) => node.id),
-    ...entries.flatMap((entry) => (entry.kind === 'folder' ? [entry.id] : [])),
+    ...entries.flatMap((entry) => (entry.kind === 'folder' && !entry.tried ? [entry.id] : [])),
   ]);
   const seen = new Set<string>([nodeId]);
   // Added to as it is walked, each once, so folders in a loop end it.

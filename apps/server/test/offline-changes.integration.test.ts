@@ -4063,6 +4063,19 @@ describe('moves and publishes made offline', () => {
     });
     await queue.move({ ...move, parentId: made.id });
     await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    // Into one made at the top, never sent, which nothing takes; then one
+    // whose answer was lost, which may have been moved since.
+    const making = (tried: boolean) =>
+      queue.newFolder({
+        spaceId: board,
+        parentId: null,
+        metadata: newFolderMetadata('At the top'),
+        ...(tried && { tried }),
+      });
+    await queue.move({ ...move, parentId: (await making(false)).id });
+    await publish(folder);
+    await queue.move({ ...move, parentId: (await making(true)).id });
+    await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
   });
 
   it('hold a publication into another space sent again into a folder deleted since (#1656)', async () => {
