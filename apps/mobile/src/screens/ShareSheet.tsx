@@ -104,6 +104,9 @@ export function ShareSheet({
   // Loaded again once online and confirmed, as when the sheet opened
   // offline before the phone kept anything: the server's answer stands.
   const online = live(tools);
+  // And a while after one of its reads failed while the server answered others (#1688).
+  const [asks, setAsks] = useState(0);
+  useEffect(() => tools.connection.onAskAgain(() => setAsks((n) => n + 1)), [tools.connection]);
   const loads = useRef(0);
   const defaulted = useRef(false);
   useEffect(() => {
@@ -140,7 +143,7 @@ export function ShareSheet({
         else setPlaces([]);
       },
     );
-  }, [online]);
+  }, [online, asks]);
 
   // Where it goes once a request to make it may have gone: that place, listed or not.
   const fixed = progress.target;

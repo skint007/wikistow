@@ -188,7 +188,8 @@ describe('requests that keep failing while the server answers others (#1688)', (
     const turns: boolean[] = [];
     let loads = 0;
     const server: typeof fetch = async (input) => {
-      const path = new URL(input as string).pathname;
+      const { pathname, search } = new URL(input as string);
+      const path = pathname + search;
       asked.push(path);
       await new Promise((resolve) => setTimeout(resolve, 20));
       return Response.json({}, { status: status(path) });
@@ -322,6 +323,72 @@ describe('requests that keep failing while the server answers others (#1688)', (
     void ask('/api/comments/new');
     await vi.advanceTimersByTimeAsync(20);
     expect(turns).toEqual([false, true, false]);
+    connection.stop();
+  });
+
+  it('nor as one lookup fails and another of the same path is answered', async () => {
+    const [one, other] = ['/api/directory?ids=a', '/api/directory?ids=b'];
+    const { connection, turns } = app([one!, other!], (path) => (path === other ? 502 : 200));
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(turns).toEqual([false, true]);
+    connection.stop();
+  });
+
+  /** A connection whose requests are answered when told, all for one path. */
+  function late() {
+    const connection = new Connection();
+    const answers: ((status: number) => Promise<void>)[] = [];
+    const send = connection.watch(
+      () =>
+        new Promise((resolve) => {
+          answers.push(async (status) => {
+            resolve(Response.json({}, { status }));
+            await new Promise((done) => setTimeout(done, 0));
+            if (status < 500) connection.heard();
+          });
+        }),
+    );
+    return { connection, answers, ask: () => void send('https://w.example/api/spaces') };
+  }
+
+  it('isn’t told a request fails by an answer older than one that worked', async () => {
+    const { connection, answers, ask } = late();
+    ask();
+    connection.lost();
+    connection.heard();
+    ask();
+    await answers[1]!(200);
+    await answers[0]!(502);
+    ask();
+    await answers[2]!(502);
+    expect(connection.get().online).toBe(false);
+    connection.stop();
+  });
+
+  it('nor that it works by one older than a failure', async () => {
+    const { connection, answers, ask } = late();
+    ask();
+    ask();
+    await answers[1]!(502);
+    await answers[0]!(200);
+    ask();
+    await answers[2]!(502);
+    expect(connection.get().online).toBe(true);
+    connection.stop();
+  });
+
+  it('asks again for one that failed just before the last time it asked', async () => {
+    const { connection, ask } = app([statements(SPACE)], (path) =>
+      path === statements(SPACE) ? 502 : 200,
+    );
+    const again: number[] = [];
+    connection.onAskAgain(() => again.push(Date.now()));
+    await vi.advanceTimersByTimeAsync(PROBE_MS);
+    const failed = Date.now();
+    void ask(statements(SPACE));
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 3);
+    expect(again.filter((at) => at >= failed + PROBE_MS)).toHaveLength(1);
+    expect(again).toHaveLength(2);
     connection.stop();
   });
 });

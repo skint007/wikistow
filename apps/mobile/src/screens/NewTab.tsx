@@ -229,6 +229,8 @@ function MakeForm({
     if (running.current) again.current = true;
     else setChanges((n) => n + 1);
   };
+  // And a while after one of its reads failed while the server answered others (#1688).
+  useEffect(() => tools.connection.onAskAgain(reloadPlaces), [tools.connection]);
   const defaulted = useRef(false);
   // The place chosen, by what the form showed it as: one that is listed
   // under another path since, moved or renamed, is let go, never taken for
