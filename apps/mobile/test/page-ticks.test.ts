@@ -3,6 +3,7 @@ import * as reading from '@wikistow/client/reading-changes';
 import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-changes';
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  endTicks,
   forgetPageTicks,
   leaveAll,
   pageTicks,
@@ -256,12 +257,12 @@ describe('the session’s pages', () => {
     const leaving = ticks.leave();
     await letGo.started;
     // The session ends, as the server ended it, with the save still out.
-    forgetPageTicks(session);
+    const ended = endTicks(session, reading);
     // The next one's lock goes on, and its editor opens the page.
     expect(await settleEdits(async () => false)).toBe(true);
     await readingSettled({}, 'page-n', reading);
     letGo();
-    await leaving;
+    await Promise.all([leaving, ended]);
   });
 
   it('give every visit to a page its one queue, and a new session a new one', () => {

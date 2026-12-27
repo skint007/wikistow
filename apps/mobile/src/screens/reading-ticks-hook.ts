@@ -21,7 +21,7 @@ import {
 } from 'react';
 import { Alert, AppState } from 'react-native';
 import type { WebView } from 'react-native-webview';
-import { forgetPageTicks, leaveAll, PageTicks, pageTicks, type Visit } from '../page-ticks';
+import { endTicks, leaveAll, PageTicks, pageTicks, type Visit } from '../page-ticks';
 import { publishMessage } from '../publishing';
 import {
   boxesOf,
@@ -303,10 +303,8 @@ export function useReadingTicks({
 
 /**
  * The session's ticks: what waits on every page saved as the app leaves
- * the foreground; the queues gone as the session ends, so the next one's
- * lock never waits for a save of this one's the server doesn't answer
- * (#1654); the texts kept for them gone once its flushes have settled, and
- * as the next starts.
+ * the foreground; the queues and the texts kept for them gone as the
+ * session ends (`endTicks`), and as the next starts.
  */
 export function useTicksSession(session: object, reading: ReadingLibrary): void {
   useEffect(() => {
@@ -316,10 +314,7 @@ export function useTicksSession(session: object, reading: ReadingLibrary): void 
     });
     return () => {
       app.remove();
-      forgetPageTicks(session);
-      void (reading.flushesUnderway(session) ?? Promise.resolve()).finally(() =>
-        forgetReading(reading),
-      );
+      void endTicks(session, reading);
     };
   }, [session, reading]);
 }

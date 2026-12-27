@@ -155,7 +155,8 @@ export const vaultStore = {
    * dialog. Resolves whether it locked. `forget` as for `lock`. `goOn` is
    * asked last, once every guard has saved what it could and with the vault
    * still open: false keeps it open too. `limit` keeps a guard from holding
-   * it up.
+   * it up. One still waiting once the vault locked some other way and opened
+   * again, as after a sign-out, leaves the session open now alone (#1654).
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
@@ -165,6 +166,8 @@ export const vaultStore = {
       limit,
     }: { forget?: boolean; goOn?: () => Promise<boolean>; limit?: LockLimit } = {},
   ): Promise<boolean> {
+    const started = epoch;
+    const over = () => epoch !== started && state.status === 'unlocked';
     // Every guard there is as it begins, then those of pages opened while it
     // waited and still open, until none is left that never ran (#1621).
     const ran = new WeakSet<LockGuard>();
@@ -174,7 +177,7 @@ export const vaultStore = {
       for (const guard of due) {
         ran.add(guard);
         const answer = await answerOf(guard, ask, limit);
-        if (!answer) return false;
+        if (!answer || over()) return false;
         late ||= answer === 'late';
       }
       // Asked once, when all have had their time: a save that hangs may hold
@@ -182,7 +185,7 @@ export const vaultStore = {
       if (late && !ask(limit!.question())) return false;
       due = [...lockGuards].filter((guard) => !ran.has(guard));
       if (due.length > 0) continue;
-      if (!(await goOn())) return false;
+      if (!(await goOn()) || over()) return false;
       due = [...lockGuards].filter((guard) => !ran.has(guard));
     } while (due.length > 0);
     vaultStore.lock({ forget });

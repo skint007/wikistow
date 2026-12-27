@@ -7,7 +7,7 @@
 // place. No screen here, so it runs in Node's tests.
 import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-changes';
 import { tick } from './access';
-import type { ReadingLibrary } from './reading-ticks';
+import { forgetReading, type ReadingLibrary } from './reading-ticks';
 import { settleBeforeLeaving, workAdded } from './unsaved';
 
 /** A visit to the page: a screen of it in the stack, focused or not. */
@@ -382,4 +382,19 @@ export function forgetPageTicks(session?: object): void {
     kept.ticks.forget();
     pages.delete(pageId);
   }
+}
+
+/**
+ * `session` is over: its ticks go at once, so the next one's lock never
+ * waits for a save of this one's the server doesn't answer (#1654); the
+ * texts kept for them once its flushes, which still read them, have settled.
+ */
+export function endTicks(
+  session: object,
+  reading: Pick<ReadingLibrary, 'flushesUnderway' | 'forgetTaskItems'>,
+): Promise<void> {
+  forgetPageTicks(session);
+  return (reading.flushesUnderway(session) ?? Promise.resolve()).finally(() =>
+    forgetReading(reading),
+  );
 }

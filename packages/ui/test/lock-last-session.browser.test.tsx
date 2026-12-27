@@ -41,3 +41,17 @@ it('waits for its own session’s saves only', async () => {
   expect(await locking).toBe(true);
   expect(vaultStore.get().status).toBe('locked');
 });
+
+it('leaves the session after it alone, when it waited past a sign-out', async () => {
+  const save = Promise.withResolvers<void>();
+  void inTurn(open(), 'page', () => save.promise);
+  // Locked by hand, which waits for the save; then signed out on this computer, and in again.
+  const locking = vaultStore.requestLock();
+  vaultStore.lock();
+  const next = open();
+  void inTurn(next, 'page', () => new Promise(() => {}));
+  save.resolve();
+  expect(await locking).toBe(false);
+  expect(vaultStore.get()).toMatchObject({ status: 'unlocked', ctx: next });
+  vaultStore.lock();
+});
