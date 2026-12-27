@@ -402,6 +402,7 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       planFinishing: client.rotatedShareOperations.planFinishing,
       listShares: client.sharingOperations.listShares,
       loadSpaces: client.spaceOperations.loadSpaces,
+      keptSpaceList: client.keptOperations.keptSpaceList,
       followsOf: client.followOperations.followsOf,
       seeFollow: client.followOperations.seeFollow,
       declineFollow: client.followOperations.declineFollow,

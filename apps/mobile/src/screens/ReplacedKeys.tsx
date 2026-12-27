@@ -333,7 +333,11 @@ function useDeclinedSpaces(
   };
 }
 
-/** The spaces' names, for the warnings: read once, without them a space is named as unknown. */
+/**
+ * The spaces' names, for the warnings: read once. What keeps a space from
+ * being checked may keep the whole list from loading, so then they are as
+ * the phone kept them (#1349); without them a space is named as unknown.
+ */
 function useSpaceNames(ctx: ClientContext, client: KeysLibrary, wanted: boolean) {
   const [spaces, setSpaces] = useState<Awaited<ReturnType<KeysLibrary['loadSpaces']>> | null>(null);
   useEffect(() => {
@@ -343,7 +347,14 @@ function useSpaceNames(ctx: ClientContext, client: KeysLibrary, wanted: boolean)
       (read) => {
         if (!over) setSpaces(read);
       },
-      () => {},
+      () => {
+        if (over) return;
+        try {
+          setSpaces(client.keptSpaceList(ctx).spaces);
+        } catch {
+          // None kept.
+        }
+      },
     );
     return () => {
       over = true;

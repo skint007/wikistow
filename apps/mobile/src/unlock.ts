@@ -14,6 +14,7 @@ import type {
   contactsOperations,
   fingerprint,
   followOperations,
+  keptOperations,
   pinLabel,
   PreparedVault,
   prepareVault,
@@ -133,6 +134,8 @@ export interface KeysLibrary {
   planFinishing: typeof rotatedShareOperations.planFinishing;
   listShares: typeof sharingOperations.listShares;
   loadSpaces: typeof spaceOperations.loadSpaces;
+  /** The space list as the phone kept it; throws `NotKept` with none. */
+  keptSpaceList: typeof keptOperations.keptSpaceList;
   /** People who replaced their keys. */
   followsOf: typeof followOperations.followsOf;
   seeFollow: typeof followOperations.seeFollow;
