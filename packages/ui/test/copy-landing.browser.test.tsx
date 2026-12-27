@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { queueQuery } from '../src/data/offline-changes.ts';
 import { spacesQuery, treeQuery } from '../src/data/queries.ts';
 import { ConfirmCopy, type Chosen } from '../src/page/confirm-copy.tsx';
 import { useQuietMove, type Drop } from '../src/page/quiet-moves.tsx';
@@ -31,6 +32,10 @@ const COPY = 'bean-plan-copy' as PageId;
 const fake = vi.hoisted(() => ({
   /** The copy on its way, answered when the test says. */
   copy: { land: () => {}, fail: (_error: unknown) => {} },
+  /** Whether the copy is made, so a load of the tree begun since lists it. */
+  made: false,
+  /** Orders waiting on this device, by the places they give. */
+  queued: [] as PositionWrite[][],
   /** Each load of the tree, answered when the test says. */
   loads: [] as (() => void)[],
   /** Each page deleted, as Undo does, with what was written by then. */
@@ -76,15 +81,20 @@ vi.mock('@wikistow/client', async (importOriginal) => {
       makeCopy: () =>
         new Promise<copyOperations.MadeCopy>((made, fail) => {
           fake.copy = {
-            land: () => made({ spaceId: GARDEN, nodeId: COPY, copies: new Map() }),
+            land: () => {
+              fake.made = true;
+              made({ spaceId: GARDEN, nodeId: COPY, copies: new Map() });
+            },
             fail,
           };
         }),
     },
     spaceOperations: {
       ...actual.spaceOperations,
-      loadTree: () =>
-        new Promise((done) => void fake.loads.push(() => done(tree(BEANS, PEAS, COPY)))),
+      loadTree: () => {
+        const listing = fake.made ? tree(BEANS, PEAS, COPY) : tree(BEANS, PEAS);
+        return new Promise((done) => void fake.loads.push(() => done(listing)));
+      },
     },
     orderOperations: {
       ...actual.orderOperations,
@@ -99,6 +109,8 @@ vi.mock('@wikistow/client', async (importOriginal) => {
 vi.mock(import('../src/data/offline-changes.ts'), async (actual) => ({
   ...(await actual()),
   pageWriter: (() => ({
+    order: async ({ positions }: { positions: PositionWrite[] }) =>
+      void fake.queued.push(positions),
     deleteNode: async ({ nodeId }: { nodeId: string }) => {
       fake.deleted.push(nodeId);
       fake.writtenBefore = fake.written.flat();
@@ -131,6 +143,8 @@ let cleanup = () => {};
 beforeEach(() => {
   Object.assign(fake, {
     loads: [],
+    made: false,
+    queued: [],
     deleted: [],
     writtenBefore: [],
     given: null,
@@ -277,6 +291,35 @@ it('takes the copy’s place off before Undo trashes it, where the drop gave the
   await undone();
   await pollActing(() => fake.deleted).toEqual([COPY]);
   // A place in the trash counts: the folder would keep its order (#1652).
+  expect(placeInTrash()).toBeNull();
+});
+
+it('takes it off where the tree’s load it joined began before the copy was made', async () => {
+  await dropped();
+  const reads = vi.spyOn(queryClient, 'fetchQuery');
+  await act(async () => loadAgain());
+  await pollActing(() => fake.loads.length).toBe(1);
+  await act(async () => fake.copy.land());
+  await pollActing(() => reads.mock.calls.length).toBe(1);
+  await settle();
+  expect(order()).toEqual([BEANS, COPY, PEAS]);
+  await undo();
+  await pollActing(() => fake.deleted).toEqual([COPY]);
+  expect(placeInTrash()).toBeNull();
+});
+
+it('takes it off on the server, though the folder had an order waiting here at the drop', async () => {
+  queryClient.setQueryData(queueQuery(ctx).queryKey, [
+    { kind: 'order', id: GARDEN, spaceId: GARDEN, failure: null } as never,
+  ]);
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  // Its place waits here, and may be sent by the time Undo is pressed.
+  expect(fake.queued.flat().map((p) => p.nodeId)).toContain(COPY);
+  expect(fake.written).toEqual([]);
+  await undo();
+  await pollActing(() => fake.deleted).toEqual([COPY]);
   expect(placeInTrash()).toBeNull();
 });
 

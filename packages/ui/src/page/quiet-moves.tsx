@@ -686,8 +686,13 @@ export async function landCopy(
 ): Promise<Landed | undefined> {
   if (before === undefined) return undefined;
   try {
-    // A load this joins may start over, as for a change in the offline queue.
-    const tree = await fetchLatest(queryClient, treeQuery(ctx, made.spaceId));
+    // A load this joins may start over, as for a change in the offline queue,
+    // or have begun before the copy was made: then it is read once more.
+    const read = () => fetchLatest(queryClient, treeQuery(ctx, made.spaceId));
+    const copyIn = (tree: Tree) =>
+      [...tree.folders, ...tree.pages].find((node) => node.id === made.nodeId);
+    let tree = await read();
+    if (!copyIn(tree)) tree = await read();
     const where = { tree, spaceId: made.spaceId, parentId };
     const landed = await landWhereDropped(ctx, availability, {
       ...where,
@@ -695,31 +700,36 @@ export async function landCopy(
       before,
     });
     if (!landed) return undefined;
-    const place = (position: Position | null) =>
+    await orRestore(landed, () =>
       writePositions(ctx, {
         ...where,
-        writes: [{ nodeId: made.nodeId, position }],
+        writes: [{ nodeId: made.nodeId, position: landed.position }],
         offline: availability.offline,
         waiting: availability.waiting,
-      });
-    await orRestore(landed, () =>
-      place(landed.position).catch((caught: unknown) => {
+      }).catch((caught: unknown) => {
         // It may be on its line, so the others stay as that needs; Undo puts them back.
         if (!outcomeUnknown(caught)) throw caught;
       }),
     );
     // The server gives a copy a place in a folder with an order of its own,
     // its trash's included, and none in one listed by name.
-    const copy = [...tree.folders, ...tree.pages].find((node) => node.id === made.nodeId);
-    if (copy?.position !== null) return landed;
+    if (copyIn(tree)?.position !== null) return landed;
     return {
       ...landed,
+      // On the server at once, never on this device: an order sent from here
+      // after the copy is in the trash leaves it out (`OfflineQueue`).
       clear: () =>
-        place(null).catch((caught: unknown) => {
-          // Refused, as for a copy moved or deleted since: Undo goes on. Else
-          // nothing is undone yet, and Undo can be pressed again.
-          if (outcomeUnknown(caught) || refusedForNow(caught)) throw caught;
-        }),
+        orderOperations
+          .arrange(ctx, {
+            spaceId: made.spaceId,
+            parentId,
+            positions: [{ nodeId: made.nodeId, position: null }],
+          })
+          .catch((caught: unknown) => {
+            // Refused, as for a copy moved or deleted since: Undo goes on. Else
+            // nothing is undone yet, and Undo can be pressed again.
+            if (outcomeUnknown(caught) || refusedForNow(caught)) throw caught;
+          }),
     };
   } catch {
     return undefined;
