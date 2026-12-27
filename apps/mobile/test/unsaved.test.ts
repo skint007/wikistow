@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   dismissRescued,
   editorOpened,
+  keepEditsBeforeLock,
   keptOf,
   keptText,
   rescue,
@@ -13,6 +14,9 @@ import {
   type Kept,
   type OpenEditor,
 } from '../src/unsaved.ts';
+
+/** A lock still wanted, as most are. */
+const still = () => true;
 
 /** Text alone kept, as most editors keep it. */
 const kept = (text: string): Kept => ({ text, title: null, places: [] });
@@ -51,7 +55,7 @@ describe('what lock and sign-out do with an open editor', () => {
   it('goes on once everything is saved, asking nothing', async () => {
     const { calls, closing } = editor();
     let asked = false;
-    expect(await settleEdits(async () => (asked = true))).toBe(true);
+    expect(await settleEdits(still, async () => (asked = true))).toBe(true);
     expect(asked).toBe(false);
     expect(calls).toEqual(['settle']);
     closing();
@@ -59,9 +63,9 @@ describe('what lock and sign-out do with an open editor', () => {
 
   it('asks before losing what isn’t saved, and lets the editor go on if the person stays', async () => {
     const { calls, closing } = editor({ unsaved: true });
-    expect(await settleEdits(async () => false)).toBe(false);
+    expect(await settleEdits(still, async () => false)).toBe(false);
     expect(calls).toEqual(['settle', 'resume']);
-    expect(await settleEdits(async () => true)).toBe(true);
+    expect(await settleEdits(still, async () => true)).toBe(true);
     expect(calls.at(-1)).toBe('close');
     closing();
   });
@@ -71,6 +75,7 @@ describe('what lock and sign-out do with an open editor', () => {
     // Fine to lose the unsaved text, not the changes waiting: nothing dropped.
     expect(
       await settleEdits(
+        still,
         async () => true,
         async () => false,
       ),
@@ -78,6 +83,7 @@ describe('what lock and sign-out do with an open editor', () => {
     expect(calls).toEqual(['settle', 'resume']);
     expect(
       await settleEdits(
+        still,
         async () => true,
         async () => true,
       ),
@@ -87,6 +93,7 @@ describe('what lock and sign-out do with an open editor', () => {
     // With no editor open, it is asked all the same.
     expect(
       await settleEdits(
+        still,
         async () => true,
         async () => false,
       ),
@@ -98,11 +105,11 @@ describe('what lock and sign-out do with an open editor', () => {
     const over = editor();
     // The one over goes: the one under is still asked of.
     over.closing();
-    expect(await settleEdits(async () => false)).toBe(false);
+    expect(await settleEdits(still, async () => false)).toBe(false);
     expect(under.calls).toEqual(['settle', 'resume']);
     // Both open: both settled, and the unsaved one closed if the person goes on.
     const again = editor();
-    expect(await settleEdits(async () => true)).toBe(true);
+    expect(await settleEdits(still, async () => true)).toBe(true);
     expect(again.calls).toEqual(['settle']);
     expect(under.calls.at(-1)).toBe('close');
     again.closing();
@@ -112,7 +119,7 @@ describe('what lock and sign-out do with an open editor', () => {
   it('leaves the choice to the server’s sign-out once the session ended', async () => {
     const { closing } = editor({ unsaved: true, expired: true });
     let asked = false;
-    expect(await settleEdits(async () => (asked = true))).toBe(false);
+    expect(await settleEdits(still, async () => (asked = true))).toBe(false);
     expect(asked).toBe(false);
     closing();
   });
@@ -133,14 +140,14 @@ describe('what lock and sign-out do with ticks waiting to be saved', () => {
       asked += 1;
       return false;
     };
-    expect(await settleEdits(ask)).toBe(true);
+    expect(await settleEdits(still, ask)).toBe(true);
     expect([saved, asked]).toEqual([1, 0]);
     // A save that failed: asked, and the person stays.
     unsaved = true;
-    expect(await settleEdits(ask)).toBe(false);
+    expect(await settleEdits(still, ask)).toBe(false);
     expect([saved, asked]).toEqual([2, 1]);
     ends();
-    expect(await settleEdits(ask)).toBe(true);
+    expect(await settleEdits(still, ask)).toBe(true);
     expect(saved).toBe(2);
   });
 });
@@ -165,7 +172,7 @@ describe('text kept when it can’t be saved', () => {
     expect(calls.filter((call) => call === 'capture')).toHaveLength(1);
     expect(rescuedTexts()).toEqual([kept('# Once')]);
     let asked = false;
-    expect(await settleEdits(async () => (asked = true))).toBe(false);
+    expect(await settleEdits(still, async () => (asked = true))).toBe(false);
     expect(asked).toBe(false);
     dismissRescued();
     closing();
@@ -240,7 +247,7 @@ describe('saving an editor before an assistant’s edit (#1274)', () => {
     const { calls, closing } = editor({ pageId: 'plan', unsaved: true, settling });
     const saving = saveEditorsOf('plan');
     let answer: ((go: boolean) => void) | null = null;
-    const locking = settleEdits(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const locking = settleEdits(still, () => new Promise<boolean>((resolve) => (answer = resolve)));
     done();
     await saving;
     await vi.waitFor(() => expect(answer).not.toBeNull());
@@ -249,6 +256,61 @@ describe('saving an editor before an assistant’s edit (#1274)', () => {
     answer!(false);
     expect(await locking).toBe(false);
     expect(calls.at(-1)).toBe('resume');
+    closing();
+  });
+});
+
+describe('a lock whose session ended while it waited (#1685)', () => {
+  /** A task whose save the test ends, waited for by a lock that then isn't wanted. */
+  function waiting() {
+    let wanted = true;
+    let saved = () => {};
+    const over = settleBeforeLeaving({
+      settle: () => new Promise<void>((resolve) => (saved = resolve)),
+      unsaved: () => false,
+    });
+    return {
+      wanted: () => wanted,
+      /** The session ends, with its work, and the next one opens an editor. */
+      next: () => {
+        wanted = false;
+        over();
+        return editor({ pageId: 'plan', unsaved: true, text: 'typed since' });
+      },
+      saved: () => saved(),
+    };
+  }
+
+  it('touches no editor of the next session, and asks nothing', async () => {
+    const lock = waiting();
+    const asked = vi.fn(async () => true);
+    const locking = settleEdits(lock.wanted, asked, asked);
+    const { calls, closing } = lock.next();
+    lock.saved();
+    expect(await locking).toBe(false);
+    expect(calls).toEqual([]);
+    expect(asked).not.toHaveBeenCalled();
+    closing();
+  });
+
+  it('nor when nobody asked for the lock', async () => {
+    const lock = waiting();
+    const locking = keepEditsBeforeLock(lock.wanted);
+    const { calls, closing } = lock.next();
+    lock.saved();
+    await locking;
+    expect(calls).toEqual([]);
+    closing();
+  });
+
+  it('lets an assistant’s edit give the next session’s editor back while it still waits', async () => {
+    const lock = waiting();
+    const locking = settleEdits(lock.wanted, async () => true);
+    const { calls, closing } = lock.next();
+    await saveEditorsOf('plan');
+    expect(calls).toEqual(['settle', 'resume']);
+    lock.saved();
+    await locking;
     closing();
   });
 });

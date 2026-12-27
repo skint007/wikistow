@@ -76,7 +76,7 @@ import {
 import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
-import { keepEditsBeforeLock, settleEdits } from '../unsaved';
+import { keepEditsBeforeLock, settleEdits, type Wanted } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
 import { Hint, Notice as NoticeLine, SwitchRow } from './settings-parts';
 import { onActivity } from '../activity';
@@ -800,7 +800,7 @@ export function VaultPanel({
         if (!current()) return;
         if (outcome === 'confirmed') setConfirmations((count) => count + 1);
         else if (outcome === 'update-app') {
-          await keepEditsBeforeLock();
+          await keepEditsBeforeLock(current);
           if (!current()) return;
           dropKeys();
           step.current += 1;
@@ -810,7 +810,7 @@ export function VaultPanel({
           // the passphrase is asked for only once the
           // directory has said what became of the keys, so older ones don't
           // open after a rotation elsewhere (`checkKept`).
-          await keepEditsBeforeLock();
+          await keepEditsBeforeLock(current);
           if (!current()) return;
           await lockNow({
             forgetting: true,
@@ -826,7 +826,7 @@ export function VaultPanel({
         // The server's word that the session is over, as anywhere in the app.
         if (error instanceof ApiError && error.code === 'unauthenticated') signedOutNow.current();
         else if (error instanceof lib.CryptoError) {
-          void keepEditsBeforeLock().then(() => {
+          void keepEditsBeforeLock(current).then(() => {
             if (current()) void lockNow({ notice: 'failed' });
           });
         } else if (!over)
@@ -1290,18 +1290,20 @@ export function VaultPanel({
    * ahead. True if it locked.
    */
   const lockWhenQuiet = useCallback(
-    async (settle: () => Promise<boolean>): Promise<boolean> => {
+    async (settle: (wanted: Wanted) => Promise<boolean>): Promise<boolean> => {
       const open = unlocked.current;
       const owner = changes.current;
       if (!open || !owner) return false;
       const held = owner.hold();
       // A write that an earlier try waited for, whose lock didn't happen, is still said.
       const outcome = (await held.settled) ?? owner.waited();
-      const go = await settle().catch(() => false);
-      // Locked meanwhile some other way, or gone: nothing more is this lock's.
+      // Locked meanwhile some other way, or gone: nothing more is this lock's,
+      // the editors open by then among it (#1685).
       // A rotation that landed meanwhile opened its new vault under the same
       // changes: that one locks.
-      if (gone.current || changes.current !== owner) {
+      const wanted = () => !gone.current && changes.current === owner;
+      const go = await settle(wanted).catch(() => false);
+      if (!wanted()) {
         held.release();
         return unlocked.current === null;
       }
@@ -1469,7 +1471,8 @@ export function VaultPanel({
                   setState((now) => (now.kind === 'open' ? { ...now, busy: true } : now));
                   await forgetRemembered();
                 },
-                keepEdits: keepEditsBeforeLock,
+                keepEdits: () =>
+                  keepEditsBeforeLock(() => !gone.current && unlocked.current === open),
                 lock: (after) =>
                   lockNow({
                     notice: held.password ? 'replacedPassword' : 'lockedReplaced',
@@ -1567,7 +1570,7 @@ export function VaultPanel({
           // A pick that lands meanwhile waits to see whether it locks (#1378).
           const end = picks.locking();
           try {
-            return await lockWhenQuiet(() => settleEdits(async () => false));
+            return await lockWhenQuiet((wanted) => settleEdits(wanted, async () => false));
           } finally {
             end();
           }
@@ -1859,8 +1862,8 @@ export function VaultPanel({
           run: () => {
             if (lockingByHand) return;
             setLockingByHand(true);
-            void lockWhenQuiet(() =>
-              settleEdits(() => askToDrop(words, words.edit.lockUnsaved)),
+            void lockWhenQuiet((wanted) =>
+              settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)),
             ).finally(() => setLockingByHand(false));
           },
         },

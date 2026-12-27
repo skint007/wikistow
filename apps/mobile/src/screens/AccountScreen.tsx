@@ -355,6 +355,8 @@ export function AccountScreen({
       const release = openChanges.holdForLeaving();
       if (!release) return;
       void settleEdits(
+        // The server may end the session meanwhile, and another be signed in to (#1685).
+        () => !over.current,
         () => askToDrop(words, words.edit.leaveUnsaved),
         // Changes waiting on this phone go with what's kept: asked first,
         // as the web asks, and before the editor lets go of its text.
