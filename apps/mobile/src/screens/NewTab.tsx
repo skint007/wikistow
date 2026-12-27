@@ -46,6 +46,7 @@ import { checkedNow, checkedUnder } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
 import { loadPlaces, pathText, placeKey } from './places';
+import { onceListed } from '../waiting-reads';
 import { underTabBar } from './tab-bar';
 
 type Making = 'page' | 'folder' | 'template';
@@ -229,6 +230,8 @@ function MakeForm({
     if (running.current) again.current = true;
     else setChanges((n) => n + 1);
   };
+  // And a while after one of its reads failed while the server answered others (#1688).
+  useEffect(() => tools.connection.onAskAgain(reloadPlaces), [tools.connection]);
   const defaulted = useRef(false);
   // The place chosen, by what the form showed it as: one that is listed
   // under another path since, moved or renamed, is let go, never taken for
@@ -243,6 +246,7 @@ function MakeForm({
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
+    let stop = () => {};
     void loadPlaces(toolsNow.current)
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
@@ -253,8 +257,9 @@ function MakeForm({
         }
       })
       .then(
-        ({ places: found, home }) => {
+        ({ places: found, home, unread }) => {
           if (!current()) return;
+          if (unread) stop = onceListed(toolsNow.current.ctx, reloadPlaces);
           setPlaces(found);
           // Only the home space's top, the person's own: never another place,
           // as a shared folder others would read, without their choosing it.
@@ -283,6 +288,7 @@ function MakeForm({
           else setPlaces([]);
         },
       );
+    return () => stop();
   }, [online, changes]);
   const chosenNow = useRef(chosen);
   chosenNow.current = chosen;

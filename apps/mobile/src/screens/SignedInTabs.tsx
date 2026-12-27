@@ -138,6 +138,15 @@ function useFollowing(
     wasActive.current = active;
     if (back && live) void loadAgain();
   }, [active, live, loadAgain]);
+  // Something failed by itself while the server answers: what's shown and
+  // kept loads again after a pause, as on coming back online.
+  useEffect(() => {
+    if (!live || !active) return;
+    return connection.onAskAgain(() => {
+      void loadAgain();
+      keeper.changed(ctx);
+    });
+  }, [live, active, connection, loadAgain, keeper, ctx]);
   useEffect(() => {
     if (!live || !active) return;
     keeper.changed(ctx);
@@ -366,12 +375,15 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
     const stop = queue.subscribe((event) => {
       if (event.kind === 'saved' || event.kind === 'changed') later();
     });
+    // One the server failed while it answered others: tried again (#1688).
+    const stopAgain = connection.onAskAgain(() => later(0));
     return () => {
       ended = true;
       stop();
+      stopAgain();
       clearTimeout(timer);
     };
-  }, [ctx, queue, sending]);
+  }, [ctx, queue, sending, connection]);
 }
 
 export type TabParams = {

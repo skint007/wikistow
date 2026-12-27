@@ -120,6 +120,51 @@ describe('following the queue', () => {
     stop();
   });
 
+  // In a space left as its tree loads, then come back to: before that load ends, or after it.
+  for (const back of ['before', 'after'] as const) {
+    it(`loads a tree again when the queue changed as it loaded off screen, shown again ${back} it loaded (#1657)`, async () => {
+      const queryClient = new QueryClient();
+      const answers = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+      let loads = 0;
+      const query = {
+        queryKey: treeQuery(ctx, spaceId).queryKey,
+        queryFn: () => answers[loads++]!.promise as never,
+        retry: false,
+        // Loaded again only as it is out of date.
+        staleTime: Infinity,
+      };
+      // Shown before, out of date, and loading again as the person leaves.
+      queryClient.setQueryData(query.queryKey, ['Plan'] as never);
+      void queryClient.invalidateQueries({ queryKey: query.queryKey });
+      new QueryObserver(queryClient, query).subscribe(() => {})();
+      // As a copy awaits it.
+      const awaited = queryClient.fetchQuery(query);
+      expect(loads).toBe(1);
+      // Another tab moves a page once this load has read the queue.
+      followQueue(queryClient, ctx, { kind: 'changed', spaceId, id: pageId });
+      const tree = new QueryObserver(queryClient, query);
+      let stop = back === 'before' ? tree.subscribe(() => {}) : () => {};
+      answers[0]!.resolve(['Plan', 'Soup']);
+      await expect(awaited).resolves.toEqual(['Plan', 'Soup']);
+      if (back === 'after') {
+        // Off screen, nothing loads: it is only out of date.
+        await vi.waitFor(() =>
+          expect(queryClient.getQueryState(query.queryKey)).toMatchObject({
+            isInvalidated: true,
+            fetchStatus: 'idle',
+          }),
+        );
+        expect(loads).toBe(1);
+        stop = tree.subscribe(() => {});
+      }
+      await vi.waitFor(() => expect(loads).toBe(2));
+      answers[1]!.resolve(['Soup']);
+      await vi.waitFor(() => expect(tree.getCurrentResult().data).toEqual(['Soup']));
+      expect(loads).toBe(2);
+      stop();
+    });
+  }
+
   it('starts a tree’s later load over, not waiting for one no answer comes to (#1592)', async () => {
     const queryClient = new QueryClient();
     const { queryKey } = treeQuery(ctx, spaceId);

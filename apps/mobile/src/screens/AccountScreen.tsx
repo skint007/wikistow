@@ -299,11 +299,18 @@ export function AccountScreen({
   useEffect(() => {
     void ask(false);
     // Offline, the server is asked again every 30 seconds.
-    connection.setProbe(() => ask(true));
+    connection.setProbe(
+      () => ask(true),
+      // Of the server alone: nothing shown changes by it (#1688).
+      async () => {
+        const found = await whoAmI(session, send);
+        return found.state !== 'unreachable' || found.answered === true;
+      },
+    );
     // The session may have been ended from another device since the app was
     // last looked at, or the server be back.
     return onReturn(() => void ask(true));
-  }, [ask, onReturn, connection]);
+  }, [ask, onReturn, connection, session, send]);
 
   const signOut = () => {
     setLeaving(true);
@@ -354,18 +361,23 @@ export function AccountScreen({
       // Held from the press, so no change starts while the person is asked.
       const release = openChanges.holdForLeaving();
       if (!release) return;
+      // The server may end the session meanwhile, whose sign-out keeps what
+      // this one deletes, and another be signed in to (#1685).
+      const wanted = () => !over.current && !rescuing.current;
       void settleEdits(
+        wanted,
         () => askToDrop(words, words.edit.leaveUnsaved),
         // Changes waiting on this phone go with what's kept: asked first,
         // as the web asks, and before the editor lets go of its text.
         async () => {
           const waiting = await kept.changesNotSent();
+          if (!wanted()) return false;
           return (
             waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
           );
         },
       ).then(
-        (go) => (go ? signOut() : release()),
+        (go) => (go && wanted() ? signOut() : release()),
         () => release(),
       );
     },
