@@ -272,8 +272,74 @@ export const unsentKey = (page: Pick<CommentsPage, 'pageId' | 'view'>, box: stri
 export const unsent = {
   get: (session: ClientContext | object, key: string) => unsentIn(session).get(key) ?? '',
   set(session: ClientContext | object, key: string, text: string) {
-    if (text) unsentIn(session).set(key, text);
-    else unsentIn(session).delete(key);
+    if (text) {
+      unsentIn(session).set(key, text);
+      return;
+    }
+    unsentIn(session).delete(key);
+    // Why it failed goes with the text it was about.
+    if (sends.get(session, key)?.failed) setSend(session, key, null);
+  },
+};
+
+/** A box's send: on its way while `failed` is null, else why it failed. */
+export type Send = { readonly failed: string | null };
+
+/**
+ * Boxes being sent, or whose last send failed, by session and box
+ * (`unsentKey`), as the web keeps them (`commentsStore.sends`, #1536). Kept
+ * here rather than in the sheet, which goes when its page does: when both
+ * come back, the box is still sending, or says why it failed, so nothing is
+ * sent twice (#1647).
+ */
+const sendsBySession = new WeakMap<object, Map<string, Send>>();
+const listeners = new Set<() => void>();
+const told = () => {
+  for (const listener of listeners) listener();
+};
+
+function setSend(session: object, key: string, send: Send | null) {
+  let all = sendsBySession.get(session);
+  if (!all) sendsBySession.set(session, (all = new Map()));
+  if (send) all.set(key, send);
+  else all.delete(key);
+  told();
+}
+
+export const sends = {
+  get: (session: ClientContext | object, key: string): Send | null =>
+    sendsBySession.get(session)?.get(key) ?? null,
+  /** Whether any box of the page, in either view, is on its way: its sheet takes nothing else meanwhile. */
+  running: (session: ClientContext | object, pageId: PageId): boolean =>
+    [...(sendsBySession.get(session) ?? [])].some(
+      ([key, send]) => send.failed === null && key.startsWith(`${pageId} `),
+    ),
+  /**
+   * Send a box's text with `work`, unless it is being sent already. Its
+   * unsent text stays until `work` lands, and if it fails, with why
+   * (`describe`).
+   */
+  async send(
+    session: ClientContext | object,
+    key: string,
+    work: () => Promise<void>,
+    describe: (error: unknown) => string,
+  ): Promise<void> {
+    if (sends.get(session, key)?.failed === null) return;
+    setSend(session, key, { failed: null });
+    let failed: string | null = null;
+    try {
+      await work();
+    } catch (caught) {
+      failed = describe(caught);
+    }
+    if (failed === null) unsentIn(session).delete(key);
+    setSend(session, key, failed === null ? null : { failed });
+  },
+  /** Hear of each send that starts or ends, and each passage chosen or let go. */
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
   },
 };
 
@@ -294,6 +360,7 @@ export const unsentQuotes = {
   set(session: ClientContext | object, key: string, quote: CommentQuote | null) {
     if (quote) quotesIn(session).set(key, quote);
     else quotesIn(session).delete(key);
+    told();
   },
 };
 
