@@ -6,7 +6,7 @@ import { ReauthProvider } from '../auth/reauth';
 import { keptFor } from '../data/kept-store';
 import { desktop } from '../desktop';
 import { AppShell } from '../shell/app-shell';
-import { withoutSearchHash } from '../shell/search-link';
+import { takeHeldSearch, withoutSearchHash } from '../shell/search-link';
 import { SessionError } from '../shell/session-error';
 import { idleTooLong, useIdleLock } from '../vault/idle-lock';
 import { restoreInTab } from '../vault/open';
@@ -36,6 +36,8 @@ export const Route = createFileRoute('/_app')({
         type: 'inactive',
         predicate: ({ queryKey }) => queryKey[0] !== meQuery.queryKey[0],
       });
+      // So does a search a link asked them for.
+      takeHeldSearch();
     }
     cachedFor.set(context.queryClient, me.account.id);
     // What's kept for offline is this account's, or goes, before any session reads it.
@@ -81,11 +83,12 @@ function AppLayout() {
     if (accountId === undefined || accountId === whose) return;
     void navigate({ to: '/', replace: true }).finally(() => setWhose(accountId));
   }, [accountId, whose, navigate]);
-  // Asked again with no answer, nor one kept: the page that says so, and tries again.
+  // Asked again with no answer, nor one kept: the page that says so, and tries
+  // again. On home, as whoever it turns out to be starts there.
   const unanswered = me === undefined && isError;
   useEffect(() => {
-    if (unanswered) void router.invalidate();
-  }, [unanswered, router]);
+    if (unanswered) void navigate({ to: '/', replace: true });
+  }, [unanswered, navigate]);
   // Locks after the delay chosen in Settings with nobody using the app.
   useIdleLock();
   if (!me || accountId !== whose) return null;

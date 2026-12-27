@@ -90,6 +90,12 @@ vaultStore.subscribe(() => {
   }
 });
 
+// A lock asks nobody about them, but someone else signing in is told of them.
+vaultStore.guardLock(
+  async () => true,
+  () => unsent.size > 0,
+);
+
 // The chat and the panel share the page's side column: opening one closes the other.
 chatStore.subscribe(() => {
   if (chatStore.get().open && state.open) set({ open: false });

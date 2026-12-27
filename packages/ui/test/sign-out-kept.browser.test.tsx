@@ -348,3 +348,27 @@ it('keeps for unlocking offline only what is of the person signed in (#1709)', a
   expect(keep).toHaveBeenCalledOnce();
   expect(await keptHere()).toBe(false);
 });
+
+it('forgets the answer kept as its own session ends, never the next person’s (#1709)', async () => {
+  await signedIn();
+  await (
+    await meKeeper()
+  )(null);
+  expect(await keptMe()).toBeNull();
+  await forgetKept();
+  // Asked as nobody was signed in, and answered once someone was.
+  const ended = await meKeeper();
+  await signedIn(OTHER);
+  await ended(null);
+  expect(await keptMe()).toMatchObject({ account: { id: OTHER.account.id } });
+});
+
+it('goes on without keeping where whose it is can’t be read (#1709)', async () => {
+  await signedIn();
+  const keep = vi.fn(async () => {});
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => {
+    throw new Error('No storage');
+  });
+  await whileKeptBy(ME.account.id, keep);
+  expect(keep).not.toHaveBeenCalled();
+});

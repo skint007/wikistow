@@ -9,7 +9,7 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Field } from '@/components/form/field';
 import { Button } from '@/components/ui/button';
 import { safeRedirect } from '@/lib/redirect';
-import { installationQuery, meQuery } from '../api';
+import { installationQuery, signedInHere } from '../api';
 import { authClient } from '../auth/client';
 import { changesNotSent } from '../data/kept-store';
 import { desktop, desktopServerQuery } from '../desktop';
@@ -54,7 +54,7 @@ function SignIn() {
   const navigate = useNavigate();
 
   async function done() {
-    await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+    await signedInHere(queryClient);
     await navigate({ to: safeRedirect(redirect) });
   }
 

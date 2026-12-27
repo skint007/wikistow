@@ -665,8 +665,13 @@ let keptAnswer: string | null = null;
  * offline, once what's kept is this account's (`keptFor`). An answer read
  * before a sign-out, in this tab or another, isn't kept (#929, #951).
  * Failing only means an older answer stays.
+ *
+ * Null is the server saying there is no session: a start with no answer goes
+ * no further than sign-in, rather than on offline. Everything else kept
+ * stays, sealed, for the same account's next sign-in (decision 10). What
+ * someone else's session kept meanwhile stays too (#1709).
  */
-export async function meKeeper(): Promise<(me: MeAnswer) => Promise<void>> {
+export async function meKeeper(): Promise<(me: MeAnswer | null) => Promise<void>> {
   // Counted before whose what's kept is read, so a sign-out during the read
   // counts. Read in turn, so never halfway through another account's keep
   // or a sign-out's delete.
@@ -674,6 +679,14 @@ export async function meKeeper(): Promise<(me: MeAnswer) => Promise<void>> {
   const id = await accountTurn(keptAccountId).catch(() => null);
   const seen: Seen = { id, signOuts: known };
   return async (me) => {
+    if (!me) {
+      keptAnswer = null;
+      await accountTurn(async () => {
+        if (id === null || (await keptAccountId()) !== id) return;
+        await keptUnlock((await keptStore()).store).forgetMe();
+      }).catch(() => {});
+      return;
+    }
     seenWith.set(me.account, seen);
     const json = JSON.stringify(me);
     if (json === keptAnswer) return;
@@ -687,22 +700,6 @@ export async function meKeeper(): Promise<(me: MeAnswer) => Promise<void>> {
       // Kept at the next answer.
     }
   };
-}
-
-/**
- * The server says there is no session: a start with no answer goes no
- * further than sign-in, rather than on offline. Everything else kept
- * stays, sealed, for the same account's next sign-in (decision 10).
- */
-export async function forgetKeptMe(): Promise<void> {
-  keptAnswer = null;
-  try {
-    if (!(await keptHere())) return;
-    const { store } = await keptStore();
-    await keptUnlock(store).forgetMe();
-  } catch {
-    // Nothing kept to forget.
-  }
 }
 
 /**
@@ -782,11 +779,12 @@ function tellTabs(message: string): void {
 /**
  * Do `work`, which keeps something of `accountId`'s for unlocking offline,
  * only while what's kept is theirs: once someone else has signed in, or they
- * signed out, it would be kept over the next person's (#1709).
+ * signed out, it would be kept over the next person's (#1709). Nor where
+ * whose it is can't be read.
  */
 export function whileKeptBy(accountId: string, work: () => Promise<void>): Promise<void> {
   return accountTurn(async () => {
-    if ((await keptAccountId()) === accountId) await work();
+    if ((await keptAccountId().catch(() => null)) === accountId) await work();
   });
 }
 
