@@ -595,12 +595,14 @@ const SAVE_AT_MOST_MS = 5_000;
  * or the person chose to drop it, and only then are the changes waiting on
  * this device counted, as a save that got no answer is one of them (#1621).
  * They go with the session, so it asks if there are any, while the vault is
- * still open: a no leaves everything as it was.
+ * still open: a no leaves everything as it was. `begin` is
+ * `whileSigningOut`'s.
  */
-const lockToSignOut = (limit?: LockLimit): Promise<boolean> =>
+const lockToSignOut = (begin: () => Promise<void>, limit?: LockLimit): Promise<boolean> =>
   vaultStore.requestLock(undefined, {
     ...(limit && { limit }),
     goOn: async () => {
+      await begin();
       const waiting = await changesNotSent();
       return !waiting || window.confirm(signOutWarning(waiting.count));
     },
@@ -639,8 +641,8 @@ export function useSignOut() {
       if (desktop) setFailed('gone');
       return;
     }
-    await whileSigningOut(async () => {
-      if (!(await lockToSignOut())) return;
+    await whileSigningOut(async (begin) => {
+      if (!(await lockToSignOut(begin))) return;
       const outcome = await authClient.signOut().then(
         ({ error }) => (error ? (notWikiStow(error) ? 'gone' : 'refused') : null),
         () => 'gone' as const,
@@ -657,8 +659,8 @@ export function useSignOut() {
     // With the server gone, what is typed is saved on this device, and counted.
     // One that takes requests and never answers them can't hold this up.
     const question = () => shellText('account.signOutUnsaved');
-    await whileSigningOut(async () => {
-      if (!(await lockToSignOut({ ms: SAVE_AT_MOST_MS, question }))) return;
+    await whileSigningOut(async (begin) => {
+      if (!(await lockToSignOut(begin, { ms: SAVE_AT_MOST_MS, question }))) return;
       await desktop?.signOutHere();
       await forgetKept();
       setFailed(null);

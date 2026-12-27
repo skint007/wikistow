@@ -14,7 +14,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### App
 
-- No tab of the browser opens the vault from when Sign out is chosen until it is done or has failed. Over plain HTTP, only the tab signing out knows. (#1679)
+- No tab of the browser opens the vault from when a sign-out counts the changes not sent until it is done or has failed. Over plain HTTP, only the tab signing out knows. (#1679)
 
 #### Releases and packaging
 

@@ -354,18 +354,32 @@ it('asks for the recovery key again after a sign-out that failed, as its lock ze
 it('says so to the other tabs from before it counts what waits until it has ended', async () => {
   const { container, press, asked, answer } = await mount();
   const names = async () => (await navigator.locks.query()).held?.map(({ name }) => name) ?? [];
-  let whileSaving: string[] = [];
-  cleanups.push(
-    vaultStore.guardLock(async () => {
-      whileSaving = (await names()) as string[];
-      return true;
-    }),
-  );
+  // Counting begins by listing the browser's databases.
+  const whileCounting: (string | undefined)[][] = [];
+  const list = indexedDB.databases.bind(indexedDB);
+  vi.spyOn(indexedDB, 'databases').mockImplementation(async () => {
+    whileCounting.push(await names());
+    return list();
+  });
   await press();
   await expect.poll(() => asked.mock.calls.length).toBe(1);
-  expect(whileSaving).toContain('wikistow-signing-out');
+  expect(whileCounting[0]).toContain('wikistow-signing-out');
   expect(await names()).toContain('wikistow-signing-out');
   await act(async () => answer(Response.json({ success: true })));
   await expect.poll(() => container.textContent).toContain('Signed out');
   await expect.poll(names).not.toContain('wikistow-signing-out');
+});
+
+it('lets the next session open its vault while a sign-out still waits for a save', async () => {
+  const { press } = await mount();
+  const save = vi.fn(() => new Promise<boolean>(() => {}));
+  const left = vaultStore.guardLock(save);
+  cleanups.push(left);
+  await unlock();
+  await press();
+  await expect.poll(() => save.mock.calls.length).toBe(1);
+  // Signed out some other way meanwhile, as on this computer only, and in again.
+  vaultStore.lock();
+  await unlock();
+  expect(vaultStore.get().status).toBe('unlocked');
 });

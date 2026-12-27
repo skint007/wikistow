@@ -16,14 +16,36 @@ let here = 0;
 
 const locks = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 
-/** `work`, a sign-out from before it counts what waits here until all it deletes is gone. */
-export async function whileSigningOut(work: () => Promise<void>): Promise<void> {
-  here += 1;
+/**
+ * `work`, a sign-out, which calls `begin` before it counts what waits here:
+ * from then until `work` is done, all it deletes gone, or has failed, no
+ * vault opens. Not while it still saves what was typed: a save the server
+ * never answers would keep the next session's vault shut.
+ */
+export async function whileSigningOut(
+  work: (begin: () => Promise<void>) => Promise<void>,
+): Promise<void> {
+  let end: (() => void) | null = null;
+  let begun: Promise<void> | null = null;
+  const begin = () =>
+    (begun ??= new Promise<void>((resolve, reject) => {
+      here += 1;
+      const ended = new Promise<void>((over) => (end = over));
+      const held = locks();
+      if (!held) return resolve();
+      // Shared, so two tabs signing out don't wait on each other.
+      held
+        .request(LOCK, { mode: 'shared' }, () => {
+          resolve();
+          return ended;
+        })
+        .catch(reject);
+    }));
   try {
-    // Shared, so two tabs signing out don't wait on each other.
-    await (locks()?.request(LOCK, { mode: 'shared' }, work) ?? work());
+    await work(begin);
   } finally {
-    here -= 1;
+    if (begun) here -= 1;
+    (end as (() => void) | null)?.();
   }
 }
 
