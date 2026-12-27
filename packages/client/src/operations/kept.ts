@@ -22,12 +22,18 @@ import { CryptoError } from '../errors.ts';
 import { parseMetadata } from '../metadata.ts';
 import { Format, parsePayload, type PagePayload } from '../payload.ts';
 import { RegionJson } from '../regions.ts';
-import { keptSealer, listOrFail, type KeptSealer, type KeptStore } from '../kept-store.ts';
+import {
+  keptSealer,
+  listOrFail,
+  wipedSealer,
+  type KeptSealer,
+  type KeptStore,
+} from '../kept-store.ts';
 import { requireKeys } from '../device-seal.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
 import { fetchRevisions, pageLabels, type PageRef, type Wanted } from './pages.ts';
-import { OfflineQueue, readListed, sealQueueAgain } from './queue.ts';
+import { bringBackWiped, OfflineQueue, readListed, sealQueueAgain } from './queue.ts';
 import { sharedWithMe, type SharedItem } from './sharing.ts';
 import type { LoadedMetadata, OpenedRevision } from './records.ts';
 import { unreachable } from './search.ts';
@@ -339,6 +345,10 @@ async function pagesUnderEarlier(
  * No seal works from then on (`KeysWiped`), so each old item may go only
  * after its new one was sealed, or opened, later than all that was read for
  * it: one that didn't open for wiped keys then never counts as damaged (#1693).
+ * A change an app from before that sealed with wiped keys is brought back,
+ * for the person to look over (`bringBackWiped`, #1720). Kept pages sealed so
+ * aren't: they are the server's, which this session has just reached, so the
+ * keeper keeps them afresh and lets go of those.
  */
 export async function sealKeptAgain(
   store: KeptStore,
@@ -378,6 +388,9 @@ export async function sealKeptAgain(
     requireAll();
     // How many of the passes couldn't read each change.
     const unread = new Map<string, number>();
+    // The changes sealed with wiped keys the passes came across.
+    const wiped = wipedSealer({ identity, installationId });
+    const found = new Set<string>();
     const startAgain = () => store.items.remove([noted]).catch(() => {});
     try {
       // Within the keeper's turn: a run still under way under the earlier key
@@ -385,7 +398,9 @@ export async function sealKeptAgain(
       // would take one sealed again for none (#1553).
       for (const key of [...retired].reverse()) {
         const from = keptSealer({ identity: key, installationId });
-        const left = await store.queueExclusive(() => sealQueueAgain(store, { from, to, strict }));
+        const left = await store.queueExclusive(() =>
+          sealQueueAgain(store, { from, to, strict, wiped, found }),
+        );
         for (const name of left) unread.set(name, (unread.get(name) ?? 0) + 1);
       }
       // Wiped meanwhile, it can't tell what it read.
@@ -403,6 +418,15 @@ export async function sealKeptAgain(
       // Stopped with nothing noted, once it may have been read: counted afresh.
       if (strict && !(error instanceof KeptReadFailed)) await startAgain();
       throw error;
+    }
+    if (found.size > 0) {
+      const earlier = retired.map((key) => keptSealer({ identity: key, installationId }));
+      // One that fails stops nothing: what is left is found at the next unlock.
+      await store
+        .queueExclusive(() =>
+          bringBackWiped(store, { to, earlier, wiped, found, unread: new Set(unread.keys()) }),
+        )
+        .catch(() => {});
     }
     if (sealedAgain) return;
     for (const key of [...retired].reverse()) {

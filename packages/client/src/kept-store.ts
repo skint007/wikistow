@@ -1,5 +1,5 @@
 import type { KeptAccount, KeptItem } from '@wikistow/contracts';
-import { openOnDevice, sealOnDevice, deviceTag } from './device-seal.ts';
+import { deviceTag, openOnDevice, openSealedWiped, sealOnDevice, WIPED } from './device-seal.ts';
 import { canonical } from './encoding.ts';
 import type { PrivateIdentity } from './identity.ts';
 import type { InstallationId } from './ids.ts';
@@ -172,6 +172,14 @@ export function memoryKeptStore(): KeptStore {
 const KEY = 'kept-key/v1';
 const NAMES = 'kept-names/v1';
 
+/** Whose items, on which server. */
+type Whose = { identity: PrivateIdentity; installationId: InstallationId };
+
+const adOf =
+  ({ identity, installationId }: Whose) =>
+  (name: string) =>
+    canonical('kept/v1', [installationId, identity.public.id, name]);
+
 /**
  * How items are sealed for one person on one server (ADR 0009, decision 2):
  * under `kept-key/v1`, from their identity key, so only their unlocked vault
@@ -181,14 +189,8 @@ const NAMES = 'kept-names/v1';
  * nothing is bound to the app's build: kept items hold payloads, which a
  * newer app reads as they are. A change to their format changes `kept/v1`.
  */
-export function keptSealer({
-  identity,
-  installationId,
-}: {
-  identity: PrivateIdentity;
-  installationId: InstallationId;
-}) {
-  const ad = (name: string) => canonical('kept/v1', [installationId, identity.public.id, name]);
+export function keptSealer({ identity, installationId }: Whose) {
+  const ad = adOf({ identity, installationId });
   return {
     /** The item name for `what`, such as `version <id>`. */
     name: (what: string) => deviceTag(identity, NAMES, what),
@@ -199,3 +201,16 @@ export function keptSealer({
 }
 
 export type KeptSealer = ReturnType<typeof keptSealer>;
+
+/**
+ * As `keptSealer`, for what an app from before #1693 sealed for this person
+ * after their keys were wiped (`openSealedWiped`). Such an item may be named
+ * under good keys all the same, as its name was worked out before.
+ */
+export function wipedSealer(whose: Whose): Pick<KeptSealer, 'name' | 'open'> {
+  const ad = adOf(whose);
+  return {
+    name: (what) => deviceTag(WIPED, NAMES, what),
+    open: (name, sealed) => openSealedWiped(KEY, ad(name), sealed),
+  };
+}
