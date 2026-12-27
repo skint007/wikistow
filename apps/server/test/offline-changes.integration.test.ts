@@ -4169,6 +4169,57 @@ describe('renames and deletes made offline', () => {
     expect((await trash.loadTrash(ctx)).map((item) => item.nodeId)).toEqual([again]);
   });
 
+  it('ask which name stays where a folder whose request lost its answer was renamed here and there', async () => {
+    const { ctx, queue, spaceId, current } = await withFolder();
+    const folderId = newId(FolderIdSchema);
+    const metadata = newFolderMetadata('New folder');
+    await spaces.createFolderAs(ctx, { spaceId, parentId: null, folderId, metadata });
+    await queue.newFolder({ spaceId, parentId: null, metadata, folderId, tried: true });
+    await queue.rename({ spaceId, folderId, current, changes: { name: 'Here' } });
+    const page = await queue.newPage({
+      spaceId,
+      parentId: folderId,
+      payload: newPayload({ title: 'Inside', markdown: '' }),
+    });
+    await spaces.updateMetadata(ctx, {
+      spaceId,
+      subject: { kind: 'folder', folderId },
+      current: (await folderNow(ctx, spaceId, folderId))!,
+      changes: { name: 'There' },
+    });
+    // Renamed here once more while the server is asked what it holds.
+    let asked = false;
+    const call = async (...args: Parameters<typeof ctx.api.call>) => {
+      const answer = await ctx.api.call(...args).catch((error: unknown) => {
+        asked ||= error instanceof ApiError && error.code === 'duplicate';
+        throw error;
+      });
+      if (asked && args[0] === structureRoutes.tree) {
+        asked = false;
+        await queue.rename({ spaceId, folderId, current, changes: { name: 'Here, then' } });
+      }
+      return answer;
+    };
+    const racing = { ...ctx, api: { ...ctx.api, call } } as ClientContext;
+    expect(await queue.send(racing)).toBe('sent');
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('There');
+    // What was made in it goes all the same.
+    expect((await pages.loadPage(ctx, page.id)).heads.draftHead).not.toBeNull();
+    expect(await queue.entries()).toMatchObject([
+      {
+        kind: 'rename',
+        id: folderId,
+        changes: { name: 'Here, then' },
+        failure: { kind: 'conflict' },
+      },
+    ]);
+    // Yours, then.
+    await queue.renameOnTop(folderId, (await folderNow(ctx, spaceId, folderId))!);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Here, then');
+    expect(await queue.entries()).toEqual([]);
+  });
+
   it('drop a folder made offline, and what was made in it, without sending anything', async () => {
     const { ctx, queue, spaceId } = await device();
     const folder = await queue.newFolder({

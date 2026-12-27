@@ -162,7 +162,13 @@ async function everyKind(who: Person) {
     liveInDoubt: true,
   });
   await queue.publish({ page, title: 'Mine', draftHead });
-  await queue.newFolder({ spaceId, parentId: null, metadata: newFolderMetadata('Made') });
+  await queue.newFolder({
+    spaceId,
+    parentId: null,
+    metadata: newFolderMetadata('Made'),
+    // Its answer lost, so it may be on the server.
+    tried: true,
+  });
   await queue.newPage({
     spaceId,
     parentId: null,
@@ -409,6 +415,43 @@ describe('changes sealed with wiped keys (#1720)', () => {
     const { queue } = await open(store, who.second);
     expect(await queue.entries()).toMatchObject([{ failure: null }]);
     expect(await store.queue.list()).toHaveLength(1);
+  });
+
+  it('come back once a change beside them counts as unreadable for good', async () => {
+    const who = person();
+    const { store, page } = await onePage(who);
+    const { queue: before } = await open(store, who.first);
+    await before.newFolder({
+      spaceId: newId(SpaceId),
+      parentId: null,
+      metadata: newFolderMetadata('Held'),
+    });
+    const held = (await store.queue.list()).at(-1)!.name;
+    await lostIn(who, store);
+    const kept = await open(store, who.first);
+    await kept.keepList({ spaces: [], order: { homeId: null, spaceIds: [] }, shared: [] });
+    const { read } = store.queue;
+    store.queue.read = async (name) => {
+      if (name === held) throw new Error('Held by another program');
+      return read(name);
+    };
+    const HOUR = 60 * 60 * 1000;
+    const at = (hours: number) =>
+      keptOperations
+        .sealKeptAgain(store, {
+          identity: who.second,
+          installationId,
+          retired: [who.first],
+          now: Date.parse('2026-12-27T08:00:00.000Z') + hours * HOUR,
+        })
+        .then(
+          () => 'done',
+          () => 'stopped',
+        );
+    expect([await at(0), await at(12), await at(25)]).toEqual(['stopped', 'stopped', 'done']);
+    store.queue.read = read;
+    const { queue } = await open(store, who.second);
+    expect(text(await queue.entryNow(page.pageId))).toBe('Typed offline');
   });
 
   for (const newest of ['under its own name', 'elsewhere']) {

@@ -139,11 +139,13 @@ it('wait for the person, and tried again never replace what is newer on the serv
   await queue.retry({ kind: 'folder', id: landed.id });
   expect(await queue.send(next)).toBe('sent');
   expect(await waiting()).toEqual(
-    new Map([
-      [changed, 'conflict'],
-      [trashed, 'gone'],
-      [deleted, 'refused'],
-      [moved, 'refused'],
+    new Map<string, string | undefined>([
+      [changed!, 'conflict'],
+      [trashed!, 'gone'],
+      // Renamed there since: which name stays is asked.
+      [landed.id, 'conflict'],
+      [deleted!, 'refused'],
+      [moved!, 'refused'],
     ]),
   );
   const textOf = async (pageId: PageId) => {

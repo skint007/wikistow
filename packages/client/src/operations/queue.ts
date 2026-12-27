@@ -57,7 +57,13 @@ import {
 import type { SavedVersion } from './search.ts';
 import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
-import { createFolderAs, loadStructure, updateMetadata, type loadTree } from './spaces.ts';
+import {
+  createFolderAs,
+  loadFolderName,
+  loadStructure,
+  updateMetadata,
+  type loadTree,
+} from './spaces.ts';
 
 /**
  * Why an entry stopped, and waits for the person: someone saved the page
@@ -905,9 +911,7 @@ const isLater = (now: QueueEntry, before: QueueEntry): boolean =>
  * - a publish, stopped as one whose page changed after Publish was pressed,
  *   lets go of its draft and its try, which the page's change now may not be
  *   the one it was taken from (`#handOver`); the person publishes the page anew;
- * - an order lets go of its places, which one made again would add to;
- * - a folder made offline counts as never sent, so if the server has it
- *   already, it stays as it is there (`#sendFolder`).
+ * - an order lets go of its places, which one made again would add to.
  */
 function stoppedToLookOver(entry: QueueEntry): QueueEntry {
   const failure = entry.failure ?? broughtBack(entry);
@@ -916,10 +920,6 @@ function stoppedToLookOver(entry: QueueEntry): QueueEntry {
       return { ...entry, draft: null, draftHead: null, sending: null, failure: PUBLISH_CHANGED };
     case 'order':
       return { ...entry, positions: {}, failure };
-    case 'folder': {
-      const { tried: _tried, ...made } = entry;
-      return { ...made, failure };
-    }
     default:
       return { ...entry, failure };
   }
@@ -3227,10 +3227,8 @@ export class OfflineQueue {
         return this.#stop(entry, failure);
       }
       // Made by an earlier request whose answer was lost: renamed since,
-      // the name and look it holds now go too. Never tried from here, as one
-      // brought back (#1720), it was made from another copy of this change,
-      // and stays as it is there now.
-      const now = current.tried ? await this.#entry(folderId) : null;
+      // the name and look it holds now go too.
+      const now = await this.#entry(folderId);
       if (now?.kind === 'folder') {
         const owed = await this.#renameMade(ctx, now);
         if (owed === 'offline') return 'offline';
@@ -3249,23 +3247,43 @@ export class OfflineQueue {
   }
 
   // A folder made offline, on the server already: the name and look its
-  // entry holds now, sent if the server's differ.
+  // entry holds now, sent if the server's differ. Changed there since it was
+  // made too, neither goes over the other: the person chooses, as for any
+  // folder renamed on both sides (#1720).
   async #renameMade(
     ctx: ClientContext,
     entry: QueuedFolder,
   ): Promise<'sent' | 'offline' | 'stopped'> {
     const { spaceId, id: folderId, metadata } = entry;
     try {
-      const { folders } = await loadStructure(ctx, spaceId);
-      const now = folders.find((folder) => folder.id === folderId)?.metadata;
+      const served = await loadFolderName(ctx, spaceId, folderId);
+      const now = served?.metadata;
       if (!now || now.opened.kind !== 'current') return 'sent';
-      const changes = {
-        name: metadata.name,
-        emoji: metadata.emoji ?? null,
-        ...(metadata.tint !== undefined && { tint: metadata.tint }),
-        extensions: metadata.extensions,
-      };
+      const base = { head: now.head, metadata: now.opened.metadata, region: now.region };
+      const changes = asChanges(metadata);
       if (reads(now.opened.metadata, changes)) return 'sent';
+      if (served.changed) {
+        await this.#sendTurn(async () => {
+          const own = await this.#entry(folderId);
+          if (own?.kind !== 'folder' || own.at !== entry.at) return;
+          // One waiting already, as from a send that stopped just here, says it.
+          if (!(await this.#rename(folderId))) {
+            const failure = { kind: 'conflict' as const };
+            // As it is now, renamed here while the server was asked too.
+            const { at } = own;
+            const rename = { kind: 'rename' as const, id: folderId, spaceId, base, at };
+            await this.#write({
+              ...rename,
+              changes: asChanges(own.metadata),
+              sending: null,
+              failure,
+            });
+          }
+          await this.#remove(own);
+        });
+        this.#emit({ kind: 'changed', spaceId, id: folderId });
+        return 'stopped';
+      }
       await updateMetadata(ctx, {
         spaceId,
         subject: { kind: 'folder', folderId },
@@ -4717,6 +4735,14 @@ function mergeChanges(earlier: FolderChanges, later: FolderChanges): FolderChang
   const extensions = { ...earlier.extensions, ...later.extensions };
   return { ...earlier, ...later, ...(Object.keys(extensions).length > 0 && { extensions }) };
 }
+
+/** All of a folder's name and look, as a rename to them. */
+const asChanges = ({ name, emoji, tint, extensions }: NodeMetadata): FolderChanges => ({
+  name,
+  emoji: emoji ?? null,
+  ...(tint !== undefined && { tint }),
+  extensions,
+});
 
 /** Whether `metadata` reads as `changes` ask already. */
 function reads(metadata: NodeMetadata, changes: FolderChanges): boolean {
