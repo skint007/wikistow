@@ -372,6 +372,24 @@ it('goes by the vault kept since an answer without one was asked for, and no lon
   expect((await keptMe())?.identity).toBeNull();
 });
 
+it('answers who is signed in with a vault another tab registered meanwhile (#1710)', async () => {
+  await signedIn();
+  const identity = {
+    id: '00000000-0000-4000-8000-0000000017a1',
+    kind: 'human',
+    keyVersion: 1,
+    boxPublicKey: 'A'.repeat(43),
+    signPublicKey: 'A'.repeat(43),
+  };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    // The server answered before it; the answer comes after.
+    const elsewhere = await meKeeper();
+    await elsewhere({ ...ME, identity } as MeAnswer);
+    return Response.json(ME);
+  });
+  expect((await new QueryClient().fetchQuery(meQuery))?.identity).toEqual(identity);
+});
+
 it('forgets the answer kept in turn, so a change to it under way can’t put it back (#1710)', async () => {
   await signedIn();
   const ended = await meKeeper();

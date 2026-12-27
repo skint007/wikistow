@@ -735,19 +735,24 @@ it('takes no answer from before the vault was registered for there being none (#
   expect((await keptMe())?.identity).not.toBeNull();
 });
 
-it('notes no vault in the answer kept for someone signed in since (#1710)', async () => {
+it('notes no vault in the answers of someone signed in since (#1710)', async () => {
   const me = newPerson();
   const alex = { ...ME, account: { ...ME.account, id: ALEX, name: 'Alex' } };
-  const { container, readAgain } = await setUpTo(me, async () => Response.json(alex));
+  // No later check is answered, which would put a wrong note right.
+  const { container, queries, identity } = await setUpTo(me, async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  cleanups.push(() => connection.heard());
   pages.register.mockImplementationOnce(async () => {
     const keep = await meKeeper();
     await keep(alex);
+    queries.setQueryData(meQuery.queryKey, alex);
   });
   await submit(container);
   await expect.poll(() => pages.register.mock.calls.length).toBe(1);
   await expect.poll(() => container.querySelector('button[type=submit]:disabled')).toBeNull();
   expect(await keptMe()).toEqual(alex);
-  expect((await readAgain())?.identity).toBeNull();
+  expect(identity()).toBeNull();
 });
 
 it('takes no answer from before for there being none as it waits to be kept (#1710)', async () => {
