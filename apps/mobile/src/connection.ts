@@ -2,8 +2,8 @@ import { ApiError, noAnswer } from '@wikistow/client/api';
 
 // Whether the server answers (ADR 0009, decision 4), as the browser tells
 // (`packages/ui/src/data/connection.ts`): offline from the first request
-// that gets no answer, online again at the first answer. A request that goes
-// on failing while the server answers others is its own failure. Offline, the app
+// that gets no answer, online again at the first answer. A 5xx may be that
+// request's own failure, so the server is asked first. Offline, the app
 // shows what the phone kept, and asks the server every 30 seconds, and each
 // time the person comes back to the app, whether it is back.
 
@@ -13,30 +13,8 @@ export type ConnectionState = { online: true } | { online: false; heardAt: Date 
 /** How often an offline app asks the server whether it is back. */
 export const PROBE_MS = 30_000;
 
-/**
- * How lately the server must have answered for a request that was failing
- * already to be taken as failing by itself (`#failsAlone`): longer than
- * between two of the loads that ask for it again (`onAskAgain`).
- */
-const ANSWERING_MS = 2 * PROBE_MS;
-
-/** A request on its way: `sent` in turn, and whether one sent after it was answered first. */
-type Asking = { request: string; sent: number; overtaken: boolean };
-
-/**
- * What kind of request it is: its method and path, with the query and any
- * ID left out, so that one page's failing is the next page's too.
- */
-const kindOf = (request: string): string =>
-  request.replace(/[?#].*$/s, '').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, ':id');
-
-/** A request's method, path and query, without the server's address. */
-function requestOf(input: string | URL | Request, init?: RequestInit): string {
-  const asked = typeof input === 'object' && 'url' in input ? input : null;
-  const address = typeof input === 'string' ? input : 'url' in input ? input.url : input.href;
-  const path = address.replace(/^\w+:\/\/[^/?#]*/, '');
-  return `${(init?.method ?? asked?.method ?? 'GET').toUpperCase()} ${path}`;
-}
+/** The longest wait before a request that keeps failing by itself is asked for again (`onAskAgain`). */
+export const LONGEST_AGAIN_MS = 5 * 60_000;
 
 /**
  * Whether `answer` says the server is there. A 5xx doesn't: a proxy's page
@@ -71,16 +49,13 @@ export class Connection {
   #listeners = new Set<() => void>();
   #probe: (() => Promise<boolean>) | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
-  #checking: Promise<void> | null = null;
-  #stopped = false;
-  // The requests last answered with a 5xx, until each is answered otherwise, by when it was sent.
-  #failing = new Map<string, number>();
-  #asking = new Set<Asking>();
-  #sent = 0;
+  #checking: Promise<boolean> | null = null;
+  // What asks again for requests that failed by themselves, and when.
   #askAgain = new Set<() => void>();
   #againTimer: ReturnType<typeof setTimeout> | null = null;
-  // Whether another failed since that timer was set.
-  #failedSince = false;
+  #pause = PROBE_MS;
+  #askedAt = -Infinity;
+  #stopped = false;
   // How many times the app went offline or came back online: a request
   // from before the last time says nothing of the server now.
   #turns = 0;
@@ -111,8 +86,6 @@ export class Connection {
    */
   heard(since?: number): boolean {
     if (since !== undefined && since !== this.#turns) return false;
-    // After a silence, as an outage, what failed before says nothing now.
-    if (this.#heardAt && !this.#answering()) this.#failing.clear();
     this.#heardAt = new Date();
     if (this.#state.online) return true;
     this.#turns += 1;
@@ -133,7 +106,7 @@ export class Connection {
     if (since !== undefined && since !== this.#turns) return;
     if (!this.#state.online || this.#stopped) return;
     this.#turns += 1;
-    // Coming back loads everything again, what failed alone included.
+    // Coming back loads everything again, what failed by itself included.
     this.#stopAskingAgain();
     this.#set({ online: false, heardAt: this.#heardAt });
     this.#startProbing();
@@ -152,14 +125,64 @@ export class Connection {
   /** Offline, ask the server now, as when the person comes back or asks to try again. */
   check(): Promise<void> {
     if (this.#state.online || !this.#probe || this.#stopped) return Promise.resolve();
-    const probe = this.#probe;
+    return this.#ask(this.#probe).then(() => {});
+  }
+
+  /** Whether the server answers, one question at a time. */
+  #ask(probe: () => Promise<boolean>): Promise<boolean> {
     this.#checking ??= probe()
-      .then(() => {})
-      .catch(() => {})
+      // Not for want of an answer, which it gives as false.
+      .catch(() => true)
       .finally(() => {
         this.#checking = null;
       });
     return this.#checking;
+  }
+
+  /**
+   * A request got a 5xx: the server may be down behind a proxy, or that
+   * request alone fails. The server is asked: with no answer the app is
+   * offline; else it stays online, and what failed is asked for again
+   * later (`onAskAgain`). Going offline for it would bring the app back at
+   * the next answer, which loads everything again, this request among it,
+   * without end (#1688).
+   */
+  async #doubted(since: number): Promise<void> {
+    if (since !== this.#turns || !this.#state.online || this.#stopped) return;
+    if (!this.#probe) return this.lost(since);
+    if (!(await this.#ask(this.#probe))) return this.lost(since);
+    if (since === this.#turns) this.#askLater();
+  }
+
+  /**
+   * Asks again for what failed by itself after a pause, twice as long each
+   * time something fails again soon after, so what is slow to load gets to.
+   */
+  #askLater(): void {
+    if (this.#againTimer !== null || !this.#state.online || this.#stopped) return;
+    const again = Date.now() - this.#askedAt < this.#pause;
+    this.#pause = again ? Math.min(this.#pause * 2, LONGEST_AGAIN_MS) : PROBE_MS;
+    this.#againTimer = setTimeout(() => {
+      this.#againTimer = null;
+      this.#askedAt = Date.now();
+      for (const listener of [...this.#askAgain]) listener();
+    }, this.#pause);
+  }
+
+  #stopAskingAgain(): void {
+    if (this.#againTimer !== null) clearTimeout(this.#againTimer);
+    this.#againTimer = null;
+  }
+
+  /**
+   * Tells `listener` when to ask again for what failed by itself while the
+   * app stayed online (`#doubted`). Whatever tries again on coming back
+   * online listens here too, as the app doesn't come back then: what's
+   * shown, the changes waiting to be sent, and an editor's save.
+   */
+  onAskAgain(listener: () => void): () => void {
+    this.#askAgain.add(listener);
+    return () => void this.#askAgain.delete(listener);
   }
 
   /** Nothing more is asked or told: the session it is for is over. */
@@ -169,69 +192,6 @@ export class Connection {
     this.#stopAskingAgain();
     this.#listeners.clear();
     this.#askAgain.clear();
-  }
-
-  /**
-   * Tells `listener`, `PROBE_MS` after a request failed by itself while the
-   * app stayed online (`watch`). Whatever tries again on coming back online
-   * listens here too, as it doesn't come back then: what's shown, the
-   * changes waiting to be sent, and an editor's save.
-   */
-  onAskAgain(listener: () => void): () => void {
-    this.#askAgain.add(listener);
-    return () => void this.#askAgain.delete(listener);
-  }
-
-  #stopAskingAgain() {
-    if (this.#againTimer !== null) clearTimeout(this.#againTimer);
-    this.#againTimer = null;
-    this.#failedSince = false;
-  }
-
-  /**
-   * A request failed by itself: asked for again in `PROBE_MS`. One that
-   * fails while that waits is asked for once more after: what asks may
-   * still be at the read that failed, and let this one by.
-   */
-  #askLater() {
-    if (!this.#state.online || this.#stopped) return;
-    if (this.#againTimer !== null) {
-      this.#failedSince = true;
-      return;
-    }
-    this.#againTimer = setTimeout(() => {
-      const more = this.#failedSince;
-      this.#stopAskingAgain();
-      for (const listener of [...this.#askAgain]) listener();
-      if (more) this.#askLater();
-    }, PROBE_MS);
-  }
-
-  /** Whether the server answered something lately. */
-  #answering = (): boolean =>
-    this.#heardAt !== null && Math.abs(Date.now() - this.#heardAt.getTime()) < ANSWERING_MS;
-
-  /** The server answered `asked`: it, and any sent before it, no longer say that it fails. */
-  #answered(asked: Asking) {
-    if ((this.#failing.get(asked.request) ?? 0) < asked.sent) this.#failing.delete(asked.request);
-    for (const each of this.#asking) {
-      if (each.request === asked.request && each.sent < asked.sent) each.overtaken = true;
-    }
-  }
-
-  /**
-   * Notes that `asked` got a 5xx, and says whether it fails by itself: it,
-   * or one of its kind, was failing already, and the server answers others.
-   * Going offline for it each time would load everything again at the next
-   * answer, this request among it, without end (#1688). One answered since
-   * says nothing of that.
-   */
-  #failsAlone(asked: Asking): boolean {
-    if (asked.overtaken) return false;
-    const kind = kindOf(asked.request);
-    const known = [...this.#failing.keys()].some((each) => kindOf(each) === kind);
-    this.#failing.set(asked.request, Math.max(asked.sent, this.#failing.get(asked.request) ?? 0));
-    return known && this.#answering();
   }
 
   #startProbing() {
@@ -245,10 +205,9 @@ export class Connection {
   }
 
   /**
-   * `send`, telling this connection of each request that got no answer. An
-   * answer from a proxy for a server that is down is none, but for a
-   * request that fails while the server answers others (`#failsAlone`):
-   * that is its own failure, and is asked for again later. Headers alone
+   * `send`, telling this connection of each request that got no answer. A
+   * 5xx may be a proxy's, for a server that is down: the server is asked
+   * (`#doubted`), which the request doesn't wait for. Headers alone
    * don't bring it back online, as they can come and then nothing: the
    * parts of a body do (`answerWithin`'s `heard`), and the probe.
    */
@@ -257,21 +216,14 @@ export class Connection {
       // As the app stood when it was sent: a request from before it came
       // back online says nothing of the server now.
       const since = this.#turns;
-      this.#sent += 1;
-      const asked = { request: requestOf(input, init), sent: this.#sent, overtaken: false };
-      this.#asking.add(asked);
       let answer: Response;
       try {
         answer = await send(input, init);
       } catch (error) {
         if (unanswered(error, init?.signal)) this.lost(since);
         throw error;
-      } finally {
-        this.#asking.delete(asked);
       }
-      if (fromServer(answer)) this.#answered(asked);
-      else if (this.#failsAlone(asked)) this.#askLater();
-      else this.lost(since);
+      if (!fromServer(answer)) void this.#doubted(since);
       return answer;
     };
   }

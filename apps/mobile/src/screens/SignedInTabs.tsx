@@ -138,15 +138,15 @@ function useFollowing(
     wasActive.current = active;
     if (back && live) void loadAgain();
   }, [active, live, loadAgain]);
-  // A request failed by itself while the server answers others: what's
-  // shown and kept is asked for again, leaving loads under way be.
+  // Something failed by itself while the server answers: what's shown and
+  // kept loads again after a pause, as on coming back online.
   useEffect(() => {
     if (!live || !active) return;
     return connection.onAskAgain(() => {
-      void queries.invalidateQueries(undefined, { cancelRefetch: false });
+      void loadAgain();
       keeper.changed(ctx);
     });
-  }, [live, active, connection, queries, keeper, ctx]);
+  }, [live, active, connection, loadAgain, keeper, ctx]);
   useEffect(() => {
     if (!live || !active) return;
     keeper.changed(ctx);

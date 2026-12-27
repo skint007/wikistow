@@ -282,8 +282,7 @@ export interface PagesLibrary {
  * `ask`'s answer, or what the phone kept (ADR 0009, decision 4): offline,
  * the server isn't asked; asked with no answer, it is what's kept, if
  * anything is, and `lost` is told. Not of a 5xx, which the connection saw
- * itself and may take for that request's own failure (`Connection.watch`,
- * #1688). With nothing kept the failure stands.
+ * itself, and asks the server about (`Connection.watch`, #1688). With nothing kept the failure stands.
  */
 export async function orKept<T>(
   online: boolean,

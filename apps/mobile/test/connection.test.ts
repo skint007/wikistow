@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { Connection, PROBE_MS } from '../src/connection.ts';
+import { Connection, LONGEST_AGAIN_MS, PROBE_MS } from '../src/connection.ts';
 import { answerWithin } from '../src/deadline.ts';
 
 afterEach(() => {
@@ -169,30 +169,27 @@ describe('the connection', () => {
   });
 });
 
-describe('requests that keep failing while the server answers others (#1688)', () => {
-  const SPACE = '0197a1b2-0000-7000-8000-000000000001';
-  const OTHER = '0197a1b2-0000-7000-8000-000000000002';
-  const statements = (id: string) => `/api/spaces/${id}/owner-statements`;
+describe('requests that fail while the server answers others (#1688)', () => {
+  const STATEMENTS = '/api/spaces/garden/owner-statements';
 
   /**
    * An app as the tabs are (`useFollowing`): it loads what's shown as it
-   * starts, and again each time the connection goes or comes back, asking
-   * the server nothing while offline. A load asks for `alone`, each by
-   * itself, and for lists in turn, which go on once begun. Every answer
-   * takes 20 ms, with the status `status` gives for its path.
+   * starts, each time the connection goes or comes back, and when told to
+   * ask again, asking the server nothing while offline. A load asks for
+   * `alone`, each by itself, and for lists in turn. Every answer takes
+   * 20 ms, with the status `status` gives for its path.
    */
   function app(alone: string[], status: (path: string) => number) {
     vi.useFakeTimers();
     const connection = new Connection();
-    const asked: string[] = [];
+    const asked: { path: string; at: number }[] = [];
     const turns: boolean[] = [];
     let loads = 0;
     const server: typeof fetch = async (input) => {
       const { pathname, search } = new URL(input as string);
-      const path = pathname + search;
-      asked.push(path);
+      asked.push({ path: pathname + search, at: Date.now() });
       await new Promise((resolve) => setTimeout(resolve, 20));
-      return Response.json({}, { status: status(path) });
+      return Response.json({}, { status: status(pathname + search) });
     };
     const send = answerWithin(connection.watch(server), 30_000, undefined, connection);
     const ask = async (path: string) => {
@@ -210,8 +207,9 @@ describe('requests that keep failing while the server answers others (#1688)', (
         }
       })();
     };
+    // The account check, which nothing watches.
     connection.setProbe(async () => {
-      const answered = await ask('/api/me');
+      const answered = (await server('https://w.example/api/me')).ok;
       if (answered) connection.heard();
       return answered;
     });
@@ -219,176 +217,99 @@ describe('requests that keep failing while the server answers others (#1688)', (
       turns.push(connection.get().online);
       load();
     });
+    connection.onAskAgain(load);
+    const started = Date.now();
     load();
-    return { connection, asked, turns, ask, load, loads: () => loads };
+    return {
+      connection,
+      turns,
+      ask,
+      loads: () => loads,
+      /** When each request for `path` was sent, in seconds since the start. */
+      times: (path: string) =>
+        asked
+          .filter((each) => each.path === path)
+          .map(({ at }) => Math.floor((at - started) / 1_000)),
+    };
   }
 
-  it('starts everything over once at most, not at each answer', async () => {
-    const { connection, turns, loads } = app([statements(SPACE)], (path) =>
-      path === statements(SPACE) ? 502 : 200,
+  it('loads once, not at each answer, and stays online', async () => {
+    const { connection, turns, loads } = app([STATEMENTS], (path) =>
+      path === STATEMENTS ? 502 : 200,
     );
     await vi.advanceTimersByTimeAsync(6_000);
-    expect(loads()).toBeLessThanOrEqual(3);
-    expect(turns).toEqual([false, true]);
+    expect(loads()).toBe(1);
+    expect(turns).toEqual([]);
     connection.stop();
   });
 
-  it('nor with several failing at once, of one kind or more', async () => {
-    const failing = [statements(SPACE), statements(OTHER), '/api/comments/new'];
-    const { connection, turns } = app(failing, (path) => (failing.includes(path) ? 500 : 200));
+  it('nor with several failing at once, one of them answered at another time', async () => {
+    const [one, other] = ['/api/directory?ids=a', '/api/directory?ids=b'];
+    let turn = 0;
+    const { connection, turns, loads, times } = app([STATEMENTS, one!, other!, one!], (path) => {
+      if (path === one) return (turn += 1) % 2 ? 200 : 500;
+      return path === STATEMENTS || path === other ? 502 : 200;
+    });
     await vi.advanceTimersByTimeAsync(6_000);
-    expect(turns).toEqual([false, true]);
+    expect(loads()).toBe(1);
+    expect(turns).toEqual([]);
+    // One question for all of them.
+    expect(times('/api/me')).toEqual([0]);
     connection.stop();
   });
 
-  it('nor as one after another of a kind fails for the first time', async () => {
-    const page = (n: number) => `/api/pages/0197a1b2-0000-7000-8000-${String(n).padStart(12, '0')}`;
-    const { connection, turns, ask } = app([page(0)], (path) =>
-      path.startsWith('/api/pages/') ? 500 : 200,
-    );
-    await vi.advanceTimersByTimeAsync(1_000);
-    void (async () => {
-      for (let n = 1; n <= 100; n += 1) {
-        await ask(page(n));
-        await ask('/api/spaces');
-      }
-    })();
-    await vi.advanceTimersByTimeAsync(6_000);
-    expect(turns).toEqual([false, true]);
-    connection.stop();
-  });
-
-  it('asks again now and then for what fails, until it is answered', async () => {
+  it('asks again for what fails, waiting longer each time, until it is answered', async () => {
     let mended = false;
-    const { connection, asked, turns, load } = app([statements(SPACE)], (path) =>
-      path === statements(SPACE) && !mended ? 502 : 200,
+    const { connection, times } = app([STATEMENTS], (path) =>
+      path === STATEMENTS && !mended ? 502 : 200,
     );
-    connection.onAskAgain(load);
-    await vi.advanceTimersByTimeAsync(1_000);
-    const count = () => asked.filter((path) => path === statements(SPACE)).length;
-    const before = count();
-    await vi.advanceTimersByTimeAsync(PROBE_MS * 4);
-    expect(count()).toBe(before + 4);
-    expect(turns).toEqual([false, true]);
+    await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS * 4);
+    const sent = times(STATEMENTS);
+    expect(sent.slice(0, 5)).toEqual([0, 30, 90, 210, 450]);
+    // Never longer than the longest.
+    const waits = sent.slice(1).map((at, n) => at - sent[n]!);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(LONGEST_AGAIN_MS / 1_000 + 1);
     mended = true;
-    await vi.advanceTimersByTimeAsync(PROBE_MS * 4);
-    // Asked once more, answered, and then no more.
-    expect(count()).toBe(before + 5);
+    await vi.advanceTimersByTimeAsync(LONGEST_AGAIN_MS * 4);
+    expect(times(STATEMENTS)).toHaveLength(sent.length + 1);
     connection.stop();
   });
 
-  it('shows the app offline at the first failure of anything else, as when the server goes', async () => {
+  it('shows the app offline at once when the server is down behind a proxy, and finds it again', async () => {
     let down = false;
-    const { connection, turns, ask } = app([statements(SPACE)], (path) =>
-      down || path === statements(SPACE) ? 502 : 200,
+    const { connection, turns, ask } = app([STATEMENTS], (path) =>
+      down || path === STATEMENTS ? 502 : 200,
     );
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(turns).toEqual([false, true]);
     down = true;
-    void ask('/api/spaces');
-    await vi.advanceTimersByTimeAsync(20);
-    expect(connection.get().online).toBe(false);
-    // Found by the first check after it is back, and everything loaded again.
+    // The very request that was failing already.
+    void ask(STATEMENTS);
+    await vi.advanceTimersByTimeAsync(40);
+    expect(turns).toEqual([false]);
     await vi.advanceTimersByTimeAsync(PROBE_MS * 3);
-    expect(connection.get().online).toBe(false);
-    down = false;
-    await vi.advanceTimersByTimeAsync(PROBE_MS + 6_000);
-    // Once more for what still fails: what failed before the outage says nothing after it.
-    expect(turns).toEqual([false, true, false, true, false, true]);
-    connection.stop();
-  });
-
-  it('shows it offline though only what was failing is asked for, once nothing has answered for a while', async () => {
-    const { connection, ask } = app([statements(SPACE)], (path) =>
-      path === statements(SPACE) ? 502 : 200,
-    );
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(connection.get().online).toBe(true);
-    await vi.advanceTimersByTimeAsync(PROBE_MS * 2);
-    void ask(statements(SPACE));
-    await vi.advanceTimersByTimeAsync(20);
-    expect(connection.get().online).toBe(false);
-    connection.stop();
-  });
-
-  it('takes the first failure after an outage as one, what failed in it being answered since', async () => {
-    let down = true;
-    const { connection, ask, turns } = app(['/api/comments/new'], () => (down ? 502 : 200));
-    await vi.advanceTimersByTimeAsync(1_000);
     expect(turns).toEqual([false]);
     down = false;
-    await vi.advanceTimersByTimeAsync(PROBE_MS + 100);
-    expect(turns).toEqual([false, true]);
-    down = true;
-    void ask('/api/comments/new');
-    await vi.advanceTimersByTimeAsync(20);
-    expect(turns).toEqual([false, true, false]);
-    connection.stop();
-  });
-
-  it('nor as one lookup fails and another of the same path is answered', async () => {
-    const [one, other] = ['/api/directory?ids=a', '/api/directory?ids=b'];
-    const { connection, turns } = app([one!, other!], (path) => (path === other ? 502 : 200));
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(PROBE_MS + 6_000);
     expect(turns).toEqual([false, true]);
     connection.stop();
   });
 
-  /** A connection whose requests are answered when told, all for one path. */
-  function late() {
+  it('asks nothing for a failure from before the app last came back', async () => {
+    let asked = 0;
     const connection = new Connection();
-    const answers: ((status: number) => Promise<void>)[] = [];
-    const send = connection.watch(
+    connection.setProbe(async () => ((asked += 1), true));
+    let answer = (_status: number) => {};
+    const sent = connection.watch(
       () =>
         new Promise((resolve) => {
-          answers.push(async (status) => {
-            resolve(Response.json({}, { status }));
-            await new Promise((done) => setTimeout(done, 0));
-            if (status < 500) connection.heard();
-          });
+          answer = (status) => resolve(Response.json({}, { status }));
         }),
-    );
-    return { connection, answers, ask: () => void send('https://w.example/api/spaces') };
-  }
-
-  it('isn’t told a request fails by an answer older than one that worked', async () => {
-    const { connection, answers, ask } = late();
-    ask();
+    )('https://w.example/api/spaces');
     connection.lost();
     connection.heard();
-    ask();
-    await answers[1]!(200);
-    await answers[0]!(502);
-    ask();
-    await answers[2]!(502);
-    expect(connection.get().online).toBe(false);
-    connection.stop();
-  });
-
-  it('nor that it works by one older than a failure', async () => {
-    const { connection, answers, ask } = late();
-    ask();
-    ask();
-    await answers[1]!(502);
-    await answers[0]!(200);
-    ask();
-    await answers[2]!(502);
-    expect(connection.get().online).toBe(true);
-    connection.stop();
-  });
-
-  it('asks again for one that failed just before the last time it asked', async () => {
-    const { connection, ask } = app([statements(SPACE)], (path) =>
-      path === statements(SPACE) ? 502 : 200,
-    );
-    const again: number[] = [];
-    connection.onAskAgain(() => again.push(Date.now()));
-    await vi.advanceTimersByTimeAsync(PROBE_MS);
-    const failed = Date.now();
-    void ask(statements(SPACE));
-    await vi.advanceTimersByTimeAsync(PROBE_MS * 3);
-    expect(again.filter((at) => at >= failed + PROBE_MS)).toHaveLength(1);
-    expect(again).toHaveLength(2);
+    answer(502);
+    await sent;
+    expect(asked).toBe(0);
     connection.stop();
   });
 });
