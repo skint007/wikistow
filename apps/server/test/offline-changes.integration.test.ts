@@ -42,6 +42,7 @@ import {
 } from '@wikistow/client';
 import { FAST_KDF } from '@wikistow/client/testing';
 import {
+  contactsRoutes,
   identityRoutes,
   JoinId,
   LiveSessionId,
@@ -56,6 +57,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
+import { shareLibrary } from './support/sharing.ts';
 
 let t: TestApp;
 
@@ -1249,6 +1251,51 @@ describe('changes made offline', () => {
     expect((await draft(at)).attachments).toEqual([]);
     expect((await pages.loadPage(ctx, made.id)).heads.publishedHead).not.toBeNull();
   });
+
+  for (const served of ['no answer', 'another record'] as const) {
+    it(`${served === 'no answer' ? 'wait' : 'stop'} when reading back the contacts record, as a space’s keys first load, gets ${served} (#1718)`, async () => {
+      const alice = await personWithVault(t);
+      const bob = await personWithVault(t);
+      const { lib } = await shareLibrary(alice, [[bob, 'editor']]);
+      // Bob's session loads the space's keys for the first time as it sends, pinning Alice.
+      const ctx = await openSession(bob.api, bob.vault, { content: memoryKeptStore() });
+      const queue = ctx.keptContent!.queue;
+      const { page } = lib;
+      const { heads } = await pages.loadPage(alice.ctx, page.pageId);
+      await queue.saveDraft({
+        page,
+        basedOn: heads.draftHead!,
+        region: null,
+        payload: newPayload({ title: 'Plan', markdown: 'Typed offline' }),
+        seen: null,
+      });
+      let wrote = false;
+      const call = async (...args: Parameters<typeof ctx.api.call>) => {
+        if (args[0] === contactsRoutes.getContacts && wrote) {
+          if (served === 'no answer') throw new ApiError(0, 'network', 'Dropped');
+          return { record: null, chain: [] };
+        }
+        const answer = await ctx.api.call(...args);
+        if (args[0] === contactsRoutes.putContacts) wrote = true;
+        return answer;
+      };
+      const dropping = { ...ctx, api: { ...ctx.api, call } } as ClientContext;
+      const outcome = await queue.send(dropping);
+      expect(wrote).toBe(true);
+      const [entry] = await queue.entries();
+      if (served === 'another record') {
+        expect(entry?.failure).toMatchObject({ kind: 'refused' });
+        return;
+      }
+      expect(outcome).toBe('offline');
+      expect(entry?.failure).toBeNull();
+      // Connected again, it goes.
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect((await pages.loadPage(ctx, page.pageId)).heads.draftHead).not.toBe(heads.draftHead);
+      expect(ctx.trust.check(alice.vault.identity.public).kind).toBe('pinned');
+    });
+  }
 
   it('wait out the upload rate limit and go on sending, rather than stop (#1068)', async () => {
     const { ctx, person, queue, page, based, draft, payload, attach } = await device();

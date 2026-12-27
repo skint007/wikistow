@@ -1,4 +1,5 @@
 import {
+  ApiError,
   agentEnrollment,
   agentOperations,
   appAgentOperations,
@@ -488,6 +489,40 @@ describe('what an agent can reach', () => {
       'published words',
     );
   });
+
+  for (const lost of ['before the share is asked for', 'as the share is asked for'] as const) {
+    it(`${lost === 'as the share is asked for' ? 'keeps' : 'lists no'} new share on its person’s record when the connection drops ${lost} (#1718)`, async () => {
+      const alice = await personWithVault(t);
+      const lib = await library(alice);
+      const agent = await enrolledAgent(t, alice);
+      const agentId = agent.agentId as IdentityId;
+      const preview = await sharing.previewShare(alice.ctx, {
+        spaceId: lib.spaceId,
+        rootId: lib.shared,
+      });
+      const listed = () =>
+        alice.ctx.contacts.book.payloads.shared.agents.flatMap(({ shares }) => shares);
+      expect(listed()).toEqual([]);
+      const call = async (...args: Parameters<typeof alice.api.call>) => {
+        const [route] = args;
+        const drops =
+          lost === 'as the share is asked for'
+            ? route === sharingRoutes.makeShare
+            : listed().length > 0 && !Object.values(contactsRoutes).includes(route as never);
+        if (drops) throw new ApiError(0, 'network', 'Dropped');
+        return alice.ctx.api.call(...args);
+      };
+      const dropping = { ...alice.ctx, api: { ...alice.ctx.api, call } } as typeof alice.ctx;
+      await expect(
+        sharing.shareFolder(dropping, {
+          preview,
+          people: [],
+          agents: [{ agentId, role: 'reader' }],
+        }),
+      ).rejects.toMatchObject({ code: 'network' });
+      expect(listed()).toHaveLength(lost === 'as the share is asked for' ? 1 : 0);
+    });
+  }
 
   it('isn’t sealed to by owners: a rotation leaves it waiting for its person', async () => {
     const { alice, bob, lib, shareId } = await sharedLibrary('editor');

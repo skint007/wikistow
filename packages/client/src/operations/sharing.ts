@@ -638,6 +638,8 @@ export async function shareFolder(
     );
   }
   const folderKeys = newFolderKeys();
+  // Whether the request that makes the share went.
+  let asked = false;
   try {
     const wraps: {
       subjectKind: 'revision' | 'metadata' | 'comment';
@@ -692,6 +694,7 @@ export async function shareFolder(
       ...grouped.map(({ identity, role }) => ({ identity, role })),
       ...ownAgents.map(({ agent, role }) => ({ identity: agent, role })),
     ]);
+    asked = true;
     await ctx.api.call(sharingRoutes.makeShare, {
       params: { spaceId },
       body: {
@@ -720,9 +723,10 @@ export async function shareFolder(
       },
     });
   } catch (error) {
-    // Refused, so the share was never made: the agents' lists mustn't keep
-    // it. Without an answer it may have been, and the entries stay.
-    if (ownAgents.length > 0 && !outcomeUnknown(error)) {
+    // Refused, or never asked for, so the share was never made: the agents'
+    // lists mustn't keep it. Without an answer it may have been, and the
+    // entries stay.
+    if (ownAgents.length > 0 && !(asked && outcomeUnknown(error))) {
       const unset = [{ spaceId, shareId }];
       await saveContacts(
         ctx,
