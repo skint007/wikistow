@@ -196,7 +196,8 @@ test('signing out in one tab saves what another was typing', async ({ page, admi
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await expect(tab.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+  // It leaves too, as it hears of the sign-out (#1709).
+  await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await tab.close();
 
   await signIn(page, email);
