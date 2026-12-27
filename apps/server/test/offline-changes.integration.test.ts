@@ -11,6 +11,7 @@ import {
   newId,
   newFolderMetadata,
   newPayload,
+  noAnswer,
   openSession,
   positionBetween,
   positionsBetween,
@@ -31,6 +32,7 @@ import {
   type SpaceId,
   RevisionId,
   serverWrites,
+  spaceKeys,
   spaceOperations as spaces,
   type ServerWrites,
   trashOperations as trash,
@@ -1497,6 +1499,370 @@ describe('changes made offline', () => {
       undo();
     }
     expect(await otherQueue.send(watched)).toBe('sent');
+  });
+
+  // Without Web Locks, a tab that stalls past its lease loses the queue's
+  // sending to another (`KeptStore.sending`'s `Sender`).
+  describe('from a tab another may take over from (#1597)', () => {
+    /**
+     * A device's session taken over from once it asked `asks` times in a
+     * send, a read in one of its queue turns counting too, noting what it
+     * sends, and writes that aren't refused, after.
+     */
+    async function takenOver() {
+      const at = await device();
+      const late: string[] = [];
+      let left = Infinity;
+      let taken = false;
+      const note = (what: string) => {
+        if (taken) late.push(what);
+      };
+      const ask = () => {
+        taken ||= left-- <= 0;
+        return !taken;
+      };
+      let sendersTurn = false;
+      // As the browser's store refuses a write in a sender's turn.
+      const refuse = () => {
+        if (sendersTurn && taken) throw new Error('Another tab took this one’s turn meanwhile');
+      };
+      const { queue: items } = at.store;
+      const ctx = await openSession(at.person.api, at.person.vault, {
+        content: {
+          ...at.store,
+          queue: {
+            ...items,
+            read: async (name) => {
+              if (sendersTurn) ask();
+              return items.read(name);
+            },
+            write: async (name, sealed) => {
+              refuse();
+              note(`write ${name[0]}`);
+              return items.write(name, sealed);
+            },
+            remove: async (names) => {
+              refuse();
+              note('remove');
+              return items.remove(names);
+            },
+          },
+          sending: async (work) => {
+            await work({
+              still: async () => ask(),
+              online: () => true,
+              queueExclusive: (turn) =>
+                at.store.queueExclusive(async () => {
+                  sendersTurn = true;
+                  try {
+                    return await turn();
+                  } finally {
+                    sendersTurn = false;
+                  }
+                }),
+            });
+            taken = false;
+            return true;
+          },
+        },
+      });
+      const queue = ctx.keptContent!.queue;
+      const watched: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            note(`${init?.method ?? 'GET'} ${new URL(url, 'http://app').pathname}`);
+            return at.person.browser.fetch(url, init);
+          },
+        }),
+      };
+      const send = (asks = Infinity) => {
+        left = asks;
+        return queue.send(watched);
+      };
+      return { ...at, ctx, queue, late, send, take: () => (taken = true) };
+    }
+
+    it('send and record nothing more once taken over, whatever they were at, and all go in the end', async () => {
+      const { ctx, queue, spaceId, page, based, payload, attach, late, send } = await takenOver();
+      const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+      const trips = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Trips' });
+      const inner = await spaces.createFolder(ctx, { spaceId, parentId: old, name: 'Inner' });
+      const { folders } = await spaces.loadTree(ctx, spaceId);
+      const current = folders.find((folder) => folder.id === trips)!.metadata!;
+      // One change of each kind.
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: { ...payload('with a file'), attachments: [await attach('one.txt')] },
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      await queue.rename({ spaceId, folderId: trips, current, changes: { name: 'Holidays' } });
+      await queue.move({ spaceId, id: inner, node: 'folder', name: 'Inner', parentId: trips });
+      await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+      const folder = await queue.newFolder({
+        spaceId,
+        parentId: null,
+        metadata: newFolderMetadata('New'),
+      });
+      const made = await queue.newPage({
+        spaceId,
+        parentId: folder.id,
+        payload: newPayload({ title: 'Packing', markdown: 'socks' }),
+      });
+      await queue.order({
+        spaceId,
+        parentId: null,
+        name: 'Notes',
+        positions: [{ nodeId: trips, position: positionBetween(null, null) }],
+      });
+      // Each change taken over a step later each time, until it goes.
+      let sends = 0;
+      for (let asks = 0, left = 0; ; sends += 1) {
+        const outcome = await send(asks);
+        const { length } = await queue.entries();
+        asks = length < left ? 0 : asks + 1;
+        left = length;
+        if (outcome !== 'offline') break;
+      }
+      expect(late).toEqual([]);
+      expect(sends).toBeGreaterThan(20);
+      expect(await queue.entries()).toEqual([]);
+      const tree = await spaces.loadTree(ctx, spaceId);
+      expect(new Map(tree.folders.map((f) => [f.id, f.parentId]))).toEqual(
+        new Map([
+          [trips, null],
+          [inner, trips],
+          [folder.id, null],
+        ]),
+      );
+      expect(tree.pages.find((p) => p.id === made.id)?.parentId).toBe(folder.id);
+      const { heads } = await pages.loadPage(ctx, page.pageId);
+      expect(heads.publishedHead).not.toBeNull();
+      expect(heads.publishedCount).toBe(1);
+    });
+
+    it('send nothing asked for beside what failed, once the send has ended', async () => {
+      const { person, store, spaceId, page, ctx: before } = await device();
+      const to = await spaces.createFolder(before, { spaceId, parentId: null, name: 'Trips' });
+      // Of two requests asked for at once, the second hears later that it may go.
+      let asking = false;
+      const slow: PromiseWithResolvers<void>[] = [];
+      const ctx = await openSession(person.api, person.vault, {
+        content: {
+          ...store,
+          sending: async (work) => {
+            await work({
+              still: async () => {
+                if (asking) {
+                  const later = Promise.withResolvers<void>();
+                  slow.push(later);
+                  await later.promise;
+                  return true;
+                }
+                asking = true;
+                await new Promise((resolve) => setImmediate(resolve));
+                asking = false;
+                return true;
+              },
+              online: () => true,
+              queueExclusive: (turn) => store.queueExclusive(turn),
+            });
+            return true;
+          },
+        },
+      });
+      // A session that hasn't asked for the space's keys yet, so asks beside its tree.
+      const queue = ctx.keptContent!.queue;
+      await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+      const asked: string[] = [];
+      const dropping: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url) => {
+            asked.push(url);
+            throw new TypeError('Dropped');
+          },
+        }),
+      };
+      expect(await queue.send(dropping)).toBe('offline');
+      expect(slow.length).toBeGreaterThan(0);
+      const then = [...asked];
+      for (const later of slow) later.resolve();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(asked).toEqual(then);
+    });
+
+    it('ask nothing while the app is offline, rather than wait for the connection, and go on once it is back', async () => {
+      const { person, store, spaceId, page } = await device();
+      let online = true;
+      const ctx = await openSession(person.api, person.vault, {
+        content: {
+          ...store,
+          sending: async (work) => {
+            await work({
+              // Lost as the tab makes sure it is still the one sending.
+              still: async () => {
+                online = false;
+                return true;
+              },
+              online: () => online,
+              queueExclusive: (turn) => store.queueExclusive(turn),
+            });
+            return true;
+          },
+        },
+      });
+      const queue = ctx.keptContent!.queue;
+      await queue.delete({ spaceId, id: page.pageId, node: 'page', name: 'Plan' });
+      const asked: string[] = [];
+      const watched: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            asked.push(url);
+            return person.browser.fetch(url, init);
+          },
+        }),
+      };
+      expect(await queue.send(watched)).toBe('offline');
+      expect(asked).toEqual([]);
+      expect(await queue.entries()).toMatchObject([{ kind: 'delete', failure: null }]);
+      const other = await openSession(person.api, person.vault, { content: store });
+      expect(await other.keptContent!.queue.send(other)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+    });
+
+    it('send nothing once the vault locked as they made sure they still send', async () => {
+      const { person, store, spaceId, page } = await device();
+      let lock = () => {};
+      let turn = false;
+      const ctx = await openSession(person.api, person.vault, {
+        content: {
+          ...store,
+          sending: async (work) => {
+            await work({
+              still: async () => {
+                if (!turn) lock();
+                return true;
+              },
+              online: () => true,
+              queueExclusive: (work) =>
+                store.queueExclusive(async () => {
+                  turn = true;
+                  return work().finally(() => (turn = false));
+                }),
+            });
+            return true;
+          },
+        },
+      });
+      const queue = ctx.keptContent!.queue;
+      await queue.delete({ spaceId, id: page.pageId, node: 'page', name: 'Plan' });
+      lock = () => queue.close();
+      const asked: string[] = [];
+      const watched: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            asked.push(url);
+            return person.browser.fetch(url, init);
+          },
+        }),
+      };
+      expect(await queue.send(watched)).toBe('offline');
+      expect(asked).toEqual([]);
+    });
+
+    it('leave what the person does on the same load of a space’s keys as one with no answer, which is kept here', async () => {
+      const { person, store, spaceId, page, ctx: before } = await device();
+      const to = await spaces.createFolder(before, { spaceId, parentId: null, name: 'Trips' });
+      let shared: Promise<unknown> | undefined;
+      const ctx = await openSession(person.api, person.vault, {
+        content: {
+          ...store,
+          sending: async (work) => {
+            await work({
+              still: async () => {
+                // Once the load that asks has been noted as the space's.
+                await new Promise((resolve) => setImmediate(resolve));
+                if (!ctx.spaces.has(spaceId)) return true;
+                // Taken over as the send loads the keys, which a save made here waits on too.
+                shared ??= spaceKeys(ctx, spaceId).catch((error: unknown) => error);
+                return false;
+              },
+              online: () => true,
+              queueExclusive: (turn) => store.queueExclusive(turn),
+            });
+            return true;
+          },
+        },
+      });
+      // A session that hasn't asked for the space's keys yet.
+      const queue = ctx.keptContent!.queue;
+      await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+      expect(await queue.send(ctx)).toBe('offline');
+      // As the page writer keeps a save on this device for.
+      expect(noAnswer(await shared)).toBe(true);
+      expect(await queue.entries()).toMatchObject([{ kind: 'move', failure: null }]);
+    });
+
+    it('keep what is typed meanwhile, and leave a save under way to the tab that took over', async () => {
+      const { person, ctx, store, queue, page, based, payload, draft, late, take } =
+        await takenOver();
+      const seen = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('typed first'),
+        seen: null,
+      });
+      const savePath = pageRoutes.saveDraft.path
+        .replace(':spaceId', page.spaceId)
+        .replace(':pageId', page.pageId);
+      let saved = false;
+      const stalling: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const answer = await person.browser.fetch(url, init);
+            if (init?.method === 'POST' && new URL(url, 'http://app').pathname === savePath) {
+              // The tab stalls as its save lands, and another takes over; the
+              // person types on in this one.
+              await queue.saveDraft({
+                page,
+                basedOn: based,
+                region: null,
+                payload: payload('typed since'),
+                seen,
+              });
+              saved = true;
+              take();
+            }
+            return answer;
+          },
+        }),
+      };
+      expect(await queue.send(stalling)).toBe('offline');
+      expect(saved).toBe(true);
+      expect(late).toEqual([]);
+      const [waiting] = (await queue.entries()) as QueuedPage[];
+      expect(waiting).toMatchObject({
+        payload: { markdown: 'typed since' },
+        sending: { payload: { markdown: 'typed first' } },
+        failure: null,
+      });
+      // The other tab finds it landed, under its ID, and sends the rest on top.
+      const other = await openSession(person.api, person.vault, { content: store });
+      expect(await other.keptContent!.queue.send(other)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await draft()).toMatchObject({
+        markdown: 'typed since',
+        basedOn: waiting!.sending!.revisionId,
+      });
+    });
   });
 
   it('take a send-later deadline set by a clock since set back for none (#1134)', async () => {
