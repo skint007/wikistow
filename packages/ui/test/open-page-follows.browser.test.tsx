@@ -238,7 +238,7 @@ describe('the open page', () => {
   it('waits for a flush of the person’s own ticks to settle first', async () => {
     const page = await open({ info: V1, listed: V1 });
     let settle = () => {};
-    void inTurn(pageId, () => new Promise<void>((resolve) => (settle = resolve)));
+    void inTurn(ctx, pageId, () => new Promise<void>((resolve) => (settle = resolve)));
     await page.change(V2);
     expect(page.loads()).toBe(1);
     await act(async () => settle());

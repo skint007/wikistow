@@ -64,7 +64,8 @@
     "needsConnection": "需要联网",
     "sendsFirst": "等待你离线时的更改发送完成",
     "savedHere": "离线时，它会保存在此设备上，等你恢复在线后再发送。",
-    "chatSendsFirst": "你自己对此页面的编辑只保存在此设备上。等它发送后再试。"
+    "chatSendsFirst": "你自己对此页面的编辑只保存在此设备上。等它发送后再试。",
+    "chatChangeFirst": "你离线时所做的更改要先发送。等它发送后再试。"
   },
   "palette": {
     "lockVault": "锁定保险库",

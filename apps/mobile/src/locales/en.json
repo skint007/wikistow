@@ -1423,6 +1423,7 @@
     "declinedAboutSpaces": "This app shares nothing new with either of their keys now. But in the spaces below an owner accepted the key you declined, so it may read what anyone saves there, until an owner removes that person. People and owners it brought in, whom other owners accepted, may stay.",
     "unnamedSpace": "A space this app can’t name",
     "unknownAdder": "The server didn’t say which owner accepted it; try again later to see.",
+    "notChecked": "This app couldn’t check whether an owner accepted that key in these spaces: {{names}}.",
     "acceptedBy": "Accepted by {{names}}.",
     "firstSeen": "This app took that key as the space’s owner when it first saw the space.",
     "noLongerOwner": "{{name}} was an owner there when this app accepted the key; the server no longer lists them as one.",
@@ -2537,7 +2538,8 @@
     "mergeTitle": "Merge {{name}}’s edit",
     "tooLarge": "{{error}} Go back and make it shorter.",
     "ownEditUnsaved": "Your own edit to this page isn’t saved yet. Save it or resolve it in the editor first.",
-    "chatSendsFirst": "Your own edit to this page is saved on this device only. Try again once it is sent."
+    "chatSendsFirst": "Your own edit to this page is saved on this device only. Try again once it is sent.",
+    "chatChangeFirst": "Your own change made offline goes first. Try again once it is sent."
   },
   "publicMarker": {
     "open": "Public link ›",

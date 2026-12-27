@@ -18,6 +18,7 @@ import {
 import { noAnswer } from '@wikistow/client/api';
 import { vaultRoutes } from '@wikistow/contracts';
 import { api, quietApi } from '../api';
+import { notSigningOut, openUnlessSigningOut } from '../auth/signing-out';
 import { browserTrustMarks, keptStore, tellKeysReplaced } from '../data/kept-store';
 import { desktop } from '../desktop';
 import { forgetKeptUnlock, vaultStore } from './store';
@@ -88,7 +89,8 @@ export class KeptWrapperRefused extends Error {
  * needs no Argon2id, so it unlocks right here rather than in a worker. With
  * no answer from the server, it opens against the wrapper this device kept,
  * and the session opens offline. `version` is the vault version a
- * remembered unlock was taken at, checked once the server answers.
+ * remembered unlock was taken at, checked once the server answers. Nothing
+ * opens while this browser signs out (`notSigningOut`).
  */
 export async function unlockWith(
   secret: VaultSecret,
@@ -97,12 +99,10 @@ export async function unlockWith(
 ) {
   const crypto = secret.kind === 'vault-key' ? inlineVaultCrypto : workerVaultCrypto;
   // Locked since `started` (say, signed out while this ran): nothing opens,
-  // and the keys it opened are overwritten with the staged ones.
+  // and the keys it opened are overwritten, but none another page staged since.
   const lockedSince = () => vaultStore.epoch() !== started;
-  const refused = () => {
-    vaultStore.dropStaged();
-    return new Error(sharingT()('vault.errors.lockedWhileOpening'));
-  };
+  const refused = () => new Error(sharingT()('vault.errors.lockedWhileOpening'));
+  await notSigningOut();
   const content = await keptContent();
   // A wrapper of the same keyring, as after a passphrase change elsewhere,
   // is kept at once, as before; a new keyring only once it opened to keys
@@ -125,15 +125,18 @@ export async function unlockWith(
       throw error;
     });
   const vault = vaultStore.stage(unlocked);
-  if (lockedSince()) throw refused();
+  if (lockedSince()) {
+    vaultStore.dropStaged(vault);
+    throw refused();
+  }
   // Never down from the keys this device last unlocked with, nor below keys
   // the directory showed replaced them (section 4.6).
   const judged = await judgeOpened(vault, { online: !opened.keptAt }).catch((error: unknown) => {
-    vaultStore.dropStaged();
+    vaultStore.dropStaged(vault);
     throw error;
   });
   if (judged !== 'ok') {
-    vaultStore.dropStaged();
+    vaultStore.dropStaged(vault);
     throw new KeysRefused(judged);
   }
   if (content && !opened.keptAt) await keepWrapper(content, opened);
@@ -141,11 +144,17 @@ export async function unlockWith(
   const ctx = await startSession(vault, { vaultVersion });
   // The server answered the session but not the wrapper: what that skipped is checked now.
   if (opened.keptAt && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };
-  if (lockedSince()) {
+  try {
+    // Another tab may have begun one meanwhile, which locks nothing here.
+    await openUnlessSigningOut(() => {
+      if (lockedSince()) throw refused();
+      vaultStore.unlock(ctx, vault);
+    });
+  } catch (error) {
     closeSession(ctx);
-    throw refused();
+    vaultStore.dropStaged(vault);
+    throw error;
   }
-  vaultStore.unlock(ctx, vault);
   await keepAnchor(vault.identity.public).catch(() => {});
   return vault;
 }

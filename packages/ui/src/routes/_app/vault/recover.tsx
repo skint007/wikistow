@@ -7,6 +7,7 @@ import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
+import { notSigningOut } from '../../../auth/signing-out';
 import { desktop } from '../../../desktop';
 import { useT } from '../../../i18n';
 import { vaultMessage } from '../../../vault/messages';
@@ -100,6 +101,8 @@ function NewPassphrase({ vault }: { vault: UnlockedVault }) {
     try {
       const passphrase = await readPassphrase(form);
       if ('error' in passphrase) return setError(passphrase.error);
+      // Before the passphrase is changed: the vault then opens, into what a sign-out deletes.
+      await notSigningOut();
       const changed = await withReauth(() =>
         changeVaultPassphrase({
           api,

@@ -12,7 +12,7 @@ import {
   type Region,
   type SpaceId,
 } from '@wikistow/client';
-import { outcomeUnknown } from '@wikistow/client/api';
+import { ApiError, outcomeUnknown, refusedForNow } from '@wikistow/client/api';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Fragment, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
@@ -607,9 +607,16 @@ export type Drop = {
 
 /**
  * Where a move or copy into a folder lands, dropped on a line there: its
- * own position, and `restore`, which puts back the others' (#400).
+ * own position, and `restore`, which puts back the others' (#400). `clear`,
+ * for a copy that gave the folder an order of its own by landing there,
+ * takes its own position off, before Undo puts it in the trash: positions
+ * there count, so the folder would keep that order (#1652).
  */
-export type Landed = { position: Position | null; restore: () => Promise<void> };
+export type Landed = {
+  position: Position | null;
+  restore: () => Promise<void>;
+  clear?: () => Promise<void>;
+};
 
 /**
  * Where a move into `parentId` lands, dropped just before `before`: its own
@@ -679,28 +686,56 @@ export async function landCopy(
 ): Promise<Landed | undefined> {
   if (before === undefined) return undefined;
   try {
-    // A load this joins may start over, as for a change in the offline queue.
-    const tree = await fetchLatest(queryClient, treeQuery(ctx, made.spaceId));
+    // A load this joins may start over, as for a change in the offline queue,
+    // or have begun before the copy was made: then it is read once more.
+    const read = () => fetchLatest(queryClient, treeQuery(ctx, made.spaceId));
+    const copyIn = (tree: Tree) =>
+      [...tree.folders, ...tree.pages].find((node) => node.id === made.nodeId);
+    let tree = await read();
+    if (!copyIn(tree)) tree = await read();
+    const copy = copyIn(tree);
+    // Not listed, as in a tree kept for offline: it stays where the server put it.
+    if (!copy) return undefined;
     const where = { tree, spaceId: made.spaceId, parentId };
     const landed = await landWhereDropped(ctx, availability, {
       ...where,
       nodeId: made.nodeId,
       before,
     });
-    if (landed) {
-      await orRestore(landed, () =>
-        writePositions(ctx, {
-          ...where,
-          writes: [{ nodeId: made.nodeId, position: landed.position }],
-          offline: availability.offline,
-          waiting: availability.waiting,
-        }).catch((caught: unknown) => {
-          // It may be on its line, so the others stay as that needs; Undo puts them back.
-          if (!outcomeUnknown(caught)) throw caught;
-        }),
-      );
-    }
-    return landed;
+    if (!landed) return undefined;
+    await orRestore(landed, () =>
+      writePositions(ctx, {
+        ...where,
+        writes: [{ nodeId: made.nodeId, position: landed.position }],
+        offline: availability.offline,
+        waiting: availability.waiting,
+      }).catch((caught: unknown) => {
+        // It may be on its line, so the others stay as that needs; Undo puts them back.
+        if (!outcomeUnknown(caught)) throw caught;
+      }),
+    );
+    // The server gives a copy a place in a folder with an order of its own,
+    // its trash's included, and none in one listed by name.
+    if (copy.position !== null) return landed;
+    return {
+      ...landed,
+      // On the server at once, never on this device: an order sent from here
+      // after the copy is in the trash leaves it out (`OfflineQueue`).
+      clear: () =>
+        orderOperations
+          .arrange(ctx, {
+            spaceId: made.spaceId,
+            parentId,
+            positions: [{ nodeId: made.nodeId, position: null }],
+          })
+          .catch((caught: unknown) => {
+            // The server refused, as for a copy moved or deleted since: Undo goes
+            // on. Else nothing is undone yet, and Undo can be pressed again.
+            const refused =
+              caught instanceof ApiError && !outcomeUnknown(caught) && !refusedForNow(caught);
+            if (!refused) throw caught;
+          }),
+    };
   } catch {
     return undefined;
   }
@@ -712,6 +747,7 @@ export const restoring = <U extends Undo | null>(undo: U, landed: Landed | undef
     ? ({
         ...undo,
         run: async () => {
+          await landed.clear?.();
           await undo.run();
           await landed.restore();
         },

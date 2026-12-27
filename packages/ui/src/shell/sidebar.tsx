@@ -769,6 +769,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
                           onSortByName: sortsAt(row.id)
                             ? () => reorder.sortByName(tree, row.id, row.name)
                             : undefined,
+                          toSort: availability.toSort(spaceId, row.id),
                           ordering: orderingOf(row),
                           onMove: () => setMoving({ id: row.id, kind: 'folder', name: row.name }),
                           onCopy: () =>

@@ -663,18 +663,21 @@ describe('a page’s queue', () => {
   });
 });
 
+// The open vault's, as each session has its own.
+const session = {};
+
 describe('a page’s flushes', () => {
   it('run one after another, even from two queues, while other pages’ don’t wait', async () => {
     const order: string[] = [];
     let first: () => void = () => {};
-    const a1 = inTurn('page-a', async () => {
+    const a1 = inTurn(session, 'page-a', async () => {
       order.push('a1 starts');
       await new Promise<void>((resolve) => (first = resolve));
       order.push('a1 ends');
     });
-    const a2 = inTurn('page-a', async () => void order.push('a2 starts'));
-    const b = inTurn('page-b', async () => void order.push('b starts'));
-    const running = pageFlushing('page-a');
+    const a2 = inTurn(session, 'page-a', async () => void order.push('a2 starts'));
+    const b = inTurn(session, 'page-b', async () => void order.push('b starts'));
+    const running = pageFlushing(session, 'page-a');
     expect(running).toBeDefined();
     await pass(0);
     expect(order).toEqual(['a1 starts', 'b starts']);
@@ -684,12 +687,35 @@ describe('a page’s flushes', () => {
     // Settled once every flush of the page has, and then none runs.
     await running;
     await pass(0);
-    expect(pageFlushing('page-a')).toBeUndefined();
+    expect(pageFlushing(session, 'page-a')).toBeUndefined();
     // One that failed holds up nothing after it.
     await expect(
-      inTurn('page-a', async () => Promise.reject(new Error('offline'))),
+      inTurn(session, 'page-a', async () => Promise.reject(new Error('offline'))),
     ).rejects.toThrow();
-    expect(await inTurn('page-a', async () => 'next')).toBe('next');
+    expect(await inTurn(session, 'page-a', async () => 'next')).toBe('next');
+  });
+});
+
+describe('a save the server never answers', () => {
+  it('holds up nothing of the session after it, a lock or the same page (#1654)', async () => {
+    let answer: () => void = () => {};
+    const never = new Promise<void>((resolve) => (answer = resolve));
+    const before = {};
+    const after = {};
+    const old = holding(
+      before,
+      inTurn(before, 'page-n', () => never),
+    );
+    expect(flushesUnderway(before)).not.toBeNull();
+    expect(flushesUnderway(after)).toBeNull();
+    expect(pageFlushing(after, 'page-n')).toBeUndefined();
+    expect(await inTurn(after, 'page-n', async () => 'saved')).toBe('saved');
+    // Closing the app asks about any session's.
+    expect(flushesUnderway()).not.toBeNull();
+    answer();
+    await old;
+    await flushesUnderway();
+    expect(flushesUnderway()).toBeNull();
   });
 });
 
@@ -697,8 +723,12 @@ describe('flushes of pages the person left', () => {
   it('are waited for, every page’s, until none runs', async () => {
     expect(flushesUnderway()).toBeNull();
     let done: () => void = () => {};
-    const left = inTurn('page-left', () => new Promise<void>((resolve) => (done = resolve)));
-    const other = inTurn('page-other', async () => {});
+    const left = inTurn(
+      session,
+      'page-left',
+      () => new Promise<void>((resolve) => (done = resolve)),
+    );
+    const other = inTurn(session, 'page-other', async () => {});
     const underway = flushesUnderway();
     expect(underway).not.toBeNull();
     let settled = false;
@@ -740,7 +770,7 @@ describe('flushes of pages the person left', () => {
     await pass(3000);
     q.reading.add(tick('b'));
     // Leaving while the first runs: the second waits for it, then runs.
-    const left = holding(q.reading.flush());
+    const left = holding(session, q.reading.flush());
     const underway = flushesUnderway();
     let settled = false;
     void underway?.then(() => (settled = true));

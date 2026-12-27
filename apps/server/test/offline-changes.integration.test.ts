@@ -23,6 +23,8 @@ import {
   moveOperations as moves,
   PageId,
   pageOperations as pages,
+  orderOperations as order,
+  publicationOperations as publications,
   publicLinkOperations as links,
   sharingOperations as sharing,
   type FolderId,
@@ -42,6 +44,7 @@ import {
   JoinId,
   LiveSessionId,
   pageRoutes,
+  publicationRoutes,
   publicLinkRoutes,
   sharingRoutes,
   structureRoutes,
@@ -3893,6 +3896,43 @@ describe('moves and publishes made offline', () => {
     expect(await published(ctx, page)).toMatchObject({ markdown: 'without it' });
   });
 
+  it('ask for no send at once when a publish is put back, its file unanswered (#1644)', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const saved = { ...payload('with a file'), attachments: [await attach('photo.txt')] };
+    const save = { page, basedOn: based, region: null };
+    const seen = await queue.saveDraft({ ...save, payload: saved, seen: null });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // Typed after: the publish's own draft goes first, its file before it.
+    await queue.saveDraft({ ...save, payload: { ...saved, markdown: 'and more' }, seen });
+    // A proxy whose server is down answers in JSON, so the app stays online.
+    const down: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')
+            ? Response.json({ message: 'Bad gateway' }, { status: 502 })
+            : person.browser.fetch(url, init),
+      }),
+    };
+    const told: object[] = [];
+    const stop = queue.subscribe((event) => {
+      if (event.kind === 'saved' || event.kind === 'changed') told.push(event);
+    });
+    expect(await queue.send(down)).toBe('offline');
+    // Told, for the page's notice and other tabs, as no change to send.
+    expect(told).toEqual([
+      { kind: 'changed', spaceId: page.spaceId, id: page.pageId, putBack: true },
+    ]);
+    stop();
+    expect((await queue.waitingNow(page.pageId)).map((entry) => entry.kind).toSorted()).toEqual([
+      'page',
+      'publish',
+    ]);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: 'with a file' });
+  });
+
   it('move a page after its draft, into a folder made offline, landing a lost answer once', async () => {
     const { ctx, queue, spaceId, page, based, draft, losing, payload } = await device();
     const folder = await queue.newFolder({
@@ -3947,6 +3987,250 @@ describe('moves and publishes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await parentNow(ctx, spaceId, page.pageId)).toBe(archive);
+  });
+
+  it('hold Sort by name of the folder a waiting move puts something in place in (#1656)', async () => {
+    const { ctx, queue, spaceId, page } = await device();
+    const folder = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Book' });
+    const other = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Other' });
+    const inside = await pages.createPage(ctx, { spaceId, parentId: folder, title: 'Apples' });
+    const position = positionBetween(null, null);
+    await order.arrange(ctx, {
+      spaceId,
+      parentId: folder,
+      positions: [{ nodeId: inside, position }],
+    });
+    const move = { spaceId, id: page.pageId, node: 'page' as const, name: 'Plan' };
+    await queue.move({ ...move, parentId: folder, position: positionBetween(position, null) });
+    const sort = (parentId: FolderId | null) => order.sortByName(ctx, { spaceId, parentId });
+    await expect(sort(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    // It goes to no place of theirs.
+    await sort(other);
+    await sort(null);
+    expect(await queue.send(ctx)).toBe('sent');
+    await sort(folder);
+    const tree = await spaces.loadTree(ctx, spaceId);
+    const there = [...tree.folders, ...tree.pages].filter((node) => node.parentId === folder);
+    expect(there.map((node) => node.position)).toEqual([null, null]);
+
+    // One that names no place lists by name there: nothing to wait for.
+    await queue.move({ ...move, parentId: other });
+    await sort(other);
+    expect(await queue.send(ctx)).toBe('sent');
+    const after = await spaces.loadTree(ctx, spaceId);
+    expect(after.pages.find((node) => node.id === page.pageId)).toMatchObject({
+      parentId: other,
+      position: null,
+    });
+  });
+
+  it('hold Publish to another space over a copy, or into a folder, a waiting delete takes (#1656)', async () => {
+    const { ctx, queue, page } = await device();
+    const { revisionId } = await pages.publishPage(ctx, page);
+    const board = await spaces.createSpace(ctx, { name: 'Board' });
+    const top = await spaces.createFolder(ctx, { spaceId: board, parentId: null, name: 'Top' });
+    const folder = await spaces.createFolder(ctx, { spaceId: board, parentId: top, name: 'In' });
+    const publish = async (parentId: FolderId | null) => {
+      const preview = await publications.previewPublication(ctx, {
+        source: page,
+        revisionId,
+        audience: 'published',
+        spaceId: board,
+        parentId,
+      });
+      return publications.publishToSpace(ctx, { preview, attachmentIds: new Set() });
+    };
+    const drop = async (id: FolderId | PageId) => {
+      const [entry] = await queue.waitingNow(id);
+      if (entry) await queue.discard(entry);
+    };
+
+    // A new copy, into a folder in one whose delete waits.
+    await queue.delete({ spaceId: board, id: top, node: 'folder', name: 'Top' });
+    await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    await drop(top);
+    const { pageId } = await publish(folder);
+
+    // Over the copy: its own delete, then that of a folder it is in.
+    await queue.delete({ spaceId: board, id: pageId, node: 'page', name: 'Plan' });
+    await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    await drop(pageId);
+    await queue.delete({ spaceId: board, id: top, node: 'folder', name: 'Top' });
+    await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    await drop(top);
+
+    // Where a move waiting puts it, into a folder deleted after; not a folder it is nowhere in.
+    const going = await spaces.createFolder(ctx, { spaceId: board, parentId: null, name: 'Bin' });
+    await queue.delete({ spaceId: board, id: going, node: 'folder', name: 'Bin' });
+    await publish(folder);
+    const move = { spaceId: board, id: pageId, node: 'page' as const, name: 'Plan' };
+    await queue.move({ ...move, parentId: going });
+    await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    // In a folder the server leaves out of its tree, which may be in the one deleted.
+    await drop(pageId);
+    const preview = await publications.previewPublication(ctx, {
+      source: page,
+      revisionId,
+      audience: 'published',
+      spaceId: board,
+      parentId: folder,
+    });
+    const { call } = ctx.api;
+    const without = (async (route: unknown, ...rest: unknown[]) => {
+      const answer = await (call as (...args: unknown[]) => Promise<unknown>)(route, ...rest);
+      if (route !== structureRoutes.tree) return answer;
+      const tree = answer as { folders: { id: string }[] };
+      return { ...tree, folders: tree.folders.filter((each) => each.id !== folder) };
+    }) as typeof call;
+    const unlisted = () =>
+      publications.publishToSpace(
+        { ...ctx, api: { ...ctx.api, call: without } },
+        { preview, attachmentIds: new Set() },
+      );
+    await expect(unlisted()).rejects.toMatchObject({ name: 'SendsFirst' });
+    // A move of that folder waiting doesn't say where it is now, and may be refused.
+    await queue.move({ spaceId: board, id: folder, node: 'folder', name: 'In', parentId: null });
+    await expect(unlisted()).rejects.toMatchObject({ name: 'SendsFirst' });
+    await drop(folder);
+    // Into a folder made here, in the one deleted.
+    const made = await queue.newFolder({
+      spaceId: board,
+      parentId: going,
+      metadata: newFolderMetadata('Made here'),
+    });
+    await queue.move({ ...move, parentId: made.id });
+    await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+    // Into one made at the top, never sent, which nothing takes; then one
+    // whose answer was lost, which may have been moved since.
+    const making = (tried: boolean) =>
+      queue.newFolder({
+        spaceId: board,
+        parentId: null,
+        metadata: newFolderMetadata('At the top'),
+        ...(tried && { tried }),
+      });
+    await queue.move({ ...move, parentId: (await making(false)).id });
+    await publish(folder);
+    await queue.move({ ...move, parentId: (await making(true)).id });
+    await expect(publish(folder)).rejects.toMatchObject({ name: 'SendsFirst' });
+  });
+
+  it('hold a publication into another space sent again into a folder deleted since (#1656)', async () => {
+    const { ctx, person, queue, page } = await device();
+    const { revisionId } = await pages.publishPage(ctx, page);
+    const board = await spaces.createSpace(ctx, { name: 'Board' });
+    const folder = await spaces.createFolder(ctx, { spaceId: board, parentId: null, name: 'In' });
+    const preview = () =>
+      publications.previewPublication(ctx, {
+        source: page,
+        revisionId,
+        audience: 'published',
+        spaceId: board,
+        parentId: folder,
+      });
+    // Opened there, its first version never sent.
+    const send = publicationRoutes.send.path.split(':pageId')[1]!;
+    const dropping: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          if (at.startsWith('/api/publications/') && at.endsWith(send)) throw new TypeError('Lost');
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    const first = { preview: await preview(), attachmentIds: new Set<string>() };
+    await expect(publications.publishToSpace(dropping, first)).rejects.toThrow();
+    const again = { ...first, preview: await preview() };
+    expect(again.preview.destination.state).toBe('pending');
+    await queue.delete({ spaceId: board, id: folder, node: 'folder', name: 'In' });
+    await expect(publications.publishToSpace(ctx, again)).rejects.toMatchObject({
+      name: 'SendsFirst',
+    });
+  });
+
+  it('hold Restore while the delete of a folder in its space waits (#1656)', async () => {
+    const { ctx, queue, spaceId } = await device();
+    const folder = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Book' });
+    const inside = await pages.createPage(ctx, { spaceId, parentId: folder, title: 'Apples' });
+    const beside = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Bread' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: inside });
+    // A page's delete takes nothing else with it.
+    await queue.delete({ spaceId, id: beside, node: 'page', name: 'Bread' });
+    await trash.restoreDeleted(ctx, inside);
+    await pages.deleteNode(ctx, { spaceId, nodeId: inside });
+
+    await queue.delete({ spaceId, id: folder, node: 'folder', name: 'Book' });
+    await expect(trash.restoreDeleted(ctx, inside)).rejects.toMatchObject({ name: 'SendsFirst' });
+    // Another space's trash waits for nothing here.
+    const elsewhere = await spaces.createSpace(ctx, { name: 'Elsewhere' });
+    const there = await pages.createPage(ctx, {
+      spaceId: elsewhere,
+      parentId: null,
+      title: 'Far',
+    });
+    await pages.deleteNode(ctx, { spaceId: elsewhere, nodeId: there });
+    await trash.restoreDeleted(ctx, there);
+
+    // Once it went, the page goes back to the top, its folder in the trash.
+    expect(await queue.send(ctx)).toBe('sent');
+    await trash.restoreDeleted(ctx, inside);
+    expect(await parentNow(ctx, spaceId, inside)).toBeNull();
+  });
+
+  it('let go of an item’s own delete as it is restored, which would trash it again (#1656)', async () => {
+    const { ctx, queue, spaceId, page, based, payload, draft } = await device();
+    const queueDelete = () =>
+      queue.delete({ spaceId, id: page.pageId, node: 'page', name: 'Plan' });
+    const trashed = () => pages.deleteNode(ctx, { spaceId, nodeId: page.pageId });
+    // Trashed by another device before this one's delete was sent.
+    await queueDelete();
+    await trashed();
+    await trash.restoreDeleted(ctx, page.pageId);
+    expect(await queue.entries()).toEqual([]);
+
+    // Its draft, sent first, stops as the page is gone, and the delete waits behind it.
+    const save = { page, basedOn: based, region: null, seen: null };
+    await queue.saveDraft({ ...save, payload: payload('typed offline') });
+    await queueDelete();
+    await trashed();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([
+      { kind: 'page', failure: { kind: 'gone' } },
+      { kind: 'delete', failure: null },
+    ]);
+    await trash.restoreDeleted(ctx, page.pageId);
+    // Tried again, the draft goes, and nothing trashes the page after it.
+    await queue.retry({ kind: 'page', id: page.pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft()).markdown).toBe('typed offline');
+
+    // One made since the restore read the queue, as another tab's, stays.
+    await queueDelete();
+    await trashed();
+    const { call } = ctx.api;
+    const meanwhile = (async (route: unknown, ...rest: unknown[]) => {
+      if (route === pageRoutes.listTrash) {
+        await queue.discard({ kind: 'delete', id: page.pageId });
+        await queueDelete();
+      }
+      return (call as (...args: unknown[]) => Promise<unknown>)(route, ...rest);
+    }) as typeof call;
+    const { trashId } = (await trash.loadTrash(ctx)).find((item) => item.nodeId === page.pageId)!;
+    await trash.restoreTrash({ ...ctx, api: { ...ctx.api, call: meanwhile } }, trashId);
+    expect(await queue.entries()).toMatchObject([{ kind: 'delete' }]);
+
+    // Refused for a folder's delete, a restore leaves the item's own as it is.
+    const folder = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Book' });
+    await queueDelete();
+    await queue.delete({ spaceId, id: folder, node: 'folder', name: 'Book' });
+    await trashed();
+    await expect(trash.restoreDeleted(ctx, page.pageId)).rejects.toMatchObject({
+      name: 'SendsFirst',
+    });
+    expect(await queue.entries()).toHaveLength(2);
   });
 
   it('keep a page moved out of a folder deleted online before the move went (#1306)', async () => {

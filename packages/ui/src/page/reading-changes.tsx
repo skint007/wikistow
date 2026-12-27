@@ -77,7 +77,10 @@ vaultStore.subscribe(() => {
   keptFor = ctx;
 });
 vaultStore.guardLock(async () => {
-  await flushesUnderway();
+  // Those of the session it ends: one before it may have left a save the
+  // server never answers (#1654).
+  const now = vaultStore.get();
+  if (now.status === 'unlocked') await flushesUnderway(now.ctx);
   return true;
 });
 window.addEventListener('beforeunload', (event) => {
@@ -241,7 +244,7 @@ export function useReadingQueue(
       return flushed;
     };
     const queue = new ReadingQueue((changes, on) =>
-      inTurn(pageId, () => flush(changes, on)).then(
+      inTurn(ctx, pageId, () => flush(changes, on)).then(
         (last) => {
           if (left) leftOutcome(pageId, { last, error: null });
           return last;
@@ -270,7 +273,7 @@ export function useReadingQueue(
   }, [pageId, queue, shownHere]);
   useEffect(() => {
     // Held until every batch it chains is done, as the page's guards go with it.
-    const leave = () => void holding(queue.flush());
+    const leave = () => void holding(ctx, queue.flush());
     const hidden = () => {
       if (document.visibilityState === 'hidden') leave();
     };
@@ -281,7 +284,7 @@ export function useReadingQueue(
       document.removeEventListener('visibilitychange', hidden);
       leave();
     };
-  }, [queue]);
+  }, [ctx, queue]);
 
   // Locking saves what waits first, and asks if it can't be saved.
   useEffect(

@@ -4,7 +4,21 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- In a browser that can't list its databases, such as Firefox before 126, signing out asks before it deletes changes you made offline, and the sign-in page warns of them.
+- The vault stays locked while a sign-out waits for the server, and the unlock page says why. What you typed after unlocking again was deleted once the server answered.
+- A task ticked just before signing out, whose save the server never answered, no longer keeps the vault from locking after the next sign-in.
+
 ### Changes
+
+#### App
+
+- The warnings about changes not sent, before signing out or in as someone else, no longer need `indexedDB.databases()`. (#1678)
+- No tab of the browser unlocks the vault from when a sign-out last counts the changes not sent until it is done or has failed. Setup or recovery already under way still finishes. Over plain HTTP, only the tab signing out knows. (#1679)
+- A lock, a page's next save and its draft wait only for the saves of the session they belong to, in the web, desktop and phone apps. (#1682)
 
 #### Releases and packaging
 

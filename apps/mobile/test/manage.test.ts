@@ -290,6 +290,7 @@ describe('offeredFor', () => {
     children,
     inside: [],
     waiting: none as (id: string | null) => 'none' | 'changed' | 'made',
+    sortWaits: false,
     offline: false,
     deleter: true,
     named: true,
@@ -334,6 +335,11 @@ describe('offeredFor', () => {
     });
     const offline = offeredFor(home, at('a', 'folder'), { ...base, inside, offline: true });
     expect(offline.find((each) => each.action === 'sortByName')?.held).toBe('needsConnection');
+    // A move waiting to go to a place in it, which nothing else waits for (#1656).
+    const moving = offeredFor(home, at('a', 'folder'), { ...base, inside, sortWaits: true });
+    expect(moving.filter((each) => each.held).map((each) => [each.action, each.held])).toEqual([
+      ['sortByName', 'sendsFirst'],
+    ]);
   });
 
   it('holds what waits for a folder made here, and leaves Delete to those who may', () => {
@@ -341,6 +347,7 @@ describe('offeredFor', () => {
       ...base,
       inside: [{ id: 'z', position: 'a0' }],
       waiting: (id) => (id === 'c' ? 'made' : 'none'),
+      sortWaits: true,
       deleter: false,
     });
     expect(made.map((each) => [each.action, each.held])).toEqual([

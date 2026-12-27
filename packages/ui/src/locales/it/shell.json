@@ -66,7 +66,8 @@
     "needsConnection": "Serve la connessione",
     "sendsFirst": "Aspetta che la tua modifica fatta offline venga inviata",
     "savedHere": "Offline, viene salvato su questo dispositivo e inviato quando torni online.",
-    "chatSendsFirst": "La tua modifica a questa pagina è salvata solo su questo dispositivo. Riprova quando sarà stata inviata."
+    "chatSendsFirst": "La tua modifica a questa pagina è salvata solo su questo dispositivo. Riprova quando sarà stata inviata.",
+    "chatChangeFirst": "La tua modifica fatta offline va inviata prima. Riprova quando sarà stata inviata."
   },
   "palette": {
     "lockVault": "Blocca la cassaforte",

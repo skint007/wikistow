@@ -28,9 +28,12 @@ import {
 } from '../src/assistant-model.ts';
 import { aiFailureMessage } from '../src/ai.ts';
 import { ApiError } from '../src/api/client.ts';
+import { FolderId, IdentityId, InstallationId, newId, PageId, SpaceId } from '../src/ids.ts';
+import { generateIdentity, memoryKeptStore } from '../src/index.ts';
+import { KeptContent } from '../src/operations/kept.ts';
 import type { ClientContext } from '../src/operations/session.ts';
 import { newPayload } from '../src/payload.ts';
-import type { IdentityId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import type { RevisionId } from '@wikistow/contracts';
 
 const agent = { agentId: 'helper' as IdentityId, name: 'Helper' };
 const page = { spaceId: 'space' as SpaceId, pageId: 'page' as PageId, title: 'Plan' };
@@ -43,7 +46,7 @@ const included = {
   markdown: 'One.\n',
 } as unknown as Awaited<ReturnType<AssistantChatPorts['readPage']>>;
 type AgentProposeFn = agentTools.AgentToolsOptions['propose'];
-const person = {} as ClientContext;
+const nobody = {} as ClientContext;
 /** The AI provider's host, as the person was shown it. */
 const HOST = 'ai.test';
 
@@ -79,12 +82,14 @@ async function chatWith({
   agents = () => [agent],
   readPage,
   stream,
+  person = nobody,
 }: {
   applied?: (merge?: agentTools.ApplyOptions['merge']) => Promise<agentTools.Applied>;
   agents?: () => { agentId: IdentityId }[];
   readPage?: AssistantChatPorts['readPage'];
   /** A real AI session, whose model answers each request with the next of these. */
   stream?: aiRoutes.AiEvent[][];
+  person?: ClientContext;
 } = {}) {
   let propose: AgentProposeFn | null = null;
   let dispatcher: AiDispatcher | null = null;
@@ -120,6 +125,7 @@ async function chatWith({
       });
     },
     label: (proposal) => proposalLabel(proposal).key,
+    held: (error) => (error instanceof Error ? error.name : 'unknown'),
     ports: {
       openAppAgent: async () => ({}) as ClientContext,
       closeSession: () => void closed.push('agent'),
@@ -164,9 +170,13 @@ async function chatWith({
       toolRun = run;
     },
     /** The chat's own `propose`, as the agent's tools are given it. */
-    raw: (change: ReturnType<typeof edit>, signal: AbortSignal) => propose!(change, signal),
+    raw: (change: agentTools.ProposedChange & { summary: string }, signal: AbortSignal) =>
+      propose!(change, signal),
     /** Propose `change` from a call of a reply running now, as the agent's tools do. */
-    propose: (change = edit(), signal = new AbortController().signal) => {
+    propose: (
+      change: agentTools.ProposedChange & { summary: string } = edit(),
+      signal = new AbortController().signal,
+    ) => {
       const was = running;
       running = true;
       let out = { error: new Error('not run') } as { id: number } | { error: unknown };
@@ -226,6 +236,63 @@ describe('the page chat', () => {
       state: 'refused',
       message: 'Save your own edit first.',
     });
+  });
+
+  it('makes no approved change the person’s own waiting on the device would undo (#1655)', async () => {
+    const [spaceId, moved, free] = [newId(SpaceId), newId(PageId), newId(PageId)];
+    const inGoing = newId(PageId);
+    const [going, kept] = [newId(FolderId), newId(FolderId)];
+    const { queue } = await KeptContent.open(memoryKeptStore(), {
+      identity: generateIdentity({ kind: 'human', id: newId(IdentityId) }),
+      installationId: newId(InstallationId),
+    });
+    await queue.move({ spaceId, id: moved, node: 'page', name: 'Plan', parentId: null });
+    await queue.delete({ spaceId, id: going, node: 'folder', name: 'Going' });
+    const tree = {
+      folders: [going, kept].map((id) => ({ id, parentId: null })),
+      pages: [
+        ...[moved, free].map((id) => ({ id, parentId: kept })),
+        { id: inGoing, parentId: going },
+      ],
+    };
+    let applied = 0;
+    const { chat, propose } = await chatWith({
+      person: {
+        keptContent: { queue },
+        api: { call: async () => tree },
+      } as unknown as ClientContext,
+      applied: async () => {
+        applied++;
+        return { status: 'done', spaceId, pageId: null, folderId: null };
+      },
+    });
+    const where = { spaceId, where: 'Notes', shareId: null, summary: 'Tidy up' };
+    const move = (nodeId: PageId, parentId: FolderId | null) =>
+      ({
+        ...{ kind: 'move', name: 'Plan', from: 'Kept', where: 'Notes', summary: 'Tidy up' },
+        preview: { spaceId, nodeId, parentId },
+      }) as unknown as agentTools.ProposedChange & { summary: string };
+    const became = async (change: agentTools.ProposedChange & { summary: string }) => {
+      const id = propose(change);
+      await chat.approve([id], async () => null);
+      const { state, message } = chat.state().proposals.find((item) => item.proposal.id === id)!;
+      return message ?? state;
+    };
+    expect(await became(move(moved, null))).toBe('SendsFirst');
+    expect(await became(move(free, going))).toBe('SendsFirst');
+    const page = { kind: 'create-page' as const, ...where, title: 'New', markdown: '' };
+    const folder = { kind: 'create-folder' as const, ...where, name: 'New' };
+    expect(await became({ ...page, parentId: going })).toBe('SendsFirst');
+    expect(await became({ ...folder, parentId: going })).toBe('SendsFirst');
+    const within = { ...edit(), spaceId, pageId: inGoing };
+    expect(await became(within)).toBe('SendsFirst');
+    expect(applied).toBe(0);
+    // Nothing waits for these.
+    expect(await became(move(free, null))).toBe('done');
+    expect(await became({ ...page, parentId: kept })).toBe('done');
+    expect(await became({ ...folder, parentId: null })).toBe('done');
+    expect(await became({ ...edit(), spaceId, pageId: free })).toBe('done');
+    expect(applied).toBe(4);
   });
 
   it('opens no Merge… while no place shows it: the proposal waits again', async () => {

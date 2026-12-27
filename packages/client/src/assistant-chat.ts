@@ -9,6 +9,7 @@ import * as agentTools from './agent-tools.ts';
 import { ApiError, type Fetch } from './api/client.ts';
 import { listAppAgents } from './app-agents.ts';
 import * as appAgentOperations from './operations/app-agents.ts';
+import { refuseApproved } from './operations/held.ts';
 import { closeSession, type ClientContext } from './operations/session.ts';
 import type { PagePayload } from './payload.ts';
 
@@ -129,6 +130,12 @@ export type AssistantChatOptions = {
   openSession: (options: AiSessionOptions) => AiSession;
   /** What a proposal does, in a few words, in the language shown (`proposalLabel`). */
   label: (proposal: Proposal) => string;
+  /**
+   * Why an approved change can't go now, in the language shown: one of the
+   * person's own that waits on this device goes first (`refuseApproved`),
+   * or whether one waits couldn't be told.
+   */
+  held: (error: unknown) => string;
   /** Where the agent's own session reaches the server, for an app outside the browser. */
   connection?: { baseUrl?: string; fetch?: Fetch };
   ports?: Partial<AssistantChatPorts>;
@@ -449,7 +456,9 @@ export class AssistantChat {
    * was proposed, until Stop. Each has its own result; one failing doesn't undo or stop
    * the others, and nothing here is one change across pages. `beforeEdit`
    * runs before a page's edit, to save the person's own edits there first:
-   * why it can't go now, or null.
+   * why it can't go now, or null. Every change then waits for one of the
+   * person's own that would undo it, sent after (#1655), as the agent's
+   * session, which makes it, knows nothing of what waits on this device.
    */
   async approve(ids: readonly number[], beforeEdit: (pageId: PageId) => Promise<string | null>) {
     const ctx = this.#agentCtx;
@@ -464,7 +473,9 @@ export class AssistantChat {
         if (!this.#live()) return this.revoked();
         const { proposal } = item;
         this.#update(id, { state: 'applying' });
-        const held = proposal.kind === 'edit-page' ? await beforeEdit(proposal.pageId) : null;
+        const held =
+          (proposal.kind === 'edit-page' ? await beforeEdit(proposal.pageId) : null) ??
+          (await this.#heldBack(proposal));
         let merged = false;
         const applied: Applied = held
           ? { status: 'refused', message: held }
@@ -509,6 +520,24 @@ export class AssistantChat {
       }
     } finally {
       this.#set({ applying: false });
+    }
+  }
+
+  // Why the approved `proposal` can't go now, for what waits in the person's own queue, or null.
+  async #heldBack(proposal: Proposal): Promise<string | null> {
+    const change =
+      proposal.kind === 'move'
+        ? { ...proposal.preview, moved: proposal.preview.nodeId, place: proposal.preview.parentId }
+        : {
+            spaceId: proposal.spaceId,
+            moved: null,
+            place: proposal.kind === 'edit-page' ? proposal.pageId : proposal.parentId,
+          };
+    try {
+      await refuseApproved(this.#person, change);
+      return null;
+    } catch (error) {
+      return this.#options.held(error);
     }
   }
 

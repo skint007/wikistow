@@ -363,6 +363,7 @@
     "declinedAboutSpaces": "Ora questa app non condivide nulla di nuovo con nessuna delle sue chiavi. Ma negli spazi qui sotto un proprietario ha accettato la chiave che hai rifiutato, quindi chi possiede quella chiave può leggere ciò che chiunque vi salva, finché un proprietario non rimuove quella persona. Le persone e i proprietari entrati con quella chiave, e che altri proprietari hanno accettato, possono restare.",
     "spacesLabel": "Spazi in cui un proprietario ha accettato la chiave",
     "unknownAdder": "Il server non ha detto quale proprietario l’ha accettata; riprova più tardi per vederlo.",
+    "notChecked": "Questa app non ha potuto controllare se un proprietario ha accettato quella chiave in questi spazi: <names/>.",
     "acceptedBy": "Accettata da <names/>.",
     "firstSeen": "Questa app ha preso quella chiave come quella del proprietario dello spazio quando ha visto lo spazio per la prima volta.",
     "noLongerOwner": "<name/> era proprietario lì quando questa app ha accettato la chiave; il server non lo elenca più come tale.",
@@ -547,6 +548,8 @@
       "rollback": "Questa cassaforte contiene chiavi più vecchie di quelle dell’ultimo sblocco di questo dispositivo, o chiavi che non derivano da quelle. Potrebbe essere un attacco: non sbloccare qui e avvisa chi gestisce il tuo server.",
       "malformed": "Non sembra una chiave di recupero. Ha 64 caratteri in gruppi di quattro.",
       "lockedWhileOpening": "La cassaforte è stata bloccata mentre si apriva",
+      "signingOut": "Questo browser si sta disconnettendo, quindi la cassaforte resta bloccata. Se non finisce, ricarica la scheda in cui hai scelto Esci, poi riprova.",
+      "signingOutDesktop": "WikiStow si sta disconnettendo, quindi la cassaforte resta bloccata. Se non finisce, riavvia WikiStow, poi riprova.",
       "lockedWhileDecrypting": "La cassaforte si è bloccata mentre questo veniva decifrato",
       "workerFailed": "Il processo della cassaforte non è riuscito"
     },

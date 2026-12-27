@@ -353,6 +353,7 @@
     "declinedAboutSpaces": "This app shares nothing new with either of their keys now. But in the spaces below an owner accepted the key you declined, so it may read what anyone saves there, until an owner removes that person. People and owners it brought in, whom other owners accepted, may stay.",
     "spacesLabel": "Spaces where an owner accepted the key",
     "unknownAdder": "The server didn’t say which owner accepted it; try again later to see.",
+    "notChecked": "This app couldn’t check whether an owner accepted that key in these spaces: <names/>.",
     "acceptedBy": "Accepted by <names/>.",
     "firstSeen": "This app took that key as the space’s owner when it first saw the space.",
     "noLongerOwner": "<name/> was an owner there when this app accepted the key; the server no longer lists them as one.",
@@ -533,6 +534,8 @@
       "rollback": "This vault holds older keys than the ones this device last unlocked with, or keys that don’t follow from them. That may be an attack: don’t unlock here, and tell whoever runs your server.",
       "malformed": "That doesn’t look like a recovery key. It has 64 characters in groups of four.",
       "lockedWhileOpening": "The vault was locked while it opened",
+      "signingOut": "This browser is signing out, so the vault stays locked. If that doesn’t finish, reload the tab where you chose Sign out, then try again.",
+      "signingOutDesktop": "WikiStow is signing out, so the vault stays locked. If that doesn’t finish, restart WikiStow, then try again.",
       "lockedWhileDecrypting": "The vault locked while this was decrypted",
       "workerFailed": "The vault worker failed"
     },

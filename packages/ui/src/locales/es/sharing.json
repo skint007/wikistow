@@ -363,6 +363,7 @@
     "declinedAboutSpaces": "Ahora esta app no comparte nada nuevo con ninguna de sus claves. Pero en los espacios de abajo un propietario aceptó la clave que rechazaste, así que quien tenga esa clave puede leer lo que cualquiera guarde allí hasta que un propietario quite a esa persona. Las personas y propietarios que entraron con esa clave, y que otros propietarios aceptaron, pueden quedarse.",
     "spacesLabel": "Espacios donde un propietario aceptó la clave",
     "unknownAdder": "El servidor no dijo qué propietario la aceptó; inténtalo más tarde para verlo.",
+    "notChecked": "Esta app no pudo comprobar si un propietario aceptó esa clave en estos espacios: <names/>.",
     "acceptedBy": "Aceptada por <names/>.",
     "firstSeen": "Esta app tomó esa clave como la del propietario del espacio cuando vio el espacio por primera vez.",
     "noLongerOwner": "<name/> era propietario allí cuando esta app aceptó la clave; el servidor ya no lo indica como tal.",
@@ -547,6 +548,8 @@
       "rollback": "Esta bóveda tiene claves más antiguas que las que usó este dispositivo en su último desbloqueo, o claves que no derivan de ellas. Podría ser un ataque: no desbloquees aquí y avisa a quien administre tu servidor.",
       "malformed": "Eso no parece una clave de recuperación. Tiene 64 caracteres en grupos de cuatro.",
       "lockedWhileOpening": "La bóveda se bloqueó mientras se abría",
+      "signingOut": "Este navegador está cerrando la sesión, así que la bóveda sigue bloqueada. Si no termina, recarga la pestaña donde elegiste Cerrar sesión e inténtalo de nuevo.",
+      "signingOutDesktop": "WikiStow está cerrando la sesión, así que la bóveda sigue bloqueada. Si no termina, reinicia WikiStow e inténtalo de nuevo.",
       "lockedWhileDecrypting": "La bóveda se bloqueó mientras se descifraba esto",
       "workerFailed": "Falló el proceso de la bóveda"
     },

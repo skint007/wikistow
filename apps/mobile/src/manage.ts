@@ -361,6 +361,7 @@ export function offeredFor(
     children,
     inside,
     waiting,
+    sortWaits,
     offline,
     deleter,
     named,
@@ -371,6 +372,8 @@ export function offeredFor(
     /** For a folder, its own children in the order shown. */
     inside: readonly Shown[];
     waiting: (id: string | null) => Waiting;
+    /** For a folder, whether a change waits that Sort by name goes after (the client's `undoesSort`). */
+    sortWaits: boolean;
     offline: boolean;
     deleter: boolean;
     /** For a folder, whether its own name opened, which a rename writes on top of. */
@@ -393,8 +396,9 @@ export function offeredFor(
   if (folder && ordersAt(tree, node.id) && hasOwnOrder(inside)) {
     // What waits here for the folder, as a reorder (kept under the folder's
     // ID, `writePositions`), goes first: a sort on the server before it
-    // would see the old order put back as it lands.
-    add('sortByName', offline ? 'needsConnection' : self !== 'none' ? 'sendsFirst' : null);
+    // would see the old order put back as it lands. So does a move to a
+    // place in it (#1656).
+    add('sortByName', offline ? 'needsConnection' : sortWaits ? 'sendsFirst' : null);
   }
   if (ordersAt(tree, node.parentId)) {
     const held = self === 'made' ? 'sendsFirst' : null;

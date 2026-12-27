@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { CommentQuote, IdentityId, LinkablePage } from '@wikistow/client';
+import type { IdentityId, LinkablePage } from '@wikistow/client';
 import type { CommentLink } from '../comment-markdown';
 import {
   useCallback,
@@ -17,6 +17,7 @@ import {
   passagesOf,
   quoteIn,
   selectionOf,
+  sends,
   unsentKey,
   unsentQuotes,
   type Chosen,
@@ -110,12 +111,10 @@ export function useReaderComments({
   // The passage chosen for the new comment, kept with its unsent text for the
   // page and view it was chosen in (`unsentQuotes`).
   const newKey = page ? unsentKey(page, 'new') : null;
-  const [, setQuotes] = useState(0);
-  const quote = newKey ? unsentQuotes.get(ctx, newKey) : null;
-  const choose = (key: string, chosen: CommentQuote | null) => {
-    unsentQuotes.set(ctx, key, chosen);
-    setQuotes((count) => count + 1);
-  };
+  // Followed, as a send begun on a screen since gone lets its passage go too (#1647).
+  const quote = useSyncExternalStore(sends.subscribe, () =>
+    newKey ? unsentQuotes.get(ctx, newKey) : null,
+  );
   // What's selected in the page now, as its script said, with the version
   // and view it was selected in, as the page showed when it was said.
   const [selected, setSelected] = useState<{
@@ -210,7 +209,7 @@ export function useReaderComments({
       Alert.alert(words.comments.comment, words.comments.needsConnection);
       return;
     }
-    choose(newKey, quoteIn(page.version.revisionId, selection));
+    unsentQuotes.set(ctx, newKey, quoteIn(page.version.revisionId, selection));
     openSheet();
   };
   const shown = page && (
@@ -249,7 +248,7 @@ export function useReaderComments({
           if (!newKey) return;
           // After a send, only the passage that went: one chosen since stays.
           if (sent && unsentQuotes.get(ctx, newKey) !== sent) return;
-          choose(newKey, null);
+          unsentQuotes.set(ctx, newKey, null);
         }}
         showing={sheet.showing}
         passagesAt={at}

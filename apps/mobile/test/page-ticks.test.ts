@@ -3,6 +3,7 @@ import * as reading from '@wikistow/client/reading-changes';
 import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-changes';
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  endTicks,
   forgetPageTicks,
   leaveAll,
   pageTicks,
@@ -27,6 +28,9 @@ const water: ReadingChange = {
 };
 const made = (): MadeOn => ({ version: null, publishedOn: 'p1' });
 
+// The open session, which every page's ticks here belong to.
+const session = {};
+
 /** A page's ticks whose flushes the test answers: each saves, or fails while `failing`. */
 function page(pageId: string) {
   const saved: string[][] = [];
@@ -39,6 +43,7 @@ function page(pageId: string) {
   const runs: (() => void)[] = [];
   const runStarted: ((go: () => void) => void)[] = [];
   const ticks = new PageTicks(
+    session,
     pageId,
     reading,
     { title: 'Jobs' },
@@ -224,7 +229,7 @@ describe('what the editor waits for', () => {
     const letGo = holdFlushes();
     const leaving = ticks.blur(visit);
     let opened = false;
-    const opening = readingSettled('page-g', reading).then(() => (opened = true));
+    const opening = readingSettled(session, 'page-g', reading).then(() => (opened = true));
     // Opened only once the leave flush is done, not while it runs.
     await letGo.started;
     expect(opened).toBe(false);
@@ -237,13 +242,29 @@ describe('what the editor waits for', () => {
     state.failing = true;
     ticks.queue.add(water, made());
     void ticks.blur(visit);
-    await readingSettled('page-g', reading);
+    await readingSettled(session, 'page-g', reading);
     expect(ticks.queue.get().changes).toHaveLength(0);
     forgetPageTicks();
   });
 });
 
 describe('the session’s pages', () => {
+  it('hold up nothing of the next session with a save that never gets an answer (#1654)', async () => {
+    const { ticks, holdFlushes } = page('page-n');
+    pageTicks(session, 'page-n', () => ticks);
+    const letGo = holdFlushes();
+    ticks.queue.add(sow, made());
+    const leaving = ticks.leave();
+    await letGo.started;
+    // The session ends, as the server ended it, with the save still out.
+    const ended = endTicks(session, reading);
+    // The next one's lock goes on, and its editor opens the page.
+    expect(await settleEdits(async () => false)).toBe(true);
+    await readingSettled({}, 'page-n', reading);
+    letGo();
+    await Promise.all([leaving, ended]);
+  });
+
   it('give every visit to a page its one queue, and a new session a new one', () => {
     const session = {};
     const make = () => page('page-i').ticks;
@@ -257,7 +278,7 @@ describe('the session’s pages', () => {
 /** `page`, kept as the session's ticks for `pageId`, as the editor finds them. */
 function pageTicksIn(pageId: string) {
   const made = page(pageId);
-  pageTicks({}, pageId, () => made.ticks);
+  pageTicks(session, pageId, () => made.ticks);
   return made;
 }
 
@@ -293,7 +314,7 @@ describe('round 1 cases', () => {
     ticks.queue.add(sow, made());
     // Edit opens: the visit is left, and the editor waits for the tick, which fails.
     void ticks.blur(visit);
-    await readingSettled('page-r3', reading);
+    await readingSettled(session, 'page-r3', reading);
     expect(ticks.queue.get().changes).toHaveLength(0);
     // Back from Edit, the page shows its draft: why the tick went is still said.
     ticks.focus(visit);
@@ -334,7 +355,7 @@ describe('round 3 cases', () => {
     void ticks.blur(visit);
     const leaving = await nextRun();
     let opened = false;
-    const opening = readingSettled('page-t1', reading).then(() => (opened = true));
+    const opening = readingSettled(session, 'page-t1', reading).then(() => (opened = true));
     leaveAll();
     leaving();
     // The editor's own try, then the background flush's, each failing.
@@ -385,7 +406,7 @@ describe('round 4 cases', () => {
     // is made, which no flush has tried.
     await ticks.blur(visit);
     const letGo = holdFlushes();
-    const opening = readingSettled('page-u1', reading);
+    const opening = readingSettled(session, 'page-u1', reading);
     await letGo.started;
     ticks.queue.add(water, made());
     letGo();
@@ -409,7 +430,7 @@ describe('round 4 cases', () => {
     void ticks.blur(visit);
     const letGo = holdFlushes();
     let editing = true;
-    const opening = readingSettled('page-u4', reading, () => editing);
+    const opening = readingSettled(session, 'page-u4', reading, () => editing);
     await letGo.started;
     // Backed out to the publication, and another tick made there.
     editing = false;

@@ -88,12 +88,16 @@ export const letGoMessage = (words: Words, error: unknown): string =>
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : null);
 
 /**
- * What an action refused for changes this phone keeps but couldn't take up
- * says (`ChangesHeld`, #1549), or null for any other failure. Told by its
+ * What an action refused for a change waiting on this phone says, one it
+ * couldn't take up (`ChangesHeld`, #1549) or one that goes first
+ * (`SendsFirst`, #1656), or null for any other failure. Told by its
  * name, as the client's root loads only once libsodium is ready.
  */
-export const heldText = (words: Words, error: unknown): string | null =>
-  error instanceof Error && error.name === 'ChangesHeld' ? words.offlineChanges.heldFirst : null;
+export function heldText(words: Words, error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  if (error.name === 'ChangesHeld') return words.offlineChanges.heldFirst;
+  return error.name === 'SendsFirst' ? words.pagePublish.sendsFirst : null;
+}
 
 /** Why Publish failed, in the phone's words, as the web says it (`errorMessage`). */
 export function publishMessage(words: Words, error: unknown): string {

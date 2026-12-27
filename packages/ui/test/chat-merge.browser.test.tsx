@@ -349,3 +349,31 @@ it('keeps Merge… on top when the chat would become a sheet, and opens the shee
   await pollActing(top).toBe('Assistant');
   expect(document.body.textContent).toContain('The chat panel');
 });
+
+it('says the person’s own change goes first for an approved move it would undo (#1655)', async () => {
+  const chat = new AgentChat(
+    {
+      contacts: { book: { payloads: [] } },
+      keptContent: {
+        queue: { waitingNow: async () => [{ kind: 'move' }], entriesNow: async () => [] },
+      },
+    } as unknown as ClientContext,
+    { agentId: 'helper' as IdentityId, name: 'Helper' },
+    { onChanged: () => {} },
+  );
+  chatStore.start(chat);
+  await vi.waitFor(() => expect(chat.state().phase).toBe('ready'));
+  fake.change = {
+    ...{ kind: 'move', summary: 'Tidy up', name: 'Plan', from: 'Kept', where: 'Notes' },
+    preview: { spaceId: 'space', nodeId: 'page', parentId: null },
+  };
+  await fake.dispatcher!.dispatch(
+    { id: 'call-move', name: 'propose_test', input: {} },
+    new AbortController().signal,
+  );
+  await act(() => chat.approve([1], async () => null));
+  expect(chat.state().proposals[0]).toMatchObject({
+    state: 'refused',
+    message: 'Your own change made offline goes first. Try again once it is sent.',
+  });
+});
