@@ -27,7 +27,6 @@ import type { OwnerLibrary } from './owner-work';
 import type { SharingLibrary } from './sharing';
 import type { AgentsLibrary } from './agents';
 import type { AssistantLibrary } from './assistant';
-import { ApiError } from '@wikistow/client/api';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
@@ -280,16 +279,15 @@ export interface PagesLibrary {
 
 /**
  * `ask`'s answer, or what the phone kept (ADR 0009, decision 4): offline,
- * the server isn't asked; asked with no answer, it is what's kept, if
- * anything is, and `lost` is told. Not of a 5xx, which the connection saw
- * itself, and asks the server about (`Connection.watch`, #1688). With nothing kept the failure stands.
+ * the server isn't asked; asked with no answer, or a 5xx, it is what's
+ * kept, if anything is. The connection sees each answer, or its want, for
+ * itself (`Connection.watch`). With nothing kept the failure stands.
  */
 export async function orKept<T>(
   online: boolean,
   ask: () => Promise<T>,
   kept: () => T | Promise<T>,
   library: Pick<PagesLibrary, 'NotKept'>,
-  lost: () => void = () => {},
 ): Promise<T> {
   if (!online) return kept();
   try {
@@ -297,7 +295,6 @@ export async function orKept<T>(
   } catch (error) {
     // Given up by the app, as when the vault locks: no word on the server.
     if (!noWord(error) || givenUp(error)) throw error;
-    if (!(error instanceof ApiError && error.status >= 500)) lost();
     try {
       return await kept();
     } catch (failure) {

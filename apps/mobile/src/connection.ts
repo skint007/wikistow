@@ -48,7 +48,7 @@ export class Connection {
   #heardAt: Date | null = null;
   #listeners = new Set<() => void>();
   #probe: (() => Promise<boolean>) | null = null;
-  #timer: ReturnType<typeof setInterval> | null = null;
+  #timer: ReturnType<typeof setTimeout> | null = null;
   #checking: Promise<void> | null = null;
   // Asks only whether the server is there, changing nothing (`#doubted`).
   #answers: (() => Promise<boolean>) | null = null;
@@ -61,6 +61,8 @@ export class Connection {
   #againTimer: ReturnType<typeof setTimeout> | null = null;
   #pause = PROBE_MS;
   #askedAt = -Infinity;
+  // Whether something failed by itself while that waited.
+  #failedSince = false;
   #stopped = false;
   // How many times the app went offline or came back online: a request
   // from before the last time says nothing of the server now.
@@ -111,12 +113,17 @@ export class Connection {
    */
   lost(since?: number): void {
     if (since !== undefined && since !== this.#turns) return;
+    this.#goOffline(PROBE_MS);
+  }
+
+  /** Offline, asking the server whether it is back in `wait`, then every `PROBE_MS`. */
+  #goOffline(wait: number): void {
     if (!this.#state.online || this.#stopped) return;
     this.#turns += 1;
     // Coming back loads everything again, what failed by itself included.
     this.#stopAskingAgain();
     this.#set({ online: false, heardAt: this.#heardAt });
-    this.#startProbing();
+    this.#startProbing(wait);
   }
 
   /**
@@ -158,6 +165,7 @@ export class Connection {
     if (!this.#answers) return this.lost(since);
     if (this.#doubting === since) return;
     this.#doubting = since;
+    const began = Date.now();
     try {
       for (let tries = 1; ; tries += 1) {
         const before = this.#answered;
@@ -169,7 +177,9 @@ export class Connection {
           return this.#askLater();
         }
         // Something else was answered since it was asked: asked once more.
-        if (before === this.#answered || tries === 2) return this.lost(since);
+        // Offline, it is found again as soon as if it had gone at the 5xx.
+        if (before === this.#answered || tries === 2)
+          return this.#goOffline(Math.max(0, PROBE_MS - (Date.now() - began)));
       }
     } finally {
       if (this.#doubting === since) this.#doubting = null;
@@ -179,21 +189,30 @@ export class Connection {
   /**
    * Asks again for what failed by itself after a pause, twice as long each
    * time something fails again soon after, so what is slow to load gets to.
+   * What fails while that waits is asked for once more after: it may still
+   * be failing as the first comes, as a save whose answer is being read.
    */
   #askLater(): void {
-    if (this.#againTimer !== null || !this.#state.online || this.#stopped) return;
+    if (!this.#state.online || this.#stopped) return;
+    if (this.#againTimer !== null) {
+      this.#failedSince = true;
+      return;
+    }
     const again = Date.now() - this.#askedAt < this.#pause;
     this.#pause = again ? Math.min(this.#pause * 2, LONGEST_AGAIN_MS) : PROBE_MS;
     this.#againTimer = setTimeout(() => {
-      this.#againTimer = null;
+      const more = this.#failedSince;
+      this.#stopAskingAgain();
       this.#askedAt = Date.now();
       for (const listener of [...this.#askAgain]) listener();
+      if (more) this.#askLater();
     }, this.#pause);
   }
 
   #stopAskingAgain(): void {
     if (this.#againTimer !== null) clearTimeout(this.#againTimer);
     this.#againTimer = null;
+    this.#failedSince = false;
   }
 
   /**
@@ -216,13 +235,17 @@ export class Connection {
     this.#askAgain.clear();
   }
 
-  #startProbing() {
+  #startProbing(wait = PROBE_MS) {
     if (this.#timer !== null || !this.#probe || this.#stopped) return;
-    this.#timer = setInterval(() => void this.check(), PROBE_MS);
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      this.#startProbing();
+      void this.check();
+    }, wait);
   }
 
   #stopProbing() {
-    if (this.#timer !== null) clearInterval(this.#timer);
+    if (this.#timer !== null) clearTimeout(this.#timer);
     this.#timer = null;
   }
 

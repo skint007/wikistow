@@ -372,4 +372,37 @@ describe('requests that fail while the server answers others (#1688)', () => {
     expect(connection.get().online).toBe(true);
     connection.stop();
   });
+
+  it('finds a server that is back as soon as if it had gone at the 5xx', async () => {
+    vi.useFakeTimers();
+    const connection = new Connection();
+    const asked: number[] = [];
+    const started = Date.now();
+    connection.setProbe(
+      async () => {
+        asked.push(Date.now() - started);
+        return false;
+      },
+      // Given up after 15 seconds, as the account check is.
+      () => new Promise((resolve) => setTimeout(() => resolve(false), 15_000)),
+    );
+    await connection.watch(answering(() => Response.json({}, { status: 502 })))('https://w');
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 2);
+    expect(connection.get().online).toBe(false);
+    expect(asked).toEqual([PROBE_MS, PROBE_MS * 2]);
+    connection.stop();
+  });
+
+  it('asks once more for what fails while it waits to ask again', async () => {
+    const { connection, ask } = app([STATEMENTS], (path) => (path === STATEMENTS ? 502 : 200));
+    const again: number[] = [];
+    connection.onAskAgain(() => again.push(Date.now()));
+    await vi.advanceTimersByTimeAsync(PROBE_MS - 1_000);
+    const failed = Date.now();
+    void ask('/api/spaces/garden/owner-statements');
+    await vi.advanceTimersByTimeAsync(PROBE_MS * 3);
+    expect(again).toHaveLength(2);
+    expect(again[1]! - failed).toBeGreaterThan(PROBE_MS);
+    connection.stop();
+  });
 });
