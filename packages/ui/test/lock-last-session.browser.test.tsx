@@ -55,3 +55,25 @@ it('leaves the session after it alone, when it waited past a sign-out', async ()
   expect(vaultStore.get()).toMatchObject({ status: 'unlocked', ctx: next });
   vaultStore.lock();
 });
+
+it('is over for a sign-out too, though the next session has locked by then', async () => {
+  const save = Promise.withResolvers<void>();
+  void inTurn(open(), 'page', () => save.promise);
+  const goOn = vi.fn(async () => true);
+  const signingOut = vaultStore.requestLock(undefined, { goOn });
+  vaultStore.lock();
+  open();
+  vaultStore.lock();
+  save.resolve();
+  expect(await signingOut).toBe(false);
+  expect(goOn).not.toHaveBeenCalled();
+});
+
+it('goes on where the vault only locked meanwhile, as when idle', async () => {
+  const save = Promise.withResolvers<void>();
+  void inTurn(open(), 'page', () => save.promise);
+  const signingOut = vaultStore.requestLock();
+  vaultStore.lock();
+  save.resolve();
+  expect(await signingOut).toBe(true);
+});

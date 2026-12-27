@@ -26,6 +26,8 @@ const lockGuards = new Set<LockGuard>();
 let queryClient: QueryClient | null = null;
 // Counts locks, so work started before one can tell it happened.
 let epoch = 0;
+// The epoch a vault was last opened in.
+let openedIn = 0;
 
 /**
  * Runs before a requested lock, while the keys still work: save what can be
@@ -129,6 +131,7 @@ export const vaultStore = {
     if (staged === vault) staged = null;
     vaultStore.dropStaged();
     state = { status: 'unlocked', ctx, vault };
+    openedIn = epoch;
     // A browser tab keeps it through a refresh. Keeping it for later visits,
     // and the desktop app keeping it at all, is only when asked to (the
     // unlock page, or Settings in the browser).
@@ -156,7 +159,8 @@ export const vaultStore = {
    * asked last, once every guard has saved what it could and with the vault
    * still open: false keeps it open too. `limit` keeps a guard from holding
    * it up. One still waiting once the vault locked some other way and opened
-   * again, as after a sign-out, leaves the session open now alone (#1654).
+   * again, as after a sign-out, is over, and answers false: it was asked of
+   * the session before (#1654).
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
@@ -167,7 +171,7 @@ export const vaultStore = {
     }: { forget?: boolean; goOn?: () => Promise<boolean>; limit?: LockLimit } = {},
   ): Promise<boolean> {
     const started = epoch;
-    const over = () => epoch !== started && state.status === 'unlocked';
+    const over = () => openedIn > started;
     // Every guard there is as it begins, then those of pages opened while it
     // waited and still open, until none is left that never ran (#1621).
     const ran = new WeakSet<LockGuard>();
