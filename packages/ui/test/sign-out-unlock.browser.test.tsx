@@ -1,7 +1,7 @@
 // While a sign-out is on its way, the vault stays locked in every tab: what
 // is typed after unlocking again would be deleted with the rest of what's
 // kept, once the server answers (#1649).
-import type { UnlockedVault } from '@wikistow/client';
+import { CryptoError, type UnlockedVault } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -97,7 +97,7 @@ const { forgetKept } = await import('../src/data/kept-store.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
 const { useSignOut } = await import('../src/shell/rail.tsx');
-const { unlockWith } = await import('../src/vault/open.ts');
+const { noLongerOpens, unlockWith } = await import('../src/vault/open.ts');
 const { vaultMessage } = await import('../src/vault/messages.ts');
 const { vaultStore } = await import('../src/vault/store.ts');
 
@@ -263,6 +263,14 @@ it('waits for another tab opening its vault, rather than say it signs out', asyn
   expect(open).toHaveBeenCalledOnce();
 });
 
+/** A vault another page opened. */
+const otherKeys = () =>
+  ({
+    vaultKey: new Uint8Array(32).fill(1),
+    identity: { boxSecretKey: new Uint8Array(32), signSecretKey: new Uint8Array(32) },
+    retired: [],
+  }) as unknown as UnlockedVault;
+
 it('wipes only its own keys when refused, not those another page opened since', async () => {
   let start: () => void = () => {};
   const waiting = vi.fn(() => new Promise<void>((resolve) => (start = resolve)));
@@ -270,15 +278,37 @@ it('wipes only its own keys when refused, not those another page opened since', 
   const unlocking = unlock().catch(vaultMessage);
   await expect.poll(() => waiting.mock.calls.length).toBe(1);
   // Left for recovery, which opened the vault with the recovery key.
-  const recovered = vaultStore.stage({
-    vaultKey: new Uint8Array(32).fill(1),
-    identity: { boxSecretKey: new Uint8Array(32), signSecretKey: new Uint8Array(32) },
-    retired: [],
-  } as unknown as UnlockedVault);
+  const recovered = vaultStore.stage(otherKeys());
   await signingOutElsewhere();
   start();
   expect(await unlocking).toContain('signing out');
   expect(recovered.vaultKey).toEqual(new Uint8Array(32).fill(1));
+});
+
+it.each([
+  ['dropped, as by leaving the unlock page', () => vaultStore.dropStaged()],
+  ['replaced, as by recovery', () => void vaultStore.stage(otherKeys())],
+])('opens nothing with keys that were %s (#1676)', async (_how, wipe) => {
+  let start: () => void = () => {};
+  const waiting = vi.fn(() => new Promise<void>((resolve) => (start = resolve)));
+  pages.beforeSession = waiting;
+  const unlocking = unlock().catch((error: unknown) => error);
+  await expect.poll(() => waiting.mock.calls.length).toBe(1);
+  wipe();
+  start();
+  expect(await unlocking).toBeInstanceOf(Error);
+  expect(vaultStore.get().status).toBe('locked');
+});
+
+it('keeps a remembered unlock whose keys were wiped as its session started (#1676)', async () => {
+  pages.beforeSession = async () => {
+    vaultStore.dropStaged();
+    // As the contacts record does, read with keys that are all zeroes.
+    throw new CryptoError('decrypt-failed', 'No');
+  };
+  const refused: unknown = await unlock().catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(Error);
+  expect(noLongerOpens(refused)).toBe(false);
 });
 
 /** Press the page's own button, its form filled in however the browser asks. */
