@@ -355,10 +355,13 @@ export const dropOffered = (entries: readonly QueueEntry[], pageId: string): boo
  * what reads the space, its search and the trash, reads it again. A page's
  * change the person discarded (`discarded`, after `changed`) is gone with
  * what was typed in it, so what read that, such as search, reads the space again.
+ * A change `putBack` is one a send left as it was before, having got no
+ * answer: what shows it shows that, but it asks for no send, which would
+ * fail the same way at once, and again (#1644).
  */
 export type QueueEvent =
   | { kind: 'saved'; entry: QueuedPage }
-  | { kind: 'changed'; spaceId: SpaceId; id: PageId | FolderId | SpaceId }
+  | { kind: 'changed'; spaceId: SpaceId; id: PageId | FolderId | SpaceId; putBack?: true }
   | { kind: 'sent'; spaceId: SpaceId }
   | { kind: 'discarded'; spaceId: SpaceId; pageId: PageId }
   | { kind: 'recorded'; spaceId: SpaceId; pageId: PageId; revisionId: RevisionId }
@@ -3305,8 +3308,7 @@ export class OfflineQueue {
     // gone meanwhile took its region with it, so its draft goes no more.
     // Read before its try is recorded: one that can't be read throws, and
     // the publish waits as it was, unrecorded and unannounced, for the next
-    // send. Recorded first, its try would go again, and its `changed` would
-    // ask for another send a second later, without end.
+    // send.
     let heldTo: Region | null = null;
     if (hasFiles(draft.payload)) {
       const held = await this.#store.queueExclusive(async () => {
@@ -3510,9 +3512,9 @@ export class OfflineQueue {
   // wherever it is now: on the publish, or, published again meanwhile, on
   // the page's change it was handed to (`#handOver`), which then records
   // afresh. The new publish is the next round's.
-  // Told (`changed`) only with `tell`: the sender starts again on each
-  // `changed`, so a try let go as a send ends, as one refused as signed
-  // out, would send again at once, and again, as `#unrecord` never tells.
+  // Told only with `tell`, as `putBack`: the sender starts again on any other
+  // `changed`, so a try let go as a send ends would send again at once, and
+  // again (#1644).
   async #unrecordPublish(entry: QueuedPublish, revisionId: RevisionId, { tell = false } = {}) {
     await this.#store.queueExclusive(async () => {
       // Both read before either is written; each holding it lets it go, as
@@ -3526,7 +3528,9 @@ export class OfflineQueue {
         await this.#write({ ...change, sending: null });
       }
     });
-    if (tell) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+    if (tell) {
+      this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id, putBack: true });
+    }
   }
 
   // `entry`'s publish while it is still the one sent: unstopped, pressed

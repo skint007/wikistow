@@ -3896,6 +3896,43 @@ describe('moves and publishes made offline', () => {
     expect(await published(ctx, page)).toMatchObject({ markdown: 'without it' });
   });
 
+  it('ask for no send at once when a publish is put back, its file unanswered (#1644)', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const saved = { ...payload('with a file'), attachments: [await attach('photo.txt')] };
+    const save = { page, basedOn: based, region: null };
+    const seen = await queue.saveDraft({ ...save, payload: saved, seen: null });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // Typed after: the publish's own draft goes first, its file before it.
+    await queue.saveDraft({ ...save, payload: { ...saved, markdown: 'and more' }, seen });
+    // A proxy whose server is down answers in JSON, so the app stays online.
+    const down: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')
+            ? Response.json({ message: 'Bad gateway' }, { status: 502 })
+            : person.browser.fetch(url, init),
+      }),
+    };
+    const told: object[] = [];
+    const stop = queue.subscribe((event) => {
+      if (event.kind === 'saved' || event.kind === 'changed') told.push(event);
+    });
+    expect(await queue.send(down)).toBe('offline');
+    // Told, for the page's notice and other tabs, as no change to send.
+    expect(told).toEqual([
+      { kind: 'changed', spaceId: page.spaceId, id: page.pageId, putBack: true },
+    ]);
+    stop();
+    expect((await queue.waitingNow(page.pageId)).map((entry) => entry.kind).toSorted()).toEqual([
+      'page',
+      'publish',
+    ]);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: 'with a file' });
+  });
+
   it('move a page after its draft, into a folder made offline, landing a lost answer once', async () => {
     const { ctx, queue, spaceId, page, based, draft, losing, payload } = await device();
     const folder = await queue.newFolder({

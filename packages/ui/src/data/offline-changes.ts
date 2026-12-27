@@ -369,7 +369,8 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     };
     void send();
     const stop = queue.subscribe((event) => {
-      if (event.kind === 'saved' || event.kind === 'changed') later();
+      // Not one put back as it was by a send that got no answer: `send` says when to try that again (#1644).
+      if (event.kind === 'saved' || (event.kind === 'changed' && !event.putBack)) later();
     });
     // A page's change held back while this tab was in its live session.
     const stopHeld = onLivePageReleased(() => later());
