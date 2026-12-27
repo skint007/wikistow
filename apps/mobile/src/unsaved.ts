@@ -53,9 +53,11 @@ export function workAdded(): void {
  */
 async function settleWork(wanted: Wanted): Promise<boolean> {
   for (;;) {
+    // Not the next session's.
+    if (!wanted()) return false;
     const at = begun;
     await Promise.allSettled(settling.map((work) => work.settle()));
-    if (begun === at || !wanted()) return settling.some((work) => work.unsaved());
+    if (begun === at) return settling.some((work) => work.unsaved());
   }
 }
 

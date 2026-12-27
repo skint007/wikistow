@@ -356,4 +356,17 @@ describe('a lock whose session ended while it waited (#1685)', () => {
     theirs();
     closing();
   });
+
+  it('saves none of it either where the session was over before it began', async () => {
+    const settle = vi.fn(async () => {});
+    const theirs = settleBeforeLeaving({ settle, unsaved: () => false });
+    expect(
+      await settleEdits(
+        () => false,
+        async () => true,
+      ),
+    ).toBe(false);
+    expect(settle).not.toHaveBeenCalled();
+    theirs();
+  });
 });
