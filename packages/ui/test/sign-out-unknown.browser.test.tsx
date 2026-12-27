@@ -54,6 +54,40 @@ it('tells changes that can’t be counted from none', async () => {
   expect(await changesNotSent()).toBeNull();
 });
 
+/** A browser that can't list its databases, as Firefox before 126 (#1648). */
+function withoutList() {
+  Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true });
+  cleanups.push(() => void Reflect.deleteProperty(indexedDB, 'databases'));
+}
+const made = async () => {
+  const databases = await IDBFactory.prototype.databases.call(indexedDB);
+  return databases.some(({ name }) => name === 'wikistow-kept');
+};
+
+it('counts them in a browser that can’t list its databases, and makes none to ask', async () => {
+  withoutList();
+  expect(await changesNotSent()).toEqual({ count: 1, name: 'Sam' });
+  // After a sign-out, as the sign-in page asks.
+  await forgetKept();
+  expect(await made()).toBe(false);
+  expect(await changesNotSent()).toBeNull();
+  expect(await made()).toBe(false);
+  // Kept again since, by this tab.
+  const { store } = await keptStore();
+  await store.queue.write('eAAAA', new Uint8Array([1]));
+  expect(await changesNotSent()).toMatchObject({ count: 1 });
+});
+
+it('says it couldn’t check where such a browser can’t open it either', async () => {
+  withoutList();
+  const { store } = await keptStore();
+  await store.account();
+  vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+    throw new Error('The database is busy');
+  });
+  expect(await changesNotSent()).toMatchObject({ count: null });
+});
+
 /** The app at `path`: a page with Sign out, and the sign-in page. */
 async function mount(path: string) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
