@@ -4,7 +4,17 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- In a browser that can't list its databases, such as Firefox before 126, signing out asks before it deletes changes you made offline, and the sign-in page warns of them.
+
 ### Changes
+
+#### App
+
+- The warnings about changes not sent, before signing out or in as someone else, no longer need `indexedDB.databases()`. (#1678)
 
 #### Releases and packaging
 

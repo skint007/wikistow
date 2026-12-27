@@ -702,6 +702,31 @@ export async function forgetKeptMe(): Promise<void> {
 }
 
 /**
+ * Whether the browser's database exists, without making it, or a failure
+ * where that can't be told. A browser that can't list its databases, as
+ * Firefox before 126, is asked by opening it (#1648): one that would only
+ * be made now is given up as it is made, which leaves none.
+ */
+async function databaseMade(): Promise<boolean> {
+  if (typeof indexedDB.databases === 'function') {
+    return (await indexedDB.databases()).some((db) => db.name === DATABASE);
+  }
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE);
+    let none = false;
+    request.onupgradeneeded = () => {
+      none = true;
+      request.transaction?.abort();
+    };
+    request.onsuccess = () => {
+      request.result.close();
+      resolve(true);
+    };
+    request.onerror = () => (none ? resolve(false) : reject(request.error));
+  });
+}
+
+/**
  * How many changes made offline this device holds that haven't been sent,
  * and whose they are, read before any vault opens, for the warnings before
  * signing out, or in as someone else (ADR 0009, decision 10). Null for none.
@@ -713,12 +738,12 @@ export async function changesNotSent(): Promise<{
   name: string | null;
 } | null> {
   let count: number | null = null;
+  // Asked itself, not through `keptHere`, which takes a failure for nothing kept.
+  const made = desktop !== null || (await databaseMade().catch(() => null));
+  if (made === false) return null;
+  // Not known whether there is a database: reading whose it is could make one.
+  if (made === null) return { count, name: null };
   try {
-    // Asked itself, not through `keptHere`, which takes a failure for nothing kept.
-    if (!desktop) {
-      const databases = await indexedDB.databases?.();
-      if (!databases?.some((db) => db.name === DATABASE)) return null;
-    }
     count = await queueOperations.queuedChanges((await keptStore()).store);
     if (count === 0) return null;
   } catch {
