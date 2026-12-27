@@ -337,12 +337,16 @@ function tabLease(
   // The lease this tab's work holds now, and what renews it.
   let holding: Held | null = null;
   let renew = () => {};
+  // Whether another tab said it waits for it since this one last gave way.
+  let wanted = false;
   let channel: BroadcastChannel | null = null;
   const listen = () => {
     if (channel || typeof BroadcastChannel === 'undefined') return;
     channel = new BroadcastChannel(LEASES);
     channel.onmessage = (event) => {
-      if (event.data === key) renew();
+      if (event.data !== key) return;
+      wanted = true;
+      renew();
     };
   };
 
@@ -365,11 +369,17 @@ function tabLease(
       const now = performance.now();
       return now - seen.since >= leaseMs && now - seen.asked >= leaseMs / 2;
     };
+    let said = false;
     for (;;) {
       if (deletes !== at) throw keptDeleted();
       const { claimed, held } = await claimLease(key, token, gone);
+      // Deleted as it was claimed: the lease went with it.
+      if (claimed && deletes !== at) throw keptDeleted();
       if (claimed) return true;
       if (held) {
+        // So its holder gives way before it takes it again (`wait`).
+        if (!said && !ifFree) channel?.postMessage(key);
+        said = true;
         const now = performance.now();
         if (!isSeen(held)) {
           if (seen && ifFree) return false;
@@ -384,11 +394,14 @@ function tabLease(
     }
   }
 
-  /** Run `work` with the lease, taken as `token`, then give it back. */
-  async function hold<T>(token: string, work: (still: Still) => Promise<T>): Promise<T> {
+  /** Run `work` with the lease, taken as `token` with `deletes` at `at`, then give it back. */
+  async function hold<T>(
+    token: string,
+    work: (still: Still) => Promise<T>,
+    at: number,
+  ): Promise<T> {
     // A lease in a database deleted since, as at a sign-out, is gone with
     // it: renewing or giving it back would only make the database afresh.
-    const at = deletes;
     let lost = false;
     const still: Still = async () => {
       if (lost || deletes !== at) return false;
@@ -418,14 +431,19 @@ function tabLease(
     /** `work` once no other tab holds the lease, asked for as `deletes` was `at`. */
     async wait<T>(work: () => Promise<T>, at: number): Promise<T> {
       const token = newToken();
+      // Another tab waits: long enough for it to look, as one with a run
+      // after another to do would never let it in.
+      if (wanted) await new Promise((resolve) => setTimeout(resolve, 2 * retryMs));
+      wanted = false;
       await claim(token, false, at);
-      return hold(token, work);
+      return hold(token, work, at);
     },
     /** `work` unless another tab holds the lease, or it can't be taken for now: then false. */
     async ifFree(work: (still: Still) => Promise<void>): Promise<boolean> {
       const token = newToken();
-      if (!(await claim(token, true, deletes).catch(() => false))) return false;
-      await hold(token, work);
+      const at = deletes;
+      if (!(await claim(token, true, at).catch(() => false))) return false;
+      await hold(token, work, at);
       return true;
     },
   };

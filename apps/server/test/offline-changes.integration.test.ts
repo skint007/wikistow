@@ -1641,6 +1641,56 @@ describe('changes made offline', () => {
       expect(heads.publishedCount).toBe(1);
     });
 
+    it('send nothing asked for beside what failed, once the send has ended', async () => {
+      const { person, store, spaceId, page, ctx: before } = await device();
+      const to = await spaces.createFolder(before, { spaceId, parentId: null, name: 'Trips' });
+      // Of two requests asked for at once, the second hears later that it may go.
+      let asking = false;
+      const slow: PromiseWithResolvers<void>[] = [];
+      const ctx = await openSession(person.api, person.vault, {
+        content: {
+          ...store,
+          sending: async (work) => {
+            await work({
+              still: async () => {
+                if (asking) {
+                  const later = Promise.withResolvers<void>();
+                  slow.push(later);
+                  await later.promise;
+                  return true;
+                }
+                asking = true;
+                await new Promise((resolve) => setImmediate(resolve));
+                asking = false;
+                return true;
+              },
+              queueExclusive: (turn) => store.queueExclusive(turn),
+            });
+            return true;
+          },
+        },
+      });
+      // A session that hasn't asked for the space's keys yet, so asks beside its tree.
+      const queue = ctx.keptContent!.queue;
+      await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to });
+      const asked: string[] = [];
+      const dropping: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url) => {
+            asked.push(url);
+            throw new TypeError('Dropped');
+          },
+        }),
+      };
+      expect(await queue.send(dropping)).toBe('offline');
+      expect(slow.length).toBeGreaterThan(0);
+      const then = [...asked];
+      for (const later of slow) later.resolve();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(asked).toEqual(then);
+    });
+
     it('keep what is typed meanwhile, and leave a save under way to the tab that took over', async () => {
       const { person, ctx, store, queue, page, based, payload, draft, late, take } =
         await takenOver();

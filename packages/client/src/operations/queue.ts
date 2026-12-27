@@ -798,6 +798,19 @@ export class QueueClosed extends Error {
 // a send treats this as its session's end.
 class SendingTaken extends QueueClosed {}
 
+// `sender` for one send: refused once, or its send ended, refused for good.
+function untilRefused(sender: Sender): Sender & { end(): void } {
+  let over = false;
+  return {
+    queueExclusive: (work) => sender.queueExclusive(work),
+    still: async () => {
+      if (!over && !(await sender.still().catch(() => false))) over = true;
+      return !over;
+    },
+    end: () => void (over = true),
+  };
+}
+
 /**
  * A change kept here couldn't be read for now, as when the device's storage
  * fails a read (#1069). Nothing is decided from it as if the change weren't
@@ -1061,20 +1074,19 @@ export class OfflineQueue {
 
   // Before each of a send's requests and writes: throws once another tab
   // took over sending, as from one that stalled, or that can't be told, and
-  // from then on for the rest of this send (#1597). What it had under way is
-  // then as one whose answer was lost: the next send takes it up under the
-  // IDs recorded for it.
-  async #stillSending() {
-    const sender = this.#sender;
-    if (!sender || (await sender.still().catch(() => false))) return;
-    this.#sender = { ...sender, still: async () => false };
-    throw new SendingTaken();
+  // from then on for the rest of this send (`untilRefused`, #1597). What it
+  // had under way is then as one whose answer was lost: the next send takes
+  // it up under the IDs recorded for it.
+  async #stillSending(sender = this.#sender) {
+    if (sender && !(await sender.still())) throw new SendingTaken();
   }
 
-  // `ctx` for a send another tab may take over from: each request asks first.
-  #whileSending(ctx: ClientContext): ClientContext {
+  // `ctx` for a send another tab may take over from: each request asks
+  // first, one that is left once the send has ended too, as of two asked
+  // for at once whose other failed.
+  #whileSending(ctx: ClientContext, sender: Sender): ClientContext {
     const { api } = ctx;
-    const still = () => this.#stillSending();
+    const still = () => this.#stillSending(sender);
     const sending: ApiClient = {
       call: ((...args: Parameters<ApiClient['call']>) =>
         still().then(() => api.call(...args))) as ApiClient['call'],
@@ -2754,7 +2766,7 @@ export class OfflineQueue {
         return;
       }
       try {
-        outcome = await this.#sendAll(sender ? this.#whileSending(ctx) : ctx, read, held);
+        outcome = await this.#sendAll(sender ? this.#whileSending(ctx, sender) : ctx, read, held);
       } catch (error) {
         // Locked partway: what it couldn't record waits as it was, for the
         // next session to send. A change that couldn't be read for now
@@ -2764,9 +2776,15 @@ export class OfflineQueue {
       }
       await this.#keepLater(outcome, left !== null);
     };
-    const ran = await this.#store.sending((sender) =>
-      run(sender).finally(() => (this.#sender = undefined)),
-    );
+    const ran = await this.#store.sending(async (given) => {
+      const sender = given && untilRefused(given);
+      try {
+        await run(sender);
+      } finally {
+        sender?.end();
+        this.#sender = undefined;
+      }
+    });
     return ran ? outcome : 'busy';
   }
 

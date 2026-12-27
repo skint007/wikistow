@@ -215,6 +215,57 @@ for (const where of ['this tab', 'another tab'] as const) {
   });
 }
 
+it('leaves no database behind when what’s kept is deleted just as it takes the lease', async () => {
+  const turn = leaseTurn('claimed');
+  await turn(async () => {});
+  let gone: Promise<void> | undefined;
+  const begin = IDBDatabase.prototype.transaction;
+  vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(function (
+    this: IDBDatabase,
+    ...asked
+  ) {
+    const tx = begin.apply(this, asked);
+    // Heard before the tab hears that it has the lease.
+    tx.addEventListener('complete', () => {
+      this.dispatchEvent(new IDBVersionChangeEvent('versionchange'));
+      gone = new Promise((resolve, reject) => {
+        const request = indexedDB.deleteDatabase('wikistow-kept');
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      });
+    });
+    return tx;
+  });
+  let ran = false;
+  await expect(turn(async () => void (ran = true))).rejects.toThrow('deleted at a sign-out');
+  await gone;
+  expect(ran).toBe(false);
+  const databases = await indexedDB.databases();
+  expect(databases.some((db) => db.name === 'wikistow-kept')).toBe(false);
+});
+
+it('gives way to a tab that waits, though it has more to do', async () => {
+  const retryMs = 100;
+  const first = leaseTurn('busy', { retryMs });
+  const second = leaseTurn('busy', { retryMs });
+  const order: string[] = [];
+  const started = gate();
+  const held = gate();
+  const one = first(async () => {
+    order.push('first');
+    started.open();
+    await held.opened;
+  });
+  await started.opened;
+  const other = second(async () => void order.push('second'));
+  await new Promise((resolve) => setTimeout(resolve, retryMs * 2));
+  // More came for the first tab meanwhile, as changes do for its keeper.
+  const more = first(async () => void order.push('first again'));
+  held.open();
+  await Promise.all([one, other, more]);
+  expect(order).toEqual(['first', 'second', 'first again']);
+});
+
 // One tab sends the queue at a time (#1597).
 it('leaves sending to the tab at it, and tells that tab when another took over', async () => {
   const leaseMs = 300;
