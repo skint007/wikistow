@@ -860,6 +860,18 @@ export async function keptMe(): Promise<MeAnswer | null> {
   }
 }
 
+/** Change the `/api/me` answer kept, if it is `accountId`'s. Failing only means the older one stays. */
+export async function changeKeptMe(
+  accountId: string,
+  change: (me: MeAnswer) => MeAnswer,
+): Promise<void> {
+  await whileKeptBy(accountId, async () => {
+    const { store } = await keptStore();
+    const me = await keptUnlock(store).me();
+    if (me) await keptUnlock(store).keepMe(change(me));
+  }).catch(() => {});
+}
+
 let keptAnswer: string | null = null;
 
 /**
@@ -872,13 +884,24 @@ let keptAnswer: string | null = null;
  * no further than sign-in, rather than on offline. Everything else kept
  * stays, sealed, for the same account's next sign-in (decision 10). What
  * someone else's session kept meanwhile stays too (#1709).
+ *
+ * It answers with what to go by, which is `me` but for a vault registered in
+ * another tab since the read began: the answer is from before that, and the
+ * one kept has it (#1710).
  */
-export async function meKeeper(): Promise<(me: MeAnswer | null) => Promise<void>> {
+export async function meKeeper(): Promise<
+  <T extends MeAnswer | null>(me: T) => Promise<T | MeAnswer>
+> {
   // Counted before whose what's kept is read, so a sign-out during the read
   // counts. Read in turn, so never halfway through another account's keep
   // or a sign-out's delete.
   const known = signOuts;
-  const id = await accountTurn(keptAccountId).catch(() => null);
+  const vaultKept = async () =>
+    (await keptUnlock((await keptStore()).store).me())?.identity ?? null;
+  const [id, vault] = await accountTurn(async () => {
+    const id = await keptAccountId();
+    return [id, id === null ? null : await vaultKept()] as const;
+  }).catch(() => [null, null] as const);
   const seen: Seen = { id, signOuts: known };
   return async (me) => {
     if (!me) {
@@ -887,20 +910,23 @@ export async function meKeeper(): Promise<(me: MeAnswer | null) => Promise<void>
         if (id === null || (await keptAccountId()) !== id) return;
         await keptUnlock((await keptStore()).store).forgetMe();
       }).catch(() => {});
-      return;
+      return me;
     }
     seenWith.set(me.account, seen);
-    const json = JSON.stringify(me);
-    if (json === keptAnswer) return;
+    // One without a vault is looked at again, as another tab may have registered it.
+    if (me.identity && JSON.stringify(me) === keptAnswer) return me;
+    let now: MeAnswer = me;
     try {
       await keepIfStill(me.account, async (store, kept) => {
         await noteAccount(store, me.account, kept);
-        await keptUnlock(store).keepMe(me);
-        keptAnswer = json;
+        if (!me.identity && !vault) now = { ...me, identity: await vaultKept() };
+        await keptUnlock(store).keepMe(now);
+        keptAnswer = JSON.stringify(now);
       });
     } catch {
       // Kept at the next answer.
     }
+    return now;
   };
 }
 

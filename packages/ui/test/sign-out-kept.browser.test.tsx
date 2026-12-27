@@ -349,6 +349,65 @@ it('keeps for unlocking offline only what is of the person signed in (#1709)', a
   expect(await keptHere()).toBe(false);
 });
 
+it('goes by the vault kept since an answer without one was asked for, and no longer (#1710)', async () => {
+  const identity = {
+    id: '00000000-0000-4000-8000-0000000017a0',
+    kind: 'human',
+    keyVersion: 1,
+    boxPublicKey: 'A'.repeat(43),
+    signPublicKey: 'A'.repeat(43),
+  };
+  await signedIn();
+  // A tab asks just before the vault is registered in another.
+  const keep = await meKeeper();
+  await signedIn({ ...ME, identity });
+  const late = await keep({
+    ...ME,
+    session: { createdAt: '2026-12-05T01:00:00.000Z' },
+  } as MeAnswer);
+  expect(late.identity).toEqual(identity);
+  expect((await keptMe())?.identity).toEqual(identity);
+  // Asked since, there is none: the server was restored from before it.
+  expect((await signedIn())?.identity).toBeNull();
+  expect((await keptMe())?.identity).toBeNull();
+});
+
+it('answers who is signed in with a vault another tab registered meanwhile (#1710)', async () => {
+  await signedIn();
+  const identity = {
+    id: '00000000-0000-4000-8000-0000000017a1',
+    kind: 'human',
+    keyVersion: 1,
+    boxPublicKey: 'A'.repeat(43),
+    signPublicKey: 'A'.repeat(43),
+  };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    // The server answered before it; the answer comes after.
+    const elsewhere = await meKeeper();
+    await elsewhere({ ...ME, identity } as MeAnswer);
+    return Response.json(ME);
+  });
+  expect((await new QueryClient().fetchQuery(meQuery))?.identity).toEqual(identity);
+});
+
+it('forgets the answer kept in turn, so a change to it under way can’t put it back (#1710)', async () => {
+  await signedIn();
+  const ended = await meKeeper();
+  let over: () => void = () => {};
+  const changing = new Promise<void>((resolve) => (over = resolve));
+  void navigator.locks.request('wikistow-kept-account', () => changing);
+  const forgetting = ended(null);
+  try {
+    await expect
+      .poll(async () => (await navigator.locks.query()).pending?.map(({ name }) => name))
+      .toContain('wikistow-kept-account');
+  } finally {
+    over();
+  }
+  await forgetting;
+  expect(await keptMe()).toBeNull();
+});
+
 it('forgets the answer kept as its own session ends, never the next person’s (#1709)', async () => {
   await signedIn();
   await (

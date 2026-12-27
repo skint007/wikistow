@@ -1,4 +1,4 @@
-import type { MeAnswer } from '@wikistow/client';
+import type { MeAnswer, UnlockedVault } from '@wikistow/client';
 import { ApiError, createApiClient } from '@wikistow/client/api';
 import {
   accountRoutes,
@@ -14,7 +14,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
-import { keptMe, meKeeper } from './data/kept-store';
+import { changeKeptMe, keptMe, meKeeper } from './data/kept-store';
 import { signedInAs } from './vault/account-switch';
 import { vaultStore } from './vault/store';
 
@@ -246,11 +246,9 @@ export const meQuery = queryOptions({
     const keep = await meKeeper();
     try {
       const me = await api.call(accountRoutes.me);
-      if (last()) {
-        signedInAs(me.account.id);
-        await keep(me);
-      }
-      return me;
+      if (!last()) return me;
+      signedInAs(me.account.id);
+      return await keep(me);
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         if (last()) await keep(null);
@@ -264,6 +262,26 @@ export const meQuery = queryOptions({
   },
   staleTime: 30_000,
 });
+
+/**
+ * Note at once that `accountId`'s vault is registered, whatever happens
+ * next: in the app's last answer of who is signed in, and in the one kept
+ * for going on offline. The app would lead back to setup otherwise, and a
+ * second vault never registers, so its recovery key would open nothing
+ * (#1686, #1710). A check under way is from before, so it is given up.
+ * Another account's answers stay as they are.
+ */
+export async function noteVaultMade(
+  queryClient: QueryClient,
+  { accountId, identity }: Pick<UnlockedVault, 'accountId' | 'identity'>,
+): Promise<void> {
+  const noted = (me: MeAnswer): MeAnswer =>
+    me.account.id === accountId && !me.identity ? { ...me, identity: identity.public } : me;
+  asked += 1;
+  await queryClient.cancelQueries({ queryKey: meQuery.queryKey });
+  queryClient.setQueryData(meQuery.queryKey, (me) => me && noted(me));
+  await changeKeptMe(accountId, noted);
+}
 
 /**
  * After a sign-in here, before anything asks who that was: it may be someone

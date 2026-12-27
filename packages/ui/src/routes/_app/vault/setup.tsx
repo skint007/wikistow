@@ -7,22 +7,23 @@ import {
   prepareVault,
   recoveryGroups,
   registerVault,
+  sameKeys,
   spaceOperations,
   type PreparedVault,
 } from '@wikistow/client';
 import { accountRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Field } from '@/components/form/field';
 import { submitData } from '@/components/form/submit';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
-import { api, meQuery } from '../../../api';
+import { api, meQuery, noteVaultMade } from '../../../api';
 import { notSigningOut } from '../../../auth/signing-out';
 import { whileKeptBy } from '../../../data/kept-store';
 import { i18n, textLocale, useT } from '../../../i18n';
-import { noteVaultMade, useAskToUnlock } from '../../../vault/ask-to-unlock';
+import { useAskToUnlock } from '../../../vault/ask-to-unlock';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
 import { confirmPassphrase } from '../../../vault/passphrase';
@@ -106,6 +107,17 @@ export const readPassphrase = (form: FormData) =>
  */
 function Setup() {
   const [prepared, setPrepared] = useState<PreparedVault | null>(null);
+  const { data: me } = useQuery(meQuery);
+  const navigate = useNavigate();
+  // The account has a vault by now, and not this one: registered in another
+  // tab, or here before this page was left and opened again. Another never
+  // registers, so its recovery key would open nothing (#1710).
+  // Nor does the one shown, once its keys were replaced.
+  const made = me?.identity;
+  const another = !!made && !(prepared && sameKeys(made, prepared.vault.identity.public));
+  useEffect(() => {
+    if (another) void navigate({ to: '/vault/unlock' });
+  }, [another, navigate]);
   return prepared ? (
     <SaveRecoveryKey prepared={prepared} />
   ) : (
@@ -179,6 +191,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         await notSigningOut();
         const made = await registerVault(api, prepared);
         registered = true;
+        await noteVaultMade(queryClient, prepared.vault);
         // Nothing is kept either: the answer may be to an account signed out since.
         if (wiped()) return;
         // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
@@ -198,7 +211,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         await whileKeptBy(accountId, () => keepAnchor(prepared.vault.identity.public)).catch(
           () => {},
         );
-        await noteVaultMade(queryClient, prepared.vault);
+        await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
       });
       await (opened ? navigate({ to: '/' }) : askToUnlock());
     } catch (caught) {
