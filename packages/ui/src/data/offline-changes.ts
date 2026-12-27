@@ -239,18 +239,25 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
  * listed (`changesUnread`, #1625, `followUnreadChanges`).
  */
 export const followUnreadTrees = (queryClient: QueryClient, ctx: ClientContext): (() => void) =>
-  followUnreadChanges({
-    shown: () =>
+  followUnreadChanges(
+    () =>
       queryClient
         .getQueryCache()
-        .findAll({ queryKey: [PLAIN, 'tree'], type: 'active', fetchStatus: 'idle' }),
-    read: () => queued(ctx),
-    lay: (query, entries): SpaceTree => {
-      const tree = query.state.data as SpaceTree;
-      const shown = queueOperations.withQueued(tree, query.queryKey[2] as SpaceId, entries);
-      return { ...shown, changesUnread: false };
-    },
-  });
+        .findAll({ queryKey: [PLAIN, 'tree'], type: 'active', fetchStatus: 'idle' })
+        .map((query) => {
+          const { state } = query;
+          const tree = state.data as SpaceTree;
+          return {
+            tree,
+            state,
+            lay: (entries) => {
+              const shown = queueOperations.withQueued(tree, query.queryKey[2] as SpaceId, entries);
+              query.setState({ data: { ...shown, changesUnread: false } });
+            },
+          };
+        }),
+    () => queued(ctx),
+  );
 
 /** How long the queue waits after a change before sending it, as typing goes on. */
 const SEND_AFTER_MS = 1_000;

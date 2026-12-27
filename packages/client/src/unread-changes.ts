@@ -13,10 +13,13 @@ export interface MayLackChanges {
   changesUnread?: boolean;
 }
 
-/** What this needs of React Query's `Query`: `state` is another object after anything that happens to it. */
-interface ShownTree {
-  readonly state: { readonly data: unknown };
-  setState(state: { data: unknown }): void;
+/** A tree on screen, which `followUnreadChanges` may lay changes over. */
+export interface ShownTree {
+  readonly tree: MayLackChanges | null | undefined;
+  /** Another object after anything that happens to the tree: a load that begins, ends or fails. */
+  readonly state: object;
+  /** Show it with `entries` laid over it, as its own load would have given it. */
+  lay(entries: QueueEntry[]): void;
 }
 
 /**
@@ -24,37 +27,26 @@ interface ShownTree {
  * device over the trees on screen that lack them. While there are any
  * (`shown`, of which those marked `changesUnread` count), the queue is
  * tried every few seconds (`read`, null when it can't be listed). The
- * server isn't asked: each tree gets what its own load would have given it
- * (`lay`), and keeps all else, a failed load's error too. One loading by
- * now is left to that load (`shown` leaves it out), and one that began to
- * load since the queue was read, whether that load ended or failed, to the
- * next try: what was read may be out of date.
+ * server isn't asked: each tree gets what its own load would have given
+ * it, and keeps all else, a failed load's error too. One loading by now is
+ * left to that load (`shown` leaves it out), and one that began to load
+ * since the queue was read, whether that load ended or failed, to the next
+ * try: what was read may be out of date.
  */
-export function followUnreadChanges<Q extends ShownTree>({
-  shown,
-  read,
-  lay,
-}: {
-  shown: () => Q[];
-  read: () => Promise<QueueEntry[] | null>;
-  lay: (query: Q, entries: QueueEntry[]) => MayLackChanges;
-}): () => void {
-  const unread = () =>
-    shown().filter(
-      (query) => (query.state.data as MayLackChanges | undefined)?.changesUnread === true,
-    );
+export function followUnreadChanges(
+  shown: () => ShownTree[],
+  read: () => Promise<QueueEntry[] | null>,
+): () => void {
+  const unread = () => shown().filter(({ tree }) => tree?.changesUnread === true);
   let ended = false;
   // Each try is on its own: a read that hangs holds up no other.
   const attempt = async () => {
-    const before = new Map(unread().map((query) => [query, query.state]));
+    const before = new Set(unread().map(({ state }) => state));
     if (before.size === 0) return;
     const entries = await read();
     if (entries === null || ended) return;
-    for (const query of unread()) {
-      // Anything that happened to it meanwhile, a load that failed too, makes it another.
-      if (before.get(query) !== query.state) continue;
-      query.setState({ data: lay(query, entries) });
-    }
+    // Anything that happened to one meanwhile, a load that failed too, makes its state another.
+    for (const each of unread()) if (before.has(each.state)) each.lay(entries);
   };
   const timer = setInterval(() => void attempt(), READ_AGAIN_MS);
   return () => {

@@ -45,7 +45,6 @@ import { Button, Problem } from './parts';
 import { checkedNow, checkedUnder } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
-import { shownAnew } from '../space-tree';
 import { loadPlaces, pathText, placeKey } from './places';
 import { underTabBar } from './tab-bar';
 
@@ -216,7 +215,7 @@ function MakeForm({
     () =>
       queries.getQueryCache().subscribe((event) => {
         const [kind] = event.query.queryKey as unknown[];
-        if (!shownAnew(event)) return;
+        if (event.type !== 'updated' || event.action.type !== 'success') return;
         if (kind === 'tree' || kind === 'spaces' || kind === 'shared') reloadPlaces();
       }),
     [queries],

@@ -1,6 +1,6 @@
 // A space's tree as the phone shows it, with the changes waiting on this
 // phone. Pure but for React Query's client, so Node's tests run it.
-import type { QueryCacheNotifyEvent, QueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import type { ClientContext, queueOperations } from '@wikistow/client';
 import { followUnreadChanges, type MayLackChanges } from '@wikistow/client/unread-changes';
 import type { SpaceId } from '@wikistow/contracts';
@@ -110,13 +110,18 @@ function bareTree(
   };
 }
 
-/**
- * Whether `event`, from React Query's cache, shows a query's data anew:
- * loaded, or a tree with the changes waiting laid over it
- * (`followUnreadTrees`), for what follows the trees shown.
- */
-export const shownAnew = (event: QueryCacheNotifyEvent): boolean =>
-  event.type === 'updated' && (event.action.type === 'success' || event.action.type === 'setState');
+/** `tree`, shown without the changes waiting, with `entries`, those waiting now, laid over it. */
+function laidOver(
+  { library }: TreeTools,
+  tree: SpaceTree,
+  spaceId: SpaceId,
+  entries: queueOperations.QueueEntry[],
+): SpaceTree {
+  const laid = { ...library.withQueued(tree, spaceId, entries), changesUnread: false };
+  // Its titles are the ones checked before, so they stay (`recheckOnNarrowing`).
+  carryChecked(tree, laid);
+  return laid;
+}
 
 /**
  * Until the returned function is called, lay the changes waiting on this
@@ -124,20 +129,43 @@ export const shownAnew = (event: QueryCacheNotifyEvent): boolean =>
  * listed, as the web does (`followUnreadChanges`).
  */
 export const followUnreadTrees = (queries: QueryClient, tools: TreeTools): (() => void) =>
-  followUnreadChanges({
-    shown: () =>
-      queries.getQueryCache().findAll({
-        queryKey: ['tree'],
-        type: 'active',
-        fetchStatus: 'idle',
-      }),
-    read: () => waiting(tools.ctx),
-    lay: (query, entries): SpaceTree => {
-      const tree = query.state.data as SpaceTree;
-      const shown = tools.library.withQueued(tree, query.queryKey[1] as SpaceId, entries);
-      const laid = { ...shown, changesUnread: false };
-      // Its titles are the ones checked before, so they stay (`recheckOnNarrowing`).
-      carryChecked(tree, laid);
-      return laid;
+  followUnreadChanges(
+    () =>
+      queries
+        .getQueryCache()
+        .findAll({ queryKey: ['tree'], type: 'active', fetchStatus: 'idle' })
+        .map((query) => {
+          const { state } = query;
+          const tree = state.data as SpaceTree;
+          return {
+            tree,
+            state,
+            lay: (entries) =>
+              query.setState({
+                data: laidOver(tools, tree, query.queryKey[1] as SpaceId, entries),
+              }),
+          };
+        }),
+    () => waiting(tools.ctx),
+  );
+
+/**
+ * As `followUnreadTrees`, for the tree a screen reads for itself, as the
+ * editor does for its links: `held` is another object once that tree is
+ * asked for or taken again, and `take` shows it.
+ */
+export const followUnreadTree = (
+  tools: () => TreeTools,
+  spaceId: SpaceId,
+  held: () => { tree: SpaceTree | null },
+  take: (tree: SpaceTree) => void,
+): (() => void) =>
+  followUnreadChanges(
+    () => {
+      const state = held();
+      const { tree } = state;
+      if (!tree) return [];
+      return [{ tree, state, lay: (entries) => take(laidOver(tools(), tree, spaceId, entries)) }];
     },
-  });
+    () => waiting(tools().ctx),
+  );

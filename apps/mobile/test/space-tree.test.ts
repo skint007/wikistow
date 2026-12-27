@@ -14,7 +14,12 @@ import {
 } from '@wikistow/client';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
-import { followUnreadTrees, shownAnew, spaceTree } from '../src/space-tree.ts';
+import {
+  followUnreadTree,
+  followUnreadTrees,
+  spaceTree,
+  type SpaceTree,
+} from '../src/space-tree.ts';
 import { recheckOnNarrowing, titled, untitledTree } from '../src/trust-checked.ts';
 
 const SPACE = SpaceId.parse('garden-space');
@@ -33,7 +38,7 @@ afterEach(() => {
 /** The tabs with the space's tree on screen, over a queue that can be made to fail. */
 async function tabs() {
   const memory = memoryKeptStore();
-  const queue = { fails: false };
+  const queue = { fails: false, waits: null as Promise<void> | null };
   const keptContent = await keptOperations.KeptContent.open(
     {
       ...memory,
@@ -43,6 +48,7 @@ async function tabs() {
         list: async () => (queue.fails ? [] : memory.queue.list()),
         listOrFail: async () => {
           if (queue.fails) throw new Error('Not listed');
+          await queue.waits;
           return memory.queue.list();
         },
       },
@@ -84,7 +90,7 @@ async function tabs() {
   const settled = () => vi.waitFor(() => expect(queries.isFetching()).toBe(0));
   await settled();
   return {
-    queries,
+    tools,
     queue,
     server,
     settled,
@@ -102,7 +108,7 @@ async function tabs() {
 }
 
 it('shows a page moved offline where it went, once the queue reads again', async () => {
-  const { queries, queue, server, settled, reload, move, page } = await tabs();
+  const { queue, server, settled, reload, move, page } = await tabs();
   await move();
   queue.fails = true;
   reload();
@@ -111,16 +117,47 @@ it('shows a page moved offline where it went, once the queue reads again', async
   await vi.advanceTimersByTimeAsync(20_000);
   expect(page()?.parentId).toBeNull();
   const { loads } = server;
-  // The editor's links and the New tab's places follow the trees so.
-  const told = vi.fn();
-  cleanups.push(queries.getQueryCache().subscribe((event) => shownAnew(event) && told()));
 
   queue.fails = false;
   await vi.advanceTimersByTimeAsync(5_000);
   expect(page()?.parentId).toBe(FOLDER);
-  expect(told).toHaveBeenCalledTimes(1);
   // Its title was checked as the tree loaded, and stays; the server isn't asked again.
   expect(page()?.title).toBe('Title of beans');
   await vi.advanceTimersByTimeAsync(60_000);
   expect(server.loads).toBe(loads);
+});
+
+it('lays them over the tree the editor read for its links, unless it asks for another meanwhile', async () => {
+  const { tools, queue, move } = await tabs();
+  await move();
+  queue.fails = true;
+  // The Pages tab's own tree has them: only the editor's read failed.
+  let held: { tree: SpaceTree | null } = { tree: await spaceTree(tools, SPACE, true) };
+  const take = vi.fn((tree: SpaceTree) => void (held = { tree }));
+  cleanups.push(
+    followUnreadTree(
+      () => tools,
+      SPACE,
+      () => held,
+      take,
+    ),
+  );
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(take).not.toHaveBeenCalled();
+
+  // Asked for again as the queue is read: what was read may be out of date.
+  queue.fails = false;
+  const late = Promise.withResolvers<void>();
+  queue.waits = late.promise;
+  await vi.advanceTimersByTimeAsync(5_000);
+  held = { ...held };
+  queue.waits = null;
+  late.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(take).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(held.tree?.pages[0]?.parentId).toBe(FOLDER);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(take).toHaveBeenCalledTimes(1);
 });

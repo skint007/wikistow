@@ -59,7 +59,7 @@ import { useEditorParts } from './editor-parts';
 import { quoteIn, selectionOf, unsentKey, unsentQuotes, type CommentsPage } from '../comments';
 import { CommentsSheet } from './CommentsSheet';
 import { live, treeChanged, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
-import { shownAnew, spaceTree } from '../space-tree';
+import { followUnreadTree, spaceTree, type SpaceTree } from '../space-tree';
 import { noteActivity } from '../activity';
 import { notOpened, PluginRefusal } from '../plugins';
 import { draftOpened } from '../plugin-drafts';
@@ -235,7 +235,7 @@ async function prepare(
  * kept, with the changes waiting on this phone (`withQueued`), as the web's
  * draft view takes the tree it shows, so a page made offline can be linked.
  */
-const linkTree = (tools: PagesTools, spaceId: SpaceId, fromServer: boolean): Promise<Tree> =>
+const linkTree = (tools: PagesTools, spaceId: SpaceId, fromServer: boolean): Promise<SpaceTree> =>
   spaceTree(tools, spaceId, fromServer);
 
 /**
@@ -460,9 +460,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // The draft's files, with those added here since it opened.
   const files = useRef<AttachmentRef[]>([]);
   // What a link in the draft may name, and the tree a page made for one
-  // goes in: as opened, then as loaded again once one is made.
+  // goes in: as opened, then as loaded again once one is made. Another
+  // object each time it is asked for or taken (`followUnreadTree`).
   const linking = useRef<{
-    tree: Tree | null;
+    tree: SpaceTree | null;
     pages: LinkablePage[] | null;
     targets: ReadonlySet<PageId> | null;
   }>({ tree: null, pages: null, targets: null });
@@ -1550,7 +1551,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const { spaceId } = prepared.ref;
     return queries.getQueryCache().subscribe((event) => {
       const [kind, space] = event.query.queryKey as unknown[];
-      if (!shownAnew(event)) return;
+      if (event.type !== 'updated' || event.action.type !== 'success') return;
       if (kind === 'tree' && space === spaceId) void reloadLinks();
     });
   }, [prepared, queries]);
@@ -1578,13 +1579,46 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       void reloadLatest.current();
     });
   };
+  /** What links may name goes by `fresh`, the space's tree as it is now. */
+  const takeTree = (fresh: SpaceTree) => {
+    const editing = session.current;
+    if (prepared?.kind !== 'draft' || !editing || editing.closed) return;
+    const { library } = current.current;
+    linking.current = {
+      tree: fresh,
+      pages: library.reader.linkablePages(fresh),
+      targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
+    };
+    setLinkPages(linking.current.pages);
+    // A query's folders as this tree names them, folders renamed since included.
+    parts.treeChanged();
+    for (const [key, made] of making.current) {
+      if (!fresh.pages.some((page) => page.id === made.pageId)) continue;
+      making.current.delete(key);
+      // Even where another page this draft can't name has its title, as on the web.
+      if (linking.current.targets?.has(made.pageId)) editing.chooseLink(key, made.pageId);
+    }
+    sendLinks();
+  };
+  // A tree read while what waits on this phone couldn't be listed gets it once it can (#1650).
+  const takeLatest = useRef(takeTree);
+  takeLatest.current = takeTree;
+  useEffect(() => {
+    if (prepared?.kind !== 'draft') return;
+    return followUnreadTree(
+      () => current.current,
+      prepared.ref.spaceId,
+      () => linking.current,
+      (tree) => takeLatest.current(tree),
+    );
+  }, [prepared]);
   const reloadLinks = (): Promise<void> => {
     const editing = session.current;
     if (prepared?.kind !== 'draft' || !editing) return Promise.resolve();
-    const { library } = current.current;
     const asked = (refreshes.current += 1);
+    linking.current = { ...linking.current };
     const reload = (async () => {
-      let fresh: Tree;
+      let fresh: SpaceTree;
       try {
         // From the server once confirmed online, else what's kept, each
         // with what waits on this phone, as a page made offline since.
@@ -1597,22 +1631,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         return;
       }
       if (asked !== refreshes.current) return;
-      if (session.current !== editing || editing.closed) return;
-      linking.current = {
-        tree: fresh,
-        pages: library.reader.linkablePages(fresh),
-        targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
-      };
-      setLinkPages(linking.current.pages);
-      // A query's folders as this tree names them, folders renamed since included.
-      parts.treeChanged();
-      for (const [key, made] of making.current) {
-        if (!fresh.pages.some((page) => page.id === made.pageId)) continue;
-        making.current.delete(key);
-        // Even where another page this draft can't name has its title, as on the web.
-        if (linking.current.targets?.has(made.pageId)) editing.chooseLink(key, made.pageId);
-      }
-      sendLinks();
+      if (session.current !== editing) return;
+      takeTree(fresh);
     })();
     latestReload.current = reload;
     // Done once the latest asked for is, whichever that is by then.
