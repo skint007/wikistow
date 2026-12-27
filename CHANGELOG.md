@@ -4,6 +4,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### Releases and packaging
+
+- Security fixes in the tools that build and test WikiStow: semver 6.3.2 and 7.8.6, and minimatch 11.0.10. Nothing WikiStow ships used the old ones. (#1670)
+
 ## 0.43.0-beta.1 - 2026-12-27
 
 ### Highlights
