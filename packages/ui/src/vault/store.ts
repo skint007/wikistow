@@ -26,6 +26,8 @@ const lockGuards = new Set<LockGuard>();
 let queryClient: QueryClient | null = null;
 // Counts locks, so work started before one can tell it happened.
 let epoch = 0;
+// The epoch a vault was last opened in.
+let openedIn = 0;
 
 /**
  * Runs before a requested lock, while the keys still work: save what can be
@@ -129,6 +131,7 @@ export const vaultStore = {
     if (staged === vault) staged = null;
     vaultStore.dropStaged();
     state = { status: 'unlocked', ctx, vault };
+    openedIn = epoch;
     // A browser tab keeps it through a refresh. Keeping it for later visits,
     // and the desktop app keeping it at all, is only when asked to (the
     // unlock page, or Settings in the browser).
@@ -159,7 +162,9 @@ export const vaultStore = {
    * dialog. Resolves whether it locked. `forget` as for `lock`. `goOn` is
    * asked last, once every guard has saved what it could and with the vault
    * still open: false keeps it open too. `limit` keeps a guard from holding
-   * it up.
+   * it up. One still waiting once the vault locked some other way and opened
+   * again, as after a sign-out, is over, and answers false: it was asked of
+   * the session before (#1654).
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
@@ -176,6 +181,8 @@ export const vaultStore = {
       limit?: LockLimit;
     } = {},
   ): Promise<boolean> {
+    const started = epoch;
+    const over = () => openedIn > started;
     // Every guard there is as it begins, then those of pages opened while it
     // waited and still open, until none is left that never ran (#1621).
     const ran = new WeakSet<LockGuard>();
@@ -185,7 +192,7 @@ export const vaultStore = {
       for (const guard of due) {
         ran.add(guard);
         const answer = await answerOf(guard, ask, limit);
-        if (!answer) return false;
+        if (!answer || over()) return false;
         late ||= answer === 'late';
       }
       // Asked once, when all have had their time: a save that hangs may hold
@@ -193,7 +200,7 @@ export const vaultStore = {
       if (late && !ask(limit!.question())) return false;
       due = [...lockGuards].filter((guard) => !ran.has(guard));
       if (due.length > 0) continue;
-      if (!(await goOn())) return false;
+      if (!(await goOn()) || over()) return false;
       due = [...lockGuards].filter((guard) => !ran.has(guard));
       if (due.length > 0) goBack();
     } while (due.length > 0);

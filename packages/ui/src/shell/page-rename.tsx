@@ -188,13 +188,13 @@ async function rename(
   if (inEditor) return inEditor.rename(title);
   // In turn with the page's changes made while reading, which may go to this device too.
   const onDevice = () =>
-    inTurn(page.pageId, () => renameOnDevice(ctx, queryClient, page, title, known));
+    inTurn(ctx, page.pageId, () => renameOnDevice(ctx, queryClient, page, title, known));
   if (!connection.get().online) return onDevice();
   const queue = ctx.keptContent?.queue;
   let wrote = false;
   let renamed: Renamed;
   try {
-    renamed = await inTurn(page.pageId, async () => {
+    renamed = await inTurn(ctx, page.pageId, async () => {
       // A change of the page waiting here since the menu opened goes first, never under this.
       if (queue && (await queue.waiting(page.pageId)).length > 0) throw new Error(sendsFirst());
       return renamePage(

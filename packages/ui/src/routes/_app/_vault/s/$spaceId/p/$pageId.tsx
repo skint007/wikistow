@@ -278,7 +278,7 @@ function PageView() {
   // A flush of this page still running from before, as from a queue left
   // when the person went to another page and came back: the draft waits
   // for it too, drawn again once it has settled.
-  const earlier = pageFlushing(pageId);
+  const earlier = pageFlushing(ctx, pageId);
   const [, settled] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     let live = true;

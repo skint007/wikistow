@@ -7,7 +7,7 @@
 // place. No screen here, so it runs in Node's tests.
 import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-changes';
 import { tick } from './access';
-import type { ReadingLibrary } from './reading-ticks';
+import { forgetReading, type ReadingLibrary } from './reading-ticks';
 import { settleBeforeLeaving, workAdded } from './unsaved';
 
 /** A visit to the page: a screen of it in the stack, focused or not. */
@@ -37,6 +37,7 @@ export type UndoState = { undoing: boolean; undoneAt: number };
 export class PageTicks<Now> {
   readonly queue: Queue;
   now: Now;
+  readonly #session: object;
   readonly #pageId: string;
   readonly #reading: TicksLibrary;
   #focused: Visit | null = null;
@@ -65,6 +66,7 @@ export class PageTicks<Now> {
   readonly #undoListeners = new Set<() => void>();
 
   constructor(
+    session: object,
     pageId: string,
     reading: TicksLibrary,
     now: Now,
@@ -76,6 +78,7 @@ export class PageTicks<Now> {
     pace?: ConstructorParameters<ReadingLibrary['ReadingQueue']>[1],
     clock: () => number = tick,
   ) {
+    this.#session = session;
     this.#pageId = pageId;
     this.#reading = reading;
     this.now = now;
@@ -86,7 +89,7 @@ export class PageTicks<Now> {
     // took the page's ticks back goes unsaved, on a draft that is gone.
     this.queue = new reading.ReadingQueue(async (changes, on) => {
       while (this.#undoing) await this.#undoing.catch(() => {});
-      return reading.inTurn(pageId, () => {
+      return reading.inTurn(session, pageId, () => {
         const kept = changes.flatMap((change, at) =>
           this.#undone(on[at] ?? null) ? [] : [{ change, on: on[at] ?? null }],
         );
@@ -205,7 +208,7 @@ export class PageTicks<Now> {
 
   /** Save what waits at once, held until done, as the app leaves the foreground. */
   leave(): Promise<void> {
-    return this.#reading.holding(this.queue.flush()).catch(() => {});
+    return this.#reading.holding(this.#session, this.queue.flush()).catch(() => {});
   }
 
   // Turning to the draft saves what waits first, at once, saying only how
@@ -239,7 +242,7 @@ export class PageTicks<Now> {
     await this.#turning;
     await this.queue.flush().catch(() => {});
     await this.#whenIdle(opening, () => this.#dropFailed());
-    await pageSettled(this.#pageId, this.#reading);
+    await pageSettled(this.#session, this.#pageId, this.#reading);
   }
 
   /** Whether a change made on `on` was made before an Undo took the page's ticks back. */
@@ -280,7 +283,7 @@ export class PageTicks<Now> {
     this.#setUndo({ ...this.#undo, undoing: true });
     const undoing = (async () => {
       try {
-        await this.#reading.inTurn(this.#pageId, take);
+        await this.#reading.inTurn(this.#session, this.#pageId, take);
       } catch (error) {
         this.#setUndo({ ...this.#undo, undoing: false });
         throw error;
@@ -321,11 +324,15 @@ export class PageTicks<Now> {
   }
 }
 
-/** Every flush of the page under way settled, those that start meanwhile included. */
-async function pageSettled(pageId: string, reading: Pick<TicksLibrary, 'pageFlushing'>) {
-  for (let flushing = reading.pageFlushing(pageId); flushing;) {
+/** Every flush of the page under way in `session` settled, those that start meanwhile included. */
+async function pageSettled(
+  session: object,
+  pageId: string,
+  reading: Pick<TicksLibrary, 'pageFlushing'>,
+) {
+  for (let flushing = reading.pageFlushing(session, pageId); flushing;) {
     await flushing.catch(() => {});
-    const next = reading.pageFlushing(pageId);
+    const next = reading.pageFlushing(session, pageId);
     flushing = next === flushing ? undefined : next;
   }
 }
@@ -353,18 +360,19 @@ export function leaveAll(): void {
 }
 
 /**
- * Once what was ticked on the page `pageId` is saved, or failed to and
+ * Once what was ticked on the page `pageId` in `session` is saved, or failed to and
  * went while the editor is still `opening`, and its flushes settled: as
  * the editor opens its draft.
  */
 export async function readingSettled(
+  session: object,
   pageId: string,
   reading: Pick<TicksLibrary, 'pageFlushing'>,
   opening?: () => boolean,
 ): Promise<void> {
   const kept = pages.get(pageId);
-  if (kept) await kept.ticks.settled(opening);
-  else await pageSettled(pageId, reading);
+  if (kept?.session === session) await kept.ticks.settled(opening);
+  else await pageSettled(session, pageId, reading);
 }
 
 /** Every page's ticks of `session` gone, or every page's without one. */
@@ -374,4 +382,19 @@ export function forgetPageTicks(session?: object): void {
     kept.ticks.forget();
     pages.delete(pageId);
   }
+}
+
+/**
+ * `session` is over: its ticks go at once, so the next one's lock never
+ * waits for a save of this one's the server doesn't answer (#1654); the
+ * texts kept for them once its flushes, which still read them, have settled.
+ */
+export function endTicks(
+  session: object,
+  reading: Pick<ReadingLibrary, 'flushesUnderway' | 'forgetTaskItems'>,
+): Promise<void> {
+  forgetPageTicks(session);
+  return (reading.flushesUnderway(session) ?? Promise.resolve()).finally(() =>
+    forgetReading(reading),
+  );
 }

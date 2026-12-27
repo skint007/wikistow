@@ -187,7 +187,7 @@ export function useOpenPageFollows(
       }
       if (editing && loaded.role === 'reader') return true;
       // A flush of the person's own ticks begun meanwhile loads it itself, once settled.
-      if (!editing && pageFlushing(pageId)) return true;
+      if (!editing && pageFlushing(ctx, pageId)) return true;
       if (live && queryClient.getQueryState(queryKey)?.dataUpdatedAt === before) {
         const was = queryClient.getQueryData(queryKey)?.heads.publishedHead;
         queryClient.setQueryData(queryKey, loaded);
@@ -206,7 +206,7 @@ export function useOpenPageFollows(
       // elsewhere does in two steps: the publish, if it comes, comes first,
       // so the boxes aren't disabled between them.
       if (!editing && draftOnly(listedAs, shownAs)) await pause(DRAFT_SETTLES_MS);
-      if (!editing) await pageFlushing(pageId)?.catch(() => {});
+      if (!editing) await pageFlushing(ctx, pageId)?.catch(() => {});
       // A load already running, as one this person's own save starts, may be all it takes.
       if (queryClient.isFetching({ queryKey }) > 0)
         await queryClient.refetchQueries({ queryKey }, { cancelRefetch: false });
