@@ -123,7 +123,7 @@ function RecoveryKey({
 function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () => void }) {
   const { t } = useT('routes');
   const navigate = useNavigate();
-  const askToUnlock = useAskToUnlock();
+  const askToUnlock = useAskToUnlock(vault.accountId);
   const withReauth = useReauth();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -154,7 +154,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
   const { t } = useT('routes');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const askToUnlock = useAskToUnlock();
+  const askToUnlock = useAskToUnlock(prepared.vault.accountId);
   const groups = recoveryGroups(prepared.recoveryKey);
   const [asked] = useState(() => pickGroups(groups.length));
   const [error, setError] = useState<string | null>(null);

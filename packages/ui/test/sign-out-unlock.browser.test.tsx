@@ -96,6 +96,7 @@ const { meQuery } = await import('../src/api.ts');
 const { ReauthProvider } = await import('../src/auth/reauth.tsx');
 const { openUnlessSigningOut } = await import('../src/auth/signing-out.ts');
 const { forgetKept } = await import('../src/data/kept-store.ts');
+const { Route: Home } = await import('../src/routes/_app/_vault.tsx');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
 const { useSignOut } = await import('../src/shell/rail.tsx');
@@ -180,6 +181,7 @@ async function mount(Page: ComponentType = () => null) {
   const press = () => act(async () => container.querySelector('button')!.click());
   return {
     container,
+    queries,
     press,
     asked,
     answer: (response: Response) => answer(response),
@@ -465,6 +467,39 @@ it('asks for the recovery key again after a failed sign-out (#1686)', async () =
   await expect.poll(() => vaultStore.get().status).toBe('unlocked');
   // With the keys opened again, never the wiped ones.
   expect(pages.rewrapped).toEqual([new Uint8Array(32).fill(1)]);
+});
+
+it('goes nowhere where another account has signed in since (#1686)', async () => {
+  const { container, queries } = await mount(Setup.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  await act(async () => vaultStore.lock());
+  // As another tab signed in as them, read again here.
+  queries.setQueryData(meQuery.queryKey, {
+    ...ME,
+    account: { ...ME.account, id: '018f3f0a-0000-7000-8000-000000000009' },
+  } as never);
+  await submit(container);
+  await expect.poll(() => pages.register.mock.calls.length).toBe(1);
+  await expect.poll(() => container.querySelector('button[type=submit]:disabled')).toBeNull();
+  expect(container.textContent).not.toContain('Unlock page');
+});
+
+it('sets up no second vault while one is open, whatever the account’s last answer says (#1686)', async () => {
+  const { queries } = await mount();
+  const goHome = () =>
+    Promise.resolve(
+      Home.options.beforeLoad!({
+        context: { queryClient: queries },
+        location: { href: '/' },
+      } as never),
+    ).then(
+      () => 'home',
+      (redirect: unknown) => (redirect as { options: { to: string } }).options.to,
+    );
+  expect(await goHome()).toBe('/vault/setup');
+  await unlock();
+  expect(await goHome()).toBe('home');
 });
 
 it('goes nowhere once setup was left, and opens nothing (#1686)', async () => {

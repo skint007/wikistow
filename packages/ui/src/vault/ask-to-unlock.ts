@@ -8,9 +8,10 @@ import { meQuery } from '../api';
  * registered or its passphrase changed: the vault is good, so its passphrase
  * opens it on the unlock page. Who is signed in is read again first, as a
  * vault made just now isn't in the answer. A page left meanwhile, as by
- * signing out, goes nowhere.
+ * signing out, goes nowhere, and neither does one where another account than
+ * the vault's, `accountId`, has signed in since.
  */
-export function useAskToUnlock(): () => Promise<void> {
+export function useAskToUnlock(accountId: string): () => Promise<void> {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const here = useRef(false);
@@ -22,6 +23,7 @@ export function useAskToUnlock(): () => Promise<void> {
   }, []);
   return async () => {
     await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
-    if (here.current) await navigate({ to: '/vault/unlock' });
+    const me = queryClient.getQueryData(meQuery.queryKey);
+    if (here.current && me?.account.id === accountId) await navigate({ to: '/vault/unlock' });
   };
 }
