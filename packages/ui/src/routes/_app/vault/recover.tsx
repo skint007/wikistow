@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { api } from '../../../api';
 import { useReauth } from '../../../auth/reauth';
 import { notSigningOut } from '../../../auth/signing-out';
+import { whileKeptBy } from '../../../data/kept-store';
 import { desktop } from '../../../desktop';
 import { useT } from '../../../i18n';
 import { sharingT } from '../../../sharing/text';
@@ -160,14 +161,14 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
         // Nothing is kept: a later change, or another account, may be here by now.
         if (wiped()) return;
         // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
-        await keepChangedWrapper(changed);
+        await whileKeptBy(vault.accountId, () => keepChangedWrapper(changed));
         // A browser remembering the unlock asks for the new passphrase next visit.
         if (!desktop) await forgetInBrowser();
         const ctx = await startSession(vault);
         if (wiped()) return closeSession(ctx);
         vaultStore.unlock(ctx, vault);
         opened = true;
-        await keepAnchor(vault.identity.public).catch(() => {});
+        await whileKeptBy(vault.accountId, () => keepAnchor(vault.identity.public)).catch(() => {});
       });
       if (opened) await navigate({ to: '/' });
       else if (saved) await askToUnlock();

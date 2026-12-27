@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, secretsOnServer, serverSnapshot, signIn, test } from './fixtures';
+import { expect, secretsOnServer, serverSnapshot, shot, signIn, test } from './fixtures';
 import {
   adminTab,
   choosePassphrase,
@@ -203,6 +203,38 @@ test('signing out in one tab saves what another was typing', async ({ page, admi
   await unlockVault(page);
   await page.getByRole('treeitem', { name: 'Typed in both' }).click();
   await expectSource(page, 'typed just before signing out');
+});
+
+// Only an end-to-end test has two tabs of one browser on one session, which a
+// sign-in in either replaces for both (#1709).
+test('signing in as someone else in one tab starts another over as theirs', async ({
+  page,
+  freshPage,
+  admin,
+}) => {
+  const alex = await memberWithVault(await freshPage(), admin);
+  await memberWithVault(page, admin);
+  await newPage(page, 'Not for them');
+  await waitForSave(page);
+  // A save the server hasn't answered as the other tab signs in.
+  await page.route('**/api/**', (route) =>
+    route.request().method() === 'GET' ? route.continue() : undefined,
+  );
+  await editor(page).fill('typed before someone else signed in');
+  const tab = await page.context().newPage();
+  await tab.goto('/sign-in');
+  await signIn(tab, alex.email);
+  await expect(tab.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+
+  const lost = page.getByRole('dialog', { name: 'Someone else signed in' });
+  await expect(lost).toBeVisible();
+  await shot(page, 'someone-else-signed-in');
+  await lost.getByRole('button', { name: 'OK' }).click();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await unlockVault(page);
+  await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
+  await expect(page.getByRole('treeitem', { name: 'Not for them' })).toHaveCount(0);
+  await tab.close();
 });
 
 test('a draft someone else saved meanwhile merges with what was typed here', async ({

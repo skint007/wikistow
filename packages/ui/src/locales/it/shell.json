@@ -5,7 +5,9 @@
     "search": "Cerca",
     "navigation": "Navigazione",
     "signOutRefused": "Impossibile uscire. Riprova.",
-    "signOutGone": "Impossibile raggiungere il server per uscire, quindi la sessione lì è ancora aperta. Riprova."
+    "signOutGone": "Impossibile raggiungere il server per uscire, quindi la sessione lì è ancora aperta. Riprova.",
+    "typingLostTitle": "Qualcun altro ha effettuato l’accesso",
+    "typingLost": "Qualcun altro ha effettuato l’accesso in questo browser in un’altra scheda. Non tutto ciò che hai scritto o modificato qui è stato salvato, e il resto è andato perso."
   },
   "rail": {
     "label": "Spazi e navigazione",

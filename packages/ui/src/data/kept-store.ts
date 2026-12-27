@@ -602,7 +602,11 @@ function keepIfStill(
 
 /** If what's kept is another account's, delete it all, then note it as `account`'s. */
 async function noteAccount(store: KeptStore, account: KeptAccount, kept: KeptAccount | null) {
-  if (kept && kept.id !== account.id) await store.clear();
+  if (kept && kept.id !== account.id) {
+    // The browser's other tabs are the other person's still.
+    tellTabs(`${SIGNED_IN} ${THIS_TAB} ${account.id}`);
+    await store.clear();
+  }
   if (kept?.id !== account.id || kept.name !== account.name) {
     await store.keepAccount({ id: account.id, name: account.name });
   }
@@ -765,6 +769,26 @@ export const signOutWarning = (count: number | null) =>
     : shellText('account.signOutWarning', { count });
 
 const SIGNED_OUT = 'signed-out';
+// Someone else signed in: with the tab that says so, and their account.
+const SIGNED_IN = 'signed-in';
+
+function tellTabs(message: string): void {
+  if (desktop || typeof BroadcastChannel === 'undefined') return;
+  const channel = new BroadcastChannel(DATABASE);
+  channel.postMessage(message);
+  channel.close();
+}
+
+/**
+ * Do `work`, which keeps something of `accountId`'s for unlocking offline,
+ * only while what's kept is theirs: once someone else has signed in, or they
+ * signed out, it would be kept over the next person's (#1709).
+ */
+export function whileKeptBy(accountId: string, work: () => Promise<void>): Promise<void> {
+  return accountTurn(async () => {
+    if ((await keptAccountId()) === accountId) await work();
+  });
+}
 
 /**
  * At sign-out (ADR 0009, decision 10): tell the browser's other tabs, which
@@ -774,11 +798,7 @@ const SIGNED_OUT = 'signed-out';
  */
 export async function forgetKept(): Promise<void> {
   signOuts += 1;
-  if (!desktop && typeof BroadcastChannel !== 'undefined') {
-    const channel = new BroadcastChannel(DATABASE);
-    channel.postMessage(SIGNED_OUT);
-    channel.close();
-  }
+  tellTabs(SIGNED_OUT);
   const { store } = await keptStore();
   // The model search by meaning keeps, too (ADR 0016, decision 3).
   await Promise.all([
@@ -804,19 +824,18 @@ const THIS_TAB =
  * keeping on this device with the old keys.
  */
 export function tellKeysReplaced(): void {
-  if (desktop || typeof BroadcastChannel === 'undefined') return;
-  const channel = new BroadcastChannel(DATABASE);
-  channel.postMessage(`${KEYS_REPLACED} ${THIS_TAB}`);
-  channel.close();
+  tellTabs(`${KEYS_REPLACED} ${THIS_TAB}`);
 }
 
 /**
- * Run `signedOut` when another tab signs out, and `replaced` when another
- * tab replaced the keys, until the returned function is called.
+ * Run `signedOut` when another tab signs out, `replaced` when another tab
+ * replaced the keys, and `signedIn` with the account when another tab signed
+ * in as someone else, until the returned function is called.
  */
 export function onSignedOutElsewhere(
   signedOut: () => void,
   replaced: () => void = signedOut,
+  signedIn: (accountId: string) => void = () => {},
 ): () => void {
   if (desktop || typeof BroadcastChannel === 'undefined') return () => {};
   const channel = new BroadcastChannel(DATABASE);
@@ -832,6 +851,9 @@ export function onSignedOutElsewhere(
       event.data !== `${KEYS_REPLACED} ${THIS_TAB}`
     ) {
       replaced();
+    } else if (typeof event.data === 'string' && event.data.startsWith(`${SIGNED_IN} `)) {
+      const [, tab, accountId] = event.data.split(' ');
+      if (accountId && tab !== THIS_TAB) signedIn(accountId);
     }
   };
   return () => channel.close();

@@ -22,7 +22,8 @@ let staged: UnlockedVault | null = null;
 const listeners = new Set<() => void>();
 // Each URL made for decrypted bytes, and its bytes, so they can be copied without fetching it.
 const blobUrls = new Map<string, Blob>();
-const lockGuards = new Set<LockGuard>();
+// Each with whether it holds anything unsaved now, where it can tell.
+const lockGuards = new Map<LockGuard, () => boolean>();
 let queryClient: QueryClient | null = null;
 // Counts locks, so work started before one can tell it happened.
 let epoch = 0;
@@ -188,7 +189,7 @@ export const vaultStore = {
     // Every guard there is as it begins, then those of pages opened while it
     // waited and still open, until none is left that never ran (#1621).
     const ran = new WeakSet<LockGuard>();
-    let due = [...lockGuards];
+    let due = [...lockGuards.keys()];
     do {
       let late = false;
       for (const guard of due) {
@@ -200,22 +201,28 @@ export const vaultStore = {
       // Asked once, when all have had their time: a save that hangs may hold
       // up more than one, and what is typed meanwhile is asked about too.
       if (late && !ask(limit!.question())) return false;
-      due = [...lockGuards].filter((guard) => !ran.has(guard));
+      due = [...lockGuards.keys()].filter((guard) => !ran.has(guard));
       if (due.length > 0) continue;
       if (!(await goOn()) || over()) return false;
-      due = [...lockGuards].filter((guard) => !ran.has(guard));
+      due = [...lockGuards.keys()].filter((guard) => !ran.has(guard));
       if (due.length > 0) goBack();
     } while (due.length > 0);
     vaultStore.lock({ forget });
     return true;
   },
-  /** Run `guard` before each requested lock until the returned function is called. */
-  guardLock(guard: LockGuard): () => void {
-    lockGuards.add(guard);
+  /**
+   * Run `guard` before each requested lock until the returned function is
+   * called. `unsaved` says whether a lock that asks nobody would lose
+   * something of its page now.
+   */
+  guardLock(guard: LockGuard, unsaved: () => boolean = () => false): () => void {
+    lockGuards.set(guard, unsaved);
     return () => {
       lockGuards.delete(guard);
     };
   },
+  /** Whether `lock` would lose something typed or changed here. */
+  unsaved: () => [...lockGuards.values()].some((unsaved) => unsaved()),
   /**
    * Lock now, without asking anyone: for a session that has already ended.
    * The kept unlock goes too, so the next launch or load asks for the

@@ -5,7 +5,9 @@
     "search": "Suchen",
     "navigation": "Navigation",
     "signOutRefused": "Abmelden hat nicht geklappt. Versuch es noch einmal.",
-    "signOutGone": "Der Server war zum Abmelden nicht erreichbar, deshalb ist die Sitzung dort noch offen. Versuch es noch einmal."
+    "signOutGone": "Der Server war zum Abmelden nicht erreichbar, deshalb ist die Sitzung dort noch offen. Versuch es noch einmal.",
+    "typingLostTitle": "Jemand anderes hat sich angemeldet",
+    "typingLost": "Jemand anderes hat sich in einem anderen Tab dieses Browsers angemeldet. Nicht alles, was du hier geschrieben oder geändert hast, wurde gespeichert, und der Rest ist verloren."
   },
   "rail": {
     "label": "Bereiche und Navigation",

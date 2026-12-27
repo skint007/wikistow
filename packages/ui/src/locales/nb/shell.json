@@ -5,7 +5,9 @@
     "search": "Søk",
     "navigation": "Navigasjon",
     "signOutRefused": "Kunne ikke logge av. Prøv igjen.",
-    "signOutGone": "Fikk ikke kontakt med serveren for å logge av, så økten der er fortsatt åpen. Prøv igjen."
+    "signOutGone": "Fikk ikke kontakt med serveren for å logge av, så økten der er fortsatt åpen. Prøv igjen.",
+    "typingLostTitle": "Noen andre logget inn",
+    "typingLost": "Noen andre logget inn i denne nettleseren i en annen fane. Ikke alt du skrev eller endret her, ble lagret, og resten er borte."
   },
   "rail": {
     "label": "Områder og navigasjon",

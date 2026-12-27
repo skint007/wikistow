@@ -15,6 +15,7 @@ import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
+import { signedInAs } from './vault/account-switch';
 
 // How long a read waits for the answer's headers, and then for each part of
 // its body, before it counts as no answer (ADR 0009, decision 4): a home
@@ -227,7 +228,8 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
  * 5). Any other failure, or no answer and none kept, throws, which `/_app`
  * shows as `SessionError`. Read in the session turn (`inMeTurn`), as it
  * renews the session: so it goes with the newest cookie, never the one a
- * request replacing the session is ending (#1143, #1182).
+ * request replacing the session is ending (#1143, #1182). Someone else's
+ * than the last locks the vault before anything takes it (`signedInAs`).
  */
 export const meQuery = queryOptions({
   queryKey: ['me'],
@@ -237,6 +239,7 @@ export const meQuery = queryOptions({
     const keep = await meKeeper();
     try {
       const me = await api.call(accountRoutes.me);
+      signedInAs(me.account.id);
       await keep(me);
       return me;
     } catch (error) {
@@ -245,8 +248,9 @@ export const meQuery = queryOptions({
         return null;
       }
       const kept = noAnswer(error) ? await keptMe() : null;
-      if (kept) return kept;
-      throw error;
+      if (!kept) throw error;
+      signedInAs(kept.account.id);
+      return kept;
     }
   },
   staleTime: 30_000,
