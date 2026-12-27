@@ -51,6 +51,8 @@ export interface KeptBytes {
 export interface Sender {
   /** Whether it is the one sending still, asked before each request. Never again once it isn't. */
   still(): Promise<boolean>;
+  /** Whether a request would go at once, rather than wait for the connection, by when another may send. */
+  online(): boolean;
   /** `KeptStore.queueExclusive`, for what the send writes: refused once it isn't the one sending. */
   queueExclusive<T>(work: () => Promise<T>): Promise<T>;
 }

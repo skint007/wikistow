@@ -244,10 +244,10 @@ it('leaves no database behind when what’s kept is deleted just as it takes the
   expect(databases.some((db) => db.name === 'wikistow-kept')).toBe(false);
 });
 
-it('gives way to a tab that waits, though it has more to do', async () => {
-  const retryMs = 100;
-  const first = leaseTurn('busy', { retryMs });
-  const second = leaseTurn('busy', { retryMs });
+it('gives way to a tab that waits, though it has more to do, and that tab’s timers are slowed', async () => {
+  const first = leaseTurn('busy');
+  // It would look again far too late by itself.
+  const second = leaseTurn('busy', { retryMs: 60_000 });
   const order: string[] = [];
   const started = gate();
   const held = gate();
@@ -258,7 +258,8 @@ it('gives way to a tab that waits, though it has more to do', async () => {
   });
   await started.opened;
   const other = second(async () => void order.push('second'));
-  await new Promise((resolve) => setTimeout(resolve, retryMs * 2));
+  // Long enough for the second tab to have looked, and said that it waits.
+  await new Promise((resolve) => setTimeout(resolve, 200));
   // More came for the first tab meanwhile, as changes do for its keeper.
   const more = first(async () => void order.push('first again'));
   held.open();

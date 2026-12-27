@@ -1548,6 +1548,7 @@ describe('changes made offline', () => {
           sending: async (work) => {
             await work({
               still: async () => ask(),
+              online: () => true,
               queueExclusive: (turn) =>
                 at.store.queueExclusive(async () => {
                   sendersTurn = true;
@@ -1664,6 +1665,7 @@ describe('changes made offline', () => {
                 asking = false;
                 return true;
               },
+              online: () => true,
               queueExclusive: (turn) => store.queueExclusive(turn),
             });
             return true;
@@ -1689,6 +1691,46 @@ describe('changes made offline', () => {
       for (const later of slow) later.resolve();
       await new Promise((resolve) => setImmediate(resolve));
       expect(asked).toEqual(then);
+    });
+
+    it('ask nothing while the app is offline, rather than wait for the connection, and go on once it is back', async () => {
+      const { person, store, spaceId, page } = await device();
+      let online = true;
+      const ctx = await openSession(person.api, person.vault, {
+        content: {
+          ...store,
+          sending: async (work) => {
+            await work({
+              // Lost as the tab makes sure it is still the one sending.
+              still: async () => {
+                online = false;
+                return true;
+              },
+              online: () => online,
+              queueExclusive: (turn) => store.queueExclusive(turn),
+            });
+            return true;
+          },
+        },
+      });
+      const queue = ctx.keptContent!.queue;
+      await queue.delete({ spaceId, id: page.pageId, node: 'page', name: 'Plan' });
+      const asked: string[] = [];
+      const watched: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            asked.push(url);
+            return person.browser.fetch(url, init);
+          },
+        }),
+      };
+      expect(await queue.send(watched)).toBe('offline');
+      expect(asked).toEqual([]);
+      expect(await queue.entries()).toMatchObject([{ kind: 'delete', failure: null }]);
+      const other = await openSession(person.api, person.vault, { content: store });
+      expect(await other.keptContent!.queue.send(other)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
     });
 
     it('keep what is typed meanwhile, and leave a save under way to the tab that took over', async () => {

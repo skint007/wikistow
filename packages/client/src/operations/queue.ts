@@ -803,6 +803,7 @@ function untilRefused(sender: Sender): Sender & { end(): void } {
   let over = false;
   return {
     queueExclusive: (work) => sender.queueExclusive(work),
+    online: () => sender.online(),
     still: async () => {
       if (!over && !(await sender.still().catch(() => false))) over = true;
       return !over;
@@ -1083,15 +1084,19 @@ export class OfflineQueue {
 
   // `ctx` for a send another tab may take over from: each request asks
   // first, one that is left once the send has ended too, as of two asked
-  // for at once whose other failed.
+  // for at once whose other failed. Offline, none waits for the connection.
   #whileSending(ctx: ClientContext, sender: Sender): ClientContext {
     const { api } = ctx;
-    const still = () => this.#stillSending(sender);
+    const ask = async <T>(request: () => Promise<T>): Promise<T> => {
+      await this.#stillSending(sender);
+      if (!sender.online()) throw new ApiError(0, 'network', 'Offline');
+      return request();
+    };
     const sending: ApiClient = {
       call: ((...args: Parameters<ApiClient['call']>) =>
-        still().then(() => api.call(...args))) as ApiClient['call'],
-      upload: (...args) => still().then(() => api.upload(...args)),
-      download: (...args) => still().then(() => api.download(...args)),
+        ask(() => api.call(...args))) as ApiClient['call'],
+      upload: (...args) => ask(() => api.upload(...args)),
+      download: (...args) => ask(() => api.download(...args)),
     };
     return { ...ctx, api: sending };
   }

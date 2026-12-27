@@ -18,6 +18,7 @@ import type { DesktopBridge, KeptFolder } from '@wikistow/contracts';
 import { desktop } from '../desktop';
 import { shellText } from '../lib/shell-text';
 import { forgetModel } from '../meaning/embedder';
+import { connection } from './connection';
 
 // Where this device keeps pages for offline use (ADR 0009, decision 2).
 
@@ -246,10 +247,13 @@ const KEEPER_RETRY_MS = 500;
 
 /**
  * Where a tab waiting for a lease asks whoever holds it to renew it, by the
- * lease's key: a browser slows a background tab's timers to one a minute,
- * so its renewals alone would come too late, but not the messages it hears.
+ * lease's key, and hears once it is free (`freed`): a browser slows a
+ * background tab's timers to one a minute, so its renewals alone would come
+ * too late, and its looks miss a lease free for a moment, but not the
+ * messages it hears.
  */
 const LEASES = `${DATABASE}-leases`;
+const freed = (key: string) => `free ${key}`;
 
 // Who holds it, and how many times they have renewed it.
 type Lease = { token: string; beat: number };
@@ -337,14 +341,17 @@ function tabLease(
   // The lease this tab's work holds now, and what renews it.
   let holding: Held | null = null;
   let renew = () => {};
-  // Whether another tab said it waits for it since this one last gave way.
+  // Whether another tab said it waits for it while this one held it, and,
+  // where this one waits, what has it look again now.
   let wanted = false;
+  let look = () => {};
   let channel: BroadcastChannel | null = null;
   const listen = () => {
     if (channel || typeof BroadcastChannel === 'undefined') return;
     channel = new BroadcastChannel(LEASES);
     channel.onmessage = (event) => {
-      if (event.data !== key) return;
+      if (event.data === freed(key)) look();
+      if (event.data !== key || !holding) return;
       wanted = true;
       renew();
     };
@@ -369,17 +376,21 @@ function tabLease(
       const now = performance.now();
       return now - seen.since >= leaseMs && now - seen.asked >= leaseMs / 2;
     };
-    let said = false;
+    // The holder last told that this tab waits.
+    let told: string | null = null;
     for (;;) {
       if (deletes !== at) throw keptDeleted();
+      // Said to be free while this looked: it looks again at once.
+      let free = false;
+      look = () => (free = true);
       const { claimed, held } = await claimLease(key, token, gone);
       // Deleted as it was claimed: the lease went with it.
       if (claimed && deletes !== at) throw keptDeleted();
       if (claimed) return true;
       if (held) {
-        // So its holder gives way before it takes it again (`wait`).
-        if (!said && !ifFree) channel?.postMessage(key);
-        said = true;
+        // So it says when it is done, and gives way (`wait`).
+        if (told !== held.token && !ifFree) channel?.postMessage(key);
+        told = held.token;
         const now = performance.now();
         if (!isSeen(held)) {
           if (seen && ifFree) return false;
@@ -390,7 +401,13 @@ function tabLease(
           channel?.postMessage(key);
         }
       }
-      await new Promise((resolve) => setTimeout(resolve, retryMs));
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, free ? 0 : retryMs);
+        look = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
     }
   }
 
@@ -419,6 +436,7 @@ function tabLease(
       renew = () => {};
       clearInterval(renewing);
       if (deletes === at) await releaseLease(key, token).catch(() => {});
+      if (wanted) channel?.postMessage(freed(key));
     }
   }
 
@@ -431,8 +449,8 @@ function tabLease(
     /** `work` once no other tab holds the lease, asked for as `deletes` was `at`. */
     async wait<T>(work: () => Promise<T>, at: number): Promise<T> {
       const token = newToken();
-      // Another tab waits: long enough for it to look, as one with a run
-      // after another to do would never let it in.
+      // Another tab waits, and was told it is free: long enough for it to
+      // look, as one with a run after another to do would never let it in.
       if (wanted) await new Promise((resolve) => setTimeout(resolve, 2 * retryMs));
       wanted = false;
       await claim(token, false, at);
@@ -574,6 +592,7 @@ export function browserKeptStore(): KeptStore {
         : sendingHere((still) => {
             const sender: Sender = {
               still,
+              online: () => connection.get().online,
               queueExclusive: (turn) => queueTurn(asBound(turn), sendingHere.holding),
             };
             return work(sender);
