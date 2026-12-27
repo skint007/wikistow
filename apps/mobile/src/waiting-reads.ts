@@ -57,14 +57,12 @@ export function onceListed(ctx: ClientContext, then: () => void): () => void {
     clearInterval(timer);
   };
   const timer = setInterval(() => {
-    listed(ctx).then(
-      () => {
-        if (ended) return;
-        stop();
-        then();
-      },
-      () => {},
-    );
+    // Kept as last read, for a load after that can't list them again.
+    void waitingOrLast(ctx).then(({ unread }) => {
+      if (ended || unread) return;
+      stop();
+      then();
+    });
   }, READ_AGAIN_MS);
   return stop;
 }

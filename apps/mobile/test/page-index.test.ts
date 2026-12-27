@@ -374,6 +374,12 @@ describe('the phone’s search index and the changes waiting', () => {
       builds[1]!(plain('built again'));
       await vi.advanceTimersByTimeAsync(0);
       expect(shown()).toBe('built again but a move');
+      // Tried again and failed, nothing changed, so nothing is told.
+      const told = vi.fn();
+      const stop = index.subscribe(told);
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_MS * 3);
+      expect(told).not.toHaveBeenCalled();
+      stop();
       fail(false);
       await vi.advanceTimersByTimeAsync(READ_AGAIN_MS);
       expect(shown()).toBe('built again but a delete');

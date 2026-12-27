@@ -249,19 +249,20 @@ export class PhoneIndex {
   /**
    * Read the changes waiting on this phone. The latest read holds, whichever
    * ends last. While they can't be listed, those last read stay, and they
-   * are read again, and shown, until that works (#1671).
+   * are read again, and shown, until that works (#1671). Whether this read
+   * is the one that holds now.
    */
-  async #readEntries() {
+  async #readEntries(): Promise<boolean> {
     const read = ++this.#reads;
     const queue = this.#tools().ctx.keptContent?.queue;
     const entries = queue ? await queue.entriesOrFail().catch(() => null) : [];
-    if (this.#ended || read < this.#entriesRead) return;
+    if (this.#ended || read < this.#entriesRead) return false;
     if (entries === null) {
       this.#readAgain ??= setTimeout(() => {
         this.#readAgain = undefined;
         void this.#place();
       }, READ_AGAIN_MS);
-      return;
+      return false;
     }
     // Not for a read since that failed, whose changes this one may lack.
     if (read === this.#reads) {
@@ -270,6 +271,7 @@ export class PhoneIndex {
     }
     this.#entriesRead = read;
     this.#entries = entries;
+    return true;
   }
 
   /**
@@ -277,7 +279,7 @@ export class PhoneIndex {
    * now (`asQueued`, #1312), without building it again.
    */
   async #place() {
-    await this.#readEntries();
+    if (!(await this.#readEntries())) return;
     const { indexing } = this.#shown;
     if (this.#ended || indexing?.state !== 'ready') return;
     const index = this.#tools().library.asQueued(indexing.built, this.#entries);

@@ -105,6 +105,8 @@ it('tells the New tab and Share to load again once the changes can be listed', a
   await vi.advanceTimersByTimeAsync(READ_AGAIN_MS * 2);
   expect(reload).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
+  // Though that load can't list them again.
+  queue.fails = true;
   expect(names((await load()).places)).toEqual(['Garden', 'Raised beds']);
   stop();
 });
