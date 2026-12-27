@@ -12,7 +12,7 @@ import {
 } from '@wikistow/client';
 import { accountRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Navigate, redirect, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { Field } from '@/components/form/field';
 import { submitData } from '@/components/form/submit';
@@ -101,6 +101,10 @@ export const readPassphrase = (form: FormData) =>
  */
 function Setup() {
   const [prepared, setPrepared] = useStaged<PreparedVault>();
+  const { data: me } = useQuery(meQuery);
+  // Registered, then locked before it opened, as by a sign-out that failed:
+  // it is there to unlock, and another can't be made.
+  if (!prepared && me?.identity) return <Navigate to="/vault/unlock" />;
   return prepared ? (
     <SaveRecoveryKey prepared={prepared} />
   ) : (

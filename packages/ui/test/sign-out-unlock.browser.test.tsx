@@ -113,10 +113,14 @@ const unlock = () =>
 async function mount(Page: ComponentType = () => null) {
   let answer: (response: Response) => void = () => {};
   const asked = vi.fn();
+  const askedWho = vi.fn();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
     // Who is signed in is asked behind the sign-out, too late to be told.
-    if (url.pathname === '/api/me') throw new TypeError('No turn in time');
+    if (url.pathname === '/api/me') {
+      askedWho();
+      throw new TypeError('No turn in time');
+    }
     if (url.pathname !== '/api/auth/sign-out') return Response.json({});
     asked();
     return new Promise((resolve) => (answer = resolve));
@@ -140,8 +144,13 @@ async function mount(Page: ComponentType = () => null) {
     path: '/sign-in',
     component: () => <p>Signed out</p>,
   });
+  const unlockPage = createRoute({
+    getParentRoute: () => root,
+    path: '/vault/unlock',
+    component: () => <p>Unlock</p>,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([home, signIn]),
+    routeTree: root.addChildren([home, signIn, unlockPage]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -163,7 +172,15 @@ async function mount(Page: ComponentType = () => null) {
     container.remove();
   });
   const press = () => act(async () => container.querySelector('button')!.click());
-  return { queries, container, press, asked, answer: (response: Response) => answer(response) };
+  return {
+    router,
+    queries,
+    container,
+    press,
+    asked,
+    askedWho,
+    answer: (response: Response) => answer(response),
+  };
 }
 
 it('keeps the vault locked until the server answers, and a failed one lets it open', async () => {
@@ -282,18 +299,37 @@ it('leaves a vault set up during another tab’s sign-out locked', async () => {
   let made: () => void = () => {};
   const space = vi.fn(() => new Promise<void>((resolve) => (made = resolve)));
   pages.makeSpace = space;
-  const { queries, container } = await mount(Setup.options.component as ComponentType);
+  const { queries, container, askedWho } = await mount(Setup.options.component as ComponentType);
   await submit(container);
   await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
   await submit(container);
   await expect.poll(() => space.mock.calls.length).toBe(1);
   await signingOutElsewhere();
+  askedWho.mockClear();
   await act(async () => made());
+  // Asked again only once the vault was refused.
+  await expect.poll(() => askedWho.mock.calls.length).toBeGreaterThan(0);
   // It has a vault from now on, kept too, so the app goes on to unlock it, not back to setup.
   await expect.poll(async () => (await keptMe())?.identity).toMatchObject({ kind: 'human' });
   await expect.poll(() => queries.isFetching()).toBe(0);
   expect(queries.getQueryData(meQuery.queryKey)?.identity).toMatchObject({ kind: 'human' });
   expect(vaultStore.get().status).toBe('locked');
+});
+
+it('goes on to unlock a vault registered before a sign-out that failed, rather than make another', async () => {
+  pages.makeSpace = async () => {
+    throw new Error('No space');
+  };
+  const { container, router } = await mount(Setup.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  await submit(container);
+  // Registered, with its first space refused: the recovery key stays on show.
+  await expect.poll(async () => (await keptMe())?.identity).toMatchObject({ kind: 'human' });
+  expect(container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  // A sign-out locks it, whether or not it then fails.
+  await act(async () => vaultStore.lock());
+  await expect.poll(() => router.state.location.pathname).toBe('/vault/unlock');
 });
 
 it('asks for the recovery key again after a sign-out that failed, as its lock zeroed the keys', async () => {
