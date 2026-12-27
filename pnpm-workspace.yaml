@@ -15,6 +15,9 @@ overrides:
   # copy the rest of the tree already has.
   'micromark-extension-math>katex': 0.18.10
   '@esbuild-kit/core-utils>esbuild': 0.25.12
+  # And addons-linter pins semver 7.8.5 itself. Drop this once web-ext brings
+  # addons-linter 10.17 or newer, which asks for 7.8.6.
+  'addons-linter>semver': 7.8.6
 
 # postgres.js 3.4 (3.4.11 too) gets a session that Postgres ends wrong. It
 # stops the process when that happens mid-transaction, by writing the rollback
