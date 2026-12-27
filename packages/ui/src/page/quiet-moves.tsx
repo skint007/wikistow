@@ -650,7 +650,10 @@ export async function landWhereDropped(
     id: node.id,
     position: node.position,
   }));
-  const write = (writes: readonly PositionWrite[], taken?: (count: number) => void) =>
+  const write = (
+    writes: readonly PositionWrite[],
+    again?: Pick<Parameters<typeof writePositions>[1], 'taken' | 'keyOf'>,
+  ) =>
     writePositions(ctx, {
       tree,
       spaceId,
@@ -658,17 +661,26 @@ export async function landWhereDropped(
       writes,
       offline: availability.offline,
       waiting: availability.waiting,
-      ...(taken && { taken }),
+      ...again,
     });
   await write(others);
   // What is still to put back: less as the server takes it, so a try after a
   // failure writes over nothing placed since.
   let left = orderOperations.undoing(shown, others);
+  // Nor does one whose answer was lost, as the same request keeps its key.
+  const keys = new Map<string, string>();
+  const keyOf = (positions: readonly PositionWrite[]) => {
+    const request = JSON.stringify(positions);
+    const key = keys.get(request) ?? `order:${crypto.randomUUID()}`;
+    keys.set(request, key);
+    return key;
+  };
   const putBack = () => {
     const writes = left;
-    return write(writes, (count) => {
+    const taken = (count: number) => {
       left = writes.slice(count);
-    });
+    };
+    return write(writes, { taken, keyOf });
   };
   const restore = async () => {
     try {

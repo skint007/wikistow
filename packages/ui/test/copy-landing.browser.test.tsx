@@ -49,6 +49,10 @@ const fake = vi.hoisted(() => ({
   written: [] as PositionWrite[][],
   /** The place of each page, by the writes the server took. */
   taken: {} as Record<string, string | null>,
+  /** The keys of the requests taken. */
+  keys: new Set<string>(),
+  /** Whether the answers to writes of the others' places are lost, though taken. */
+  answerLost: false,
   /** What writing the copy's own place fails with, if it does. */
   refusal: null as unknown,
   /** What writing the others' places alone fails with, if it does. */
@@ -116,7 +120,13 @@ vi.mock('@wikistow/client', async (importOriginal) => {
     },
     orderOperations: {
       ...actual.orderOperations,
-      arrange: async (_ctx: unknown, { positions }: { positions: readonly PositionWrite[] }) => {
+      arrange: async (
+        _ctx: unknown,
+        {
+          positions,
+          idempotencyKey,
+        }: { positions: readonly PositionWrite[]; idempotencyKey?: string },
+      ) => {
         fake.written.push([...positions]);
         const own = positions.some((p) => p.nodeId === COPY);
         if (own && fake.refusal) throw fake.refusal;
@@ -125,7 +135,12 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         if (positions.some((p) => p.nodeId === fake.moved)) {
           throw new ApiError(409, 'stale-head', 'It moved');
         }
-        for (const { nodeId, position } of positions) fake.taken[nodeId] = position;
+        // As the server: a request sent again with its key isn't done again.
+        if (idempotencyKey === undefined || !fake.keys.has(idempotencyKey)) {
+          for (const { nodeId, position } of positions) fake.taken[nodeId] = position;
+        }
+        if (idempotencyKey !== undefined) fake.keys.add(idempotencyKey);
+        if (!own && fake.answerLost) throw new ApiError(0, 'network', 'No answer');
       },
     },
   };
@@ -179,6 +194,8 @@ beforeEach(() => {
     written: [],
     refusal: null,
     taken: {},
+    keys: new Set(),
+    answerLost: false,
     othersRefusal: null,
     others: [],
     moved: null,
@@ -427,6 +444,23 @@ it('goes on with putting the others back when Undo is pressed again after that f
   expect(fake.taken).toEqual({ [BEANS]: null, [PEAS]: null, [COPY]: null });
   expect(failure()).toBeUndefined();
   expect(fake.deleted).toEqual([COPY]);
+});
+
+it('writes over nothing placed since where the answer was lost (#1675)', async () => {
+  await dropped();
+  await act(async () => fake.copy.land());
+  await settle();
+  fake.answerLost = true;
+  await undo();
+  await loadedUntil(() => failure() !== undefined);
+  expect(fake.taken[BEANS]).toBeNull();
+  // Someone puts it in a place of its own meanwhile.
+  fake.taken[BEANS] = 'theirs';
+  fake.answerLost = false;
+  const sent = fake.written.length;
+  await undo();
+  await loadedUntil(() => fake.written.length > sent && failure() === undefined);
+  expect(fake.taken[BEANS]).toBe('theirs');
 });
 
 it('puts back the others though one of them moved elsewhere since (#1675)', async () => {
