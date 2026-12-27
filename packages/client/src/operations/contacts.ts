@@ -7,7 +7,7 @@ import {
   type InstallationId,
   SealedContacts,
 } from '@wikistow/contracts';
-import { ApiError, type ApiClient } from '../api/client.ts';
+import { ApiError, noAnswer, type ApiClient } from '../api/client.ts';
 import {
   applyContactsChange,
   compareContactsMark,
@@ -184,7 +184,9 @@ const ATTEMPTS = 5;
  * write is **confirmed**: the record is read back, and must be this version
  * or a later one chained to it, still satisfying `holds`; otherwise it
  * throws `contacts-unconfirmed`, and the caller must not take the step that
- * depended on it. Returns the book after the write.
+ * depended on it. A read that gets no answer (`noAnswer`) throws that
+ * instead, as the write itself would, so what waits for the connection does
+ * (#1718). Returns the book after the write.
  */
 export async function writeContacts(
   owner: Owner,
@@ -222,6 +224,8 @@ export async function writeContacts(
     if (!holds) return written;
     // Confirmed: read it back. A later version must chain to this one.
     const reread = await readContacts(owner, written.mark).catch((error: unknown) => {
+      // No answer says nothing of the record: it fails as a write that got none.
+      if (noAnswer(error)) throw error;
       if (error instanceof CryptoError || error instanceof ApiError) return null;
       throw error;
     });

@@ -804,7 +804,11 @@ function keepIfStill(
 
 /** If what's kept is another account's, delete it all, then note it as `account`'s. */
 async function noteAccount(store: KeptStore, account: KeptAccount, kept: KeptAccount | null) {
-  if (kept && kept.id !== account.id) await store.clear();
+  if (kept && kept.id !== account.id) {
+    // The browser's other tabs are the other person's still.
+    tellTabs(`${SIGNED_IN} ${THIS_TAB} ${account.id}`);
+    await store.clear();
+  }
   if (kept?.id !== account.id || kept.name !== account.name) {
     await store.keepAccount({ id: account.id, name: account.name });
   }
@@ -856,6 +860,18 @@ export async function keptMe(): Promise<MeAnswer | null> {
   }
 }
 
+/** Change the `/api/me` answer kept, if it is `accountId`'s. Failing only means the older one stays. */
+export async function changeKeptMe(
+  accountId: string,
+  change: (me: MeAnswer) => MeAnswer,
+): Promise<void> {
+  await whileKeptBy(accountId, async () => {
+    const { store } = await keptStore();
+    const me = await keptUnlock(store).me();
+    if (me) await keptUnlock(store).keepMe(change(me));
+  }).catch(() => {});
+}
+
 let keptAnswer: string | null = null;
 
 /**
@@ -863,44 +879,55 @@ let keptAnswer: string | null = null;
  * offline, once what's kept is this account's (`keptFor`). An answer read
  * before a sign-out, in this tab or another, isn't kept (#929, #951).
  * Failing only means an older answer stays.
+ *
+ * Null is the server saying there is no session: a start with no answer goes
+ * no further than sign-in, rather than on offline. Everything else kept
+ * stays, sealed, for the same account's next sign-in (decision 10). What
+ * someone else's session kept meanwhile stays too (#1709).
+ *
+ * It answers with what to go by, which is `me` but for a vault registered in
+ * another tab since the read began: the answer is from before that, and the
+ * one kept has it (#1710).
  */
-export async function meKeeper(): Promise<(me: MeAnswer) => Promise<void>> {
+export async function meKeeper(): Promise<
+  <T extends MeAnswer | null>(me: T) => Promise<T | MeAnswer>
+> {
   // Counted before whose what's kept is read, so a sign-out during the read
   // counts. Read in turn, so never halfway through another account's keep
   // or a sign-out's delete.
   const known = signOuts;
-  const id = await accountTurn(keptAccountId).catch(() => null);
+  const vaultKept = async () =>
+    (await keptUnlock((await keptStore()).store).me())?.identity ?? null;
+  const [id, vault] = await accountTurn(async () => {
+    const id = await keptAccountId();
+    return [id, id === null ? null : await vaultKept()] as const;
+  }).catch(() => [null, null] as const);
   const seen: Seen = { id, signOuts: known };
   return async (me) => {
+    if (!me) {
+      keptAnswer = null;
+      await accountTurn(async () => {
+        if (id === null || (await keptAccountId()) !== id) return;
+        await keptUnlock((await keptStore()).store).forgetMe();
+      }).catch(() => {});
+      return me;
+    }
     seenWith.set(me.account, seen);
-    const json = JSON.stringify(me);
-    if (json === keptAnswer) return;
+    // One without a vault is looked at again, as another tab may have registered it.
+    if (me.identity && JSON.stringify(me) === keptAnswer) return me;
+    let now: MeAnswer = me;
     try {
       await keepIfStill(me.account, async (store, kept) => {
         await noteAccount(store, me.account, kept);
-        await keptUnlock(store).keepMe(me);
-        keptAnswer = json;
+        if (!me.identity && !vault) now = { ...me, identity: await vaultKept() };
+        await keptUnlock(store).keepMe(now);
+        keptAnswer = JSON.stringify(now);
       });
     } catch {
       // Kept at the next answer.
     }
+    return now;
   };
-}
-
-/**
- * The server says there is no session: a start with no answer goes no
- * further than sign-in, rather than on offline. Everything else kept
- * stays, sealed, for the same account's next sign-in (decision 10).
- */
-export async function forgetKeptMe(): Promise<void> {
-  keptAnswer = null;
-  try {
-    if (!(await keptHere())) return;
-    const { store } = await keptStore();
-    await keptUnlock(store).forgetMe();
-  } catch {
-    // Nothing kept to forget.
-  }
 }
 
 /**
@@ -967,6 +994,32 @@ export const signOutWarning = (count: number | null) =>
     : shellText('account.signOutWarning', { count });
 
 const SIGNED_OUT = 'signed-out';
+// Someone else signed in: with the tab that says so, and their account.
+const SIGNED_IN = 'signed-in';
+
+// The channel this tab hears the others on, which never hears what is posted on it.
+let hearing: BroadcastChannel | null = null;
+
+/** Tell the browser's other tabs, and not this one: every other channel object hears it, here too. */
+function tellTabs(message: string): void {
+  if (desktop || typeof BroadcastChannel === 'undefined') return;
+  if (hearing) return hearing.postMessage(message);
+  const channel = new BroadcastChannel(DATABASE);
+  channel.postMessage(message);
+  channel.close();
+}
+
+/**
+ * Do `work`, which keeps something of `accountId`'s for unlocking offline,
+ * only while what's kept is theirs: once someone else has signed in, or they
+ * signed out, it would be kept over the next person's (#1709). Nor where
+ * whose it is can't be read.
+ */
+export function whileKeptBy(accountId: string, work: () => Promise<void>): Promise<void> {
+  return accountTurn(async () => {
+    if ((await keptAccountId().catch(() => null)) === accountId) await work();
+  });
+}
 
 /**
  * At sign-out (ADR 0009, decision 10): tell the browser's other tabs, which
@@ -976,11 +1029,7 @@ const SIGNED_OUT = 'signed-out';
  */
 export async function forgetKept(): Promise<void> {
   signOuts += 1;
-  if (!desktop && typeof BroadcastChannel !== 'undefined') {
-    const channel = new BroadcastChannel(DATABASE);
-    channel.postMessage(SIGNED_OUT);
-    channel.close();
-  }
+  tellTabs(SIGNED_OUT);
   const { store } = await keptStore();
   // The model search by meaning keeps, too (ADR 0016, decision 3).
   await Promise.all([
@@ -1006,22 +1055,22 @@ const THIS_TAB =
  * keeping on this device with the old keys.
  */
 export function tellKeysReplaced(): void {
-  if (desktop || typeof BroadcastChannel === 'undefined') return;
-  const channel = new BroadcastChannel(DATABASE);
-  channel.postMessage(`${KEYS_REPLACED} ${THIS_TAB}`);
-  channel.close();
+  tellTabs(`${KEYS_REPLACED} ${THIS_TAB}`);
 }
 
 /**
- * Run `signedOut` when another tab signs out, and `replaced` when another
- * tab replaced the keys, until the returned function is called.
+ * Run `signedOut` when another tab signs out, `replaced` when another tab
+ * replaced the keys, and `signedIn` with the account when another tab signed
+ * in as someone else, until the returned function is called.
  */
 export function onSignedOutElsewhere(
   signedOut: () => void,
   replaced: () => void = signedOut,
+  signedIn: (accountId: string) => void = () => {},
 ): () => void {
   if (desktop || typeof BroadcastChannel === 'undefined') return () => {};
   const channel = new BroadcastChannel(DATABASE);
+  hearing = channel;
   channel.onmessage = (event) => {
     if (event.data === SIGNED_OUT) {
       signOuts += 1;
@@ -1034,7 +1083,13 @@ export function onSignedOutElsewhere(
       event.data !== `${KEYS_REPLACED} ${THIS_TAB}`
     ) {
       replaced();
+    } else if (typeof event.data === 'string' && event.data.startsWith(`${SIGNED_IN} `)) {
+      const [, tab, accountId] = event.data.split(' ');
+      if (accountId && tab !== THIS_TAB) signedIn(accountId);
     }
   };
-  return () => channel.close();
+  return () => {
+    if (hearing === channel) hearing = null;
+    channel.close();
+  };
 }

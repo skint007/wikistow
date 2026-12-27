@@ -289,10 +289,13 @@ export function useReadingQueue(
   // Locking saves what waits first, and asks if it can't be saved.
   useEffect(
     () =>
-      vaultStore.guardLock(async (ask) => {
-        await queue.flush();
-        return !queue.busy() || ask(i18n.t('reading.lockAnyway', { ns: 'page' }));
-      }),
+      vaultStore.guardLock(
+        async (ask) => {
+          await queue.flush();
+          return !queue.busy() || ask(i18n.t('reading.lockAnyway', { ns: 'page' }));
+        },
+        () => queue.busy(),
+      ),
     [queue],
   );
   // Closing or reloading can't wait for a flush, so the browser asks while one waits or runs.

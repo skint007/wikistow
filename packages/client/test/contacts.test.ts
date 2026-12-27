@@ -27,6 +27,9 @@ import {
   type OwnAgent,
   type Pin,
 } from '../src/index.ts';
+import { contactsRoutes, type ContactsRecord, type SealedContacts } from '@wikistow/contracts';
+import { ApiError, type ApiClient } from '../src/api/client.ts';
+import { writeContacts } from '../src/operations/contacts.ts';
 
 const code = (expected: string) => expect.objectContaining({ code: expected });
 const installationId = InstallationId.parse('test-installation');
@@ -582,5 +585,76 @@ describe('following and declining (sections 8.4 and 8.6)', () => {
       extensions: { 'wikistow.declined': { format: 2, entries: [] } },
     };
     expect(() => parseSharedContacts(utf8(JSON.stringify(unreadable)))).toThrow(code('malformed'));
+  });
+});
+
+describe('confirming a write (section 8.6)', () => {
+  const change = {
+    kind: 'accept-owner' as const,
+    spaceId,
+    owner: { id: friend.public.id, keyHash: keyHash(friend.public) },
+  };
+  /** A write whose read-back the server answers with `readBack`, given the record it took. */
+  const write = (
+    readBack: (record: SealedContacts) => { record: SealedContacts; chain: ContactsRecord[] },
+  ) => {
+    let taken: SealedContacts | undefined;
+    const call = async (route: unknown, input: { body?: { record: SealedContacts } }) => {
+      if (route !== contactsRoutes.putContacts) return readBack(taken!);
+      taken = input.body!.record;
+      return {};
+    };
+    return writeContacts(
+      { api: { call } as unknown as ApiClient, installationId, identity: owner },
+      { record: null, sealed: null, payloads: newContactsPayloads(), mark: null },
+      [change],
+      { holds: ({ shared }) => shared.spaceOwners.some((entry) => entry.spaceId === spaceId) },
+    );
+  };
+  const fails = (error: Error) => () => {
+    throw error;
+  };
+
+  it('fails as unanswered when the read-back gets no answer (#1718)', async () => {
+    const lost = new ApiError(0, 'network', 'No answer');
+    await expect(write(fails(lost))).rejects.toBe(lost);
+    const down = new ApiError(502, 'unreadable-response', 'A proxy’s page');
+    await expect(write(fails(down))).rejects.toBe(down);
+  });
+
+  it('is unconfirmed when the server answers with a refusal, or a record that doesn’t match', async () => {
+    const refused = new ApiError(500, 'internal', 'Failed');
+    await expect(write(fails(refused))).rejects.toEqual(code('contacts-unconfirmed'));
+    // Another record at the same version, and one without the change.
+    const other = sealContacts({
+      owner,
+      installationId,
+      previous: null,
+      ...newContactsPayloads(),
+    });
+    await expect(write(() => ({ record: other, chain: [] }))).rejects.toEqual(
+      code('contacts-unconfirmed'),
+    );
+    const without = (record: SealedContacts) =>
+      sealContacts({
+        owner,
+        installationId,
+        previous: record.record,
+        ...newContactsPayloads(),
+      });
+    await expect(
+      write((record) => {
+        const next = without(record);
+        return {
+          record: next,
+          chain: [{ record: next.record, signature: next.signature }] as never,
+        };
+      }),
+    ).rejects.toEqual(code('contacts-unconfirmed'));
+  });
+
+  it('goes on when the served record holds the change', async () => {
+    const book = await write((record) => ({ record, chain: [] }));
+    expect(book.record?.version).toBe(1);
   });
 });

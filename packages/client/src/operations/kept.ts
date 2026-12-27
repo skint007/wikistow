@@ -22,12 +22,18 @@ import { CryptoError } from '../errors.ts';
 import { parseMetadata } from '../metadata.ts';
 import { Format, parsePayload, type PagePayload } from '../payload.ts';
 import { RegionJson } from '../regions.ts';
-import { keptSealer, listOrFail, type KeptSealer, type KeptStore } from '../kept-store.ts';
+import {
+  keptSealer,
+  listOrFail,
+  wipedSealer,
+  type KeptSealer,
+  type KeptStore,
+} from '../kept-store.ts';
 import { requireKeys } from '../device-seal.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
 import { fetchRevisions, pageLabels, type PageRef, type Wanted } from './pages.ts';
-import { OfflineQueue, readListed, sealQueueAgain } from './queue.ts';
+import { bringBackWiped, OfflineQueue, readListed, sealQueueAgain } from './queue.ts';
 import { sharedWithMe, type SharedItem } from './sharing.ts';
 import type { LoadedMetadata, OpenedRevision } from './records.ts';
 import { unreachable } from './search.ts';
@@ -212,7 +218,9 @@ const INDEX = 'index';
  * their keys (section 4.6), until `sealKeptAgain` seals it again. Where that
  * can't be told for now, as while another program holds the earlier index or
  * the listing fails, it may be, so the answer is yes: a session opened
- * meanwhile would keep nothing, and its keeper delete the pages (#1626).
+ * meanwhile would keep nothing, and its keeper delete the pages (#1626). An
+ * index under the current key that is there but can't be read for now means
+ * no, as it is written last: the pages were sealed again (#1645).
  */
 export async function keptUnderEarlierKeys(
   store: KeptStore,
@@ -227,10 +235,13 @@ export async function keptUnderEarlierKeys(
   },
 ): Promise<boolean> {
   if (retired.length === 0) return false;
-  if (await indexOpens(store, keptSealer({ identity, installationId }))) return false;
+  const current = keptSealer({ identity, installationId });
+  const index = await readIndex(store, current);
+  if (index === 'opens') return false;
   const listed = await listOrFail(store.items).catch(() => null);
   if (!listed) return true;
   const names = new Set(listed.map((item) => item.name));
+  if (index === 'unread' && names.has(current.name(INDEX))) return false;
   return pagesUnderEarlier(store, names, { installationId, retired });
 }
 
@@ -281,10 +292,18 @@ async function stillHeld(
   return notes.some((n) => n.tries < UNREADABLE_TRIES || now - n.since < UNREADABLE_MS);
 }
 
-const indexOpens = async (store: KeptStore, sealer: KeptSealer) => {
+/**
+ * How the index under `sealer`'s key reads: it opens, is damaged, or gave
+ * nothing, as when it isn't there or, if it is listed, is held for now.
+ */
+const readIndex = async (
+  store: KeptStore,
+  sealer: KeptSealer,
+): Promise<'opens' | 'damaged' | 'unread'> => {
   const name = sealer.name(INDEX);
   const sealed = await store.items.read(name).catch(() => null);
-  return sealed !== null && sealer.open(name, sealed) !== null;
+  if (!sealed) return 'unread';
+  return sealer.open(name, sealed) ? 'opens' : 'damaged';
 };
 
 /**
@@ -326,6 +345,10 @@ async function pagesUnderEarlier(
  * No seal works from then on (`KeysWiped`), so each old item may go only
  * after its new one was sealed, or opened, later than all that was read for
  * it: one that didn't open for wiped keys then never counts as damaged (#1693).
+ * A change an app from before that sealed with wiped keys is brought back,
+ * for the person to look over (`bringBackWiped`, #1720). Kept pages sealed so
+ * aren't: they are the server's, which this session has just reached, so the
+ * keeper keeps them afresh and lets go of those.
  */
 export async function sealKeptAgain(
   store: KeptStore,
@@ -346,20 +369,28 @@ export async function sealKeptAgain(
   // Named at once, so it goes even if the keys are wiped meanwhile.
   const noted = to.name(UNREAD);
   await store.exclusive(async () => {
-    const sealedAgain = await indexOpens(store, to);
+    const index = await readIndex(store, to);
     // One listing for all that moves the pages, so what it leaves out never
     // moves. One that fails stops the run: read as empty, as the desktop app's
     // `list` answers, the session would open with nothing kept, and its keeper
     // would delete every page still under the earlier key.
     const listed = new Set(
-      sealedAgain ? [] : (await listOrFail(store.items)).map((item) => item.name),
+      index === 'opens' ? [] : (await listOrFail(store.items)).map((item) => item.name),
     );
-    const strict = await pagesUnderEarlier(store, listed, { installationId, retired });
+    // One that is there but can't be read for now, as while another program
+    // holds it, was written last too: an earlier index written over it would
+    // let go of what was kept since (#1645).
+    const sealedAgain = index === 'opens' || (index === 'unread' && listed.has(to.name(INDEX)));
+    const strict =
+      !sealedAgain && (await pagesUnderEarlier(store, listed, { installationId, retired }));
     // Wiped by now, `strict` may be wrong; no queued change was read yet.
     const requireAll = () => [identity, ...retired].forEach(requireKeys);
     requireAll();
     // How many of the passes couldn't read each change.
     const unread = new Map<string, number>();
+    // The changes sealed with wiped keys the passes came across.
+    const wiped = wipedSealer({ identity, installationId });
+    const found = new Set<string>();
     const startAgain = () => store.items.remove([noted]).catch(() => {});
     try {
       // Within the keeper's turn: a run still under way under the earlier key
@@ -367,7 +398,9 @@ export async function sealKeptAgain(
       // would take one sealed again for none (#1553).
       for (const key of [...retired].reverse()) {
         const from = keptSealer({ identity: key, installationId });
-        const left = await store.queueExclusive(() => sealQueueAgain(store, { from, to, strict }));
+        const left = await store.queueExclusive(() =>
+          sealQueueAgain(store, { from, to, strict, wiped, found }),
+        );
         for (const name of left) unread.set(name, (unread.get(name) ?? 0) + 1);
       }
       // Wiped meanwhile, it can't tell what it read.
@@ -385,6 +418,15 @@ export async function sealKeptAgain(
       // Stopped with nothing noted, once it may have been read: counted afresh.
       if (strict && !(error instanceof KeptReadFailed)) await startAgain();
       throw error;
+    }
+    if (found.size > 0) {
+      const earlier = retired.map((key) => keptSealer({ identity: key, installationId }));
+      // One that fails stops nothing: what is left is found at the next unlock.
+      await store
+        .queueExclusive(() =>
+          bringBackWiped(store, { to, earlier, wiped, found, unread: new Set(unread.keys()) }),
+        )
+        .catch(() => {});
     }
     if (sealedAgain) return;
     for (const key of [...retired].reverse()) {

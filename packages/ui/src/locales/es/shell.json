@@ -5,7 +5,9 @@
     "search": "Buscar",
     "navigation": "Navegación",
     "signOutRefused": "No se pudo cerrar sesión. Inténtalo de nuevo.",
-    "signOutGone": "No se pudo contactar con el servidor para cerrar sesión, así que la sesión sigue abierta allí. Inténtalo de nuevo."
+    "signOutGone": "No se pudo contactar con el servidor para cerrar sesión, así que la sesión sigue abierta allí. Inténtalo de nuevo.",
+    "typingLostTitle": "Otra persona inició sesión",
+    "typingLost": "Otra persona inició sesión en este navegador en otra pestaña. No se guardó todo lo que escribiste o cambiaste aquí, y lo que no se guardó se perdió."
   },
   "rail": {
     "label": "Espacios y navegación",

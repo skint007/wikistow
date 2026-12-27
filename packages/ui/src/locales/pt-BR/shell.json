@@ -5,7 +5,9 @@
     "search": "Buscar",
     "navigation": "Navegação",
     "signOutRefused": "Não foi possível sair. Tente de novo.",
-    "signOutGone": "Não foi possível falar com o servidor para sair, então a sessão continua aberta lá. Tente de novo."
+    "signOutGone": "Não foi possível falar com o servidor para sair, então a sessão continua aberta lá. Tente de novo.",
+    "typingLostTitle": "Outra pessoa entrou",
+    "typingLost": "Outra pessoa entrou neste navegador em outra aba. Nem tudo o que você digitou ou alterou aqui foi salvo, e o que não foi se perdeu."
   },
   "rail": {
     "label": "Espaços e navegação",
