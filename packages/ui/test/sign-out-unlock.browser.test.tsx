@@ -16,6 +16,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 
 const SAM = vi.hoisted(() => '018f3f0a-0000-7000-8000-000000000001');
+const ALEX = '018f3f0a-0000-7000-8000-000000000009';
 const ME = {
   account: {
     id: SAM,
@@ -94,8 +95,9 @@ vi.mock('@wikistow/client', async (original) => {
 });
 const { meQuery } = await import('../src/api.ts');
 const { ReauthProvider } = await import('../src/auth/reauth.tsx');
+const { connection } = await import('../src/data/connection.ts');
 const { openUnlessSigningOut } = await import('../src/auth/signing-out.ts');
-const { forgetKept, meKeeper } = await import('../src/data/kept-store.ts');
+const { forgetKept, keptMe, meKeeper } = await import('../src/data/kept-store.ts');
 const { signedInAs } = await import('../src/vault/account-switch.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
@@ -483,7 +485,7 @@ it('goes nowhere where another account has signed in since (#1686)', async () =>
   // As another tab signed in as them, read again here.
   queries.setQueryData(meQuery.queryKey, {
     ...ME,
-    account: { ...ME.account, id: '018f3f0a-0000-7000-8000-000000000009' },
+    account: { ...ME.account, id: ALEX },
   } as never);
   await submit(container);
   await expect.poll(() => pages.register.mock.calls.length).toBe(1);
@@ -620,7 +622,7 @@ it.each([
     await submit(container);
     await expect.poll(() => sends.mock.calls.length).toBe(1);
     // In another tab, which this one hasn't heard.
-    const alex = { ...ME.account, id: '018f3f0a-0000-7000-8000-000000000009', name: 'Alex' };
+    const alex = { ...ME.account, id: ALEX, name: 'Alex' };
     await (
       await meKeeper()
     )({ ...ME, account: alex });
@@ -646,8 +648,83 @@ it('opens nothing of an unlock under way as someone else signs in (#1709)', asyn
   pages.beforeSession = waiting;
   const unlocking = unlock().catch((error: unknown) => error);
   await expect.poll(() => waiting.mock.calls.length).toBe(1);
-  signedInAs('018f3f0a-0000-7000-8000-000000000009');
+  signedInAs(ALEX);
   start();
   expect(await unlocking).toBeInstanceOf(Error);
   expect(vaultStore.get().status).toBe('locked');
+});
+
+/** Setup, to where it shows its recovery key, and what `/api/me` answers from then on. */
+async function setUpTo(me: () => Promise<Response>) {
+  const app = await mount(Setup.options.component as ComponentType);
+  await submit(app.container);
+  await expect.poll(() => app.container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    return url.pathname === '/api/me' ? me() : Response.json({});
+  });
+  const identity = () => app.queries.getQueryData(meQuery.queryKey)?.identity ?? null;
+  const readAgain = () => app.queries.fetchQuery({ ...meQuery, staleTime: 0 });
+  return { ...app, identity, readAgain };
+}
+
+it('notes the vault where its session doesn’t start (#1710)', async () => {
+  const { container, identity } = await setUpTo(async () => Response.json(ME));
+  pages.beforeSession = async () => {
+    throw new Error('No session');
+  };
+  await submit(container);
+  await expect.poll(() => container.textContent).toContain('No session');
+  expect(vaultStore.get().status).toBe('locked');
+  // The recovery key shown stays, and leaving no longer leads back to a new one.
+  expect(container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  expect(identity()).not.toBeNull();
+  expect((await keptMe())?.identity).not.toBeNull();
+});
+
+it('still knows of the vault as the next check gets no answer (#1710)', async () => {
+  const { container, identity, readAgain } = await setUpTo(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  // The next test's requests go again.
+  cleanups.push(() => connection.heard());
+  await submit(container);
+  await expect.poll(() => vaultStore.get().status).toBe('unlocked');
+  // From the answer kept on the device, as every check is until the server is back.
+  expect((await readAgain())?.identity).not.toBeNull();
+  expect(identity()).not.toBeNull();
+  // As the app starts again, offline.
+  expect((await keptMe())?.identity).not.toBeNull();
+});
+
+it('takes no answer from before the vault was registered for there being none (#1710)', async () => {
+  let answer: () => void = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  cleanups.push(() => answer());
+  const asked = vi.fn(async () => {
+    await answered;
+    return Response.json(ME);
+  });
+  const { container, readAgain } = await setUpTo(asked);
+  const read = readAgain();
+  await expect.poll(() => asked.mock.calls.length).toBe(1);
+  pages.beforeSession = async () => {
+    throw new Error('No session');
+  };
+  await submit(container);
+  await expect.poll(() => container.textContent).toContain('No session');
+  answer();
+  expect((await read)?.identity).not.toBeNull();
+  expect((await keptMe())?.identity).not.toBeNull();
+});
+
+it('notes no vault in the answer kept for someone signed in since (#1710)', async () => {
+  const alex = { ...ME, account: { ...ME.account, id: ALEX, name: 'Alex' } };
+  const { container, readAgain } = await setUpTo(async () => Response.json(alex));
+  pages.register.mockImplementationOnce(async () => (await meKeeper())(alex));
+  await submit(container);
+  await expect.poll(() => pages.register.mock.calls.length).toBe(1);
+  await expect.poll(() => container.querySelector('button[type=submit]:disabled')).toBeNull();
+  expect(await keptMe()).toEqual(alex);
+  expect((await readAgain())?.identity).toBeNull();
 });

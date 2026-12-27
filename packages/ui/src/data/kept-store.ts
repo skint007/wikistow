@@ -658,6 +658,18 @@ export async function keptMe(): Promise<MeAnswer | null> {
   }
 }
 
+/** Change the `/api/me` answer kept, if it is `accountId`'s. Failing only means the older one stays. */
+export async function changeKeptMe(
+  accountId: string,
+  change: (me: MeAnswer) => MeAnswer,
+): Promise<void> {
+  await whileKeptBy(accountId, async () => {
+    const { store } = await keptStore();
+    const me = await keptUnlock(store).me();
+    if (me?.account.id === accountId) await keptUnlock(store).keepMe(change(me));
+  }).catch(() => {});
+}
+
 let keptAnswer: string | null = null;
 
 /**

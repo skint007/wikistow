@@ -1,4 +1,4 @@
-import type { MeAnswer } from '@wikistow/client';
+import type { MeAnswer, UnlockedVault } from '@wikistow/client';
 import { ApiError, createApiClient } from '@wikistow/client/api';
 import {
   accountRoutes,
@@ -14,7 +14,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
-import { forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
+import { changeKeptMe, forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
 import { signedInAs } from './vault/account-switch';
 
 // How long a read waits for the answer's headers, and then for each part of
@@ -221,6 +221,32 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
   return null;
 }
 
+// The vaults this tab registered, by account.
+const vaultsMade = new Map<string, NonNullable<MeAnswer['identity']>>();
+
+/**
+ * `me` with its vault, if this tab registered one since: the answer may be
+ * from before, still on its way as it was registered, or the one kept.
+ */
+const withVaultMade = (me: MeAnswer): MeAnswer =>
+  me.identity ? me : { ...me, identity: vaultsMade.get(me.account.id) ?? null };
+
+/**
+ * Note at once that `accountId`'s vault is registered, whatever happens
+ * next: in what the app last heard of that account, in every answer to come,
+ * and in the one kept for going on offline. The app would lead back to setup
+ * otherwise, and a second vault never registers, so its recovery key would
+ * open nothing (#1686, #1710). Another account's answers stay as they are.
+ */
+export async function noteVaultMade(
+  queryClient: QueryClient,
+  { accountId, identity }: Pick<UnlockedVault, 'accountId' | 'identity'>,
+): Promise<void> {
+  vaultsMade.set(accountId, identity.public);
+  queryClient.setQueryData(meQuery.queryKey, (me) => me && withVaultMade(me));
+  await changeKeptMe(accountId, withVaultMade);
+}
+
 /**
  * The signed-in account, or null when there is no usable session (signed
  * out, suspended, or email unverified). With no answer from the server, the
@@ -238,7 +264,7 @@ export const meQuery = queryOptions({
     // (#929, #951).
     const keep = await meKeeper();
     try {
-      const me = await api.call(accountRoutes.me);
+      const me = withVaultMade(await api.call(accountRoutes.me));
       signedInAs(me.account.id);
       await keep(me);
       return me;
@@ -250,7 +276,7 @@ export const meQuery = queryOptions({
       const kept = noAnswer(error) ? await keptMe() : null;
       if (!kept) throw error;
       signedInAs(kept.account.id);
-      return kept;
+      return withVaultMade(kept);
     }
   },
   staleTime: 30_000,

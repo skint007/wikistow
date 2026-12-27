@@ -18,11 +18,11 @@ import { Field } from '@/components/form/field';
 import { submitData } from '@/components/form/submit';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
-import { api, meQuery } from '../../../api';
+import { api, meQuery, noteVaultMade } from '../../../api';
 import { notSigningOut } from '../../../auth/signing-out';
 import { whileKeptBy } from '../../../data/kept-store';
 import { i18n, textLocale, useT } from '../../../i18n';
-import { noteVaultMade, useAskToUnlock } from '../../../vault/ask-to-unlock';
+import { useAskToUnlock } from '../../../vault/ask-to-unlock';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
 import { confirmPassphrase } from '../../../vault/passphrase';
@@ -179,6 +179,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         await notSigningOut();
         const made = await registerVault(api, prepared);
         registered = true;
+        await noteVaultMade(queryClient, prepared.vault);
         // Nothing is kept either: the answer may be to an account signed out since.
         if (wiped()) return;
         // Kept, so the vault unlocks offline from the start (ADR 0009, decision 5).
@@ -198,7 +199,7 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
         await whileKeptBy(accountId, () => keepAnchor(prepared.vault.identity.public)).catch(
           () => {},
         );
-        await noteVaultMade(queryClient, prepared.vault);
+        await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
       });
       await (opened ? navigate({ to: '/' }) : askToUnlock());
     } catch (caught) {
