@@ -24,6 +24,7 @@ import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
 import { followRefusals } from '../own-refusals';
 import { followTrees } from '../space-refusals';
+import { followUnreadTrees } from '../space-tree';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { RecordReads } from '../record-reads';
 import { ApiError } from '@wikistow/client/api';
@@ -313,6 +314,12 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
       void queries.invalidateQueries({ queryKey: ['page', event.spaceId] });
     });
   }, [ctx, queue, queries]);
+  const { library } = tools;
+  // A tree that loaded while the queue couldn't be listed gets the changes once it can (#1650).
+  useEffect(
+    () => (queue ? followUnreadTrees(queries, { ctx, library }) : undefined),
+    [ctx, queue, queries, library],
+  );
   const sending = online && confirmed;
   useEffect(() => {
     if (!queue || !sending) return;

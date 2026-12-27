@@ -96,6 +96,7 @@ import {
 } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { carryAsked, noteAsked, noteSpaceRefused } from '../space-refusals';
+import { spaceTree, type ServedTree } from '../space-tree';
 import { PageBar, usePageBarRoom } from './PageBar';
 import { usePictureView } from './PictureView';
 import { symbolMarkup } from './Picture';
@@ -828,9 +829,6 @@ function titledTree(tools: PagesTools, spaceId: SpaceId) {
   };
 }
 
-/** Whether, and when, a tree's read asked the server itself. */
-type ServedTree = { asked: number; served: boolean };
-
 /**
  * A space's tree as the server has it, without the changes waiting on this
  * phone: from the server, or offline as kept. Under the tree's key, so what
@@ -867,83 +865,6 @@ async function servedTree(
     lostSince(tools.connection),
   );
   return { tree, fromServer };
-}
-
-/**
- * A space's tree as the phone shows it: from the server (`fromServer`), or
- * what's kept, with the changes waiting on this phone (`withQueued`), as the
- * web's `treeQuery` shows them, folders and pages made here and not sent
- * yet included (#1240). A space the phone never kept the tree of, with
- * something made in it here, is a tree of its own with that in it
- * (`bareTree`). The Pages tab's tree and the editor's links both read it so.
- */
-export async function spaceTree(
-  tools: PagesTools,
-  spaceId: SpaceId,
-  fromServer: boolean,
-  lost: () => void = () => {},
-  /** Told when the server was asked, and whether it answered. */
-  read?: ServedTree,
-): Promise<Tree> {
-  const { ctx, library } = tools;
-  // A queue that can't be read shows the tree as the server has it.
-  const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
-  const tree = await orKept(
-    fromServer,
-    async () => {
-      if (read) read.asked = tick();
-      const loaded = await library.loadTree(ctx, spaceId);
-      if (read) read.served = true;
-      return loaded;
-    },
-    async () => {
-      try {
-        return await library.keptTree(ctx, spaceId);
-      } catch (error) {
-        // Not kept yet, as a space listed just before the phone went
-        // offline: what was made in it here still shows, in a tree of its own.
-        const bare = error instanceof library.NotKept ? bareTree(tools, spaceId, entries) : null;
-        if (bare) return bare;
-        throw error;
-      }
-    },
-    library,
-    lost,
-  );
-  return library.withQueued((await ctx.heldChanges?.shown(tree)) ?? tree, spaceId, entries);
-}
-
-/**
- * A space's tree with nothing in it but the space, as the kept space list
- * has it, for one whose tree the phone never kept: only where something was
- * made in it on this phone, which the queue then puts in it. Null otherwise.
- */
-function bareTree(
-  tools: PagesTools,
-  spaceId: SpaceId,
-  entries: readonly { kind: string; spaceId: string; newPage?: unknown }[],
-): Tree | null {
-  const made = entries.some(
-    (entry) =>
-      entry.spaceId === spaceId &&
-      (entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
-  );
-  if (!made) return null;
-  let space;
-  try {
-    space = tools.library.keptSpaceList(tools.ctx).spaces.find((each) => each.id === spaceId);
-  } catch {
-    return null;
-  }
-  if (!space) return null;
-  const { id, role, canPublish, permissionVersion, metadata } = space;
-  return {
-    space: { id, role, canPublish, permissionVersion, metadata },
-    shares: [],
-    folders: [],
-    pages: [],
-    agentActivity: null,
-  };
 }
 
 /**
