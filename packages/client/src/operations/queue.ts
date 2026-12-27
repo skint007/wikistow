@@ -57,13 +57,7 @@ import {
 import type { SavedVersion } from './search.ts';
 import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
-import {
-  createFolderAs,
-  loadFolderName,
-  loadStructure,
-  updateMetadata,
-  type loadTree,
-} from './spaces.ts';
+import { createFolderAs, loadStructure, updateMetadata, type loadTree } from './spaces.ts';
 
 /**
  * Why an entry stopped, and waits for the person: someone saved the page
@@ -774,7 +768,8 @@ export async function sealQueueAgain(
  * - while another change of its kind waits for the same page or folder, it
  *   stays where it is, for a later unlock, once that one has gone;
  * - one that waits already, as it was or changed since (`isLater`), isn't
- *   brought back: its copy just goes.
+ *   brought back: its copy just goes. Nor is one whose original is there but
+ *   can't be read now (`unread`).
  *
  * One this app can't parse stays, for a newer app. A read or write that
  * fails stops the run, each change by then either brought back or as it was.
@@ -786,13 +781,18 @@ export async function bringBackWiped(
     earlier,
     wiped,
     found,
+    unread,
   }: {
     to: KeptSealer;
     earlier: readonly KeptSealer[];
     wiped: Pick<KeptSealer, 'name' | 'open'>;
     found: ReadonlySet<string>;
+    /** The changes this run couldn't read, by name. */
+    unread: ReadonlySet<string>;
   },
 ): Promise<void> {
+  // A queue that couldn't be listed may hold any original.
+  if (unread.has(LISTING)) return;
   const names = new Set((await listOrFail(store.queue)).map((item) => item.name));
   const changes: { name: string; entry: QueueEntry }[] = [];
   for (const name of found) {
@@ -830,6 +830,8 @@ export async function bringBackWiped(
     // A later copy went in its place.
     if (!lost.has(name)) continue;
     const { kind, id } = entry;
+    // Its original is there and can't be read now: that one goes on instead, once it can.
+    if (earlier.some((by) => unread.has(entryNameOf(by, kind, id)))) continue;
     const renamed = entryNameOf(to, kind, id);
     if (renamed !== name && names.has(renamed)) {
       const other = lost.get(renamed);
@@ -3247,43 +3249,23 @@ export class OfflineQueue {
   }
 
   // A folder made offline, on the server already: the name and look its
-  // entry holds now, sent if the server's differ. Changed there since it was
-  // made too, neither goes over the other: the person chooses, as for any
-  // folder renamed on both sides (#1720).
+  // entry holds now, sent if the server's differ.
   async #renameMade(
     ctx: ClientContext,
     entry: QueuedFolder,
   ): Promise<'sent' | 'offline' | 'stopped'> {
     const { spaceId, id: folderId, metadata } = entry;
     try {
-      const served = await loadFolderName(ctx, spaceId, folderId);
-      const now = served?.metadata;
+      const { folders } = await loadStructure(ctx, spaceId);
+      const now = folders.find((folder) => folder.id === folderId)?.metadata;
       if (!now || now.opened.kind !== 'current') return 'sent';
-      const base = { head: now.head, metadata: now.opened.metadata, region: now.region };
-      const changes = asChanges(metadata);
+      const changes = {
+        name: metadata.name,
+        emoji: metadata.emoji ?? null,
+        ...(metadata.tint !== undefined && { tint: metadata.tint }),
+        extensions: metadata.extensions,
+      };
       if (reads(now.opened.metadata, changes)) return 'sent';
-      if (served.changed) {
-        await this.#sendTurn(async () => {
-          const own = await this.#entry(folderId);
-          if (own?.kind !== 'folder' || own.at !== entry.at) return;
-          // One waiting already, as from a send that stopped just here, says it.
-          if (!(await this.#rename(folderId))) {
-            const failure = { kind: 'conflict' as const };
-            // As it is now, renamed here while the server was asked too.
-            const { at } = own;
-            const rename = { kind: 'rename' as const, id: folderId, spaceId, base, at };
-            await this.#write({
-              ...rename,
-              changes: asChanges(own.metadata),
-              sending: null,
-              failure,
-            });
-          }
-          await this.#remove(own);
-        });
-        this.#emit({ kind: 'changed', spaceId, id: folderId });
-        return 'stopped';
-      }
       await updateMetadata(ctx, {
         spaceId,
         subject: { kind: 'folder', folderId },
@@ -4586,7 +4568,9 @@ const broughtBack = (entry: QueueEntry): QueueFailure => ({
         ? 'It was put in order on this device some time ago, and that was held up until now. Put it in order again if you still want to.'
         : entry.kind === 'delete'
           ? 'It was deleted on this device some time ago, but that never went through. Discard keeps it, with what it holds now. Try again moves it to the trash.'
-          : 'This change was made on this device some time ago, and was held up until now. Look at what is there now before you try it again.',
+          : entry.kind === 'folder' && entry.tried
+            ? 'This folder was made on this device some time ago, and may be saved already. Try again gives it the name and look it had here, whatever it has now. Discard leaves it as it is now.'
+            : 'This change was made on this device some time ago, and was held up until now. Look at what is there now before you try it again.',
 });
 const isRegionMismatch = (error: unknown) =>
   (error instanceof ApiError || error instanceof CryptoError) && error.code === 'region-mismatch';
@@ -4735,14 +4719,6 @@ function mergeChanges(earlier: FolderChanges, later: FolderChanges): FolderChang
   const extensions = { ...earlier.extensions, ...later.extensions };
   return { ...earlier, ...later, ...(Object.keys(extensions).length > 0 && { extensions }) };
 }
-
-/** All of a folder's name and look, as a rename to them. */
-const asChanges = ({ name, emoji, tint, extensions }: NodeMetadata): FolderChanges => ({
-  name,
-  emoji: emoji ?? null,
-  ...(tint !== undefined && { tint }),
-  extensions,
-});
 
 /** Whether `metadata` reads as `changes` ask already. */
 function reads(metadata: NodeMetadata, changes: FolderChanges): boolean {

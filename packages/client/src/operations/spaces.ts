@@ -215,20 +215,6 @@ export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
 }
 
 /**
- * A folder's name and look as the server has them, and whether they were
- * `changed` since it was made; null where the tree doesn't list it.
- */
-export async function loadFolderName(ctx: ClientContext, spaceId: SpaceId, folderId: FolderId) {
-  const listed = await listTree(ctx, spaceId);
-  const folder = listed.folders.find(({ id }) => id === folderId);
-  if (!folder) return null;
-  const metadata = await unlessUnreadable(() =>
-    openName(ctx, { spaceId, subjectKind: 'folder', subjectId: folderId }, folder),
-  );
-  return { metadata, changed: folder.metadata.record.basedOn !== null };
-}
-
-/**
  * A space's folders and pages, decrypted (`loadStructure`), each page with
  * the title and emoji of the version this person sees, or null if it can't
  * be opened, and the region that version's key material puts it in, which

@@ -136,14 +136,12 @@ it('wait for the person, and tried again never replace what is newer on the serv
 
   // Tried again, each meets what the server has as any change does.
   for (const id of [same!, changed!, trashed!]) await queue.retry({ kind: 'page', id });
-  await queue.retry({ kind: 'folder', id: landed.id });
   expect(await queue.send(next)).toBe('sent');
   expect(await waiting()).toEqual(
     new Map<string, string | undefined>([
       [changed!, 'conflict'],
       [trashed!, 'gone'],
-      // Renamed there since: which name stays is asked.
-      [landed.id, 'conflict'],
+      [landed.id, 'refused'],
       [deleted!, 'refused'],
       [moved!, 'refused'],
     ]),
@@ -162,5 +160,10 @@ it('wait for the person, and tried again never replace what is newer on the serv
   };
   expect(await textOf(same!)).toBe('typed offline');
   expect(await textOf(changed!)).toBe('newer words');
+  // A folder that may be there already says what trying it again does to its name.
+  const entry = (await queue.entries()).find(({ id }) => id === landed.id);
+  expect(entry?.failure).toMatchObject({ message: expect.stringMatching(/whatever it has now/) });
+  await queue.discard({ kind: 'folder', id: landed.id });
+  expect(await queue.send(next)).toBe('sent');
   expect((await nameNow()).name).toBe('Newer name');
 });

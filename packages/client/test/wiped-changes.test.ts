@@ -417,7 +417,7 @@ describe('changes sealed with wiped keys (#1720)', () => {
     expect(await store.queue.list()).toHaveLength(1);
   });
 
-  it('come back once a change beside them counts as unreadable for good', async () => {
+  it('come back though another change beside them can’t be read', async () => {
     const who = person();
     const { store, page } = await onePage(who);
     const { queue: before } = await open(store, who.first);
@@ -428,28 +428,12 @@ describe('changes sealed with wiped keys (#1720)', () => {
     });
     const held = (await store.queue.list()).at(-1)!.name;
     await lostIn(who, store);
-    const kept = await open(store, who.first);
-    await kept.keepList({ spaces: [], order: { homeId: null, spaceIds: [] }, shared: [] });
     const { read } = store.queue;
     store.queue.read = async (name) => {
       if (name === held) throw new Error('Held by another program');
       return read(name);
     };
-    const HOUR = 60 * 60 * 1000;
-    const at = (hours: number) =>
-      keptOperations
-        .sealKeptAgain(store, {
-          identity: who.second,
-          installationId,
-          retired: [who.first],
-          now: Date.parse('2026-12-27T08:00:00.000Z') + hours * HOUR,
-        })
-        .then(
-          () => 'done',
-          () => 'stopped',
-        );
-    expect([await at(0), await at(12), await at(25)]).toEqual(['stopped', 'stopped', 'done']);
-    store.queue.read = read;
+    await unlock(who, store);
     const { queue } = await open(store, who.second);
     expect(text(await queue.entryNow(page.pageId))).toBe('Typed offline');
   });
@@ -475,6 +459,23 @@ describe('changes sealed with wiped keys (#1720)', () => {
       expect(await store.queue.list()).toHaveLength(1);
     });
   }
+
+  it('come back one after the other, where two changes of a page were lost', async () => {
+    const who = person();
+    const { store, page, save } = await onePage(who);
+    await lostIn(who, store, { inPlace: true });
+    // In a tab still under the earlier key, which no longer finds the first.
+    await save((await open(store, who.first)).queue, 'Typed after', null);
+    await lostIn(who, store);
+    expect(await sealedWiped(who, store)).toHaveLength(2);
+    await unlock(who, store);
+    const { queue } = await open(store, who.second);
+    expect(text(await queue.entryNow(page.pageId))).toBe('Typed offline');
+    await queue.discard({ kind: 'page', id: page.pageId });
+    await unlock(who, store);
+    expect(text(await queue.entryNow(page.pageId))).toBe('Typed after');
+    expect(await sealedWiped(who, store)).toEqual([]);
+  });
 
   it('come back at once with a file two of them name, left under both keys', async () => {
     const who = person();

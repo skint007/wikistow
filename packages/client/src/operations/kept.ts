@@ -401,13 +401,13 @@ export async function sealKeptAgain(
       if (strict && !(error instanceof KeptReadFailed)) await startAgain();
       throw error;
     }
-    // Not beside a change that couldn't be read, which may be the original of
-    // one found, unless it counts as unreadable for good (`strict`, above).
-    if (found.size > 0 && (unread.size === 0 || strict)) {
+    if (found.size > 0) {
       const earlier = retired.map((key) => keptSealer({ identity: key, installationId }));
       // One that fails stops nothing: what is left is found at the next unlock.
       await store
-        .queueExclusive(() => bringBackWiped(store, { to, earlier, wiped, found }))
+        .queueExclusive(() =>
+          bringBackWiped(store, { to, earlier, wiped, found, unread: new Set(unread.keys()) }),
+        )
         .catch(() => {});
     }
     if (sealedAgain) return;
