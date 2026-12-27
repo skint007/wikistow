@@ -1500,9 +1500,13 @@ describe('changes made offline', () => {
   });
 
   // Without Web Locks, a tab that stalls past its lease loses the queue's
-  // sending to another (`KeptStore.sending`'s `still`).
+  // sending to another (`KeptStore.sending`'s `Sender`).
   describe('from a tab another may take over from (#1597)', () => {
-    /** A device's session told it is still the one sending `asks` times a send, noting what it does after. */
+    /**
+     * A device's session taken over from once it asked `asks` times in a
+     * send, a read in one of its queue turns counting too, noting what it
+     * sends, and writes that aren't refused, after.
+     */
     async function takenOver() {
       const at = await device();
       const late: string[] = [];
@@ -1511,19 +1515,48 @@ describe('changes made offline', () => {
       const note = (what: string) => {
         if (taken) late.push(what);
       };
+      const ask = () => {
+        taken ||= left-- <= 0;
+        return !taken;
+      };
+      let sendersTurn = false;
+      // As the browser's store refuses a write in a sender's turn.
+      const refuse = () => {
+        if (sendersTurn && taken) throw new Error('Another tab took this one’s turn meanwhile');
+      };
       const { queue: items } = at.store;
       const ctx = await openSession(at.person.api, at.person.vault, {
         content: {
           ...at.store,
           queue: {
             ...items,
-            write: (name, sealed) => (note(`write ${name[0]}`), items.write(name, sealed)),
-            remove: (names) => (note('remove'), items.remove(names)),
+            read: async (name) => {
+              if (sendersTurn) ask();
+              return items.read(name);
+            },
+            write: async (name, sealed) => {
+              refuse();
+              note(`write ${name[0]}`);
+              return items.write(name, sealed);
+            },
+            remove: async (names) => {
+              refuse();
+              note('remove');
+              return items.remove(names);
+            },
           },
           sending: async (work) => {
-            await work(async () => {
-              taken ||= left-- <= 0;
-              return !taken;
+            await work({
+              still: async () => ask(),
+              queueExclusive: (turn) =>
+                at.store.queueExclusive(async () => {
+                  sendersTurn = true;
+                  try {
+                    return await turn();
+                  } finally {
+                    sendersTurn = false;
+                  }
+                }),
             });
             taken = false;
             return true;
@@ -1579,6 +1612,7 @@ describe('changes made offline', () => {
       await queue.order({
         spaceId,
         parentId: null,
+        name: 'Notes',
         positions: [{ nodeId: trips, position: positionBetween(null, null) }],
       });
       // Each change taken over a step later each time, until it goes.
@@ -1594,12 +1628,12 @@ describe('changes made offline', () => {
       expect(sends).toBeGreaterThan(20);
       expect(await queue.entries()).toEqual([]);
       const tree = await spaces.loadTree(ctx, spaceId);
-      expect(tree.folders.map(({ id, parentId }) => [id, parentId]).sort()).toEqual(
-        [
+      expect(new Map(tree.folders.map((f) => [f.id, f.parentId]))).toEqual(
+        new Map([
           [trips, null],
           [inner, trips],
           [folder.id, null],
-        ].sort(),
+        ]),
       );
       expect(tree.pages.find((p) => p.id === made.id)?.parentId).toBe(folder.id);
       const { heads } = await pages.loadPage(ctx, page.pageId);

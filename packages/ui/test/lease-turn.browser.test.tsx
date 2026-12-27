@@ -188,29 +188,32 @@ it('keeps the lease of a tab whose timers a browser slowed, which renews it as a
   expect(secondIn).toBe(true);
 });
 
-it('waits no longer once what’s kept is deleted, as at a sign-out, and doesn’t make it afresh', async () => {
-  const first = leaseTurn('deleted');
-  const held = gate();
-  const started = gate();
-  const one = first(async () => {
-    started.open();
-    await held.opened;
+for (const where of ['this tab', 'another tab'] as const) {
+  it(`waits no longer for ${where} once what’s kept is deleted, as at a sign-out, and doesn’t make it afresh`, async () => {
+    const first = leaseTurn('deleted');
+    const held = gate();
+    const started = gate();
+    const one = first(async () => {
+      started.open();
+      await held.opened;
+    });
+    await started.opened;
+    let ran = false;
+    const waiting = where === 'this tab' ? first : leaseTurn('deleted');
+    const two = waiting(async () => {
+      ran = true;
+    });
+    // Handled as it is made, as it may fail before it is looked at below.
+    const ended = expect(two).rejects.toThrow('deleted at a sign-out');
+    await forgetKept();
+    held.open();
+    await ended;
+    await one;
+    expect(ran).toBe(false);
+    const databases = await indexedDB.databases();
+    expect(databases.some((db) => db.name === 'wikistow-kept')).toBe(false);
   });
-  await started.opened;
-  let ran = false;
-  const two = leaseTurn('deleted')(async () => {
-    ran = true;
-  });
-  // Handled as it is made, as it may fail before it is looked at below.
-  const ended = expect(two).rejects.toThrow('deleted at a sign-out');
-  await forgetKept();
-  await ended;
-  held.open();
-  await one;
-  expect(ran).toBe(false);
-  const databases = await indexedDB.databases();
-  expect(databases.some((db) => db.name === 'wikistow-kept')).toBe(false);
-});
+}
 
 // One tab sends the queue at a time (#1597).
 it('leaves sending to the tab at it, and tells that tab when another took over', async () => {
@@ -241,6 +244,20 @@ it('leaves sending to the tab at it, and tells that tab when another took over',
   expect(await one).toBe(true);
   expect(answers).toEqual([true, false, false]);
   expect(await second(send)).toBe(true);
+  expect(sent).toBe(1);
+});
+
+it('leaves sending for later when its lease can’t be taken for now', async () => {
+  const once = leaseOnce('sending');
+  await once(async () => {});
+  const failing = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementationOnce(() => {
+    throw new DOMException('Storage failed', 'UnknownError');
+  });
+  let sent = 0;
+  const send = async () => void (sent += 1);
+  expect(await once(send)).toBe(false);
+  expect(failing).toHaveBeenCalled();
+  expect(await once(send)).toBe(true);
   expect(sent).toBe(1);
 });
 
@@ -305,6 +322,23 @@ describe('two tabs of a server reached over plain HTTP', () => {
       await releaseLease(lease);
     }
     expect((await store.items.list()).map((item) => item.name)).toEqual(['kept']);
+  });
+
+  it('write nothing of a send once another took over, even within its queue turn, but what the person does (#1597)', async () => {
+    const store = browserKeptStore();
+    await store.sending(async (sender) => {
+      if (!sender) throw new Error('No other tab can take over');
+      await sender.queueExclusive(async () => {
+        await store.queue.write('before', bytes);
+        // Taken over part way through the turn, whose own lease is still held.
+        await leaveLease('wikistow-kept-sending', 'other tab');
+        await expect(store.queue.write('late', bytes)).rejects.toThrow(/Another tab/);
+        await expect(store.queue.remove(['before'])).rejects.toThrow(/Another tab/);
+      });
+      expect(await sender.still()).toBe(false);
+      await store.queueExclusive(() => store.queue.write('typed', bytes));
+    });
+    expect((await store.queue.list()).map((item) => item.name).sort()).toEqual(['before', 'typed']);
   });
 
   it('send the queue one at a time (#1597)', async () => {

@@ -32,6 +32,7 @@ import {
   type KeptItems,
   type KeptSealer,
   type KeptStore,
+  type Sender,
 } from '../kept-store.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
@@ -1017,9 +1018,8 @@ export class OfflineQueue {
   // Aborted as the queue closes, which ends a wait for the rate limit.
   readonly #closing = new AbortController();
   #last = 0;
-  // While a send runs: whether this tab is still the one sending, where
-  // another may take over (`KeptStore.sending`).
-  #still: (() => Promise<boolean>) | undefined;
+  // While a send runs that another tab may take over from (`KeptStore.sending`).
+  #sender: Sender | undefined;
   // While a send runs: whether a tab is in a page's live session.
   #held: ((pageId: PageId) => Promise<boolean>) | undefined;
   // When each file held here was last uploaded from this session, by hash.
@@ -1065,8 +1065,9 @@ export class OfflineQueue {
   // then as one whose answer was lost: the next send takes it up under the
   // IDs recorded for it.
   async #stillSending() {
-    if (!this.#still || (await this.#still().catch(() => false))) return;
-    this.#still = async () => false;
+    const sender = this.#sender;
+    if (!sender || (await sender.still().catch(() => false))) return;
+    this.#sender = { ...sender, still: async () => false };
     throw new SendingTaken();
   }
 
@@ -1085,11 +1086,19 @@ export class OfflineQueue {
 
   // The queue's turn, for what a send records or removes. What the person
   // does here meanwhile takes `queueExclusive` itself, whoever sends.
-  #sendTurn<T>(work: () => Promise<T>): Promise<T> {
-    return this.#store.queueExclusive(async () => {
+  async #sendTurn<T>(work: () => Promise<T>): Promise<T> {
+    const sender = this.#sender;
+    if (!sender) return this.#store.queueExclusive(work);
+    try {
+      return await sender.queueExclusive(async () => {
+        await this.#stillSending();
+        return work();
+      });
+    } catch (error) {
+      // Taken over within the turn, whose write was refused for that.
       await this.#stillSending();
-      return work();
-    });
+      throw error;
+    }
   }
 
   // An item's own entry keeps the name it always had, so queues kept before
@@ -2735,8 +2744,8 @@ export class OfflineQueue {
     } = {},
   ): Promise<SendOutcome> {
     let outcome: Exclude<SendOutcome, 'busy'> = 'sent';
-    const run = async (still?: () => Promise<boolean>) => {
-      this.#still = still;
+    const run = async (sender?: Sender) => {
+      this.#sender = sender;
       // Past the server's limit, as a send from here or another tab or
       // window found: nothing goes before then, from any of them (#1134).
       const left = await this.#laterLeft();
@@ -2745,7 +2754,7 @@ export class OfflineQueue {
         return;
       }
       try {
-        outcome = await this.#sendAll(still ? this.#whileSending(ctx) : ctx, read, held);
+        outcome = await this.#sendAll(sender ? this.#whileSending(ctx) : ctx, read, held);
       } catch (error) {
         // Locked partway: what it couldn't record waits as it was, for the
         // next session to send. A change that couldn't be read for now
@@ -2755,8 +2764,8 @@ export class OfflineQueue {
       }
       await this.#keepLater(outcome, left !== null);
     };
-    const ran = await this.#store.sending((still) =>
-      run(still).finally(() => (this.#still = undefined)),
+    const ran = await this.#store.sending((sender) =>
+      run(sender).finally(() => (this.#sender = undefined)),
     );
     return ran ? outcome : 'busy';
   }
@@ -2787,13 +2796,13 @@ export class OfflineQueue {
   async #keepLater(outcome: Exclude<SendOutcome, 'busy'>, kept: boolean) {
     const name = laterName(this.#sealer);
     try {
-      await this.#stillSending();
       if (typeof outcome === 'object') {
         const at = Date.now();
         const later = { at, notBefore: at + outcome.later };
-        await this.#writable().write(name, this.#sealer.seal(name, utf8(JSON.stringify(later))));
+        const sealed = this.#sealer.seal(name, utf8(JSON.stringify(later)));
+        await this.#sendTurn(() => this.#writable().write(name, sealed));
       } else if (kept) {
-        await this.#store.queue.remove([name]);
+        await this.#sendTurn(() => this.#store.queue.remove([name]));
       }
     } catch {
       // Not kept: each sender finds the limit for itself.

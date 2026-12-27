@@ -12,6 +12,7 @@ import {
   type KeptStore,
   type MarksChannel,
   type MeAnswer,
+  type Sender,
 } from '@wikistow/client';
 import type { DesktopBridge, KeptFolder } from '@wikistow/contracts';
 import { desktop } from '../desktop';
@@ -348,11 +349,12 @@ function tabLease(
   /**
    * Take it as `token`, waiting for whoever holds it. With `ifFree`, only
    * until its holder shows it is there, answering in a moment as a rule:
-   * then false.
+   * then false. Throws once what's kept was deleted since `at` (`deletes`),
+   * as at a sign-out: nothing asked for before then runs, and claiming would
+   * make the database afresh.
    */
-  async function claim(token: string, ifFree: boolean): Promise<boolean> {
+  async function claim(token: string, ifFree: boolean, at: number): Promise<boolean> {
     listen();
-    const at = deletes;
     // The lease as last seen held by another, since when, and when this tab
     // asked for its renewal: gone once seen unrenewed for a whole lease, and
     // for half of one after asking.
@@ -364,6 +366,7 @@ function tabLease(
       return now - seen.since >= leaseMs && now - seen.asked >= leaseMs / 2;
     };
     for (;;) {
+      if (deletes !== at) throw keptDeleted();
       const { claimed, held } = await claimLease(key, token, gone);
       if (claimed) return true;
       if (held) {
@@ -378,9 +381,6 @@ function tabLease(
         }
       }
       await new Promise((resolve) => setTimeout(resolve, retryMs));
-      // What's kept was deleted meanwhile, as at a sign-out: nothing asked
-      // for before then runs, and asking again would make the database afresh.
-      if (deletes !== at) throw keptDeleted();
     }
   }
 
@@ -415,16 +415,16 @@ function tabLease(
   };
   return {
     holding: (): readonly Held[] => (holding ? [holding] : []),
-    /** `work` once no other tab holds the lease. */
-    async wait<T>(work: () => Promise<T>): Promise<T> {
+    /** `work` once no other tab holds the lease, asked for as `deletes` was `at`. */
+    async wait<T>(work: () => Promise<T>, at: number): Promise<T> {
       const token = newToken();
-      await claim(token, false);
+      await claim(token, false, at);
       return hold(token, work);
     },
-    /** `work` unless another tab holds the lease: then false. */
+    /** `work` unless another tab holds the lease, or it can't be taken for now: then false. */
     async ifFree(work: (still: Still) => Promise<void>): Promise<boolean> {
       const token = newToken();
-      if (!(await claim(token, true))) return false;
+      if (!(await claim(token, true, deletes).catch(() => false))) return false;
       await hold(token, work);
       return true;
     },
@@ -438,7 +438,10 @@ function tabLease(
 export function leaseTurn(name: string, options: LeaseOptions = {}) {
   const here = inTurn();
   const lease = tabLease(name, options);
-  const turn = <T>(work: () => Promise<T>): Promise<T> => here(() => lease.wait(work));
+  const turn = <T>(work: () => Promise<T>): Promise<T> => {
+    const at = deletes;
+    return here(() => lease.wait(work, at));
+  };
   return Object.assign(turn, { holding: lease.holding });
 }
 
@@ -450,22 +453,38 @@ export function leaseTurn(name: string, options: LeaseOptions = {}) {
 export function leaseOnce(name: string, options: LeaseOptions = {}) {
   const here = onlyOnce();
   const lease = tabLease(name, options);
-  return async (work: (still: Still) => Promise<void>): Promise<boolean> => {
+  const once = async (work: (still: Still) => Promise<void>): Promise<boolean> => {
     let ran = false;
     await here(async () => {
       ran = await lease.ifFree(work);
     });
     return ran;
   };
+  return Object.assign(once, { holding: lease.holding });
 }
 
 /**
  * The queue's items and its turns across tabs without Web Locks (#1140):
- * each write checks the lease its turn holds, if any.
+ * each write checks the lease its turn holds, if any, and in a turn of the
+ * tab's sender (`also`), the lease that holds too (#1597).
  */
 export function leasedQueue(name: string, options?: LeaseOptions) {
-  const turn = leaseTurn(name, options);
-  return { turn, items: browserItems('queue', turn.holding) };
+  const lease = leaseTurn(name, options);
+  // What the turn running here checks besides its own lease.
+  let also: () => readonly Held[] = () => [];
+  const turn = <T>(work: () => Promise<T>, checks?: () => readonly Held[]): Promise<T> =>
+    lease(async () => {
+      also = checks ?? (() => []);
+      try {
+        return await work();
+      } finally {
+        also = () => [];
+      }
+    });
+  return {
+    turn: Object.assign(turn, { holding: lease.holding }),
+    items: browserItems('queue', () => [...lease.holding(), ...also()]),
+  };
 }
 
 /**
@@ -480,6 +499,18 @@ export function browserKeptStore(): KeptStore {
   // So do the keeper's runs (#1588), and one tab at a time sends (#1597).
   const turn = leaseTurn(DATABASE, { retryMs: KEEPER_RETRY_MS });
   const sendingHere = leaseOnce(`${DATABASE}-sending`);
+  // Bound to what's kept as it was asked for (`stillKept`).
+  const asBound = <T>(work: () => Promise<T>) => {
+    const asked: Asked = { deletes, signOuts };
+    return async () => {
+      queueTurnAsked = asked;
+      try {
+        return await work();
+      } finally {
+        queueTurnAsked = null;
+      }
+    };
+  };
   return {
     // The keeper writes a space in the queue's turn too, as what the space
     // must hold hangs on what is queued: both must still be this tab's.
@@ -510,19 +541,10 @@ export function browserKeptStore(): KeptStore {
     },
     // Tabs take turns through a Web Lock where there is one, else a lease.
     exclusive: (work) => (hasLocks() ? navigator.locks.request(DATABASE, work) : turn(work)),
-    // Each bound to what's kept as it was asked for (`stillKept`).
-    queueExclusive: (work) => {
-      const asked: Asked = { deletes, signOuts };
-      const bound = async () => {
-        queueTurnAsked = asked;
-        try {
-          return await work();
-        } finally {
-          queueTurnAsked = null;
-        }
-      };
-      return hasLocks() ? navigator.locks.request(`${DATABASE}-queue`, bound) : queueTurn(bound);
-    },
+    queueExclusive: (work) =>
+      hasLocks()
+        ? navigator.locks.request(`${DATABASE}-queue`, asBound(work))
+        : queueTurn(asBound(work)),
     // One tab sends; the others find the lock taken and leave it.
     sending: (work) =>
       hasLocks()
@@ -531,7 +553,13 @@ export function browserKeptStore(): KeptStore {
             await work();
             return true;
           })
-        : sendingHere(work),
+        : sendingHere((still) => {
+            const sender: Sender = {
+              still,
+              queueExclusive: (turn) => queueTurn(asBound(turn), sendingHere.holding),
+            };
+            return work(sender);
+          }),
   };
 }
 
