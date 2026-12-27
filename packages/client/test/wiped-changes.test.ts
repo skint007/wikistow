@@ -207,16 +207,81 @@ async function onePage(who: Person, markdown = 'Typed offline') {
   return { store, page, save };
 }
 
-/** `store` as left by the released app, its keys wiped just before it wrote its first change again. */
-async function lostIn(who: Person, store: KeptStore): Promise<void> {
+/**
+ * `store` as left by the released app, its keys wiped so that a change of
+ * `kind` was lost: under its own name (`inPlace`), as where the keys went
+ * once the run had read everything, else under one worked out without them.
+ */
+async function lostIn(
+  who: Person,
+  store: KeptStore,
+  { kind = 'page', inPlace = false }: { kind?: QueueEntry['kind']; inPlace?: boolean } = {},
+): Promise<void> {
+  // Another change goes first, or the last read and the first seal are one step.
+  const { queue } = await open(store, who.first);
+  const others = (await store.queue.list()).map(({ name }) => name);
+  const first = await queue.newFolder({
+    spaceId: newId(SpaceId),
+    parentId: null,
+    metadata: newFolderMetadata('First'),
+  });
+  for (const name of others) {
+    const sealed = (await store.queue.read(name))!;
+    await memoryRemove(store, name);
+    await store.queue.write(name, sealed);
+  }
+  const before = (await sealedWiped(who, store)).length;
+  const wiped = wipedSealer({ identity: who.second, installationId });
   for (let step = 1; ; step += 1) {
     const copy = await copyOf(store);
-    if (!(await wipedAt(who, copy, step))) throw new Error('Nothing was sealed with wiped keys');
-    if ((await sealedWiped(who, copy)).length === 0) continue;
+    if (!(await wipedAt(who, copy, step))) throw new Error('Nothing was lost so');
+    const lost = (await sealedWiped(who, copy)).filter(({ name, plaintext }) => {
+      if (!name.startsWith('e')) return false;
+      const entry = entryIn(plaintext);
+      return entry.kind === kind && (name !== nameOf(wiped, entry)) === inPlace;
+    });
+    if (lost.length === 0 || (await sealedWiped(who, copy)).length === before) continue;
     await wipedAt(who, store, step);
-    return;
+    break;
   }
+  const names = [who.first, who.second].map((identity) =>
+    nameOf(keptSealer({ identity, installationId }), first),
+  );
+  for (const name of names) await memoryRemove(store, name);
 }
+
+// Past a `remove` a test made fail.
+const memoryRemove = (store: KeptStore, name: string) =>
+  (removes.get(store) ?? store.queue.remove)([name]);
+const removes = new WeakMap<KeptStore, KeptStore['queue']['remove']>();
+
+/** The name `entry` is kept under, by `sealer`. */
+const nameOf = (sealer: { name(what: string): string }, { kind, id }: QueueEntry) =>
+  `e${sealer.name(kind === 'page' || kind === 'folder' ? `queued ${id}` : `queued ${kind} ${id}`)}`;
+
+/** `run` with nothing there now removed from the queue, as when another program holds its items. */
+async function removingNothing(store: KeptStore, run: () => Promise<unknown>): Promise<void> {
+  const { remove } = store.queue;
+  removes.set(store, remove);
+  const held = new Set((await store.queue.list()).map(({ name }) => name));
+  store.queue.remove = async (names) => {
+    if (names.some((name) => held.has(name))) throw new Error('Held by another program');
+    return remove(names);
+  };
+  await run();
+  store.queue.remove = remove;
+  removes.delete(store);
+}
+
+/** The change as it comes back, where it was lost: stopped, with nothing a later one would take on. */
+const broughtBack = (entry: QueueEntry): QueueEntry =>
+  entry.kind === 'publish'
+    ? { ...entry, draft: null, draftHead: null, sending: null }
+    : entry.kind === 'order'
+      ? { ...entry, positions: {} }
+      : entry;
+const unstopped = (entries: readonly QueueEntry[]) =>
+  entries.map(({ failure: _failure, ...entry }) => entry);
 
 const keyOf = ({ kind, id }: QueueEntry) => `${kind} ${id}`;
 const text = (entry: QueueEntry | null | undefined) =>
@@ -239,10 +304,8 @@ describe('changes sealed with wiped keys (#1720)', () => {
         const wiped = wipedSealer({ identity: who.second, installationId });
         for (const { name, plaintext } of lost) {
           if (!name.startsWith('e')) continue;
-          const { kind, id } = entryIn(plaintext);
-          const own =
-            kind === 'page' || kind === 'folder' ? `queued ${id}` : `queued ${kind} ${id}`;
-          states.add(name === `e${wiped.name(own)}` ? 'named wiped' : 'named well');
+          const well = name !== nameOf(wiped, entryIn(plaintext));
+          states.add(well ? 'named well' : 'named wiped');
         }
         const lostKeys = new Set(
           lost
@@ -256,10 +319,10 @@ describe('changes sealed with wiped keys (#1720)', () => {
 
         const { queue } = await open(store, who.second);
         const now = await queue.entries();
-        expect(
-          now.map(({ failure: _failure, ...entry }) => entry),
-          at,
-        ).toEqual(made.entries.map(({ failure: _failure, ...entry }) => entry));
+        const expected = made.entries.map((entry) =>
+          lostKeys.has(keyOf(entry)) ? broughtBack(entry) : entry,
+        );
+        expect(unstopped(now), at).toEqual(unstopped(expected));
         // Those lost wait for the person; the rest go as they would have.
         const stopped = now.filter((entry) => entry.failure !== null);
         expect(new Set(stopped.map(keyOf)), at).toEqual(lostKeys);
@@ -308,40 +371,155 @@ describe('changes sealed with wiped keys (#1720)', () => {
     expect(await queue.entries()).toEqual([]);
   });
 
-  it('don’t come back beside the same change, sent on its way by its original', async () => {
-    const who = person();
+  for (const inPlace of [false, true]) {
     for (const typed of [false, true]) {
+      it(`don’t come back beside their original, ${typed ? 'typed on since' : 'as it was'}, the copy ${inPlace ? 'under its own name' : 'under another'}`, async () => {
+        const who = person();
+        const { store, page, save } = await onePage(who);
+        await removingNothing(store, () => lostIn(who, store, { inPlace }));
+        expect(await store.queue.list()).toHaveLength(2);
+        if (typed) {
+          // As in a tab still under the earlier key.
+          const { queue } = await open(store, who.first);
+          await save(queue, 'Typed on', (await queue.entryNow(page.pageId))!.version);
+        }
+        await unlock(who, store);
+        const { queue } = await open(store, who.second);
+        expect(await queue.entries()).toMatchObject([{ failure: null }]);
+        expect(text(await queue.entryNow(page.pageId))).toBe(typed ? 'Typed on' : 'Typed offline');
+        expect(await store.queue.list()).toHaveLength(1);
+      });
+    }
+  }
+
+  it('don’t come back where their original can’t be read, which goes on once it can', async () => {
+    const who = person();
+    const { store } = await onePage(who);
+    await removingNothing(store, () => lostIn(who, store));
+    const wiped = await sealedWiped(who, store);
+    const { read } = store.queue;
+    store.queue.read = async (name) => {
+      if (wiped.every((copy) => copy.name !== name)) throw new Error('Held by another program');
+      return read(name);
+    };
+    await unlock(who, store).catch(() => {});
+    store.queue.read = read;
+    expect(await (await open(store, who.second)).queue.entries()).toEqual([]);
+    await unlock(who, store);
+    const { queue } = await open(store, who.second);
+    expect(await queue.entries()).toMatchObject([{ failure: null }]);
+    expect(await store.queue.list()).toHaveLength(1);
+  });
+
+  for (const newest of ['under its own name', 'elsewhere']) {
+    it(`come back as they were last, where two copies were lost, the newest ${newest}`, async () => {
+      const who = person();
       const { store, page, save } = await onePage(who);
-      // The original couldn't be removed.
-      const { remove } = store.queue;
-      store.queue.remove = async () => {
-        throw new Error('Held by another program');
-      };
-      await lostIn(who, store);
-      store.queue.remove = remove;
+      const inPlace = newest === 'under its own name';
+      await removingNothing(store, () => lostIn(who, store, { inPlace: !inPlace }));
+      const { queue: earlier } = await open(store, who.first);
+      await save(earlier, 'Typed on', (await earlier.entryNow(page.pageId))!.version);
+      await lostIn(who, store, { inPlace });
+      const lost = await sealedWiped(who, store);
+      expect(lost.map(({ plaintext }) => text(entryIn(plaintext))).sort()).toEqual([
+        'Typed offline',
+        'Typed on',
+      ]);
       expect(await store.queue.list()).toHaveLength(2);
-      if (typed) {
-        // The original was sealed again since, and typed on.
-        const keys = { ...who.second };
-        const { queue } = await open(store, keys);
-        const before = await open(store, who.first);
-        const original = await before.queue.entryNow(page.pageId);
-        await save(queue, 'x', null);
-        await queue.discard({ kind: 'page', id: page.pageId });
-        const name = `e${keptSealer({ identity: keys, installationId }).name(`queued ${page.pageId}`)}`;
-        const sealer = keptSealer({ identity: keys, installationId });
-        await store.queue.write(name, sealer.seal(name, utf8(JSON.stringify(original))));
-        await store.queue.remove([
-          `e${keptSealer({ identity: who.first, installationId }).name(`queued ${page.pageId}`)}`,
-        ]);
-        await save(queue, 'Typed on', original!.version);
-      }
       await unlock(who, store);
       const { queue } = await open(store, who.second);
-      expect(await queue.entries()).toMatchObject([{ failure: null }]);
-      expect(text(await queue.entryNow(page.pageId))).toBe(typed ? 'Typed on' : 'Typed offline');
-      expect(await sealedWiped(who, store)).toEqual([]);
-    }
+      expect(text(await queue.entryNow(page.pageId))).toBe('Typed on');
+      expect(await store.queue.list()).toHaveLength(1);
+    });
+  }
+
+  it('come back at once with a file two of them name, left under both keys', async () => {
+    const who = person();
+    const { store, page, file } = await everyKind(who);
+    // The released app closed before it removed the file's original.
+    const { remove } = store.queue;
+    removes.set(store, remove);
+    store.queue.remove = async (names) => {
+      if (names.some((name) => name.startsWith('b'))) throw new Error('The app closed');
+      return remove(names);
+    };
+    await lostIn(who, store, { kind: 'order', inPlace: true });
+    store.queue.remove = remove;
+    await unlock(who, store);
+    const { queue } = await open(store, who.second);
+    expect(await queue.entries()).toHaveLength(8);
+    expect(await sealedWiped(who, store)).toEqual([]);
+    expect(await queue.blob(file.blobHash)).not.toBeNull();
+    expect(await queue.entryNow(page.pageId)).toMatchObject({ failure: { kind: 'refused' } });
+  });
+
+  describe('leave nothing of theirs for what is done next', () => {
+    it('no draft of a publish for the page’s change now', async () => {
+      const who = person();
+      const { store, page, save } = await onePage(who);
+      const before = await open(store, who.first);
+      await before.queue.publish({ page, title: 'Mine', draftHead: newId(RevisionId) });
+      // Its draft on its way as the app closed.
+      const sealer = keptSealer({ identity: who.first, installationId });
+      const publish = (await before.queue.entries()).find((entry) => entry.kind === 'publish')!;
+      const sending = { revisionId: newId(RevisionId) };
+      const name = nameOf(sealer, publish);
+      await store.queue.write(
+        name,
+        sealer.seal(name, utf8(JSON.stringify({ ...publish, sending }))),
+      );
+      await lostIn(who, store);
+      await lostIn(who, store, { kind: 'publish', inPlace: true });
+      const { queue } = await open(store, who.second);
+      await save(queue, 'Typed since', null);
+      await unlock(who, store);
+      expect((await queue.entries()).map(({ kind }) => kind).sort()).toEqual(['page', 'publish']);
+      await queue.discard({ kind: 'publish', id: page.pageId });
+      expect(await queue.entries()).toMatchObject([{ kind: 'page', sending: null, failure: null }]);
+      expect(text(await queue.entryNow(page.pageId))).toBe('Typed since');
+    });
+
+    it('no places of an order for one made again there', async () => {
+      const who = person();
+      const store = memoryKeptStore();
+      const { queue: before } = await open(store, who.first);
+      const [spaceId, parentId, a, c] = [
+        newId(SpaceId),
+        newId(FolderId),
+        newId(PageId),
+        newId(PageId),
+      ];
+      const order = { spaceId, parentId, name: 'Folder' };
+      await before.order({ ...order, positions: [{ nodeId: a, position: null }] });
+      await lostIn(who, store, { kind: 'order', inPlace: true });
+      await unlock(who, store);
+      const { queue } = await open(store, who.second);
+      expect(await queue.entries()).toMatchObject([{ failure: { kind: 'refused' } }]);
+      await queue.order({ ...order, positions: [{ nodeId: c, position: null }] });
+      expect(await queue.entries()).toMatchObject([{ failure: null, positions: { [c]: null } }]);
+      expect(JSON.stringify(await queue.entries())).not.toContain(a);
+    });
+
+    it('no page put in the trash with a folder it never got into', async () => {
+      const who = person();
+      const store = memoryKeptStore();
+      const { queue: before } = await open(store, who.first);
+      const spaceId = newId(SpaceId);
+      const folder = await before.newFolder({
+        spaceId,
+        parentId: null,
+        metadata: newFolderMetadata('Made'),
+      });
+      const move = { spaceId, node: 'page' as const, name: 'Moved', parentId: folder.id };
+      await before.move({ ...move, id: newId(PageId) });
+      await lostIn(who, store, { kind: 'move', inPlace: true });
+      expect(await sealedWiped(who, store)).toHaveLength(2);
+      await unlock(who, store);
+      const { queue } = await open(store, who.second);
+      expect(await queue.entries()).toHaveLength(2);
+      await queue.delete({ spaceId, id: folder.id, node: 'folder', name: 'Made' });
+      expect(await queue.entries()).toEqual([]);
+    });
   });
 
   it('come back once, though the run stopped at any step', async () => {
@@ -349,12 +527,10 @@ describe('changes sealed with wiped keys (#1720)', () => {
     const made = await everyKind(who);
     for (let step = 1; ; step += 1) {
       const store = await copyOf(made.store);
-      // Every change lost, as several unlocks left part way each lose some.
-      while ((await store.queue.list()).some(({ name }) => name.startsWith('e'))) {
-        const before = (await sealedWiped(who, store)).length;
-        await lostIn(who, store).catch(() => {});
-        if ((await sealedWiped(who, store)).length === before) break;
-      }
+      await lostIn(who, store, { kind: 'order', inPlace: true });
+      expect(
+        (await sealedWiped(who, store)).filter(({ name }) => name.startsWith('e')),
+      ).toHaveLength(8);
       const steps = await stepping(
         store,
         (now, when) => {
@@ -365,10 +541,9 @@ describe('changes sealed with wiped keys (#1720)', () => {
       await unlock(who, store);
       const { queue } = await open(store, who.second);
       const now = await queue.entries();
-      expect(
-        now.map(({ failure: _failure, ...entry }) => entry),
-        `stopped at step ${step}`,
-      ).toEqual(made.entries.map(({ failure: _failure, ...entry }) => entry));
+      expect(unstopped(now.map(broughtBack)), `stopped at step ${step}`).toEqual(
+        unstopped(made.entries.map(broughtBack)),
+      );
       expect(await sealedWiped(who, store)).toEqual([]);
       if (steps < step) {
         expect(step).toBeGreaterThan(20);

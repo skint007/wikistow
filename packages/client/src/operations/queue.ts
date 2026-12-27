@@ -559,6 +559,8 @@ export async function sealQueueAgain(
   type Moving = {
     name: string;
     plaintext: Uint8Array;
+    /** As this app reads it, or null if it doesn't. */
+    entry: QueueEntry | null;
     renamed: string;
     files: string[];
     /** What marks the page's bases in doubt (#1199), moved with its entry. */
@@ -649,7 +651,9 @@ export async function sealQueueAgain(
         made = { old: madeName, renamed: madeInNameOf(to, id), kept };
       }
     }
-    moving.push({ name, plaintext, renamed: entryNameOf(to, kind, id), files: named, doubt, made });
+    const entry = parsed.success ? parsed.data : null;
+    const renamed = entryNameOf(to, kind, id);
+    moving.push({ name, plaintext, entry, renamed, files: named, doubt, made });
   }
   // With changes to move and one that couldn't be read, the run stops, and
   // the session keeps nothing there (`sealKeptAgain`), so no change moves
@@ -657,7 +661,7 @@ export async function sealQueueAgain(
   // caller decides what an unreadable change stops.
   if (unread !== null && moving.length > 0) throw unread;
   const moved = new Set<string>();
-  for (const { name, plaintext, renamed, files: named, doubt, made } of moving) {
+  for (const { name, plaintext, entry, renamed, files: named, doubt, made } of moving) {
     // Under `to` before its entry, so the entry never moves without it,
     // with the bases one there already marks, as one an interrupted run
     // copied, or a session under `to` wrote, so none is lost.
@@ -678,9 +682,14 @@ export async function sealQueueAgain(
       // meanwhile, is newer: it stays, and so does this one, as it was.
       const current = await store.queue.read(renamed).catch(() => null);
       const opened = current && to.open(renamed, current);
-      // A copy of it made with wiped keys: this one goes in its place (#1720).
+      // A copy of it made with wiped keys, before any more was typed into
+      // it: this one goes in its place (#1720).
       const copy = current && !opened ? wiped.open(renamed, current) : null;
-      const replaces = copy !== null && sameBytes(copy, plaintext);
+      const copied = copy && parsedEntry(copy);
+      const replaces =
+        copy !== null &&
+        (sameBytes(copy, plaintext) ||
+          (copied !== null && entry !== null && isLater(entry, copied)));
       if (opened && sameBytes(opened, plaintext)) {
         // Its region too, with one kept under `to` since: a session there,
         // or a tab still under `from`, may each have kept another for it.
@@ -753,12 +762,13 @@ export async function sealQueueAgain(
  *
  * What is there now may be newer, so nothing brought back goes on its own:
  * - it comes back stopped, for the person to try again, make again or
- *   discard as any change that stopped. Tried again, it meets what the server has
- *   as any other: as a conflict where a page or folder changed since;
+ *   discard as any change that stopped (`stoppedToLookOver`). Tried again, it
+ *   meets what the server has as any other: as a conflict where a page or
+ *   folder changed since;
  * - while another change of its kind waits for the same page or folder, it
  *   stays where it is, for a later unlock, once that one has gone;
- * - one that waits already, or was saved into since, isn't brought back: its
- *   copy just goes.
+ * - one that waits already, as it was or changed since (`isLater`), isn't
+ *   brought back: its copy just goes.
  *
  * One this app can't parse stays, for a newer app. A read or write that
  * fails stops the run, each change by then either brought back or as it was.
@@ -778,19 +788,19 @@ export async function bringBackWiped(
   },
 ): Promise<void> {
   const names = new Set((await listOrFail(store.queue)).map((item) => item.name));
-  const changes: { name: string; plaintext: Uint8Array; entry: QueueEntry }[] = [];
+  const changes: { name: string; entry: QueueEntry }[] = [];
   for (const name of found) {
     // Gone since, as the original took its place, or sealed again by it.
     const sealed = names.has(name) ? await readListed(store.queue, name) : null;
     const plaintext = sealed && wiped.open(name, sealed);
     const entry = plaintext && parsedEntry(plaintext);
-    if (entry) changes.push({ name, plaintext, entry });
+    if (entry) changes.push({ name, entry });
   }
-  const inPlace = ({ name, entry }: { name: string; entry: QueueEntry }) =>
-    name === entryNameOf(to, entry.kind, entry.id);
-  // Those under their own names first, so another copy of one meets it there.
-  changes.sort((a, b) => Number(inPlace(b)) - Number(inPlace(a)));
-  const lost = new Set(changes.map(({ name }) => name));
+  // The newest of several copies first.
+  const versionOf = (entry: QueueEntry) => (entry.kind === 'page' ? entry.version : 0);
+  changes.sort((a, b) => b.entry.at - a.entry.at || versionOf(b.entry) - versionOf(a.entry));
+  // The items still sealed with wiped keys, by name.
+  const lost = new Map(changes.map(({ name, entry }) => [name, entry]));
   // What `nameOf` names beside a change, wherever it is, opened by whichever key it was sealed with.
   const pieces = async (nameOf: (by: Names) => string) => {
     const read: { name: string; opened: Uint8Array | null }[] = [];
@@ -806,29 +816,31 @@ export async function bringBackWiped(
     await store.queue.write(name, to.seal(name, plaintext));
     names.add(name);
   };
-  for (const { name, plaintext, entry } of changes) {
+  const remove = async (gone: readonly string[]) => {
+    await store.queue.remove(gone);
+    for (const name of gone) names.delete(name);
+  };
+  for (const { name, entry } of changes) {
+    // A later copy went in its place.
+    if (!lost.has(name)) continue;
     const { kind, id } = entry;
     const renamed = entryNameOf(to, kind, id);
-    const stopped = utf8(JSON.stringify(stoppedToLookOver(entry)));
-    // The change waiting under its own name now, which isn't one of those lost.
-    const there = names.has(renamed) && !lost.has(renamed);
-    if (there) {
-      const opened = to.open(renamed, await readListed(store.queue, renamed));
-      const now = opened && parsedEntry(opened);
-      const same =
-        opened !== null &&
-        (sameBytes(opened, plaintext) ||
-          sameBytes(opened, stopped) ||
-          (now?.kind === 'page' &&
-            entry.kind === 'page' &&
-            now.at === entry.at &&
-            now.version >= entry.version));
-      if (same) await store.queue.remove([name]);
-      continue;
+    if (renamed !== name && names.has(renamed)) {
+      const other = lost.get(renamed);
+      if (!other) {
+        // What waits under its own name now.
+        const opened = to.open(renamed, await readListed(store.queue, renamed));
+        const now = opened && parsedEntry(opened);
+        if (now && isLater(now, entry)) await remove([name]);
+        continue;
+      }
+      // Another lost change of the page or folder there comes back first.
+      if (!isLater(entry, other)) continue;
     }
+    const back = stoppedToLookOver(entry);
     // All under `to` before the entry, so the entry never comes back without them.
     const gone = [name];
-    for (const blobHash of new Set(filesOf(entry))) {
+    for (const blobHash of new Set(filesOf(back))) {
       const target = blobNameOf(to, blobHash);
       const copies = await pieces((by) => blobNameOf(by, blobHash));
       // None that opens: it comes back without it, as one damaged.
@@ -863,11 +875,11 @@ export async function bringBackWiped(
         gone.push(...regions.map((region) => region.name).filter((region) => region !== target));
       }
     }
-    await write(renamed, stopped);
+    await write(renamed, utf8(JSON.stringify(back)));
     lost.delete(renamed);
     // In place, where its name was worked out before the keys went.
     const old = gone.filter((each) => each !== renamed);
-    if (old.length > 0) await store.queue.remove(old);
+    if (old.length > 0) await remove(old);
   }
 }
 
@@ -880,15 +892,38 @@ function parsedEntry(plaintext: Uint8Array): QueueEntry | null {
   }
 }
 
+// Whether `now` is the change `before` was copied from, as it was then or changed since.
+const isLater = (now: QueueEntry, before: QueueEntry): boolean =>
+  now.kind === before.kind &&
+  now.id === before.id &&
+  now.at === before.at &&
+  !(now.kind === 'page' && before.kind === 'page' && now.version < before.version);
+
 /**
  * `entry`, brought back (`bringBackWiped`), stopped for the person to look
- * over. A publish is stopped as one whose page changed after Publish was
- * pressed: they publish the page anew.
+ * over, with nothing a later change here would take on from it:
+ * - a publish, stopped as one whose page changed after Publish was pressed,
+ *   lets go of its draft and its try, which the page's change now may not be
+ *   the one it was taken from (`#handOver`); the person publishes the page anew;
+ * - an order lets go of its places, which one made again would add to;
+ * - a folder made offline counts as never sent, so if the server has it
+ *   already, it stays as it is there (`#sendFolder`).
  */
-const stoppedToLookOver = (entry: QueueEntry): QueueEntry =>
-  entry.kind === 'publish'
-    ? { ...entry, failure: PUBLISH_CHANGED }
-    : { ...entry, failure: entry.failure ?? broughtBack(entry) };
+function stoppedToLookOver(entry: QueueEntry): QueueEntry {
+  const failure = entry.failure ?? broughtBack(entry);
+  switch (entry.kind) {
+    case 'publish':
+      return { ...entry, draft: null, draftHead: null, sending: null, failure: PUBLISH_CHANGED };
+    case 'order':
+      return { ...entry, positions: {}, failure };
+    case 'folder': {
+      const { tried: _tried, ...made } = entry;
+      return { ...made, failure };
+    }
+    default:
+      return { ...entry, failure };
+  }
+}
 
 /**
  * Keep under `to` the region `made` moves (`sealQueueAgain`, #1221). With
@@ -2198,6 +2233,7 @@ export class OfflineQueue {
           at === id || (at != null && inside(parents.get(at)));
         const gone = entries.filter((entry) => madeOffline(entry) && inside(entry.id));
         // What was moved into it goes to the trash with it, as it would online.
+        // Not where the move stopped: it is still where the server has it.
         const moved = entries.filter(
           (entry): entry is QueuedMove => entry.kind === 'move' && inside(entry.parentId),
         );
@@ -2207,7 +2243,7 @@ export class OfflineQueue {
         for (const entry of gone) await this.#remove(entry);
         for (const entry of moved) {
           await this.#remove(entry);
-          if (trashed.has(entry.id)) continue;
+          if (entry.failure !== null || trashed.has(entry.id)) continue;
           const { id: movedId, node: movedNode, name: movedName } = entry;
           await this.#write({
             kind: 'delete',
@@ -3191,8 +3227,10 @@ export class OfflineQueue {
         return this.#stop(entry, failure);
       }
       // Made by an earlier request whose answer was lost: renamed since,
-      // the name and look it holds now go too.
-      const now = await this.#entry(folderId);
+      // the name and look it holds now go too. Never tried from here, as one
+      // brought back (#1720), it was made from another copy of this change,
+      // and stays as it is there now.
+      const now = current.tried ? await this.#entry(folderId) : null;
       if (now?.kind === 'folder') {
         const owed = await this.#renameMade(ctx, now);
         if (owed === 'offline') return 'offline';
@@ -4529,7 +4567,7 @@ const broughtBack = (entry: QueueEntry): QueueFailure => ({
       : entry.kind === 'order'
         ? 'It was put in order on this device some time ago, and that was held up until now. Put it in order again if you still want to.'
         : entry.kind === 'delete'
-          ? 'It was deleted on this device some time ago, and that was held up until now. Look at what it holds now before you try it again.'
+          ? 'It was deleted on this device some time ago, but that never went through. Discard keeps it, with what it holds now. Try again moves it to the trash.'
           : 'This change was made on this device some time ago, and was held up until now. Look at what is there now before you try it again.',
 });
 const isRegionMismatch = (error: unknown) =>

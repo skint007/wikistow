@@ -26,5 +26,7 @@ export function releasedSealer(real: DeviceSeal, released: { on: boolean }): Dev
       if (!released.on) real.requireKeys(identity);
     },
     sealOnDevice: (...args) => (released.on ? seal(...args) : real.sealOnDevice(...args)),
+    // It knew nothing of what it lost.
+    openSealedWiped: (...args) => (released.on ? null : real.openSealedWiped(...args)),
   };
 }

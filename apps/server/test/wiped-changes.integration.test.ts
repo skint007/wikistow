@@ -67,6 +67,27 @@ it('wait for the person, and tried again never replace what is newer on the serv
       seen: null,
     });
   }
+  // Made on the server by a request whose answer was lost, and renamed there since.
+  const landed = await before.queue.newFolder({
+    spaceId,
+    parentId: null,
+    metadata: newFolderMetadata('Old name'),
+    tried: true,
+  });
+  const metadata = newFolderMetadata('Old name');
+  await spaces.createFolderAs(ctx, { spaceId, parentId: null, folderId: landed.id, metadata });
+  const nameNow = async () => {
+    const { folders } = await spaces.loadStructure(ctx, spaceId);
+    const found = folders.find(({ id }) => id === landed.id)?.metadata;
+    return { found, name: found?.opened.kind === 'current' && found.opened.metadata.name };
+  };
+  const { found } = await nameNow();
+  await spaces.updateMetadata(ctx, {
+    spaceId,
+    subject: { kind: 'folder', folderId: landed.id },
+    current: found!,
+    changes: { name: 'Newer name' },
+  });
   await before.queue.delete({ spaceId, id: deleted!, node: 'page', name: 'Deleted' });
   await before.queue.move({ spaceId, id: moved!, node: 'page', name: 'Moved', parentId: folder });
 
@@ -99,10 +120,9 @@ it('wait for the person, and tried again never replace what is newer on the serv
     new Map<string, string | undefined>(
       (await queue.entries()).map((entry) => [entry.id, entry.failure?.kind]),
     );
-  const all = [same!, changed!, trashed!, deleted!, moved!].map((id): [string, string] => [
-    id,
-    'refused',
-  ]);
+  const all = [same!, changed!, trashed!, landed.id, deleted!, moved!].map(
+    (id): [string, string] => [id, 'refused'],
+  );
   expect(await waiting()).toEqual(
     new Map<string, string | undefined>([[made.id, undefined], ...all]),
   );
@@ -116,6 +136,7 @@ it('wait for the person, and tried again never replace what is newer on the serv
 
   // Tried again, each meets what the server has as any change does.
   for (const id of [same!, changed!, trashed!]) await queue.retry({ kind: 'page', id });
+  await queue.retry({ kind: 'folder', id: landed.id });
   expect(await queue.send(next)).toBe('sent');
   expect(await waiting()).toEqual(
     new Map([
@@ -139,4 +160,5 @@ it('wait for the person, and tried again never replace what is newer on the serv
   };
   expect(await textOf(same!)).toBe('typed offline');
   expect(await textOf(changed!)).toBe('newer words');
+  expect((await nameNow()).name).toBe('Newer name');
 });

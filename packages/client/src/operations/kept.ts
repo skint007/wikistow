@@ -401,7 +401,8 @@ export async function sealKeptAgain(
       if (strict && !(error instanceof KeptReadFailed)) await startAgain();
       throw error;
     }
-    if (found.size > 0) {
+    // Not beside a change that couldn't be read, which may be the original of one found.
+    if (found.size > 0 && unread.size === 0) {
       const earlier = retired.map((key) => keptSealer({ identity: key, installationId }));
       // One that fails stops nothing: what is left is found at the next unlock.
       await store
