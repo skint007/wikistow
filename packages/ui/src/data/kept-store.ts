@@ -795,8 +795,13 @@ const SIGNED_OUT = 'signed-out';
 // Someone else signed in: with the tab that says so, and their account.
 const SIGNED_IN = 'signed-in';
 
+// The channel this tab hears the others on, which never hears what is posted on it.
+let hearing: BroadcastChannel | null = null;
+
+/** Tell the browser's other tabs, and not this one: every other channel object hears it, here too. */
 function tellTabs(message: string): void {
   if (desktop || typeof BroadcastChannel === 'undefined') return;
+  if (hearing) return hearing.postMessage(message);
   const channel = new BroadcastChannel(DATABASE);
   channel.postMessage(message);
   channel.close();
@@ -863,6 +868,7 @@ export function onSignedOutElsewhere(
 ): () => void {
   if (desktop || typeof BroadcastChannel === 'undefined') return () => {};
   const channel = new BroadcastChannel(DATABASE);
+  hearing = channel;
   channel.onmessage = (event) => {
     if (event.data === SIGNED_OUT) {
       signOuts += 1;
@@ -880,5 +886,8 @@ export function onSignedOutElsewhere(
       if (accountId && tab !== THIS_TAB) signedIn(accountId);
     }
   };
-  return () => channel.close();
+  return () => {
+    if (hearing === channel) hearing = null;
+    channel.close();
+  };
 }

@@ -10,7 +10,7 @@ import { Field } from '@/components/form/field';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { safeRedirect } from '@/lib/redirect';
-import { api, installationQuery, meQuery } from '../api';
+import { api, installationQuery, signedInHere } from '../api';
 import { authClient } from '../auth/client';
 import { errorMessage, unwrap } from '../errors';
 import { useT } from '../i18n';
@@ -45,7 +45,7 @@ function Setup() {
       // The address counts as verified, so the account signs in at once.
       unwrap(await authClient.signIn.email({ email, password }));
       await queryClient.invalidateQueries({ queryKey: installationQuery.queryKey });
-      await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+      await signedInHere(queryClient);
       await navigate({ to: safeRedirect(next) });
     } catch (caught) {
       setError(errorMessage(caught));
