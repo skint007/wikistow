@@ -49,7 +49,13 @@ export class Connection {
   #listeners = new Set<() => void>();
   #probe: (() => Promise<boolean>) | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
-  #checking: Promise<boolean> | null = null;
+  #checking: Promise<void> | null = null;
+  // Asks only whether the server is there, changing nothing (`#doubted`).
+  #answers: (() => Promise<boolean>) | null = null;
+  // The turn in which the server is asked so now, if it is.
+  #doubting: number | null = null;
+  // How many answers were heard.
+  #answered = 0;
   // What asks again for requests that failed by themselves, and when.
   #askAgain = new Set<() => void>();
   #againTimer: ReturnType<typeof setTimeout> | null = null;
@@ -87,6 +93,7 @@ export class Connection {
   heard(since?: number): boolean {
     if (since !== undefined && since !== this.#turns) return false;
     this.#heardAt = new Date();
+    this.#answered += 1;
     if (this.#state.online) return true;
     this.#turns += 1;
     this.#stopProbing();
@@ -116,23 +123,22 @@ export class Connection {
    * How to ask the server whether it answers: true if it did. The probe
    * says it heard the server itself (`heard`), the moment the answer comes:
    * this doesn't say so again later, after the connection may have gone.
+   * `answers` only says whether the server is there, for a request that got
+   * a 5xx while online (`#doubted`): without it, a 5xx is no answer.
    */
-  setProbe(probe: () => Promise<boolean>): void {
+  setProbe(probe: () => Promise<boolean>, answers?: () => Promise<boolean>): void {
     this.#probe = probe;
+    this.#answers = answers ?? null;
     if (!this.#state.online) this.#startProbing();
   }
 
   /** Offline, ask the server now, as when the person comes back or asks to try again. */
   check(): Promise<void> {
     if (this.#state.online || !this.#probe || this.#stopped) return Promise.resolve();
-    return this.#ask(this.#probe).then(() => {});
-  }
-
-  /** Whether the server answers, one question at a time. */
-  #ask(probe: () => Promise<boolean>): Promise<boolean> {
+    const probe = this.#probe;
     this.#checking ??= probe()
-      // Not for want of an answer, which it gives as false.
-      .catch(() => true)
+      .then(() => {})
+      .catch(() => {})
       .finally(() => {
         this.#checking = null;
       });
@@ -141,17 +147,33 @@ export class Connection {
 
   /**
    * A request got a 5xx: the server may be down behind a proxy, or that
-   * request alone fails. The server is asked: with no answer the app is
-   * offline; else it stays online, and what failed is asked for again
-   * later (`onAskAgain`). Going offline for it would bring the app back at
-   * the next answer, which loads everything again, this request among it,
-   * without end (#1688).
+   * request alone fails. The server is asked, once for all that fail
+   * meanwhile: with no answer the app is offline; else it stays online, and
+   * what failed is asked for again later (`onAskAgain`). Going offline for
+   * it would bring the app back at the next answer, which loads everything
+   * again, this request among it, without end (#1688).
    */
   async #doubted(since: number): Promise<void> {
     if (since !== this.#turns || !this.#state.online || this.#stopped) return;
-    if (!this.#probe) return this.lost(since);
-    if (!(await this.#ask(this.#probe))) return this.lost(since);
-    if (since === this.#turns) this.#askLater();
+    if (!this.#answers) return this.lost(since);
+    if (this.#doubting === since) return;
+    this.#doubting = since;
+    try {
+      for (let tries = 1; ; tries += 1) {
+        const before = this.#answered;
+        const answered = await this.#answers().catch(() => false);
+        // The app went or came back meanwhile: this says nothing of now.
+        if (since !== this.#turns || this.#stopped) return;
+        if (answered) {
+          this.heard(since);
+          return this.#askLater();
+        }
+        // Something else was answered since it was asked: asked once more.
+        if (before === this.#answered || tries === 2) return this.lost(since);
+      }
+    } finally {
+      if (this.#doubting === since) this.#doubting = null;
+    }
   }
 
   /**

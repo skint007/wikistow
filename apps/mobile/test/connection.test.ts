@@ -208,11 +208,12 @@ describe('requests that fail while the server answers others (#1688)', () => {
       })();
     };
     // The account check, which nothing watches.
+    const answers = async () => (await server('https://w.example/api/me')).ok;
     connection.setProbe(async () => {
-      const answered = (await server('https://w.example/api/me')).ok;
+      const answered = await answers();
       if (answered) connection.heard();
       return answered;
-    });
+    }, answers);
     connection.subscribe(() => {
       turns.push(connection.get().online);
       load();
@@ -294,22 +295,81 @@ describe('requests that fail while the server answers others (#1688)', () => {
     connection.stop();
   });
 
-  it('asks nothing for a failure from before the app last came back', async () => {
-    let asked = 0;
+  /** A connection whose request and questions of the server are answered when told. */
+  function told() {
     const connection = new Connection();
-    connection.setProbe(async () => ((asked += 1), true));
-    let answer = (_status: number) => {};
-    const sent = connection.watch(
+    const questions: ((answered: boolean) => void)[] = [];
+    connection.setProbe(
+      async () => false,
+      () => new Promise((resolve) => questions.push(resolve)),
+    );
+    const requests: ((status: number) => void)[] = [];
+    const send = connection.watch(
       () =>
         new Promise((resolve) => {
-          answer = (status) => resolve(Response.json({}, { status }));
+          requests.push((status) => resolve(Response.json({}, { status })));
         }),
-    )('https://w.example/api/spaces');
+    );
+    return {
+      connection,
+      questions,
+      requests,
+      ask: () => void send('https://w.example/api/spaces'),
+      settled: () => new Promise((resolve) => setTimeout(resolve, 0)),
+    };
+  }
+
+  it('asks nothing for a failure from before the app last came back, and once for later ones', async () => {
+    const { connection, questions, requests, ask, settled } = told();
+    ask();
     connection.lost();
     connection.heard();
-    answer(502);
-    await sent;
-    expect(asked).toBe(0);
+    requests[0]!(502);
+    await settled();
+    expect(questions).toHaveLength(0);
+    ask();
+    ask();
+    requests[1]!(502);
+    requests[2]!(502);
+    await settled();
+    expect(questions).toHaveLength(1);
+    connection.stop();
+  });
+
+  it('takes no answer to a question from before it went offline or came back', async () => {
+    const { connection, questions, requests, ask, settled } = told();
+    ask();
+    requests[0]!(502);
+    await settled();
+    // Another request gets no answer at all.
+    connection.lost();
+    questions[0]!(true);
+    await settled();
+    expect(connection.get().online).toBe(false);
+    connection.heard();
+    ask();
+    requests[1]!(502);
+    await settled();
+    // Asked anew, not joined to the one before.
+    expect(questions).toHaveLength(2);
+    questions[1]!(false);
+    await settled();
+    expect(connection.get().online).toBe(false);
+    connection.stop();
+  });
+
+  it('asks once more where something else was answered meanwhile', async () => {
+    const { connection, questions, requests, ask, settled } = told();
+    ask();
+    requests[0]!(502);
+    await settled();
+    connection.heard();
+    questions[0]!(false);
+    await settled();
+    expect(connection.get().online).toBe(true);
+    questions[1]!(true);
+    await settled();
+    expect(connection.get().online).toBe(true);
     connection.stop();
   });
 });
