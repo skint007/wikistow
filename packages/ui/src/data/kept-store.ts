@@ -666,7 +666,7 @@ export async function changeKeptMe(
   await whileKeptBy(accountId, async () => {
     const { store } = await keptStore();
     const me = await keptUnlock(store).me();
-    if (me?.account.id === accountId) await keptUnlock(store).keepMe(change(me));
+    if (me) await keptUnlock(store).keepMe(change(me));
   }).catch(() => {});
 }
 
@@ -677,49 +677,55 @@ let keptAnswer: string | null = null;
  * offline, once what's kept is this account's (`keptFor`). An answer read
  * before a sign-out, in this tab or another, isn't kept (#929, #951).
  * Failing only means an older answer stays.
+ *
+ * Null is the server saying there is no session: a start with no answer goes
+ * no further than sign-in, rather than on offline. Everything else kept
+ * stays, sealed, for the same account's next sign-in (decision 10). What
+ * someone else's session kept meanwhile stays too (#1709).
+ *
+ * It answers with what to go by, which is `me` but for a vault registered in
+ * another tab since the read began: the answer is from before that, and the
+ * one kept has it (#1710).
  */
-export async function meKeeper(): Promise<(me: MeAnswer) => Promise<void>> {
+export async function meKeeper(): Promise<
+  <T extends MeAnswer | null>(me: T) => Promise<T | MeAnswer>
+> {
   // Counted before whose what's kept is read, so a sign-out during the read
   // counts. Read in turn, so never halfway through another account's keep
   // or a sign-out's delete.
   const known = signOuts;
-  const id = await accountTurn(keptAccountId).catch(() => null);
+  const vaultKept = async () =>
+    (await keptUnlock((await keptStore()).store).me())?.identity ?? null;
+  const [id, vault] = await accountTurn(async () => {
+    const id = await keptAccountId();
+    return [id, id === null ? null : await vaultKept()] as const;
+  }).catch(() => [null, null] as const);
   const seen: Seen = { id, signOuts: known };
   return async (me) => {
+    if (!me) {
+      keptAnswer = null;
+      await accountTurn(async () => {
+        if (id === null || (await keptAccountId()) !== id) return;
+        await keptUnlock((await keptStore()).store).forgetMe();
+      }).catch(() => {});
+      return me;
+    }
     seenWith.set(me.account, seen);
-    const json = JSON.stringify(me);
-    if (json === keptAnswer) return;
+    // One without a vault is looked at again, as another tab may have registered it.
+    if (me.identity && JSON.stringify(me) === keptAnswer) return me;
+    let now: MeAnswer = me;
     try {
       await keepIfStill(me.account, async (store, kept) => {
         await noteAccount(store, me.account, kept);
-        // An account's vault stays: an answer without one, where the one kept
-        // has it, is from before it was registered (#1710).
-        const last = me.identity ? null : await keptUnlock(store).me();
-        const identity = last?.account.id === me.account.id ? last.identity : null;
-        await keptUnlock(store).keepMe(identity ? { ...me, identity } : me);
-        keptAnswer = json;
+        if (!me.identity && !vault) now = { ...me, identity: await vaultKept() };
+        await keptUnlock(store).keepMe(now);
+        keptAnswer = JSON.stringify(now);
       });
     } catch {
       // Kept at the next answer.
     }
+    return now;
   };
-}
-
-/**
- * The server says there is no session: a start with no answer goes no
- * further than sign-in, rather than on offline. Everything else kept
- * stays, sealed, for the same account's next sign-in (decision 10).
- */
-export async function forgetKeptMe(): Promise<void> {
-  keptAnswer = null;
-  try {
-    if (!(await keptHere())) return;
-    const { store } = await keptStore();
-    // In turn, so a change to it under way (`changeKeptMe`) doesn't put it back.
-    await accountTurn(() => keptUnlock(store).forgetMe());
-  } catch {
-    // Nothing kept to forget.
-  }
 }
 
 /**
@@ -799,11 +805,12 @@ function tellTabs(message: string): void {
 /**
  * Do `work`, which keeps something of `accountId`'s for unlocking offline,
  * only while what's kept is theirs: once someone else has signed in, or they
- * signed out, it would be kept over the next person's (#1709).
+ * signed out, it would be kept over the next person's (#1709). Nor where
+ * whose it is can't be read.
  */
 export function whileKeptBy(accountId: string, work: () => Promise<void>): Promise<void> {
   return accountTurn(async () => {
-    if ((await keptAccountId()) === accountId) await work();
+    if ((await keptAccountId().catch(() => null)) === accountId) await work();
   });
 }
 

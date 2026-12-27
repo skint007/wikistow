@@ -7,6 +7,7 @@ import {
   prepareVault,
   recoveryGroups,
   registerVault,
+  sameKeys,
   spaceOperations,
   type PreparedVault,
 } from '@wikistow/client';
@@ -111,8 +112,9 @@ function Setup() {
   // The account has a vault by now, and not this one: registered in another
   // tab, or here before this page was left and opened again. Another never
   // registers, so its recovery key would open nothing (#1710).
-  const made = me?.identity?.id;
-  const another = made !== undefined && made !== prepared?.vault.identity.public.id;
+  // Nor does the one shown, once its keys were replaced.
+  const made = me?.identity;
+  const another = !!made && !(prepared && sameKeys(made, prepared.vault.identity.public));
   useEffect(() => {
     if (another) void navigate({ to: '/vault/unlock' });
   }, [another, navigate]);

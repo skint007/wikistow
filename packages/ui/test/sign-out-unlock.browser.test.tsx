@@ -720,8 +720,9 @@ it('takes no answer from before the vault was registered for there being none (#
     await answered;
     return Response.json(me);
   });
-  const { container, readAgain } = await setUpTo(me, asked);
-  const read = readAgain();
+  const { container, identity, readAgain } = await setUpTo(me, asked);
+  // Given up once the vault is registered.
+  const read = readAgain().catch(() => {});
   await expect.poll(() => asked.mock.calls.length).toBe(1);
   pages.beforeSession = async () => {
     throw new Error('No session');
@@ -729,7 +730,8 @@ it('takes no answer from before the vault was registered for there being none (#
   await submit(container);
   await expect.poll(() => container.textContent).toContain('No session');
   answer();
-  expect((await read)?.identity).not.toBeNull();
+  await read;
+  expect(identity()).not.toBeNull();
   expect((await keptMe())?.identity).not.toBeNull();
 });
 
@@ -737,15 +739,15 @@ it('notes no vault in the answer kept for someone signed in since (#1710)', asyn
   const me = newPerson();
   const alex = { ...ME, account: { ...ME.account, id: ALEX, name: 'Alex' } };
   const { container, readAgain } = await setUpTo(me, async () => Response.json(alex));
-  pages.register.mockImplementationOnce(async () => (await meKeeper())(alex));
+  pages.register.mockImplementationOnce(async () => {
+    const keep = await meKeeper();
+    await keep(alex);
+  });
   await submit(container);
   await expect.poll(() => pages.register.mock.calls.length).toBe(1);
   await expect.poll(() => container.querySelector('button[type=submit]:disabled')).toBeNull();
   expect(await keptMe()).toEqual(alex);
   expect((await readAgain())?.identity).toBeNull();
-  // Their own, once they are back, though the answer is from before it.
-  vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json(me));
-  expect((await readAgain())?.identity).not.toBeNull();
 });
 
 it('takes no answer from before for there being none as it waits to be kept (#1710)', async () => {
@@ -764,14 +766,19 @@ it('takes no answer from before for there being none as it waits to be kept (#17
     return Response.json({ ...me, account: { ...me.account, language: 'de' } });
   });
   cleanups.push(() => go());
-  const read = readAgain();
+  // Given up once the vault is registered.
+  const read = readAgain().catch(() => {});
   await expect.poll(() => waits.mock.calls.length).toBe(1);
   await submit(container);
   await expect.poll(identity).not.toBeNull();
-  // Every check after it is answered at once.
-  vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json(me));
+  // No later check is answered.
+  vi.mocked(globalThis.fetch).mockImplementation(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  cleanups.push(() => connection.heard());
   go();
-  expect((await read)?.identity).not.toBeNull();
+  await read;
+  expect(identity()).not.toBeNull();
   // The vault is noted there in the next turn.
   await expect.poll(async () => (await keptMe())?.identity ?? null).not.toBeNull();
 });
@@ -791,5 +798,27 @@ it.each([
       identity: { id: '018f3f0a-0000-7000-8000-000000000003' },
     } as never);
   });
+  await expect.poll(() => container.textContent).toContain('Unlock page');
+});
+
+it('leaves setup once the keys of the vault it made were replaced (#1710)', async () => {
+  // Its session didn’t start, so the page shows the recovery key still.
+  const { container, queries } = await mount(Setup.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  const made = (keyVersion: number) => ({
+    id: '018f3f0a-0000-7000-8000-000000000002',
+    kind: 'human' as const,
+    keyVersion,
+    boxPublicKey: (keyVersion === 1 ? 'A' : 'B').repeat(43),
+    signPublicKey: (keyVersion === 1 ? 'A' : 'B').repeat(43),
+  });
+  const read = (keyVersion: number) =>
+    act(async () => {
+      queries.setQueryData(meQuery.queryKey, { ...ME, identity: made(keyVersion) } as never);
+    });
+  await read(1);
+  expect(container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  await read(2);
   await expect.poll(() => container.textContent).toContain('Unlock page');
 });

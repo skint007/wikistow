@@ -14,8 +14,9 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
-import { changeKeptMe, forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
+import { changeKeptMe, keptMe, meKeeper } from './data/kept-store';
 import { signedInAs } from './vault/account-switch';
+import { vaultStore } from './vault/store';
 
 // How long a read waits for the answer's headers, and then for each part of
 // its body, before it counts as no answer (ADR 0009, decision 4): a home
@@ -221,31 +222,9 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
   return null;
 }
 
-// The vaults this tab registered, by account.
-const vaultsMade = new Map<string, NonNullable<MeAnswer['identity']>>();
-
-/**
- * `me` with its vault, if this tab registered one since: the answer may be
- * from before, still on its way as it was registered, or the one kept.
- */
-const withVaultMade = (me: MeAnswer): MeAnswer =>
-  me.identity ? me : { ...me, identity: vaultsMade.get(me.account.id) ?? null };
-
-/**
- * Note at once that `accountId`'s vault is registered, whatever happens
- * next: in what the app last heard of that account, in every answer to come,
- * and in the one kept for going on offline. The app would lead back to setup
- * otherwise, and a second vault never registers, so its recovery key would
- * open nothing (#1686, #1710). Another account's answers stay as they are.
- */
-export async function noteVaultMade(
-  queryClient: QueryClient,
-  { accountId, identity }: Pick<UnlockedVault, 'accountId' | 'identity'>,
-): Promise<void> {
-  vaultsMade.set(accountId, identity.public);
-  queryClient.setQueryData(meQuery.queryKey, (me) => me && withVaultMade(me));
-  await changeKeptMe(accountId, withVaultMade);
-}
+// How many times who is signed in was asked. An answer to any but the last is
+// from before what asked again, such as someone else signing in (#1709).
+let asked = 0;
 
 /**
  * The signed-in account, or null when there is no usable session (signed
@@ -262,26 +241,63 @@ export const meQuery = queryOptions({
   queryFn: async (): Promise<MeAnswer | null> => {
     // Before the read, so a sign-out while it's under way refuses its answer
     // (#929, #951).
+    const asking = ++asked;
+    const last = () => asking === asked;
     const keep = await meKeeper();
     try {
       const me = await api.call(accountRoutes.me);
+      if (!last()) return me;
       signedInAs(me.account.id);
-      await keep(me);
-      // Last, as one may be registered while the answer is on its way, or waits to be kept.
-      return withVaultMade(me);
+      return await keep(me);
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        await forgetKeptMe();
+        if (last()) await keep(null);
         return null;
       }
       const kept = noAnswer(error) ? await keptMe() : null;
       if (!kept) throw error;
-      signedInAs(kept.account.id);
-      return withVaultMade(kept);
+      if (last()) signedInAs(kept.account.id);
+      return kept;
     }
   },
   staleTime: 30_000,
 });
+
+/**
+ * Note at once that `accountId`'s vault is registered, whatever happens
+ * next: in the app's last answer of who is signed in, and in the one kept
+ * for going on offline. The app would lead back to setup otherwise, and a
+ * second vault never registers, so its recovery key would open nothing
+ * (#1686, #1710). A check under way is from before, so it is given up.
+ * Another account's answers stay as they are.
+ */
+export async function noteVaultMade(
+  queryClient: QueryClient,
+  { accountId, identity }: Pick<UnlockedVault, 'accountId' | 'identity'>,
+): Promise<void> {
+  const noted = (me: MeAnswer): MeAnswer =>
+    me.account.id === accountId && !me.identity ? { ...me, identity: identity.public } : me;
+  asked += 1;
+  await queryClient.cancelQueries({ queryKey: meQuery.queryKey });
+  queryClient.setQueryData(meQuery.queryKey, (me) => me && noted(me));
+  await changeKeptMe(accountId, noted);
+}
+
+/**
+ * After a sign-in here, before anything asks who that was: it may be someone
+ * else than the last, whose vault is still open where the page was never
+ * loaded again. That locks, and neither the last answer nor the one kept
+ * stands in for the server's if it can't be read now (#1709). The same
+ * person's vault opens again by the unlock their tab keeps.
+ */
+export async function signedInHere(queryClient: QueryClient): Promise<void> {
+  asked += 1;
+  vaultStore.lock({ forget: false });
+  await (
+    await meKeeper()
+  )(null);
+  await queryClient.resetQueries({ queryKey: meQuery.queryKey });
+}
 
 /**
  * `fetch` for a change stream (`watchTreeChanges`, `watchCommentChanges`).
