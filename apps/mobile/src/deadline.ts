@@ -119,26 +119,13 @@ class Waiting {
     if (!this.#over) this.#link?.lost(this.#since);
   }
 
-  /**
-   * Nothing more is told of this request: a proxy's page told already, by
-   * its headers, that the server is down, and its body says nothing more.
-   */
+  /** Nothing more is told of this request: a 5xx, whose body says nothing of the server. */
   mute() {
     this.#link = undefined;
   }
 
-  /**
-   * No part of the answer says the server is there: a 5xx, whose body the
-   * client library then reads, as a gateway's JSON error may be no answer.
-   */
-  deaf() {
-    this.#deaf = true;
-  }
-  #deaf = false;
-
   /** A part of the answer came: the server is there. */
   heard() {
-    if (this.#deaf) return;
     if (this.#link?.heard(this.#since)) this.#since = this.#link.now();
   }
 
@@ -199,13 +186,9 @@ export function answerWithin(
       waiting.end();
       throw error;
     }
-    // A proxy's page for a server that is down says nothing of the server:
-    // only WikiStow's own answers, and its own JSON errors, are heard.
-    const own =
-      response.status < 500 ||
-      (response.headers.get('content-type')?.includes('application/json') ?? false);
-    if (!own) waiting.mute();
-    if (response.status >= 500) waiting.deaf();
+    // A 5xx's body says nothing of the server, WikiStow's own JSON error or a
+    // proxy's page: the server was asked as its headers came (`Connection`).
+    if (response.status >= 500) waiting.mute();
     const source = NO_BODY.has(response.status) ? null : response.body;
     if (!source || typeof source.getReader !== 'function') {
       waiting.end();

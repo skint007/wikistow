@@ -76,6 +76,10 @@ export function SpaceHome({ navigation, route }: Props) {
   const [unsure, setUnsure] = useState(false);
   const reload = useRef(lists.reload);
   reload.current = lists.reload;
+  // Whether the lists were loaded again for it, and lack it still, as where
+  // that failed and what's kept stood in: then Try again, not without end.
+  const reloaded = useRef(false);
+  if (found) reloaded.current = false;
   useEffect(() => {
     if (!missing || !online) return;
     let left = false;
@@ -88,7 +92,11 @@ export function SpaceHome({ navigation, route }: Props) {
     }).then(
       (listed) => {
         if (left) return;
-        if (listed) return reload.current();
+        if (listed) {
+          if (reloaded.current) return setUnsure(true);
+          reloaded.current = true;
+          return reload.current();
+        }
         forgetPlace(tools, { spaceId, folderId });
         leaveRoute(navigation, route.key);
       },

@@ -337,18 +337,8 @@ describe('reading what the phone kept', () => {
     expect([read, asked]).toEqual(['kept', 0]);
   });
 
-  it('reads what’s kept when the server doesn’t answer, and says the connection was lost', async () => {
-    let lost = 0;
-    expect(
-      await orKept(
-        true,
-        noAnswer,
-        () => 'kept',
-        lib,
-        () => (lost += 1),
-      ),
-    ).toBe('kept');
-    expect(lost).toBe(1);
+  it('reads what’s kept when the server doesn’t answer', async () => {
+    expect(await orKept(true, noAnswer, () => 'kept', lib)).toBe('kept');
   });
 
   it('reads what’s kept when WikiStow fails with a 5xx of its own', async () => {
@@ -357,29 +347,11 @@ describe('reading what the phone kept', () => {
   });
 
   it('reads nothing kept for a request the app gave up itself, as at Lock', async () => {
-    let lost = 0;
-    const locked = () =>
-      Promise.reject(
-        new ApiError(
-          0,
-          'network',
-          'No answer',
-          {},
-          { cause: new DOMException('Locked', 'AbortError') },
-        ),
-      );
-    await expect(
-      orKept(
-        true,
-        locked,
-        () => 'kept',
-        lib,
-        () => (lost += 1),
-      ),
-    ).rejects.toMatchObject({
+    const cause = new DOMException('Locked', 'AbortError');
+    const locked = () => Promise.reject(new ApiError(0, 'network', 'No answer', {}, { cause }));
+    await expect(orKept(true, locked, () => 'kept', lib)).rejects.toMatchObject({
       code: 'network',
     });
-    expect(lost).toBe(0);
   });
 
   it('keeps the server’s failure when nothing is kept, or the server refused', async () => {

@@ -542,15 +542,6 @@ async function askingFirst(connection: Connection, load: () => void) {
   load();
 }
 
-/**
- * Says the connection was lost, as it stood when the read began: a read
- * from before the app came back online says nothing of the server now.
- */
-const lostSince = (connection: Connection) => {
-  const since = connection.now();
-  return () => connection.lost(since);
-};
-
 /** `askingFirst`, and whether it is asking: a pull's spinner stays while the server is asked. */
 export function useAskingFirst(connection: Connection) {
   const [asking, setAsking] = useState(false);
@@ -762,7 +753,6 @@ export const spacesOptions = (tools: PagesTools, queries: QueryClient) => ({
       () => spacesMakingPersonal(tools, queries),
       () => tools.library.keptSpaceList(tools.ctx).spaces,
       tools.library,
-      lostSince(tools.connection),
     ),
 });
 
@@ -775,7 +765,6 @@ export const sharedOptions = (tools: PagesTools) => ({
       () => tools.library.sharedWithMe(tools.ctx),
       () => tools.library.keptSpaceList(tools.ctx).shared,
       tools.library,
-      lostSince(tools.connection),
     ),
 });
 
@@ -801,13 +790,7 @@ function titledTree(tools: PagesTools, spaceId: SpaceId) {
       // refusals follow this tree (#1354, `followTrees`).
       const read: ServedTree = { asked: 0, served: false };
       try {
-        const tree = await spaceTree(
-          tools,
-          spaceId,
-          live(tools),
-          lostSince(tools.connection),
-          read,
-        );
+        const tree = await spaceTree(tools, spaceId, live(tools), read);
         if (read.served) noteAsked(tree, read.asked);
         return tree;
       } catch (error) {
@@ -862,7 +845,6 @@ async function servedTree(
     },
     () => tools.library.keptTree(tools.ctx, spaceId),
     tools.library,
-    lostSince(tools.connection),
   );
   return { tree, fromServer };
 }
@@ -1420,7 +1402,6 @@ export async function pageInfo(
         return library.keptPageInfo(ctx, pageId);
       },
       library,
-      lostSince(tools.connection),
     );
     at = tick();
   } catch (error) {

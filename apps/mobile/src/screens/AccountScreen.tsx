@@ -299,11 +299,18 @@ export function AccountScreen({
   useEffect(() => {
     void ask(false);
     // Offline, the server is asked again every 30 seconds.
-    connection.setProbe(() => ask(true));
+    connection.setProbe(
+      () => ask(true),
+      // Of the server alone: nothing shown changes by it (#1688).
+      async () => {
+        const found = await whoAmI(session, send);
+        return found.state !== 'unreachable' || found.answered === true;
+      },
+    );
     // The session may have been ended from another device since the app was
     // last looked at, or the server be back.
     return onReturn(() => void ask(true));
-  }, [ask, onReturn, connection]);
+  }, [ask, onReturn, connection, session, send]);
 
   const signOut = () => {
     setLeaving(true);
