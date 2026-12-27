@@ -145,12 +145,18 @@ export async function writePositions(
     writes,
     offline,
     waiting,
+    taken,
+    keyOf,
   }: {
     tree: Tree;
     spaceId: SpaceId;
     parentId: FolderId | null;
     writes: readonly PositionWrite[];
     offline: boolean;
+    /** Told how many of `writes`, from the first, the server has taken by now. */
+    taken?: (count: number) => void;
+    /** The key each request goes with, for one sent again after a lost answer to be done once. */
+    keyOf?: (positions: readonly PositionWrite[]) => string;
   } & Waits,
 ) {
   if (writes.length === 0) return;
@@ -161,11 +167,14 @@ export async function writePositions(
   if (!offline && !waits) {
     await orderOperations.refusePlacing(ctx, { spaceId, parentId, positions: writes });
     for (let i = 0; i < writes.length; i += BATCH) {
+      const positions = writes.slice(i, i + BATCH);
       await orderOperations.arrange(ctx, {
         spaceId,
         parentId,
-        positions: writes.slice(i, i + BATCH),
+        positions,
+        ...(keyOf && { idempotencyKey: keyOf(positions) }),
       });
+      taken?.(Math.min(i + BATCH, writes.length));
     }
     return;
   }

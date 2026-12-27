@@ -231,6 +231,19 @@ describe('answerWithin', () => {
     expect(heard).toBe(0);
   });
 
+  it('nor in one that stalls, as its headers told already (#1688)', async () => {
+    let silent = 0;
+    const gateway = server({ status: 502, parts: [{ after: 3 * WAIT, text: '{}' }] });
+    const answer = await answerWithin(
+      gateway.send,
+      WAIT,
+      undefined,
+      losing(() => (silent += 1)),
+    )('https://w');
+    await expect(answer.text()).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(silent).toBe(0);
+  });
+
   it('gives up even where the phone’s fetch ignores the signal', async () => {
     const late = server({ deaf: true, headersAfter: 3 * WAIT });
     await expect(

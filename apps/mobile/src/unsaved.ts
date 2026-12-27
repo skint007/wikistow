@@ -51,8 +51,10 @@ export function workAdded(): void {
  * Each work settled, again while more began meanwhile, as a page opened
  * and ticked while another's save ran; whether some is still unsaved.
  */
-async function settleWork(): Promise<boolean> {
+async function settleWork(wanted: Wanted): Promise<boolean> {
   for (;;) {
+    // Not the next session's.
+    if (!wanted()) return false;
     const at = begun;
     await Promise.allSettled(settling.map((work) => work.settle()));
     if (begun === at) return settling.some((work) => work.unsaved());
@@ -80,19 +82,31 @@ export async function saveEditorsOf(pageId: string): Promise<boolean> {
   await Promise.all(editors.map((editor) => editor.settle()));
   const unsaved = editors.some((editor) => editor.unsaved());
   // Saving held each editor; it takes edits again, unless a lock or sign-out
-  // holds it now, which decides for itself whether it stays.
-  if (leaving === 0) for (const editor of editors) if (open.includes(editor)) editor.resume();
+  // holds it now, which decides for itself whether it stays, or its text is
+  // being kept for the person to copy, and it closes.
+  if (![...leaving].some((wanted) => wanted()))
+    for (const editor of editors)
+      if (open.includes(editor) && !rescues.has(editor)) editor.resume();
   return unsaved;
 }
 
-/** Lock and sign-out settling the editors now (`settleEdits`, `keepEditsBeforeLock`). */
-let leaving = 0;
-async function whileLeaving<T>(work: () => Promise<T>): Promise<T> {
-  leaving += 1;
+/**
+ * Whether a lock or sign-out is still wanted: false once the session it is
+ * for is locked or over. The editors open by then may be the next
+ * session's, so it touches none and asks nothing (#1685).
+ */
+export type Wanted = () => boolean;
+
+/** Lock and sign-out settling the editors now (`settleEdits`, `keepEditsBeforeLock`), each by its `Wanted`. */
+const leaving = new Set<Wanted>();
+async function whileLeaving<T>(wanted: Wanted, work: () => Promise<T>): Promise<T> {
+  // Its own, as two may give the same.
+  const mine = () => wanted();
+  leaving.add(mine);
   try {
     return await work();
   } finally {
-    leaving -= 1;
+    leaving.delete(mine);
   }
 }
 
@@ -101,16 +115,19 @@ async function whileLeaving<T>(work: () => Promise<T>): Promise<T> {
  * it holds is saved if it can be, and if some still isn't, `ask` says
  * whether to go on and lose it. True to go on. False, without asking, if
  * the server ended the session meanwhile: its sign-out goes on instead,
- * keeping what wasn't saved (`rescueEdits`).
+ * keeping what wasn't saved (`rescueEdits`). False too, without asking, once
+ * it isn't `wanted`.
  */
 export function settleEdits(
+  wanted: Wanted,
   ask: () => Promise<boolean>,
   andThen?: () => Promise<boolean>,
 ): Promise<boolean> {
-  return whileLeaving(() => settleEditsNow(ask, andThen));
+  return whileLeaving(wanted, () => settleEditsNow(wanted, ask, andThen));
 }
 
 async function settleEditsNow(
+  wanted: Wanted,
   ask: () => Promise<boolean>,
   /**
    * Asked last, before anything is dropped, as signing out asks of changes
@@ -118,12 +135,18 @@ async function settleEditsNow(
    */
   andThen: () => Promise<boolean> = async () => true,
 ): Promise<boolean> {
-  const workUnsaved = await settleWork();
+  const workUnsaved = await settleWork(wanted);
+  if (!wanted()) return false;
   const editors = open;
-  if (editors.length === 0) return (workUnsaved ? await ask() : true) && andThen();
+  if (editors.length === 0) {
+    const go = workUnsaved ? await ask() : true;
+    // Asked again after each answer, which may come once the session is over.
+    return go && wanted() && (await andThen()) && wanted();
+  }
   await Promise.all(editors.map((editor) => editor.settle()));
   // Ended meanwhile, or its text already being kept: the server's sign-out decides.
-  const taken = () => editors.some((editor) => editor.expired() || rescues.has(editor));
+  const taken = () =>
+    !wanted() || editors.some((editor) => editor.expired() || rescues.has(editor));
   if (taken()) return false;
   const unsaved = editors.filter((editor) => editor.unsaved());
   const drop = unsaved.length > 0 || workUnsaved ? await ask() : true;
@@ -140,18 +163,19 @@ async function settleEditsNow(
  * Before a lock the person didn't ask for, as when the passphrase changed
  * elsewhere (ADR 0009, decision 5): what the editor holds is saved, into
  * the queue offline, and what still can't be is kept to copy
- * (`rescueEdits`), nothing asked.
+ * (`rescueEdits`), nothing asked. Nothing is touched once it isn't `wanted`.
  */
-export function keepEditsBeforeLock(): Promise<void> {
-  return whileLeaving(keepEditsNow);
+export function keepEditsBeforeLock(wanted: Wanted): Promise<void> {
+  return whileLeaving(wanted, () => keepEditsNow(wanted));
 }
 
-async function keepEditsNow(): Promise<void> {
-  await settleWork();
+async function keepEditsNow(wanted: Wanted): Promise<void> {
+  await settleWork(wanted);
+  if (!wanted()) return;
   await Promise.all(
     open.map(async (editor) => {
       await editor.settle();
-      if (editor.expired() || rescues.has(editor)) return;
+      if (!wanted() || editor.expired() || rescues.has(editor)) return;
       if (editor.unsaved()) await rescueEdits(editor);
       else editor.close();
     }),
