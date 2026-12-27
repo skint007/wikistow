@@ -20,6 +20,7 @@ import { filled } from '../words';
 import { Button } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { loadPlaces, pathText, placeKey } from './places';
+import { untilRead } from '../waiting-reads';
 import { noteActivity } from '../activity';
 
 type Said = { title: string; notes: string[]; open: { spaceId: SpaceId; pageId: string } | null };
@@ -115,27 +116,33 @@ export function ShareSheet({
     loads.current += 1;
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
+    let stop = () => {};
+    const take = (found: SharePlace[], home: SpaceId | null) => {
+      setPlaces(found);
+      const first =
+        found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
+      // The home space's top is chosen first, once. A place chosen that
+      // is gone since is let go, for the person to choose again, rather
+      // than another chosen for them.
+      // Not chosen for until there is somewhere to choose.
+      const defaulting = !defaulted.current;
+      if (first) defaulted.current = true;
+      setChosen((now) =>
+        defaulting && now === null
+          ? first
+            ? placeKey(first)
+            : null
+          : now !== null && found.some((each) => placeKey(each) === now)
+            ? now
+            : null,
+      );
+    };
     void loadPlaces(toolsNow.current).then(
-      ({ places: found, home }) => {
+      ({ places: found, home, unread }) => {
         if (!current()) return;
-        setPlaces(found);
-        const first =
-          found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
-        // The home space's top is chosen first, once. A place chosen that
-        // is gone since is let go, for the person to choose again, rather
-        // than another chosen for them.
-        // Not chosen for until there is somewhere to choose.
-        const defaulting = !defaulted.current;
-        if (first) defaulted.current = true;
-        setChosen((now) =>
-          defaulting && now === null
-            ? first
-              ? placeKey(first)
-              : null
-            : now !== null && found.some((each) => placeKey(each) === now)
-              ? now
-              : null,
-        );
+        take(found, home);
+        // Without the changes waiting here, which couldn't be read: with them once they can.
+        if (unread) stop = untilRead(unread, (then) => current() && take(then, home));
       },
       (error: unknown) => {
         if (!current()) return;
@@ -143,6 +150,7 @@ export function ShareSheet({
         else setPlaces([]);
       },
     );
+    return () => stop();
   }, [online, asks]);
 
   // Where it goes once a request to make it may have gone: that place, listed or not.

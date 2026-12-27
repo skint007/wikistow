@@ -1,0 +1,64 @@
+// Lists of the changes waiting on this phone (its queue), for what shows
+// them. A queue that can't be listed for now is never taken for an empty
+// one: the last list stays, and it is read again until that works (#1671),
+// as on the web (#1600). Types only from the client library's root, as the
+// tabs load this before libsodium is ready.
+import type { ClientContext, queueOperations } from '@wikistow/client';
+import { READ_AGAIN_MS } from '@wikistow/client/unread-changes';
+
+type Entries = queueOperations.QueueEntry[];
+
+/** The changes waiting on this phone; fails while they can't be listed. */
+const listed = async (ctx: ClientContext): Promise<Entries> =>
+  (await ctx.keptContent?.queue.entriesOrFail()) ?? [];
+
+/**
+ * The changes waiting on this phone, for React Query. A read that fails
+ * keeps the last list, if there is one, and is tried again while a screen
+ * shows it.
+ */
+export const waitingQuery = (ctx: ClientContext) => ({
+  queryKey: ['queue'],
+  queryFn: () => listed(ctx),
+  refetchInterval: (query: { state: { status: string } }) =>
+    query.state.status === 'error' ? READ_AGAIN_MS : (false as const),
+});
+
+// By the queue itself, so a list goes with its session.
+const last = new WeakMap<object, Entries>();
+
+/** The changes waiting on this phone, or while they can't be listed, `unread` with those last read here. */
+export async function waitingOrLast(
+  ctx: ClientContext,
+): Promise<{ entries: Entries; unread: boolean }> {
+  const queue = ctx.keptContent?.queue;
+  try {
+    const entries = await listed(ctx);
+    if (queue) last.set(queue, entries);
+    return { entries, unread: false };
+  } catch {
+    return { entries: (queue && last.get(queue)) ?? [], unread: true };
+  }
+}
+
+/**
+ * Tries `read` every few seconds until it gives something, which `take`
+ * gets once. Returns its end. A try that hangs holds up no other.
+ */
+export function untilRead<T>(read: () => Promise<T | null>, take: (found: T) => void): () => void {
+  let ended = false;
+  const stop = () => {
+    ended = true;
+    clearInterval(timer);
+  };
+  const timer = setInterval(() => {
+    void read()
+      .catch(() => null)
+      .then((found) => {
+        if (ended || found === null) return;
+        stop();
+        take(found);
+      });
+  }, READ_AGAIN_MS);
+  return stop;
+}

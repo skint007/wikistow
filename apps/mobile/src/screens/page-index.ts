@@ -6,6 +6,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { QueryClient } from '@tanstack/react-query';
 import type { queueOperations, searchOperations } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { READ_AGAIN_MS } from '@wikistow/client/unread-changes';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { useCallback, useSyncExternalStore } from 'react';
 import { accessOfPage, tick } from '../access';
@@ -80,6 +81,8 @@ export class PhoneIndex {
   #entries: readonly queueOperations.QueueEntry[] = [];
   #entriesRead = 0;
   #reads = 0;
+  // Reading them again, after a read that failed (#1671).
+  #readAgain: ReturnType<typeof setTimeout> | undefined;
   #running = false;
   #again = false;
   #wanted = 0;
@@ -243,15 +246,27 @@ export class PhoneIndex {
     return shown as PageIndex;
   }
 
-  /** Read the changes waiting on this phone. The latest read holds, whichever ends last. */
+  /**
+   * Read the changes waiting on this phone. The latest read holds, whichever
+   * ends last. While they can't be listed, those last read stay, and they
+   * are read again, and shown, until that works (#1671).
+   */
   async #readEntries() {
     const read = ++this.#reads;
-    const entries = await this.#tools()
-      .ctx.keptContent?.queue.entries()
-      .catch(() => null);
-    if (read < this.#entriesRead) return;
+    const queue = this.#tools().ctx.keptContent?.queue;
+    const entries = queue ? await queue.entriesOrFail().catch(() => null) : [];
+    if (this.#ended || read < this.#entriesRead) return;
+    if (entries === null) {
+      this.#readAgain ??= setTimeout(() => {
+        this.#readAgain = undefined;
+        void this.#place();
+      }, READ_AGAIN_MS);
+      return;
+    }
+    clearTimeout(this.#readAgain);
+    this.#readAgain = undefined;
     this.#entriesRead = read;
-    this.#entries = entries ?? [];
+    this.#entries = entries;
   }
 
   /**
@@ -516,6 +531,7 @@ export class PhoneIndex {
     this.#building?.abort();
     this.#naming?.abort();
     clearTimeout(this.#timer);
+    clearTimeout(this.#readAgain);
     for (const stop of this.#stops ?? []) stop();
     this.#listeners.clear();
     for (const waiting of [...this.#latestWaiting]) waiting();

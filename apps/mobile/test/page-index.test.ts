@@ -1,3 +1,4 @@
+import { READ_AGAIN_MS } from '@wikistow/client/unread-changes';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 // The hook is React Navigation's, which Node doesn't load; the index itself needs none of it.
@@ -38,7 +39,11 @@ function harness({ online = true }: { online?: boolean } = {}) {
       : {
           keptContent: {
             spaceIds: () => [],
-            queue: { drafts: async () => [], entries: async () => [], subscribe: () => () => {} },
+            queue: {
+              drafts: async () => [],
+              entriesOrFail: async () => [],
+              subscribe: () => () => {},
+            },
           },
         },
     library,
@@ -262,6 +267,7 @@ describe('the phone’s search index and the changes waiting', () => {
     const builds: ((index: unknown) => void)[] = [];
     const reads: ((entries: string[]) => void)[] = [];
     let holding = false;
+    let failing = false;
     const kept: unknown[] = [];
     const tools = {
       ctx: {
@@ -269,7 +275,8 @@ describe('the phone’s search index and the changes waiting', () => {
           spaceIds: () => [],
           queue: {
             drafts: async () => [],
-            entries: async () => {
+            entriesOrFail: async () => {
+              if (failing) throw new Error('Not listed');
               if (!holding) return entries;
               return new Promise<string[]>((resolve) => reads.push(resolve));
             },
@@ -299,6 +306,7 @@ describe('the phone’s search index and the changes waiting', () => {
       reads,
       kept,
       hold: () => void (holding = true),
+      fail: (fails: boolean) => void (failing = fails),
       queue: (next: string[]) => {
         entries = next;
         heard();
@@ -346,5 +354,37 @@ describe('the phone’s search index and the changes waiting', () => {
     reads[0]!(['one before']);
     await settled();
     expect(shown()).toBe('built but the latest');
+  });
+
+  it('keeps the changes last read while they can’t be listed, and reads them again (#1671)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { index, builds, fail, queue, shown } = queueing();
+      queue(['a move']);
+      index.want();
+      builds[0]!(plain('built'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown()).toBe('built but a move');
+      fail(true);
+      queue(['a delete']);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown()).toBe('built but a move');
+      // The build that follows a change reads them too, and shows no fewer.
+      await vi.advanceTimersByTimeAsync(1_000);
+      builds[1]!(plain('built again'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown()).toBe('built again but a move');
+      fail(false);
+      await vi.advanceTimersByTimeAsync(READ_AGAIN_MS);
+      expect(shown()).toBe('built again but a delete');
+      // Read, it isn't read again; ended, nor after a failure.
+      fail(true);
+      queue([]);
+      await vi.advanceTimersByTimeAsync(0);
+      index.end();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

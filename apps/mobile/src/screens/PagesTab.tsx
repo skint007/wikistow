@@ -82,6 +82,7 @@ import { FolderCellSheet, FolderTable, LayoutSwitch, useFolderView } from './Fol
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
+import { waitingQuery } from '../waiting-reads';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
 import { onRefusals, refusalsOf, type Refusals } from '../own-refusals';
@@ -875,10 +876,7 @@ export async function reloaded(queries: QueryClient, queryKey: readonly unknown[
 }
 
 /** The changes waiting on this phone (its queue), as the sheet in the tree reads them. */
-export const queueQuery = (tools: PagesTools) => ({
-  queryKey: ['queue'],
-  queryFn: async () => (await tools.ctx.keptContent?.queue.entries()) ?? [],
-});
+export const queueQuery = (tools: PagesTools) => waitingQuery(tools.ctx);
 
 /**
  * Whether this person acts as an owner of the space, deleting and moving
