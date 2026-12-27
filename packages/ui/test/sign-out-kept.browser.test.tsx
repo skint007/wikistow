@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { meQuery } from '../src/api.ts';
 import {
   forgetKept,
+  forgetKeptMe,
   keptFor,
   keptMe,
   keptStore,
@@ -347,4 +348,35 @@ it('keeps for unlocking offline only what is of the person signed in (#1709)', a
   await whileKeptBy(OTHER.account.id, keep);
   expect(keep).toHaveBeenCalledOnce();
   expect(await keptHere()).toBe(false);
+});
+
+it('keeps the vault in the answer kept as an older answer without one comes (#1710)', async () => {
+  const identity = {
+    id: '00000000-0000-4000-8000-0000000017a0',
+    kind: 'human',
+    keyVersion: 1,
+    boxPublicKey: 'A'.repeat(43),
+    signPublicKey: 'A'.repeat(43),
+  };
+  await signedIn({ ...ME, identity });
+  // As a tab opened just before the vault was registered in another.
+  await signedIn({ ...ME, session: { createdAt: '2026-12-05T01:00:00.000Z' } });
+  expect((await keptMe())?.identity).toEqual(identity);
+  // Another account's answer takes none of it.
+  await signedIn(OTHER);
+  expect(await keptMe()).toMatchObject({ account: { id: OTHER.account.id }, identity: null });
+});
+
+it('forgets the answer kept in turn, so a change to it under way can’t put it back (#1710)', async () => {
+  await signedIn();
+  let over: () => void = () => {};
+  const changing = new Promise<void>((resolve) => (over = resolve));
+  void navigator.locks.request('wikistow-kept-account', () => changing);
+  const forgetting = forgetKeptMe();
+  await expect
+    .poll(async () => (await navigator.locks.query()).pending?.map(({ name }) => name))
+    .toContain('wikistow-kept-account');
+  over();
+  await forgetting;
+  expect(await keptMe()).toBeNull();
 });

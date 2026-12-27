@@ -692,7 +692,11 @@ export async function meKeeper(): Promise<(me: MeAnswer) => Promise<void>> {
     try {
       await keepIfStill(me.account, async (store, kept) => {
         await noteAccount(store, me.account, kept);
-        await keptUnlock(store).keepMe(me);
+        // An account's vault stays: an answer without one, where the one kept
+        // has it, is from before it was registered (#1710).
+        const last = me.identity ? null : await keptUnlock(store).me();
+        const identity = last?.account.id === me.account.id ? last.identity : null;
+        await keptUnlock(store).keepMe(identity ? { ...me, identity } : me);
         keptAnswer = json;
       });
     } catch {
@@ -711,7 +715,8 @@ export async function forgetKeptMe(): Promise<void> {
   try {
     if (!(await keptHere())) return;
     const { store } = await keptStore();
-    await keptUnlock(store).forgetMe();
+    // In turn, so a change to it under way (`changeKeptMe`) doesn't put it back.
+    await accountTurn(() => keptUnlock(store).forgetMe());
   } catch {
     // Nothing kept to forget.
   }

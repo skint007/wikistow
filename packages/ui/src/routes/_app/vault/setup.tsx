@@ -13,7 +13,7 @@ import {
 import { accountRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Field } from '@/components/form/field';
 import { submitData } from '@/components/form/submit';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
@@ -106,6 +106,16 @@ export const readPassphrase = (form: FormData) =>
  */
 function Setup() {
   const [prepared, setPrepared] = useState<PreparedVault | null>(null);
+  const { data: me } = useQuery(meQuery);
+  const navigate = useNavigate();
+  // The account has a vault by now, and not this one: registered in another
+  // tab, or here before this page was left and opened again. Another never
+  // registers, so its recovery key would open nothing (#1710).
+  const made = me?.identity?.id;
+  const another = made !== undefined && made !== prepared?.vault.identity.public.id;
+  useEffect(() => {
+    if (another) void navigate({ to: '/vault/unlock' });
+  }, [another, navigate]);
   return prepared ? (
     <SaveRecoveryKey prepared={prepared} />
   ) : (

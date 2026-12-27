@@ -264,10 +264,11 @@ export const meQuery = queryOptions({
     // (#929, #951).
     const keep = await meKeeper();
     try {
-      const me = withVaultMade(await api.call(accountRoutes.me));
+      const me = await api.call(accountRoutes.me);
       signedInAs(me.account.id);
       await keep(me);
-      return me;
+      // Last, as one may be registered while the answer is on its way, or waits to be kept.
+      return withVaultMade(me);
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         await forgetKeptMe();

@@ -46,9 +46,9 @@ const pages = vi.hoisted(() => ({
 // The person's vault, opened with any key, and a session that asks no server.
 vi.mock('@wikistow/client', async (original) => {
   const client = await original<typeof import('@wikistow/client')>();
-  const vault = () =>
+  const vault = (accountId = SAM) =>
     ({
-      accountId: SAM,
+      accountId,
       vaultKey: new Uint8Array(32).fill(1),
       identity: {
         public: {
@@ -76,7 +76,10 @@ vi.mock('@wikistow/client', async (original) => {
     replaceKeysOperations: { ...client.replaceKeysOperations, judgeUnlock: () => 'ok' },
     // The pages' steps, whatever is typed in them.
     confirmNewPassphrase: async () => ({ value: 'a passphrase' }),
-    prepareVault: async () => ({ vault: vault(), recoveryKey: 'AAAA' }),
+    prepareVault: async ({ accountId }: { accountId: string }) => ({
+      vault: vault(accountId),
+      recoveryKey: 'AAAA',
+    }),
     recoveryGroups: () => ['AAAA'],
     pickGroups: () => [0],
     groupsTyped: () => true,
@@ -127,7 +130,7 @@ const unlock = () =>
   unlockWith({ kind: 'vault-key', vaultKey: new Uint8Array(32) }, vaultStore.epoch());
 
 /** The app with Sign out, whose request the server answers only when told to, and `Page` under it. */
-async function mount(Page: ComponentType = () => null) {
+async function mount(Page: ComponentType = () => null, me = ME) {
   let answer: (response: Response) => void = () => {};
   const asked = vi.fn();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -165,11 +168,12 @@ async function mount(Page: ComponentType = () => null) {
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
   // What's kept is theirs, as the app sees to before any page of it.
+  signedInAs(me.account.id);
   await (
     await meKeeper()
-  )(ME);
+  )(me);
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queries.setQueryData(meQuery.queryKey, ME);
+  queries.setQueryData(meQuery.queryKey, me);
   const container = document.createElement('div');
   document.body.append(container);
   const drawn = createRoot(container);
@@ -654,9 +658,17 @@ it('opens nothing of an unlock under way as someone else signs in (#1709)', asyn
   expect(vaultStore.get().status).toBe('locked');
 });
 
-/** Setup, to where it shows its recovery key, and what `/api/me` answers from then on. */
-async function setUpTo(me: () => Promise<Response>) {
-  const app = await mount(Setup.options.component as ComponentType);
+// The app remembers whose vaults it registered, so each test has a person of its own.
+let people = 0;
+const newPerson = () => {
+  people += 1;
+  const id = `018f3f0a-0000-7000-8000-0000000017${String(people).padStart(2, '0')}`;
+  return { ...ME, account: { ...ME.account, id } };
+};
+
+/** Setup for `person`, to where it shows its recovery key, and what `/api/me` answers from then on. */
+async function setUpTo(person: typeof ME, me: () => Promise<Response>) {
+  const app = await mount(Setup.options.component as ComponentType, person);
   await submit(app.container);
   await expect.poll(() => app.container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
   vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
@@ -669,7 +681,8 @@ async function setUpTo(me: () => Promise<Response>) {
 }
 
 it('notes the vault where its session doesn’t start (#1710)', async () => {
-  const { container, identity } = await setUpTo(async () => Response.json(ME));
+  const me = newPerson();
+  const { container, identity } = await setUpTo(me, async () => Response.json(me));
   pages.beforeSession = async () => {
     throw new Error('No session');
   };
@@ -683,7 +696,8 @@ it('notes the vault where its session doesn’t start (#1710)', async () => {
 });
 
 it('still knows of the vault as the next check gets no answer (#1710)', async () => {
-  const { container, identity, readAgain } = await setUpTo(async () => {
+  const me = newPerson();
+  const { container, identity, readAgain } = await setUpTo(me, async () => {
     throw new TypeError('Failed to fetch');
   });
   // The next test's requests go again.
@@ -698,14 +712,15 @@ it('still knows of the vault as the next check gets no answer (#1710)', async ()
 });
 
 it('takes no answer from before the vault was registered for there being none (#1710)', async () => {
+  const me = newPerson();
   let answer: () => void = () => {};
   const answered = new Promise<void>((resolve) => (answer = resolve));
   cleanups.push(() => answer());
   const asked = vi.fn(async () => {
     await answered;
-    return Response.json(ME);
+    return Response.json(me);
   });
-  const { container, readAgain } = await setUpTo(asked);
+  const { container, readAgain } = await setUpTo(me, asked);
   const read = readAgain();
   await expect.poll(() => asked.mock.calls.length).toBe(1);
   pages.beforeSession = async () => {
@@ -719,12 +734,62 @@ it('takes no answer from before the vault was registered for there being none (#
 });
 
 it('notes no vault in the answer kept for someone signed in since (#1710)', async () => {
+  const me = newPerson();
   const alex = { ...ME, account: { ...ME.account, id: ALEX, name: 'Alex' } };
-  const { container, readAgain } = await setUpTo(async () => Response.json(alex));
+  const { container, readAgain } = await setUpTo(me, async () => Response.json(alex));
   pages.register.mockImplementationOnce(async () => (await meKeeper())(alex));
   await submit(container);
   await expect.poll(() => pages.register.mock.calls.length).toBe(1);
   await expect.poll(() => container.querySelector('button[type=submit]:disabled')).toBeNull();
   expect(await keptMe()).toEqual(alex);
   expect((await readAgain())?.identity).toBeNull();
+  // Their own, once they are back, though the answer is from before it.
+  vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json(me));
+  expect((await readAgain())?.identity).not.toBeNull();
+});
+
+it('takes no answer from before for there being none as it waits to be kept (#1710)', async () => {
+  const me = newPerson();
+  let go: () => void = () => {};
+  const waits = vi.fn();
+  // Changed since the last, so it is to be kept; another tab has the turn as it comes.
+  const { container, identity, readAgain } = await setUpTo(me, async () => {
+    await new Promise<void>((taken) => {
+      void navigator.locks.request('wikistow-kept-account', () => {
+        taken();
+        return new Promise<void>((over) => (go = over));
+      });
+    });
+    waits();
+    return Response.json({ ...me, account: { ...me.account, language: 'de' } });
+  });
+  cleanups.push(() => go());
+  const read = readAgain();
+  await expect.poll(() => waits.mock.calls.length).toBe(1);
+  await submit(container);
+  await expect.poll(identity).not.toBeNull();
+  // Every check after it is answered at once.
+  vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json(me));
+  go();
+  expect((await read)?.identity).not.toBeNull();
+  // The vault is noted there in the next turn.
+  await expect.poll(async () => (await keptMe())?.identity ?? null).not.toBeNull();
+});
+
+it.each([
+  ['its form', async () => {}],
+  ['its recovery key', submit],
+])('leaves setup from %s as the account has another vault by then (#1710)', async (_, first) => {
+  // Registered from another tab, or from this page before it was left and opened again.
+  const { container, queries } = await mount(Setup.options.component as ComponentType);
+  await first(container);
+  const shown = () => container.querySelector('[data-testid=recovery-key]') !== null;
+  await expect.poll(shown).toBe(first === submit);
+  await act(async () => {
+    queries.setQueryData(meQuery.queryKey, {
+      ...ME,
+      identity: { id: '018f3f0a-0000-7000-8000-000000000003' },
+    } as never);
+  });
+  await expect.poll(() => container.textContent).toContain('Unlock page');
 });
