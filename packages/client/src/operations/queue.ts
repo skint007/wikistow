@@ -3286,8 +3286,7 @@ export class OfflineQueue {
     // gone meanwhile took its region with it, so its draft goes no more.
     // Read before its try is recorded: one that can't be read throws, and
     // the publish waits as it was, unrecorded and unannounced, for the next
-    // send. Recorded first, its try would go again, and its `changed` would
-    // ask for another send a second later, without end.
+    // send.
     let heldTo: Region | null = null;
     if (hasFiles(draft.payload)) {
       const held = await this.#store.queueExclusive(async () => {
