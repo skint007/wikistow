@@ -16,36 +16,49 @@ let here = 0;
 
 const locks = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 
+/** A sign-out's mark: no vault opens from `begin` until `end`. Each does nothing done twice. */
+export type SigningOutMark = { begin: () => Promise<void>; end: () => void };
+
 /**
- * `work`, a sign-out, which calls `begin` before it counts what waits here:
- * from then until `work` is done, all it deletes gone, or has failed, no
- * vault opens. Not while it still saves what was typed: a save the server
- * never answers would keep the next session's vault shut.
+ * `work`, a sign-out, given its mark. It begins as it counts what waits
+ * here, and stands until `work` is done, all it deletes gone, or has
+ * failed. Not while it saves what was typed, before the count or again
+ * after it: a save the server never answers would keep the next session's
+ * vault shut.
  */
 export async function whileSigningOut(
-  work: (begin: () => Promise<void>) => Promise<void>,
+  work: (mark: SigningOutMark) => Promise<void>,
 ): Promise<void> {
-  let end: (() => void) | null = null;
-  let begun: Promise<void> | null = null;
-  const begin = () =>
-    (begun ??= new Promise<void>((resolve, reject) => {
-      here += 1;
-      const ended = new Promise<void>((over) => (end = over));
-      const held = locks();
-      if (!held) return resolve();
+  let standing: { ready: Promise<void>; over: () => void } | null = null;
+  const begin = () => {
+    if (standing) return standing.ready;
+    here += 1;
+    const ended = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<void>();
+    const held = locks();
+    if (!held) ready.resolve();
+    else {
       // Shared, so two tabs signing out don't wait on each other.
       held
         .request(LOCK, { mode: 'shared' }, () => {
-          resolve();
-          return ended;
+          ready.resolve();
+          return ended.promise;
         })
-        .catch(reject);
-    }));
+        .catch(ready.reject);
+    }
+    standing = { ready: ready.promise, over: ended.resolve };
+    return ready.promise;
+  };
+  const end = () => {
+    if (!standing) return;
+    here -= 1;
+    standing.over();
+    standing = null;
+  };
   try {
-    await work(begin);
+    await work({ begin, end });
   } finally {
-    if (begun) here -= 1;
-    (end as (() => void) | null)?.();
+    end();
   }
 }
 

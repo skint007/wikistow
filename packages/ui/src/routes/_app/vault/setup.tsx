@@ -181,7 +181,8 @@ function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
       // come too late, as behind another tab's sign-out, and what's kept
       // stands in for it, which would lead back here.
       const me = queryClient.getQueryData(meQuery.queryKey);
-      if (me) {
+      // Someone else's by now, if the answer came after a sign-out: theirs stays.
+      if (me?.account.id === prepared.vault.accountId) {
         const now = { ...me, identity: prepared.vault.identity.public };
         queryClient.setQueryData(meQuery.queryKey, now);
         await keep(now);

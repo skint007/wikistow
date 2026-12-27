@@ -158,16 +158,23 @@ export const vaultStore = {
    * of them can keep it open. Guards ask with `ask`, by default a confirm
    * dialog. Resolves whether it locked. `forget` as for `lock`. `goOn` is
    * asked last, once every guard has saved what it could and with the vault
-   * still open: false keeps it open too. `limit` keeps a guard from holding
-   * it up.
+   * still open: false keeps it open too. A page opened while it was asked
+   * saves next, and it is asked again: `goBack` is told so. `limit` keeps a
+   * guard from holding it up.
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
     {
       forget = true,
       goOn = async () => true,
+      goBack = () => {},
       limit,
-    }: { forget?: boolean; goOn?: () => Promise<boolean>; limit?: LockLimit } = {},
+    }: {
+      forget?: boolean;
+      goOn?: () => Promise<boolean>;
+      goBack?: () => void;
+      limit?: LockLimit;
+    } = {},
   ): Promise<boolean> {
     // Every guard there is as it begins, then those of pages opened while it
     // waited and still open, until none is left that never ran (#1621).
@@ -188,6 +195,7 @@ export const vaultStore = {
       if (due.length > 0) continue;
       if (!(await goOn())) return false;
       due = [...lockGuards].filter((guard) => !ran.has(guard));
+      if (due.length > 0) goBack();
     } while (due.length > 0);
     vaultStore.lock({ forget });
     return true;

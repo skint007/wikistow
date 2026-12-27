@@ -15,7 +15,7 @@ import { act, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 
-const SAM = '018f3f0a-0000-7000-8000-000000000001';
+const SAM = vi.hoisted(() => '018f3f0a-0000-7000-8000-000000000001');
 const ME = {
   account: {
     id: SAM,
@@ -31,6 +31,8 @@ const ME = {
   identity: null,
 };
 const pages = vi.hoisted(() => ({
+  /** Setup's vault registered, once the server answers. */
+  register: async () => {},
   /** Setup's first space, made only when told to. */
   makeSpace: async () => {},
   /** The vault keys a new passphrase was asked for. */
@@ -43,7 +45,7 @@ vi.mock('@wikistow/client', async (original) => {
   const client = await original<typeof import('@wikistow/client')>();
   const vault = () =>
     ({
-      accountId: 'sam',
+      accountId: SAM,
       vaultKey: new Uint8Array(32).fill(1),
       identity: {
         public: {
@@ -75,7 +77,10 @@ vi.mock('@wikistow/client', async (original) => {
     recoveryGroups: () => ['AAAA'],
     pickGroups: () => [0],
     groupsTyped: () => true,
-    registerVault: async () => ({}),
+    registerVault: async () => {
+      await pages.register();
+      return {};
+    },
     spaceOperations: { ...client.spaceOperations, createSpace: () => pages.makeSpace() },
     openVault: async () => vault(),
     changeVaultPassphrase: async (given: { vault: UnlockedVault }) => {
@@ -87,6 +92,7 @@ vi.mock('@wikistow/client', async (original) => {
 const { meQuery } = await import('../src/api.ts');
 const { ReauthProvider } = await import('../src/auth/reauth.tsx');
 const { openUnlessSigningOut } = await import('../src/auth/signing-out.ts');
+const { connection } = await import('../src/data/connection.ts');
 const { forgetKept, keptMe } = await import('../src/data/kept-store.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
@@ -101,7 +107,10 @@ const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
   vaultStore.lock();
+  // A test's request with no answer took the app offline.
+  connection.heard();
   pages.beforeSession = async () => {};
+  pages.register = async () => {};
   vi.restoreAllMocks();
   await forgetKept();
 });
@@ -332,6 +341,28 @@ it('goes on to unlock a vault registered before a sign-out that failed, rather t
   await expect.poll(() => router.state.location.pathname).toBe('/vault/unlock');
 });
 
+it('leaves the next account’s answer alone when a vault’s registration is answered late', async () => {
+  let registered: () => void = () => {};
+  const register = vi.fn(() => new Promise<void>((resolve) => (registered = resolve)));
+  pages.register = register;
+  pages.makeSpace = async () => {};
+  const { queries, container, askedWho } = await mount(Setup.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('[data-testid=recovery-key]')).not.toBeNull();
+  await submit(container);
+  await expect.poll(() => register.mock.calls.length).toBe(1);
+  // Signed out, and in as someone with no vault yet.
+  const next = { ...ME, account: { ...ME.account, id: '018f3f0a-0000-7000-8000-000000000009' } };
+  await act(async () => {
+    vaultStore.lock();
+    queries.setQueryData(meQuery.queryKey, next);
+  });
+  askedWho.mockClear();
+  await act(async () => registered());
+  await expect.poll(() => askedWho.mock.calls.length).toBeGreaterThan(0);
+  expect(queries.getQueryData(meQuery.queryKey)).toEqual(next);
+});
+
 it('asks for the recovery key again after a sign-out that failed, as its lock zeroed the keys', async () => {
   const { container, press, asked, answer } = await mount(
     Recover.options.component as ComponentType,
@@ -379,6 +410,24 @@ it('lets the next session open its vault while a sign-out still waits for a save
   await press();
   await expect.poll(() => save.mock.calls.length).toBe(1);
   // Signed out some other way meanwhile, as on this computer only, and in again.
+  vaultStore.lock();
+  await unlock();
+  expect(vaultStore.get().status).toBe('unlocked');
+});
+
+it('lets it open while a page opened during the count saves', async () => {
+  const { press } = await mount();
+  await unlock();
+  const save = vi.fn(() => new Promise<boolean>(() => {}));
+  // Opened as the changes are counted, so its save comes after.
+  const list = indexedDB.databases.bind(indexedDB);
+  const counting = vi.spyOn(indexedDB, 'databases').mockImplementation(async () => {
+    counting.mockRestore();
+    cleanups.push(vaultStore.guardLock(save));
+    return list();
+  });
+  await press();
+  await expect.poll(() => save.mock.calls.length).toBe(1);
   vaultStore.lock();
   await unlock();
   expect(vaultStore.get().status).toBe('unlocked');
