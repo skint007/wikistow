@@ -1733,6 +1733,47 @@ describe('changes made offline', () => {
       expect(await queue.entries()).toEqual([]);
     });
 
+    it('send nothing once the vault locked as they made sure they still send', async () => {
+      const { person, store, spaceId, page } = await device();
+      let lock = () => {};
+      let turn = false;
+      const ctx = await openSession(person.api, person.vault, {
+        content: {
+          ...store,
+          sending: async (work) => {
+            await work({
+              still: async () => {
+                if (!turn) lock();
+                return true;
+              },
+              online: () => true,
+              queueExclusive: (work) =>
+                store.queueExclusive(async () => {
+                  turn = true;
+                  return work().finally(() => (turn = false));
+                }),
+            });
+            return true;
+          },
+        },
+      });
+      const queue = ctx.keptContent!.queue;
+      await queue.delete({ spaceId, id: page.pageId, node: 'page', name: 'Plan' });
+      lock = () => queue.close();
+      const asked: string[] = [];
+      const watched: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            asked.push(url);
+            return person.browser.fetch(url, init);
+          },
+        }),
+      };
+      expect(await queue.send(watched)).toBe('offline');
+      expect(asked).toEqual([]);
+    });
+
     it('keep what is typed meanwhile, and leave a save under way to the tab that took over', async () => {
       const { person, ctx, store, queue, page, based, payload, draft, late, take } =
         await takenOver();

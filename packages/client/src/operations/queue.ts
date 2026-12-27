@@ -1085,10 +1085,12 @@ export class OfflineQueue {
   // `ctx` for a send another tab may take over from: each request asks
   // first, one that is left once the send has ended too, as of two asked
   // for at once whose other failed. Offline, none waits for the connection.
+  // Locked as it asked, none goes, as where a wait ended just before (`#waitingOut`).
   #whileSending(ctx: ClientContext, sender: Sender): ClientContext {
     const { api } = ctx;
     const ask = async <T>(request: () => Promise<T>): Promise<T> => {
       await this.#stillSending(sender);
+      if (this.#closed) throw new QueueClosed();
       if (!sender.online()) throw new ApiError(0, 'network', 'Offline');
       return request();
     };

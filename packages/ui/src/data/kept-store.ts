@@ -246,17 +246,18 @@ const RETRY_MS = 25;
 const KEEPER_RETRY_MS = 500;
 
 /**
- * Where a tab waiting for a lease asks whoever holds it to renew it, by the
- * lease's key, and hears once it is free (`freed`): a browser slows a
- * background tab's timers to one a minute, so its renewals alone would come
- * too late, and its looks miss a lease free for a moment, but not the
+ * Where tabs tell each other of a lease, by its key: a tab waiting asks its
+ * holder to renew it, and one giving it back has the next in line look. A
+ * browser slows a background tab's timers to one a minute, but not the
  * messages it hears.
  */
 const LEASES = `${DATABASE}-leases`;
-const freed = (key: string) => `free ${key}`;
 
-// Who holds it, and how many times they have renewed it.
-type Lease = { token: string; beat: number };
+/**
+ * Who holds it, how many times they have renewed it, and who waits for it,
+ * in the order they asked, as for a Web Lock: given back, it is the first's.
+ */
+type Lease = { token: string; beat: number; next?: readonly string[] };
 // This tab's turns so far, so each lease it takes is its own.
 let turns = 0;
 const isLease = (value: unknown): value is Lease =>
@@ -269,48 +270,70 @@ const isLease = (value: unknown): value is Lease =>
  * The lease `key` in `meta` for `token`, in one transaction, which the
  * browser runs in turn with every other tab's on `meta`: taken if it is
  * free, or `stale` says its holder is gone; renewed (its beat counted on)
- * if it is `token`'s already, and with `'renew only'`, only then, so a
- * turn that lost it never takes it back. What was held there, if not taken.
+ * if it is `token`'s already, as once handed to it. Else, with `then`,
+ * `token` waits in line for it (`'wait'`), or is only told of who holds it
+ * (`'leave'`). What was held there, if not taken.
  */
 async function claimLease(
   key: string,
   token: string,
-  stale: ((held: Lease) => boolean) | 'renew only',
+  stale: (held: Lease) => boolean,
+  then: 'wait' | 'leave',
 ): Promise<{ claimed: boolean; held: Lease | null }> {
+  let claimed = false;
+  let other: Lease | null = null;
+  await onLease(key, (held) => {
+    if (held?.token === token) {
+      claimed = true;
+      return { ...held, beat: held.beat + 1 };
+    }
+    const next = held?.next ?? [];
+    if (!held || stale(held)) {
+      claimed = true;
+      return { token, beat: 0, next: next.filter((waiting) => waiting !== token) };
+    }
+    other = held;
+    return then === 'wait' && !next.includes(token) ? { ...held, next: [...next, token] } : held;
+  });
+  return { claimed, held: other };
+}
+
+/** `token`'s lease `key` renewed, if it is still its own: one that lost it never takes it back. */
+async function renewLease(key: string, token: string): Promise<boolean> {
+  let renewed = false;
+  await onLease(key, (held) => {
+    renewed = held?.token === token;
+    return held && renewed ? { ...held, beat: held.beat + 1 } : held;
+  });
+  return renewed;
+}
+
+/** `token`'s lease `key` given back, to the first in line if any waits: whether one does. */
+async function releaseLease(key: string, token: string): Promise<boolean> {
+  let handed = false;
+  await onLease(key, (held) => {
+    if (held?.token !== token) return held;
+    const [first, ...next] = held.next ?? [];
+    handed = first !== undefined;
+    return first === undefined ? null : { token: first, beat: 0, next };
+  });
+  return handed;
+}
+
+/** The lease `key` as `change` leaves it, given it as it is, in one transaction: null for none. */
+async function onLease(key: string, change: (held: Lease | null) => Lease | null): Promise<void> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('meta', 'readwrite');
     const store = tx.objectStore('meta');
-    let claimed = false;
-    let other: Lease | null = null;
     const read = store.get(key);
     read.onsuccess = () => {
       const held: unknown = read.result;
-      if (isLease(held) && held.token === token) {
-        store.put({ token, beat: held.beat + 1 } satisfies Lease, key);
-        claimed = true;
-      } else if (stale !== 'renew only' && (!isLease(held) || stale(held))) {
-        store.put({ token, beat: 0 } satisfies Lease, key);
-        claimed = true;
-      } else if (isLease(held)) {
-        other = held;
-      }
-    };
-    tx.oncomplete = () => resolve({ claimed, held: other });
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  });
-}
-
-async function releaseLease(key: string, token: string): Promise<void> {
-  const db = await database();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction('meta', 'readwrite');
-    const store = tx.objectStore('meta');
-    const read = store.get(key);
-    read.onsuccess = () => {
-      const held: unknown = read.result;
-      if (isLease(held) && held.token === token) store.delete(key);
+      const before = isLease(held) ? held : null;
+      const after = change(before);
+      if (after === before) return;
+      if (after) store.put(after, key);
+      else store.delete(key);
     };
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
@@ -328,7 +351,8 @@ type LeaseOptions = { leaseMs?: number; renewMs?: number; retryMs?: number };
  * Locks, as a page served over plain HTTP has none (#1140): one tab at a
  * time holds it, in the database, taken in one transaction, renewed while
  * the work runs and whenever a tab waiting for it asks, and given back
- * after. Another tab may take it once it has seen it unrenewed for
+ * after, to the tab that has waited longest, so one with work after work
+ * to do lets the others in. Another tab may take it once it has seen it unrenewed for
  * `leaseMs`, though it asked, as a tab closed or frozen holding it leaves
  * it. A tab that lost it so writes nothing more (`guarded`, by `holding`),
  * and sends nothing more (`Still`).
@@ -341,24 +365,21 @@ function tabLease(
   // The lease this tab's work holds now, and what renews it.
   let holding: Held | null = null;
   let renew = () => {};
-  // Whether another tab said it waits for it while this one held it, and,
-  // where this one waits, what has it look again now.
-  let wanted = false;
+  // Where this tab waits for it, what has it look again now.
   let look = () => {};
   let channel: BroadcastChannel | null = null;
   const listen = () => {
     if (channel || typeof BroadcastChannel === 'undefined') return;
     channel = new BroadcastChannel(LEASES);
     channel.onmessage = (event) => {
-      if (event.data === freed(key)) look();
-      if (event.data !== key || !holding) return;
-      wanted = true;
+      if (event.data !== key) return;
       renew();
+      look();
     };
   };
 
   /**
-   * Take it as `token`, waiting for whoever holds it. With `ifFree`, only
+   * Take it as `token`, waiting in line for it. With `ifFree`, only
    * until its holder shows it is there, answering in a moment as a rule:
    * then false. Throws once what's kept was deleted since `at` (`deletes`),
    * as at a sign-out: nothing asked for before then runs, and claiming would
@@ -376,21 +397,16 @@ function tabLease(
       const now = performance.now();
       return now - seen.since >= leaseMs && now - seen.asked >= leaseMs / 2;
     };
-    // The holder last told that this tab waits.
-    let told: string | null = null;
     for (;;) {
       if (deletes !== at) throw keptDeleted();
-      // Said to be free while this looked: it looks again at once.
-      let free = false;
-      look = () => (free = true);
-      const { claimed, held } = await claimLease(key, token, gone);
+      // Told to look while it did: it looks again at once.
+      let again = false;
+      look = () => (again = true);
+      const { claimed, held } = await claimLease(key, token, gone, ifFree ? 'leave' : 'wait');
       // Deleted as it was claimed: the lease went with it.
       if (claimed && deletes !== at) throw keptDeleted();
       if (claimed) return true;
       if (held) {
-        // So it says when it is done, and gives way (`wait`).
-        if (told !== held.token && !ifFree) channel?.postMessage(key);
-        told = held.token;
         const now = performance.now();
         if (!isSeen(held)) {
           if (seen && ifFree) return false;
@@ -402,7 +418,7 @@ function tabLease(
         }
       }
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, free ? 0 : retryMs);
+        const timer = setTimeout(resolve, again ? 0 : retryMs);
         look = () => {
           clearTimeout(timer);
           resolve();
@@ -424,8 +440,7 @@ function tabLease(
       for (;;) {
         if (lost || deletes !== at) return false;
         const asked = performance.now();
-        const { claimed } = await claimLease(key, token, 'renew only');
-        lost ||= !claimed;
+        lost ||= !(await renewLease(key, token));
         // Heard late, as in a tab that stalled just then, the answer is old:
         // another may have taken the lease since.
         if (lost || performance.now() - asked < leaseMs / 2) return !lost;
@@ -440,8 +455,8 @@ function tabLease(
       holding = null;
       renew = () => {};
       clearInterval(renewing);
-      if (deletes === at) await releaseLease(key, token).catch(() => {});
-      if (wanted) channel?.postMessage(freed(key));
+      const handed = deletes === at && (await releaseLease(key, token).catch(() => false));
+      if (handed) channel?.postMessage(key);
     }
   }
 
@@ -454,10 +469,6 @@ function tabLease(
     /** `work` once no other tab holds the lease, asked for as `deletes` was `at`. */
     async wait<T>(work: () => Promise<T>, at: number): Promise<T> {
       const token = newToken();
-      // Another tab waits, and was told it is free: long enough for it to
-      // look, as one with a run after another to do would never let it in.
-      if (wanted) await new Promise((resolve) => setTimeout(resolve, 2 * retryMs));
-      wanted = false;
       await claim(token, false, at);
       return hold(token, work, at);
     },

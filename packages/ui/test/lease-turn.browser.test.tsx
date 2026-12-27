@@ -244,27 +244,71 @@ it('leaves no database behind when what’s kept is deleted just as it takes the
   expect(databases.some((db) => db.name === 'wikistow-kept')).toBe(false);
 });
 
-it('gives way to a tab that waits, though it has more to do, and that tab’s timers are slowed', async () => {
-  const first = leaseTurn('busy');
-  // It would look again far too late by itself.
-  const second = leaseTurn('busy', { retryMs: 60_000 });
+// The lease `name` as it is in the database now.
+async function readLease(name: string): Promise<{ next?: string[] } | undefined> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('wikistow-kept');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const read = db.transaction('meta').objectStore('meta').get(`lock ${name}`);
+      read.onsuccess = () => resolve(read.result);
+      read.onerror = () => reject(read.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+it('lets tabs in by the order they asked, though one has more to do, and their timers are slowed', async () => {
+  // Each would look again far too late by itself.
+  const slowed = { retryMs: 60_000, renewMs: 60_000 };
+  const [first, second, third] = [1, 2, 3].map(() => leaseTurn('line', slowed));
   const order: string[] = [];
-  const started = gate();
   const held = gate();
+  const waiting = (count: number) =>
+    vi.waitFor(async () => expect((await readLease('line'))?.next).toHaveLength(count));
+  const turns = [
+    first!(async () => {
+      order.push('first');
+      await held.opened;
+    }),
+  ];
+  await vi.waitFor(() => expect(order).toEqual(['first']));
+  turns.push(second!(async () => void order.push('second')));
+  await waiting(1);
+  turns.push(third!(async () => void order.push('third')));
+  await waiting(2);
+  // More came for the first tab meanwhile, as changes do for its keeper.
+  turns.push(first!(async () => void order.push('first again')));
+  held.open();
+  await Promise.all(turns);
+  expect(order).toEqual(['first', 'second', 'third', 'first again']);
+  expect(await readLease('line')).toBeUndefined();
+});
+
+it('passes over a tab that closed as it waited in line', async () => {
+  const leaseMs = 300;
+  const first = leaseTurn('closed', { leaseMs });
+  const second = leaseTurn('closed', { leaseMs });
+  const order: string[] = [];
   const one = first(async () => {
     order.push('first');
-    started.open();
-    await held.opened;
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open('wikistow-kept');
+      request.onsuccess = () => resolve(request.result);
+    });
+    const { token } = first.holding()[0]!;
+    db.transaction('meta', 'readwrite')
+      .objectStore('meta')
+      .put({ token, beat: 0, next: ['closed tab'] }, 'lock closed');
+    db.close();
   });
-  await started.opened;
-  const other = second(async () => void order.push('second'));
-  // Long enough for the second tab to have looked, and said that it waits.
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  // More came for the first tab meanwhile, as changes do for its keeper.
-  const more = first(async () => void order.push('first again'));
-  held.open();
-  await Promise.all([one, other, more]);
-  expect(order).toEqual(['first', 'second', 'first again']);
+  await one;
+  await second(async () => void order.push('second'));
+  expect(order).toEqual(['first', 'second']);
 });
 
 // One tab sends the queue at a time (#1597).
