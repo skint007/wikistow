@@ -25,8 +25,8 @@ export function requireKeys(identity: PrivateIdentity): void {
   if (identity.boxSecretKey.every((byte) => byte === 0)) throw new KeysWiped();
 }
 
-const deviceKey = (identity: PrivateIdentity, keyDomain: string) =>
-  sodium.crypto_generichash(32, canonical(keyDomain, []), identity.boxSecretKey);
+const deviceKey = ({ boxSecretKey }: Pick<PrivateIdentity, 'boxSecretKey'>, keyDomain: string) =>
+  sodium.crypto_generichash(32, canonical(keyDomain, []), boxSecretKey);
 
 /**
  * A tag for `text` under the key `keyDomain` names for this person: the same
@@ -34,8 +34,11 @@ const deviceKey = (identity: PrivateIdentity, keyDomain: string) =>
  * can tell which text it is. So a choice kept on the device in the clear
  * can name page content, such as a property's name, without holding it.
  */
-export const deviceTag = (identity: PrivateIdentity, keyDomain: string, text: string): string =>
-  toBase64(sodium.crypto_generichash(16, utf8(text), deviceKey(identity, keyDomain)));
+export const deviceTag = (
+  identity: Pick<PrivateIdentity, 'boxSecretKey'>,
+  keyDomain: string,
+  text: string,
+): string => toBase64(sodium.crypto_generichash(16, utf8(text), deviceKey(identity, keyDomain)));
 
 /**
  * `plaintext` sealed under the key `keyDomain` names for this person, bound
@@ -73,15 +76,38 @@ export function openOnDevice(
   ad: Uint8Array,
   sealed: Uint8Array,
 ): Uint8Array | null {
-  const split = sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
   try {
     requireKeys(identity);
+  } catch {
+    return null;
+  }
+  return openWith(deviceKey(identity, keyDomain), ad, sealed);
+}
+
+/** Keys as a lock leaves them. */
+export const WIPED: Pick<PrivateIdentity, 'boxSecretKey'> = { boxSecretKey: new Uint8Array(32) };
+
+/**
+ * What an app from before #1693 sealed after the keys were wiped, or null if
+ * `sealed` isn't that. Only for giving a person back what they made
+ * (`bringBackWiped`): unlike what `openOnDevice` opens, nothing shows that
+ * it is as they left it, so nothing may act on it before they look it over.
+ */
+export const openSealedWiped = (
+  keyDomain: string,
+  ad: Uint8Array,
+  sealed: Uint8Array,
+): Uint8Array | null => openWith(deviceKey(WIPED, keyDomain), ad, sealed);
+
+function openWith(key: Uint8Array, ad: Uint8Array, sealed: Uint8Array): Uint8Array | null {
+  const split = sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES;
+  try {
     return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
       null,
       sealed.subarray(split),
       ad,
       sealed.subarray(0, split),
-      deviceKey(identity, keyDomain),
+      key,
     );
   } catch {
     return null;
