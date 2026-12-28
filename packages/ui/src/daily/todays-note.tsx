@@ -193,7 +193,8 @@ export function TodaysNoteButton() {
   );
 }
 
-function Ask({
+/** What a question says, and what answers it. */
+export function Ask({
   asking: { ctx, asked, question },
   busy,
   run,

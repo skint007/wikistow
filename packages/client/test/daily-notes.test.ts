@@ -6,6 +6,7 @@ import {
   dayBeside,
   dayOf,
   dayTitle,
+  firstWords,
   FolderId,
   inTurn,
   newPayload,
@@ -121,6 +122,16 @@ describe('the day of a note', () => {
     expect(notesBeside(pages, choice, { spaceId, pageId: 'c' })).toBeNull();
     expect(notesBeside(pages, null, { spaceId, pageId: 'b' })).toBeNull();
     expect(notesBeside(pages, choice, { spaceId: 'other', pageId: 'b' })).toBeNull();
+  });
+});
+
+describe('the first words of a note', () => {
+  it('are one short line, without the marks around them', () => {
+    expect(firstWords('# Plan\n\n- **Bread** and [flour](https://example.test)\n')).toBe(
+      'Plan - Bread and flour',
+    );
+    expect(firstWords(' \n')).toBe('');
+    expect(firstWords('word '.repeat(100))).toHaveLength(160);
   });
 });
 
