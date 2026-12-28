@@ -159,6 +159,22 @@ describe('the page writer', () => {
     });
   });
 
+  it('fails to read a waiting change for a live join while it can’t be read, never as none (#1233)', async () => {
+    const { writer, queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const drafts = writer.draft(page, { seen: null });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async () => {
+      throw new Error('Not now');
+    };
+    await expect(drafts.joinEntry()).rejects.toBeInstanceOf(QueueReadFailed);
+    // What only shows it still counts it as none.
+    expect(await drafts.waitingChange()).toBeNull();
+    kept.store.queue.read = read;
+    expect((await drafts.joinEntry()).entry).toMatchObject({ id: page.pageId, payload });
+  });
+
   describe.each(cases)('$connection, with a change waiting: $waiting', (row) => {
     const expected = where(row);
 

@@ -133,7 +133,7 @@ export type DraftPorts = {
   /**
    * The page's draft change as a live join puts it in (`entryNow`), and
    * whether the page's publish holds a try of its draft, which the change
-   * may yet take on (#1226).
+   * may yet take on (#1226). Throws while the change can't be read (#1233).
    */
   joinEntry?(): Promise<{ entry: QueuedPage | null; publishTry: boolean }>;
   /** Whether the base kept beside `entry` may count another's text as the person's (#1199). */
@@ -1450,7 +1450,11 @@ export class DraftSession {
     let opening: { revisionId: RevisionId; payload: PagePayload; region: Region };
     let joined: LiveParticipant | NotJoined;
     try {
-      const waiting = await this.#ports.waitingChange?.().catch(() => null);
+      // One that can't be read for now fails the join, tried again soon: it is
+      // never none, or the join would open on its text as its base's (#1233).
+      const waiting = this.#ports.joinEntry
+        ? (await this.#ports.joinEntry()).entry
+        : ((await this.#ports.waitingChange?.()) ?? null);
       // Another tab or window of this app holds the change, putting it in or
       // keeping it for its session: a view showing that change waits; one
       // that opened the draft instead joins without it.
