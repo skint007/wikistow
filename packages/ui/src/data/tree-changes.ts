@@ -157,7 +157,7 @@ export function useOpenPageFollows(
     following !== null && !offline && listedAs !== null && shownAs !== null && listedAs !== shownAs;
   // A tree that failed to load, as on a server error, may hide a newer
   // version: it is loaded again after a pause, longer each time.
-  const treeFailed = following !== null && !offline && tree.error !== null && !gone(tree.error);
+  const treeFailed = following !== null && !offline && tree.error !== null && !pageGone(tree.error);
   const { errorUpdateCount, refetch: listAgain } = tree;
   // Failures counted from this run of them, as the query counts them all.
   const [failedBefore, setFailedBefore] = useState(errorUpdateCount);
@@ -191,7 +191,7 @@ export function useOpenPageFollows(
         loaded = await loadPageInfo(ctx, pageId);
       } catch (error) {
         // Gone, or no longer theirs: the page says so, as opening it would.
-        if (!gone(error)) return false;
+        if (!pageGone(error)) return false;
         if (live && !editing) await queryClient.invalidateQueries({ queryKey });
         return true;
       }
@@ -236,7 +236,7 @@ export function useOpenPageFollows(
 }
 
 /** A refusal that says the page or space isn't there for this person. */
-const gone = (error: unknown) =>
+export const pageGone = (error: unknown) =>
   error instanceof ApiError && (error.code === 'not-found' || error.code === 'forbidden');
 
 /**
@@ -255,7 +255,7 @@ function listing(
   pageId: PageId,
   editing: boolean,
 ): string | null {
-  if (gone(tree.error)) return editing ? null : 'unlisted';
+  if (pageGone(tree.error)) return editing ? null : 'unlisted';
   if (!tree.data) return null;
   const listed = tree.data.pages.find((entry) => entry.id === pageId);
   if (listed) return said({ permissionVersion: listed.permissionVersion, heads: listed }, editing);
