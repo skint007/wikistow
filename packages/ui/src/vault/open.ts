@@ -19,10 +19,10 @@ import { noAnswer } from '@wikistow/client/api';
 import { vaultRoutes } from '@wikistow/contracts';
 import { api, quietApi } from '../api';
 import { notSigningOut, openUnlessSigningOut } from '../auth/signing-out';
-import { browserTrustMarks, keptStore, tellKeysReplaced } from '../data/kept-store';
+import { browserTrustMarks, keptStore, tellKeysReplaced, whileKeptBy } from '../data/kept-store';
 import { desktop } from '../desktop';
 import { lockedForSignOut } from './other-tabs';
-import { forgetKeptUnlock, vaultStore } from './store';
+import { forgetKeptUnlock, vaultStore, zeroVault } from './store';
 import { forgetInBrowser, rememberedInTab, rememberInBrowser } from './tab-unlock';
 import { workerVaultCrypto } from './worker-crypto';
 import { sharingT } from '../sharing/text';
@@ -86,12 +86,14 @@ export class KeptWrapperRefused extends Error {
 
 /**
  * Open the vault with `secret` and start the session. Staged until the
- * session opens, so a failure there doesn't leave the keys about. A vault key
+ * session opens, and zeroed if anything fails before it does. A vault key
  * needs no Argon2id, so it unlocks right here rather than in a worker. With
  * no answer from the server, it opens against the wrapper this device kept,
  * and the session opens offline. `version` is the vault version a
  * remembered unlock was taken at, checked once the server answers. Nothing
- * opens while this browser signs out (`notSigningOut`).
+ * opens while this browser signs out (`notSigningOut`), and what it keeps
+ * for unlocking offline it keeps only while what's kept is that account's:
+ * someone else may have signed in since the server was asked (#1723).
  */
 export async function unlockWith(
   secret: VaultSecret,
@@ -109,11 +111,15 @@ export async function unlockWith(
   // is kept at once, as before; a new keyring only once it opened to keys
   // this device takes (section 4.6).
   const opened = await vaultWrapper(api, content, { keep: false });
-  if (content && !opened.keptAt) {
-    const kept = await keptUnlock(content).vault();
-    if (!kept || sameKeyring(kept.wrapper, opened.wrapper)) {
-      await keepWrapper(content, opened);
-    }
+  // A wrapper of a newer format, which may not say whose it is, is never kept.
+  const { accountId } = opened.wrapper;
+  if (content && !opened.keptAt && typeof accountId === 'string') {
+    await whileKeptBy(accountId, async () => {
+      const kept = await keptUnlock(content).vault();
+      if (!kept || sameKeyring(kept.wrapper, opened.wrapper)) {
+        await keepWrapper(content, opened);
+      }
+    });
   }
   const unlocked = await crypto
     .unlock({ wrapper: opened.wrapper, secret })
@@ -125,44 +131,43 @@ export async function unlockWith(
       }
       throw error;
     });
+  // Before they are staged, which would wipe those another unlock staged since (#1694).
+  if (lockedSince()) {
+    zeroVault(unlocked);
+    throw refused();
+  }
   const vault = vaultStore.stage(unlocked);
   // Its own keys are zeroes: the vault locked, the page that asked was left,
   // or another staged keys since, as recovery does (#1676).
   const wiped = () => lockedSince() || !vaultStore.isStaged(vault);
-  if (lockedSince()) {
-    vaultStore.dropStaged(vault);
-    throw refused();
-  }
-  // Never down from the keys this device last unlocked with, nor below keys
-  // the directory showed replaced them (section 4.6).
-  const judged = await judgeOpened(vault, { online: !opened.keptAt }).catch((error: unknown) => {
-    vaultStore.dropStaged(vault);
-    throw error;
-  });
-  if (judged !== 'ok') {
-    vaultStore.dropStaged(vault);
-    throw new KeysRefused(judged);
-  }
-  if (content && !opened.keptAt) await keepWrapper(content, opened);
-  const vaultVersion = version ?? opened.version;
-  const ctx = await startSession(vault, { vaultVersion }).catch((error: unknown) => {
-    // Wiped keys open nothing, which says nothing of the key given (`noLongerOpens`).
-    throw wiped() ? refused() : error;
-  });
-  // The server answered the session but not the wrapper: what that skipped is checked now.
-  if (opened.keptAt && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };
+  let ctx: ClientContext | null = null;
   try {
+    // Never down from the keys this device last unlocked with, nor below keys
+    // the directory showed replaced them (section 4.6).
+    const judged = await judgeOpened(vault, { online: !opened.keptAt });
+    if (judged !== 'ok') throw new KeysRefused(judged);
+    if (content && !opened.keptAt) {
+      await whileKeptBy(vault.accountId, () => keepWrapper(content, opened));
+    }
+    const vaultVersion = version ?? opened.version;
+    const started = await startSession(vault, { vaultVersion }).catch((error: unknown) => {
+      // Wiped keys open nothing, which says nothing of the key given (`noLongerOpens`).
+      throw wiped() ? refused() : error;
+    });
+    ctx = started;
+    // The server answered the session but not the wrapper: what that skipped is checked now.
+    if (opened.keptAt && !started.unconfirmed) started.unconfirmed = { vaultVersion };
     // Another tab may have begun one meanwhile, which locks nothing here.
     await openUnlessSigningOut(() => {
       if (wiped()) throw refused();
-      vaultStore.unlock(ctx, vault);
+      vaultStore.unlock(started, vault);
     });
   } catch (error) {
-    closeSession(ctx);
+    if (ctx) closeSession(ctx);
     vaultStore.dropStaged(vault);
     throw error;
   }
-  await keepAnchor(vault.identity.public).catch(() => {});
+  await whileKeptBy(vault.accountId, () => keepAnchor(vault.identity.public)).catch(() => {});
   return vault;
 }
 

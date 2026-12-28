@@ -160,10 +160,20 @@ it('wait for the person, and tried again never replace what is newer on the serv
   };
   expect(await textOf(same!)).toBe('typed offline');
   expect(await textOf(changed!)).toBe('newer words');
-  // A folder that may be there already says what trying it again does to its name.
+  // A folder that may be there already says what trying it again does to its
+  // name: renamed since, it asks which stays (#1726).
   const entry = (await queue.entries()).find(({ id }) => id === landed.id);
-  expect(entry?.failure).toMatchObject({ message: expect.stringMatching(/whatever it has now/) });
-  await queue.discard({ kind: 'folder', id: landed.id });
+  expect(entry?.failure).toMatchObject({
+    message: expect.stringMatching(/asks you which to keep/),
+  });
+  await queue.retry({ kind: 'folder', id: landed.id });
+  expect(await queue.send(next)).toBe('sent');
+  expect((await queue.entries()).find(({ id }) => id === landed.id)).toMatchObject({
+    kind: 'rename',
+    failure: { kind: 'conflict' },
+  });
+  expect((await nameNow()).name).toBe('Newer name');
+  await queue.discard({ kind: 'rename', id: landed.id });
   expect(await queue.send(next)).toBe('sent');
   expect((await nameNow()).name).toBe('Newer name');
 });

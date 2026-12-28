@@ -8,19 +8,22 @@ import {
   inlineVaultCrypto,
   keyHash,
   lookupPeople,
+  memoryKeptStore,
+  newPayload,
   openAgentSession,
   openSession,
   ownerOperations,
   pageOperations as pages,
   replaceKeysOperations as replaceKeys,
   saveContacts,
+  sharingOperations as sharing,
   signIdentityRotation,
   spaceKeys,
   type ClientContext,
 } from '@wikistow/client';
 
 import { FAST_KDF } from '@wikistow/client/testing';
-import { contactsRoutes, identityRoutes, type RouteDef } from '@wikistow/contracts';
+import { contactsRoutes, identityRoutes, type RouteDef, type SpaceId } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { asAgent, enrolledAgent } from './support/agents.ts';
 import { draftOf, personWithVault, rejection } from './support/content.ts';
@@ -447,5 +450,185 @@ describe('an agent', () => {
       ...agent.kept,
     });
     expect(await rejection(opened)).toBe('identity-key-changed');
+  });
+});
+
+// The connection drops for one request as the app follows someone's replaced
+// keys, then returns (#1724): that says nothing of the keys.
+describe('a follow that gets no answer', () => {
+  /** `ctx` whose `nth` request to `route` gets none: before it goes, or, `landed`, after. */
+  function dropping(ctx: ClientContext, route: RouteDef, { nth = 1, landed = false } = {}) {
+    const send = ctx.api.call as unknown as (r: RouteDef, input: unknown) => Promise<unknown>;
+    let asked = 0;
+    const call = (async (r: RouteDef, input: unknown) => {
+      if (r !== route || ++asked !== nth) return send(r, input);
+      if (landed) await send(r, input);
+      throw new ApiError(0, 'network', 'Dropped');
+    }) as ClientContext['api']['call'];
+    return { ctx: { ...ctx, api: { ...ctx.api, call } }, dropped: () => asked >= nth };
+  }
+
+  const coOwner = async (owner: Person, other: Person, spaceId: SpaceId) => {
+    await ownerOperations.addCoOwner(owner.ctx, { spaceId, person: await find(owner, other) });
+    const adder = await ownerOperations.ownerToConfirm(other.ctx, spaceId);
+    if (!adder) throw new Error('expected the co-owner dialog');
+    await ownerOperations.confirmOwner(other.ctx, { spaceId, adder });
+  };
+
+  /** `person`'s next session, with a change to `page` queued offline on its draft now. */
+  async function queued(person: Person, page: pages.PageRef) {
+    const ctx = await openSession(person.api, person.vault, { content: memoryKeptStore() });
+    const queue = ctx.keptContent!.queue;
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    await queue.saveDraft({
+      page,
+      basedOn: heads.draftHead!,
+      region: null,
+      payload: newPayload({ title: 'Plan', markdown: 'Typed offline' }),
+      seen: null,
+    });
+    return { ctx, queue };
+  }
+
+  const drops = [
+    { name: 'the chain', route: identityRoutes.rotations, landed: false },
+    { name: 'the contacts write', route: contactsRoutes.putContacts, landed: false },
+    { name: 'the contacts write’s answer', route: contactsRoutes.putContacts, landed: true },
+  ];
+  for (const { name, route, landed } of drops) {
+    it(`leaves a queued change waiting where ${name} drops for an owner of the space`, async () => {
+      const { person: alice, lib } = await personWithLibrary();
+      const olive = await personWithVault(t);
+      const carol = await personWithVault(t);
+      await coOwner(alice, olive, lib.spaceId);
+      await coOwner(alice, carol, lib.spaceId);
+      await spaceKeys(olive.ctx, lib.spaceId, { refresh: true });
+      const { old, next } = await rotate(alice);
+      await lookupPeople(carol.ctx, [old.id]);
+      await ownerOperations.addCoOwner(carol.ctx, {
+        spaceId: lib.spaceId,
+        person: await find(carol, alice),
+      });
+
+      const { ctx, queue } = await queued(olive, lib.beside);
+      expect(ctx.trust.pinOf(old.id)?.identity).toEqual(old);
+      const dropped = dropping(ctx, route, { landed });
+      expect(await queue.send(dropped.ctx)).toBe('offline');
+      expect(dropped.dropped()).toBe(true);
+      expect(await queue.entries()).toMatchObject([{ kind: 'page', failure: null }]);
+      // Connected again, it goes.
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(ctx.trust.pinOf(old.id)?.identity).toEqual(next);
+      expect(follow.unseenFollows(ctx)).toHaveLength(1);
+      expect(await draftOf(ctx, lib.beside)).toMatchObject({
+        payload: { markdown: 'Typed offline' },
+      });
+    });
+
+    it(`leaves one waiting where ${name} drops for who wrote the version it is on`, async () => {
+      const { person: alice, lib } = await personWithLibrary();
+      const dave = await personWithVault(t);
+      const shareId = await shareFolder(alice.ctx, {
+        spaceId: lib.spaceId,
+        rootId: lib.shared,
+        people: [{ person: await find(alice, dave), role: 'editor', canPublish: false }],
+      });
+      const olive = await personWithVault(t);
+      await coOwner(alice, olive, lib.spaceId);
+      await pages.editDraft(dave.ctx, lib.page, { markdown: 'Dave, before' });
+      // Olive read it, and so pinned Dave at the key he had.
+      await draftOf(olive.ctx, lib.page);
+      await saveContacts(dave.ctx);
+      const { vault, old, next } = await rotate(dave);
+      await find(alice, dave);
+      const tick = [{ identityId: old.id, role: 'editor' as const }];
+      await sharing.applyShareRotation(
+        alice.ctx,
+        await sharing.planShareRotation(alice.ctx, { spaceId: lib.spaceId, shareId, tick }),
+      );
+      const daveNow = await openSession(dave.api, vault);
+      await pages.editDraft(daveNow, lib.page, { markdown: 'Dave, after' });
+
+      const { ctx, queue } = await queued(olive, lib.page);
+      expect(ctx.trust.pinOf(old.id)?.identity).toEqual(old);
+      const dropped = dropping(ctx, route, { landed });
+      expect(await queue.send(dropped.ctx)).toBe('offline');
+      expect(dropped.dropped()).toBe(true);
+      expect(await queue.entries()).toMatchObject([{ kind: 'page', failure: null }]);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(ctx.trust.pinOf(old.id)?.identity).toEqual(next);
+    });
+  }
+
+  it('never leaves a member out of a share’s rotation for it', async () => {
+    const { person: alice, lib } = await personWithLibrary();
+    const { person: dave } = await personWithLibrary();
+    const olive = await personWithVault(t);
+    const shareId = await shareFolder(alice.ctx, {
+      spaceId: lib.spaceId,
+      rootId: lib.shared,
+      people: [{ person: await find(alice, dave), role: 'editor', canPublish: false }],
+    });
+    await coOwner(alice, olive, lib.spaceId);
+    await pages.editDraft(dave.ctx, lib.page, { markdown: 'Dave, before' });
+    // Olive read it, and has Dave at that key from then on.
+    await draftOf(olive.ctx, lib.page);
+    const { old } = await rotate(dave);
+    await find(alice, dave);
+    const share = { spaceId: lib.spaceId, shareId };
+    const tick = [{ identityId: old.id, role: 'editor' as const }];
+    await sharing.applyShareRotation(
+      alice.ctx,
+      await sharing.planShareRotation(alice.ctx, { ...share, tick }),
+    );
+    const { ctx } = dropping(olive.ctx, identityRoutes.rotations);
+    await expect(sharing.planShareRotation(ctx, share)).rejects.toMatchObject({ code: 'network' });
+    const { plan } = await sharing.planShareRotation(ctx, share);
+    expect(plan.removed).toEqual([]);
+    expect(plan.remaining.map((r) => r.identity.id)).toContain(old.id);
+  });
+
+  it('forgets each space’s keys once anyone was followed, though the next follow gets none', async () => {
+    const { person: bob, lib } = await personWithLibrary();
+    const { person: one } = await personWithLibrary();
+    const { person: two } = await personWithLibrary();
+    await shareFolder(bob.ctx, {
+      spaceId: lib.spaceId,
+      rootId: lib.shared,
+      people: [
+        { person: await find(bob, one), role: 'reader', canPublish: false },
+        { person: await find(bob, two), role: 'reader', canPublish: false },
+      ],
+    });
+    const [first, second] = [await rotate(one), await rotate(two)];
+    await spaceKeys(bob.ctx, lib.spaceId);
+    expect(bob.ctx.spaces.size).toBe(1);
+    const { ctx } = dropping(bob.ctx, identityRoutes.rotations, { nth: 2 });
+    const entries = [first, second].map(({ next }) => ({ identity: next, name: '', email: '' }));
+    await expect(follow.followRotations(ctx, entries, { answered: true })).rejects.toMatchObject({
+      code: 'network',
+    });
+    expect(ctx.trust.check(first.next).kind).toBe('pinned');
+    expect(ctx.trust.check(second.next).kind).toBe('changed');
+    expect(ctx.spaces.size).toBe(0);
+  });
+
+  it('still shows someone looked up, their key a key change until they can be followed', async () => {
+    const { person: alice } = await personWithLibrary();
+    const { person: bob, lib } = await personWithLibrary();
+    await shareFolder(bob.ctx, {
+      spaceId: lib.spaceId,
+      rootId: lib.shared,
+      people: [{ person: await find(bob, alice), role: 'editor', canPublish: false }],
+    });
+    const { old, next } = await rotate(alice);
+    const { ctx } = dropping(bob.ctx, identityRoutes.rotations);
+    const found = await sharing.findPerson(ctx, alice.email);
+    expect(found?.identity).toEqual(next);
+    expect(ctx.trust.check(next).kind).toBe('changed');
+    await lookupPeople(ctx, [old.id]);
+    expect(ctx.trust.check(next).kind).toBe('pinned');
   });
 });

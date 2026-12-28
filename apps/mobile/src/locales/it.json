@@ -87,6 +87,7 @@
   "pages": {
     "tab": "Pagine",
     "you": "Tu",
+    "youNeedsChoice": "{{tab}}, modifiche che richiedono una scelta: {{count}}",
     "spaces": "Spazi",
     "noSpaces": "Ancora nessuno spazio.",
     "shared": "Condivisi con me",
@@ -138,6 +139,8 @@
     "notSent": "Impossibile salvare.",
     "tryAgain": "Riprova",
     "notSentYet": "Salvato su questo dispositivo, non ancora inviato",
+    "needsChoice": "Salvato su questo dispositivo, richiede una scelta",
+    "choose": "Scegli cosa fare",
     "changesHere": "Modifiche fatte offline",
     "saveAsNew": "Salva come nuova pagina nel mio spazio",
     "saveAsNewNote": "«<1/>» va in cima al tuo spazio, con il suo testo e i file presenti su questo dispositivo.",

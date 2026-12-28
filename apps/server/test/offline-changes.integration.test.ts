@@ -4216,6 +4216,115 @@ describe('renames and deletes made offline', () => {
     expect((await trash.loadTrash(ctx)).map((item) => item.nodeId)).toEqual([again]);
   });
 
+  /** A folder made offline, on the server already, its answer lost: with `elsewhere`, changed there since. */
+  async function madeBefore({ elsewhere }: { elsewhere?: { name?: string; tint?: string } } = {}) {
+    const made = await device();
+    const { ctx, queue, spaceId } = made;
+    const folderId = newId(FolderIdSchema);
+    const metadata = newFolderMetadata('Trip');
+    await spaces.createFolderAs(ctx, { spaceId, parentId: null, folderId, metadata });
+    await queue.newFolder({ spaceId, parentId: null, metadata, folderId, tried: true });
+    const now = async () => (await folderNow(ctx, spaceId, folderId))!;
+    if (elsewhere) {
+      await spaces.updateMetadata(ctx, {
+        spaceId,
+        subject: { kind: 'folder', folderId },
+        current: await now(),
+        changes: elsewhere,
+      });
+    }
+    return { ...made, folderId, now };
+  }
+  const updatePath = (spaceId: SpaceId) =>
+    structureRoutes.updateMetadata.path.replace(':spaceId', spaceId);
+
+  it('ask which name stays of a folder renamed elsewhere since, the answer to making it lost (#1726)', async () => {
+    const { ctx, queue, spaceId, folderId, now } = await madeBefore({
+      elsewhere: { name: 'Trip 2027' },
+    });
+    const inside = await queue.newPage({
+      spaceId,
+      parentId: folderId,
+      payload: newPayload({ title: 'Tent', markdown: '' }),
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(nameOf(await now())).toBe('Trip 2027');
+    // It asks as for one renamed on both sides, only of what differs, and holds nothing else.
+    expect(await queue.entries()).toMatchObject([
+      { kind: 'rename', id: folderId, changes: { name: 'Trip' }, failure: { kind: 'conflict' } },
+    ]);
+    const tree = await ctx.api.call(structureRoutes.tree, { params: { spaceId } });
+    expect(tree.pages.find((page) => page.id === inside.id)?.parentId).toBe(folderId);
+    // Theirs stays, or this one goes on top of it.
+    await queue.renameOnTop(folderId, await now());
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(nameOf(await now())).toBe('Trip');
+  });
+
+  it('never ask about the person’s own rename of a folder made offline, though each answer is lost (#1726)', async () => {
+    const { ctx, queue, spaceId, folderId, now, losing } = await madeBefore();
+    const current = await now();
+    await queue.rename({ spaceId, folderId, current, changes: { name: 'Rome' } });
+    // The rename lands, its answer lost, then its colour changes here.
+    expect(await queue.send(losing(updatePath(spaceId)))).toBe('offline');
+    expect(nameOf(await now())).toBe('Rome');
+    await queue.rename({ spaceId, folderId, current, changes: { tint: 'green' } });
+    expect(await queue.send(losing(updatePath(spaceId)))).toBe('offline');
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const { opened } = await now();
+    expect(opened.kind === 'current' && opened.metadata).toMatchObject({
+      name: 'Rome',
+      tint: 'green',
+    });
+  });
+
+  it('ask only about the look of a folder whose look alone changed elsewhere (#1726)', async () => {
+    const { ctx, queue, folderId } = await madeBefore({ elsewhere: { tint: 'green' } });
+    expect(await queue.send(ctx)).toBe('sent');
+    const [entry, ...others] = await queue.entries();
+    expect(others).toEqual([]);
+    expect(entry).toMatchObject({ kind: 'rename', id: folderId, failure: { kind: 'conflict' } });
+    expect(entry?.kind === 'rename' && Object.keys(entry.changes)).toEqual(['tint']);
+  });
+
+  it('put a folder made offline in the trash without asking, though it was renamed elsewhere (#1726)', async () => {
+    const { ctx, queue, spaceId, folderId } = await madeBefore({
+      elsewhere: { name: 'Trip 2027' },
+    });
+    await queue.delete({ spaceId, id: folderId, node: 'folder', name: 'Trip' });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await trash.loadTrash(ctx)).map((item) => item.nodeId)).toEqual([folderId]);
+  });
+
+  for (const listed of ['as written', 'the other way round'] as const)
+    it(`send a folder’s newest name once, from an app killed as its rename took its place, listed ${listed} (#1726)`, async () => {
+      const { ctx, store, queue, spaceId, folderId, now } = await madeBefore();
+      const current = await now();
+      await queue.rename({ spaceId, folderId, current, changes: { name: 'Rome' } });
+      // Killed once the rename is written: the folder's own entry stays, and nothing puts it back.
+      const { write, remove } = { ...store.queue };
+      const killed = async () => {
+        throw new Error('Killed');
+      };
+      store.queue.remove = killed;
+      await expect(queue.send(ctx)).rejects.toThrow('Killed');
+      Object.assign(store.queue, { write, remove });
+      // The two were made at once, so the store's own order says which comes first.
+      const list = store.queue.list.bind(store.queue);
+      if (listed !== 'as written') store.queue.list = async () => (await list()).toReversed();
+      expect((await queue.entries()).map((entry) => entry.kind).toSorted()).toEqual([
+        'folder',
+        'rename',
+      ]);
+      await queue.rename({ spaceId, folderId, current, changes: { name: 'Rome 2027' } });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(nameOf(await now())).toBe('Rome 2027');
+    });
+
   it('drop a folder made offline, and what was made in it, without sending anything', async () => {
     const { ctx, queue, spaceId } = await device();
     const folder = await queue.newFolder({

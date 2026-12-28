@@ -87,6 +87,7 @@
   "pages": {
     "tab": "页面",
     "you": "你",
+    "youNeedsChoice": "{{tab}}，需要你做出选择的更改：{{count}}",
     "spaces": "空间",
     "noSpaces": "还没有空间。",
     "shared": "与我共享",
@@ -138,6 +139,8 @@
     "notSent": "无法保存。",
     "tryAgain": "重试",
     "notSentYet": "已保存在此设备上，尚未发送",
+    "needsChoice": "已保存在此设备上，需要你做出选择",
+    "choose": "选择如何处理",
     "changesHere": "离线时所做的更改",
     "saveAsNew": "在我的空间中另存为新页面",
     "saveAsNewNote": "“<1/>”会放在你自己空间的最上方，附带其文本和此设备上已有的文件。",

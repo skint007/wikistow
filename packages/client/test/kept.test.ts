@@ -1401,6 +1401,124 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await opens(48)).toBe(true);
     });
 
+    /** The note of the failures, and ways another program or the disk fails it. */
+    function noteOf(store: KeptStore, second: PrivateIdentity) {
+      const name = keptSealer({ identity: second, installationId }).name('unread changes');
+      const { read, write, remove } = { ...store.items };
+      const failing = async () => {
+        throw new Error('Held by another program');
+      };
+      return {
+        name,
+        there: async () => (await read(name)) !== null,
+        /** Not to be removed or written over; what else is kept can be. */
+        hold: () => {
+          store.items.remove = (names) => (names.includes(name) ? failing() : remove(names));
+          store.items.write = (item, sealed) => (item === name ? failing() : write(item, sealed));
+        },
+        failReads: () => {
+          store.items.read = (item) => (item === name ? failing() : read(item));
+        },
+        release: () => void Object.assign(store.items, { read, write, remove }),
+      };
+    }
+
+    it('starts the count again after a run that may have read it, though the note is held then (#1717)', async () => {
+      const { store, second, held, change, opens } = await replaced();
+      const note = noteOf(store, second);
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      // It can be read this time, but there is no room to move it, and the note is held.
+      held.clear();
+      note.hold();
+      const write = store.queue.write.bind(store.queue);
+      let tried = false;
+      store.queue.write = async () => {
+        tried = true;
+        throw new Error('No room');
+      };
+      expect(await opens(2)).toBe(false);
+      expect(tried).toBe(true);
+      store.queue.write = write;
+      held.add(change.name);
+      // Not the third, held still or not: the count is from here.
+      expect(await opens(24)).toBe(false);
+      note.release();
+      expect(await opens(25)).toBe(false);
+      expect(await opens(26)).toBe(false);
+      expect(await opens(27)).toBe(false);
+      expect(await opens(50)).toBe(true);
+    });
+
+    it('goes on though the note alone is held, once every change can be read', async () => {
+      const { store, second, held, pageId, opens } = await replaced();
+      const note = noteOf(store, second);
+      expect(await opens(0)).toBe(false);
+      note.hold();
+      expect(await opens(1)).toBe(false);
+      // Marked void by now, and that is held as well.
+      const voided = keptSealer({ identity: second, installationId }).name('unread changes void');
+      const { write, remove } = { ...store.items };
+      const failing = async () => {
+        throw new Error('Held by another program');
+      };
+      store.items.write = (item, sealed) => (item === voided ? failing() : write(item, sealed));
+      store.items.remove = (names) => (names.includes(voided) ? failing() : remove(names));
+      held.clear();
+      expect(await opens(2)).toBe(true);
+      const after = await session(second, store);
+      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+
+    for (const how of ['damaged', 'unread'] as const) {
+      it(`counts from the start again where the note is ${how}`, async () => {
+        const { store, second, opens } = await replaced();
+        const note = noteOf(store, second);
+        expect(await opens(0)).toBe(false);
+        expect(await opens(1)).toBe(false);
+        if (how === 'damaged') await store.items.write(note.name, new Uint8Array(40));
+        else note.failReads();
+        expect(await opens(24)).toBe(false);
+        note.release();
+        expect(await opens(25)).toBe(false);
+      });
+    }
+
+    it('goes on once this device’s storage can be written again', async () => {
+      const { store, second, held, pageId, opens } = await replaced();
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      const items = { ...store.items };
+      const failing = async () => {
+        throw new Error('Read only');
+      };
+      Object.assign(store.items, { write: failing, remove: failing });
+      expect(await opens(24)).toBe(false);
+      held.clear();
+      expect(await opens(25)).toBe(false);
+      Object.assign(store.items, items);
+      expect(await opens(26)).toBe(true);
+      const after = await session(second, store);
+      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+
+    it('takes the note away before it reads the queue, so a run cut short leaves no count', async () => {
+      const { store, second, change, opens } = await replaced();
+      const note = noteOf(store, second);
+      expect(await opens(0)).toBe(false);
+      expect(await note.there()).toBe(true);
+      const read = store.queue.read.bind(store.queue);
+      const there: boolean[] = [];
+      store.queue.read = async (name) => {
+        if (name === change.name) there.push(await note.there());
+        return read(name);
+      };
+      expect(await opens(1)).toBe(false);
+      expect(there[0]).toBe(false);
+      // Kept again, with this run's failure.
+      expect(await note.there()).toBe(true);
+    });
+
     it('counts from the start again once a pass for either of two earlier keys read it', async () => {
       const { store, held, change, opens } = await replaced(person());
       expect(await opens(0)).toBe(false);

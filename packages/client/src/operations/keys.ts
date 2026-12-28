@@ -106,8 +106,9 @@ async function loadSpaceKeys(
   for (const owner of listed) named.delete(owner.identity.id);
   // Owners the server lists who replaced their keys are followed first, as
   // the people looked up are (`lookupDirectory`).
-  await followRotations(ctx, listed);
-  const directory = [...listed, ...(await lookupPeople(ctx, [...named]))];
+  await followRotations(ctx, listed, { answered: true });
+  const others = await lookupDirectory(ctx, [...named], { answered: true });
+  const directory = [...listed, ...others.people];
   // What owners signed and sealed with keys they have since replaced.
   await takeEarlierKeys(ctx, [
     ...statements.map((s) => ({ id: s.signerId, keyVersion: s.signerKeyVersion })),
@@ -242,11 +243,12 @@ export async function lookupPeople(
  * The directory's people for these identities, and its agents among them,
  * each with the enrollment its person signed (section 9.5). People who
  * replaced their keys are followed along their chain first
- * (`followRotations`).
+ * (`followRotations`, which `answered` is for).
  */
 export async function lookupDirectory(
   ctx: ClientContext,
   ids: readonly string[],
+  { answered = false }: { answered?: boolean } = {},
 ): Promise<{ people: DirectoryEntry[]; agents: peopleRoutes.DirectoryAgent[] }> {
   const unique = [...new Set(ids)];
   const people: DirectoryEntry[] = [];
@@ -258,7 +260,7 @@ export async function lookupDirectory(
     people.push(...found.people);
     agents.push(...found.agents);
   }
-  await followRotations(ctx, people);
+  await followRotations(ctx, people, { answered });
   return { people, agents };
 }
 
@@ -269,7 +271,8 @@ export async function lookupDirectory(
  * session warns if a key changes. An agent author is pinned only from the
  * enrollment its person signed, once that person is pinned (section 9.5).
  * An author the directory can't give, or whose key changed, stays unpinned,
- * and their records fail to open on their own.
+ * and their records fail to open on their own. A lookup or follow that
+ * gets no answer fails: that says nothing of a key (#1724).
  */
 export async function pinAuthors(
   ctx: ClientContext,
@@ -294,6 +297,7 @@ export async function pinAuthors(
   const { people, agents } = await lookupDirectory(
     ctx,
     unpinned.map((author) => author.authorId),
+    { answered: true },
   );
   const tryTo = (pin: () => void) => {
     try {

@@ -215,6 +215,21 @@ export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
 }
 
 /**
+ * A folder's name and look as the server has them now, opened, and whether
+ * they are the version it was made with (`made`), as that version's signed
+ * record says. Null where the server lists no such folder, or it can't be opened.
+ */
+export async function loadFolderName(ctx: ClientContext, spaceId: SpaceId, folderId: FolderId) {
+  const { folders } = await listTree(ctx, spaceId);
+  const served = folders.find((folder) => folder.id === folderId);
+  if (!served) return null;
+  const current = await unlessUnreadable(() =>
+    openName(ctx, { spaceId, subjectKind: 'folder', subjectId: folderId }, served),
+  );
+  return current && { current, made: served.metadata.record.basedOn === null };
+}
+
+/**
  * A space's folders and pages, decrypted (`loadStructure`), each page with
  * the title and emoji of the version this person sees, or null if it can't
  * be opened, and the region that version's key material puts it in, which

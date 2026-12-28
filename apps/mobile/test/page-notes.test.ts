@@ -103,6 +103,19 @@ describe('the page’s notes', () => {
     expect(notes({ waiting: true, view: 'draft' }).changedHere).toBeNull();
     expect(notes({ waiting: false }).changedHere).toBeNull();
   });
+
+  it('says a stopped change needs a choice, and why, over either version (#1728)', () => {
+    const why = words.edit.changedWhileAway;
+    for (const view of ['published', 'draft'] as const) {
+      expect(notes({ view, waiting: true, stopped: why })).toMatchObject({
+        needsChoice: { said: words.edit.needsChoice, why },
+        changedHere: null,
+      });
+    }
+    expect(notes({ waiting: true }).needsChoice).toBeNull();
+    // Someone who can't edit the page any more is told under You, where the choice is.
+    expect(notes({ viewer: reader, stopped: why }).needsChoice).toBeNull();
+  });
 });
 
 describe('the restore notice', () => {

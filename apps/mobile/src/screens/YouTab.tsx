@@ -21,7 +21,7 @@ import Sparkles from 'lucide-react-native/icons/sparkles';
 import UserRound from 'lucide-react-native/icons/user-round';
 import type { ShareId, SpaceId } from '@wikistow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { space, themed, useColors } from '../theme';
@@ -89,7 +89,8 @@ export type YouHome = Pick<VaultParts, 'notices' | 'prompt' | 'lock'> & {
 };
 
 export type YouParams = {
-  Home: undefined;
+  /** `asked` is new each time a page sends the person to the changes at its top (#1728). */
+  Home: { asked: number } | undefined;
   /** A group of settings (#1526): its rows, listed. */
   Settings: { group: SettingsGroup };
   /** One of a group's rows, open: what changes that setting, alone. */
@@ -221,8 +222,8 @@ function YouStack({ tools, pages, you, offline, keep }: YouProps) {
         }}
       >
         <Stack.Screen name="Home" options={{ title: words.pages.you }}>
-          {() => (
-            <YouScreen testID="you">
+          {({ route }) => (
+            <YouScreen testID="you" toTop={route.params?.asked}>
               <YouList tools={tools} pages={pages} you={you} keep={keep} />
             </YouScreen>
           )}
@@ -351,14 +352,21 @@ function YouScreen({
   children,
   testID,
   underBar = true,
+  toTop,
 }: {
   children: ReactNode;
   testID: string;
   /** Whether it runs under iOS's tab bar, as the lists do (`layout`). */
   underBar?: boolean;
+  /** Goes to its top each time this changes: what the person was sent to is there. */
+  toTop?: number | undefined;
 }) {
   const styles = useStyles();
   const headerHeight = useHeaderHeight();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => {
+    if (toTop !== undefined) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [toTop]);
   return (
     <KeyboardAvoidingView
       style={styles.fill}
@@ -366,6 +374,7 @@ function YouScreen({
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
+        ref={scroll}
         {...(underBar && underTabBar)}
         testID={testID}
         contentContainerStyle={styles.you}

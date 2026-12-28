@@ -87,6 +87,7 @@
   "pages": {
     "tab": "Sider",
     "you": "Deg",
+    "youNeedsChoice": "{{tab}}, endringer som trenger et valg: {{count}}",
     "spaces": "Områder",
     "noSpaces": "Ingen områder ennå.",
     "shared": "Delt med meg",
@@ -138,6 +139,8 @@
     "notSent": "Kunne ikke lagres.",
     "tryAgain": "Prøv igjen",
     "notSentYet": "Lagret på denne enheten, ikke sendt ennå",
+    "needsChoice": "Lagret på denne enheten, trenger et valg",
+    "choose": "Velg hva du vil gjøre",
     "changesHere": "Endringer gjort frakoblet",
     "saveAsNew": "Lagre som ny side i området mitt",
     "saveAsNewNote": "«<1/>» havner øverst i ditt eget område, med teksten og filene denne enheten har.",

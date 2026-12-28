@@ -63,6 +63,48 @@ function shown() {
 }
 
 describe('contentChanged', () => {
+  // In a space left as its tree loads, then come back to: before that load ends, or after it.
+  for (const back of ['before', 'after'] as const) {
+    it(`loads a tree again that was loading off screen, shown again ${back} it loaded (#1697)`, async () => {
+      const queryClient = new QueryClient();
+      const answers = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+      let loads = 0;
+      const query = {
+        queryKey: [PLAIN, 'tree', home],
+        queryFn: () => answers[loads++]!.promise,
+        retry: false,
+        // Loaded again only as it is out of date.
+        staleTime: Infinity,
+      };
+      // Loading as the person leaves.
+      new QueryObserver(queryClient, query).subscribe(() => {})();
+      expect(loads).toBe(1);
+      // A page moved there on another device once the server had read this answer.
+      // Nobody waits for a load that isn't shown.
+      await contentChanged(queryClient, ctx, { spaceId: home });
+      expect(queryClient.isFetching()).toBe(1);
+      const tree = new QueryObserver(queryClient, query);
+      let stop = back === 'before' ? tree.subscribe(() => {}) : () => {};
+      answers[0]!.resolve(['Plan']);
+      if (back === 'after') {
+        // Off screen, nothing loads: it is only out of date.
+        await vi.waitFor(() =>
+          expect(queryClient.getQueryState(query.queryKey)).toMatchObject({
+            isInvalidated: true,
+            fetchStatus: 'idle',
+          }),
+        );
+        expect(loads).toBe(1);
+        stop = tree.subscribe(() => {});
+      }
+      await vi.waitFor(() => expect(loads).toBe(2));
+      answers[1]!.resolve(['Plan', 'Soup']);
+      await vi.waitFor(() => expect(tree.getCurrentResult().data).toEqual(['Plan', 'Soup']));
+      expect(loads).toBe(2);
+      stop();
+    });
+  }
+
   it('loads the spaces’ trees and the pages named, and tells the index those spaces', async () => {
     const { queryClient, loadsOf } = shown();
     vi.mocked(searchIndexChanged).mockClear();

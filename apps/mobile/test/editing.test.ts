@@ -88,6 +88,27 @@ function session(save: SaveDraft) {
 }
 
 describe('editing a page on the phone', () => {
+  it('still holds the text as it says the session ended, to be kept at once (#1707)', async () => {
+    const { save, sent } = server(() => new ApiError(401, 'unauthenticated', 'Sign in'));
+    let held: string | null = null;
+    const editing = new EditSession(
+      library,
+      base('draft-0', '# Beds'),
+      save,
+      reopen,
+      (_status, error) => {
+        if (!(error instanceof ApiError)) return;
+        // As the server's sign-out does (`rescueEdits`), before the save's end is heard.
+        held = editing.unsaved();
+        editing.close();
+      },
+    );
+    editing.edit('# Beds and carrots');
+    await editing.flush();
+    expect(held).toBe('# Beds and carrots');
+    expect(sent).toHaveLength(1);
+  });
+
   it('saves each edit on top of the last, keeping the rest of the page', async () => {
     const { sent, save } = server();
     const { editing } = session(save);

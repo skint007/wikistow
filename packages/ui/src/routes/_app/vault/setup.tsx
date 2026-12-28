@@ -23,6 +23,7 @@ import { api, meQuery, noteVaultMade } from '../../../api';
 import { notSigningOut } from '../../../auth/signing-out';
 import { whileKeptBy } from '../../../data/kept-store';
 import { i18n, textLocale, useT } from '../../../i18n';
+import { sharingT } from '../../../sharing/text';
 import { useAskToUnlock } from '../../../vault/ask-to-unlock';
 import { vaultMessage } from '../../../vault/messages';
 import { keepAnchor, keepChangedWrapper, startSession } from '../../../vault/open';
@@ -132,6 +133,7 @@ function ChoosePassphrase({ onPrepared }: { onPrepared: (prepared: PreparedVault
   const [busy, setBusy] = useState(false);
   async function submit(form: FormData) {
     if (!me) return;
+    const stage = vaultStore.stageLater();
     setBusy(true);
     setError(null);
     try {
@@ -142,7 +144,7 @@ function ChoosePassphrase({ onPrepared }: { onPrepared: (prepared: PreparedVault
         accountId: AccountId.parse(me.account.id),
         passphrase: passphrase.value,
       });
-      vaultStore.stage(prepared.vault);
+      if (!stage(prepared.vault)) throw new Error(sharingT()('vault.errors.lockedWhileOpening'));
       onPrepared(prepared);
     } catch (caught) {
       setError(vaultMessage(caught));

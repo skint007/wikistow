@@ -74,24 +74,24 @@ function RecoveryKey({
   async function submit(form: FormData) {
     const recoveryKey = form.get('recovery-key');
     if (typeof recoveryKey !== 'string' || !recoveryKey.trim()) return;
+    const stage = vaultStore.stageLater();
     setBusy(true);
     setError(null);
     try {
-      const vault = vaultStore.stage(
-        await openVault({
-          api,
-          crypto: workerVaultCrypto,
-          secret: { kind: 'recovery-key', recoveryKey: recoveryKey.trim() },
-        }),
-      );
+      const vault = await openVault({
+        api,
+        crypto: workerVaultCrypto,
+        secret: { kind: 'recovery-key', recoveryKey: recoveryKey.trim() },
+      });
+      if (!stage(vault)) throw new Error(sharingT()('vault.errors.lockedWhileOpening'));
       // As an unlock is judged: never below the keys this device last
       // unlocked with, nor past them but by their chain (section 4.6).
       const judged = await judgeOpened(vault, { online: true }).catch((error: unknown) => {
-        vaultStore.dropStaged();
+        vaultStore.dropStaged(vault);
         throw error;
       });
       if (judged !== 'ok') {
-        vaultStore.dropStaged();
+        vaultStore.dropStaged(vault);
         throw new KeysRefused(judged);
       }
       onOpened(vault);
