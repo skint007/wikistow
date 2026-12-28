@@ -270,7 +270,8 @@ const SEND_AFTER_MS = 1_000;
 /**
  * How long a tab waits to try again while another tab or window sends the
  * queue, or is in the live session of a page whose change waits for it, or
- * after a send that got no answer while the app stayed online.
+ * after a send that got no answer while the app stayed online, or failed on
+ * this device.
  */
 const BUSY_MS = 30_000;
 
@@ -341,7 +342,9 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
             heldBack ||= isHeld;
             return isHeld;
           };
-          const sent = await queue.send(ctx, { read: readWikilinks, held }).catch(() => null);
+          const sent = await queue
+            .send(ctx, { read: readWikilinks, held })
+            .catch(() => 'failed' as const);
           if (ended) return;
           // Another tab or window is sending: try again later, in case it closes.
           if (sent === 'busy') later(BUSY_MS);
@@ -351,11 +354,15 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
           if (sent === 'sent' && heldBack && !again && timer === undefined) later(BUSY_MS);
           // No answer. Going offline ends this effect, and coming back starts
           // it again; but the app stays online at a proxy's error in JSON, so
-          // only this sends again (#1614).
-          if (sent === 'offline' && !again && timer === undefined) later(BUSY_MS);
+          // only this sends again (#1614). Or the send failed on this device,
+          // as on a write its storage refused for a moment, which tells
+          // nobody either (#1706).
+          if ((sent === 'offline' || sent === 'failed') && !again && timer === undefined) {
+            later(BUSY_MS);
+          }
           // Past the server's limit: what is left goes once it has passed,
           // whatever was saved meanwhile.
-          if (typeof sent === 'object' && sent !== null) {
+          if (typeof sent === 'object') {
             deadline.set(sent.later);
             later(sent.later);
             break;
