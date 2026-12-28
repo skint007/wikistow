@@ -1,0 +1,302 @@
+// Today's note (#1734) over a real server, this device's queue and the
+// space it keeps: made once, online and offline, whatever became of a
+// request's answer. The rule alone is in `packages/client/test/daily-notes.test.ts`.
+import {
+  accountSettings,
+  copyOperations as copies,
+  coverOf,
+  createApiClient,
+  createPageWriter,
+  dailyNotesSource,
+  dayTitle,
+  inTurn,
+  keptOperations,
+  linkTableOf,
+  memoryKeptStore,
+  openSession,
+  reviseCover,
+  pageOperations as pages,
+  serverWrites,
+  spaceOperations as spaces,
+  todaysNote,
+  utf8,
+  type ClientContext,
+  type FolderId,
+  type KeptStore,
+  type SpaceId,
+  type TodaysNote,
+  type TodaysNoteAsked,
+} from '@wikistow/client';
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { draftOf, personWithVault } from './support/content.ts';
+import { createTestApp, type TestApp } from './support/harness.ts';
+
+let t: TestApp;
+beforeAll(async () => {
+  t = await createTestApp();
+});
+afterAll(() => t.drop());
+
+const now = new Date(2026, 11, 27, 9, 30);
+const today = dayTitle(now);
+
+type Cut = null | 'before' | 'after';
+
+/**
+ * A person with a daily notes folder, and a way to open devices of theirs:
+ * each a store of its own and a connection a test can cut, before a request
+ * or after it landed.
+ */
+async function person() {
+  const who = await personWithVault(t);
+  const spaceId = await spaces.createSpace(who.ctx, { name: 'Notes' });
+  const folderId = await spaces.createFolder(who.ctx, { spaceId, parentId: null, name: 'Daily' });
+
+  async function device(content: KeptStore | null = memoryKeptStore()) {
+    const net = { cut: null as Cut, writes: 'all' as 'all' | 'only' };
+    const api = createApiClient({
+      fetch: async (url, init) => {
+        const write = (init?.method ?? 'GET') !== 'GET' && String(url).endsWith('/pages');
+        const cut = net.writes === 'all' || write ? net.cut : null;
+        if (cut === 'before') throw new TypeError('Offline');
+        const answer = await who.browser.fetch(url, init);
+        if (cut === 'after') throw new TypeError('Lost');
+        return answer;
+      },
+    });
+    const ctx = await openSession(api, who.vault, content ? { content } : {});
+    const isOnline = () => net.cut === null || net.writes === 'only';
+    const writer = createPageWriter({
+      queue: ctx.keptContent?.queue ?? null,
+      server: serverWrites(ctx),
+      isOnline,
+    });
+    const source = dailyNotesSource(ctx, { writer, isOnline, turn: inTurn(), me: 'Jo' });
+    const press = (asked: Partial<TodaysNoteAsked> = {}) => todaysNote(source, { now, ...asked });
+    const keep = () => keptOperations.keep(ctx, { scope: 'every' });
+    return { ctx, net, source, press, keep, content };
+  }
+
+  const choose = (ctx: ClientContext, template: Awaited<ReturnType<typeof page>> | null = null) =>
+    accountSettings(ctx).change({
+      kind: 'daily-notes',
+      dailyNotes: { spaceId, folderId, template },
+    });
+  const page = async (title: string, markdown = '', parentId: FolderId | null = null) => ({
+    spaceId,
+    pageId: await pages.createPage(who.ctx, { spaceId, parentId, title, markdown }),
+  });
+  /** The notes for today the server has. */
+  const onServer = async (at: SpaceId = spaceId) =>
+    (await spaces.loadTree(who.ctx, at)).pages.filter(({ title }) => title === today);
+  return { who, spaceId, folderId, device, choose, page, onServer };
+}
+
+const opened = (note: TodaysNote) => {
+  if (note.kind !== 'open') throw new Error(`Not opened: ${JSON.stringify(note)}`);
+  return note;
+};
+
+describe('today’s note online', () => {
+  it('is made once, in the folder, as a draft, and then opened, on another device too', async () => {
+    const { device, choose, folderId, onServer } = await person();
+    const laptop = await device();
+    await choose(laptop.ctx);
+    const made = opened(await laptop.press());
+    expect(made.made).toBe(true);
+    expect(opened(await laptop.press())).toMatchObject({ pageId: made.pageId, made: false });
+    expect(await onServer()).toMatchObject([{ parentId: folderId, publishedHead: null }]);
+    // A session open since before the folder was chosen reads the choice
+    // before it asks for one.
+    const phone = await device();
+    await accountSettings(laptop.ctx).send();
+    expect(opened(await phone.press())).toMatchObject({ pageId: made.pageId, made: false });
+  });
+
+  it('is copied from a template with its files, cover and links', async () => {
+    const { who, device, choose, page, spaceId, onServer } = await person();
+    const plan = await page('Plan');
+    const template = await page('{{date}}');
+    const file = { name: 'sun.png', mediaType: 'image/png', bytes: utf8('sun') };
+    const ref = await pages.uploadAttachment(who.ctx, template, file);
+    await pages.editDraft(who.ctx, template, {
+      markdown: `# {{title}}\n\n![sun](attachment:${ref.id})\n\n[[Plan]]`,
+      attachments: [ref],
+      extensions: reviseCover({}, { icon: { attachmentId: ref.id } }),
+    });
+    const { ctx, press } = await device();
+    await choose(ctx, template);
+    const note = opened(await press());
+    expect(note.filesLeft).toBe(false);
+    const { payload } = await draftOf(who.ctx, { spaceId, pageId: note.pageId });
+    const [copied] = payload.attachments;
+    if (!copied) throw new Error('No file');
+    expect(payload.markdown).toBe(`# ${today}\n\n![sun](attachment:${copied.id})\n\n[[Plan]]`);
+    expect(coverOf(payload).icon?.attachmentId).toBe(copied.id);
+    expect(linkTableOf(payload).get('plan')).toBe(plan.pageId);
+    const at = { spaceId, pageId: note.pageId };
+    expect(await pages.readAttachment(who.ctx, at, 'draft', copied)).toEqual(file.bytes);
+    expect(await onServer()).toHaveLength(1);
+  });
+
+  it('is asked for again once its folder is in the trash, and followed to another space', async () => {
+    const { who, device, choose, folderId, spaceId, onServer } = await person();
+    const { ctx, press } = await device();
+    await choose(ctx);
+    const there = await spaces.createSpace(who.ctx, { name: 'Family' });
+    const preview = await copies.previewCopy(who.ctx, {
+      kind: 'move',
+      source: { spaceId, nodeId: folderId },
+      destination: { spaceId: there, parentId: null },
+    } as never);
+    await copies.makeCopy(who.ctx, preview);
+    const note = opened(await press());
+    expect(note.spaceId).toBe(there);
+    expect(await onServer(there)).toHaveLength(1);
+    const chosen = accountSettings(ctx).get().dailyNotes;
+    if (!chosen?.folderId) throw new Error('Nothing chosen');
+    const { folders } = await spaces.loadTree(who.ctx, there);
+    const folder = folders.find(({ id }) => id === chosen.folderId);
+    await pages.deleteNode(who.ctx, {
+      spaceId: there,
+      nodeId: chosen.folderId,
+      permissionVersion: folder?.permissionVersion ?? 0,
+    } as never);
+    expect(await press()).toEqual({ kind: 'set-up', why: 'folder-gone' });
+  });
+});
+
+describe('a note whose request got no answer', () => {
+  it.each(['before', 'after'] as const)(
+    'is made once when it was lost %s it landed',
+    async (cut) => {
+      const { device, choose, onServer } = await person();
+      const { ctx, net, press } = await device();
+      await choose(ctx);
+      Object.assign(net, { cut, writes: 'only' });
+      const made = opened(await press());
+      expect(opened(await press())).toMatchObject({ pageId: made.pageId, made: false });
+      net.cut = null;
+      expect(await ctx.keptContent?.queue.send(ctx)).toBe('sent');
+      expect(opened(await press())).toMatchObject({ pageId: made.pageId, made: false });
+      expect(await onServer()).toMatchObject([{ id: made.pageId }]);
+    },
+  );
+
+  it('is asked for again under its IDs on a device that keeps nothing', async () => {
+    const { device, choose, onServer } = await person();
+    const { ctx, net, source, press } = await device(null);
+    await choose(ctx);
+    Object.assign(net, { cut: 'after', writes: 'only' });
+    await expect(press()).rejects.toMatchObject({ code: 'network' });
+    net.cut = null;
+    // As when the space was listed just before it landed.
+    const look = source.look.bind(source);
+    source.look = async (place) => {
+      source.look = look;
+      const looked = await look(place);
+      if (looked.kind !== 'tree') return looked;
+      return { ...looked, tree: { ...looked.tree, pages: [] } };
+    };
+    const [listed] = await onServer();
+    expect(opened(await press()).pageId).toBe(listed?.id);
+    expect(await onServer()).toHaveLength(1);
+  });
+});
+
+describe('today’s note offline', () => {
+  it('is made here and found again, after an unlock too, and once it was sent', async () => {
+    const { device, choose, onServer } = await person();
+    const { ctx, net, press, keep, content } = await device();
+    await choose(ctx);
+    await keep();
+    net.cut = 'before';
+    const made = opened(await press());
+    expect(made.made).toBe(true);
+    expect(opened(await press())).toMatchObject({ pageId: made.pageId, made: false });
+    expect(await onServer()).toEqual([]);
+    // Another tab, or the next unlock, reads the same queue.
+    const again = await device(content);
+    again.net.cut = 'before';
+    expect(opened(await again.press())).toMatchObject({ pageId: made.pageId, made: false });
+    net.cut = null;
+    expect(await ctx.keptContent?.queue.send(ctx)).toBe('sent');
+    // Sent, but not yet in what this device keeps: it says so, making none.
+    net.cut = 'before';
+    expect(await again.press()).toMatchObject({ kind: 'unsure', why: 'seen' });
+    net.cut = null;
+    expect(opened(await press())).toMatchObject({ pageId: made.pageId, made: false });
+    expect(await onServer()).toHaveLength(1);
+  });
+
+  it('isn’t guessed at where a page there isn’t kept, or the server had it just now', async () => {
+    const { who, device, choose, page, folderId } = await person();
+    const { ctx, net, press, keep } = await device();
+    await choose(ctx);
+    await keep();
+    const made = opened(await press());
+    net.cut = 'before';
+    // The server had it after this device kept the space.
+    expect(await press()).toMatchObject({ kind: 'unsure', why: 'seen' });
+    net.cut = null;
+    await pages.deleteNode(who.ctx, { spaceId: made.spaceId, nodeId: made.pageId } as never);
+    await page('Untitled thoughts', '', folderId);
+    await accountSettings(ctx).send();
+    const opens = await device();
+    await keptOperations.keep(opens.ctx, { scope: 'opened' });
+    opens.net.cut = 'before';
+    // Opened by nobody here since: it may be today's.
+    expect(await opens.press()).toMatchObject({ kind: 'unsure', why: 'not-kept', count: 1 });
+    expect(opened(await opens.press({ anyway: { unsure: true } })).made).toBe(true);
+  });
+
+  it('is copied from a template this device keeps, with its files', async () => {
+    const { who, device, choose, page, spaceId } = await person();
+    const template = await page('{{date}}');
+    const file = { name: 'sun.png', mediaType: 'image/png', bytes: utf8('sun') };
+    const ref = await pages.uploadAttachment(who.ctx, template, file);
+    await pages.editDraft(who.ctx, template, {
+      markdown: `{{Mood}} ![sun](attachment:${ref.id})`,
+      attachments: [ref],
+    });
+    const { ctx, net, press, keep } = await device();
+    await choose(ctx, template);
+    await keep();
+    net.cut = 'before';
+    expect(await press()).toMatchObject({ kind: 'fill', fields: [{ key: 'mood' }] });
+    const note = opened(await press({ asked: { mood: 'Good' } }));
+    expect(note).toMatchObject({ made: true, filesLeft: false });
+    net.cut = null;
+    expect(await ctx.keptContent?.queue.send(ctx)).toBe('sent');
+    const at = { spaceId, pageId: note.pageId };
+    const { payload } = await draftOf(who.ctx, at);
+    const [copied] = payload.attachments;
+    if (!copied) throw new Error('No file');
+    expect(payload.markdown).toBe(`Good ![sun](attachment:${copied.id})`);
+    expect(await pages.readAttachment(who.ctx, at, 'draft', copied)).toEqual(file.bytes);
+  });
+
+  it('made on two devices that were both offline is offered as two, on both', async () => {
+    const { device, choose, onServer } = await person();
+    const laptop = await device();
+    await choose(laptop.ctx);
+    await accountSettings(laptop.ctx).send();
+    const phone = await device();
+    for (const { net, press, keep } of [laptop, phone]) {
+      await keep();
+      net.cut = 'before';
+      expect(opened(await press()).made).toBe(true);
+      net.cut = null;
+    }
+    for (const { ctx } of [laptop, phone]) {
+      expect(await ctx.keptContent?.queue.send(ctx)).toBe('sent');
+    }
+    const both = await onServer();
+    expect(both).toHaveLength(2);
+    for (const { press } of [laptop, phone]) {
+      const found = await press();
+      if (found.kind !== 'choose') throw new Error(found.kind);
+      expect(found.pages.map(({ id }) => id).sort()).toEqual(both.map(({ id }) => id).sort());
+    }
+  });
+});

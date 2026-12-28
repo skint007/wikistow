@@ -73,6 +73,7 @@ export type ServerWrites = {
     parentId: FolderId | null;
     title: string;
     markdown?: string;
+    extensions?: PagePayload['extensions'];
     pageId: PageId;
     revisionId: RevisionId;
     /** Hears the region the server made it in. */
@@ -224,6 +225,8 @@ export type PageWriter = {
     parentId: FolderId | null;
     title: string;
     markdown: string;
+    /** Its cover and link table, for one made from a template (#1734). */
+    extensions?: PagePayload['extensions'];
     ids?: { pageId: PageId; revisionId: RevisionId; sent: boolean };
   }): Promise<{
     pageId: PageId;
@@ -329,8 +332,8 @@ export function createPageWriter({
   const writer: PageWriter = {
     newPage: async (input) => (await writer.newPageDraft({ ...input, markdown: '' })).pageId,
 
-    async newPageDraft({ spaceId, parentId, title, markdown, ids }) {
-      const payload = newPayload({ title, markdown });
+    async newPageDraft({ spaceId, parentId, title, markdown, extensions, ids }) {
+      const payload = newPayload({ title, markdown, ...(extensions && { extensions }) });
       // Made on this device already, to be sent or being sent: as the
       // server says of one it has, so it isn't written over.
       if (ids && (await queue?.entry(ids.pageId))) {
@@ -359,6 +362,7 @@ export function createPageWriter({
           parentId,
           title,
           ...(markdown && { markdown }),
+          ...(extensions && { extensions }),
           pageId,
           revisionId,
           madeIn: (made) => void (region = made),
