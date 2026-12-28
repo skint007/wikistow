@@ -146,10 +146,15 @@ export async function listPeople(ctx: ClientContext) {
  * The space's keys, worked out afresh for an owner action, which must be
  * one this person may take there: an owner the app accepts itself as, who
  * has confirmed the owner who added them and named them back (section 6.5).
- * Otherwise `unaccepted-owner`.
+ * Otherwise `unaccepted-owner`. `settled` is for working out a rotation
+ * (`rotationKeys`).
  */
-export async function ownerKeys(ctx: ClientContext, spaceId: SpaceId): Promise<SpaceKeys> {
-  const keys = await spaceKeys(ctx, spaceId, { refresh: true });
+export async function ownerKeys(
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  { settled = false }: { settled?: boolean } = {},
+): Promise<SpaceKeys> {
+  const keys = await spaceKeys(ctx, spaceId, { refresh: true, settled });
   const self = ctx.identity.public;
   if (!keys.listed.some((owner) => owner.identity.id === self.id) || !keys.owners.opens(self)) {
     if (keys.owners.adderToConfirm) {
@@ -163,6 +168,14 @@ export async function ownerKeys(ctx: ClientContext, spaceId: SpaceId): Promise<S
   }
   return keys;
 }
+
+/**
+ * The space's keys to work out a rotation with (`planShareRotation`), which
+ * goes by whose keys count: refused for now, a follow or a read of earlier
+ * keys fails it, where any other load goes on without them (#1757, #1756).
+ */
+export const rotationKeys = (ctx: ClientContext, spaceId: SpaceId) =>
+  ownerKeys(ctx, spaceId, { settled: true });
 
 /** Whether `self` has signed a statement naming `adder` at their key. */
 export const namedBack = (keys: SpaceKeys, self: PublicIdentity, adder: PublicIdentity) =>
@@ -999,11 +1012,12 @@ export async function planShareRotation(
     /** Offers of an earlier plan the owner ticked (`RotationPlan.offers`), with the role to give. */
     tick?: readonly { identityId: IdentityId; role: 'reader' | 'editor' }[];
     removing?: PublicIdentity;
+    /** The space's keys as `rotationKeys` gave them, where several shares are planned at once. */
     keys?: SpaceKeys;
   },
 ): Promise<PlannedRotation> {
   await ctx.marks.refresh?.();
-  const keys = given ?? (await ownerKeys(ctx, spaceId));
+  const keys = given ?? (await rotationKeys(ctx, spaceId));
   const share = await requireShare(ctx, spaceId, shareId);
   const v = share.currentKeyVersion;
   const { envelopes } = await ctx.api.call(sharingRoutes.versionEnvelopes, {
@@ -1022,11 +1036,11 @@ export async function planShareRotation(
       ? envelopes.filter((e) => e.sealerId !== removing.id)
       : envelopes;
   // A member whose key counts as changed leaves the share: never for a
-  // follow that got no answer (#1724).
+  // follow that got no answer (#1724), or was refused for now (#1757).
   const { people: directory } = await lookupDirectory(
     ctx,
     [...share.members.map((m) => m.identityId), ...envelopes.map((e) => e.sealerId)],
-    { answered: true },
+    { settled: true },
   );
   const plan = planRotation({
     installationId: ctx.installationId,

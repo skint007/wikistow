@@ -28,6 +28,7 @@ import {
   namedBack,
   ownerKeys,
   planShareRotation,
+  rotationKeys,
   sealPlanned,
   sealVersion,
   versionsToGive,
@@ -209,7 +210,7 @@ export async function planOwnerRemoval(
     tick?: ReadonlyMap<ShareId, readonly { identityId: IdentityId; role: 'reader' | 'editor' }[]>;
   },
 ): Promise<PlannedOwnerRemoval> {
-  const keys = await ownerKeys(ctx, spaceId);
+  const keys = await rotationKeys(ctx, spaceId);
   const listed = keys.listed.find((owner) => owner.identity.id === ownerId);
   if (!listed) throw new CryptoError('unaccepted-owner', `The server lists no owner ${ownerId}`);
   // An owner who replaced their keys and whom nobody added again is removed
@@ -346,7 +347,7 @@ export async function planTransferRenewal(
   ctx: ClientContext,
   { spaceId, previousOwner }: { spaceId: SpaceId; previousOwner: IdentityId },
 ): Promise<PlannedTransferRenewal> {
-  const keys = await ownerKeys(ctx, spaceId);
+  const keys = await rotationKeys(ctx, spaceId);
   const self = ctx.identity.public.id;
   const rotations: PlannedRotation[] = [];
   for (const share of await listShares(ctx, spaceId)) {

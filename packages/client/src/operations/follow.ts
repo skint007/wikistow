@@ -4,7 +4,7 @@
 // chain open what those people signed and sealed before, and count for
 // nothing else.
 import { identityRoutes, ownerRoutes, type IdentityId, type SpaceId } from '@wikistow/contracts';
-import { ApiError, noAnswer } from '../api/client.ts';
+import { ApiError, noAnswer, refusedForNow } from '../api/client.ts';
 import type { ContactsChange } from '../contacts.ts';
 import { CryptoError } from '../errors.ts';
 import { followedIn, type FollowedEntry } from '../followed.ts';
@@ -19,8 +19,27 @@ const drop = (ctx: ClientContext, change: ContactsChange) => {
 };
 
 // Whether a failure is the chain's, which doesn't check out, or a request's:
-// the key stays a key change, unless the request got no answer (`followOne`).
+// the key stays a key change, unless the request says nothing of it (`undecided`).
 const notFollowed = (error: unknown) => error instanceof CryptoError || error instanceof ApiError;
+
+// Whether a request's failure says nothing of the key, and may not come again:
+// no answer, or the server refused it for now or gave up waiting for it.
+const undecided = (error: unknown) =>
+  noAnswer(error) ||
+  refusedForNow(error) ||
+  (error instanceof ApiError && error.code === 'request-timeout');
+
+/**
+ * What a load that goes by people's keys fails on, rather than go on as if a
+ * key hadn't been followed: with `answered`, a request that got no answer
+ * (#1724); with `settled`, also one the server refused for now. Only working
+ * out a share's rotation is `settled`: it would leave people out for it
+ * (#1757), where any other load does better to go on without them.
+ */
+export type KeysNeeded = { answered?: boolean; settled?: boolean };
+
+const failsOn = (error: unknown, { answered = false, settled = false }: KeysNeeded) =>
+  settled ? undecided(error) : answered && noAnswer(error);
 
 /**
  * Follow the rotations the directory shows in `entries` (section 8.4): for
@@ -31,15 +50,14 @@ const notFollowed = (error: unknown) => error instanceof CryptoError || error in
  * way leaves the key a key change, with today's warning. Returns whom it
  * followed. An agent follows nobody: its person's record does (section 9.3).
  *
- * A follow that got no answer (`noAnswer`) leaves the key a key change too,
- * for a lookup, whose people are there to show. With `answered` it fails, as
- * nothing is known yet: for a load that goes by these keys at once, as for a
- * space's owners, or whom a share keeps (#1724).
+ * A follow that got no answer, or was refused for now, leaves the key a key
+ * change too, for a lookup, whose people are there to show. A load that goes
+ * by these keys at once fails instead, by what it `needs` (`KeysNeeded`).
  */
 export async function followRotations(
   ctx: ClientContext,
   entries: readonly DirectoryEntry[],
-  { answered = false }: { answered?: boolean } = {},
+  needs: KeysNeeded = {},
 ): Promise<PublicIdentity[]> {
   if (ctx.agent) return [];
   const followed: PublicIdentity[] = [];
@@ -62,7 +80,7 @@ export async function followRotations(
         void follow.finally(() => running.delete(key)).catch(() => {});
       }
       const to = await follow.catch((error: unknown) => {
-        if (answered || !noAnswer(error)) throw error;
+        if (!undecided(error) || failsOn(error, needs)) throw error;
         return null;
       });
       if (to) followed.push(to);
@@ -85,7 +103,9 @@ const following = (ctx: ClientContext) => {
 };
 
 // Follow one person from `pinned` to `listed`, if the chain checks out: the
-// key followed to, or null when it stays a key change. No answer fails it.
+// key followed to, or null when it stays a key change. A request that says
+// nothing of the key (`undecided`) fails it: the caller decides, as one
+// follow may serve several (`followRotations`).
 async function followOne(
   ctx: ClientContext,
   pinned: PublicIdentity,
@@ -107,8 +127,12 @@ async function followOne(
     ctx.trust.addEarlierKeys(chain);
     return chain.last;
   } catch (error) {
-    // No answer says nothing of the key: the caller decides (`followRotations`).
-    if (!notFollowed(error) || noAnswer(error)) throw error;
+    // Refused as the write was read back, it is the write's cause (`writeContacts`).
+    const failure =
+      error instanceof CryptoError && error.code === 'contacts-unconfirmed'
+        ? (error.cause ?? error)
+        : error;
+    if (!notFollowed(failure) || undecided(failure)) throw failure;
     return null;
   }
 }
@@ -118,11 +142,14 @@ async function followOne(
  * for opening what was signed or sealed with them (section 4.6, **Using an
  * earlier key**): for each person pinned above the key version named,
  * fetch their chain from key version 1 to the pin and take it. One that
- * doesn't check out leaves what that key signed unopened.
+ * doesn't check out, or can't be fetched, leaves what that key signed
+ * unopened: the next load asks again. With `settled`, a request that says
+ * nothing of the key fails it (#1756).
  */
 export async function takeEarlierKeys(
   ctx: ClientContext,
   refs: readonly { id: IdentityId; keyVersion: number }[],
+  { settled = false }: Pick<KeysNeeded, 'settled'> = {},
 ): Promise<void> {
   const wanted = new Set<IdentityId>();
   for (const { id, keyVersion } of refs) {
@@ -144,7 +171,7 @@ export async function takeEarlierKeys(
       const chain = await chainFrom(ctx.api, ctx.installationId, first, pin.identity);
       if (chain) ctx.trust.addEarlierKeys(chain);
     } catch (error) {
-      if (!notFollowed(error)) throw error;
+      if (!notFollowed(error) || failsOn(error, { settled })) throw error;
     }
   }
 }

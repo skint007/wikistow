@@ -29,6 +29,7 @@ import {
   listShares,
   ownerKeys,
   planShareRotation,
+  rotationKeys,
   rotationChange,
   rotationRaise,
   sealPlanned,
@@ -405,7 +406,7 @@ async function rotationsFor(
   after: SpaceGroups,
   shareIds: readonly ShareId[],
 ): Promise<PlannedRotation[]> {
-  const keys = await ownerKeys(ctx, after.spaceId);
+  const keys = await rotationKeys(ctx, after.spaceId);
   const plans: PlannedRotation[] = [];
   for (const shareId of shareIds) {
     const leaveOut: IdentityId[] = [];

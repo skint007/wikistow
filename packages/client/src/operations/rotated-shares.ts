@@ -14,8 +14,8 @@ import type { ClientContext } from './session.ts';
 import {
   applyShareRotation,
   listShares,
-  ownerKeys,
   planShareRotation,
+  rotationKeys,
   type PlannedRotation,
 } from './sharing.ts';
 import { loadSpaces } from './spaces.ts';
@@ -78,7 +78,7 @@ export async function planFinishing(ctx: ClientContext): Promise<Finishing[]> {
   for (const space of spaces) {
     let keys: SpaceKeys;
     try {
-      keys = await ownerKeys(ctx, space.id);
+      keys = await rotationKeys(ctx, space.id);
     } catch (error) {
       if (!(error instanceof CryptoError || error instanceof ApiError)) throw error;
       // Not an owner who acts here yet, as before confirming who added
@@ -260,7 +260,7 @@ export async function planRekey(
     tick?: ReadonlyMap<ShareId, readonly Tick[]>;
   },
 ): Promise<PlannedRotation[]> {
-  const keys = await ownerKeys(ctx, spaceId);
+  const keys = await rotationKeys(ctx, spaceId);
   const plans: PlannedRotation[] = [];
   for (const share of await listShares(ctx, spaceId)) {
     const row = share.members.find((m) => m.identityId === person.identity.id);
