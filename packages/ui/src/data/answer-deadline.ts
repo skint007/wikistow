@@ -1,10 +1,16 @@
 /** How one request may wait on the server (ADR 0009, decision 4). */
 export type Wait = {
   /**
-   * How long the answer's headers may take, and then how long its body may
-   * send nothing; null for no deadline.
+   * How long the answer's headers may take, since the request last moved
+   * where `send` tells of that, and then how long its body may send nothing;
+   * null for no deadline.
    */
   ms: number | null;
+  /**
+   * A request past its deadline says nothing of the server, as one file that
+   * stalls while other requests are answered: `gone` isn't told.
+   */
+  quiet?: boolean;
   /** Gives the request up from outside, as going offline does a write. */
   stop?: AbortController;
   /**
@@ -24,8 +30,11 @@ export type Wait = {
   progressed?: () => void;
   /** Told once the request is over, however it ended. */
   settled?: () => void;
-  /** `fetch`, or a test's. */
-  send?: (url: string, init: RequestInit) => Promise<Response>;
+  /**
+   * `fetch`, or a test's, or one that calls `moved` as more of the request's
+   * own body goes (`sendWatched`), which starts the wait for headers again.
+   */
+  send?: (url: string, init: RequestInit, moved: () => void) => Promise<Response>;
 };
 
 /** How a request ended: all of its answer came, the server let it down, or its reader stopped. */
@@ -47,6 +56,7 @@ export async function fetchWithin(
   init: RequestInit,
   {
     ms,
+    quiet = false,
     stop = new AbortController(),
     gone,
     answered,
@@ -56,7 +66,7 @@ export async function fetchWithin(
   }: Wait,
 ): Promise<Response> {
   const own = init.signal;
-  // Whether the caller gave it up, rather than the deadline or the server.
+  // Whether the caller gave it up, or a deadline that is `quiet`, rather than the server.
   let cancelled = false;
   const cancel = () => {
     if (stop.signal.aborted) return;
@@ -66,7 +76,9 @@ export async function fetchWithin(
   if (own?.aborted) cancel();
   else own?.addEventListener('abort', cancel, { once: true });
   const late = () => {
-    if (!stop.signal.aborted) stop.abort(new DOMException('No answer in time', 'TimeoutError'));
+    if (stop.signal.aborted) return;
+    cancelled = quiet;
+    stop.abort(new DOMException('No answer in time', 'TimeoutError'));
   };
   /** The request is over, as `how` says. */
   const ended = (how: Ending) => {
@@ -76,14 +88,21 @@ export async function fetchWithin(
     else if (how === 'failed' && !cancelled) gone?.();
   };
 
-  const timer = ms === null ? undefined : setTimeout(late, ms);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let waiting = true;
+  const wait = () => {
+    clearTimeout(timer);
+    if (waiting && ms !== null) timer = setTimeout(late, ms);
+  };
+  wait();
   let response!: Response;
   try {
-    response = await send(url, { ...init, signal: stop.signal });
+    response = await send(url, { ...init, signal: stop.signal }, wait);
   } catch (error) {
     ended('failed');
     throw error;
   } finally {
+    waiting = false;
     clearTimeout(timer);
   }
   const { body, status } = response;
@@ -165,4 +184,48 @@ function watched(
     },
     { highWaterMark: 0 },
   );
+}
+
+/**
+ * `fetch` for a request with bytes to send, calling `moved` as they go, which
+ * `fetch` can't tell: with XMLHttpRequest. Its answer comes whole.
+ */
+export function sendWatched(url: string, init: RequestInit, moved: () => void): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const { signal } = init;
+    if (signal?.aborted) return reject(signal.reason);
+    const request = new XMLHttpRequest();
+    request.open(init.method ?? 'GET', url);
+    request.responseType = 'arraybuffer';
+    new Headers(init.headers).forEach((value, name) => request.setRequestHeader(name, value));
+    const abort = () => {
+      reject(signal?.reason);
+      request.abort();
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    const over = () => signal?.removeEventListener('abort', abort);
+    request.upload.addEventListener('progress', moved);
+    request.addEventListener('progress', moved);
+    const failed = () => {
+      over();
+      reject(new TypeError('Failed to fetch'));
+    };
+    request.addEventListener('error', failed);
+    // The browser's own, as the person stops the page: ours rejected already, with its reason.
+    request.addEventListener('abort', failed);
+    request.addEventListener('load', () => {
+      over();
+      // One `Response` won't take, as a proxy's status of 999, is no answer.
+      if (request.status > 599) return reject(new TypeError('Failed to fetch'));
+      const headers = new Headers();
+      for (const line of request.getAllResponseHeaders().split('\r\n')) {
+        const colon = line.indexOf(':');
+        if (colon > 0) headers.append(line.slice(0, colon), line.slice(colon + 1).trim());
+      }
+      const { status, statusText } = request;
+      const body = NO_BODY.has(status) ? null : (request.response as ArrayBuffer);
+      resolve(new Response(body, { status, statusText, headers }));
+    });
+    request.send(init.body as XMLHttpRequestBodyInit);
+  });
 }

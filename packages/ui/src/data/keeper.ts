@@ -4,7 +4,9 @@ import {
   type pageOperations,
   type SpaceId,
 } from '@wikistow/client';
+import { noAnswer } from '@wikistow/client/api';
 import { useSyncExternalStore } from 'react';
+import { turnApi } from '../api';
 import { desktop } from '../desktop';
 import { deviceSwitch, type DeviceSwitch } from '../shell/device-switch';
 import { keptStore, TurnLost } from './kept-store';
@@ -117,6 +119,35 @@ const together = (
 ): Set<SpaceId> | 'all' =>
   a === 'all' || b === 'all' ? 'all' : new Set([...(a ?? []), ...(b ?? [])]);
 
+/** How many files one run asks for in vain. */
+const UNANSWERED = 3;
+
+/**
+ * What a run keeps, from the server. A page is kept without an image that
+ * gets no answer, and the next run tries it again; but each such wait may
+ * take a minute, with the keeper's turn held from the browser's other tabs.
+ * So after `UNANSWERED` of them the run asks for no more (#1700). Not after
+ * the first, or one file that never comes would keep out those after it.
+ */
+function sourceOf(ctx: ClientContext): keptOperations.KeeperSource {
+  const source = keptOperations.serverSource(ctx);
+  // Each given up once it stops moving, or as the vault locks.
+  const files = keptOperations.serverSource({ ...ctx, api: turnApi });
+  let unanswered = 0;
+  return {
+    ...source,
+    blob: async (blobHash) => {
+      if (unanswered >= UNANSWERED) throw new Error('The server sends no files for now');
+      try {
+        return await files.blob(blobHash);
+      } catch (error) {
+        if (noAnswer(error)) unanswered += 1;
+        throw error;
+      }
+    },
+  };
+}
+
 async function run(ctx: ClientContext, state: Following) {
   const { onDisk } = await keptStore();
   state.running = true;
@@ -135,6 +166,7 @@ async function run(ctx: ClientContext, state: Following) {
           scope,
           spaces,
           opened,
+          source: sourceOf(ctx),
           onProgress: (progress) => report({ progress }),
         });
       } catch (error) {

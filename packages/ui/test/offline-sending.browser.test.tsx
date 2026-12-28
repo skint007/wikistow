@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { turnApi } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
 import { useOfflineChanges } from '../src/data/offline-changes.ts';
 
@@ -188,4 +189,10 @@ it('waits as long after a send that put a publish back, unanswered (#1644)', asy
   tell(changed);
   await act(() => vi.advanceTimersByTimeAsync(1_000));
   await vi.waitFor(() => expect(sends).toHaveLength(4));
+});
+
+it('sends with the requests that give a stalled file up (#1700)', async () => {
+  const { send } = await sending();
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  expect(send.mock.calls[0]![0]).toMatchObject({ api: turnApi });
 });

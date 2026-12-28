@@ -12,9 +12,10 @@ import {
 } from '@wikistow/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { sessionTurn } from './auth/session-turn';
-import { fetchWithin, type Wait } from './data/answer-deadline';
+import { fetchWithin, sendWatched, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { changeKeptMe, keptMe, meKeeper } from './data/kept-store';
+import { desktop } from './desktop';
 import { signedInAs } from './vault/account-switch';
 import { vaultStore } from './vault/store';
 
@@ -24,8 +25,15 @@ import { vaultStore } from './vault/store';
 // or more, and one that sent its headers can stall too. A large answer on a
 // slow link takes as long as it needs while its parts keep coming. The reads
 // before the vault opens, and the probe, wait less. Writes, and downloads of
-// attachments, keep no deadline here.
+// attachments, keep no deadline here, but for those below.
 const READ_MS = 10_000;
+// A file of the keeper's or of the queue's (`turnApi`) holds the tab's turn at
+// keeping pages or at sending changes, so one that stops moving is given up
+// (#1700), however long it takes while it moves. An upload waits longer: its
+// last bytes may still be in the system's buffers, or a proxy's, which tells
+// the browser nothing.
+const DOWNLOAD_MS = 60_000;
+const UPLOAD_MS = 5 * 60_000;
 const BEFORE_VAULT_MS = 5_000;
 const BEFORE_VAULT = new Set<string>([
   accountRoutes.me.path,
@@ -64,36 +72,73 @@ connection.subscribe(() => {
   writes.clear();
 });
 
+// The files of `turnApi` on their way, given up as the vault locks, or another
+// session takes the open one's place, as when the person's keys are replaced.
+let files = new AbortController();
+let session: unknown = null;
+vaultStore.subscribe(() => {
+  const vault = vaultStore.get();
+  const before = session;
+  session = vault.status === 'unlocked' ? vault.ctx : null;
+  if (session !== null && session === before) return;
+  files.abort(new DOMException('The vault locked', 'AbortError'));
+  files = new AbortController();
+});
+
 /**
  * `fetch`, giving up on a read with no answer in time, and on a write once
- * offline. `told` hears whether the server answered (`fetchWithin`).
+ * offline. `told` hears whether the server answered (`fetchWithin`). With
+ * `turn`, it gives up a file that stops moving, or whose vault locks, too.
  */
 async function withDeadline(
   url: string,
   init: RequestInit,
   told: Pick<Wait, 'gone' | 'answered' | 'progressed'> = {},
+  turn = false,
 ): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   const reading = reads(path, init);
+  // Bytes, as only a file's upload sends (`ApiClient.upload`).
+  const uploading = turn && init.body instanceof Uint8Array;
+  const file = uploading || (turn && path.startsWith(BLOBS));
+  // The desktop app takes an upload whole and sends it on itself, so its page
+  // can't tell whether one moves.
+  const watching = uploading && !desktop;
   const ms = !reading
-    ? null
+    ? watching
+      ? UPLOAD_MS
+      : null
     : BEFORE_VAULT.has(path) || path.startsWith(BEFORE_VAULT_PREFIX)
       ? BEFORE_VAULT_MS
       : path.startsWith(BLOBS)
-        ? null
+        ? file
+          ? DOWNLOAD_MS
+          : null
         : READ_MS;
   // The desktop app sends the request on itself, and isn't told when a page
   // gives one up: this says how long the page waits.
   let sent = init;
-  if (ms !== null) {
+  if (file) {
+    const { signal } = files;
+    sent = { ...init, signal: init.signal ? AbortSignal.any([init.signal, signal]) : signal };
+  }
+  if (reading && ms !== null) {
     const headers = new Headers(init.headers);
     headers.set(ANSWER_WAIT_HEADER, `${ms}`);
-    sent = { ...init, headers };
+    sent = { ...sent, headers };
   }
   const stop = new AbortController();
   // A write is given up offline until all of its answer came, body too.
   if (!reading) writes.add(stop);
-  return fetchWithin(url, sent, { ms, stop, ...told, settled: () => writes.delete(stop) });
+  return fetchWithin(url, sent, {
+    ms,
+    stop,
+    // Other requests may well be answered: a file alone doesn't take the app offline.
+    quiet: file,
+    ...(watching && { send: sendWatched }),
+    ...told,
+    settled: () => writes.delete(stop),
+  });
 }
 
 /**
@@ -104,7 +149,7 @@ async function withDeadline(
  * first, so one that answers again after a moment's outage takes it; so
  * do the reads a person asks for as they act.
  */
-async function connected(url: string, init: RequestInit): Promise<Response> {
+async function connected(url: string, init: RequestInit, turn = false): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   if (!connection.get().online && (!reads(path, init) || ASKED_READS.has(path))) {
     // Its caller may give it up meanwhile, as a restore's deadline does (#975).
@@ -122,7 +167,7 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
   // proxy's error.
   let before: number | null = null;
   let proxied = false;
-  const response = await withDeadline(url, init, {
+  const told: Parameters<typeof withDeadline>[2] = {
     // Offline once the server doesn't answer, but never for a request its
     // caller gave up, as a query does when the page changes: that says
     // nothing of the server, and going offline would give up the writes on
@@ -142,7 +187,8 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
     progressed: () => {
       before = connection.returns();
     },
-  });
+  };
+  const response = await withDeadline(url, init, told, turn);
   before = connection.returns();
   proxied = proxy(response);
   if (proxied) connection.lost();
@@ -188,6 +234,17 @@ function inMeTurn(send: (url: string, init: RequestInit) => Promise<Response>) {
 
 /** The typed API client. The browser sends the session cookie itself. */
 export const api = createApiClient({ fetch: inMeTurn(connected) });
+
+/**
+ * The same, for work that holds a turn the browser's other tabs wait for, as
+ * the keeper and the queue's sending do: a file that stops moving is given
+ * up, and so is any as the vault locks (#1700). Not for what a person asked
+ * for, which goes on as long as it takes, and may be held back a while, as a
+ * page's many images are by a browser with six connections to a server.
+ */
+export const turnApi = createApiClient({
+  fetch: inMeTurn((url, init) => connected(url, init, true)),
+});
 
 /**
  * The same, but telling `connection` nothing, for reads whose failure says
