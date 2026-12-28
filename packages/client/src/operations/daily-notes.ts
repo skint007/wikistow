@@ -26,7 +26,7 @@ import {
   readAttachment,
 } from './pages.ts';
 import type { PageWriter } from './page-writer.ts';
-import { withQueued } from './queue.ts';
+import { asPicked, withQueued } from './queue.ts';
 import { readNewerContacts, type ClientContext } from './session.ts';
 import { loadTree } from './spaces.ts';
 
@@ -299,14 +299,19 @@ export function dailyNotesSource(
       if (!ready) return 'unread';
       // Chosen on another device since this session read the record: never
       // asked for again, nor made in the folder before it.
+      let asked = false;
       if (isOnline()) {
         try {
           const newer = await readNewerContacts(ctx);
           if (newer) settings.observe(newer);
+          asked = true;
         } catch (error) {
           if (!noAnswer(error)) throw error;
         }
       }
+      // From a record this device knows is out of date (#1560): the folder
+      // may have been chosen again since, and hold the day's note.
+      if (!asked && ctx.trust.byOwnOnly) return 'unread';
       return settings.get().dailyNotes;
     },
 
@@ -512,7 +517,8 @@ async function readTemplate(
     };
   const change = waiting.find((entry) => entry.kind === 'page');
   if (change?.kind === 'page') {
-    const { payload } = change;
+    // With the pages picked for its links, so the note's name the same (#1301).
+    const payload = asPicked(change);
     const target = attachmentTarget(ctx, page, 'draft');
     const files = readAll(payload, async (ref) => {
       const blob = (await queue?.blob(ref.blobHash)) ?? (await downloadBlob(ctx, ref.blobHash));

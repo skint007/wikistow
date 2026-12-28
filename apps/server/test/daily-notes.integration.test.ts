@@ -83,7 +83,7 @@ async function person() {
     const source = dailyNotesSource(ctx, { writer, isOnline, turn: inTurn(), me: 'Jo' });
     const press = (asked: Partial<TodaysNoteAsked> = {}) => todaysNote(source, { now, ...asked });
     const keep = () => keptOperations.keep(ctx, { scope: 'every' });
-    return { ctx, net, source, press, keep, content };
+    return { ctx, net, writer, source, press, keep, content };
   }
 
   const choose = (ctx: ClientContext, template: Awaited<ReturnType<typeof page>> | null = null) =>
@@ -321,6 +321,45 @@ describe('today’s note offline', () => {
     expect([...linkTableOf(payload).values()]).toContain(plan.pageId);
     expect(JSON.stringify(payload.extensions)).not.toContain(gone.pageId);
     expect(await pages.readAttachment(who.ctx, at, 'draft', copied)).toEqual(file.bytes);
+  });
+
+  it('names the page picked for a link in a template changed here', async () => {
+    const { who, device, choose, page, folderId, spaceId } = await person();
+    // Two of one title, in the folder, so whoever opens the note can open them.
+    await page('Plan', '', folderId);
+    const picked = await page('Plan', '', folderId);
+    const template = await page('{{date}}');
+    const { ctx, net, writer, press, keep } = await device();
+    await choose(ctx, template);
+    await keep();
+    const { payload, revisionId } = await draftOf(ctx, template);
+    net.cut = 'before';
+    await writer.draft(template, { seen: null }).save({
+      basedOn: revisionId,
+      payload: { ...payload, markdown: '[[Plan]]' },
+      linkChoices: new Map([['plan', picked.pageId]]),
+    });
+    const note = opened(await press());
+    net.cut = null;
+    expect(await ctx.keptContent?.queue.send(ctx)).toBe('sent');
+    const made = await draftOf(who.ctx, { spaceId, pageId: note.pageId });
+    expect(linkTableOf(made.payload).get('plan')).toBe(picked.pageId);
+  });
+
+  it('isn’t made by a choice this device knows is out of date (#1560)', async () => {
+    const { device, choose } = await person();
+    const { ctx, net, press, keep } = await device();
+    await choose(ctx);
+    await keep();
+    ctx.trust.goByOwn([ctx.identity.public.id]);
+    net.cut = 'before';
+    // The folder may have been chosen again since, on a full device too.
+    expect(await press()).toEqual({ kind: 'unread' });
+    expect(await press({ anyway: { unsure: true } })).toEqual({ kind: 'unread' });
+    expect(await ctx.keptContent?.queue.entriesNow()).toEqual([]);
+    // The server has the choice as it is now.
+    net.cut = null;
+    expect(opened(await press()).made).toBe(true);
   });
 
   it('made on two devices that were both offline is offered as two, on both', async () => {
