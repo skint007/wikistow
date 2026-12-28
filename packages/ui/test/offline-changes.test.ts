@@ -65,7 +65,7 @@ describe('following the queue', () => {
     const revisionId = RevisionId.parse('r-sent');
     const page = { spaceId, pageId: PageId.parse('trip') };
     const recorded = { kind: 'recorded', ...page, revisionId, basedOn: RevisionId.parse('r0') };
-    const landed = { kind: 'landed', ...page, revisionId, version: 4 };
+    const landed = { kind: 'landed', ...page, revisionId, version: 4, at: 1 };
     followQueue(queryClient, ctx, recorded as never);
     // Told again as it goes again, its answer lost: kept once.
     followQueue(queryClient, ctx, recorded as never);

@@ -6556,7 +6556,13 @@ describe('moves and publishes made offline', () => {
         revisionId: landed,
         basedOn: based,
       });
-      expect(told).toContainEqual({ kind: 'landed', ...page, revisionId: landed, version });
+      expect(told).toContainEqual({
+        kind: 'landed',
+        ...page,
+        revisionId: landed,
+        version,
+        at: expect.any(Number) as number,
+      });
       // Another window, which hasn't heard, saves on the draft before it.
       await queue.saveDraft({
         page,

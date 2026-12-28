@@ -75,7 +75,7 @@ export function useDraftSession({
 }) {
   const queryClient = useQueryClient();
   const { editorSaved } = useAppPlugins().runtime;
-  const [{ session, drafts }] = useState(() => {
+  const [{ session, drafts, openedAt }] = useState(() => {
     const drafts = pageWriter(ctx).draft(page, { seen: queued?.version ?? null });
     const session = new DraftSession(
       { base, payload, region, theirs: queued?.theirs ?? null, live: queued?.live ?? null },
@@ -84,7 +84,7 @@ export function useDraftSession({
     );
     if (queued?.sending) session.own(queued.sending);
     for (const revisionId of own) session.own(revisionId);
-    return { session, drafts };
+    return { session, drafts, openedAt: queued?.at ?? null };
   });
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot);
 
@@ -96,7 +96,7 @@ export function useDraftSession({
       if (sent.kind === 'recorded') session.own(sent.revisionId, sent.basedOn);
       else session.landed(sent.revisionId, sent.version);
     });
-    session.sentBefore(sentBefore(page.pageId));
+    session.sentBefore(sentBefore(page.pageId), openedAt);
     session.open();
     openDrafts.set(page.pageId, session);
     const stopChanged = onQueueChanged((id) => {
@@ -108,7 +108,7 @@ export function useDraftSession({
       if (openDrafts.get(page.pageId) === session) openDrafts.delete(page.pageId);
       session.close();
     };
-  }, [session, page.pageId]);
+  }, [session, page.pageId, openedAt]);
 
   // Locking (or signing out) saves what's typed first, and asks if it can't.
   // A file still uploading may take long or never finish, so the lock asks
@@ -177,6 +177,8 @@ export function useDraftSession({
 /** The change waiting on this device that a draft view opens with (`useDraftSession`). */
 export type Queued = {
   version: number;
+  /** When it was made, which tells it from one made after it went (`QueuedPage.at`). */
+  at: number;
   theirs: RevisionId | null;
   sending: RevisionId | null;
   /** Made from a live session's document: its base's text, which Merge… starts from. */

@@ -125,8 +125,8 @@ export type SentVersion = { pageId: PageId; revisionId: RevisionId } &
   /** On which draft it goes; not said by an older app's tab. */
   (
     | { kind: 'recorded'; basedOn?: RevisionId | null | undefined }
-    /** The version of the page's change that landed; not said by an older app's tab. */
-    | { kind: 'landed'; version?: number | undefined }
+    /** The version of the page's change that landed, and which change it was (its `at`); not said by an older app's tab. */
+    | { kind: 'landed'; version?: number | undefined; at?: number | undefined }
   );
 
 const sessions = new Set<(sent: SentVersion) => void>();
@@ -189,6 +189,7 @@ const Told = z.discriminatedUnion('kind', [
     pageId: PageId,
     revisionId: RevisionId,
     version: z.number().optional(),
+    at: z.number().optional(),
   }),
 ]);
 type Told = z.output<typeof Told>;

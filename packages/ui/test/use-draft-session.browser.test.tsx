@@ -49,7 +49,7 @@ it('shows a change that landed after the draft it opens on was read, never as a 
   } as never);
   // Another tab's change went and landed before this view mounts on the draft before it.
   followQueue(queryClient, ctx, { kind: 'recorded', ...page, revisionId: sent, basedOn: base });
-  followQueue(queryClient, ctx, { kind: 'landed', ...page, revisionId: sent, version: 3 });
+  followQueue(queryClient, ctx, { kind: 'landed', ...page, revisionId: sent, version: 3, at: 1 });
   let session: DraftSession | null = null;
   const surface = { current: null };
   function View() {

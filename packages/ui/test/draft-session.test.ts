@@ -487,8 +487,8 @@ describe('a draft session', () => {
     const sent = RevisionId.parse('r-sent');
     const recorded = (revisionId: RevisionId, basedOn: RevisionId) =>
       ({ kind: 'recorded', revisionId, basedOn }) as const;
-    const landed = (revisionId: RevisionId, version: number) =>
-      ({ kind: 'landed', revisionId, version }) as const;
+    const landed = (revisionId: RevisionId, version: number, at = 1) =>
+      ({ kind: 'landed', revisionId, version, at }) as const;
     const turns = () => new Promise((resolve) => setTimeout(resolve, 0));
 
     /** A view that shows the page's change at `shown`, or, with none, the draft before it. */
@@ -501,7 +501,7 @@ describe('a draft session', () => {
 
     it('goes on from its own change that landed before it listened', async () => {
       const s = opening(5);
-      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)]);
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], 1);
       s.draft.open();
       s.draft.noticeHead(sent);
       type(s, 'Start. More.');
@@ -512,7 +512,7 @@ describe('a draft session', () => {
 
     it('shows a change that landed after the draft it opened on was read', async () => {
       const s = opening(null);
-      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)]);
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
       s.draft.open();
       s.draft.noticeHead(sent);
       await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
@@ -524,7 +524,7 @@ describe('a draft session', () => {
 
     it('meets it as a conflict once the person typed over the draft before it', async () => {
       const s = opening(null);
-      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)]);
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
       type(s, 'Mine.');
       await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
       expect(await s.draft.mergeVersions()).toMatchObject({ base: R0, theirs: sent });
@@ -543,7 +543,7 @@ describe('a draft session', () => {
       // Into this device's queue: on its base, as typed.
       const save = s.ports.saveDraft.bind(s.ports);
       s.ports.saveDraft = async (input) => ({ ...(await save(input)), revisionId: input.basedOn });
-      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)]);
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
       type(s, 'Mine, kept here.');
       await s.draft.flush();
       expect(s.draft.snapshot().status).toBe('saved');
@@ -594,7 +594,7 @@ describe('a draft session', () => {
     it('follows a publish’s draft it never heard land to the change that went on top', async () => {
       const last = RevisionId.parse('r-last');
       const s = opening(7);
-      s.draft.sentBefore([recorded(sent, R0), recorded(last, sent), landed(last, 7)]);
+      s.draft.sentBefore([recorded(sent, R0), recorded(last, sent), landed(last, 7)], 1);
       s.draft.noticeHead(last);
       type(s, 'Start. More.');
       await s.draft.flush();
@@ -604,7 +604,7 @@ describe('a draft session', () => {
     it('takes a try heard of before it opened as its own, though its opening missed it', async () => {
       const s = opening(null);
       s.ports.queueHolds = async () => true;
-      s.draft.sentBefore([recorded(sent, R0)]);
+      s.draft.sentBefore([recorded(sent, R0)], null);
       s.draft.noticeHead(sent);
       await turns();
       expect(s.draft.snapshot().status).not.toBe('conflict');
@@ -614,11 +614,11 @@ describe('a draft session', () => {
       const theirs = RevisionId.parse('r-theirs');
       // Landed on a draft this view doesn't build on, long before.
       const s = opening(null);
-      s.draft.sentBefore([recorded(sent, RevisionId.parse('r-older')), landed(sent, 5)]);
+      s.draft.sentBefore([recorded(sent, RevisionId.parse('r-older')), landed(sent, 5)], null);
       s.draft.noticeHead(theirs);
       expect(s.draft.snapshot().status).toBe('conflict');
       const on = opening(5);
-      on.draft.sentBefore([recorded(sent, R0), landed(sent, 5)]);
+      on.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], 1);
       on.draft.noticeHead(theirs);
       expect(on.draft.snapshot().status).toBe('conflict');
       expect(await on.draft.mergeVersions()).toMatchObject({ base: sent, theirs });
@@ -630,7 +630,7 @@ describe('a draft session', () => {
       s.ports.queueHolds = async () => true;
       let head: RevisionId = sent;
       s.ports.serverHead = async () => head;
-      s.draft.sentBefore([recorded(sent, RevisionId.parse('r-theirs')), landed(sent, 5)]);
+      s.draft.sentBefore([recorded(sent, RevisionId.parse('r-theirs')), landed(sent, 5)], null);
       // The page as loaded may be older than what the view opened on.
       head = RevisionId.parse('r0');
       s.draft.noticeHead(sent);
@@ -652,6 +652,36 @@ describe('a draft session', () => {
         kind: 'draft',
         revisionId: sent,
       });
+    });
+
+    it('is a conflict where the change it opened on was made after another landed, without its text', async () => {
+      // As a rename or a tick made on the draft before it, its landing not loaded yet.
+      const s = opening(9);
+      s.ports.queueHolds = async () => true;
+      s.ports.serverHead = async () => sent;
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5, 1)], 2);
+      s.draft.noticeHead(sent);
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      expect(await s.draft.mergeVersions()).toMatchObject({ base: R0, theirs: sent });
+    });
+
+    it('saves a merge with another window’s change on top of it, landed while the person merged', async () => {
+      for (const [merged, on] of [
+        [5, sent],
+        // Saved into again before it went: the merge lacks some of what landed.
+        [4, R0],
+      ] as const) {
+        const s = opening(null);
+        type(s, 'Mine.');
+        s.draft.own(sent, R0);
+        s.draft.landed(sent, 5);
+        await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+        await s.draft.saveMerged(
+          { kind: 'window', version: merged, head: R0, payload: opened('Theirs.') },
+          opened('Theirs. Mine.'),
+        );
+        expect(s.saves.at(-1)?.basedOn).toBe(on);
+      }
     });
 
     it('never saves over another window’s change that lands while it is open', async () => {

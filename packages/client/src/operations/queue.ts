@@ -379,13 +379,14 @@ export type QueueEvent =
       revisionId: RevisionId;
       basedOn: RevisionId | null;
     }
-  /** The page's change landed, as it stood at `version`. */
+  /** The page's change landed, as it stood at `version`: the entry made at `at`, whichever versions it had since. */
   | {
       kind: 'landed';
       spaceId: SpaceId;
       pageId: PageId;
       revisionId: RevisionId;
       version: number;
+      at: number;
     };
 
 // How long after a change landed a save on its base still goes on top of it.
@@ -4312,6 +4313,7 @@ export class OfflineQueue {
         pageId: entry.id,
         revisionId: sent.revisionId,
         version: sent.version,
+        at: entry.at,
       });
     } else {
       this.#emit({ kind: 'sent', spaceId: entry.spaceId });

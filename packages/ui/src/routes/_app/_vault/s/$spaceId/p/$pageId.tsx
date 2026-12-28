@@ -779,6 +779,7 @@ function PageBody({
             OWNER_REGION,
           queued: {
             version: change.version,
+            at: change.at,
             sending: change.sending?.revisionId ?? null,
             live: change.live ?? null,
             // Someone saved since it was based: it opens as the conflict it came back as.
