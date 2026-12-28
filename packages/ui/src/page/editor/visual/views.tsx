@@ -200,7 +200,7 @@ export const tableView = $view(
 );
 
 /** The plugin block a code block is drawn as: a running plugin claims it, in an editor someone sees. */
-const drawnAs = (node: Node, host: VisualHost): PluginBlock | undefined =>
+export const drawnAs = (node: Node, host: VisualHost): PluginBlock | undefined =>
   host.page() && node.type.name === 'code_block'
     ? host.plugins()?.get().blocks.get(String(node.attrs.language))
     : undefined;
