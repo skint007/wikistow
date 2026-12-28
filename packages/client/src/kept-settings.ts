@@ -111,13 +111,14 @@ export async function dropSettings(
 function inOrder(changes: Stored): Stored {
   const seqOf = (change: unknown) => Number((change as Partial<NumberedChange>).seq) || 0;
   const senderOf = (change: unknown) => (change as Partial<NumberedChange>).sender;
-  const sorted = new Map(
-    [...Map.groupBy(changes, senderOf)].map(([sender, own]) => [
-      sender,
-      own.toSorted((a, b) => seqOf(a) - seqOf(b)).values(),
-    ]),
-  );
-  return changes.map((change) => sorted.get(senderOf(change))?.next().value ?? change);
+  // (Not `Map.groupBy`, which the phone's Hermes may lack.)
+  const bySender = new Map<unknown, Stored>();
+  for (const change of changes.toSorted((a, b) => seqOf(a) - seqOf(b))) {
+    const own = bySender.get(senderOf(change));
+    if (own) own.push(change);
+    else bySender.set(senderOf(change), [change]);
+  }
+  return changes.map((change) => bySender.get(senderOf(change))!.shift()!);
 }
 
 /**

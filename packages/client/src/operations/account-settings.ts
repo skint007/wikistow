@@ -212,6 +212,8 @@ export class SessionSettings {
       await this.#read();
     } catch {
       if (this.#closed) return;
+      // One set by another call meanwhile goes.
+      clearTimeout(this.#readAgain);
       this.#readAgain = setTimeout(() => void this.heard(), READ_AGAIN_MS);
     }
     if (this.#landed.length > 0) await this.#refresh().catch(() => {});
