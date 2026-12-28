@@ -184,6 +184,48 @@ describe('first-seen pins and key changes (sections 8.3 and 8.4)', () => {
     expect(loaded.check(impostor.public, fernEntry.email).kind).toBe('changed');
     expect(loaded.takeChanges()).toEqual([]);
   });
+
+  it('take back a declined key once the record says another device confirmed it (#1461)', () => {
+    const trust = fresh();
+    trust.use(fernEntry);
+    const substitute = swapped(fern);
+    trust.declineKey(substitute);
+    const declined = trust.takeChanges().reduce(applyContactsChange, newContactsPayloads());
+    trust.load(declined);
+    expect(trust.opensNoMore(fern.public.id, 1, keyHash(substitute))).toBe(true);
+
+    const phone = fresh();
+    phone.load(declined);
+    phone.confirmKey(directoryEntry(substitute, 'Fern'));
+    const confirmed = phone.takeChanges().reduce(applyContactsChange, declined);
+    trust.load(confirmed);
+    expect(trust.check(substitute).kind).toBe('pinned');
+    expect(trust.opensNoMore(fern.public.id, 1, keyHash(substitute))).toBe(false);
+    expect(trust.requireForOpening(fern.public.id, 1).identity).toEqual(substitute);
+  });
+
+  it('keep a decline the record doesn’t hold yet, wherever it waits to be written', () => {
+    const trust = fresh();
+    trust.use(fernEntry);
+    const record = trust.takeChanges().reduce(applyContactsChange, newContactsPayloads());
+    const substitute = swapped(fern);
+    trust.declineKey(substitute);
+    const at = trust.narrowed;
+    // Still in the store, then taken by a write that hasn't landed.
+    trust.load(record);
+    expect(trust.check(substitute).kind).toBe('removed');
+    const taken = trust.takeChanges();
+    trust.load(record, taken);
+    expect(trust.check(substitute).kind).toBe('removed');
+    trust.reload(record, [], taken);
+    expect(trust.check(substitute).kind).toBe('removed');
+    expect(trust.narrowed).toBe(at);
+    // Confirmed after it, here, neither waits any more.
+    trust.confirmKey(directoryEntry(substitute, 'Fern'));
+    const both = [...taken, ...trust.takeChanges()];
+    trust.load(both.reduce(applyContactsChange, record), both);
+    expect(trust.check(substitute).kind).toBe('pinned');
+  });
 });
 
 describe('earlier keys (section 4.6)', () => {

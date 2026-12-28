@@ -347,7 +347,9 @@ export async function confirmSession(
   // another device confirmed meanwhile replaces the one kept.
   const trust = new TrustStore(installationId);
   trust.pinSelf(ctx.identity);
-  trust.load(book.payloads);
+  // What the store it replaces has still to write stays to be written.
+  ctx.contacts.pending.push(...ctx.trust.takeChanges());
+  trust.load(book.payloads, ctx.contacts.pending);
   // What was checked under the kept pins is checked again under these
   // (`TrustStore.narrowed`, #1348), by whoever listened to them.
   trust.carryOver(ctx.trust);
@@ -649,7 +651,7 @@ async function writeQueued(
       );
       ctx.kept?.keepContacts(ctx.contacts.book);
       // Pins another device wrote meanwhile, before anyone hears of it.
-      ctx.trust.load(ctx.contacts.book.payloads);
+      ctx.trust.load(ctx.contacts.book.payloads, ctx.contacts.pending);
       tellContacts(ctx, before);
       break;
     } catch (error) {
@@ -695,15 +697,17 @@ async function withoutConflictingPins(
   };
   const dropped = changes.filter(conflicts);
   if (dropped.length === 0) return null;
+  const left = changes.filter((change) => !dropped.includes(change));
   const before = ctx.contacts.book.mark;
   ctx.contacts.book = stored;
   ctx.kept?.keepContacts(stored);
   ctx.trust.reload(
     stored.payloads,
     dropped.flatMap((change) => (change.kind === 'pin' ? [change.pin.identity] : [])),
+    left,
   );
   tellContacts(ctx, before);
-  return changes.filter((change) => !dropped.includes(change));
+  return left;
 }
 
 // Whether the record holds what `change` says: a pin at its key, an owner

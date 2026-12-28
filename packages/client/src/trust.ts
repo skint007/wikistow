@@ -190,7 +190,7 @@ export class TrustStore {
   // Each person's earlier keys, by key version. Each map came from a chain
   // that ended at their pin, and goes when the pin does.
   readonly #earlier = new Map<IdentityId, ReadonlyMap<number, Readonly<PublicIdentity>>>();
-  readonly #removed = new Set<string>();
+  #removed = new Set<string>();
   // Each person whose rotation the person declined, and the key hash of the
   // pin it restored (`wikistow.declined`, section 8.4): while it is their
   // pin, it counts for opening only, and nothing of theirs is followed.
@@ -231,10 +231,10 @@ export class TrustStore {
    * as after **Not them?** (section 8.4): the key it was checked with
    * (`signer`, its key hash) is one the person declined or removed, or the
    * key this store holds at that version is, or it is above a pin a decline
-   * restored. Only a decline, which only grows what's removed, makes it so,
-   * and each one moves `narrowed`. A key this store doesn't know isn't
-   * known to open no more: a later session, offline, may not have taken a
-   * person's earlier keys or agents yet.
+   * restored. Only a decline makes it so, and each one moves `narrowed`;
+   * confirming the key, here or on another device, ends it (`load`). A key
+   * this store doesn't know isn't known to open no more: a later session,
+   * offline, may not have taken a person's earlier keys or agents yet.
    */
   opensNoMore(id: IdentityId, keyVersion: number, signer?: string): boolean {
     if (signer !== undefined && this.#removed.has(signer)) return true;
@@ -300,13 +300,23 @@ export class TrustStore {
   /**
    * Load the pins, removed keys and labels of the person's opened contacts
    * record. An agent, which never sees the private payload, has no labels.
+   * A key the record no longer lists as removed, as once another device
+   * confirmed it, is removed here no more (#1461), unless a decline of it
+   * waits to be written: in this store, or in `unwritten`, the changes taken
+   * from it (`takeChanges`) that the record doesn't hold yet.
    */
-  load(payloads: Pick<OpenedContacts, 'shared' | 'private'>): void {
-    if (this.#take(payloads)) this.#narrow();
+  load(
+    payloads: Pick<OpenedContacts, 'shared' | 'private'>,
+    unwritten: readonly ContactsChange[] = [],
+  ): void {
+    if (this.#take(payloads, unwritten)) this.#narrow();
   }
 
   // `load`'s work: whether what this store opens with narrowed.
-  #take({ shared, private: own }: Pick<OpenedContacts, 'shared' | 'private'>): boolean {
+  #take(
+    { shared, private: own }: Pick<OpenedContacts, 'shared' | 'private'>,
+    unwritten: readonly ContactsChange[],
+  ): boolean {
     let narrowed = false;
     for (const pin of shared.contacts) {
       const held = this.#pins.get(pin.identity.id);
@@ -321,10 +331,10 @@ export class TrustStore {
       this.#pin(pin.identity);
       this.#pinRecords.set(pin.identity.id, pin);
     }
-    for (const { keyHash: removed } of shared.removed) {
-      if (!this.#removed.has(removed)) narrowed = true;
-      this.#removed.add(removed);
-    }
+    const removed = new Set(shared.removed.map((entry) => entry.keyHash));
+    for (const hashed of declinesIn([...unwritten, ...this.#changes])) removed.add(hashed);
+    for (const hashed of removed) if (!this.#removed.has(hashed)) narrowed = true;
+    this.#removed = removed;
     const before = this.#declined;
     this.#declined = new Map();
     for (const { id, keyHash: hashed } of declinedIn(shared.extensions)) {
@@ -344,10 +354,12 @@ export class TrustStore {
    * of `dropped`, as when another device saw those people first (section
    * 8.6): this session's pins of them are forgotten and the record's taken,
    * so the keys this session saw are a key change, or not pinned, from now on.
+   * `unwritten` is as `load` takes it.
    */
   reload(
     payloads: Pick<OpenedContacts, 'shared' | 'private'>,
     dropped: readonly PublicIdentity[],
+    unwritten: readonly ContactsChange[] = [],
   ): void {
     let narrowed = false;
     for (const { id } of dropped) {
@@ -355,7 +367,7 @@ export class TrustStore {
       this.#earlier.delete(id);
     }
     // Told once, when the record is taken, so a recheck sees the pins it gave.
-    if (this.#take(payloads) || narrowed) this.#narrow();
+    if (this.#take(payloads, unwritten) || narrowed) this.#narrow();
   }
 
   /**
@@ -745,6 +757,17 @@ export class TrustStore {
     this.#pins.set(identity.id, identity);
     return identity;
   }
+}
+
+// The keys `changes`, in the order they were made, decline and don't confirm after.
+function declinesIn(changes: readonly ContactsChange[]): Set<string> {
+  const declined = new Set<string>();
+  for (const change of changes) {
+    if (change.kind === 'decline-key') declined.add(change.keyHash);
+    if (change.kind === 'pin' || change.kind === 'confirm-key')
+      declined.delete(keyHash(change.pin.identity));
+  }
+  return declined;
 }
 
 // The email a lookup's label is checked and stored under: the one the person
