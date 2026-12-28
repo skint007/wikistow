@@ -24,8 +24,8 @@ afterEach(async () => {
 
 type Listener = (event: queueOperations.QueueEvent) => void;
 
-/** The app sending a queue whose one change is to `pageId`, each send ending as `outcome`; `sends` says of each whether it was held back. */
-async function sending(outcome: queueOperations.SendOutcome = 'sent') {
+/** The app sending a queue whose one change is to `pageId`, each send ending as `outcome`, or failing with it; `sends` says of each whether it was held back. */
+async function sending(outcome: queueOperations.SendOutcome | Error = 'sent') {
   const sends: ('held' | 'went')[] = [];
   const listeners = new Set<Listener>();
   // What happens during the next send.
@@ -40,6 +40,7 @@ async function sending(outcome: queueOperations.SendOutcome = 'sent') {
       sends.push((await held(pageId)) ? 'held' : 'went');
       meanwhile();
       meanwhile = () => {};
+      if (outcome instanceof Error) throw outcome;
       return outcome;
     }),
   };
@@ -125,6 +126,36 @@ it('sends again after a while once a send got no answer and the app stayed onlin
   // It went: nothing more to send.
   await act(() => vi.advanceTimersByTimeAsync(120_000));
   expect(send).toHaveBeenCalledTimes(3);
+});
+
+// As a write to the device's storage that failed for a moment.
+it('sends again after a while once a send failed on this device (#1706)', async () => {
+  const { send, sends, during, tell } = await sending(new Error('Not written'));
+  await vi.waitFor(() => expect(sends).toHaveLength(1));
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
+  expect(send).toHaveBeenCalledTimes(1);
+  // Saved during the next, which fails too: sent as soon as any other.
+  during(() => tell({ kind: 'saved' } as queueOperations.QueueEvent));
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await vi.waitFor(() => expect(sends).toHaveLength(2));
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  await vi.waitFor(() => expect(sends).toHaveLength(3));
+});
+
+it('sends nothing more for a session that ended as its send failed (#1706)', async () => {
+  const { send, tell } = await sending();
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  // Sent for a change saved since, and still under way as the vault locks.
+  const under = Promise.withResolvers<queueOperations.SendOutcome>();
+  send.mockImplementationOnce(() => under.promise);
+  tell({ kind: 'saved' } as queueOperations.QueueEvent);
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  await unmount?.();
+  unmount = null;
+  under.reject(new Error('Not written'));
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
 it('stops looking again once the app goes offline, and sends at once when it is back (#1614)', async () => {
