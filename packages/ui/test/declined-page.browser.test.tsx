@@ -16,6 +16,7 @@ import {
   type SpaceId,
   type UnlockedVault,
 } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import type { DesktopBridge } from '@wikistow/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -524,4 +525,110 @@ it('keeps what is typed in the editor open on it', async () => {
   // A short wait, not a signal: it isn't opened again, so nothing tells.
   await settle(20, { act: true });
   expect(text(container)).not.toContain('refused');
+});
+
+/** The draft's editor in `container`, if it's there. */
+const editorIn = (container: HTMLElement) =>
+  container.querySelector<HTMLElement>('.ProseMirror') ??
+  [...container.querySelectorAll('*')]
+    .map((element) => element.shadowRoot?.querySelector<HTMLElement>('.cm-content'))
+    .find((found) => found);
+
+it('keeps the editor, and the typing in it, as a load of the page gets no answer (#1794)', async () => {
+  const { container, queries } = await mount('?view=draft');
+  await expect.poll(() => editorIn(container)?.textContent ?? '').toContain(TEXT);
+  const field = editorIn(container)!;
+  await userEvent.click(field);
+  await userEvent.keyboard('Peas');
+  // The network drops before this device keeps the page: the load has nothing to fall back on.
+  const answered = server.load;
+  const unanswered = vi.fn(async () => {
+    throw new ApiError(0, 'network', 'No answer');
+  });
+  server.load = unanswered;
+  const reload = () =>
+    act(async () => queries.refetchQueries({ queryKey: pageQuery(ctx, PAGE).queryKey }));
+  await reload();
+  expect(unanswered).toHaveBeenCalled();
+  expect(queries.getQueryState(pageQuery(ctx, PAGE).queryKey)?.status).toBe('error');
+  // The rest of the sentence goes on where it was.
+  await userEvent.keyboard(' in June.');
+  expect(editorIn(container)).toBe(field);
+  expect(field.textContent).toContain('Peas in June.');
+  // And back online too.
+  server.load = answered;
+  await reload();
+  expect(editorIn(container)).toBe(field);
+  expect(field.textContent).toContain('Peas in June.');
+});
+
+it('says so in the editor’s place where the page is no longer theirs, until it opens again', async () => {
+  const { container, queries } = await mount('?view=draft');
+  await expect.poll(() => editorIn(container)?.textContent ?? '').toContain(TEXT);
+  const answered = server.load;
+  const reload = () =>
+    act(async () => queries.refetchQueries({ queryKey: pageQuery(ctx, PAGE).queryKey }));
+  // `forbidden`, as `not-found` first looks for where the page moved.
+  server.load = async () => {
+    throw new ApiError(403, 'forbidden', 'No longer yours');
+  };
+  await reload();
+  await expect.poll(() => editorIn(container)).toBeUndefined();
+  // A load that gets no answer after it says nothing new: no editor comes back.
+  server.load = async () => {
+    throw new ApiError(0, 'network', 'No answer');
+  };
+  await reload();
+  expect(queries.getQueryState(pageQuery(ctx, PAGE).queryKey)?.error?.message).toBe('No answer');
+  expect(editorIn(container)).toBeUndefined();
+  server.load = answered;
+  await reload();
+  await expect.poll(() => editorIn(container)?.textContent ?? '').toContain(TEXT);
+});
+
+it('opens no editor on a page whose load got no answer, until one does', async () => {
+  const { container, queries, go } = await mount();
+  await expect.poll(() => text(container)).toContain(TEXT);
+  const answered = server.load;
+  server.load = async () => {
+    throw new ApiError(0, 'network', 'No answer');
+  };
+  await go(`/s/${SPACE}/p/${PAGE}?view=draft`);
+  await expect
+    .poll(() => queries.getQueryState(pageQuery(ctx, PAGE).queryKey)?.status)
+    .toBe('error');
+  await expect.poll(() => text(container)).not.toContain(TEXT);
+  expect(editorIn(container)).toBeUndefined();
+  server.load = answered;
+  const reload = () =>
+    act(async () => queries.refetchQueries({ queryKey: pageQuery(ctx, PAGE).queryKey }));
+  await reload();
+  await expect.poll(() => editorIn(container)?.textContent ?? '').toContain(TEXT);
+  // Open now, it stays through the next load that gets none.
+  const field = editorIn(container);
+  server.load = async () => {
+    throw new ApiError(0, 'network', 'No answer');
+  };
+  await reload();
+  expect(editorIn(container)).toBe(field);
+});
+
+it('opens no editor on it either once another page’s draft was turned to meanwhile', async () => {
+  const other = 'p-other' as PageId;
+  const { container, queries, go } = await mount();
+  await expect.poll(() => text(container)).toContain(TEXT);
+  server.load = async () => {
+    throw new ApiError(0, 'network', 'No answer');
+  };
+  await go(`/s/${SPACE}/p/${PAGE}?view=draft`);
+  await expect.poll(() => text(container)).not.toContain(TEXT);
+  // The other page's info is there from before, and its load still runs.
+  queries.setQueryData(pageQuery(ctx, other).queryKey, infoNow() as never);
+  server.load = () => new Promise(() => {});
+  await go(`/s/${SPACE}/p/${other}?view=draft`);
+  await go(`/s/${SPACE}/p/${PAGE}?view=draft`);
+  // A short wait, not a signal: nothing tells of an editor that doesn't open.
+  await settle(20, { act: true });
+  expect(queries.getQueryState(pageQuery(ctx, PAGE).queryKey)?.status).toBe('error');
+  expect(editorIn(container)).toBeUndefined();
 });

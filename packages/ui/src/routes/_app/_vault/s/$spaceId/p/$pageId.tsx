@@ -83,7 +83,7 @@ import {
 } from '../../../../../../data/queries';
 import { BesideNote } from '../../../../../../daily/beside';
 import { contentChanged } from '../../../../../../data/content-changed';
-import { useOpenPageFollows } from '../../../../../../data/tree-changes';
+import { pageGone, useOpenPageFollows } from '../../../../../../data/tree-changes';
 import { useNotKept } from '../../../../../../data/connection';
 import { keepEveryPage, pageOpened } from '../../../../../../data/keeper';
 import { keptStore } from '../../../../../../data/kept-store';
@@ -244,24 +244,38 @@ function PageView() {
     info,
     draftOpening === null ? 'reading' : search.view === 'draft' ? 'draft' : null,
   );
-  const [draftOpened, setDraftOpened] = useState<string | null>(null);
+  const [draftOpened, setDraftOpened] = useState<{ opening: string; failed: boolean } | null>(null);
   useEffect(() => {
     if (draftOpening === null) {
       setDraftOpened(null);
       return;
     }
-    if (draftOpening === draftOpened) return;
+    if (draftOpening === draftOpened?.opening) return;
     let live = true;
     void queryClient
       .fetchQuery({ ...pageQuery(ctx, pageId), staleTime: 0 })
       // A failed load shows why, from the page's own query.
-      .catch(() => undefined)
-      .then(() => live && setDraftOpened(draftOpening));
+      .then(
+        () => false,
+        () => true,
+      )
+      .then((failed) => live && setDraftOpened({ opening: draftOpening, failed }));
     return () => {
       live = false;
     };
   }, [ctx, queryClient, pageId, draftOpening, draftOpened]);
-  const draftWaits = draftOpening !== null && draftOpening !== draftOpened;
+  const draftWaits = draftOpening !== null && draftOpening !== draftOpened?.opening;
+  // Once the draft is open, a load that fails, as when the network drops
+  // before this device keeps the page, leaves the editor be: one swapped for
+  // the error would drop what is typed next (#1794). The app says it's
+  // offline, and loads the page again once back. The error shows in its
+  // place (`failed`) only where the load the draft opens on failed, or the
+  // page is gone, and then until a load succeeds.
+  if (draftOpened && draftOpened.opening === draftOpening) {
+    const failed = error !== null && (draftOpened.failed || pageGone(error));
+    if (failed !== draftOpened.failed) setDraftOpened({ ...draftOpened, failed });
+  }
+  const keepsEditor = draftOpening !== null && !draftWaits && !draftOpened?.failed;
   // The page whose public link dialog is open. It lives here, as the
   // published view mounts afresh for each publication, which mustn't close
   // it or forget an upload. Leaving the page closes it for good.
@@ -316,7 +330,7 @@ function PageView() {
   const arrivedMoved = useArrivedMoved();
 
   if (following) return <PageCard>{null}</PageCard>;
-  if (error)
+  if (error && !keepsEditor)
     return (
       <PageCard>
         <Missing
