@@ -93,6 +93,25 @@ it('says a browser’s plugins need the vault open', async () => {
   );
 });
 
+it('says library plugins wait while the contacts kept here are out of date (#1560)', async () => {
+  const waits = 'Plugins from the library wait until you’re back online.';
+  Object.assign(CTX.trust, { byOwnOnly: true });
+  try {
+    // As the store gives them then: this computer's own, and no approvals. The library hasn't answered.
+    const { container } = await draw({ plugins: [{ id: 'mine', library: false }] });
+    expect(rows(container)).toHaveLength(1);
+    expect(said(container)).toContain(waits);
+    const none = await draw({});
+    expect(said(none.container)).toContain(waits);
+    expect(said(none.container)).not.toContain('No plugins are installed.');
+    const pane = await draw({ at: '/settings/installed/tally' });
+    expect(heading(pane.container)).toBe('tally');
+    expect(said(pane.container)).toContain(waits);
+  } finally {
+    Object.assign(CTX.trust, { byOwnOnly: false });
+  }
+});
+
 it('lists each plugin as one row: name, kind, where it came from and its switch', async () => {
   const { container, store } = await draw({
     plugins: [

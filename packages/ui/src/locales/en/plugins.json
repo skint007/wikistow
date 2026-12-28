@@ -213,6 +213,7 @@
     "none": "No plugins are installed.",
     "lockedLibrary": "Unlock your vault to see the plugins you installed from the library. Which ones you installed is encrypted.",
     "locked": "Unlock your vault to see your plugins. Which ones you installed is encrypted.",
+    "waiting": "Plugins from the library wait until you’re back online. This device couldn’t save your latest choices for them.",
     "safeModeDesktop": "If a plugin breaks the app, Ctrl+Shift+Alt+P restarts it without plugins.",
     "safeModeBrowser": "If a plugin breaks the app, Ctrl+Shift+Alt+P, or ?safe-mode in the address, opens this tab without plugins.",
     "enabled": "{{name}} enabled"

@@ -199,7 +199,7 @@ export function PluginPane({
             <h2 id={headingId} className="text-[28px] leading-tight font-extrabold wrap-anywhere">
               {!installed.ctx
                 ? t('pane.locked')
-                : installed.unknown.has(pluginId)
+                : installed.waiting || installed.unknown.has(pluginId)
                   ? pluginId
                   : t('pane.notInstalled')}
             </h2>
@@ -209,6 +209,8 @@ export function PluginPane({
             <p className="text-sm text-muted-foreground">
               {!installed.ctx ? (
                 t('pane.lockedNote')
+              ) : installed.waiting ? (
+                t('installed.waiting')
               ) : installed.unknown.has(pluginId) ? (
                 // Installed, as the account's record says: the library, which failed, says what it is.
                 t('pane.unknown')

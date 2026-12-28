@@ -118,7 +118,8 @@ function InstalledCountOf({ ctx }: { ctx: ClientContext }) {
   const { listed, plugins, unavailable, offHere } = usePlugins();
   const { data: library } = useQuery(libraryQuery(ctx));
   const { data: catalog } = useQuery(catalogQuery);
-  if (!listed) return null;
+  // Nor while the choices kept here are out of date (`openApprovals`, #1560).
+  if (!listed || ctx.trust.byOwnOnly) return null;
   const approvals = pluginOperations.listPluginApprovals(ctx);
   const entries = installedEntries({
     running: plugins,

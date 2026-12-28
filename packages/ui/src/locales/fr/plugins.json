@@ -219,6 +219,7 @@
     "none": "Aucun plugin n’est installé.",
     "lockedLibrary": "Déverrouillez votre coffre pour voir les plugins installés depuis la bibliothèque. La liste de ceux que vous avez installés est chiffrée.",
     "locked": "Déverrouillez votre coffre pour voir vos plugins. La liste de ceux que vous avez installés est chiffrée.",
+    "waiting": "Les plugins de la bibliothèque attendent que vous soyez de retour en ligne. Cet appareil n’a pas pu enregistrer vos derniers choix à leur sujet.",
     "safeModeDesktop": "Si un plugin casse l’app, Ctrl+Maj+Alt+P la redémarre sans plugins.",
     "safeModeBrowser": "Si un plugin casse l’app, Ctrl+Maj+Alt+P, ou ?safe-mode dans l’adresse, ouvre cet onglet sans plugins.",
     "enabled": "{{name}} activé"

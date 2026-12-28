@@ -183,6 +183,20 @@ export function startAppPlugins(queryClient: QueryClient) {
       pluginError,
     );
 
+  // Library plugins wait while the contacts record kept here is out of date
+  // (`libraryStore`, #1560): listed again as the session is confirmed.
+  let unhear = () => {};
+  vaultStore.subscribe(() => {
+    unhear();
+    const vault = vaultStore.get();
+    if (vault.status !== 'unlocked' || !vault.ctx.trust.byOwnOnly) return;
+    unhear = vault.ctx.trust.subscribe(() => {
+      if (vault.ctx.trust.byOwnOnly) return;
+      unhear();
+      void own.refresh();
+    });
+  });
+
   const own = createRuntime(store, {
     session: vaultSession,
     pages: (caller) =>
