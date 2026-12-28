@@ -66,13 +66,14 @@
   },
   "newVersion": {
     "ready": "Eine neue Version von WikiStow ist bereit",
-    "how": "Lade neu, um sie zu verwenden. Was du geschrieben hast, wird vorher gespeichert.",
+    "how": "Lade neu, um sie zu verwenden. Nicht gespeicherte Änderungen an deinen Seiten werden vorher gespeichert.",
     "endsChat": "Neu laden beendet deine Unterhaltung mit dem Assistenten, die nur in diesem Tab behalten wird.",
     "stopsReply": "Der Assistent schreibt noch. Neu laden bricht seine Antwort ab.",
     "reload": "Neu laden",
+    "reloadAnyway": "Trotzdem neu laden",
     "saving": "Wird gespeichert …",
     "notNow": "Nicht jetzt",
-    "unsaved": "WikiStow hat nicht neu geladen, weil hier etwas nicht gespeichert ist, zum Beispiel eine Datei, die noch hochgeladen wird, ein Kommentar, den du nicht gesendet hast, oder eine Änderung, die nicht gespeichert werden konnte. Schließe es ab oder verwirf es und versuche es dann erneut."
+    "unsaved": "WikiStow hat nicht neu geladen, weil hier etwas nicht gespeichert ist, zum Beispiel eine Datei, die noch hochgeladen wird, eine Nachricht oder ein Kommentar, die du nicht gesendet hast, oder eine Änderung, die nicht gespeichert werden konnte. Schließe es ab oder verwirf es und versuche es dann erneut. Wenn du trotzdem neu lädst, geht es verloren."
   },
   "availability": {
     "needsConnection": "Braucht die Verbindung",

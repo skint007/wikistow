@@ -26,6 +26,8 @@ async function version(page: Page): Promise<string> {
 test.describe('a new version', () => {
   let folder: string;
   test.beforeAll(async () => {
+    // It builds the app, which takes some 10 s alone and longer beside other work.
+    test.setTimeout(180_000);
     folder = await mkdtemp(join(tmpdir(), 'wikistow-e2e-build-'));
     await buildAgain(folder);
   });
@@ -37,6 +39,7 @@ test.describe('a new version', () => {
     admin,
     baseURL,
   }) => {
+    // Sign-up, two unlocks at the real key-derivation cost, and a worker's install of a whole build.
     test.setTimeout(120_000);
     await memberWithVault(page, admin);
     const site = await inFrontOf(baseURL!);
@@ -52,8 +55,8 @@ test.describe('a new version', () => {
       await test.step('not on a first visit, whose worker takes the page over', async () => {
         await page.evaluate(() => navigator.serviceWorker.ready);
         await expect
-          .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
-          .toBe(true);
+          .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.state))
+          .toBe('activated');
         await expect(account).toHaveAccessibleName('Account');
         await expect(notice).toBeHidden();
       });
@@ -67,6 +70,7 @@ test.describe('a new version', () => {
       site.deploy(folder);
       // As the app asks every so often, and as the tab is looked at again.
       await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
+      // Once the worker has fetched every file of the new build.
       await expect(notice).toBeVisible({ timeout: 30_000 });
       await shot(page, 'notice');
       await fillSource(page, 'Typed just before the reload.');

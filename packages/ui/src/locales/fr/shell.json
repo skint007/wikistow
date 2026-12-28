@@ -67,13 +67,14 @@
   },
   "newVersion": {
     "ready": "Une nouvelle version de WikiStow est prête",
-    "how": "Rechargez pour l’utiliser. Ce que vous avez saisi est d’abord enregistré.",
+    "how": "Rechargez pour l’utiliser. Les modifications non enregistrées de vos pages sont d’abord enregistrées.",
     "endsChat": "Recharger met fin à votre conversation avec l’assistant, qui n’est gardée que dans cet onglet.",
     "stopsReply": "L’assistant est encore en train d’écrire. Recharger arrête sa réponse.",
     "reload": "Recharger",
+    "reloadAnyway": "Recharger quand même",
     "saving": "Enregistrement…",
     "notNow": "Pas maintenant",
-    "unsaved": "WikiStow n’a pas rechargé, car quelque chose ici n’est pas enregistré : par exemple un fichier en cours d’envoi, un commentaire que vous n’avez pas envoyé ou une modification qui n’a pas pu être enregistrée. Terminez ou abandonnez cela, puis réessayez."
+    "unsaved": "WikiStow n’a pas rechargé, car quelque chose ici n’est pas enregistré : par exemple un fichier en cours d’envoi, un message ou un commentaire que vous n’avez pas envoyé, ou une modification qui n’a pas pu être enregistrée. Terminez ou abandonnez cela, puis réessayez. Recharger quand même le fait perdre."
   },
   "availability": {
     "needsConnection": "Nécessite la connexion",

@@ -56,6 +56,21 @@ export function showNotice(notice: Notice) {
   };
 }
 
+// What notices say is running, and each Undo, until it ends either way.
+const underway = new Set<Promise<unknown>>();
+
+/** Count `work`, which a notice says is running, among what `nothingUnderway` waits for. */
+export function whileUnderway(work: Promise<unknown>): void {
+  underway.add(work);
+  const over = () => underway.delete(work);
+  work.then(over, over);
+}
+
+/** Once no move, copy or Undo is running behind a notice. */
+export async function nothingUnderway(): Promise<void> {
+  while (underway.size > 0) await Promise.allSettled(underway);
+}
+
 // How long a notice stays once whatever it says is done.
 const SHOWN_MS = 10_000;
 
@@ -87,7 +102,9 @@ export function UndoNotice({ ctx }: { ctx: ClientContext }) {
   async function undo(item: Notice, run: () => Promise<void>) {
     setUndoing({ of: item, busy: true, error: null });
     try {
-      await run();
+      const running = run();
+      whileUnderway(running);
+      await running;
       if (shown === item) show(null);
       setUndoing((now) => (now?.of === item ? null : now));
     } catch (caught) {

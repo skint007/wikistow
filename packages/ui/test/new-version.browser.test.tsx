@@ -7,7 +7,9 @@ import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { chatStore, type AgentChat } from '../src/ai/chat.ts';
+import { ChatComposer } from '../src/ai/chat-composer.tsx';
 import { commentsStore } from '../src/comments/store.ts';
+import { whileUnderway } from '../src/page/undo-notice.tsx';
 import {
   NewVersionNotice,
   newVersionStore,
@@ -114,6 +116,8 @@ it('says so after a put off notice too, as Reload in the account menu asked', as
   const container = await mount();
   await userEvent.click([...container.querySelectorAll('button')][1]!);
   expect(container.textContent).toBe('');
+  // Its live region stays, so the next thing in it is announced.
+  expect(container.querySelector('[aria-live]')).not.toBeNull();
   expect(newVersionStore.get().ready).toBe(true);
   guard(async () => false);
   const reload = vi.fn();
@@ -217,6 +221,66 @@ it('has a workshop keep its conversation first, and stays if it can’t', async 
   keepNow.mockResolvedValue(true);
   await act(() => reloadForNewVersion(reload));
   expect(reload).toHaveBeenCalledOnce();
+});
+
+it('waits for a page dropped in another space, and looks again at what was typed meanwhile', async () => {
+  const copied = Promise.withResolvers<void>();
+  whileUnderway(copied.promise);
+  const reload = vi.fn();
+  const done = reloadForNewVersion(reload);
+  await settled();
+  expect(newVersionStore.get().step).toBe('saving');
+  copied.resolve();
+  await done;
+  expect(reload).toHaveBeenCalledOnce();
+
+  // While a workshop's conversation is kept, the last thing it does.
+  chatStore.start({
+    workshop: {},
+    keepNow: async () => {
+      commentsStore.setUnsent('page draft new', 'Typed late');
+      return true;
+    },
+    close: () => {},
+  } as unknown as WorkshopChat);
+  await reloadForNewVersion(reload);
+  chatStore.end();
+  expect(newVersionStore.get().step).toBe('unsaved');
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('keeps a message to the assistant not sent', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const nothing = () => {};
+  const draw = (text: string) =>
+    act(async () =>
+      root.render(
+        <ChatComposer
+          text={text}
+          onText={nothing}
+          placeholder=""
+          error={null}
+          working={false}
+          running={false}
+          canSend
+          onSend={nothing}
+          onStop={nothing}
+        />,
+      ),
+    );
+  cleanups.push(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+  await draw('');
+  expect(vaultStore.unsaved()).toBe(false);
+  await draw('Find every recipe with beans');
+  const reload = vi.fn();
+  await reloadForNewVersion(reload);
+  expect(newVersionStore.get().step).toBe('unsaved');
+  expect(reload).not.toHaveBeenCalled();
 });
 
 /** A registration whose worker keeps the build `kept`, which `deploy` replaces. */

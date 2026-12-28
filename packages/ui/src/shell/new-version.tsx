@@ -1,8 +1,10 @@
 import { useCallback, useId, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { chatStore, useChatStore } from '../ai/chat';
 import { commentsSent } from '../comments/store';
 import { useT } from '../i18n';
+import { nothingUnderway } from '../page/undo-notice';
 import { opened } from '../vault/other-tabs';
 import { vaultStore } from '../vault/store';
 
@@ -129,19 +131,23 @@ function changesMade(): Promise<void> {
 
 /** Save what a lock would: whether nothing would be lost by a reload now. */
 async function saveAll(): Promise<boolean> {
-  // What ends by itself: a vault being set up, comments being sent, and approved changes.
-  const ending = Promise.all([opened(), commentsSent(), changesMade()]);
+  // What ends by itself: a vault being set up, comments being sent, approved
+  // changes, and a page or folder dropped somewhere, or its Undo.
+  const ending = Promise.all([opened(), commentsSent(), changesMade(), nothingUnderway()]);
   if (!(await inTime(ending.then(() => true)))) return false;
   if (!(await vaultStore.saveAll(SAVE_AT_MOST_MS))) return false;
   // A workshop keeps its conversation with its draft, a moment after each change.
   const { chat } = chatStore.get();
-  return !chat || !('workshop' in chat) || inTime(chat.keepNow());
+  if (chat && 'workshop' in chat && !(await inTime(chat.keepNow()))) return false;
+  // Typed meanwhile.
+  return !vaultStore.unsaved();
 }
 
 /**
  * Save what a lock would, let what is being sent or set up finish, and load
  * the new build. If anything would be lost, the notice says so instead, and
- * nothing reloads.
+ * nothing reloads unless the person then chooses **Reload anyway**: what
+ * holds it up may be out of reach, such as a reply they cancelled.
  */
 export async function reloadForNewVersion(reload = () => location.reload()): Promise<void> {
   if (state.step === 'saving') return;
@@ -200,46 +206,58 @@ export function NewVersionText() {
 
 /**
  * The quiet notice in the bottom corner that a newer build is ready, until
- * the person reloads or puts it off. Below the corner's other notices, which
- * go by themselves.
+ * the person reloads or puts it off. It sits below the corner's other
+ * notices, but for why Reload didn't: that answers what was just pressed.
  */
 export function NewVersionNotice() {
   const { t } = useT('shell');
   const { ready, putOff, step } = useNewVersion();
   const about = useId();
-  if (!ready || putOff) return null;
   const saving = step === 'saving';
   return (
-    <section
-      aria-label={t('newVersion.ready')}
-      className="fixed bottom-4 left-4 z-40 grid w-[min(24rem,calc(100vw-2rem))] gap-3 rounded-card bg-card p-4 text-sm shadow-card min-[900px]:left-20"
-    >
-      <div id={about} role="status" className="grid gap-1 text-xs text-muted-foreground">
-        <NewVersionText />
-      </div>
-      {step === 'unsaved' && (
-        <p role="alert" className="text-destructive">
-          {t('newVersion.unsaved')}
-        </p>
+    // Always there, so what appears in it is announced.
+    <div aria-live="polite">
+      {ready && !putOff && (
+        <section
+          aria-label={t('newVersion.ready')}
+          className={cn(
+            'fixed bottom-4 left-4 grid w-[min(24rem,calc(100vw-2rem))] gap-3 rounded-card bg-card p-4 text-sm shadow-card min-[900px]:left-20',
+            step === 'unsaved' ? 'z-60' : 'z-30',
+          )}
+        >
+          <div id={about} className="grid gap-1 text-xs text-muted-foreground">
+            <NewVersionText />
+          </div>
+          {step === 'unsaved' && (
+            <p role="alert" className="text-destructive">
+              {t('newVersion.unsaved')}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              aria-describedby={about}
+              disabled={saving}
+              onClick={() => void reloadForNewVersion()}
+            >
+              {saving ? t('newVersion.saving') : t('newVersion.reload')}
+            </Button>
+            {step === 'unsaved' && (
+              <Button size="sm" variant="outline" onClick={() => location.reload()}>
+                {t('newVersion.reloadAnyway')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={saving}
+              onClick={() => set({ putOff: true, step: 'idle' })}
+            >
+              {t('newVersion.notNow')}
+            </Button>
+          </div>
+        </section>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          aria-describedby={about}
-          disabled={saving}
-          onClick={() => void reloadForNewVersion()}
-        >
-          {saving ? t('newVersion.saving') : t('newVersion.reload')}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={saving}
-          onClick={() => set({ putOff: true, step: 'idle' })}
-        >
-          {t('newVersion.notNow')}
-        </Button>
-      </div>
-    </section>
+    </div>
   );
 }
