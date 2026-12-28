@@ -99,6 +99,14 @@ export const finishEditing: Command<
   },
 };
 
+/** Expand the draft's editor to fill the window, or shrink it back (#1764). */
+export const expandEditor: Command<typeof PageRef, CommandEnv & { toggleExpanded: () => void }> = {
+  id: 'page.expand-editor',
+  input: PageRef,
+  requires: ['unlocked-vault', 'page-editor'],
+  run: async (_page, { toggleExpanded }) => toggleExpanded(),
+};
+
 /** Publish the draft in view; a page with a public link asks first. */
 export const publishPage: Command<typeof PageRef, CommandEnv & { publish: () => Promise<void> }> = {
   id: 'page.publish',

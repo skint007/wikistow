@@ -492,3 +492,37 @@ describe('turning from one editor to another', () => {
     expect(visualTop(m, 'Here is')).toEqual(near(200));
   });
 });
+
+describe('an editor given another size', () => {
+  it.each(['source', 'split', 'visual'] as const)(
+    'keeps the cursor’s line at its height, its selection and focus, in %s (#1764)',
+    async (mode) => {
+      const m = await mount(PAGE, mode);
+      const side = mode === 'source' ? 'source' : 'visual';
+      if (side === 'source') await inSource(m, 'Here is', 'Here is **the tar'.length);
+      else inVisual(m, 'the target', 'all');
+      const top = side === 'source' ? sourceTop : visualTop;
+      const at = side === 'source' ? 'Here is' : 'the target';
+      await expect.poll(() => top(m, at)).toEqual(near(200));
+      const editor = visualDom(m) ?? source(m).dom;
+      // Wide, then as it was.
+      for (const width of ['1300px', '500px']) {
+        act(() =>
+          m.handle().keepPlace?.(() => {
+            m.container.style.width = width;
+          }),
+        );
+        for (let i = 0; i < 6; i++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          expect(top(m, at)).toEqual(near(200));
+        }
+      }
+      // The same editor, not one made again.
+      expect(visualDom(m) ?? source(m).dom).toBe(editor);
+      expect(focused(m, side)).toBe(true);
+      if (side === 'source') expect(beforeCursor(m, side)).toBe('Here is **the tar');
+      else expect(visualSelected(m)).toBe('the target');
+      untouched(m);
+    },
+  );
+});

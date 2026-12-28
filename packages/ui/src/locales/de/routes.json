@@ -440,6 +440,8 @@
     "banner": "Banner",
     "done": "Fertig",
     "doneEditing": "Bearbeitung beenden",
+    "expandEditor": "Editor vergrößern",
+    "shrinkEditor": "Editor verkleinern",
     "publish": "Veröffentlichen",
     "discardChanges": "Änderungen verwerfen",
     "detach": "Zum Bearbeiten lösen…",

@@ -440,6 +440,8 @@
     "banner": "Banner",
     "done": "Done",
     "doneEditing": "Done editing",
+    "expandEditor": "Expand editor",
+    "shrinkEditor": "Shrink editor",
     "publish": "Publish",
     "discardChanges": "Discard changes",
     "detach": "Detach to edit…",

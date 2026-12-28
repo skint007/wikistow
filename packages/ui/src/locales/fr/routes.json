@@ -448,6 +448,8 @@
     "banner": "Bannière",
     "done": "Terminé",
     "doneEditing": "Terminer la modification",
+    "expandEditor": "Agrandir l’éditeur",
+    "shrinkEditor": "Réduire l’éditeur",
     "publish": "Publier",
     "discardChanges": "Abandonner les modifications",
     "detach": "Détacher pour modifier…",

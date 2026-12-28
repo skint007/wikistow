@@ -440,6 +440,8 @@
     "banner": "Banner",
     "done": "Ferdig",
     "doneEditing": "Ferdig med redigering",
+    "expandEditor": "Utvid redigeringen",
+    "shrinkEditor": "Forminsk redigeringen",
     "publish": "Publiser",
     "discardChanges": "Forkast endringer",
     "detach": "Koble fra for å redigere…",

@@ -448,6 +448,8 @@
     "banner": "Copertina",
     "done": "Fine",
     "doneEditing": "Fine modifica",
+    "expandEditor": "Espandi l’editor",
+    "shrinkEditor": "Riduci l’editor",
     "publish": "Pubblica",
     "discardChanges": "Scarta modifiche",
     "detach": "Scollega per modificare…",
