@@ -13,7 +13,7 @@ import { NameTag } from '@/components/name';
 import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { errorMessage } from '../errors';
-import { showNotice } from '../page/undo-notice';
+import { showNotice, whileUnderway } from '../page/undo-notice';
 import { useClient } from '../vault/store';
 import { useAvailability, type Waiting } from './availability';
 import { Trans } from 'react-i18next';
@@ -220,16 +220,17 @@ export function useReorder(spaceId: SpaceId) {
   const ctx = useClient();
   const queryClient = useQueryClient();
   const availability = useAvailability();
-  const write = async (tree: Tree, parentId: FolderId | null, writes: readonly PositionWrite[]) => {
-    await writePositions(ctx, {
+  const write = (tree: Tree, parentId: FolderId | null, writes: readonly PositionWrite[]) => {
+    const work = writePositions(ctx, {
       tree,
       spaceId,
       parentId,
       writes,
       offline: availability.offline,
       waiting: availability.waiting,
-    });
-    await reloaded(queryClient, ctx, spaceId);
+    }).then(() => reloaded(queryClient, ctx, spaceId));
+    whileUnderway(work);
+    return work;
   };
   const shown = (tree: Tree, parentId: FolderId | null) =>
     childrenOf(tree, parentId).map(({ node }) => ({ id: node.id, position: node.position }));
@@ -274,25 +275,22 @@ export function useReorder(spaceId: SpaceId) {
       const back = shown(tree, parentId).flatMap(({ id, position }) =>
         position === null ? [] : [{ nodeId: id, position } as PositionWrite],
       );
-      void orderOperations
+      const work = orderOperations
         .sortByName(ctx, { spaceId, parentId })
-        .then(() => reloaded(queryClient, ctx, spaceId))
-        .then(
-          () =>
-            showNotice({
-              ctx,
-              message: (
-                <Trans
-                  t={t}
-                  i18nKey="treeOrder.sorted"
-                  components={{ 1: <NameTag text={name} /> }}
-                />
-              ),
-              undo: () => write(tree, parentId, back),
-              undoMessage: errorMessage,
-            }),
-          failed,
-        );
+        .then(() => reloaded(queryClient, ctx, spaceId));
+      whileUnderway(work);
+      void work.then(
+        () =>
+          showNotice({
+            ctx,
+            message: (
+              <Trans t={t} i18nKey="treeOrder.sorted" components={{ 1: <NameTag text={name} /> }} />
+            ),
+            undo: () => write(tree, parentId, back),
+            undoMessage: errorMessage,
+          }),
+        failed,
+      );
     },
   };
 }

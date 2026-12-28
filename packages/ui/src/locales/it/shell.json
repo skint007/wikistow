@@ -65,6 +65,17 @@
       "release": "Apri la versione"
     }
   },
+  "newVersion": {
+    "ready": "È pronta una nuova versione di WikiStow",
+    "how": "Ricarica per usarla. Le modifiche non salvate alle tue pagine vengono prima salvate.",
+    "endsChat": "Ricaricare termina la tua conversazione con l’assistente, che resta solo in questa scheda.",
+    "stopsReply": "L’assistente sta ancora scrivendo. Ricaricare interrompe la sua risposta.",
+    "reload": "Ricarica",
+    "reloadAnyway": "Ricarica comunque",
+    "saving": "Salvataggio…",
+    "notNow": "Non ora",
+    "unsaved": "WikiStow non ha ricaricato perché qui qualcosa non è salvato: per esempio un file ancora in caricamento, un messaggio o un commento che non hai inviato o una modifica che non è stato possibile salvare. Completa o scarta, poi riprova. Se ricarichi comunque, va perso."
+  },
   "availability": {
     "needsConnection": "Serve la connessione",
     "sendsFirst": "Aspetta che la tua modifica fatta offline venga inviata",

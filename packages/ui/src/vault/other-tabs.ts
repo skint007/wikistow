@@ -96,6 +96,11 @@ export async function whileOpening(work: () => Promise<void>): Promise<void> {
   }
 }
 
+/** Once nothing is opening a vault here. */
+export async function opened(): Promise<void> {
+  while (openings.size > 0) await Promise.all(openings);
+}
+
 /**
  * Whether this tab locked for a sign-out in another. It opens again with the
  * passphrase, or on a reload if that sign-out was given up, but not by itself
@@ -126,7 +131,7 @@ async function lockForSignOut(signOut: string, tab: string): Promise<void> {
   const say = (answer: NonNullable<Message['answer']>) =>
     channel?.postMessage({ signOut, tab, answer } satisfies Message);
   say('here');
-  while (openings.size > 0) await Promise.all(openings);
+  await opened();
   if (vaultStore.get().status === 'unlocked') {
     // A save may take longer than the sign-out waited: once that was given up, nothing locks.
     const goOn = async () => {

@@ -64,6 +64,17 @@
       "release": "Open the release"
     }
   },
+  "newVersion": {
+    "ready": "A new version of WikiStow is ready",
+    "how": "Reload to use it. Unsaved changes to your pages are saved first.",
+    "endsChat": "Reloading ends your conversation with the assistant, which is kept only in this tab.",
+    "stopsReply": "The assistant is still writing. Reloading stops its reply.",
+    "reload": "Reload",
+    "reloadAnyway": "Reload anyway",
+    "saving": "Saving…",
+    "notNow": "Not now",
+    "unsaved": "WikiStow didn’t reload, as something here isn’t saved: a file still uploading, a message or comment you haven’t sent, or a change that couldn’t be saved, for example. Finish it or discard it, then try again. Reloading anyway loses it."
+  },
   "availability": {
     "needsConnection": "Needs the connection",
     "sendsFirst": "Waits until your change made offline is sent",

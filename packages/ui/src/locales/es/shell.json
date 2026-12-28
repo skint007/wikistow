@@ -65,6 +65,17 @@
       "release": "Abrir la versión"
     }
   },
+  "newVersion": {
+    "ready": "Hay una nueva versión de WikiStow lista",
+    "how": "Recarga para usarla. Antes se guardan los cambios pendientes de tus páginas.",
+    "endsChat": "Al recargar termina tu conversación con el asistente, que solo se guarda en esta pestaña.",
+    "stopsReply": "El asistente sigue escribiendo. Al recargar se detiene su respuesta.",
+    "reload": "Recargar",
+    "reloadAnyway": "Recargar de todos modos",
+    "saving": "Guardando…",
+    "notNow": "Ahora no",
+    "unsaved": "WikiStow no se ha recargado porque aquí hay algo sin guardar: por ejemplo, un archivo que aún se está subiendo, un mensaje o comentario que no has enviado o un cambio que no se pudo guardar. Termínalo o descártalo y vuelve a intentarlo. Si recargas de todos modos, se pierde."
+  },
   "availability": {
     "needsConnection": "Necesita conexión",
     "sendsFirst": "Espera a que se envíe tu cambio hecho sin conexión",

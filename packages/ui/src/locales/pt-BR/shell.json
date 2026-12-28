@@ -65,6 +65,17 @@
       "release": "Abrir a versão"
     }
   },
+  "newVersion": {
+    "ready": "Uma nova versão do WikiStow está pronta",
+    "how": "Recarregue para usá-la. As alterações não salvas nas suas páginas são salvas antes.",
+    "endsChat": "Recarregar encerra sua conversa com o assistente, que só fica guardada nesta aba.",
+    "stopsReply": "O assistente ainda está escrevendo. Recarregar interrompe a resposta dele.",
+    "reload": "Recarregar",
+    "reloadAnyway": "Recarregar mesmo assim",
+    "saving": "Salvando…",
+    "notNow": "Agora não",
+    "unsaved": "O WikiStow não recarregou porque algo aqui não está salvo: por exemplo, um arquivo que ainda está sendo enviado, uma mensagem ou um comentário que você não enviou ou uma alteração que não pôde ser salva. Conclua ou descarte e tente de novo. Se recarregar mesmo assim, você perde isso."
+  },
   "availability": {
     "needsConnection": "Precisa de conexão",
     "sendsFirst": "Aguarda o envio da sua alteração feita offline",

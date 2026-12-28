@@ -10,13 +10,14 @@ import {
   Megaphone,
   MessageSquare,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Shield,
   Trash2,
   Users,
 } from 'lucide-react';
-import { use, useCallback, useEffect, useId, useState, type DragEvent } from 'react';
+import { use, useCallback, useId, useState, type DragEvent } from 'react';
 import { Trans } from 'react-i18next';
 import { Avatar } from '@/components/avatar';
 import { submitData } from '@/components/form/submit';
@@ -51,7 +52,9 @@ import { desktop, desktopServerQuery, desktopUpdateQuery, linkHint } from '../de
 import { changesNotSent, forgetKept, signOutWarning } from '../data/kept-store';
 import { connection } from '../data/connection';
 import { useNeedsConnection } from './availability';
+import { NewVersionText, reloadForNewVersion, useNewVersion } from './new-version';
 import { useStartMove } from '../page/move-dialog';
+import { showNotice, whileUnderway } from '../page/undo-notice';
 import { copying, NODE_DRAG_TYPE, nodeDrag, type DraggedNode } from './node-drag';
 import { DropMoveOpener } from './space-moves';
 import { nameOf } from '../sharing/names';
@@ -169,7 +172,7 @@ function OwnRail({ onNavigate, onSpace, onSignOut, onSearch }: RailProps) {
         <Settings className="size-4" strokeWidth={1.75} />
         {t('rail.settings')}
       </Link>
-      <AccountMenu onSignOut={onSignOut} />
+      <AccountMenu onNavigate={onNavigate} onSignOut={onSignOut} />
     </nav>
   );
 }
@@ -277,18 +280,12 @@ function SpaceTiles({
   const needs = useNeedsConnection();
   // The tile being dragged, and the place it would land: before the tile at that index.
   const [dragging, setDragging] = useState<{ from: number; to: number | null } | null>(null);
-  const [failed, setFailed] = useState(false);
   // The tile a page or folder from the sidebar is over, and why it can't go there now, if not.
   const [nodeOver, setNodeOver] = useState<{
     spaceId: SpaceId;
     hint: { text: string; top: number; left: number } | null;
   } | null>(null);
   const startMove = useStartMove(use(DropMoveOpener));
-  useEffect(() => {
-    if (!failed) return;
-    const timer = setTimeout(() => setFailed(false), 6000);
-    return () => clearTimeout(timer);
-  }, [failed]);
   // Nothing goes above the home space.
   const first = order && spaces[0]?.id === order.homeId ? 1 : 0;
 
@@ -296,16 +293,19 @@ function SpaceTiles({
     const before = queryClient.getQueryData(query.queryKey);
     if (!before) return;
     const after = moved(before, from, to);
-    setFailed(false);
     queryClient.setQueryData(query.queryKey, after);
     try {
-      await spaceOperations.saveSpaceOrder(
+      const saving = spaceOperations.saveSpaceOrder(
         vault.ctx,
         after.map((space) => space.id),
       );
+      whileUnderway(saving);
+      await saving;
     } catch {
       queryClient.setQueryData(query.queryKey, before);
-      setFailed(true);
+      // The phone drawer would cover the notice.
+      onNavigate?.();
+      showNotice({ ctx: vault.ctx, message: t('rail.orderFailed'), failed: true });
       void queryClient.invalidateQueries({ queryKey: query.queryKey });
     }
   }
@@ -510,14 +510,6 @@ function SpaceTiles({
           {nodeOver.hint.text}
         </span>
       )}
-      {failed && (
-        <p
-          role="alert"
-          className="fixed bottom-4 left-4 z-50 rounded-card bg-card px-4 py-2 text-sm text-destructive shadow-card min-[900px]:left-20"
-        >
-          {t('rail.orderFailed')}
-        </p>
-      )}
     </>
   );
 }
@@ -699,10 +691,18 @@ export function useSignOut() {
   return { signOut, signOutHere: desktop ? signOutHere : null, failed };
 }
 
-function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
+function AccountMenu({
+  onNavigate,
+  onSignOut,
+}: {
+  onNavigate: (() => void) | undefined;
+  onSignOut: () => Promise<void>;
+}) {
   const { t } = useT('shell');
   const { data: me } = useQuery(meQuery);
   const { data: update } = useQuery(desktopUpdateQuery);
+  const newVersion = useNewVersion();
+  const updated = !!update || newVersion.ready;
   const navigate = useNavigate();
   const vault = useVault();
   const needs = useNeedsConnection();
@@ -712,11 +712,11 @@ function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
     <DropdownMenu>
       {/* Relative, so a mark can sit on the avatar's corner without being clipped. */}
       <DropdownMenuTrigger
-        aria-label={update ? t('account.labelUpdate') : t('account.label')}
+        aria-label={updated ? t('account.labelUpdate') : t('account.label')}
         className="relative rounded-full"
       >
         <Avatar name={me.account.name} avatar={me.account.avatar} className="size-9 text-xs" />
-        {update && <UpdateDot />}
+        {updated && <UpdateDot />}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end">
         <DropdownMenuLabel>
@@ -749,6 +749,16 @@ function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {update && <UpdateEntry update={update} />}
+        {newVersion.ready && (
+          <NewVersionEntry
+            saving={newVersion.step === 'saving'}
+            onReload={() => {
+              // What can't be saved is said in the notice, which the phone drawer would cover.
+              onNavigate?.();
+              void reloadForNewVersion();
+            }}
+          />
+        )}
         <DropdownMenuItem onSelect={() => void navigate({ to: '/whats-new' })}>
           <Megaphone strokeWidth={1.75} /> {t('account.whatsNew')}
         </DropdownMenuItem>
@@ -827,6 +837,23 @@ function UpdateEntry({ update }: { update: DesktopUpdate }) {
         >
           <ExternalLink strokeWidth={1.75} /> {t(`update.link.${route.link}`)}
         </a>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
+/** The web app's newer build, and Reload, as the desktop's `UpdateEntry` (#1753). */
+function NewVersionEntry({ saving, onReload }: { saving: boolean; onReload: () => void }) {
+  const { t } = useT('shell');
+  const about = useId();
+  return (
+    <>
+      <DropdownMenuLabel id={about} className="max-w-64 text-xs font-normal text-muted-foreground">
+        <NewVersionText />
+      </DropdownMenuLabel>
+      <DropdownMenuItem aria-describedby={about} disabled={saving} onSelect={onReload}>
+        <RefreshCw strokeWidth={1.75} /> {saving ? t('newVersion.saving') : t('newVersion.reload')}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
     </>

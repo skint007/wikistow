@@ -53,12 +53,12 @@ import {
   requirementsHere,
   setTheme,
 } from '../commands/ui-commands';
+import { CornerNotices, useNewVersion } from './new-version';
 import { Rail, UpdateDot, useSignOut } from './rail';
 import { useConfirmSession, useSessionConfirmed } from '../vault/confirm';
 import { signedInAs, typingLostSeen, useTypingLost } from '../vault/account-switch';
 import { signedOutElsewhere } from '../vault/other-tabs';
 import { useVault, vaultStore } from '../vault/store';
-import { UndoNotice } from '../page/undo-notice';
 import { FollowNotice } from '../sharing/follow-notice';
 import { RestoreNotice } from './restore-notice';
 import { SearchDialog } from './search-dialog';
@@ -156,6 +156,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [reader] = useState(() => appReader(plugins.location));
   // The avatar's update mark is in the drawer, so the button opening it carries it too.
   const { data: update } = useQuery(desktopUpdateQuery);
+  const newVersion = useNewVersion();
+  const updated = !!update || newVersion.ready;
   // The session search was opened in: unlocking again starts a new one, closed.
   const [searchIn, setSearchIn] = useState<ClientContext | null>(null);
   // What it opens with: empty, or a link's query.
@@ -289,13 +291,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   aria-label={
-                    update ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
+                    updated ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
                   }
                   onClick={() => setDrawer(true)}
                   className="relative grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
                 >
                   <Menu className="size-5" strokeWidth={1.75} />
-                  {update && <UpdateDot />}
+                  {updated && <UpdateDot />}
                 </button>
                 <span className="font-extrabold">
                   Wiki<span className="text-primary">Stow</span>
@@ -359,8 +361,24 @@ export function AppShell({ children }: { children: ReactNode }) {
             {vault.status === 'unlocked' && <PluginTrashPrompt />}
             <RestoreNotice />
             {vault.status === 'unlocked' && <FollowNotice ctx={vault.ctx} />}
-            {vault.status === 'unlocked' && <UndoNotice ctx={vault.ctx} />}
             {vault.status === 'unlocked' && <OfflineChangesNote ctx={vault.ctx} />}
+            <CornerNotices ctx={ctx}>
+              {signOutFailed && (
+                <div
+                  role="alert"
+                  className="grid w-fit max-w-sm min-w-0 gap-3 rounded-card bg-card px-4 py-2 text-sm shadow-card"
+                >
+                  <p className="text-destructive">
+                    {signOutFailed === 'refused'
+                      ? t('appShell.signOutRefused')
+                      : t('appShell.signOutGone')}
+                  </p>
+                  {signOutFailed === 'gone' && signOutHere && (
+                    <SignOutHere signOutHere={signOutHere} />
+                  )}
+                </div>
+              )}
+            </CornerNotices>
           </SpaceMoves>
           <Dialog open={typingLost} onOpenChange={(open) => !open && typingLostSeen()}>
             <DialogContent showCloseButton={false}>
@@ -373,19 +391,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               </DialogFooter>
             </DialogContent>
           </Dialog>
-          {signOutFailed && (
-            <div
-              role="alert"
-              className="fixed bottom-4 left-4 z-50 grid max-w-sm gap-3 rounded-card bg-card px-4 py-2 text-sm shadow-card min-[900px]:left-20"
-            >
-              <p className="text-destructive">
-                {signOutFailed === 'refused'
-                  ? t('appShell.signOutRefused')
-                  : t('appShell.signOutGone')}
-              </p>
-              {signOutFailed === 'gone' && signOutHere && <SignOutHere signOutHere={signOutHere} />}
-            </div>
-          )}
         </SearchOpener>
       </Commands>
     </SlotContext>
