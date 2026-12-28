@@ -49,7 +49,7 @@ import { verifyEnrollment, type Lookup } from '../trust.ts';
 import {
   firstSightIn,
   forgetSpaces,
-  lookupPeople,
+  lookupDirectory,
   pinAuthors,
   spaceKeys,
   type SpaceKeys,
@@ -1021,10 +1021,13 @@ export async function planShareRotation(
     removing && removing.id !== self && sealedV && !ctx.trust.isEarlier(removing)
       ? envelopes.filter((e) => e.sealerId !== removing.id)
       : envelopes;
-  const directory = await lookupPeople(ctx, [
-    ...share.members.map((m) => m.identityId),
-    ...envelopes.map((e) => e.sealerId),
-  ]);
+  // A member whose key counts as changed leaves the share: never for a
+  // follow that got no answer (#1724).
+  const { people: directory } = await lookupDirectory(
+    ctx,
+    [...share.members.map((m) => m.identityId), ...envelopes.map((e) => e.sealerId)],
+    { answered: true },
+  );
   const plan = planRotation({
     installationId: ctx.installationId,
     spaceId,

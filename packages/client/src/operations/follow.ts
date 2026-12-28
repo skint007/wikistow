@@ -34,7 +34,7 @@ const notFollowed = (error: unknown) => error instanceof CryptoError || error in
  * A follow that got no answer (`noAnswer`) leaves the key a key change too,
  * for people only looked up, whose answer is there to show. With `answered`
  * it fails, as nothing is known yet: for what the next step accepts or
- * refuses by these keys, such as a space's owners (#1724).
+ * refuses by these keys, such as a space's owners, or whom a share keeps (#1724).
  */
 export async function followRotations(
   ctx: ClientContext,

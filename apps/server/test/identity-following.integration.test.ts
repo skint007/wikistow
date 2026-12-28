@@ -562,6 +562,59 @@ describe('a follow that gets no answer', () => {
     });
   }
 
+  it('never leaves a member out of a share’s rotation for it', async () => {
+    const { person: alice, lib } = await personWithLibrary();
+    const { person: dave } = await personWithLibrary();
+    const olive = await personWithVault(t);
+    const shareId = await shareFolder(alice.ctx, {
+      spaceId: lib.spaceId,
+      rootId: lib.shared,
+      people: [{ person: await find(alice, dave), role: 'editor', canPublish: false }],
+    });
+    await coOwner(alice, olive, lib.spaceId);
+    await pages.editDraft(dave.ctx, lib.page, { markdown: 'Dave, before' });
+    // Olive read it, and has Dave at that key from then on.
+    await draftOf(olive.ctx, lib.page);
+    const { old } = await rotate(dave);
+    await find(alice, dave);
+    const share = { spaceId: lib.spaceId, shareId };
+    const tick = [{ identityId: old.id, role: 'editor' as const }];
+    await sharing.applyShareRotation(
+      alice.ctx,
+      await sharing.planShareRotation(alice.ctx, { ...share, tick }),
+    );
+    const { ctx } = dropping(olive.ctx, identityRoutes.rotations);
+    await expect(sharing.planShareRotation(ctx, share)).rejects.toMatchObject({ code: 'network' });
+    const { plan } = await sharing.planShareRotation(ctx, share);
+    expect(plan.removed).toEqual([]);
+    expect(plan.remaining.map((r) => r.identity.id)).toContain(old.id);
+  });
+
+  it('forgets each space’s keys once anyone was followed, though the next follow gets none', async () => {
+    const { person: bob, lib } = await personWithLibrary();
+    const { person: one } = await personWithLibrary();
+    const { person: two } = await personWithLibrary();
+    await shareFolder(bob.ctx, {
+      spaceId: lib.spaceId,
+      rootId: lib.shared,
+      people: [
+        { person: await find(bob, one), role: 'reader', canPublish: false },
+        { person: await find(bob, two), role: 'reader', canPublish: false },
+      ],
+    });
+    const [first, second] = [await rotate(one), await rotate(two)];
+    await spaceKeys(bob.ctx, lib.spaceId);
+    expect(bob.ctx.spaces.size).toBe(1);
+    const { ctx } = dropping(bob.ctx, identityRoutes.rotations, { nth: 2 });
+    const entries = [first, second].map(({ next }) => ({ identity: next, name: '', email: '' }));
+    await expect(follow.followRotations(ctx, entries, { answered: true })).rejects.toMatchObject({
+      code: 'network',
+    });
+    expect(ctx.trust.check(first.next).kind).toBe('pinned');
+    expect(ctx.trust.check(second.next).kind).toBe('changed');
+    expect(ctx.spaces.size).toBe(0);
+  });
+
   it('still shows someone looked up, their key a key change until they can be followed', async () => {
     const { person: alice } = await personWithLibrary();
     const { person: bob, lib } = await personWithLibrary();
