@@ -2479,7 +2479,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     }
     // Over whatever is open under You, never in its place: a screen working
     // there, as one adding an agent, wouldn't be asked first.
-    navigation.getParent()?.navigate('You', { screen: 'Home' } as never);
+    navigation.getParent()?.navigate('You', {
+      screen: 'Home',
+      params: { asked: Date.now() },
+    } as never);
   };
 
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
