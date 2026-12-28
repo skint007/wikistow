@@ -679,7 +679,7 @@ describe('a follow the server refuses for now', () => {
     await coOwner(alice, olive, lib.spaceId);
     await pages.editDraft(dave.ctx, lib.page, { markdown: 'Dave, before' });
     await draftOf(olive.ctx, lib.page);
-    const { old, next } = await rotate(dave);
+    const { ctx: daveCtx, vault, old, next } = await rotate(dave);
     await find(alice, dave);
     const share = { spaceId: lib.spaceId, shareId };
     const tick = [{ identityId: old.id, role: 'editor' as const }];
@@ -688,7 +688,7 @@ describe('a follow the server refuses for now', () => {
       await sharing.planShareRotation(alice.ctx, { ...share, tick }),
     );
     expect(olive.ctx.trust.pinOf(old.id)?.identity).toEqual(old);
-    return { alice, olive, eve, lib, share, old, next };
+    return { alice, olive, eve, dave: { ...dave, ctx: daveCtx, vault }, lib, share, old, next };
   }
 
   const refusals = [
@@ -723,8 +723,12 @@ describe('a follow the server refuses for now', () => {
   }
 
   it('stops every change that rotates a share’s keys, and none leaves the member out', async () => {
-    const { alice, olive, eve, lib, share, old } = await daveGivenAgain();
+    const { alice, olive, eve, dave, lib, share, old } = await daveGivenAgain();
     const { spaceId, shareId } = share;
+    // Dave's agent there has its keys from Dave, which counts for nobody else.
+    await enrolledAgent(t, dave, {
+      picks: [{ spaceId, folderId: lib.shared, role: 'editor', canPublish: false }],
+    });
     const eveId = eve.vault.identity.public.id;
     const aliceId = alice.vault.identity.public.id;
     const { ctx } = refusing(olive.ctx, identityRoutes.rotations);
@@ -836,6 +840,33 @@ describe('a follow the server refuses for now', () => {
     expect(refused()).toBeGreaterThan(0);
   });
 
+  it('stops nothing in a space with no share left to rotate', async () => {
+    const { person: alice, lib } = await personWithLibrary();
+    const olive = await personWithVault(t);
+    const carol = await personWithVault(t);
+    const { spaceId } = lib;
+    await coOwner(alice, olive, spaceId);
+    await coOwner(alice, carol, spaceId);
+    // Olive replaced her keys and is an owner again, with nothing left to move.
+    const { vault } = await rotate(olive);
+    await lookupPeople(carol.ctx, [olive.vault.identity.public.id]);
+    await ownerOperations.addCoOwner(carol.ctx, { spaceId, person: await find(carol, olive) });
+    const oliveNow = await openSession(olive.api, vault);
+    await confirmAdder(oliveNow, spaceId);
+    await rotate(alice);
+    const { ctx, refused } = refusing(oliveNow, identityRoutes.rotations);
+    const carolId = carol.vault.identity.public.id;
+    expect(await rotated.planFinishing(ctx)).toEqual([]);
+    expect(
+      (await ownerOperations.planOwnerRemoval(ctx, { spaceId, ownerId: carolId })).rotations,
+    ).toEqual([]);
+    expect(
+      (await ownerOperations.planTransferRenewal(ctx, { spaceId, previousOwner: carolId }))
+        .rotations,
+    ).toEqual([]);
+    expect(refused()).toBeGreaterThan(0);
+  });
+
   it('stops every one of them for an owner’s earlier key it couldn’t read (#1756)', async () => {
     const { olive, carol, dave, share } = await ownerAddedAgain();
     const { spaceId } = share;
@@ -871,7 +902,7 @@ describe('a follow the server refuses for now', () => {
     await confirmAdder(await openSession(olive.api, vault), spaceId);
     const { ctx } = refusing(await openSession(olive.api, vault), identityRoutes.version);
     expect(await rotated.planFinishing(ctx)).toEqual([
-      { spaceId, rotations: [], failed: [{ shareId: null, code: 'rate-limited' }] },
+      { spaceId, rotations: [], failed: [{ shareId: share.shareId, code: 'rate-limited' }] },
     ]);
   });
 

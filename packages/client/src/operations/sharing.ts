@@ -173,6 +173,8 @@ export async function ownerKeys(
  * The space's keys to work out a rotation with (`planShareRotation`), which
  * goes by whose keys count: refused for now, a follow or a read of earlier
  * keys fails it, where any other load goes on without them (#1757, #1756).
+ * Ask it only once a share is known to need rotating: with none, nothing
+ * goes by those keys, and `ownerKeys` does.
  */
 export const rotationKeys = (ctx: ClientContext, spaceId: SpaceId) =>
   ownerKeys(ctx, spaceId, { settled: true });
@@ -1042,7 +1044,8 @@ export async function planShareRotation(
     ctx,
     [
       ...share.members.map((m) => m.identityId).filter((id) => !leaveOut.includes(id)),
-      ...envelopes.map((e) => e.sealerId),
+      // An agent's is its person's own, and counts for nobody (`planRotation`).
+      ...envelopes.filter((e) => !isAgentId(e.recipientId)).map((e) => e.sealerId),
     ],
     { settled: true },
   );
