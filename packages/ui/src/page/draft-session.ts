@@ -345,6 +345,9 @@ export class DraftSession {
   // another, so what landed on the draft this view builds on, through its
   // own tries alone, is its only successor (`#behind`, #1235).
   readonly #sentOn = new Map<RevisionId, RevisionId>();
+  // Those that landed before this view listened, but not on the draft it
+  // builds on: the queue, holding them no more, says nothing of them (`#judgeQueued`).
+  readonly #passed = new Set<RevisionId>();
   // How many saves were asked for, so one made while a draft was opened is told from none.
   #saves = 0;
   // A draft that landed from here without this view's text in it, being opened to be shown.
@@ -857,7 +860,8 @@ export class DraftSession {
   async #judgeQueued(head: RevisionId, noticed: number) {
     const epoch = this.#ports.epoch();
     const still = () => noticed === this.#noticed && this.#live && this.#ports.epoch() === epoch;
-    const held = await this.#ports.queueHolds?.(head).catch(() => true);
+    const held =
+      !this.#passed.has(head) && (await this.#ports.queueHolds?.(head).catch(() => true));
     if (held !== false || !still()) return;
     const now = await this.#ports.serverHead?.().catch(() => undefined);
     if (now !== head || !still() || !this.#queued.delete(head)) return;
@@ -912,8 +916,10 @@ export class DraftSession {
   /**
    * What the queue said of the page before this session listened, in order
    * (#1235): its tries are this session's own, and a landing counts where it
-   * went on top of the draft this view opened on. Any other says nothing of
-   * this view: another draft came between, or the view has it already.
+   * went on top of the draft this view opened on. Any other is no more this
+   * view's own than another device's save: a conflict where the server says
+   * it is the head, as another draft came between, and nothing where the
+   * view opened on a later one.
    */
   sentBefore(
     sent: readonly {
@@ -927,9 +933,9 @@ export class DraftSession {
       if (kind === 'recorded') this.own(revisionId, basedOn);
     }
     for (const { kind, revisionId, version } of sent) {
-      if (kind === 'landed' && version !== undefined && this.#behind(revisionId)) {
-        this.landed(revisionId, version);
-      }
+      if (kind !== 'landed' || revisionId === this.#base) continue;
+      if (version !== undefined && this.#behind(revisionId)) this.landed(revisionId, version);
+      else this.#passed.add(revisionId);
     }
   }
 
@@ -1150,7 +1156,8 @@ export class DraftSession {
    * screen is with that change (ADR 0013, decision 2): the payload both
    * windows' text grew from, as this session last saved or opened it, the
    * person's own, and theirs: the change as it waits now, or, once it was
-   * sent, the draft it landed as, which this session builds on since.
+   * sent, the draft it landed as: the one the conflict is with since, or
+   * that this session builds on.
    */
   async windowMergeVersions(): Promise<{
     base: PagePayload;
@@ -1162,7 +1169,9 @@ export class DraftSession {
     const change = await this.#ports.waitingChange?.();
     return {
       base: this.#windowBase ?? this.#payload,
-      theirs: change ? { kind: 'window', ...change } : { kind: 'draft', revisionId: this.#base },
+      theirs: change
+        ? { kind: 'window', ...change }
+        : { kind: 'draft', revisionId: this.#theirs ?? this.#base },
       yours: this.#current(),
     };
   }

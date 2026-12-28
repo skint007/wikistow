@@ -624,6 +624,36 @@ describe('a draft session', () => {
       expect(await on.draft.mergeVersions()).toMatchObject({ base: sent, theirs });
     });
 
+    it('is a conflict where this device’s change landed on another’s save the view never saw', async () => {
+      const s = opening(null);
+      // Nothing waits any more, which the queue takes as held.
+      s.ports.queueHolds = async () => true;
+      let head: RevisionId = sent;
+      s.ports.serverHead = async () => head;
+      s.draft.sentBefore([recorded(sent, RevisionId.parse('r-theirs')), landed(sent, 5)]);
+      // The page as loaded may be older than what the view opened on.
+      head = RevisionId.parse('r0');
+      s.draft.noticeHead(sent);
+      await turns();
+      expect(s.draft.snapshot().status).not.toBe('conflict');
+      head = sent;
+      s.draft.noticeHead(sent);
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+    });
+
+    it('merges with another window’s change as it landed, not with the draft before it', async () => {
+      const s = opening(null);
+      s.ports.waitingChange = async () => null;
+      type(s, 'Mine.');
+      s.draft.own(sent, R0);
+      s.draft.landed(sent, 5);
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      expect((await s.draft.windowMergeVersions()).theirs).toEqual({
+        kind: 'draft',
+        revisionId: sent,
+      });
+    });
+
     it('never saves over another window’s change that lands while it is open', async () => {
       const s = opening(null);
       s.draft.open();

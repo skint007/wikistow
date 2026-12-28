@@ -1301,7 +1301,10 @@ export class OfflineQueue {
   // Each page whose change landed and went: the draft that change was based
   // on, and the version that landed, so a save already on its way into it,
   // on that same base, goes on top of what landed.
-  readonly #landedOn = new Map<PageId, { base: RevisionId; landed: RevisionId; at: number }>();
+  readonly #landedOn = new Map<
+    PageId,
+    { base: RevisionId; landed: RevisionId; version: number; at: number }
+  >();
   #closed = false;
   // Aborted as the queue closes, which ends a wait for the rate limit.
   readonly #closing = new AbortController();
@@ -1901,11 +1904,18 @@ export class OfflineQueue {
     // leaves it (#1083). Read before anything is written.
     const publish = rebased || !before ? await this.#publish(page.pageId) : undefined;
     // The change the caller saw landed and went just now: this goes on top
-    // of it, if the caller hadn't heard yet and is still on its base.
+    // of it, if the caller hadn't heard yet and is still on its base. One the
+    // caller never saw, as another window's, isn't in its text: on its own
+    // base, this meets it as a conflict (#1235).
     const went = before || asBased ? undefined : this.#landedOn.get(page.pageId);
     if (!asBased) this.#landedOn.delete(page.pageId);
     const landed =
-      went?.base === basedOn && Date.now() - went.at < LANDING_MS ? went.landed : undefined;
+      went?.base === basedOn &&
+      seen !== null &&
+      seen >= went.version &&
+      Date.now() - went.at < LANDING_MS
+        ? went.landed
+        : undefined;
     // The person put theirs on top of the base it stopped on (Merge…, Save mine on top): settled.
     const settled = onTop && before?.failure?.kind === 'conflict' && before.basedOn === basedOn;
     const entry: QueuedPage = before
@@ -4258,7 +4268,10 @@ export class OfflineQueue {
         const at = Date.now();
         // Stopped, and put back should the change's removal fail (#1138).
         await this.#together([...orphan(stopping), { remove: [current] }]);
-        if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at });
+        if (base) {
+          const { revisionId: landed, version } = sent;
+          this.#landedOn.set(entry.id, { base, landed, version, at });
+        }
         return true;
       }
       // What was typed after grows from what landed, not from a session's

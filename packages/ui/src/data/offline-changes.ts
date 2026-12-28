@@ -142,10 +142,11 @@ const before = new Map<PageId, SentVersion[]>();
 export const sentBefore = (pageId: PageId): readonly SentVersion[] => before.get(pageId) ?? [];
 
 function tellSessions(sent: SentVersion) {
-  const told = before.get(sent.pageId) ?? [];
-  if (!told.some((each) => each.kind === sent.kind && each.revisionId === sent.revisionId)) {
-    before.set(sent.pageId, [...told, sent]);
-  }
+  // The last said of each: an older app's tab, which says less, may have been first.
+  const told = (before.get(sent.pageId) ?? []).filter(
+    (each) => each.kind !== sent.kind || each.revisionId !== sent.revisionId,
+  );
+  before.set(sent.pageId, [...told, sent]);
   for (const session of sessions) session(sent);
 }
 
