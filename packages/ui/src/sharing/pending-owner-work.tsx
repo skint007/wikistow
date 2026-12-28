@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { useEffect, useState } from 'react';
 import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
+import { OVER_EDITOR } from '../page/covering';
 import { cn } from '@/lib/utils';
 import { agentMessage } from '../agents/messages';
 import { useOffline } from '../data/connection';
@@ -204,8 +205,8 @@ export function PendingOwnerWork() {
     !dismissed && (spaces.length > 0 || unchecked > 0 || agentNote !== null || toFinish > 0);
   const givingIn = spaces.find((space) => space.spaceId === giving?.spaceId);
   return (
-    // Always there, so what appears in it is announced.
-    <div aria-live="polite">
+    // Always there, so what appears in it is announced; over an expanded editor too.
+    <div aria-live="polite" {...OVER_EDITOR}>
       {shown && (
         <aside
           aria-label={t('pending.title')}

@@ -40,7 +40,8 @@ export function PageCard({
       className={cn(
         '@container flex min-h-0 flex-col bg-card',
         expanded
-          ? 'fixed inset-x-0 top-(--titlebar-height) bottom-0 z-20 overflow-hidden'
+          ? // Clipped, not hidden: what it covers may be taller, and nothing may scroll to it.
+            'fixed inset-x-0 top-(--titlebar-height) bottom-0 z-20 overflow-clip'
           : 'relative h-full overflow-y-auto rounded-card shadow-card',
       )}
     >

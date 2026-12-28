@@ -1,6 +1,6 @@
 import { useLayoutEffect, type RefObject } from 'react';
 
-/** On an element of the page that stays over the expanded editor, as Find on page does. */
+/** On an element that stays over the expanded editor, as Find on page and a corner's notice do. */
 export const OVER_EDITOR = { 'data-over-editor': '' };
 
 /**

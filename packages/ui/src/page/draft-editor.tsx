@@ -125,6 +125,8 @@ export type DraftEditorHandle = {
   passages(): Passages | null;
   /** Make `change`, which gives the editor another size at once, keeping the person's place (`keepPlace`). */
   keepPlace(change: () => void): void;
+  /** Focus its editor, where the cursor is. */
+  focus(): void;
 };
 
 const NONE: readonly string[] = [];
@@ -301,6 +303,7 @@ export function DraftEditor({
       passages: () => surface.current?.passages ?? null,
       keepPlace: (change) =>
         surface.current?.keepPlace ? surface.current.keepPlace(change) : change(),
+      focus: () => surface.current?.focus(),
     }),
     [session],
   );

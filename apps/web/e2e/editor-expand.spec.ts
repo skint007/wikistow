@@ -28,6 +28,9 @@ async function shots(page: Page, name: string) {
   if (size) await page.setViewportSize(size);
 }
 
+// The regions the expanded editor is in, as its elements say.
+const EDITORS = new Set(['none', 'page.content', 'editor.toolbar']);
+
 const expand = (page: Page) => page.getByRole('button', { name: 'Expand editor' });
 const shrink = (page: Page) => page.getByRole('button', { name: 'Shrink editor' });
 const card = (page: Page) => page.locator('[data-region="page"]');
@@ -112,19 +115,46 @@ test('the editor expands over the app and shrinks back, its cursor, undo and con
     }
 
   await test.step('what it covers can’t be reached, and the palette, Find and menus open over it', async () => {
+    // From the title, which it covers: the editor has the focus then.
+    await page.locator('#page-title').focus();
     await command(page, 'Expand editor');
     await expect(shrink(page)).toBeVisible();
+    await expect(page.locator('#page-visual')).toBeFocused();
     for (const covered of [
       page.locator('[data-region="sidebar"]'),
       page.locator('[data-region="page.toolbar"]'),
       page.locator('[data-region="rail"]'),
     ])
       expect(await covered.first().evaluate((el) => el.closest('[inert]') !== null)).toBe(true);
-    // By the keyboard, round everything there is: never under it.
+    // But the note of owner work waiting, which is in the app and shows over it, can.
+    const waiting = page.locator('[data-region="main"] > [aria-live="polite"]');
+    expect(await waiting.evaluate((el) => el.closest('[inert]'))).toBeNull();
+    // By the keyboard, round everything there is: in the editor, or out of the page.
+    const reached = new Set<string | undefined>();
     for (let i = 0; i < 40; i++) {
       await page.keyboard.press('Tab');
-      expect(await page.evaluate(() => !!document.activeElement?.closest('[inert]'))).toBe(false);
+      reached.add(
+        await page.evaluate(() => {
+          const at = document.activeElement;
+          if (!at || at === document.body) return 'none';
+          return at.closest('[data-region]')?.getAttribute('data-region') ?? at.outerHTML;
+        }),
+      );
     }
+    // The editor's own places, and no other's: not `page`, `sidebar` or `rail`.
+    expect([...reached].filter((region) => !EDITORS.has(region ?? ''))).toEqual([]);
+    // Nor scrolled to, as a match brought into view scrolls each box it's in:
+    // here as tall as many pages linking to it make it.
+    const scrolled = await card(page).evaluate((el) => {
+      const body = el.querySelector<HTMLElement>('[data-region="page.body"]');
+      if (!body) throw new Error('No body');
+      body.style.minHeight = '2000px';
+      el.scrollTop = 200;
+      const found = [el.scrollHeight > el.clientHeight, el.scrollTop];
+      body.style.minHeight = '';
+      return found;
+    });
+    expect(scrolled).toEqual([true, 0]);
     await page.locator('#page-visual').focus();
     await page.keyboard.press('ControlOrMeta+f');
     const find = page.getByRole('search', { name: 'Find on page' });
@@ -147,6 +177,12 @@ test('the editor expands over the app and shrinks back, its cursor, undo and con
       timeout: 60_000,
     });
     await shots(page, 'offline');
+    // Publish, taken now and sent later, says so, and can be taken back.
+    await command(page, 'Publish');
+    const waits = page.getByText('Publish waits to be sent');
+    await expect(waits).toBeInViewport();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(waits).toBeHidden();
     await page.context().setOffline(false);
     await expect(card(page).getByRole('status').filter({ hasText: 'Offline' })).toBeHidden({
       timeout: 60_000,

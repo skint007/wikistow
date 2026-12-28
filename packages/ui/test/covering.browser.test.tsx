@@ -29,6 +29,7 @@ function Page({ on, children }: { on: boolean; children?: ReactNode }) {
             {children}
           </section>
           <dialog>Publish</dialog>
+          <div {...OVER_EDITOR}>Waiting for you</div>
         </main>
       </div>
       <aside>Notices</aside>
@@ -55,7 +56,7 @@ it('covers what’s beside the editor, up to the app, and gives it back', () => 
   draw(false);
   expect(inert()).toEqual([]);
   draw(true);
-  // Not Find, a dialog, or the notices beside the app.
+  // Not Find, a dialog, or notices, in the app or beside it.
   expect(inert()).toEqual(['Sidebar', 'Title', 'Pills']);
   draw(false);
   expect(inert()).toEqual([]);

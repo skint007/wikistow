@@ -948,7 +948,11 @@ export function PageEditor({
     if (!text || (split.frontmatter === null && (!visual || html))) return;
     event.preventDefault();
     event.stopPropagation();
-    if (split.frontmatter !== null) setFrontmatter(split.frontmatter);
+    if (split.frontmatter !== null) {
+      setFrontmatter(split.frontmatter);
+      // In Properties, which an expanded editor leaves out: back, for it to be seen.
+      if (expand?.on) expand.toggle();
+    }
     const typing = !!document.activeElement?.closest('#page-visual');
     // As it is, at once: the visual editor gives back text it was given unchanged.
     give(split.body, true);

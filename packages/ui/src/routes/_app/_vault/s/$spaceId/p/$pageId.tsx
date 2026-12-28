@@ -578,6 +578,13 @@ function PageBody({
     const back = next ? { window: 0, card: 0 } : scrolledTo.current;
     window.scrollTo(0, back.window);
     if (card) card.scrollTop = back.card;
+    if (!next) return;
+    // Once the palette has given the focus back: to the editor, if that was to what's now covered.
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      const lost = !at || at === document.body || at.closest('[inert]') || !at.checkVisibility?.();
+      if (lost) editor.current?.focus();
+    });
   };
   // Comments and the Assistant show beside the page where there's room, so
   // under an expanded editor, which gives way; else they open over it.
@@ -1220,6 +1227,24 @@ function PageBody({
     ...pluginEntries,
   ]);
 
+  // A Publish waiting on this device, and taking it back; said over an expanded editor too.
+  const publishWaits = publishWaiting && !ticksOnly && (
+    <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground">
+      {t('page.publishWaits')}
+      <button
+        type="button"
+        className="underline underline-offset-2 hover:text-foreground"
+        onClick={() =>
+          void act(async () => {
+            await queueChoices(ctx)?.cancelPublish(page.pageId);
+          })
+        }
+      >
+        {t('page.cancel')}
+      </button>
+    </span>
+  );
+
   return (
     <PageCard ref={setCard} find={find} expanded={expanded}>
       <CoverBand
@@ -1525,22 +1550,7 @@ function PageBody({
               )}
             </span>
           )}
-          {publishWaiting && !ticksOnly && (
-            <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground">
-              {t('page.publishWaits')}
-              <button
-                type="button"
-                className="underline underline-offset-2 hover:text-foreground"
-                onClick={() =>
-                  void act(async () => {
-                    await queueChoices(ctx)?.cancelPublish(page.pageId);
-                  })
-                }
-              >
-                {t('page.cancel')}
-              </button>
-            </span>
-          )}
+          {!expanded && publishWaits}
           {listedAt && (
             <span
               data-hint={t('page.asOfHint')}
@@ -1735,7 +1745,14 @@ function PageBody({
               on: expanded,
               label: expandLabel,
               toggle: () => void runCommand(expandEditor, page, expandEnv),
-              notice: <ErrorLine error={actionError} />,
+              notice: (
+                <>
+                  <ErrorLine error={actionError} />
+                  {publishWaits && (
+                    <div className="flex text-[12.5px] font-bold">{publishWaits}</div>
+                  )}
+                </>
+              ),
             }}
           />
         )}
