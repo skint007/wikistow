@@ -2,7 +2,7 @@ import {
   vaultRoutes,
   type AccountId,
   type ServedVaultWrapper,
-  type VaultWrapper,
+  VaultWrapper,
   type VaultWrapperV1,
   type VaultWrapperV2,
 } from '@wikistow/contracts';
@@ -166,7 +166,8 @@ export async function keepWrapper(
  * Set a new passphrase, for example right after unlocking with the recovery
  * key. Only the passphrase wrapper changes; pages are not re-encrypted.
  * Returns the new wrapper and its version, which a device keeps to unlock
- * offline.
+ * offline. `stale-vault-version` means the vault holds another change, not
+ * this one; whether this one landed can't be told on `outcomeUnknown`.
  */
 export async function changeVaultPassphrase({
   api,
@@ -201,13 +202,42 @@ export async function changeVaultPassphrase({
       passphrase,
       ...(kdf ? { kdf } : {}),
     });
-    const replaced = await api.call(vaultRoutes.replaceVault, {
-      body: { wrapper: next, expectedVersion: version },
-    });
+    const replaced = await api
+      .call(vaultRoutes.replaceVault, { body: { wrapper: next, expectedVersion: version } })
+      .catch(async (error: unknown) => {
+        if (!(error instanceof ApiError && error.code === 'stale-vault-version')) throw error;
+        const landed = await landedAlready(api, next);
+        if (!landed) throw error;
+        return landed;
+      });
     return { wrapper: next, version: replaced.version };
   } finally {
     vaultKey.fill(0);
   }
+}
+
+/**
+ * After `stale-vault-version`: the vault's version if it holds `sent`, or
+ * null if it holds another wrapper. The change itself may have moved the
+ * version: Android's HTTP client sends a request again by itself when the
+ * connection drops before any answer, as a proxy may, and only the second
+ * one's refusal arrives (#1774). Each wrap has a random salt and nonce, so a
+ * match is this one. A vault that can't be read tells nothing, so that fails
+ * as a lost answer does (`outcomeUnknown`), whatever refused it: signed out
+ * since, the change may still have come first.
+ */
+async function landedAlready(
+  api: ApiClient,
+  { passphrase: sent }: VaultWrapper,
+): Promise<{ version: number } | null> {
+  const { wrapper, version } = await api.call(vaultRoutes.getVault).catch((cause: unknown) => {
+    throw new ApiError(0, 'network', 'No telling whether the passphrase changed', {}, { cause });
+  });
+  // A format newer than this version knows isn't what it sent.
+  const held = VaultWrapper.safeParse(wrapper).data?.passphrase;
+  const same =
+    held?.nonce === sent.nonce && held.ciphertext === sent.ciphertext && held.salt === sent.salt;
+  return same ? { version } : null;
 }
 
 // Whether `wrapper` holds the same vault as `vault`: its keyring opens under
