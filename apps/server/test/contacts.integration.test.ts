@@ -10,6 +10,7 @@ import {
   sealContacts,
   SpaceId,
   type ContactsChange,
+  type PublicIdentity,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { directoryEntry } from '@wikistow/client/testing';
@@ -72,6 +73,24 @@ describe('the contacts record', () => {
     const later = await openSession(alice.api, alice.vault);
     expect(later.trust.check(bob.vault.identity.public).kind).toBe('pinned');
     expect(later.contacts.book.payloads.private.labels.map((label) => label.name)).toEqual(['Bob']);
+  });
+
+  it('takes back a declined key once another device confirmed it (#1461)', async () => {
+    const alice = await personWithVault(t);
+    const id = newId(IdentityId);
+    const [old, next] = [1, 2].map(
+      (keyVersion) => generateIdentity({ kind: 'human', id, keyVersion }).public,
+    ) as [PublicIdentity, PublicIdentity];
+    alice.ctx.trust.use(directoryEntry(old, 'Fern'));
+    alice.ctx.trust.declineKey(next);
+    await saveContacts(alice.ctx);
+    const phone = await openSession(alice.api, alice.vault);
+    phone.trust.confirmKey(directoryEntry(next, 'Fern'));
+    await saveContacts(phone);
+    // Her next write merges the phone's record.
+    await saveContacts(alice.ctx, [acceptIn(newId(SpaceId))]);
+    expect(alice.ctx.trust.check(next).kind).toBe('pinned');
+    expect(alice.ctx.trust.opensNoMore(id, 2, keyHash(next))).toBe(false);
   });
 
   it('queues changes again when a write fails', async () => {

@@ -106,6 +106,18 @@ describe('a session opened offline', () => {
     expect(backOnline.trust.check(fernAgain.public).kind).toBe('pinned');
   });
 
+  it('keeps a decline still to be written once the server answers (#1461)', async () => {
+    const { opened, backOnline } = await keptDevice();
+    opened.trust.declineKey(fernAgain.public);
+    await expect(saveContacts(opened)).rejects.toThrow();
+    expect(opened.contacts.pending).toHaveLength(1);
+    expect(await confirmSession(backOnline)).toBe('confirmed');
+    expect(backOnline.trust.check(fernAgain.public).kind).toBe('removed');
+    await saveContacts(backOnline);
+    expect(backOnline.contacts.book.payloads.shared.removed).toHaveLength(1);
+    expect(backOnline.trust.check(fernAgain.public).kind).toBe('removed');
+  });
+
   it('is checked against the mark back online, and ends after a passphrase change elsewhere', async () => {
     const { rolledBack } = await keptDevice();
     expect(await rejection(confirmSession(rolledBack))).toBe('contacts-rollback');
