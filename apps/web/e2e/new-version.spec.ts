@@ -67,6 +67,8 @@ test.describe('a new version', () => {
       const before = await version(page);
       await newPage(page, 'Over a deploy');
 
+      // The app has long looked at the worker by now.
+      await expect(notice).toBeHidden();
       site.deploy(folder);
       // As the app asks every so often, and as the tab is looked at again.
       await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());

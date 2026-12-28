@@ -59,16 +59,21 @@ export function showNotice(notice: Notice) {
 // What notices say is running, and each Undo, until it ends either way.
 const underway = new Set<Promise<unknown>>();
 
-/** Count `work`, which a notice says is running, among what `nothingUnderway` waits for. */
+/** Count `work`, which a notice says is running or how it went, among what `nothingUnderway` waits for. */
 export function whileUnderway(work: Promise<unknown>): void {
   underway.add(work);
   const over = () => underway.delete(work);
   work.then(over, over);
 }
 
-/** Once no move, copy or Undo is running behind a notice. */
-export async function nothingUnderway(): Promise<void> {
-  while (underway.size > 0) await Promise.allSettled(underway);
+/** Once no move, copy, reorder or Undo is running: whether all it waited for went through. */
+export async function nothingUnderway(): Promise<boolean> {
+  let done = true;
+  while (underway.size > 0) {
+    const ended = await Promise.allSettled(underway);
+    done &&= ended.every(({ status }) => status === 'fulfilled');
+  }
+  return done;
 }
 
 // How long a notice stays once whatever it says is done.

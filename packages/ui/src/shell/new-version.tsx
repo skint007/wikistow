@@ -113,14 +113,15 @@ async function inTime(work: Promise<boolean>): Promise<boolean> {
   }
 }
 
-/** Once the page chat isn't making changes the person approved. */
-function changesMade(): Promise<void> {
+/** Once the page chat isn't sending a message, nor making changes the person approved. */
+function chatQuiet(): Promise<void> {
   const { chat } = chatStore.get();
   if (!chat || 'workshop' in chat) return Promise.resolve();
   return new Promise((resolve) => {
     let stop = () => {};
     const look = () => {
-      if (chat.state().applying) return;
+      const { sending, applying } = chat.state();
+      if (sending || applying) return;
       stop();
       resolve();
     };
@@ -129,18 +130,31 @@ function changesMade(): Promise<void> {
   });
 }
 
-/** Save what a lock would: whether nothing would be lost by a reload now. */
+/**
+ * Once what ends by itself has: a vault being set up, comments and messages
+ * being sent, approved changes, and a page or folder dropped somewhere, or
+ * its Undo. Whether none of those moves failed, as its notice then says why.
+ */
+const quiet = (): Promise<boolean> =>
+  Promise.all([nothingUnderway(), opened(), commentsSent(), chatQuiet()]).then(([done]) => done);
+
+/** Whether `quiet` has nothing to wait for now. */
+const quietNow = (): Promise<boolean> =>
+  Promise.race([quiet(), new Promise<false>((resolve) => setTimeout(resolve, 0, false))]);
+
+/** Save what a lock would: whether nothing would be lost by a reload now that wasn't said. */
 async function saveAll(): Promise<boolean> {
-  // What ends by itself: a vault being set up, comments being sent, approved
-  // changes, and a page or folder dropped somewhere, or its Undo.
-  const ending = Promise.all([opened(), commentsSent(), changesMade(), nothingUnderway()]);
-  if (!(await inTime(ending.then(() => true)))) return false;
-  if (!(await vaultStore.saveAll(SAVE_AT_MOST_MS))) return false;
-  // A workshop keeps its conversation with its draft, a moment after each change.
-  const { chat } = chatStore.get();
-  if (chat && 'workshop' in chat && !(await inTime(chat.keepNow()))) return false;
-  // Typed meanwhile.
-  return !vaultStore.unsaved();
+  const said = chatLost();
+  do {
+    if (!(await inTime(quiet()))) return false;
+    if (!(await vaultStore.saveAll(SAVE_AT_MOST_MS))) return false;
+    // A workshop keeps its conversation with its draft, a moment after each change.
+    const { chat } = chatStore.get();
+    if (chat && 'workshop' in chat && !(await inTime(chat.keepNow()))) return false;
+    // Begun while it saved, as a page dropped in another space: waited for too.
+  } while (!(await quietNow()));
+  // Typed meanwhile, or a conversation begun, which the notice now says would end.
+  return !vaultStore.unsaved() && (chatLost() !== 'endsChat' || said === 'endsChat');
 }
 
 /**
@@ -151,10 +165,10 @@ async function saveAll(): Promise<boolean> {
  */
 export async function reloadForNewVersion(reload = () => location.reload()): Promise<void> {
   if (state.step === 'saving') return;
-  set({ step: 'saving' });
-  const saved = await saveAll().catch(() => false);
   // It shows even if it was put off: this answers what the person just pressed.
-  if (!saved) return set({ step: 'unsaved', putOff: false });
+  set({ step: 'saving', putOff: false });
+  const saved = await saveAll().catch(() => false);
+  if (!saved) return set({ step: 'unsaved' });
   set({ step: 'idle' });
   reload();
 }
@@ -164,7 +178,17 @@ export async function reloadForNewVersion(reload = () => location.reload()): Pro
  * with an app-run agent is only in this tab, so it ends. A plugin workshop's
  * is kept with its draft, where the server can, but a reply under way stops.
  */
-function useChatLost(): 'endsChat' | 'stopsReply' | null {
+function chatLost(): 'endsChat' | 'stopsReply' | null {
+  const { chat } = chatStore.get();
+  if (!chat) return null;
+  if (!('workshop' in chat)) return chat.state().turns.length > 0 ? 'endsChat' : null;
+  if (chat.turns().length === 0) return null;
+  const { status, problem } = chat.keeping();
+  if (status !== 'kept' || problem !== null) return 'endsChat';
+  return chat.session.state().status === 'running' ? 'stopsReply' : null;
+}
+
+function useChatLost() {
   const { chat } = useChatStore();
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -178,14 +202,7 @@ function useChatLost(): 'endsChat' | 'stopsReply' | null {
     },
     [chat],
   );
-  return useSyncExternalStore(subscribe, () => {
-    if (!chat) return null;
-    if (!('workshop' in chat)) return chat.state().turns.length > 0 ? 'endsChat' : null;
-    if (chat.turns().length === 0) return null;
-    const { status, problem } = chat.keeping();
-    if (status !== 'kept' || problem !== null) return 'endsChat';
-    return chat.session.state().status === 'running' ? 'stopsReply' : null;
-  });
+  return useSyncExternalStore(subscribe, chatLost);
 }
 
 /** What the notice and the account menu say, as the desktop's update does. */
@@ -207,7 +224,8 @@ export function NewVersionText() {
 /**
  * The quiet notice in the bottom corner that a newer build is ready, until
  * the person reloads or puts it off. It sits below the corner's other
- * notices, but for why Reload didn't: that answers what was just pressed.
+ * notices, but while Reload saves or says why it didn't: that answers what
+ * was just pressed.
  */
 export function NewVersionNotice() {
   const { t } = useT('shell');
@@ -222,7 +240,7 @@ export function NewVersionNotice() {
           aria-label={t('newVersion.ready')}
           className={cn(
             'fixed bottom-4 left-4 grid w-[min(24rem,calc(100vw-2rem))] gap-3 rounded-card bg-card p-4 text-sm shadow-card min-[900px]:left-20',
-            step === 'unsaved' ? 'z-60' : 'z-30',
+            step === 'idle' ? 'z-30' : 'z-60',
           )}
         >
           <div id={about} className="grid gap-1 text-xs text-muted-foreground">

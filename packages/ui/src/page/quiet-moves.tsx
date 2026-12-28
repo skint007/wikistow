@@ -938,7 +938,9 @@ export function useQuietMove() {
         ?.pages.find((p) => p.id === pageId);
       return listed ? pageTitle(listed.title) : null;
     };
-    const work = (within ? moveHere() : copyThere()).catch((caught: unknown) => {
+    const work = within ? moveHere() : copyThere();
+    whileUnderway(work);
+    void work.catch((caught: unknown) => {
       if (caught instanceof sharingOperations.UnreadableComment) {
         failed(
           unreadableCommentMessage(caught, commentPage(caught.pageId)),
@@ -954,6 +956,5 @@ export function useQuietMove() {
             : copyMessage(caught, copy, 'dropped'),
       );
     });
-    whileUnderway(work);
   };
 }

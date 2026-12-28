@@ -65,7 +65,8 @@ const guard = (...args: Parameters<typeof vaultStore.guardLock>) => {
 };
 
 /** A stand-in page chat, with what the notice and Reload read of one. */
-function pageChat(state: { turns: unknown[]; applying: boolean }) {
+function pageChat(given: { turns: unknown[]; applying?: boolean; sending?: boolean }) {
+  let state = { applying: false, sending: false, ...given };
   const listeners = new Set<() => void>();
   const chat = {
     state: () => state,
@@ -182,7 +183,7 @@ it('waits for a vault being set up, and keeps keys whose recovery key is on scre
 });
 
 it('waits for changes the assistant is making, and says the conversation ends', async () => {
-  const set = pageChat({ turns: [], applying: false });
+  const set = pageChat({ turns: [] });
   const container = await mount();
   expect(container.textContent).not.toContain('conversation');
   await act(async () => set({ turns: [{}], applying: true }));
@@ -230,7 +231,14 @@ it('waits for a page dropped in another space, and looks again at what was typed
   const done = reloadForNewVersion(reload);
   await settled();
   expect(newVersionStore.get().step).toBe('saving');
+  // Another begun while it saves is waited for too.
+  const undone = Promise.withResolvers<void>();
+  guard(async () => (whileUnderway(undone.promise), true));
   copied.resolve();
+  await settled();
+  expect(reload).not.toHaveBeenCalled();
+  cleanups.pop()!();
+  undone.resolve();
   await done;
   expect(reload).toHaveBeenCalledOnce();
 
@@ -246,6 +254,38 @@ it('waits for a page dropped in another space, and looks again at what was typed
   await reloadForNewVersion(reload);
   chatStore.end();
   expect(newVersionStore.get().step).toBe('unsaved');
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('stays when a move it waited for failed, whose notice says why', async () => {
+  const moved = Promise.withResolvers<void>();
+  whileUnderway(moved.promise);
+  const reload = vi.fn();
+  const done = reloadForNewVersion(reload);
+  moved.reject(new Error('Refused'));
+  await done;
+  expect(newVersionStore.get().step).toBe('unsaved');
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('stays when a conversation began as it saved, which nothing had said would end', async () => {
+  const set = pageChat({ turns: [], sending: true });
+  newVersionStore.set({ putOff: true });
+  const container = await mount();
+  const reload = vi.fn();
+  let done!: Promise<void>;
+  await act(async () => {
+    done = reloadForNewVersion(reload);
+  });
+  // Shown again while it saves, though it was put off.
+  expect(container.textContent).toContain('Saving…');
+  await act(async () => {
+    set({ turns: [{}], sending: false });
+    await done;
+  });
+  expect(reload).not.toHaveBeenCalled();
+  expect(container.textContent).toContain('Reloading ends your conversation');
+  await act(() => reloadForNewVersion(reload));
   expect(reload).toHaveBeenCalledOnce();
 });
 
@@ -290,7 +330,7 @@ function worker(kept: string) {
   // Which controls the page as it begins to activate, before it drops the last build's files.
   const active = Object.assign(new EventTarget(), { state: 'activated' });
   const registration = {
-    active,
+    active: active as typeof active | null,
     installing: null as object | null,
     waiting: null,
     update: vi.fn(async () => {
@@ -308,6 +348,7 @@ function worker(kept: string) {
     deploy: (build: string) => (next = build),
     takeOver: async () => {
       registration.installing = null;
+      registration.active = active;
       active.state = 'activating';
       navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
       await settled();
@@ -322,7 +363,20 @@ function worker(kept: string) {
 const settled = () => new Promise((resolve) => setTimeout(resolve));
 const ready = () => newVersionStore.get().ready;
 
-it('says nothing on a first visit, or once its own build takes over from an older one', async () => {
+it('says nothing on a first visit, whose worker takes the page over', async () => {
+  newVersionStore.set({ ready: false });
+  const { registration, begin, deploy, takeOver } = worker('');
+  registration.active = null;
+  registration.installing = {};
+  deploy('/assets/one.js');
+  begin('/assets/one.js');
+  await settled();
+  expect(ready()).toBe(false);
+  await takeOver();
+  expect(ready()).toBe(false);
+});
+
+it('says nothing once its own build takes over from an older one', async () => {
   newVersionStore.set({ ready: false });
   const { begin, deploy, takeOver } = worker('/assets/one.js');
   // Loaded from the server after a deploy, with the last visit's worker still answering.
