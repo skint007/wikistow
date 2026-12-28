@@ -237,6 +237,20 @@
     "actionsFor": "Acciones para {{name}}",
     "loading": "Cargando…"
   },
+  "favourites": {
+    "title": "Favoritos",
+    "add": "Añadir a favoritos",
+    "remove": "Quitar de favoritos",
+    "moved": "{{name}} está ahora en el puesto {{place}} de {{count}} en Favoritos.",
+    "full": "Ya tienes {{count}} favoritos, el máximo posible. Quita uno primero."
+  },
+  "recent": {
+    "title": "Recientes",
+    "clear": "Borrar",
+    "clearLabel": "Borrar las páginas recientes",
+    "showAll": "Mostrar las {{count}}",
+    "showFewer": "Mostrar menos"
+  },
   "spaceHeader": {
     "exportSpace": "Exportar espacio…",
     "shareSpace": "Compartir espacio…",
@@ -279,6 +293,7 @@
     "commands_many": "{{count}} comandos",
     "byMeaning": "Por significado",
     "resultsLabel": "Resultados",
+    "keptLabel": "Favoritos y páginas recientes",
     "runCommand": "Ejecutar un comando",
     "searchPages": "Buscar páginas",
     "updating": "Actualizando",

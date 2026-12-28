@@ -34,6 +34,7 @@ import {
   type KeptStore,
   type Sender,
 } from '../kept-store.ts';
+import { sealRecentAgain } from '../kept-recent.ts';
 import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
@@ -568,6 +569,8 @@ export async function sealQueueAgain(
   // The account's settings waiting, apart from the changes: left under the
   // earlier key if that fails, for the next unlock.
   await sealSettingsAgain(store, { from, to }, listed).catch(() => {});
+  // So are the pages opened here lately.
+  await sealRecentAgain(store, { from, to }, listed).catch(() => {});
   type Moving = {
     name: string;
     plaintext: Uint8Array;

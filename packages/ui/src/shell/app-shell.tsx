@@ -26,6 +26,7 @@ import { meQuery } from '../api';
 import { onSignedOutElsewhere } from '../data/kept-store';
 import { OfflinePill, useShellShown } from './offline-pill';
 import { useSendAccountSettings } from '../data/account-settings';
+import { useFollowRecentPages } from '../data/recent-pages';
 import { useOfflineChanges } from '../data/offline-changes';
 import { useTreeChanges } from '../data/tree-changes';
 import { useMeaningIndex } from '../meaning/background';
@@ -112,6 +113,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Changes made offline go once the server answers and the session is confirmed.
   useOfflineChanges(ctx, confirmed);
   useSendAccountSettings(ctx, confirmed);
+  useFollowRecentPages(ctx);
   // Search by meaning's vectors, made in the background where it is on
   // (ADR 0016): from what the word index holds, so offline too.
   useMeaningIndex(ctx);

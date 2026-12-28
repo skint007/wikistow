@@ -75,8 +75,10 @@ import {
   pickedIcon,
   type LookChoice,
 } from './folder-look';
+import { useFavourites } from './favourites';
 import { FolderRenameDialog } from './folder-rename';
 import { PageRenameDialog } from './page-rename';
+import { SidebarLists } from './sidebar-lists';
 import { SpaceHeader } from './space-header';
 import { TemplateDialog } from './template-dialog';
 import {
@@ -131,7 +133,8 @@ type Row =
 export const pageTitle = (title: string | null) =>
   title?.trim() ? title : shellText('sidebar.untitled');
 
-function folderName(folder: Tree['folders'][number]) {
+/** A folder's name and look, or what stands for one this app couldn't read. */
+export function folderName(folder: Tree['folders'][number]) {
   const opened = folder.metadata?.opened;
   return opened?.kind === 'current'
     ? { name: opened.metadata.name, ...folderLook(opened.metadata) }
@@ -332,6 +335,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
   const { standing, keys: ownerKeys } = useOwnerCheck(spaceId);
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const reorder = useReorder(spaceId);
+  const { action: starOf } = useFavourites();
   const [focused, setFocused] = useState<string | null>(null);
   const itemRefs = useRef(new Map<string, HTMLElement>());
 
@@ -699,6 +703,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
           </Button>
         </div>
       )}
+      <SidebarLists onNavigate={onNavigate} />
       <div className="flex min-h-0 flex-1 flex-col">
         <Replaceable name="space.sidebar" inputs={{ spaceId }} stamp={dataUpdatedAt}>
           <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -759,6 +764,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
                   // One list for both menus, so they can't differ.
                   const actions = folderActions({
                     onOpen: () => openFolder(row.id),
+                    star: starOf({ kind: 'folder', id: row.id, spaceId }),
                     editing: canEditAt(row.id)
                       ? {
                           onNewPage: () => setCreating({ kind: 'page', parentId: row.id }),
@@ -867,6 +873,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
                 const selected = params.pageId === row.id;
                 const pageMenu = {
                   pageId: row.id,
+                  star: starOf({ kind: 'page', id: row.id, spaceId }),
                   deleter,
                   ordering: orderingOf(row),
                   onOpen: () => openPage(row.id),

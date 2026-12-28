@@ -56,6 +56,8 @@ export {
   type AccountSettingsNow,
   type SessionSettings,
 } from './operations/account-settings.ts';
+export { MAX_RECENT, RecentPage } from './kept-recent.ts';
+export { recentPages, type SessionRecentPages } from './operations/recent-pages.ts';
 export * from './plugin-pages.ts';
 export * from './regions.ts';
 export * from './restore.ts';

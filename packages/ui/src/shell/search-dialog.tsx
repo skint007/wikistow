@@ -46,6 +46,15 @@ import {
   markedParts,
   searchStatus,
 } from './search-model';
+import {
+  ListedIcon,
+  listedName,
+  listedPlace,
+  listedRoute,
+  useListedFavourites,
+  useListedRecent,
+  type ShownNode,
+} from './sidebar-lists';
 import { useT } from '../i18n';
 
 type Hit = SearchHit<searchOperations.SearchPage>;
@@ -81,6 +90,9 @@ const meaningRow = ({ page, passage, current, score }: MeaningHit): Hit => ({
  * (`useMeaningSearch`), narrowed by the same filters, with how far the
  * vectors have got on the status line while pages are left. Up and down
  * move through both, its label naming its group, not a stop.
+ *
+ * Before anything is typed it lists the person's favourites, then the pages
+ * opened lately on this device (#1733), each opened the same way.
  *
  * Typed first, `>` turns it into the command palette (`paletteRows`): the
  * commands offered where the person is (`usePaletteEntries`), recent ones
@@ -167,8 +179,33 @@ function SearchBody({
     [ownShown, results, byMeaning],
   );
   const hits = useChosen(rows.map(hitKey), deferred);
-  const list = commanding ? chosenCommand : hits;
-  const count = commanding ? commands.length : rows.length;
+  // Before anything is typed: favourites, then the pages opened lately. Both
+  // may have one page, so each row's key says which it is in.
+  const resting = query.trim() === '';
+  const favourites = useListedFavourites(ctx, resting);
+  const opened = useListedRecent(ctx, resting);
+  const kept = useMemo(
+    () =>
+      resting
+        ? [
+            { label: t('favourites.title'), nodes: favourites },
+            { label: t('recent.title'), nodes: opened },
+          ].map(({ label, nodes }, group) => ({
+            label,
+            rows: nodes.flatMap((node) =>
+              node.kind === 'loading' ? [] : [{ key: `${group} ${node.id}`, node }],
+            ),
+          }))
+        : [],
+    [resting, favourites, opened, t],
+  );
+  const keptRows = kept.flatMap(({ rows }) => rows);
+  const chosenKept = useChosen(
+    keptRows.map(({ key }) => key),
+    query,
+  );
+  const list = commanding ? chosenCommand : resting ? chosenKept : hits;
+  const count = commanding ? commands.length : resting ? keptRows.length : rows.length;
   const { active } = list;
   const ids = useId();
   const optionId = (i: number) => `${ids}-${i}`;
@@ -199,6 +236,11 @@ function SearchBody({
       params: { spaceId: doc.spaceId, pageId: doc.pageId },
       search: doc.draft ? { view: 'draft' } : {},
     });
+  }
+
+  function openKept(node: ShownNode) {
+    onDone();
+    void navigate(listedRoute(node));
   }
 
   function runCommandRow({ entry }: PaletteRow) {
@@ -233,23 +275,16 @@ function SearchBody({
   const ownListed = results.length > 0 || (!replaced && byMeaning.length > 0);
   const meaningApart = replaced && byMeaning.length > 0;
   // The box names only those, not a plugin's, which isn't a listbox of the app's.
-  const controls = commanding
-    ? commands.length > 0 && `${ids}-results`
-    : [ownShown && ownListed && `${ids}-results`, meaningApart && `${ids}-meaning`]
-        .filter(Boolean)
-        .join(' ');
+  const controls =
+    commanding || resting
+      ? count > 0 && `${ids}-results`
+      : [ownShown && ownListed && `${ids}-results`, meaningApart && `${ids}-meaning`]
+          .filter(Boolean)
+          .join(' ');
   const meaningGroup = byMeaning.length > 0 && (
-    <li role="group" aria-label={t('search.byMeaning')} className="grid gap-0.5">
-      <span
-        aria-hidden
-        className="px-2.5 pt-2 pb-0.5 text-xs font-bold tracking-wide text-muted-foreground uppercase"
-      >
-        {t('search.byMeaning')}
-      </span>
-      <ul role="presentation" className="grid gap-0.5">
-        {byMeaning.map((hit, i) => rowOf(hit, meaningFrom + i))}
-      </ul>
-    </li>
+    <Group label={t('search.byMeaning')}>
+      {byMeaning.map((hit, i) => rowOf(hit, meaningFrom + i))}
+    </Group>
   );
   const resultList = (
     <Own onShown={setOwnShown}>
@@ -322,10 +357,11 @@ function SearchBody({
               event.preventDefault();
               list.step(event.key === 'ArrowDown' ? 1 : -1);
             } else if (isEnter(event) && count > 0) {
-              const row = commanding ? commands[active] : rows[active];
+              const row = commanding ? commands[active] : resting ? keptRows[active] : rows[active];
               if (!row) return;
               event.preventDefault();
               if ('entry' in row) runCommandRow(row);
+              else if ('node' in row) openKept(row.node);
               else openHit(row);
             }
           }}
@@ -363,6 +399,31 @@ function SearchBody({
                 onHover={() => chosenCommand.choose(row.entry.command.id)}
               />
             ))}
+          </ul>
+        )
+      ) : resting ? (
+        keptRows.length > 0 && (
+          <ul {...listProps} aria-label={t('search.keptLabel')}>
+            {kept.map(
+              ({ label, rows }) =>
+                rows.length > 0 && (
+                  <Group key={label} label={label}>
+                    {rows.map((row) => {
+                      const i = keptRows.indexOf(row);
+                      return (
+                        <KeptRow
+                          key={row.key}
+                          node={row.node}
+                          id={optionId(i)}
+                          active={i === active}
+                          onOpen={() => openKept(row.node)}
+                          onHover={() => chosenKept.choose(row.key)}
+                        />
+                      );
+                    })}
+                  </Group>
+                ),
+            )}
           </ul>
         )
       ) : replaced ? (
@@ -422,6 +483,60 @@ function useChosen(keys: readonly string[], query: string) {
     step: (by: 1 | -1) => choose(keys[Math.min(Math.max(active + by, 0), keys.length - 1)]),
     shown: `${query}\n${keys[active] ?? ''}`,
   };
+}
+
+/** Rows of a list under a label of their own, which isn't a stop for the keys. */
+function Group({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <li role="group" aria-label={label} className="grid gap-0.5">
+      <span
+        aria-hidden
+        className="px-2.5 pt-2 pb-0.5 text-xs font-bold tracking-wide text-muted-foreground uppercase"
+      >
+        {label}
+      </span>
+      <ul role="presentation" className="grid gap-0.5">
+        {children}
+      </ul>
+    </li>
+  );
+}
+
+/** A favourite, or a page opened lately: its look and name as they are now, and its space. */
+function KeptRow({
+  node,
+  id,
+  active,
+  onOpen,
+  onHover,
+}: {
+  node: ShownNode;
+  id: string;
+  active: boolean;
+  onOpen: () => void;
+  onHover: () => void;
+}) {
+  return (
+    <li
+      id={id}
+      role="option"
+      aria-selected={active}
+      onClick={onOpen}
+      onMouseMove={onHover}
+      className={cn(
+        'flex min-h-9 min-w-0 cursor-pointer items-center gap-2 rounded-row px-2.5 py-1.5',
+        active && 'bg-primary-soft',
+      )}
+    >
+      <ListedIcon node={node} />
+      <span className={cn('min-w-0 flex-1 truncate font-bold', active && 'text-primary-ink')}>
+        <bdi>{plainText(listedName(node))}</bdi>
+      </span>
+      <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
+        <bdi>{plainText(listedPlace(node))}</bdi>
+      </span>
+    </li>
+  );
 }
 
 /** A command: its title, with what the query matched marked, why it can't run now, its plugin and its keys. */

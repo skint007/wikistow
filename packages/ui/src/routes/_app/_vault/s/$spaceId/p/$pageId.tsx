@@ -151,6 +151,7 @@ import {
   type ActionKind,
 } from '../../../../../../shell/availability';
 import { useArrivedMoved, useOldAddress } from '../../../../../../shell/old-address';
+import { starEntry, useFavourites } from '../../../../../../shell/favourites';
 import { PageRenameDialog } from '../../../../../../shell/page-rename';
 import { mayRename } from '../../../../../../shell/tree-menus';
 import { useEditorRename } from '../../../../../../page/use-editor-rename';
@@ -164,6 +165,7 @@ import {
   queueChoices,
   queueQuery,
 } from '../../../../../../data/offline-changes';
+import { useNoteOpened } from '../../../../../../data/recent-pages';
 import { asOf } from '../../../../../../shell/offline-pill';
 import { pageTitle } from '../../../../../../shell/sidebar';
 import { useClient } from '../../../../../../vault/store';
@@ -221,6 +223,8 @@ function PageView() {
       heads: info.heads,
       requested: search,
     });
+  // One of the pages opened lately (#1733), where it is, which an old address may not say.
+  useNoteOpened(ctx, info && shown?.found ? { spaceId: info.spaceId, pageId } : null);
   const draftOpening = shown?.found && shown.view === 'draft' ? `${pageId}:${opening}` : null;
   // Loaded again as others change the page, which then shows what they did
   // (#820); not a draft opened only as the page isn't published yet.
@@ -1149,7 +1153,13 @@ function PageBody({
       run: () => setDetaching(true),
     },
   ];
+  const star = useFavourites().action({
+    kind: 'page',
+    id: page.pageId,
+    spaceId: page.spaceId,
+  });
   usePaletteEntries([
+    starEntry(star),
     ...pageEntries
       .filter((entry) => entry !== false)
       .map((entry) => ({ ...entry, satisfies: commandEnv.satisfies })),
@@ -1291,6 +1301,9 @@ function PageBody({
                     }}
                   >
                     {t('page.find')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void star.toggle()}>
+                    {star.label}
                   </DropdownMenuItem>
                   {/* On phones the toolbar has no room for Banner, nor Discard changes. */}
                   {discardable && (

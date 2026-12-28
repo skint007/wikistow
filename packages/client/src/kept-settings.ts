@@ -18,13 +18,16 @@ const waitingName = (sealer: Pick<KeptSealer, 'name'>) =>
 
 const Waiting = z.object({ changes: z.array(z.json()) });
 
-// An item listed that reads as nothing failed to read, as the desktop app's
-// files read every failure so: never taken for nothing waiting.
-async function readItem(store: Queue, name: string): Promise<Uint8Array | null> {
+/**
+ * An item of the queue's, or null if it isn't there. One listed that reads as
+ * nothing failed to read, as the desktop app's files read every failure so:
+ * never taken for nothing kept.
+ */
+export async function readQueueItem(store: Queue, name: string): Promise<Uint8Array | null> {
   const sealed = await store.queue.read(name);
   if (sealed !== null) return sealed;
   if ((await listOrFail(store.queue)).some((item) => item.name === name)) {
-    throw new Error('The settings waiting on this device could not be read');
+    throw new Error('Something kept on this device could not be read');
   }
   return null;
 }
@@ -43,7 +46,7 @@ function opened(sealer: KeptSealer, sealed: Uint8Array): Stored | null {
 }
 
 async function read(store: Queue, sealer: KeptSealer): Promise<Stored> {
-  const sealed = await readItem(store, waitingName(sealer));
+  const sealed = await readQueueItem(store, waitingName(sealer));
   return (sealed && opened(sealer, sealed)) ?? [];
 }
 
@@ -136,7 +139,7 @@ export async function sealSettingsAgain(
 ): Promise<void> {
   const old = waitingName(from);
   if (!listed.has(old)) return;
-  const sealed = await readItem(store, old);
+  const sealed = await readQueueItem(store, old);
   const earlier = sealed && opened(from, sealed);
   if (!earlier || earlier.length === 0) return;
   const held = new Set(earlier.map(keyOf));

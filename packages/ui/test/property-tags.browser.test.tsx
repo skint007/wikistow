@@ -4,10 +4,7 @@ import {
   RevisionId,
   searchOperations,
   SpaceId,
-  type ClientContext,
-  type UnlockedVault,
 } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -28,6 +25,7 @@ import type { LinkScope } from '../src/page/property-value.tsx';
 import { SearchDialog } from '../src/shell/search-dialog.tsx';
 import { linkedSearch, SearchOpener } from '../src/shell/search-link.tsx';
 import { vaultStore } from '../src/vault/store.ts';
+import { testSession } from './session.ts';
 
 // The rows' tag pills open tag search over the page, on the published view
 // and the draft's, where each pill's remove button and a value's field stay
@@ -36,14 +34,8 @@ import { vaultStore } from '../src/vault/store.ts';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 // Nothing here reaches a server: the index is in the cache already.
-const ctx = {
-  api: {
-    call: async () => {
-      throw new ApiError(0, 'network', 'No answer');
-    },
-  },
-} as unknown as ClientContext;
-vaultStore.unlock(ctx, {} as UnlockedVault);
+const { ctx, vault } = await testSession();
+vaultStore.unlock(ctx, vault);
 
 const SPACE = SpaceId.parse('home');
 const RECIPES = FolderId.parse('recipes');
