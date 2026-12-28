@@ -143,12 +143,19 @@ it('sends again after a while once a send failed on this device (#1706)', async 
 });
 
 it('sends nothing more for a session that ended as its send failed (#1706)', async () => {
-  const { send, sends } = await sending(new Error('Not written'));
-  await vi.waitFor(() => expect(sends).toHaveLength(1));
+  const { send, tell } = await sending();
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  // Sent for a change saved since, and still under way as the vault locks.
+  const under = Promise.withResolvers<queueOperations.SendOutcome>();
+  send.mockImplementationOnce(() => under.promise);
+  tell({ kind: 'saved' } as queueOperations.QueueEvent);
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   await unmount?.();
   unmount = null;
+  under.reject(new Error('Not written'));
   await vi.advanceTimersByTimeAsync(120_000);
-  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
 it('stops looking again once the app goes offline, and sends at once when it is back (#1614)', async () => {
