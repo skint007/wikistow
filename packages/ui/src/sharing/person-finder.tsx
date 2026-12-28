@@ -220,7 +220,8 @@ export function PersonFinder({
     if (accountRoutes.Email.safeParse(text).success) {
       void pick(async () => {
         const email = normalizeEmail(text);
-        const listed = listing.data?.people.find((p) => normalizeEmail(p.email) === email);
+        const drawn = listing.isError ? undefined : listing.data;
+        const listed = drawn?.people.find((p) => normalizeEmail(p.email) === email);
         if (listed) return listed;
         const lookup = await sharingOperations.findPerson(ctx, text);
         if (!lookup) setError(t('finder.noEmail'));
@@ -274,7 +275,9 @@ export function PersonFinder({
   return (
     <form onSubmit={submit} className="grid gap-2">
       <Label htmlFor={`${id}-query`}>
-        {onGroup && groups.length > 0 ? t('finder.labelGroups') : t('finder.label')}
+        {onGroup && groups.some((group) => !group.has)
+          ? t('finder.labelGroups')
+          : t('finder.label')}
       </Label>
       <div className="flex flex-wrap gap-2">
         <Input

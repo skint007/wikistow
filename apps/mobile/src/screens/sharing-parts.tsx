@@ -1046,7 +1046,7 @@ export function PersonFinder({
     <View style={styles.stack}>
       <LabelledField
         testID="finder-query"
-        label={onGroup && groups.length > 0 ? w.finderLabelGroups : w.finderLabel}
+        label={onGroup && groups.some((group) => !group.has) ? w.finderLabelGroups : w.finderLabel}
         placeholder={w.finderPlaceholder}
         value={query}
         onChangeText={setQuery}
