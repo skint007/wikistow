@@ -5104,10 +5104,23 @@ describe('moves and publishes made offline', () => {
     });
     // A publish that can't be read for now may hold one.
     const read = store.queue.read.bind(store.queue);
+    const names: string[] = [];
+    store.queue.read = async (name) => {
+      names.push(name);
+      // The page's own change is read first.
+      if (names.length > 1) throw new Error('Not now');
+      return read(name);
+    };
+    expect(await queue.joinEntry(page.pageId)).toMatchObject({
+      entry: { kind: 'page', sending: null },
+      publishTry: true,
+    });
+    expect(new Set(names).size).toBe(2);
+    // The change itself unread is no answer at all: the join waits (#1233).
     store.queue.read = async () => {
       throw new Error('Not now');
     };
-    expect(await queue.joinEntry(page.pageId)).toMatchObject({ publishTry: true });
+    await expect(queue.joinEntry(page.pageId)).rejects.toBeInstanceOf(QueueReadFailed);
     store.queue.read = read;
     // Settled: it lands as itself, and nothing holds the change back.
     expect(await queue.send(ctx)).toBe('sent');

@@ -2033,10 +2033,14 @@ export class OfflineQueue {
    * ID with what was typed after. Such a change goes into no session until
    * that try is settled, as one being sent (#1226). While the page's live
    * lock is held, no publish records a try (`#recordPublish`).
+   *
+   * A draft that can't be read for now fails (`QueueReadFailed`), never
+   * counting as none: the join would open on the change's text as if it were
+   * the draft the change is based on (#1233).
    */
   async joinEntry(pageId: PageId): Promise<{ entry: QueuedPage | null; publishTry: boolean }> {
     return this.#store.queueExclusive(async () => {
-      const entry = await orNone(this.#page(pageId));
+      const entry = await this.#page(pageId);
       // One that can't be read for now may hold one: the change waits.
       const publish = await this.#publish(pageId).catch((error: unknown) => {
         if (error instanceof QueueReadFailed) return 'unread' as const;

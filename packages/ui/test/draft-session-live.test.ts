@@ -330,6 +330,7 @@ function session(
     inDoubt = false,
     placed = () => 0,
     publishTry = false,
+    reads = () => entry ?? null,
   }: {
     waiting?: boolean;
     /** The page's change waiting here, which a join puts in. */
@@ -352,6 +353,8 @@ function session(
     placed?: () => number | null;
     /** The page's publish holds a try of that change's draft, which the change may take on (#1226). */
     publishTry?: boolean;
+    /** What each read of that change finds as it is to be put in; throws where it can't be read. */
+    reads?: () => QueuedPage | null;
   } = {},
 ) {
   const surface = new FakeSurface(payload.markdown);
@@ -446,11 +449,19 @@ function session(
       await reading;
       return readsLinks ? readWikilinksHere(markdown) : [];
     },
-    waitingChange: async () =>
-      waiting || entry ? { version: entry?.version ?? 1, head: R0, payload } : null,
+    // As the app's: one that can't be read counts as none.
+    waitingChange: async () => {
+      let found = entry ?? null;
+      try {
+        if (entry) found = reads();
+      } catch {
+        found = null;
+      }
+      return waiting || found ? { version: found?.version ?? 1, head: R0, payload } : null;
+    },
     ...(entry && {
       entryNow: async () => entry,
-      joinEntry: async () => ({ entry, publishTry }),
+      joinEntry: async () => ({ entry: reads(), publishTry }),
       inDoubt: async () => inDoubt,
       async markPutIn(version, live) {
         marked.push({ version, putIn: live.putIn });
@@ -1965,6 +1976,28 @@ describe('putting a waiting change in, carefully', () => {
     expect(marked).toEqual([]);
     expect(draft.participant).toBeNull();
     expect(held()).toBe(0);
+    draft.close();
+  });
+
+  it('waits while the change it shows can’t be read, never opening on it as its base’s text (#1233)', async () => {
+    const opened = page('A\n\nB, mine');
+    const entry = waitingEntry(opened, page('A\n\nB'));
+    let readable = false;
+    const { draft, joins, openings, held } = session(opened, page('A\n\nB\n\nC'), {
+      entry,
+      reads: () => {
+        if (!readable) throw new Error('Not now');
+        return entry;
+      },
+    });
+    await draft.joinLive();
+    expect(openings).toEqual([]);
+    expect(held()).toBe(0);
+    // Read again, it goes in as the person's own, from the draft head.
+    readable = true;
+    await draft.joinLive();
+    expect(openings.map(({ payload }) => payload.markdown)).toEqual(['A\n\nB\n\nC']);
+    expect(joins[0]?.currentPayload().markdown).toBe('A\n\nB, mine\n\nC');
     draft.close();
   });
 
