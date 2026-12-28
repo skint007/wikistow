@@ -4,7 +4,7 @@
 // chain open what those people signed and sealed before, and count for
 // nothing else.
 import { identityRoutes, ownerRoutes, type IdentityId, type SpaceId } from '@wikistow/contracts';
-import { ApiError } from '../api/client.ts';
+import { ApiError, noAnswer } from '../api/client.ts';
 import type { ContactsChange } from '../contacts.ts';
 import { CryptoError } from '../errors.ts';
 import { followedIn, type FollowedEntry } from '../followed.ts';
@@ -30,35 +30,47 @@ const notFollowed = (error: unknown) => error instanceof CryptoError || error in
  * chain that doesn't check out, a fork, a decline or a removed key on the
  * way leaves the key a key change, with today's warning. Returns whom it
  * followed. An agent follows nobody: its person's record does (section 9.3).
+ *
+ * A follow that got no answer (`noAnswer`) leaves the key a key change too,
+ * for people only looked up, whose answer is there to show. With `answered`
+ * it fails, as nothing is known yet: for what the next step accepts or
+ * refuses by these keys, such as a space's owners (#1724).
  */
 export async function followRotations(
   ctx: ClientContext,
   entries: readonly DirectoryEntry[],
+  { answered = false }: { answered?: boolean } = {},
 ): Promise<PublicIdentity[]> {
   if (ctx.agent) return [];
   const followed: PublicIdentity[] = [];
   const seen = new Set<string>();
-  for (const { identity } of entries) {
-    if (seen.has(identity.id)) continue;
-    seen.add(identity.id);
-    const pin = ctx.trust.pinOf(identity.id);
-    if (!pin || identity.kind !== 'human') continue;
-    if (pin.identity.keyVersion >= identity.keyVersion) continue;
-    if (ctx.trust.isDeclined(pin.identity)) continue;
-    // Lookups running side by side follow one person once, in one write.
-    const running = following(ctx);
-    const key = `${identity.id} ${keyHash(identity)}`;
-    let follow = running.get(key);
-    if (!follow) {
-      follow = followOne(ctx, pin.identity, identity);
-      running.set(key, follow);
-      void follow.finally(() => running.delete(key)).catch(() => {});
+  try {
+    for (const { identity } of entries) {
+      if (seen.has(identity.id)) continue;
+      seen.add(identity.id);
+      const pin = ctx.trust.pinOf(identity.id);
+      if (!pin || identity.kind !== 'human') continue;
+      if (pin.identity.keyVersion >= identity.keyVersion) continue;
+      if (ctx.trust.isDeclined(pin.identity)) continue;
+      // Lookups running side by side follow one person once, in one write.
+      const running = following(ctx);
+      const key = `${identity.id} ${keyHash(identity)}`;
+      let follow = running.get(key);
+      if (!follow) {
+        follow = followOne(ctx, pin.identity, identity);
+        running.set(key, follow);
+        void follow.finally(() => running.delete(key)).catch(() => {});
+      }
+      const to = await follow.catch((error: unknown) => {
+        if (answered || !noAnswer(error)) throw error;
+        return null;
+      });
+      if (to) followed.push(to);
     }
-    const to = await follow;
-    if (to) followed.push(to);
+  } finally {
+    // What each space's owners were worked out under changed.
+    if (followed.length > 0) ctx.spaces.clear();
   }
-  // What each space's owners were worked out under changed.
-  if (followed.length > 0) ctx.spaces.clear();
   return followed;
 }
 
@@ -73,7 +85,7 @@ const following = (ctx: ClientContext) => {
 };
 
 // Follow one person from `pinned` to `listed`, if the chain checks out: the
-// key followed to, or null when it stays a key change.
+// key followed to, or null when it stays a key change. No answer fails it.
 async function followOne(
   ctx: ClientContext,
   pinned: PublicIdentity,
@@ -95,7 +107,8 @@ async function followOne(
     ctx.trust.addEarlierKeys(chain);
     return chain.last;
   } catch (error) {
-    if (!notFollowed(error)) throw error;
+    // No answer says nothing of the key: the caller decides (`followRotations`).
+    if (!notFollowed(error) || noAnswer(error)) throw error;
     return null;
   }
 }
