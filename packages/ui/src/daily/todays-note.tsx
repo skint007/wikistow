@@ -1,5 +1,6 @@
 import {
   dailyNotesSource,
+  firstWords,
   todaysNote,
   type ClientContext,
   type DailyPage,
@@ -49,7 +50,6 @@ import { showNotice } from '../page/undo-notice';
 import { shellText } from '../lib/shell-text';
 import { useVault, vaultStore } from '../vault/store';
 import { DailyNotesForm } from './form';
-import { firstWords } from './model';
 
 type Question = Exclude<Answer, { kind: 'open' }> | { kind: 'failed'; error: string };
 /** A question shown, for the session and the press it came of. */

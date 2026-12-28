@@ -104,6 +104,7 @@ import { symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
 import { pageHeaderOptions } from './PageHeader';
 import { StatePills } from './StatePills';
+import { BesideNote } from './TodaysNote';
 import { statePills } from '../state-pills';
 import { placePath } from '../page-place';
 import { useConfirm } from './WaitingChanges';
@@ -2723,6 +2724,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             {(page) => (
               <View style={styles.grow}>
                 <OfflineNote />
+                {page.kind === 'page' && (
+                  <BesideNote tools={tools} spaceId={spaceId} pageId={pageId} />
+                )}
                 {ticks.notices.length > 0 && (
                   <View testID="reading-notices" accessibilityLiveRegion="polite">
                     {ticks.notices.map((notice) => (

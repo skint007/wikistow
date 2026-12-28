@@ -540,6 +540,81 @@
     "titleLabel": "Título",
     "create": "Criar página"
   },
+  "daily": {
+    "today": "Nota de hoje",
+    "tryAgain": "Tentar de novo",
+    "filesLeft": "A nota de hoje foi criada, mas nem todos os arquivos do modelo puderam ser adicionados.",
+    "setUp": {
+      "title": "Onde ficam as notas diárias?",
+      "first": "Escolha uma pasta uma vez, e Nota de hoje abre nela a página de hoje, criando-a antes se não houver nenhuma. Você pode mudar isso nas Configurações.",
+      "folder-gone": "A pasta que você escolheu não existe mais ou não está mais compartilhada com você. Escolha outra.",
+      "read-only": "Você não pode mais adicionar páginas à pasta que escolheu. Escolha outra.",
+      "template-gone": "O modelo que você escolheu não existe mais ou não está mais compartilhado com você. Escolha outro, ou nenhum.",
+      "save": "Salvar e abrir a nota de hoje"
+    },
+    "form": {
+      "folder": "Pasta",
+      "folders": "Pastas",
+      "find": "Encontrar uma pasta",
+      "noMatch": "Nenhuma pasta corresponde.",
+      "nowhere": "Não há nenhuma pasta à qual você possa adicionar páginas.",
+      "unread": "Alguns espaços não puderam ser carregados, então as pastas deles não aparecem.",
+      "loading": "Carregando…",
+      "loadFailed": "Não foi possível carregar suas pastas.",
+      "template": "Modelo",
+      "noTemplate": "Sem modelo",
+      "templateElsewhere": "O escolhido antes",
+      "templateNote": "Cada nota nova começa como uma cópia dele, com os campos preenchidos.",
+      "noTemplates": "Qualquer página em uma pasta chamada Templates neste espaço pode ser um."
+    },
+    "fill": {
+      "title": "Nota de hoje, {{day}}",
+      "description": "O modelo pede estes dados.",
+      "create": "Criar nota"
+    },
+    "choose": {
+      "title": "Mais de uma nota para {{day}}",
+      "description": "Dois dispositivos que estavam offline podem criar uma cada. Nada foi mesclado nem excluído: abra a que você quiser.",
+      "empty": "Nada escrito ainda",
+      "unread": "O texto não pode ser mostrado agora",
+      "published": "Publicada",
+      "draft": "Rascunho",
+      "saved": "salva: {{when}}"
+    },
+    "unsure": {
+      "title": "A nota de hoje talvez já exista",
+      "unreadable_one": "{{count, number}} página na pasta não pode ser aberta, então o WikiStow não consegue saber se é a nota de hoje.",
+      "unreadable_many": "{{count, number}} páginas na pasta não podem ser abertas, então o WikiStow não consegue saber se uma delas é a nota de hoje.",
+      "unreadable_other": "{{count, number}} páginas na pasta não podem ser abertas, então o WikiStow não consegue saber se uma delas é a nota de hoje.",
+      "notKept_one": "{{count, number}} página na pasta não está guardada neste dispositivo, então o WikiStow não consegue saber se é a nota de hoje até você voltar a ficar online.",
+      "notKept_many": "{{count, number}} páginas na pasta não estão guardadas neste dispositivo, então o WikiStow não consegue saber se uma delas é a nota de hoje até você voltar a ficar online.",
+      "notKept_other": "{{count, number}} páginas na pasta não estão guardadas neste dispositivo, então o WikiStow não consegue saber se uma delas é a nota de hoje até você voltar a ficar online.",
+      "waiting": "Alterações feitas offline estão aguardando neste dispositivo e não podem ser lidas agora, e a nota de hoje pode estar entre elas.",
+      "seen": "Este dispositivo tinha a nota de hoje há pouco e não consegue encontrá-la enquanto você está offline. Se você a excluiu, crie uma nova.",
+      "make": "Criar uma nota nova"
+    },
+    "noTemplate": {
+      "title": "O modelo não pode ser usado agora",
+      "offline": "Você está offline, e o modelo ou um dos arquivos dele não está guardado neste dispositivo.",
+      "unread": "Não foi possível abrir o modelo ou um dos arquivos dele.",
+      "newer": "Uma versão mais nova do WikiStow salvou este modelo. Atualize o app para usá-lo.",
+      "empty": "Este modelo ainda não tem nada para copiar.",
+      "another": "Escolher outro",
+      "without": "Criar sem o modelo"
+    },
+    "unread": {
+      "title": "Não foi possível procurar a nota de hoje",
+      "offline": "Você está offline, e a pasta de notas diárias não está guardada neste dispositivo. Nada foi criado.",
+      "online": "Não foi possível carregar a pasta de notas diárias. Nada foi criado."
+    },
+    "beside": {
+      "label": "Notas diárias",
+      "before": "Dia anterior: {{day}}",
+      "after": "Dia seguinte: {{day}}",
+      "same": "Há outra nota para este dia.",
+      "openOther": "Abrir"
+    }
+  },
   "offlineNote": {
     "label": "Alterações feitas offline",
     "held": "Alterações feitas offline estão aguardando neste dispositivo, mas não podem ser lidas agora.",

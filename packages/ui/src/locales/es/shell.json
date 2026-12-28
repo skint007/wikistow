@@ -540,6 +540,81 @@
     "titleLabel": "Título",
     "create": "Crear página"
   },
+  "daily": {
+    "today": "Nota de hoy",
+    "tryAgain": "Reintentar",
+    "filesLeft": "La nota de hoy se creó, pero no se pudieron añadir todos los archivos de su plantilla.",
+    "setUp": {
+      "title": "¿Dónde van las notas diarias?",
+      "first": "Elige una carpeta una vez y Nota de hoy abrirá en ella la página de hoy, y la creará antes si no existe. Puedes cambiarlo en Ajustes.",
+      "folder-gone": "La carpeta que elegiste ya no existe o ya no se comparte contigo. Elige otra.",
+      "read-only": "Ya no puedes añadir páginas a la carpeta que elegiste. Elige otra.",
+      "template-gone": "La plantilla que elegiste ya no existe o ya no se comparte contigo. Elige otra, o ninguna.",
+      "save": "Guardar y abrir la nota de hoy"
+    },
+    "form": {
+      "folder": "Carpeta",
+      "folders": "Carpetas",
+      "find": "Buscar una carpeta",
+      "noMatch": "Ninguna carpeta coincide.",
+      "nowhere": "No hay ninguna carpeta donde puedas añadir páginas.",
+      "unread": "Algunos espacios no se pudieron cargar, así que sus carpetas no aparecen.",
+      "loading": "Cargando…",
+      "loadFailed": "No se pudieron cargar tus carpetas.",
+      "template": "Plantilla",
+      "noTemplate": "Sin plantilla",
+      "templateElsewhere": "La elegida antes",
+      "templateNote": "Cada nota nueva empieza como una copia suya, con los campos rellenados.",
+      "noTemplates": "Puede serlo cualquier página de una carpeta llamada Templates de este espacio."
+    },
+    "fill": {
+      "title": "Nota de hoy, {{day}}",
+      "description": "La plantilla pide estos datos.",
+      "create": "Crear nota"
+    },
+    "choose": {
+      "title": "Hay más de una nota para el {{day}}",
+      "description": "Dos dispositivos que estaban sin conexión pueden crear una cada uno. No se ha fusionado ni eliminado nada: abre la que quieras.",
+      "empty": "Aún no hay nada escrito",
+      "unread": "Su texto no se puede mostrar ahora",
+      "published": "Publicada",
+      "draft": "Borrador",
+      "saved": "guardada: {{when}}"
+    },
+    "unsure": {
+      "title": "Puede que la nota de hoy ya exista",
+      "unreadable_one": "{{count, number}} página de la carpeta no se puede abrir, así que WikiStow no puede saber si es la nota de hoy.",
+      "unreadable_many": "{{count, number}} páginas de la carpeta no se pueden abrir, así que WikiStow no puede saber si una de ellas es la nota de hoy.",
+      "unreadable_other": "{{count, number}} páginas de la carpeta no se pueden abrir, así que WikiStow no puede saber si una de ellas es la nota de hoy.",
+      "notKept_one": "{{count, number}} página de la carpeta no está guardada en este dispositivo, así que WikiStow no puede saber si es la nota de hoy hasta que vuelvas a estar en línea.",
+      "notKept_many": "{{count, number}} páginas de la carpeta no están guardadas en este dispositivo, así que WikiStow no puede saber si una de ellas es la nota de hoy hasta que vuelvas a estar en línea.",
+      "notKept_other": "{{count, number}} páginas de la carpeta no están guardadas en este dispositivo, así que WikiStow no puede saber si una de ellas es la nota de hoy hasta que vuelvas a estar en línea.",
+      "waiting": "Hay cambios hechos sin conexión esperando en este dispositivo que ahora no se pueden leer, y la nota de hoy puede estar entre ellos.",
+      "seen": "Este dispositivo tenía la nota de hoy hace un momento y no la encuentra mientras estás sin conexión. Si la eliminaste, crea una nueva.",
+      "make": "Crear una nota nueva"
+    },
+    "noTemplate": {
+      "title": "La plantilla no se puede usar ahora",
+      "offline": "Estás sin conexión, y la plantilla o uno de sus archivos no está guardado en este dispositivo.",
+      "unread": "No se pudo abrir la plantilla o uno de sus archivos.",
+      "newer": "Una versión más nueva de WikiStow guardó esta plantilla. Actualiza la app para usarla.",
+      "empty": "Esta plantilla aún no tiene nada que copiar.",
+      "another": "Elegir otra",
+      "without": "Crearla sin la plantilla"
+    },
+    "unread": {
+      "title": "No se pudo buscar la nota de hoy",
+      "offline": "Estás sin conexión, y la carpeta de notas diarias no está guardada en este dispositivo. No se creó nada.",
+      "online": "No se pudo cargar la carpeta de notas diarias. No se creó nada."
+    },
+    "beside": {
+      "label": "Notas diarias",
+      "before": "Día anterior: {{day}}",
+      "after": "Día siguiente: {{day}}",
+      "same": "Hay otra nota para este día.",
+      "openOther": "Abrirla"
+    }
+  },
   "offlineNote": {
     "label": "Cambios hechos sin conexión",
     "held": "Hay cambios hechos sin conexión esperando en este dispositivo, pero ahora no se pueden leer.",

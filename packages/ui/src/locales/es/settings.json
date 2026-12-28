@@ -145,6 +145,12 @@
       "words": "contactos verificar",
       "open": "Revisar a las personas que reemplazaron sus claves"
     },
+    "daily-notes": {
+      "name": "Notas diarias",
+      "explanation": "Nota de hoy abre la página de hoy en esta carpeta, y la crea antes si no existe. La elección sigue a tu cuenta en todos los dispositivos, y el servidor no puede leerla.",
+      "words": "diario agenda",
+      "open": "Cambiar dónde van las notas diarias"
+    },
     "ask-before-moving": {
       "name": "Preguntar antes de mover",
       "explanation": "Soltar una página o carpeta abre «Mover a…», para que pulses «Mover». Si está desactivado, soltar la mueve al instante, con «Deshacer».",
@@ -252,6 +258,15 @@
     }
   },
   "pages": {
+    "dailyNotes": {
+      "none": "Sin configurar",
+      "choose": "Configurar",
+      "locked": "Desbloquea tu bóveda para verlo o cambiarlo",
+      "withTemplate": "{{folder}}, con la plantilla {{template}}",
+      "unread": "El nombre de la carpeta no se puede mostrar ahora",
+      "missing": "La carpeta no está donde estaba. Abre la nota de hoy para buscarla, o elige otra",
+      "save": "Guardar"
+    },
     "askBeforeMoving": {
       "on": "Soltar una página o carpeta abre «Mover a…», para que pulses «Mover»",
       "off": "Soltar una página o carpeta la mueve al instante, con «Deshacer»"

@@ -87,3 +87,12 @@ export function canAddPages(
   const role = (shareCovering(tree, folderId) ?? tree.space)?.role;
   return role === 'editor' || role === 'owner';
 }
+
+/** The first words of a note, as one line, for telling two of a day apart. Empty for an empty one. */
+export const firstWords = (markdown: string): string =>
+  markdown
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_`~|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);

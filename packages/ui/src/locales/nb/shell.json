@@ -517,6 +517,79 @@
     "titleLabel": "Tittel",
     "create": "Opprett side"
   },
+  "daily": {
+    "today": "Dagens notat",
+    "tryAgain": "Prøv igjen",
+    "filesLeft": "Dagens notat ble laget, men ikke alle filene fra malen kunne legges til.",
+    "setUp": {
+      "title": "Hvor skal de daglige notatene ligge?",
+      "first": "Velg en mappe én gang, så åpner Dagens notat siden for i dag der, og lager den først hvis den ikke finnes. Du kan endre dette i Innstillinger.",
+      "folder-gone": "Mappen du valgte, er borte eller ikke lenger delt med deg. Velg en annen.",
+      "read-only": "Du kan ikke lenger legge til sider i mappen du valgte. Velg en annen.",
+      "template-gone": "Malen du valgte, er borte eller ikke lenger delt med deg. Velg en annen, eller ingen.",
+      "save": "Lagre og åpne dagens notat"
+    },
+    "form": {
+      "folder": "Mappe",
+      "folders": "Mapper",
+      "find": "Finn en mappe",
+      "noMatch": "Ingen mapper passer.",
+      "nowhere": "Det finnes ingen mapper du kan legge til sider i.",
+      "unread": "Noen områder kunne ikke lastes inn, så mappene deres vises ikke.",
+      "loading": "Laster inn…",
+      "loadFailed": "Kunne ikke laste inn mappene dine.",
+      "template": "Mal",
+      "noTemplate": "Ingen mal",
+      "templateElsewhere": "Den som var valgt før",
+      "templateNote": "Hvert nye notat starter som en kopi av den, med feltene fylt ut.",
+      "noTemplates": "Alle sider i en mappe som heter Templates i dette området, kan være maler."
+    },
+    "fill": {
+      "title": "Dagens notat, {{day}}",
+      "description": "Malen spør etter dette.",
+      "create": "Lag notat"
+    },
+    "choose": {
+      "title": "Mer enn ett notat for {{day}}",
+      "description": "To enheter som begge var frakoblet, kan lage hvert sitt. Ingenting er slått sammen eller slettet: Åpne det du vil ha.",
+      "empty": "Ikke noe skrevet ennå",
+      "unread": "Teksten kan ikke vises akkurat nå",
+      "published": "Publisert",
+      "draft": "Utkast",
+      "saved": "lagret: {{when}}"
+    },
+    "unsure": {
+      "title": "Dagens notat finnes kanskje allerede",
+      "unreadable_one": "{{count, number}} side i mappen kan ikke åpnes, så WikiStow kan ikke vite om den er dagens notat.",
+      "unreadable_other": "{{count, number}} sider i mappen kan ikke åpnes, så WikiStow kan ikke vite om en av dem er dagens notat.",
+      "notKept_one": "{{count, number}} side i mappen er ikke lagret på denne enheten, så WikiStow kan ikke vite om den er dagens notat før du er tilkoblet igjen.",
+      "notKept_other": "{{count, number}} sider i mappen er ikke lagret på denne enheten, så WikiStow kan ikke vite om en av dem er dagens notat før du er tilkoblet igjen.",
+      "waiting": "Endringer gjort frakoblet venter på denne enheten og kan ikke leses akkurat nå. Dagens notat kan være blant dem.",
+      "seen": "Denne enheten hadde dagens notat for et øyeblikk siden, og finner det ikke mens du er frakoblet. Hvis du slettet det, kan du lage et nytt.",
+      "make": "Lag et nytt notat"
+    },
+    "noTemplate": {
+      "title": "Malen kan ikke brukes akkurat nå",
+      "offline": "Du er frakoblet, og malen eller en av filene i den er ikke lagret på denne enheten.",
+      "unread": "Malen, eller en av filene i den, kunne ikke åpnes.",
+      "newer": "En nyere versjon av WikiStow lagret denne malen. Oppdater appen for å bruke den.",
+      "empty": "Denne malen har ingenting å kopiere ennå.",
+      "another": "Velg en annen",
+      "without": "Lag det uten malen"
+    },
+    "unread": {
+      "title": "Kunne ikke lete etter dagens notat",
+      "offline": "Du er frakoblet, og mappen for daglige notater er ikke lagret på denne enheten. Ingenting ble laget.",
+      "online": "Mappen for daglige notater kunne ikke lastes inn. Ingenting ble laget."
+    },
+    "beside": {
+      "label": "Daglige notater",
+      "before": "Dagen før: {{day}}",
+      "after": "Dagen etter: {{day}}",
+      "same": "Det finnes et annet notat for denne dagen.",
+      "openOther": "Åpne det"
+    }
+  },
   "offlineNote": {
     "label": "Endringer gjort frakoblet",
     "held": "Endringer gjort frakoblet venter på denne enheten, men kan ikke leses akkurat nå.",

@@ -83,6 +83,12 @@ export interface PagesLibrary {
   readNewerContacts: typeof import('@wikistow/client').readNewerContacts;
   /** The settings that follow the account, for a session (`synced-settings.ts`). */
   accountSettings: typeof import('@wikistow/client').accountSettings;
+  /** Today's note, found or made (#1734, `todaysNote`), one press at a time in the app (`turn`). */
+  daily: {
+    todaysNote: typeof import('@wikistow/client').todaysNote;
+    source: typeof import('@wikistow/client').dailyNotesSource;
+    turn: import('@wikistow/client').DailyNotesSource['turn'];
+  };
   /** Hear each time the session takes a newer record (`watchContacts`). */
   watchContacts: typeof import('@wikistow/client').watchContacts;
   /** What a record that fails its checks throws, on which the session must stop. */

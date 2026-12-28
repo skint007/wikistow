@@ -145,6 +145,12 @@
       "words": "contacts vérifier",
       "open": "Examiner les personnes qui ont remplacé leurs clés"
     },
+    "daily-notes": {
+      "name": "Notes quotidiennes",
+      "explanation": "Note du jour ouvre la page du jour dans ce dossier, et la crée d’abord s’il n’y en a pas. Ce choix suit votre compte sur tous vos appareils, et le serveur ne peut pas le lire.",
+      "words": "journal agenda",
+      "open": "Changer où vont les notes quotidiennes"
+    },
     "ask-before-moving": {
       "name": "Demander avant de déplacer",
       "explanation": "Déposer une page ou un dossier ouvre « Déplacer vers… », et vous appuyez sur « Déplacer ». Désactivé, un dépôt le déplace aussitôt, avec « Annuler ».",
@@ -252,6 +258,15 @@
     }
   },
   "pages": {
+    "dailyNotes": {
+      "none": "Non configuré",
+      "choose": "Configurer",
+      "locked": "Déverrouillez votre coffre pour voir ou changer ce choix",
+      "withTemplate": "{{folder}}, avec le modèle {{template}}",
+      "unread": "Le nom du dossier ne peut pas être affiché pour le moment",
+      "missing": "Le dossier n’est plus là où il était. Ouvrez la note du jour pour le chercher, ou choisissez-en un autre",
+      "save": "Enregistrer"
+    },
     "askBeforeMoving": {
       "on": "Déposer une page ou un dossier ouvre « Déplacer vers… », et vous appuyez sur « Déplacer »",
       "off": "Déposer une page ou un dossier le déplace aussitôt, avec « Annuler »"
