@@ -9,6 +9,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ChevronDown, ChevronRight, CloudUpload, FolderPlus, Plus } from 'lucide-react';
+import { TodaysNoteButton } from '../daily/todays-note';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { submitData } from '@/components/form/submit';
 import { IconImage } from '@/components/icon-image';
@@ -699,6 +700,7 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
           </Button>
         </div>
       )}
+      <TodaysNoteButton />
       <div className="flex min-h-0 flex-1 flex-col">
         <Replaceable name="space.sidebar" inputs={{ spaceId }} stamp={dataUpdatedAt}>
           <div className="flex min-h-0 flex-1 flex-col gap-3">

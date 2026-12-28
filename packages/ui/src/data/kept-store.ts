@@ -727,6 +727,12 @@ export const browserTrustMarks: KeptFile = {
   ...(typeof BroadcastChannel !== 'undefined' && { channel: marksChannel() }),
 };
 
+// One tab at a time looks for today's note and makes it (`todaysNote`,
+// #1734), so two that ask at once never make two.
+const dailyTurn = leaseTurn(`${DATABASE}-daily`);
+export const dailyNotesTurn = <T>(work: () => Promise<T>): Promise<T> =>
+  hasLocks() ? navigator.locks.request(`${DATABASE}-daily`, work) : dailyTurn(work);
+
 let kept: Promise<{ store: KeptStore; onDisk: boolean }> | null = null;
 
 /**

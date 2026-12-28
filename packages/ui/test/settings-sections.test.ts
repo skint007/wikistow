@@ -73,7 +73,7 @@ describe('the sections of Settings', () => {
       'People who replaced their keys',
     ]);
     expect(names('appearance')).toEqual(['Language', 'Palette', 'Plugin themes']);
-    expect(names('pages')).toEqual(['Ask before moving', 'Show properties', 'Browser clipping']);
+    expect(names('pages')).toEqual(['Daily notes', 'Ask before moving', 'Show properties', 'Browser clipping']);
     expect(names('offline')).toEqual(['Keep for offline', 'Search by meaning']);
     expect(names('ai')).toEqual(['AI provider']);
     // Every section sits under one of the sidebar's headings, at its own address.

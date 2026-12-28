@@ -44,15 +44,13 @@ import {
   screenshotMarkdown,
 } from './clip-page';
 import { samePlace, type ClipPlace } from './clip-places';
+import type { Places } from '../data/places';
 
 /** HTML and its text as the Markdown pasting them writes (`htmlMarkdown`). */
 export type Convert = (
   html: string,
   text: string,
 ) => Promise<{ markdown: string; faithful: boolean }>;
-
-/** Where the person can make pages now, and the spaces whose trees couldn't be read, as offline. */
-export type Places = { places: ClipPlace[]; unread: ReadonlySet<string> };
 
 export type SaveClipDeps = {
   writer: PageWriter;
