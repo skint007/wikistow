@@ -247,7 +247,9 @@ describe('editing a page live', () => {
       shareId,
       identityId: editor.vault.identity.public.id,
     });
-    await expect.poll(() => theirs.status().state.kind).toBe('ended');
+    // Their app leaves by whichever comes first: the stream's last line (`ended`),
+    // or, where that is late, the refusal of something it was sending (`stopped`).
+    await expect.poll(() => theirs.status().state.kind).toMatch(/^(ended|stopped)$/);
     await expect.poll(() => mine.status().state).toEqual({ kind: 'ended', reason: 'access' });
     // The removed person's app sends nothing more: the session took nothing after the end.
     type(theirs, ' after');
