@@ -397,9 +397,12 @@ describe('a page index derived change by change', () => {
       .map(({ doc }) => [doc] as const);
     const fresher = fresh(world);
     fresher.list({ spaceId: SPACES[0] as SpaceId });
-    const unchanged = cpuTime(() => fresher.with(echo, { spaces: [SPACES[2] as SpaceId] }));
-    expect(unchanged.value).toBe(fresher);
-    expect(unchanged.ms).toBeLessThan(built.ms / 20);
+    // The fastest of five, as it takes so little that one pause of the machine's passes the limit.
+    const unchanged = Array.from({ length: 5 }, () =>
+      cpuTime(() => fresher.with(echo, { spaces: [SPACES[2] as SpaceId] })),
+    );
+    for (const { value } of unchanged) expect(value).toBe(fresher);
+    expect(Math.min(...unchanged.map(({ ms }) => ms))).toBeLessThan(built.ms / 20);
   });
 });
 
