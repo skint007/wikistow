@@ -265,15 +265,17 @@ function PageView() {
     };
   }, [ctx, queryClient, pageId, draftOpening, draftOpened]);
   const draftWaits = draftOpening !== null && draftOpening !== draftOpened?.opening;
-  // Loaded since, so the draft opens after all.
-  if (draftOpened?.failed && !error) setDraftOpened({ ...draftOpened, failed: false });
   // Once the draft is open, a load that fails, as when the network drops
   // before this device keeps the page, leaves the editor be: one swapped for
   // the error would drop what is typed next (#1794). The app says it's
-  // offline, and loads the page again once back. Only a page that is gone
-  // says so in the editor's place.
-  const keepsEditor =
-    draftOpening !== null && !draftWaits && !draftOpened?.failed && !pageGone(error);
+  // offline, and loads the page again once back. The error shows in its
+  // place (`failed`) only where the load the draft opens on failed, or the
+  // page is gone, and then until a load succeeds.
+  if (draftOpened && draftOpened.opening === draftOpening) {
+    const failed = error !== null && (draftOpened.failed || pageGone(error));
+    if (failed !== draftOpened.failed) setDraftOpened({ ...draftOpened, failed });
+  }
+  const keepsEditor = draftOpening !== null && !draftWaits && !draftOpened?.failed;
   // The page whose public link dialog is open. It lives here, as the
   // published view mounts afresh for each publication, which mustn't close
   // it or forget an upload. Leaving the page closes it for good.
