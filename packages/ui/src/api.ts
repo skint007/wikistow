@@ -12,9 +12,10 @@ import {
 } from '@wikistow/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { sessionTurn } from './auth/session-turn';
-import { fetchWithin, type Wait } from './data/answer-deadline';
+import { fetchWithin, sendWatched, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { changeKeptMe, keptMe, meKeeper } from './data/kept-store';
+import { desktop } from './desktop';
 import { signedInAs } from './vault/account-switch';
 import { vaultStore } from './vault/store';
 
@@ -23,9 +24,15 @@ import { vaultStore } from './vault/store';
 // server that's down often drops packets, and the system then waits a minute
 // or more, and one that sent its headers can stall too. A large answer on a
 // slow link takes as long as it needs while its parts keep coming. The reads
-// before the vault opens, and the probe, wait less. Writes, and downloads of
-// attachments, keep no deadline here.
+// before the vault opens, and the probe, wait less. Writes keep no deadline
+// here, but for a file's upload.
 const READ_MS = 10_000;
+// A file on its way holds the tab's turn at keeping pages or at sending
+// changes, so one that stops moving is given up (#1700), however long it
+// takes while it moves. An upload waits longer: its last bytes may still be
+// in the system's buffers, or a proxy's, which tells the browser nothing.
+const DOWNLOAD_MS = 60_000;
+const UPLOAD_MS = 5 * 60_000;
 const BEFORE_VAULT_MS = 5_000;
 const BEFORE_VAULT = new Set<string>([
   accountRoutes.me.path,
@@ -64,9 +71,19 @@ connection.subscribe(() => {
   writes.clear();
 });
 
+// Files on their way, given up as the vault locks: nobody is left to open or
+// send them, and the browser's other tabs wait for the turn (#1700).
+let files = new AbortController();
+vaultStore.subscribe(() => {
+  if (vaultStore.get().status !== 'locked') return;
+  files.abort(new DOMException('The vault locked', 'AbortError'));
+  files = new AbortController();
+});
+
 /**
- * `fetch`, giving up on a read with no answer in time, and on a write once
- * offline. `told` hears whether the server answered (`fetchWithin`).
+ * `fetch`, giving up on a read with no answer in time, on a write once
+ * offline, and on a file that stops moving or whose vault locks. `told`
+ * hears whether the server answered (`fetchWithin`).
  */
 async function withDeadline(
   url: string,
@@ -75,25 +92,45 @@ async function withDeadline(
 ): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   const reading = reads(path, init);
+  // Bytes, as only a file's upload sends (`ApiClient.upload`).
+  const uploading = init.body instanceof Uint8Array;
+  const file = uploading || path.startsWith(BLOBS);
+  // The desktop app takes an upload whole and sends it on itself, so its page
+  // can't tell whether one moves.
+  const watching = uploading && !desktop;
   const ms = !reading
-    ? null
+    ? watching
+      ? UPLOAD_MS
+      : null
     : BEFORE_VAULT.has(path) || path.startsWith(BEFORE_VAULT_PREFIX)
       ? BEFORE_VAULT_MS
-      : path.startsWith(BLOBS)
-        ? null
+      : file
+        ? DOWNLOAD_MS
         : READ_MS;
   // The desktop app sends the request on itself, and isn't told when a page
   // gives one up: this says how long the page waits.
   let sent = init;
-  if (ms !== null) {
+  if (file) {
+    const { signal } = files;
+    sent = { ...init, signal: init.signal ? AbortSignal.any([init.signal, signal]) : signal };
+  }
+  if (reading && ms !== null) {
     const headers = new Headers(init.headers);
     headers.set(ANSWER_WAIT_HEADER, `${ms}`);
-    sent = { ...init, headers };
+    sent = { ...sent, headers };
   }
   const stop = new AbortController();
   // A write is given up offline until all of its answer came, body too.
   if (!reading) writes.add(stop);
-  return fetchWithin(url, sent, { ms, stop, ...told, settled: () => writes.delete(stop) });
+  return fetchWithin(url, sent, {
+    ms,
+    stop,
+    // Other requests may well be answered: a file alone doesn't take the app offline.
+    quiet: file,
+    ...(watching && { send: sendWatched }),
+    ...told,
+    settled: () => writes.delete(stop),
+  });
 }
 
 /**
