@@ -64,8 +64,12 @@ export function AccessSelect({
   );
 }
 
-/** A group of the space that can be chosen instead of a person. */
-export type GroupChoice = { groupId: GroupId; name: string; people: number };
+/**
+ * A group of the space that can be chosen instead of a person. One that
+ * `has` this access already isn't offered; it is given so that its name,
+ * which is sealed, isn't sent to the server as a person's.
+ */
+export type GroupChoice = { groupId: GroupId; name: string; people: number; has?: boolean };
 
 // Everyone on the server who could be shared with. A minute old is fresh
 // enough: someone missing can still be found by their whole name or email.
@@ -80,7 +84,7 @@ const serverPeopleQuery = (ctx: ClientContext) =>
 const plainName = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
 const holds = (text: string | null, typed: string) =>
-  text !== null && text.toLocaleLowerCase().includes(typed);
+  text !== null && plainName(text).includes(typed);
 
 /**
  * Pick someone from the people on the server, or find them by the exact
@@ -147,9 +151,8 @@ export function PersonFinder({
   const withoutVault = (listing.data?.withoutVault ?? []).filter(
     (account) => holds(account.name, typed) || holds(account.email, typed),
   );
-  const offered = onGroup
-    ? groups.filter((group) => group.name.toLocaleLowerCase().includes(typed))
-    : [];
+  const matching = onGroup ? groups.filter((group) => holds(group.name, typed)) : [];
+  const offered = matching.filter((group) => !group.has);
   // The list as drawn: not one that failed to load again, but whoever was found all the same.
   const listedPeople = listing.isError ? [] : people;
   const shownPeople = revealed
@@ -212,11 +215,8 @@ export function PersonFinder({
     event.preventDefault();
     const text = query.trim();
     if (!text) return;
-    if (revealed?.entry) {
-      const { entry } = revealed;
-      void pick(async () => entry);
-      return;
-    }
+    // Shown, and picked only in the list: a second press may come before they were seen.
+    if (revealed) return;
     if (accountRoutes.Email.safeParse(text).success) {
       void pick(async () => {
         const email = normalizeEmail(text);
@@ -230,7 +230,8 @@ export function PersonFinder({
     }
     const isNamed = ({ name }: { name: string }) => plainName(name) === typed;
     const [group, ...otherGroups] = offered.filter(isNamed);
-    const [person, ...others] = people.filter(isNamed);
+    const [person, ...others] = listedPeople.filter(isNamed);
+    const had = matching.find((one) => one.has && isNamed(one));
     if (group && !person && otherGroups.length === 0) {
       onGroup?.(group.groupId, access);
       return;
@@ -240,27 +241,32 @@ export function PersonFinder({
       void pick(async () => entry);
       return;
     }
-    if (!person && !group && withoutVault.some(isNamed)) {
+    if (had && !person && !group) {
+      setError(
+        <Trans t={t} i18nKey="panel.hasAlready" components={{ name: <Named text={had.name} /> }} />,
+      );
+      return;
+    }
+    if (!person && !group && shownWithoutVault.some(isNamed)) {
       setError(t('finder.noVault'));
       return;
     }
-    if (person || offered.length > 0) {
-      setError(t('finder.pickOne'));
+    const nobody =
+      listedPeople.length > 0 || offered.length > 0
+        ? t('finder.pickOne')
+        : shownWithoutVault.length > 0
+          ? t('finder.noVault')
+          : listing.data && !listing.isError
+            ? t('finder.noMatch')
+            : t('finder.typeEmail');
+    if (person || matching.length > 0) {
+      setError(nobody);
       return;
     }
     void pick(async () => {
       const lookup = await sharingOperations.findPersonNamed(ctx, text);
       if (lookup) setNamed({ typed, lookup });
-      else
-        setError(
-          people.length > 0
-            ? t('finder.pickOne')
-            : withoutVault.length > 0
-              ? t('finder.noVault')
-              : listing.data
-                ? t('finder.noMatch')
-                : t('finder.typeEmail'),
-        );
+      else setError(nobody);
       return null;
     });
   }
@@ -306,7 +312,7 @@ export function PersonFinder({
       )}
       {listing.isError && <p className="text-xs text-muted-foreground">{t('finder.listFailed')}</p>}
       <p role="status" className="text-xs text-muted-foreground empty:hidden">
-        {revealed && t('finder.pickOne')}
+        {revealed && refusal(revealed) === null && t('finder.pickOne')}
       </p>
       {(shownPeople.length > 0 || shownWithoutVault.length > 0) && (
         <ul aria-label={t('finder.peopleList')} className="grid max-h-64 gap-0.5 overflow-y-auto">

@@ -953,20 +953,18 @@ export function PersonFinder({
     };
   }, []);
   const excluded = (person: Person) => exclude?.(person) ?? null;
+  // Not a list that failed to load again: it isn't drawn.
+  const drawn = listing.isError ? undefined : listing.data;
   const found = finder(
     w,
-    listing.data,
+    drawn,
     query,
     (lookup) => describe(lookup.identity.id, lookup),
     excluded,
     onGroup ? groups : [],
     namedOne,
   );
-  const rows = [
-    ...(found.revealed ? [found.revealed] : []),
-    ...(listing.isError ? [] : found.people),
-  ];
-  const shownWithoutVault = listing.isError ? [] : found.withoutVault;
+  const rows = [...(found.revealed ? [found.revealed] : []), ...found.people];
 
   // `lookup`, once its person may be picked and any key change is confirmed.
   async function choose(lookup: Lookup) {
@@ -1014,7 +1012,7 @@ export function PersonFinder({
   }
 
   const submit = () => {
-    const outcome = submitted(w, query, found, listing.data, library.sharing.normalizeEmail);
+    const outcome = submitted(w, query, found, drawn, library.sharing.normalizeEmail);
     switch (outcome.kind) {
       case 'none':
         return;
@@ -1096,8 +1094,12 @@ export function PersonFinder({
         </View>
       )}
       {listing.isError && <Line muted>{w.finderListFailed}</Line>}
-      {found.revealed && <Line muted>{w.finderPickOne}</Line>}
-      {(rows.length > 0 || shownWithoutVault.length > 0) && (
+      {found.revealed?.refusal === null && (
+        <View accessibilityLiveRegion="polite">
+          <Line muted>{w.finderPickOne}</Line>
+        </View>
+      )}
+      {(rows.length > 0 || found.withoutVault.length > 0) && (
         <View accessibilityLabel={w.peopleList}>
           {rows.map((person) => {
             const entry = person.entry;
@@ -1131,7 +1133,7 @@ export function PersonFinder({
               </Pressable>
             );
           })}
-          {shownWithoutVault.map((account) => (
+          {found.withoutVault.map((account) => (
             <View key={account.email} style={styles.pick}>
               <Text style={styles.muted} numberOfLines={1}>
                 {named(account.name)}

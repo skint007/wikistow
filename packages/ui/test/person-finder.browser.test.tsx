@@ -56,7 +56,11 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 /** Draw the finder, type `text` and press Enter; what was picked, and what it shows. */
-async function enter(text: string, groups: GroupChoice[] = []) {
+async function enter(
+  text: string,
+  groups: GroupChoice[] = [],
+  exclude: () => string | null = () => null,
+) {
   cleanup();
   fake.asked = [];
   const picked: string[] = [];
@@ -69,6 +73,7 @@ async function enter(text: string, groups: GroupChoice[] = []) {
       <QueryClientProvider client={queryClient}>
         <PersonFinder
           submitLabel="Next"
+          exclude={exclude}
           review={async () => 'confirmed'}
           onFound={(found) => picked.push(found.person.name)}
           groups={groups}
@@ -110,15 +115,24 @@ it('shows someone hidden found by their whole name, and picks nobody until they 
   await expect.poll(() => picked).toEqual(['Ann Lee']);
 });
 
-it('picks whom it shows on a second Enter, and forgets them once something else is typed', async () => {
+it('picks nobody on a second press, and forgets whom it found once something else is typed', async () => {
   const { picked, rows } = await enter('Ann Lee');
-  await expect.poll(rows).toHaveLength(2);
-  await userEvent.keyboard('s');
-  await expect.poll(rows).toHaveLength(1);
-  await userEvent.keyboard('{Backspace}');
+  await userEvent.keyboard('{Enter}');
   await expect.poll(rows).toHaveLength(2);
   await userEvent.keyboard('{Enter}');
-  await expect.poll(() => picked).toEqual(['Ann Lee']);
+  await userEvent.keyboard('s');
+  await expect.poll(rows).toHaveLength(1);
+  expect(picked).toEqual([]);
+  expect(fake.asked).toEqual(['Ann Lee']);
+});
+
+it('shows why someone found can’t be picked, as for one with access already', async () => {
+  const { picked, rows, row } = await enter('Ann Lee', [], () => 'Has it already');
+  await expect.poll(rows).toHaveLength(2);
+  expect(rows()[0]).toContain('Has it already');
+  expect((row('i-lee@example.test') as HTMLButtonElement).disabled).toBe(true);
+  expect(document.querySelector('[role="status"]')?.textContent).toBe('');
+  expect(picked).toEqual([]);
 });
 
 it('takes a listed person by their whole name without asking the server', async () => {
@@ -168,4 +182,14 @@ it('takes a group by its exact name, and never sends what matches one', async ()
   await expect.poll(part.said).toBe('Pick one from the list.');
   expect(part.picked).toEqual([]);
   expect(fake.asked).toEqual([]);
+});
+
+it('never sends the name of a group that has the access already, however it is spaced', async () => {
+  const had = await enter('Ops  team', [{ ...group('Ops  team'), has: true }]);
+  await expect.poll(had.said).toMatch(/Ops {1,2}team.* already/);
+  const part = await enter('ops t', [{ ...group('Ops  team'), has: true }]);
+  await expect.poll(part.said).toMatch(/^No one here matches that\./);
+  expect([had.picked, part.picked, fake.asked]).toEqual([[], [], []]);
+  const offered = await enter('ops team', [group('Ops  team')]);
+  await expect.poll(() => offered.picked).toEqual(['g-Ops  team']);
 });

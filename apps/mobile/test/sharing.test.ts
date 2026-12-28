@@ -241,13 +241,34 @@ describe('finder', () => {
     expect(at('family', null, both)).toEqual({ kind: 'say', message: words.finderPickOne });
   });
 
-  it('shows whom the server found first, while their name is typed, and picks them next', () => {
+  it('never sends the name of a group that has the access already, however it is spaced', () => {
+    const had = [{ groupId: 'g2' as never, name: 'Ops  team', people: 2, has: true }];
+    const say = (query: string, list: typeof groups) =>
+      submitted(
+        words,
+        query,
+        finder(words, listing, query, describe_, () => null, list),
+        listing,
+        (e) => e,
+      );
+    expect(finder(words, listing, 'ops', describe_, () => null, had).groups).toEqual([]);
+    expect(say('Ops  team', had)).toEqual({
+      kind: 'say',
+      message: `${isolate('Ops  team')} has access already. Change it in the list above.`,
+    });
+    expect(say('ops t', had)).toEqual({ kind: 'say', message: words.finderNoMatch });
+    const offered = [{ groupId: 'g2' as never, name: 'Ops  team', people: 2 }];
+    expect(say('ops team', offered)).toEqual({ kind: 'group', group: offered[0] });
+  });
+
+  it('shows whom the server found first, while their name is typed, to be picked there', () => {
     const hidden = lookup('sa', 'Sa', 'sa@example.org');
     const named = { query: 'Sa', lookup: hidden };
     const shown = finder(words, listing, ' sa ', describe_, () => null, groups, named);
     expect(shown.revealed?.name).toBe('Sa');
     expect(shown.people.map((p) => p.name)).toEqual(['Sam']);
-    expect(at('sa', named)).toEqual({ kind: 'pick', lookup: hidden });
+    // A second press picks nobody: it may come before they were seen.
+    expect(at('sa', named)).toEqual({ kind: 'none' });
     expect(finder(words, listing, 'sam', describe_, () => null, groups, named).revealed).toBeNull();
   });
 });

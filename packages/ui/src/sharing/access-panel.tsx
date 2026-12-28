@@ -873,11 +873,12 @@ export function AccessPanel({
           review={reviewKey}
           groups={
             state?.groups
-              .filter((g) => g.name && !g.shares.some((s) => s.shareId === shareId))
+              .filter((g) => g.name)
               .map((g) => ({
                 groupId: g.groupId,
                 name: groupName(g),
                 people: peopleIn(g).length,
+                has: g.shares.some((s) => s.shareId === shareId),
               })) ?? []
           }
           onGroup={shareWithGroup}

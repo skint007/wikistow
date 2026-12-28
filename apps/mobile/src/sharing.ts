@@ -312,17 +312,27 @@ export type Finder = {
   people: FinderPerson[];
   withoutVault: { name: string; email: string }[];
   groups: GroupChoice[];
+  /** Groups the text matches that have this access already, so aren't offered. */
+  had: GroupChoice[];
 };
 
-/** A group of the space that can be chosen instead of a person. */
+/**
+ * A group of the space that can be chosen instead of a person. One that
+ * `has` this access already isn't offered; it is given so that its name,
+ * which is sealed, isn't sent to the server as a person's.
+ */
 export type GroupChoice = {
+  has?: boolean;
   groupId: groupOperations.Group['groupId'];
   name: string;
   people: number;
 };
 
+// As the server compares unique names: case ignored, each run of spaces one.
+const plainName = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
 const holds = (text: string | null, typed: string) =>
-  text !== null && text.toLocaleLowerCase().includes(typed);
+  text !== null && plainName(text).includes(typed);
 
 /**
  * Why `person` can't be picked here, or null if they can: never this
@@ -337,9 +347,6 @@ export function refusalOf(
   if (person.nameless) return person.pinnedKey ? words.finderNamelessPinned : words.finderNameless;
   return exclude(person);
 }
-
-// As the server compares unique names: case ignored, each run of spaces one.
-const plainName = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
 /**
  * The people and groups the finder shows for `query`: by name or email,
@@ -368,11 +375,13 @@ export function finder(
   const withoutVault = (listing?.withoutVault ?? []).filter(
     (account) => holds(account.name, typed) || holds(account.email, typed),
   );
+  const matching = groups.filter((group) => holds(group.name, typed));
   return {
     revealed: revealed && judged(revealed),
     people,
     withoutVault,
-    groups: groups.filter((group) => group.name.toLocaleLowerCase().includes(typed)),
+    groups: matching.filter((group) => !group.has),
+    had: matching.filter((group) => group.has),
   };
 }
 
@@ -404,7 +413,8 @@ export function submitted(
 ): Submitted {
   const text = query.trim();
   if (!text) return { kind: 'none' };
-  if (found.revealed?.entry) return { kind: 'pick', lookup: found.revealed.entry };
+  // Shown, and picked only in the list: a second press may come before they were seen.
+  if (found.revealed) return { kind: 'none' };
   if (accountRoutes.Email.safeParse(text).success) {
     const email = normalizeEmail(text);
     const listedOne = listing?.people.find((p) => normalizeEmail(p.email) === email);
@@ -416,21 +426,22 @@ export function submitted(
   const [person, ...others] = found.people.filter(isNamed);
   if (group && !person && otherGroups.length === 0) return { kind: 'group', group };
   if (person?.entry && !group && others.length === 0) return { kind: 'pick', lookup: person.entry };
+  const had = found.had.find(isNamed);
+  if (had && !person && !group)
+    return { kind: 'say', message: filled(words.hasAlready, { name: named(had.name) }) };
   if (!person && !group && found.withoutVault.some(isNamed))
     return { kind: 'say', message: words.finderNoVault };
-  if (person || found.groups.length > 0) return { kind: 'say', message: words.finderPickOne };
-  return {
-    kind: 'named',
-    name: text,
-    nobody:
-      found.people.length > 0
-        ? words.finderPickOne
-        : found.withoutVault.length > 0
-          ? words.finderNoVault
-          : listing
-            ? words.finderNoMatch
-            : words.finderTypeEmail,
-  };
+  const nobody =
+    found.people.length > 0 || found.groups.length > 0
+      ? words.finderPickOne
+      : found.withoutVault.length > 0
+        ? words.finderNoVault
+        : listing
+          ? words.finderNoMatch
+          : words.finderTypeEmail;
+  if (person || found.groups.length > 0 || found.had.length > 0)
+    return { kind: 'say', message: nobody };
+  return { kind: 'named', name: text, nobody };
 }
 
 /**
