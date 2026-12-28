@@ -46,7 +46,7 @@ export function RotationConfirm<T>({
   intro?: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
-  none: ReactNode;
+  none: ReactNode | ((made: T) => ReactNode);
   confirmNone?: boolean;
   make: () => Promise<T>;
   plansOf: (made: T) => LabelledPlan[];
@@ -93,6 +93,7 @@ export function RotationConfirm<T>({
     });
 
   const plans = made ? plansOf(made.value) : [];
+  const nothing = typeof none === 'function' ? made && none(made.value) : none;
   return (
     <div className="grid gap-4">
       {title && <h3 className="font-extrabold">{title}</h3>}
@@ -106,7 +107,9 @@ export function RotationConfirm<T>({
         <p className="text-sm text-muted-foreground">{t('rotationConfirm.working')}</p>
       )}
       {made && summary?.(made.value)}
-      {made && plans.length === 0 && <p className="text-sm text-muted-foreground">{none}</p>}
+      {made && plans.length === 0 && nothing && (
+        <p className="text-sm text-muted-foreground">{nothing}</p>
+      )}
       {plans.length > 0 && (
         <RotationReview
           plans={plans}

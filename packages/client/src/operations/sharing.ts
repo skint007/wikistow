@@ -1036,10 +1036,14 @@ export async function planShareRotation(
       ? envelopes.filter((e) => e.sealerId !== removing.id)
       : envelopes;
   // A member whose key counts as changed leaves the share: never for a
-  // follow that got no answer (#1724), or was refused for now (#1757).
+  // follow that got no answer (#1724), or was refused for now (#1757). One
+  // left out anyway needs no key, so theirs can't stop their removal.
   const { people: directory } = await lookupDirectory(
     ctx,
-    [...share.members.map((m) => m.identityId), ...envelopes.map((e) => e.sealerId)],
+    [
+      ...share.members.map((m) => m.identityId).filter((id) => !leaveOut.includes(id)),
+      ...envelopes.map((e) => e.sealerId),
+    ],
     { settled: true },
   );
   const plan = planRotation({

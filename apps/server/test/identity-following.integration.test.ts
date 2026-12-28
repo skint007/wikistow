@@ -30,6 +30,7 @@ import { contactsRoutes, identityRoutes, type RouteDef, type SpaceId } from '@wi
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { asAgent, enrolledAgent } from './support/agents.ts';
 import { draftOf, personWithVault, rejection } from './support/content.ts';
+import { makeGroup } from './support/groups.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { find, library, shareFolder, type Person } from './support/sharing.ts';
 
@@ -456,8 +457,6 @@ describe('an agent', () => {
   });
 });
 
-// The connection drops for one request as the app follows someone's replaced
-// keys, then returns (#1724): that says nothing of the keys.
 const coOwner = async (owner: Person, other: Person, spaceId: SpaceId) => {
   await ownerOperations.addCoOwner(owner.ctx, { spaceId, person: await find(owner, other) });
   await confirmAdder(other.ctx, spaceId);
@@ -469,6 +468,8 @@ const confirmAdder = async (ctx: ClientContext, spaceId: SpaceId) => {
   await ownerOperations.confirmOwner(ctx, { spaceId, adder });
 };
 
+// The connection drops for one request as the app follows someone's replaced
+// keys, then returns (#1724): that says nothing of the keys.
 describe('a follow that gets no answer', () => {
   /** `ctx` whose `nth` request to `route` gets none: before it goes, or, `landed`, after. */
   function dropping(ctx: ClientContext, route: RouteDef, { nth = 1, landed = false } = {}) {
@@ -694,6 +695,9 @@ describe('a follow the server refuses for now', () => {
     new ApiError(429, 'rate-limited', 'Slow down'),
     new ApiError(500, 'internal', 'Failed'),
     new ApiError(408, 'request-timeout', 'Too slow'),
+    // A proxy's own page, in place of the server's answer.
+    new ApiError(408, 'unreadable-response', 'Too slow'),
+    new ApiError(200, 'unreadable-response', 'A page'),
   ];
   const routes = [
     { name: 'the chain', route: identityRoutes.rotations },
@@ -724,6 +728,9 @@ describe('a follow the server refuses for now', () => {
     const eveId = eve.vault.identity.public.id;
     const aliceId = alice.vault.identity.public.id;
     const { ctx } = refusing(olive.ctx, identityRoutes.rotations);
+    // Taking Dave himself out needs no key of his.
+    const without = await sharing.planShareRotation(ctx, { ...share, leaveOut: [old.id] });
+    expect(without.plan.removed).toEqual([old.id]);
     const plans: Record<string, () => Promise<unknown>> = {
       'rotating a share’s keys': () => sharing.rotateKeys(ctx, share),
       'removing a member': () => sharing.removeMember(ctx, { ...share, identityId: eveId }),
@@ -737,9 +744,9 @@ describe('a follow the server refuses for now', () => {
       'renewing keys after a transfer': () =>
         ownerOperations.planTransferRenewal(ctx, { spaceId, previousOwner: aliceId }),
     };
-    for (const [name, plan] of Object.entries(plans)) {
-      expect(await rejection(plan()), name).toBe('rate-limited');
-    }
+    const said: Record<string, string | undefined> = {};
+    for (const [name, plan] of Object.entries(plans)) said[name] = await rejection(plan());
+    expect(said).toEqual(Object.fromEntries(Object.keys(plans).map((n) => [n, 'rate-limited'])));
     const [after] = await sharing.listShares(olive.ctx, lib.spaceId);
     expect(after?.members.map((m) => m.identityId).sort()).toEqual([old.id, eveId].sort());
   });
@@ -795,7 +802,7 @@ describe('a follow the server refuses for now', () => {
       person: await find(carol, alice),
     });
     expect(olive.ctx.trust.pinOf(old.id)?.identity).toEqual(old);
-    return { olive, lib, share, old, next };
+    return { olive, carol, dave, lib, share, old, next };
   }
 
   it('stops a rotation for an owner’s key too, saying what the server said', async () => {
@@ -816,6 +823,56 @@ describe('a follow the server refuses for now', () => {
     const planning = rejection(sharing.rotationKeys(ctx, lib.spaceId));
     expect((await spaceKeys(ctx, lib.spaceId)).spaceId).toBe(lib.spaceId);
     expect(await planning).toBe('rate-limited');
+  });
+
+  it('stops no group change that rotates nothing', async () => {
+    const { olive, carol, lib, share } = await ownerAddedAgain();
+    const groupId = await makeGroup(carol, lib.spaceId, 'Cooks');
+    const { ctx, refused } = refusing(olive.ctx, identityRoutes.rotations);
+    const access = { role: 'reader', canPublish: false } as const;
+    const shared = await groups.planShareGroup(ctx, { ...share, groupId, access });
+    expect(shared.rotations).toEqual([]);
+    expect((await groups.planDeleteGroup(ctx, { ...share, groupId })).rotations).toEqual([]);
+    expect(refused()).toBeGreaterThan(0);
+  });
+
+  it('stops every one of them for an owner’s earlier key it couldn’t read (#1756)', async () => {
+    const { olive, carol, dave, share } = await ownerAddedAgain();
+    const { spaceId } = share;
+    const daveId = dave.vault.identity.public.id;
+    const carolId = carol.vault.identity.public.id;
+    await rotate(dave);
+    const session = await openSession(olive.api, olive.vault);
+    const [person] = await lookupPeople(session, [daveId]);
+    if (!person) throw new Error('expected Dave in the directory');
+    await spaceKeys(session, spaceId, { refresh: true });
+    const plans: Record<string, (ctx: ClientContext) => Promise<unknown>> = {
+      'rotating a share’s keys': (ctx) => sharing.planShareRotation(ctx, share),
+      'removing someone everywhere': (ctx) =>
+        groups.planRemovalEverywhere(ctx, { spaceId, identityId: daveId }),
+      'removing an owner': (ctx) =>
+        ownerOperations.planOwnerRemoval(ctx, { spaceId, ownerId: carolId }),
+      'renewing keys after a transfer': (ctx) =>
+        ownerOperations.planTransferRenewal(ctx, { spaceId, previousOwner: carolId }),
+      'giving access at new keys': (ctx) => rotated.planRekey(ctx, { spaceId, person }),
+    };
+    const said: Record<string, string | undefined> = {};
+    for (const [name, plan] of Object.entries(plans)) {
+      // Each in a session that has yet to read Alice's earlier key.
+      const opened = await openSession(olive.api, olive.vault);
+      said[name] = await rejection(plan(refusing(opened, identityRoutes.version).ctx));
+    }
+    expect(said).toEqual(Object.fromEntries(Object.keys(plans).map((n) => [n, 'rate-limited'])));
+
+    // And finishing, once Olive replaced her own.
+    const { vault } = await rotate(olive);
+    await lookupPeople(carol.ctx, [olive.vault.identity.public.id]);
+    await ownerOperations.addCoOwner(carol.ctx, { spaceId, person: await find(carol, olive) });
+    await confirmAdder(await openSession(olive.api, vault), spaceId);
+    const { ctx } = refusing(await openSession(olive.api, vault), identityRoutes.version);
+    expect(await rotated.planFinishing(ctx)).toEqual([
+      { spaceId, rotations: [], failed: [{ shareId: null, code: 'rate-limited' }] },
+    ]);
   });
 
   it('works out nobody’s role from an owner’s earlier key it couldn’t read (#1756)', async () => {

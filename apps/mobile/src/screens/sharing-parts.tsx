@@ -1379,7 +1379,7 @@ export function RotationConfirm<T>({
   title?: string;
   intro?: string;
   confirmLabel: string;
-  none: string;
+  none: string | ((made: T) => string | null);
   confirmNone?: boolean;
   make: () => Promise<T>;
   plansOf: (made: T) => LabelledPlan[];
@@ -1430,6 +1430,7 @@ export function RotationConfirm<T>({
       await onDone();
     });
   const plans = made ? plansOf(made.value) : [];
+  const nothing = made && (typeof none === 'function' ? none(made.value) : none);
   return (
     <View style={styles.stack} testID="rotation-confirm">
       {title ? <Heading>{title}</Heading> : null}
@@ -1437,7 +1438,7 @@ export function RotationConfirm<T>({
       <Noticed notice={notice} />
       {!made && !error && <Working label={w.rotationWorking} />}
       {made && summary?.(made.value)}
-      {made && plans.length === 0 && <Line muted>{none}</Line>}
+      {plans.length === 0 && nothing && <Line muted>{nothing}</Line>}
       {plans.length > 0 && (
         <RotationReview
           tools={tools}

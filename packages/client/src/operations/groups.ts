@@ -406,8 +406,7 @@ async function rotationsFor(
   after: SpaceGroups,
   shareIds: readonly ShareId[],
 ): Promise<PlannedRotation[]> {
-  const keys = await rotationKeys(ctx, after.spaceId);
-  const plans: PlannedRotation[] = [];
+  const needed: { shareId: ShareId; leaveOut: IdentityId[]; demote: IdentityId[] }[] = [];
   for (const shareId of shareIds) {
     const leaveOut: IdentityId[] = [];
     const demote: IdentityId[] = [];
@@ -419,9 +418,18 @@ async function rotationsFor(
     const stays = agentsIn(after, shareId);
     const agentLeaves = [...agentsIn(before, shareId)].some((id) => !stays.has(id));
     if (leaveOut.length === 0 && demote.length === 0 && !agentLeaves) continue;
-    plans.push(
-      await planShareRotation(ctx, { spaceId: after.spaceId, shareId, leaveOut, demote, keys }),
-    );
+    needed.push({ shareId, leaveOut, demote });
+  }
+  const { spaceId } = after;
+  if (needed.length === 0) {
+    // Still an owner's to do, though it goes by nobody's keys.
+    await ownerKeys(ctx, spaceId);
+    return [];
+  }
+  const keys = await rotationKeys(ctx, spaceId);
+  const plans: PlannedRotation[] = [];
+  for (const need of needed) {
+    plans.push(await planShareRotation(ctx, { spaceId, ...need, keys }));
   }
   return plans;
 }

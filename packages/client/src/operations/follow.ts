@@ -4,7 +4,7 @@
 // chain open what those people signed and sealed before, and count for
 // nothing else.
 import { identityRoutes, ownerRoutes, type IdentityId, type SpaceId } from '@wikistow/contracts';
-import { ApiError, noAnswer, refusedForNow } from '../api/client.ts';
+import { ApiError, noAnswer, outcomeUnknown, refusedForNow } from '../api/client.ts';
 import type { ContactsChange } from '../contacts.ts';
 import { CryptoError } from '../errors.ts';
 import { followedIn, type FollowedEntry } from '../followed.ts';
@@ -23,11 +23,12 @@ const drop = (ctx: ClientContext, change: ContactsChange) => {
 const notFollowed = (error: unknown) => error instanceof CryptoError || error instanceof ApiError;
 
 // Whether a request's failure says nothing of the key, and may not come again:
-// no answer, or the server refused it for now or gave up waiting for it.
+// no answer or one that can't be read, or the server refused it for now (429
+// or 5xx) or gave up waiting for it (408).
 const undecided = (error: unknown) =>
-  noAnswer(error) ||
+  outcomeUnknown(error) ||
   refusedForNow(error) ||
-  (error instanceof ApiError && error.code === 'request-timeout');
+  (error instanceof ApiError && error.status === 408);
 
 /**
  * What a load that goes by people's keys fails on, rather than go on as if a
