@@ -94,7 +94,7 @@ export function useDraftSession({
     const stop = onSent((sent) => {
       if (sent.pageId !== page.pageId) return;
       if (sent.kind === 'recorded') session.own(sent.revisionId, sent.basedOn);
-      else session.landed(sent.revisionId, sent.version, sent.at);
+      else session.landed(sent.revisionId, sent.version);
     });
     session.sentBefore(sentBefore(page.pageId), openedAt);
     session.open();

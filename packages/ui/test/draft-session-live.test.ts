@@ -447,7 +447,7 @@ function session(
       return readsLinks ? readWikilinksHere(markdown) : [];
     },
     waitingChange: async () =>
-      waiting || entry ? { version: entry?.version ?? 1, at: 1, head: R0, payload } : null,
+      waiting || entry ? { version: entry?.version ?? 1, head: R0, payload } : null,
     ...(entry && {
       entryNow: async () => entry,
       joinEntry: async () => ({ entry, publishTry }),
