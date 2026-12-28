@@ -33,6 +33,7 @@ import * as spaceOperations from '../operations/spaces.ts';
 import { revisePayload, type OpenedPayload, type PayloadChanges } from '../payload.ts';
 import { pluginAccessIn, pluginVersionOf, readPluginPage, readShownPage } from '../plugin-pages.ts';
 import { childrenInOrder, treeInOrder, type TreeLabels } from '../tree.ts';
+import { checkedNow } from '../trust-checked.ts';
 import {
   pageRows,
   queryRows,
@@ -466,6 +467,21 @@ export function pagesFor(caller: EditingCaller, app: PagesApp): HostPages {
       return result;
     };
 
+  /**
+   * `guarded`, for `run` that reads the search index: run again if whom the
+   * person trusts narrowed meanwhile, as once a contacts write merged another
+   * device's **Not them?**, so it never gives a page a declined key signed (#1557).
+   */
+  const guardedIndex = <A extends unknown[], R>(
+    run: (ctx: ClientContext, ...args: A) => Promise<R>,
+  ) =>
+    guarded((ctx, ...args: A) =>
+      checkedNow(
+        () => ctx.trust,
+        () => run(ctx, ...args),
+      ),
+    );
+
   return {
     read: guarded(async (ctx, ref) => {
       const spaceId = SpaceId.parse(ref.spaceId);
@@ -522,7 +538,7 @@ export function pagesFor(caller: EditingCaller, app: PagesApp): HostPages {
         );
     }),
 
-    search: guarded(async (ctx, text, options) => {
+    search: guardedIndex(async (ctx, text, options) => {
       // Its settings may name a space the person can no longer open.
       const readable = new Set(await searchOperations.readableSpaces(ctx));
       const spaceIds = [
@@ -554,12 +570,12 @@ export function pagesFor(caller: EditingCaller, app: PagesApp): HostPages {
       return found;
     }),
 
-    index: guarded(async (ctx, spaceId) => {
+    index: guardedIndex(async (ctx, spaceId) => {
       const space = await readableOf(ctx, spaceId);
       return space ? pageRows(space) : [];
     }),
 
-    query: guarded(async (ctx, query) => {
+    query: guardedIndex(async (ctx, query) => {
       const read = readPluginQuery(query);
       const space = await readableOf(ctx, query.spaceId);
       return queryRows(read, space ?? { pages: [], folders: [], parents: new Map() });
