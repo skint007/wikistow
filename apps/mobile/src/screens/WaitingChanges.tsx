@@ -17,6 +17,7 @@ import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../off
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { editorOpen } from '../unsaved';
+import { waitingQuery } from '../waiting-reads';
 import { filled, type Words } from '../words';
 import { FolderTile } from './LookScreens';
 import { Button } from './parts';
@@ -301,6 +302,8 @@ function HeldChanges({
   );
 }
 
+const NO_ENTRIES: QueueEntry[] = [];
+
 /**
  * The changes made on this phone that wait to be sent, under You, as the
  * web's offline note lists them (#1286): every kind the phone makes, a
@@ -309,8 +312,8 @@ function HeldChanges({
  * stopped if it did, with the web's choices (`changeRows`): **Try again**
  * and **Discard**, or **OK** where nothing is left to save; for a page,
  * **Copy text**, **Save as a new page in my space** where its page is
- * gone, and **Open the draft** where someone else saved it first; for a rename someone else changed meanwhile, which stays. One still
- * waiting may be on its way, so it isn't dropped; one waiting behind a
+ * gone, and **Open the draft** where someone else saved it first; for a
+ * rename someone else changed meanwhile, which stays. One still waiting may be on its way, so it isn't dropped; one waiting behind a
  * folder made here that stopped says so. Reached whatever became of the
  * page, as when it was deleted or this person lost access to it while
  * offline: the phone holds the only copy, and only here can it be kept or
@@ -321,29 +324,10 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
   const { ctx, words, library } = tools;
   const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const queue = ctx.keptContent?.queue ?? null;
-  const [entries, setEntries] = useState<QueueEntry[]>([]);
+  // The list the tab's badge counts, read again with each of the queue's
+  // events (`useSending`), and until it can be read.
+  const { data: entries = NO_ENTRIES } = useQuery(waitingQuery(ctx));
   const [confirm, ask] = useConfirm(words);
-  useEffect(() => {
-    if (!queue) return;
-    let gone = false;
-    let asked = 0;
-    const load = () => {
-      // Only the newest read counts: an older one can't put back what went.
-      const now = ++asked;
-      void queue
-        .entries()
-        .then((all) => {
-          if (!gone && now === asked) setEntries(all);
-        })
-        .catch(() => {});
-    };
-    load();
-    const stop = queue.subscribe(load);
-    return () => {
-      gone = true;
-      stop();
-    };
-  }, [queue]);
   const rows = useMemo(
     () => changeRows(library.offlineChanges, words, entries),
     [library, words, entries],

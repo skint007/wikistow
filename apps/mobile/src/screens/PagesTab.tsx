@@ -2475,7 +2475,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     if (publishes.needsChoice?.kind === 'page' && openedState?.editable) {
       navigation.setParams({ view: 'draft' });
       navigation.push('Edit', { spaceId: pageSpace, pageId });
-    } else navigation.getParent()?.navigate('You', { screen: 'Home', pop: true } as never);
+      return;
+    }
+    // Over whatever is open under You, never in its place: a screen working
+    // there, as one adding an agent, wouldn't be asked first.
+    navigation.getParent()?.navigate('You', { screen: 'Home' } as never);
   };
 
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
