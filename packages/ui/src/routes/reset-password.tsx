@@ -7,6 +7,7 @@ import { accountRoutes, isPlainText } from '@wikistow/contracts';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
 import { Field } from '@/components/form/field';
+import { ListedChoice } from '@/components/form/listed-choice';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { api } from '../api';
@@ -46,6 +47,7 @@ const setupValues = (t: TFunction<'routes'>) =>
         .min(1, t('form.nameEmpty'))
         .max(100, t('form.nameLong'))
         .refine(isPlainText, t('form.nameUnsafe')),
+      listed: z.boolean(),
     })
     .refine(matching, mismatch(t));
 
@@ -84,14 +86,14 @@ function FinishSetup({ token, onExpired }: { token: string; onExpired: () => voi
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
     resolver: zodResolver(setupValues(t)),
-    defaultValues: { name: '', password: '', confirm: '' },
+    defaultValues: { name: '', password: '', confirm: '', listed: true },
   });
   const { errors, isSubmitting } = form.formState;
 
-  const submit = form.handleSubmit(async ({ name, password }) => {
+  const submit = form.handleSubmit(async ({ name, password, listed }) => {
     setError(null);
     try {
-      await api.call(accountRoutes.finishAccountSetup, { body: { token, name, password } });
+      await api.call(accountRoutes.finishAccountSetup, { body: { token, name, password, listed } });
       setDone(true);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'setup-link-invalid') onExpired();
@@ -136,6 +138,7 @@ function FinishSetup({ token, onExpired }: { token: string; onExpired: () => voi
             error={errors.confirm?.message}
             {...form.register('confirm')}
           />
+          <ListedChoice {...form.register('listed')} />
           {error && <FormMessage>{error}</FormMessage>}
           <Button type="submit" disabled={isSubmitting}>
             {t('resetPassword.finish')}

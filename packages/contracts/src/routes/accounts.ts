@@ -62,6 +62,8 @@ export const createAccount = {
     /** Required with an email-bound invitation, and ignored otherwise. */
     name: DisplayName.optional(),
     password: Password.optional(),
+    /** As in `finishAccountSetup`, and ignored without an email-bound invitation. */
+    listed: z.boolean().optional(),
   }),
   /**
    * Only email-bound invitation holders get the new account's ID. Generic links
@@ -91,11 +93,18 @@ export const SetupToken = InvitationToken;
 /**
  * Finish an account from the link mailed to its address: the owner's name and
  * first password. That confirms the address too. The person then signs in.
+ * `listed` false keeps the account out of the list of people from the start
+ * (`setListed`).
  */
 export const finishAccountSetup = {
   method: 'POST',
   path: '/api/accounts/setup',
-  body: z.object({ token: SetupToken, name: DisplayName, password: Password }),
+  body: z.object({
+    token: SetupToken,
+    name: DisplayName,
+    password: Password,
+    listed: z.boolean().optional(),
+  }),
   response: z.object({}),
 } as const satisfies RouteDef;
 
@@ -159,6 +168,11 @@ export const me = {
       languageChosenAt: z.iso.datetime().nullable().catch(null),
       /** Null when the account shows its initials, as with servers from before avatars. */
       avatar: AvatarId.nullable().default(null),
+      /**
+       * Whether the list of people shows the account to others (`setListed`).
+       * Null from servers older than the setting, which list everyone.
+       */
+      listed: z.boolean().nullable().default(null),
     }),
     session: z.object({ createdAt: z.iso.datetime() }),
     /** Null until the account has set up its vault. */
@@ -225,6 +239,19 @@ export const setName = {
   path: '/api/me/name',
   body: z.object({ name: DisplayName }),
   response: z.object({ name: z.string() }),
+} as const satisfies RouteDef;
+
+/**
+ * Show the signed-in account in the list of people everyone with a vault on
+ * the server picks from, or leave it out (`peopleRoutes.listPeople`). Left
+ * out, others find it only by its whole name or email. People it shares a
+ * space or folder with, and administrators, see it either way.
+ */
+export const setListed = {
+  method: 'PUT',
+  path: '/api/me/listed',
+  body: z.object({ listed: z.boolean() }),
+  response: z.object({ listed: z.boolean() }),
 } as const satisfies RouteDef;
 
 export const setTheme = {

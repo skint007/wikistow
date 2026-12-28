@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { meQuery } from '../api';
 import { desktop } from '../desktop';
 import { useMeaningOffer } from '../meaning/setting';
 import { useUncheckedFollows } from '../sharing/follow-notice';
@@ -23,10 +25,13 @@ export function useShownSettings(): readonly ShownSection[] {
   const themes = usePluginThemes().length > 0;
   const replaceKeys = useReplaceKeysShown();
   const follows = useUncheckedFollows().length > 0;
+  // Null from a server from before the setting, which lists everyone.
+  const listed = (useQuery(meQuery).data?.account.listed ?? null) !== null;
   const text = useSettingsText();
   return useMemo(() => {
     /** The rows some devices, servers or accounts leave out. The rest always show. */
     const shown: Partial<Record<SettingId, boolean>> = {
+      listed,
       // A browser's own: the desktop app remembers the unlock from its unlock page.
       'remember-unlock': !desktop,
       'replace-keys': replaceKeys,
@@ -37,5 +42,5 @@ export function useShownSettings(): readonly ShownSection[] {
       'search-by-meaning': meaning !== null && meaning !== 'phone',
     };
     return shownSections(text, (id) => shown[id] ?? true);
-  }, [meaning, themes, replaceKeys, follows, text]);
+  }, [meaning, themes, replaceKeys, follows, listed, text]);
 }

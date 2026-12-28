@@ -40,6 +40,14 @@ export async function setLanguage(
 }
 
 /**
+ * Show the account in the list of people, or leave it out (`listPeople`).
+ * The server has to act on it, so it is plain data, as the theme is.
+ */
+export async function setListed(db: Database, accountId: string, listed: boolean): Promise<void> {
+  await db.update(users).set({ listed }).where(eq(users.id, accountId));
+}
+
+/**
  * An account name in its stored form: trimmed, with each run of whitespace
  * inside it one space. Names are unique ignoring case (`USERS_NAME_UNIQUE`).
  */

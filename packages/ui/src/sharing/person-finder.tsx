@@ -25,7 +25,7 @@ import { describePerson, type Person } from './people';
 import { Named } from './text';
 import { ErrorLine } from '@/components/use-action';
 
-/** A person picked from the list or found by exact email, whose key may be sealed to. */
+/** A person picked from the list or found by exact name or email, whose key may be sealed to. */
 export type Found = { person: Person & { entry: Lookup }; access: Access };
 
 /** The access choice, named `label`, by default "Access" in the language shown. */
@@ -68,7 +68,7 @@ export function AccessSelect({
 export type GroupChoice = { groupId: GroupId; name: string; people: number };
 
 // Everyone on the server who could be shared with. A minute old is fresh
-// enough: someone missing can still be found by their whole email.
+// enough: someone missing can still be found by their whole name or email.
 const serverPeopleQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'server-people'],
@@ -76,13 +76,16 @@ const serverPeopleQuery = (ctx: ClientContext) =>
     staleTime: 60_000,
   });
 
+// As the server compares unique names: case ignored, each run of spaces one.
+const plainName = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
 const holds = (text: string | null, typed: string) =>
   text !== null && text.toLocaleLowerCase().includes(typed);
 
 /**
  * Pick someone from the people on the server, or find them by the exact
- * email of their account (protocol section 7.3). The field filters the list
- * by name or email. Pinned people show by their label, with Key changed
+ * name or email of their account (protocol section 7.3), as for someone who
+ * chose not to be listed. The field filters the list by name or email. Pinned people show by their label, with Key changed
  * where it applies; anyone else by the directory's name and email, marked
  * new. The email a person was listed or found by travels with them, so a
  * key that differs from the pin or from that email's label is a key change,
@@ -130,7 +133,7 @@ export function PersonFinder({
     return exclude?.(person) ?? null;
   };
 
-  const typed = query.trim().toLocaleLowerCase();
+  const typed = plainName(query);
   const people = (listing.data?.people ?? [])
     .map((lookup) => describePerson(ctx, lookup.identity.id, lookup, lookup.foundBy))
     .filter((person) => holds(person.name, typed) || holds(person.email, typed))
@@ -188,15 +191,19 @@ export function PersonFinder({
   // A plain submit handler, not a form action: React resets a form after
   // its action, which would clear the field after every failed lookup.
   // A whole email picks the listed person with it, or is looked up, for
-  // someone the list missed. Other text picks the one person or group it
-  // matches.
+  // someone the list missed. Other text picks the person or group with
+  // exactly that name, or else whoever the server knows by it: "Ann Lee",
+  // who isn't listed, must not come out as the listed Ann Leeson. Then it
+  // picks the one person or group it matches.
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = query.trim();
     if (!text) return;
     const [group] = offered;
-    if (!text.includes('@') && group && offered.length === 1 && people.length === 0) {
-      onGroup?.(group.groupId, access);
+    const isNamed = ({ name }: { name: string }) => plainName(name) === typed;
+    const oneGroup = group && offered.length === 1 && people.length === 0 ? group : null;
+    if (!text.includes('@') && oneGroup && isNamed(oneGroup)) {
+      onGroup?.(oneGroup.groupId, access);
       return;
     }
     void pick(async () => {
@@ -209,6 +216,16 @@ export function PersonFinder({
           setError(t('finder.noEmail'));
         }
         return lookup;
+      }
+      const named = people.filter(isNamed);
+      if (named.length === 1 && named[0]?.entry && !offered.some(isNamed)) return named[0].entry;
+      if (named.length === 0) {
+        const lookup = await sharingOperations.findPersonNamed(ctx, text);
+        if (lookup) return lookup;
+        if (oneGroup) {
+          onGroup?.(oneGroup.groupId, access);
+          return null;
+        }
       }
       const [only, ...more] = people;
       if (only?.entry && more.length === 0 && offered.length === 0) return only.entry;

@@ -67,22 +67,29 @@ export const avatars = {
 } as const satisfies RouteDef;
 
 /**
- * The person with exactly this email, once normalized (section 3.2), if
- * their account has a vault. Nothing for a partial match. Rate-limited. The
- * email travels in the body, so it never lands in a request log.
+ * The person with exactly this email, once normalized (section 3.2), or
+ * exactly this name, case and spacing ignored, if their account has a
+ * vault. Nothing for a partial match. It also finds people `listPeople`
+ * leaves out at their own wish. Rate-limited. The email or name travels in
+ * the body, so it never lands in a request log. A server from before
+ * lookups by name refuses one as `invalid-request`.
  */
 export const lookupPerson = {
   method: 'POST',
   path: '/api/people/lookup',
-  body: z.object({ email: z.string().max(320) }),
+  body: z.union([
+    z.object({ email: z.string().max(320) }),
+    z.object({ name: z.string().max(320) }),
+  ]),
   response: z.strictObject({ person: DirectoryPerson.nullable() }),
 } as const satisfies RouteDef;
 
 /**
  * Everyone `lookupPerson` could find, for a person to pick from when they
  * share (protocol section 7.3): the accounts with a vault, but not the
- * caller. `withoutVault` names the accounts that have none yet, which can't
- * be picked. Humans with a vault only. Rate-limited.
+ * caller, nor anyone who chose not to be listed (`accountRoutes.setListed`).
+ * `withoutVault` names the accounts that have none yet, which can't be
+ * picked, without those either. Humans with a vault only. Rate-limited.
  */
 export const listPeople = {
   method: 'GET',

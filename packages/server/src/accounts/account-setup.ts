@@ -32,10 +32,12 @@ export async function createSetupToken(db: Database, accountId: string): Promise
  * password, and the address confirmed, all at once. The link works once,
  * and not at all once the account has a password some other way. A name
  * another account uses is refused with `name-taken`, and the link still works.
+ * `listed` false leaves the account out of the list of people from the start:
+ * confirming the address is what would list it.
  */
 export async function finishAccountSetup(
   db: Database,
-  input: { token: string; name: string; password: string },
+  input: { token: string; name: string; password: string; listed?: boolean | undefined },
 ): Promise<{ accountId: string }> {
   // Hashed before the transaction so no lock is held during scrypt.
   const passwordHash = await hashPassword(input.password);
@@ -66,7 +68,11 @@ export async function finishAccountSetup(
     }
     await tx
       .update(users)
-      .set({ name: normalizeName(input.name), emailVerified: true })
+      .set({
+        name: normalizeName(input.name),
+        emailVerified: true,
+        listed: input.listed ?? true,
+      })
       .where(eq(users.id, user.id));
     return { accountId: user.id };
   });

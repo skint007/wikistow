@@ -15,6 +15,7 @@ import {
   nameProblem,
   removeAvatar,
   requestEmail,
+  saveListed,
   saveName,
   sizeProblem,
   uploadAvatar,
@@ -34,7 +35,14 @@ import { imageBytes, pickAvatar } from '../device';
 import { themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { Hint, LabelledField, Notice, SettingRow, SettingsSection } from './settings-parts';
+import {
+  Hint,
+  LabelledField,
+  Notice,
+  SettingRow,
+  SettingsSection,
+  SwitchRow,
+} from './settings-parts';
 import { heard, useReauth, type SecurityTools } from './SignInSettings';
 
 /** The account as the server last answered for it. */
@@ -43,6 +51,8 @@ export interface ShownAccount {
   name: string;
   email: string;
   avatar: accountRoutes.AvatarId | null;
+  /** Null from a server without the setting, which lists everyone. */
+  listed: boolean | null;
 }
 
 /** Up to two initials from a name, or `?` for none, as the web's. */
@@ -151,6 +161,15 @@ export function AccountSettings({
       <SettingRow name={w.email} state={account.email} testID="row-email">
         <EmailForm tools={tools} current={account.email} withReauth={withReauth} />
       </SettingRow>
+      {account.listed !== null && (
+        <SettingRow
+          name={w.listed}
+          state={account.listed ? w.listedOn : w.listedOff}
+          testID="row-listed"
+        >
+          <ListedChoice tools={tools} listed={account.listed} />
+        </SettingRow>
+      )}
       {prompt}
     </SettingsSection>
   );
@@ -285,6 +304,51 @@ function EmailForm({
         disabled={!tools.online}
         onPress={() => void submit()}
       />
+    </>
+  );
+}
+
+/** Whether the list of people others pick from shows this account, as the web's row. */
+function ListedChoice({ tools, listed }: { tools: SecurityTools; listed: boolean }) {
+  const { words } = tools;
+  const w = words.you;
+  // The choice made here, until the server's next answer says the same.
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome>(null);
+  const alive = useAlive();
+  useEffect(() => setChosen(null), [listed]);
+
+  const save = async (next: boolean) => {
+    if (busy || !tools.online) return;
+    setChosen(next);
+    setOutcome(null);
+    setBusy(true);
+    try {
+      await saveListed(securityApi(tools.session, tools.send), next);
+      tools.recheck();
+    } catch (error) {
+      heard(tools.recheck, error);
+      if (!alive.current) return;
+      setChosen(null);
+      setOutcome({ tone: 'problem', say: (said) => accountMessage(said, error) });
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <SwitchRow
+        testID="listed"
+        name={w.listed}
+        value={chosen ?? listed}
+        disabled={busy || !tools.online}
+        onChange={(on) => void save(on)}
+      />
+      <Hint>{w.listedAbout}</Hint>
+      <OutcomeLine outcome={outcome} words={words} testID="listed-failed" />
+      <Offline tools={tools} />
     </>
   );
 }

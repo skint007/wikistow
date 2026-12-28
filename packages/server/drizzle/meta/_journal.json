@@ -407,6 +407,13 @@
       "when": 1797768472394,
       "tag": "0057_contacts_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798441707936,
+      "tag": "0058_listed_people",
+      "breakpoints": true
     }
   ]
 }

@@ -78,6 +78,11 @@
       "explanation": "You sign in with it, and mail about your account goes there. A new address works once you open the link we send to it.",
       "open": "Change email"
     },
+    "listed": {
+      "name": "Show me in the list of people",
+      "explanation": "Turned off, people you share a space or folder with still see you there, and anyone who has you as a contact keeps you. A plugin you share with everyone shows your name. This server’s administrators see every account.",
+      "words": "privacy hide hidden private directory contacts"
+    },
     "password": {
       "name": "Password",
       "explanation": "Changing it signs you out everywhere else. Your vault passphrase stays the same.",
@@ -240,6 +245,10 @@
       "invalid": "Enter an email address",
       "same": "That’s already your email",
       "sent": "We sent a link to <email/>. Your email changes when you open it. Until then, keep using <current/>."
+    },
+    "listed": {
+      "on": "Everyone on this server can see your name and email when they pick someone to share with",
+      "off": "People can find you only by typing your full name or email"
     }
   },
   "pages": {

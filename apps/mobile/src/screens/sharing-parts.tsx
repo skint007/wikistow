@@ -884,7 +884,7 @@ function KeyChangePanel({
 }
 
 // Everyone on the server who could be shared with. A minute old is fresh
-// enough: someone missing can still be found by their whole email.
+// enough: someone missing can still be found by their whole name or email.
 function useServerPeople(tools: PagesTools) {
   const online = useLive(tools);
   return useSharingQuery(tools, {
@@ -895,12 +895,12 @@ function useServerPeople(tools: PagesTools) {
   });
 }
 
-/** A person picked from the list or found by exact email, whose key may be sealed to. */
+/** A person picked from the list or found by exact name or email, whose key may be sealed to. */
 export type Found = { person: Person & { entry: Lookup }; access: Access };
 
 /**
  * Pick someone from the people on the server, or find them by the exact
- * email of their account (protocol section 7.3), as the web's
+ * name or email of their account (protocol section 7.3), as the web's
  * `PersonFinder`: the field filters the list by name or email. Pinned
  * people show by their label, with Key changed where it applies; anyone
  * else by the directory's name and email, marked new. A key that differs
@@ -1023,6 +1023,19 @@ export function PersonFinder({
           const lookup = await library.sharing.findPerson(tools.ctx, outcome.email);
           if (!lookup) setError(w.finderNoEmail);
           return lookup;
+        });
+        return;
+      case 'named':
+        void pick(async () => {
+          const lookup = await library.sharing.findPersonNamed(tools.ctx, outcome.name);
+          if (lookup) return lookup;
+          const { otherwise } = outcome;
+          if (otherwise.kind === 'pick') return otherwise.lookup;
+          // Left meanwhile, as by Cancel: no group is picked either.
+          if (otherwise.kind === 'group' && mounted.current)
+            onGroup?.(otherwise.group.groupId, access);
+          if (otherwise.kind === 'say') setError(otherwise.message);
+          return null;
         });
     }
   };

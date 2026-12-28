@@ -19,6 +19,7 @@ import {
   setAvatar,
   setName,
   setLanguage,
+  setListed,
   setTheme,
   type AccountFailure,
   type Database,
@@ -305,6 +306,7 @@ export function mountAccountRoutes(
       language: principal.language,
       languageChosenAt: principal.languageChosenAt?.toISOString() ?? null,
       avatar: await avatarOf(db, principal.accountId),
+      listed: principal.listed,
     },
     session: { createdAt: principal.sessionCreatedAt.toISOString() },
     identity: await currentIdentity(db, principal.accountId),
@@ -380,6 +382,11 @@ export function mountAccountRoutes(
     }),
     { rateLimit: FORM_LIMIT },
   );
+
+  routes.account(accountRoutes.setListed, async ({ body }, { principal }) => {
+    await setListed(db, principal.accountId, body.listed);
+    return { listed: body.listed };
+  });
 
   routes.account(accountRoutes.setTheme, async ({ body }, { principal }) => {
     await setTheme(db, principal.accountId, body.theme);

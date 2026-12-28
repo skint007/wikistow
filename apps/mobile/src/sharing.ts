@@ -37,6 +37,7 @@ export type SharingLibrary = {
   lookupPeople: typeof import('@wikistow/client').lookupPeople;
   listPeople: typeof sharingOperations.listPeople;
   findPerson: typeof sharingOperations.findPerson;
+  findPersonNamed: typeof sharingOperations.findPersonNamed;
   listShares: typeof sharingOperations.listShares;
   previewShare: typeof sharingOperations.previewShare;
   shareFolder: typeof sharingOperations.shareFolder;
@@ -332,6 +333,9 @@ export function refusalOf(
   return exclude(person);
 }
 
+// As the server compares unique names: case ignored, each run of spaces one.
+const plainName = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
 /**
  * The people and groups the finder shows for `query`: by name or email,
  * sorted by name, each with why they can't be picked, if so, and the
@@ -345,7 +349,7 @@ export function finder(
   exclude: (person: Person) => string | null,
   groups: readonly GroupChoice[],
 ): Finder {
-  const typed = query.trim().toLocaleLowerCase();
+  const typed = plainName(query);
   const people = (listing?.people ?? [])
     .map(describe)
     .filter((person) => holds(person.name, typed) || holds(person.email, typed))
@@ -366,14 +370,18 @@ export type Submitted =
   | { kind: 'none' }
   | { kind: 'group'; group: GroupChoice }
   | { kind: 'lookup'; email: string }
+  /** Ask the server who has exactly this name; `otherwise` when nobody does. */
+  | { kind: 'named'; name: string; otherwise: Exclude<Submitted, { kind: 'named' }> }
   | { kind: 'pick'; lookup: Lookup }
   | { kind: 'say'; message: string };
 
 /**
  * What the finder's Next does with the text typed, as the web's submit: a
  * whole email picks the listed person with it, or is looked up, for
- * someone the list missed; other text picks the one person or group it
- * matches, or says why not.
+ * someone the list missed. Other text picks the person or group with
+ * exactly that name, or else whoever the server knows by it: "Ann Lee",
+ * who isn't listed, must not come out as the listed Ann Leeson. Then it
+ * picks the one person or group it matches, or says why not.
  */
 export function submitted(
   words: SharingWords,
@@ -385,27 +393,35 @@ export function submitted(
   const text = query.trim();
   if (!text) return { kind: 'none' };
   const [group] = found.groups;
-  if (!text.includes('@') && group && found.groups.length === 1 && found.people.length === 0)
-    return { kind: 'group', group };
+  const isNamed = ({ name }: { name: string }) => plainName(name) === plainName(text);
+  const oneGroup = group && found.groups.length === 1 && found.people.length === 0 ? group : null;
   if (text.includes('@')) {
     const email = normalizeEmail(text);
     const listedOne = listing?.people.find((p) => normalizeEmail(p.email) === email);
     return listedOne ? { kind: 'pick', lookup: listedOne } : { kind: 'lookup', email: text };
   }
-  const [only, ...more] = found.people;
-  if (only?.entry && more.length === 0 && found.groups.length === 0)
-    return { kind: 'pick', lookup: only.entry };
-  return {
-    kind: 'say',
-    message:
-      only || group
-        ? words.finderPickOne
-        : found.withoutVault.length > 0
-          ? words.finderNoVault
-          : listing
-            ? words.finderNoMatch
-            : words.finderTypeEmail,
+  if (oneGroup && isNamed(oneGroup)) return { kind: 'group', group: oneGroup };
+  const named = found.people.filter(isNamed);
+  if (named.length === 1 && named[0]?.entry && !found.groups.some(isNamed))
+    return { kind: 'pick', lookup: named[0].entry };
+  const matched = (): Exclude<Submitted, { kind: 'named' }> => {
+    if (oneGroup) return { kind: 'group', group: oneGroup };
+    const [only, ...more] = found.people;
+    if (only?.entry && more.length === 0 && found.groups.length === 0)
+      return { kind: 'pick', lookup: only.entry };
+    return {
+      kind: 'say',
+      message:
+        only || group
+          ? words.finderPickOne
+          : found.withoutVault.length > 0
+            ? words.finderNoVault
+            : listing
+              ? words.finderNoMatch
+              : words.finderTypeEmail,
+    };
   };
+  return named.length === 0 ? { kind: 'named', name: text, otherwise: matched() } : matched();
 }
 
 /**

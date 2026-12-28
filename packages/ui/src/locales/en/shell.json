@@ -658,6 +658,8 @@
     "name": "Your name",
     "password": "Password",
     "repeat": "Repeat password",
+    "listed": "Show me in the list of people",
+    "listedNote": "Others can then pick you to share with. If not, they have to type your full name or email. You can change this in Settings.",
     "create": "Create account",
     "passwordLong": "Use at most 256 characters"
   },

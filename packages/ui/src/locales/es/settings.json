@@ -92,6 +92,11 @@
       "explanation": "Inicias sesión con él, y el correo sobre tu cuenta llega ahí. Una dirección nueva funciona cuando abres el enlace que le enviamos.",
       "open": "Cambiar correo"
     },
+    "listed": {
+      "name": "Mostrarme en la lista de personas",
+      "explanation": "Si lo desactivas, las personas con las que compartes un espacio o una carpeta te siguen viendo ahí, y quien te tiene como contacto te conserva. Un plugin que compartes con todos muestra tu nombre. Los administradores de este servidor ven todas las cuentas.",
+      "words": "privacidad ocultar oculto privado directorio contactos"
+    },
     "password": {
       "name": "Contraseña",
       "explanation": "Cambiarla cierra tu sesión en todos los demás sitios. La frase de contraseña de tu bóveda no cambia.",
@@ -240,6 +245,10 @@
       "invalid": "Escribe una dirección de correo",
       "same": "Ese ya es tu correo",
       "sent": "Enviamos un enlace a <email/>. Tu correo cambia cuando lo abras. Hasta entonces, sigue usando <current/>."
+    },
+    "listed": {
+      "on": "Todos en este servidor ven tu nombre y tu correo cuando eligen con quién compartir",
+      "off": "Solo pueden encontrarte si escriben tu nombre o tu correo completo"
     }
   },
   "pages": {

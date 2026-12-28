@@ -5,7 +5,7 @@ import { desktop } from '../desktop';
 import { LanguageRow } from '../i18n/language-row';
 import { ReplacedKeysRow } from '../sharing/follow-notice';
 import { PaletteRow, PluginThemesRow } from '../theme/theme-picker';
-import { ChangeEmail, ChangeName } from './account';
+import { ChangeEmail, ChangeName, ListedToOthers } from './account';
 import { BrowserClipping } from './browser-clipping';
 import { KeepForOffline, SearchByMeaning } from './offline';
 import { AskBeforeMoves, ShowProperties } from './pages';
@@ -21,6 +21,7 @@ const ROWS: Record<SettingId, ComponentType> = {
   name: ChangeName,
   avatar: AvatarSettings,
   email: ChangeEmail,
+  listed: ListedToOthers,
   password: ChangePassword,
   'two-factor': TwoFactor,
   passkeys: Passkeys,

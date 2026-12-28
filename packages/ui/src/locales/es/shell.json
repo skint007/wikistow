@@ -686,6 +686,8 @@
     "name": "Tu nombre",
     "password": "Contraseña",
     "repeat": "Repite la contraseña",
+    "listed": "Mostrarme en la lista de personas",
+    "listedNote": "Así los demás pueden elegirte para compartir. Si no, tienen que escribir tu nombre o tu correo completo. Puedes cambiarlo en Ajustes.",
     "create": "Crear cuenta",
     "passwordLong": "Usa como máximo 256 caracteres"
   },

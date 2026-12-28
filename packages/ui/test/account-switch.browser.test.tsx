@@ -69,6 +69,7 @@ const person = (id: string, name: string) => ({
     language: 'system',
     languageChosenAt: null,
     avatar: null,
+    listed: true,
   },
   session: { createdAt: '2026-12-27T00:00:00.000Z' },
   identity: null,

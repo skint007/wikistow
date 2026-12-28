@@ -686,6 +686,8 @@
     "name": "Il tuo nome",
     "password": "Password",
     "repeat": "Ripeti la password",
+    "listed": "Mostrami nell’elenco delle persone",
+    "listedNote": "Così gli altri possono sceglierti per condividere. Altrimenti devono scrivere il tuo nome completo o la tua email completa. Puoi cambiarlo in Impostazioni.",
     "create": "Crea account",
     "passwordLong": "Usa al massimo 256 caratteri"
   },

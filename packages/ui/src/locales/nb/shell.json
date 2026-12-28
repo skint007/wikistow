@@ -658,6 +658,8 @@
     "name": "Navnet ditt",
     "password": "Passord",
     "repeat": "Gjenta passordet",
+    "listed": "Vis meg i listen over personer",
+    "listedNote": "Da kan andre velge deg når de vil dele. Hvis ikke, må de skrive hele navnet eller hele e-postadressen din. Du kan endre dette i Innstillinger.",
     "create": "Opprett konto",
     "passwordLong": "Bruk høyst 256 tegn"
   },
