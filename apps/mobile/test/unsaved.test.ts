@@ -30,6 +30,8 @@ function editor(
     text?: string | null;
     pageId?: string;
     settling?: Promise<void>;
+    /** What its page takes to say its text, as it is kept. */
+    reading?: Promise<void>;
   } = {},
 ) {
   const calls: string[] = [];
@@ -45,6 +47,7 @@ function editor(
     resume: () => void calls.push('resume'),
     capture: async () => {
       calls.push('capture');
+      await state.reading;
       return state.text ? kept(state.text) : null;
     },
   };
@@ -151,6 +154,26 @@ describe('what lock and sign-out do with an open editor', () => {
       expect(await settleEdits(still, ask)).toBe(false);
       expect(ask).toHaveBeenCalledOnce();
       expect(calls).toEqual(['settle', 'resume']);
+      closing();
+    });
+
+    it('has a lock nobody asked for wait while the server’s sign-out reads the text', async () => {
+      let said = () => {};
+      const reading = new Promise<void>((resolve) => (said = resolve));
+      const { calls, closing } = editor({
+        text: '# Typed',
+        reading,
+        refused: () => void rescueEdits(),
+      });
+      let locked = false;
+      const locking = keepEditsBeforeLock(still).then(() => (locked = true));
+      await vi.waitFor(() => expect(calls).toContain('capture'));
+      await new Promise<void>((resolve) => setImmediate(() => resolve()));
+      expect(locked).toBe(false);
+      said();
+      await locking;
+      expect(rescuedTexts()).toEqual([kept('# Typed')]);
+      dismissRescued();
       closing();
     });
 

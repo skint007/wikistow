@@ -173,7 +173,10 @@ async function keepEditsNow(wanted: Wanted): Promise<void> {
   await Promise.all(
     open.map(async (editor) => {
       await editor.settle();
-      if (!wanted() || beingKept(editor)) return;
+      if (!wanted()) return;
+      // Kept already, as by the server's sign-out: the lock waits for that
+      // read, which the editor's page has to be there to answer.
+      if (beingKept(editor)) return rescueEdits(editor);
       if (editor.unsaved()) await rescueEdits(editor);
       else editor.close();
     }),

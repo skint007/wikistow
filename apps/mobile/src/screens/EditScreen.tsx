@@ -837,6 +837,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     tree: () => linking.current.tree,
   });
 
+  // Lock and sign-out ask it first. Kept, so what takes this page alone
+  // away keeps this editor's text alone (`rescueEdits`).
+  const registered = useRef<OpenEditor | null>(null);
   // The editor's text as it is now: the visual editor says an edit only once checked.
   const reads = useRef(new Map<number, (said: Said | null) => void>());
   // The text the editor said when `settle` last asked: what a plugin's change is made on.
@@ -922,7 +925,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     },
     [readText, post, filesIn],
   );
-  const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
+  // Not once its text is being kept to copy (`rescueEdits`): what was typed
+  // after that read would go with the editor.
+  const resume = useCallback(() => {
+    if (registered.current && beingKept(registered.current)) return;
+    post({ type: 'hold', on: false });
+  }, [post]);
 
   // Plugins change the draft through the editor (#1270), as the web's change
   // one open in its draft view: what is typed is saved first, and the
@@ -1053,9 +1061,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // Whether the editor said its text when last asked.
   const answered = useRef(true);
-  // Lock and sign-out ask it first. Kept, so what takes this page alone
-  // away keeps this editor's text alone (`rescueEdits`).
-  const registered = useRef<OpenEditor | null>(null);
   useEffect(
     () =>
       editorOpened(
