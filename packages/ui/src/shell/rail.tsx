@@ -10,6 +10,7 @@ import {
   Megaphone,
   MessageSquare,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Shield,
@@ -51,6 +52,7 @@ import { desktop, desktopServerQuery, desktopUpdateQuery, linkHint } from '../de
 import { changesNotSent, forgetKept, signOutWarning } from '../data/kept-store';
 import { connection } from '../data/connection';
 import { useNeedsConnection } from './availability';
+import { NewVersionText, reloadForNewVersion, useNewVersion } from './new-version';
 import { useStartMove } from '../page/move-dialog';
 import { copying, NODE_DRAG_TYPE, nodeDrag, type DraggedNode } from './node-drag';
 import { DropMoveOpener } from './space-moves';
@@ -169,7 +171,7 @@ function OwnRail({ onNavigate, onSpace, onSignOut, onSearch }: RailProps) {
         <Settings className="size-4" strokeWidth={1.75} />
         {t('rail.settings')}
       </Link>
-      <AccountMenu onSignOut={onSignOut} />
+      <AccountMenu onNavigate={onNavigate} onSignOut={onSignOut} />
     </nav>
   );
 }
@@ -699,10 +701,18 @@ export function useSignOut() {
   return { signOut, signOutHere: desktop ? signOutHere : null, failed };
 }
 
-function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
+function AccountMenu({
+  onNavigate,
+  onSignOut,
+}: {
+  onNavigate: (() => void) | undefined;
+  onSignOut: () => Promise<void>;
+}) {
   const { t } = useT('shell');
   const { data: me } = useQuery(meQuery);
   const { data: update } = useQuery(desktopUpdateQuery);
+  const newVersion = useNewVersion();
+  const updated = !!update || newVersion.ready;
   const navigate = useNavigate();
   const vault = useVault();
   const needs = useNeedsConnection();
@@ -712,11 +722,11 @@ function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
     <DropdownMenu>
       {/* Relative, so a mark can sit on the avatar's corner without being clipped. */}
       <DropdownMenuTrigger
-        aria-label={update ? t('account.labelUpdate') : t('account.label')}
+        aria-label={updated ? t('account.labelUpdate') : t('account.label')}
         className="relative rounded-full"
       >
         <Avatar name={me.account.name} avatar={me.account.avatar} className="size-9 text-xs" />
-        {update && <UpdateDot />}
+        {updated && <UpdateDot />}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end">
         <DropdownMenuLabel>
@@ -749,6 +759,16 @@ function AccountMenu({ onSignOut }: { onSignOut: () => Promise<void> }) {
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {update && <UpdateEntry update={update} />}
+        {newVersion.ready && (
+          <NewVersionEntry
+            saving={newVersion.step === 'saving'}
+            onReload={() => {
+              // What can't be saved is said in the notice, which the phone drawer would cover.
+              onNavigate?.();
+              void reloadForNewVersion();
+            }}
+          />
+        )}
         <DropdownMenuItem onSelect={() => void navigate({ to: '/whats-new' })}>
           <Megaphone strokeWidth={1.75} /> {t('account.whatsNew')}
         </DropdownMenuItem>
@@ -827,6 +847,23 @@ function UpdateEntry({ update }: { update: DesktopUpdate }) {
         >
           <ExternalLink strokeWidth={1.75} /> {t(`update.link.${route.link}`)}
         </a>
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
+/** The web app's newer build, and Reload, as the desktop's `UpdateEntry` (#1753). */
+function NewVersionEntry({ saving, onReload }: { saving: boolean; onReload: () => void }) {
+  const { t } = useT('shell');
+  const about = useId();
+  return (
+    <>
+      <DropdownMenuLabel id={about} className="max-w-64 text-xs font-normal text-muted-foreground">
+        <NewVersionText />
+      </DropdownMenuLabel>
+      <DropdownMenuItem aria-describedby={about} disabled={saving} onSelect={onReload}>
+        <RefreshCw strokeWidth={1.75} /> {saving ? t('newVersion.saving') : t('newVersion.reload')}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
     </>

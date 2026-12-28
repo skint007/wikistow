@@ -409,6 +409,16 @@ export class WorkshopChat {
   }
 
   /**
+   * Keep what changed last with the draft now, for a reload: whether nothing
+   * that would be kept is left unkept.
+   */
+  async keepNow(): Promise<boolean> {
+    if (!this.#done) this.#keep();
+    await this.#saving;
+    return this.#keeping.status !== 'kept' || this.#unsure.length === 0;
+  }
+
+  /**
    * End the conversation and the workshop. What changed last is kept with
    * the draft first; the draft stays.
    */

@@ -1,0 +1,301 @@
+// A tab left open over a deploy says a new version is ready, and Reload
+// saves first (#1753). That a real worker's change is noticed, and what was
+// typed is kept, is apps/web/e2e/new-version.spec.ts.
+import type { ClientContext, UnlockedVault } from '@wikistow/client';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { userEvent } from 'vite-plus/test/browser/context';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { chatStore, type AgentChat } from '../src/ai/chat.ts';
+import { commentsStore } from '../src/comments/store.ts';
+import {
+  NewVersionNotice,
+  newVersionStore,
+  reloadForNewVersion,
+  watchForNewVersion,
+} from '../src/shell/new-version.tsx';
+import { whileOpening } from '../src/vault/other-tabs.ts';
+import { vaultStore } from '../src/vault/store.ts';
+import type { WorkshopChat } from '../src/workshop/workshop-chat.ts';
+
+// A stand-in session holds nothing to close.
+vi.mock('@wikistow/client', async (original) => ({
+  ...(await original<typeof import('@wikistow/client')>()),
+  closeSession: () => {},
+}));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const cleanups: (() => unknown)[] = [];
+beforeEach(() => {
+  newVersionStore.set({ ready: true, putOff: false, step: 'idle' });
+  vaultStore.unlock(
+    {} as ClientContext,
+    {
+      accountId: 'sam',
+      vaultKey: new Uint8Array(32),
+      identity: { boxSecretKey: new Uint8Array(32), signSecretKey: new Uint8Array(32) },
+      retired: [],
+    } as unknown as UnlockedVault,
+  );
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  await act(async () => vaultStore.lock());
+  vi.restoreAllMocks();
+});
+
+async function mount() {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<NewVersionNotice />));
+  cleanups.push(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+  return container;
+}
+
+const guard = (...args: Parameters<typeof vaultStore.guardLock>) => {
+  cleanups.push(vaultStore.guardLock(...args));
+};
+
+/** A stand-in page chat, with what the notice and Reload read of one. */
+function pageChat(state: { turns: unknown[]; applying: boolean }) {
+  const listeners = new Set<() => void>();
+  const chat = {
+    state: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    close: () => {},
+  } as unknown as AgentChat;
+  chatStore.start(chat);
+  cleanups.push(() => act(async () => chatStore.end()));
+  return (next: Partial<typeof state>) => {
+    state = { ...state, ...next };
+    for (const listener of [...listeners]) listener();
+  };
+}
+
+it('waits for a save under way, then reloads with the vault still open', async () => {
+  const saved = Promise.withResolvers<void>();
+  guard(async () => {
+    await saved.promise;
+    return true;
+  });
+  const reload = vi.fn();
+  const done = reloadForNewVersion(reload);
+  await Promise.resolve();
+  expect(newVersionStore.get().step).toBe('saving');
+  expect(reload).not.toHaveBeenCalled();
+  saved.resolve();
+  await done;
+  expect(reload).toHaveBeenCalledOnce();
+  expect(vaultStore.get().status).toBe('unlocked');
+});
+
+it('says so and reloads nothing when a change can’t be saved, asking nobody', async () => {
+  const ask = vi.spyOn(window, 'confirm');
+  guard(async (asks) => asks('Lose it?'));
+  const container = await mount();
+  await userEvent.click([...container.querySelectorAll('button')][0]!);
+  await expect
+    .poll(() => container.querySelector('[role="alert"]')?.textContent)
+    .toContain('WikiStow didn’t reload');
+  expect(ask).not.toHaveBeenCalled();
+  expect(vaultStore.get().status).toBe('unlocked');
+});
+
+it('says so after a put off notice too, as Reload in the account menu asked', async () => {
+  const container = await mount();
+  await userEvent.click([...container.querySelectorAll('button')][1]!);
+  expect(container.textContent).toBe('');
+  expect(newVersionStore.get().ready).toBe(true);
+  guard(async () => false);
+  const reload = vi.fn();
+  await act(() => reloadForNewVersion(reload));
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('gives up on a save that never ends', async () => {
+  vi.useFakeTimers();
+  guard(() => new Promise(() => {}));
+  const reload = vi.fn();
+  const done = reloadForNewVersion(reload);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await done;
+  expect(newVersionStore.get().step).toBe('unsaved');
+  expect(reload).not.toHaveBeenCalled();
+});
+
+// A lock lets it go and asks nobody; a reload the app offered doesn't.
+it('keeps a comment not sent, and waits for one being sent', async () => {
+  const reload = vi.fn();
+  commentsStore.setUnsent('page draft new', 'Is this right?');
+  await reloadForNewVersion(reload);
+  expect(newVersionStore.get().step).toBe('unsaved');
+  expect(reload).not.toHaveBeenCalled();
+
+  const landed = Promise.withResolvers<void>();
+  void commentsStore.send(
+    'page draft new',
+    () => landed.promise,
+    () => 'failed',
+  );
+  const done = reloadForNewVersion(reload);
+  await Promise.resolve();
+  expect(newVersionStore.get().step).toBe('saving');
+  landed.resolve();
+  await done;
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('waits for a vault being set up, and keeps keys whose recovery key is on screen', async () => {
+  const reload = vi.fn();
+  const made = Promise.withResolvers<void>();
+  void whileOpening(() => made.promise);
+  const done = reloadForNewVersion(reload);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(reload).not.toHaveBeenCalled();
+  made.resolve();
+  await done;
+  expect(reload).toHaveBeenCalledOnce();
+
+  vaultStore.stage({
+    vaultKey: new Uint8Array(32),
+    identity: { boxSecretKey: new Uint8Array(32), signSecretKey: new Uint8Array(32) },
+    retired: [],
+  } as unknown as UnlockedVault);
+  cleanups.push(() => vaultStore.dropStaged());
+  await reloadForNewVersion(reload);
+  expect(newVersionStore.get().step).toBe('unsaved');
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('waits for changes the assistant is making, and says the conversation ends', async () => {
+  const set = pageChat({ turns: [], applying: false });
+  const container = await mount();
+  expect(container.textContent).not.toContain('conversation');
+  await act(async () => set({ turns: [{}], applying: true }));
+  expect(container.textContent).toContain('Reloading ends your conversation with the assistant');
+  const reload = vi.fn();
+  let done!: Promise<void>;
+  await act(async () => {
+    done = reloadForNewVersion(reload);
+  });
+  expect(reload).not.toHaveBeenCalled();
+  await act(async () => {
+    set({ applying: false });
+    await done;
+  });
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('has a workshop keep its conversation first, and stays if it can’t', async () => {
+  const keepNow = vi.fn(async () => false);
+  chatStore.start({
+    workshop: {},
+    keepNow,
+    keeping: () => ({ status: 'kept', problem: null }),
+    turns: () => [{}],
+    session: { state: () => ({ status: 'running' }), subscribe: () => () => {} },
+    subscribe: () => () => {},
+    close: () => {},
+  } as unknown as WorkshopChat);
+  cleanups.push(() => act(async () => chatStore.end()));
+  const container = await mount();
+  expect(container.textContent).toContain('Reloading stops its reply');
+  expect(container.textContent).not.toContain('ends your conversation');
+  const reload = vi.fn();
+  await act(() => reloadForNewVersion(reload));
+  expect(reload).not.toHaveBeenCalled();
+  keepNow.mockResolvedValue(true);
+  await act(() => reloadForNewVersion(reload));
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+/** A registration whose worker keeps the build `kept`, which `deploy` replaces. */
+function worker(kept: string) {
+  let cached = kept;
+  let next: string | null = null;
+  // Which controls the page as it begins to activate, before it drops the last build's files.
+  const active = Object.assign(new EventTarget(), { state: 'activated' });
+  const registration = {
+    active,
+    installing: null as object | null,
+    waiting: null,
+    update: vi.fn(async () => {
+      if (next) registration.installing = {};
+    }),
+  };
+  vi.spyOn(caches, 'match').mockImplementation(async (script) =>
+    script === cached ? new Response('') : undefined,
+  );
+  const begin = (script: string) =>
+    cleanups.push(watchForNewVersion(registration as unknown as ServiceWorkerRegistration, script));
+  return {
+    registration,
+    begin,
+    deploy: (build: string) => (next = build),
+    takeOver: async () => {
+      registration.installing = null;
+      active.state = 'activating';
+      navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+      await settled();
+      if (next) cached = next;
+      next = null;
+      active.state = 'activated';
+      active.dispatchEvent(new Event('statechange'));
+      await settled();
+    },
+  };
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+const ready = () => newVersionStore.get().ready;
+
+it('says nothing on a first visit, or once its own build takes over from an older one', async () => {
+  newVersionStore.set({ ready: false });
+  const { begin, deploy, takeOver } = worker('/assets/one.js');
+  // Loaded from the server after a deploy, with the last visit's worker still answering.
+  deploy('/assets/two.js');
+  begin('/assets/two.js');
+  await settled();
+  expect(ready()).toBe(false);
+  await takeOver();
+  expect(ready()).toBe(false);
+});
+
+it('says so once another build takes over, found as the tab is looked at again', async () => {
+  newVersionStore.set({ ready: false });
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval'] });
+  const { registration, begin, deploy, takeOver } = worker('/assets/one.js');
+  begin('/assets/one.js');
+  await settled();
+  expect(ready()).toBe(false);
+  const asked = registration.update.mock.calls.length;
+  deploy('/assets/two.js');
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(registration.update).toHaveBeenCalledTimes(asked);
+  vi.setSystemTime(Date.now() + 60_000);
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(registration.update).toHaveBeenCalledTimes(asked + 1);
+  await settled();
+  // Not before it has taken over: it may yet fail to install.
+  expect(ready()).toBe(false);
+  await takeOver();
+  expect(ready()).toBe(true);
+});
+
+it('asks every so often in a tab nobody touches', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval'] });
+  const { registration, begin } = worker('/assets/one.js');
+  begin('/assets/one.js');
+  const asked = registration.update.mock.calls.length;
+  vi.advanceTimersByTime(30 * 60_000);
+  expect(registration.update).toHaveBeenCalledTimes(asked + 1);
+});

@@ -44,6 +44,7 @@ import {
   usePaletteEntries,
 } from '../commands/palette-entries';
 import { lockVault, openSearch, requirementsHere, setTheme } from '../commands/ui-commands';
+import { NewVersionNotice, useNewVersion } from './new-version';
 import { Rail, UpdateDot, useSignOut } from './rail';
 import { useConfirmSession, useSessionConfirmed } from '../vault/confirm';
 import { signedInAs, typingLostSeen, useTypingLost } from '../vault/account-switch';
@@ -145,6 +146,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [reader] = useState(() => appReader(plugins.location));
   // The avatar's update mark is in the drawer, so the button opening it carries it too.
   const { data: update } = useQuery(desktopUpdateQuery);
+  const newVersion = useNewVersion();
+  const updated = !!update || newVersion.ready;
   // The session search was opened in: unlocking again starts a new one, closed.
   const [searchIn, setSearchIn] = useState<ClientContext | null>(null);
   // What it opens with: empty, or a link's query.
@@ -278,13 +281,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   aria-label={
-                    update ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
+                    updated ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
                   }
                   onClick={() => setDrawer(true)}
                   className="relative grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
                 >
                   <Menu className="size-5" strokeWidth={1.75} />
-                  {update && <UpdateDot />}
+                  {updated && <UpdateDot />}
                 </button>
                 <span className="font-extrabold">
                   Wiki<span className="text-primary">Stow</span>
@@ -347,6 +350,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SafeModeBanner />
             {vault.status === 'unlocked' && <PluginTrashPrompt />}
             <RestoreNotice />
+            <NewVersionNotice />
             {vault.status === 'unlocked' && <FollowNotice ctx={vault.ctx} />}
             {vault.status === 'unlocked' && <UndoNotice ctx={vault.ctx} />}
             {vault.status === 'unlocked' && <OfflineChangesNote ctx={vault.ctx} />}

@@ -64,6 +64,16 @@
       "release": "Åpne utgivelsen"
     }
   },
+  "newVersion": {
+    "ready": "En ny versjon av WikiStow er klar",
+    "how": "Last inn på nytt for å bruke den. Det du har skrevet, lagres først.",
+    "endsChat": "Når du laster inn på nytt, avsluttes samtalen med assistenten, som bare beholdes i denne fanen.",
+    "stopsReply": "Assistenten skriver fortsatt. Laster du inn på nytt, stopper svaret.",
+    "reload": "Last inn på nytt",
+    "saving": "Lagrer …",
+    "notNow": "Ikke nå",
+    "unsaved": "WikiStow lastet ikke inn på nytt, fordi noe her ikke er lagret, for eksempel en fil som fortsatt lastes opp, en kommentar du ikke har sendt, eller en endring som ikke kunne lagres. Fullfør eller forkast det, og prøv igjen."
+  },
   "availability": {
     "needsConnection": "Trenger tilkobling",
     "sendsFirst": "Venter til endringen du gjorde frakoblet er sendt",

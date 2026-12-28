@@ -63,6 +63,16 @@
       "release": "打开发布页面"
     }
   },
+  "newVersion": {
+    "ready": "WikiStow 的新版本已就绪",
+    "how": "重新加载即可使用。你输入的内容会先保存。",
+    "endsChat": "重新加载会结束你与助手的对话，该对话只保存在此标签页中。",
+    "stopsReply": "助手仍在书写。重新加载会中断它的回复。",
+    "reload": "重新加载",
+    "saving": "正在保存…",
+    "notNow": "以后再说",
+    "unsaved": "WikiStow 没有重新加载，因为这里还有未保存的内容，例如仍在上传的文件、尚未发送的评论或未能保存的更改。请完成或放弃这些内容，然后重试。"
+  },
   "availability": {
     "needsConnection": "需要联网",
     "sendsFirst": "等待你离线时的更改发送完成",

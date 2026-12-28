@@ -83,6 +83,8 @@ function setSend(key: string, send: Send | null) {
  * differs. In memory only, and gone when the app locks or signs out.
  */
 const unsent = new Map<string, string>();
+// What is being sent, until each is answered.
+const sending = new Set<Promise<void>>();
 vaultStore.subscribe(() => {
   if (vaultStore.get().status !== 'unlocked') {
     unsent.clear();
@@ -159,16 +161,22 @@ export const commentsStore = {
     const send: Send = { failed: null };
     setSend(key, send);
     let failed: string | null = null;
-    try {
-      await work();
-    } catch (caught) {
+    const sent = work().catch((caught: unknown) => {
       failed = describe(caught);
-    }
+    });
+    sending.add(sent);
+    await sent;
+    sending.delete(sent);
     if (state.sends.get(key) !== send) return;
     if (failed === null) unsent.delete(key);
     setSend(key, failed === null ? null : { failed });
   },
 };
+
+/** Once every comment being sent is answered. */
+export async function commentsSent(): Promise<void> {
+  while (sending.size > 0) await Promise.all(sending);
+}
 
 export const useCommentsStore = () =>
   useSyncExternalStore(commentsStore.subscribe, commentsStore.get);

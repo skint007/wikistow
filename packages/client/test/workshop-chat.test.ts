@@ -13,6 +13,7 @@ function server() {
   let land!: () => void;
   const cleared = new Promise<void>((resolve) => (land = resolve));
   const asked: string[] = [];
+  let lost = false;
   const api = {
     call: async (route: unknown) => {
       if (route === pluginDraftRoutes.getDraft) {
@@ -29,10 +30,15 @@ function server() {
         asked.push('cleared');
         return {};
       }
+      if (route === pluginDraftRoutes.putDraftWorkshop) {
+        asked.push('put');
+        if (lost) throw new Error('No answer');
+        return { revision: 1 };
+      }
       throw new Error('Unexpected call');
     },
   } as unknown as ApiClient;
-  return { api, asked, land };
+  return { api, asked, land, lose: (now: boolean) => (lost = now) };
 }
 
 const preview: WorkshopPreview = {
@@ -112,5 +118,23 @@ describe('WorkshopChat', () => {
     expect(order).toContain('getDraftWorkshop');
     expect(first.asked.filter((each) => each === 'getDraftWorkshop').length).toBe(readsBefore + 1);
     again.close();
+  });
+
+  it('keeps what changed last at once for a reload, and says when it can’t (#1753)', async () => {
+    const { api, asked, lose } = server();
+    const chat = chatOn(api);
+    await chat.workshop.kept;
+    const sample = (title: string) => chat.workshop.samples.put({ title, markdown: title });
+    sample('One');
+    // Not yet: a moment after the last change.
+    expect(asked).not.toContain('put');
+    expect(await chat.keepNow()).toBe(true);
+    expect(asked.filter((each) => each === 'put')).toHaveLength(1);
+    lose(true);
+    sample('Two');
+    expect(await chat.keepNow()).toBe(false);
+    lose(false);
+    expect(await chat.keepNow()).toBe(true);
+    chat.close();
   });
 });

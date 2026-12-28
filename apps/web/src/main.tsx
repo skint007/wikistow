@@ -1,5 +1,5 @@
 import { createBrowserHistory } from '@tanstack/react-router';
-import { App, createAppRouter, languageReady } from '@wikistow/ui';
+import { App, createAppRouter, languageReady, watchForNewVersion } from '@wikistow/ui';
 import '@wikistow/ui/styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -23,9 +23,13 @@ createRoot(root).render(
 // this runs, as the app's modules wait for some of theirs.
 if (import.meta.env.PROD && location.protocol !== 'app:' && 'serviceWorker' in navigator) {
   const register = () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // No worker (a browser that refuses one, or private mode): the app works online as before.
-    });
+    navigator.serviceWorker
+      .register('/sw.js')
+      // Says when a newer build is ready. This file's own name carries its build's hash.
+      .then((registration) => watchForNewVersion(registration, import.meta.url))
+      .catch(() => {
+        // No worker (a browser that refuses one, or private mode): the app works online as before.
+      });
   };
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });

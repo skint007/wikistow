@@ -1,0 +1,245 @@
+import { useCallback, useId, useSyncExternalStore } from 'react';
+import { Button } from '@/components/ui/button';
+import { chatStore, useChatStore } from '../ai/chat';
+import { commentsSent } from '../comments/store';
+import { useT } from '../i18n';
+import { opened } from '../vault/other-tabs';
+import { vaultStore } from '../vault/store';
+
+/**
+ * The web app's newer build (#1753). After a deploy, an open tab keeps the
+ * build it loaded while the service worker takes the new one, so the app
+ * says so and offers to reload. Never in the desktop app, which registers
+ * no worker and has a notice of its own (`desktopUpdateQuery`).
+ */
+type State = {
+  /** The worker keeps a build other than this tab's. */
+  ready: boolean;
+  /** The notice was put off: the account menu still has it. */
+  putOff: boolean;
+  /** Reload is saving, or something couldn't be saved. */
+  step: 'idle' | 'saving' | 'unsaved';
+};
+let state: State = { ready: false, putOff: false, step: 'idle' };
+const listeners = new Set<() => void>();
+
+function set(next: Partial<State>) {
+  state = { ...state, ...next };
+  for (const listener of listeners) listener();
+}
+
+export const newVersionStore = {
+  get: () => state,
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+  set,
+};
+
+export const useNewVersion = () =>
+  useSyncExternalStore(newVersionStore.subscribe, newVersionStore.get);
+
+/** How often an open tab asks for a newer worker: moving between pages in the app isn't a navigation, so the browser may not. */
+const CHECK_MS = 30 * 60_000;
+/** Looked at again, a tab asks at most this often. */
+const CHECK_AGAIN_MS = 60_000;
+
+/**
+ * Watch `registration` for a build newer than this tab's, whose own script
+ * is `script`, named by a hash. Whether the worker keeps that script tells
+ * them apart: a changed worker alone doesn't, as the first install changes
+ * it too, and a visit after a deploy loads the new build from the server
+ * while the old worker still answers. Returns what stops it.
+ */
+export function watchForNewVersion(
+  registration: ServiceWorkerRegistration,
+  script: string,
+): () => void {
+  let asked = Date.now();
+  const look = async () => {
+    const { active } = registration;
+    // One on its way takes over at once, and is looked at then.
+    if (registration.installing || registration.waiting || !active) return;
+    // It controls this page before it drops the last build's files.
+    if (active.state !== 'activated') {
+      active.addEventListener('statechange', changed, { once: true });
+      return;
+    }
+    set({ ready: !(await caches.match(script, { ignoreVary: true })) });
+  };
+  // Offline, or the browser keeps no caches: asked again later.
+  const changed = () => void look().catch(() => {});
+  const ask = () => {
+    asked = Date.now();
+    void registration
+      .update()
+      .then(look)
+      .catch(() => {});
+  };
+  const shown = () => {
+    if (document.visibilityState === 'visible' && Date.now() - asked >= CHECK_AGAIN_MS) ask();
+  };
+  const { serviceWorker } = navigator;
+  serviceWorker.addEventListener('controllerchange', changed);
+  document.addEventListener('visibilitychange', shown);
+  const timer = setInterval(ask, CHECK_MS);
+  // One may have taken over before this began to listen.
+  ask();
+  return () => {
+    serviceWorker.removeEventListener('controllerchange', changed);
+    document.removeEventListener('visibilitychange', shown);
+    clearInterval(timer);
+  };
+}
+
+/** How long Reload waits for each save before it says it couldn't. */
+const SAVE_AT_MOST_MS = 10_000;
+
+/** What `work` answers, or false if it takes longer than `SAVE_AT_MOST_MS`. */
+async function inTime(work: Promise<boolean>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), SAVE_AT_MOST_MS);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Once the page chat isn't making changes the person approved. */
+function changesMade(): Promise<void> {
+  const { chat } = chatStore.get();
+  if (!chat || 'workshop' in chat) return Promise.resolve();
+  return new Promise((resolve) => {
+    let stop = () => {};
+    const look = () => {
+      if (chat.state().applying) return;
+      stop();
+      resolve();
+    };
+    stop = chat.subscribe(look);
+    look();
+  });
+}
+
+/** Save what a lock would: whether nothing would be lost by a reload now. */
+async function saveAll(): Promise<boolean> {
+  // What ends by itself: a vault being set up, comments being sent, and approved changes.
+  const ending = Promise.all([opened(), commentsSent(), changesMade()]);
+  if (!(await inTime(ending.then(() => true)))) return false;
+  if (!(await vaultStore.saveAll(SAVE_AT_MOST_MS))) return false;
+  // A workshop keeps its conversation with its draft, a moment after each change.
+  const { chat } = chatStore.get();
+  return !chat || !('workshop' in chat) || inTime(chat.keepNow());
+}
+
+/**
+ * Save what a lock would, let what is being sent or set up finish, and load
+ * the new build. If anything would be lost, the notice says so instead, and
+ * nothing reloads.
+ */
+export async function reloadForNewVersion(reload = () => location.reload()): Promise<void> {
+  if (state.step === 'saving') return;
+  set({ step: 'saving' });
+  const saved = await saveAll().catch(() => false);
+  // It shows even if it was put off: this answers what the person just pressed.
+  if (!saved) return set({ step: 'unsaved', putOff: false });
+  set({ step: 'idle' });
+  reload();
+}
+
+/**
+ * What a reload does to the conversation with an assistant, if anything. One
+ * with an app-run agent is only in this tab, so it ends. A plugin workshop's
+ * is kept with its draft, where the server can, but a reply under way stops.
+ */
+function useChatLost(): 'endsChat' | 'stopsReply' | null {
+  const { chat } = useChatStore();
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (!chat) return () => {};
+      const stop = chat.subscribe(listener);
+      const stopSession = 'workshop' in chat ? chat.session.subscribe(listener) : () => {};
+      return () => {
+        stop();
+        stopSession();
+      };
+    },
+    [chat],
+  );
+  return useSyncExternalStore(subscribe, () => {
+    if (!chat) return null;
+    if (!('workshop' in chat)) return chat.state().turns.length > 0 ? 'endsChat' : null;
+    if (chat.turns().length === 0) return null;
+    const { status, problem } = chat.keeping();
+    if (status !== 'kept' || problem !== null) return 'endsChat';
+    return chat.session.state().status === 'running' ? 'stopsReply' : null;
+  });
+}
+
+/** What the notice and the account menu say, as the desktop's update does. */
+export function NewVersionText() {
+  const { t } = useT('shell');
+  const lost = useChatLost();
+  return (
+    <>
+      <span className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-update-dot" />
+        {t('newVersion.ready')}
+      </span>
+      <span className="block">{t('newVersion.how')}</span>
+      {lost && <span className="block">{t(`newVersion.${lost}`)}</span>}
+    </>
+  );
+}
+
+/**
+ * The quiet notice in the bottom corner that a newer build is ready, until
+ * the person reloads or puts it off. Below the corner's other notices, which
+ * go by themselves.
+ */
+export function NewVersionNotice() {
+  const { t } = useT('shell');
+  const { ready, putOff, step } = useNewVersion();
+  const about = useId();
+  if (!ready || putOff) return null;
+  const saving = step === 'saving';
+  return (
+    <section
+      aria-label={t('newVersion.ready')}
+      className="fixed bottom-4 left-4 z-40 grid w-[min(24rem,calc(100vw-2rem))] gap-3 rounded-card bg-card p-4 text-sm shadow-card min-[900px]:left-20"
+    >
+      <div id={about} role="status" className="grid gap-1 text-xs text-muted-foreground">
+        <NewVersionText />
+      </div>
+      {step === 'unsaved' && (
+        <p role="alert" className="text-destructive">
+          {t('newVersion.unsaved')}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          aria-describedby={about}
+          disabled={saving}
+          onClick={() => void reloadForNewVersion()}
+        >
+          {saving ? t('newVersion.saving') : t('newVersion.reload')}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={saving}
+          onClick={() => set({ putOff: true, step: 'idle' })}
+        >
+          {t('newVersion.notNow')}
+        </Button>
+      </div>
+    </section>
+  );
+}
