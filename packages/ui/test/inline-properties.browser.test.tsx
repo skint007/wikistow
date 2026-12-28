@@ -1,10 +1,4 @@
-import {
-  readProperties,
-  splitFrontmatter,
-  type ClientContext,
-  type PageId,
-  type SpaceId,
-} from '@wikistow/client';
+import { readProperties, splitFrontmatter, type PageId, type SpaceId } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -28,8 +22,10 @@ import { applyChanges, type ReadingChange } from '../src/page/reading-changes-mo
 import { ReaderSpan } from '../src/plugins/blocks.tsx';
 import { spanProperty } from '../src/plugins/inline-field.tsx';
 import { PluginsContext, type PluginRuntime } from '../src/plugins/runtime.ts';
-import { openVault, PAGE_REF } from './page-view.ts';
+import { bareSession, openVault, PAGE_REF } from './page-view.ts';
 import { fakeScript, testRuntime } from './plugin-runtime.ts';
+
+const session = bareSession();
 
 // Claimed spans and the page's properties (#402): an app plugin's span
 // gets `properties` and `setProperty` under a block's rules, and a
@@ -358,7 +354,7 @@ describe('a span in the reader’s body', () => {
             <Markdown
               source={markdown}
               attachments={{
-                ctx: {} as ClientContext,
+                ctx: session,
                 page: { spaceId: 's' as SpaceId, pageId: 'p' as PageId },
                 audience: 'published',
                 attachments: [],

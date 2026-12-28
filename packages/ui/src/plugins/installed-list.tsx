@@ -46,7 +46,7 @@ export const OPENED_KEY = 'installed-opened';
  */
 export function InstalledSection() {
   const { t } = useT('plugins');
-  const { entries, ctx, loading, listError, safeMode } = useInstalled();
+  const { entries, ctx, waiting, loading, listError, safeMode } = useInstalled();
   const actions = useInstalledActions();
   const { store: pluginStore } = useAppPlugins();
   const [query, setQuery] = useKeptInSettings('installed-filter', '');
@@ -118,7 +118,8 @@ export function InstalledSection() {
         ) : (
           <p className="px-1.5 text-sm text-muted-foreground">{t('installed.noMatch')}</p>
         ))}
-      {entries.length === 0 && ctx && !loading && !listError && (
+      {waiting && <p className="px-1.5 text-sm text-muted-foreground">{t('installed.waiting')}</p>}
+      {entries.length === 0 && ctx && !waiting && !loading && !listError && (
         <p className="px-1.5 text-sm text-muted-foreground">{t('installed.none')}</p>
       )}
       {!ctx && (

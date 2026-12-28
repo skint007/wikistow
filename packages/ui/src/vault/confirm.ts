@@ -1,8 +1,9 @@
 import { confirmSession, CryptoError, type ClientContext } from '@wikistow/client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PROBE_MS, useConnection } from '../data/connection';
 import { checkKeptKeys } from './open';
-import { useVault, vaultStore } from './store';
+import { PLAIN, useVault, vaultStore } from './store';
 
 // Sessions being confirmed, so each runs once at a time.
 const confirming = new WeakSet<ClientContext>();
@@ -25,13 +26,19 @@ export function useConfirmSession() {
   const vault = useVault();
   const { online } = useConnection();
   const ctx = vault.status === 'unlocked' ? vault.ctx : null;
+  const queryClient = useQueryClient();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!ctx?.unconfirmed || !online || confirming.has(ctx)) return;
     confirming.add(ctx);
     let retry: ReturnType<typeof setTimeout> | undefined;
+    // Of what others wrote, it showed no titles till now (#1560).
+    const { byOwnOnly } = ctx.trust;
     void confirmSession(ctx)
       .then(async (outcome) => {
+        if (outcome === 'confirmed' && byOwnOnly)
+          for (const kind of ['tree', 'trash'])
+            void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
         // As an idle lock: nobody is asked, and an edit that can't be saved keeps it open.
         if (outcome !== 'confirmed') {
           // Keys replaced elsewhere keep a remembered unlock: the unlock page
@@ -57,7 +64,7 @@ export function useConfirmSession() {
         }
       });
     return () => clearTimeout(retry);
-  }, [ctx, online, attempt]);
+  }, [ctx, online, attempt, queryClient]);
 }
 
 /**

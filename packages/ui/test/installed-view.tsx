@@ -36,7 +36,10 @@ import { PluginsContext } from '../src/plugins/runtime.ts';
 import type { AppPluginStore, LibraryRequest } from '../src/plugins/store.ts';
 import { ThisServerSection } from '../src/plugins/this-server.tsx';
 import { OneOpen } from '../src/settings/rows.tsx';
+import { approvalOf, hashOf, manifestOf } from './plugin-given.ts';
 import { testRuntime, type TestPlugin } from './plugin-runtime.ts';
+
+export { approvalOf, hashOf, manifestOf };
 
 // Settings' Plugins sections that list what the account installed or what
 // people on the server uploaded (Installed and a plugin's pane, This server,
@@ -47,23 +50,8 @@ import { testRuntime, type TestPlugin } from './plugin-runtime.ts';
 /** The session of the stand-in vault: no approvals of its own, so the library's key is always the same. */
 export const CTX = {
   contacts: { book: { payloads: { private: { extensions: {} } } } },
-} as unknown as ClientContext;
-
-/** A hash made of one hex digit. */
-export const hashOf = (digit: string) => digit.repeat(64);
-
-export const manifestOf = (id: string, more: Partial<LibraryVersion['manifest']> = {}) =>
-  ({
-    id,
-    name: id,
-    version: '1.0.0',
-    api: 1,
-    styles: [],
-    themes: [],
-    access: 'none',
-    blocks: [],
-    ...more,
-  }) as LibraryVersion['manifest'];
+  trust: { byOwnOnly: false },
+} as unknown as ClientContext & { trust: { byOwnOnly: boolean } };
 
 /** A library version of `id`, whose hash is `digit` repeated. */
 export const versionOf = (
@@ -94,15 +82,6 @@ export const catalogOf = (
   plugins,
   pulled,
   conflicts: [],
-});
-
-export const approvalOf = (id: string, digit: string, enabled = true): PluginApproval => ({
-  id,
-  hash: hashOf(digit),
-  enabled,
-  ownParts: [],
-  access: [],
-  settings: {},
 });
 
 type Drawn = {

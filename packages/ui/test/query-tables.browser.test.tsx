@@ -5,7 +5,6 @@ import {
   RevisionId,
   searchOperations,
   SpaceId,
-  type ClientContext,
   type PropertyData,
 } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -25,6 +24,7 @@ import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface
 import { Markdown } from '../src/page/markdown.tsx';
 import { QueryTable } from '../src/page/query-table.tsx';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
+import { bareSession } from './page-view.ts';
 
 // Query tables (`wikistow-query`, ADR 0006 decision 7) as the reader and
 // the visual editor show them: from the viewer's own search index.
@@ -32,7 +32,7 @@ import '@milkdown/kit/prose/view/style/prosemirror.css';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const spaceId = SpaceId.parse('s-home');
-const ctx = {} as ClientContext;
+const ctx = bareSession();
 const recipes = FolderId.parse('f-recipes');
 
 function indexOf(pages: [string, string, PropertyData[], FolderId | null][]) {

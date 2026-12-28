@@ -88,6 +88,7 @@
     "pageNotFound": "Denne siden finnes ikke, eller den er ikke delt med deg.",
     "pageNotKeptEveryPage": "Denne siden er ikke lagret på denne enheten. For å ha alle sider frakoblet, endre «{{setting}}» i Innstillinger.",
     "pageNotKept": "Denne siden er ikke lagret på denne enheten ennå, så den åpnes når du er tilkoblet igjen.",
+    "contactsOutdated": "Noen andre har skrevet denne siden, og denne enheten kunne ikke lagre de nyeste kontaktene dine for å sjekke hvem. Den åpnes når du er tilkoblet igjen.",
     "auth": {
       "account-suspended": "Denne kontoen er suspendert. Be en administrator om hjelp.",
       "email-unverified": "Bekreft e-postadressen din først. Vi har sendt deg en lenke.",

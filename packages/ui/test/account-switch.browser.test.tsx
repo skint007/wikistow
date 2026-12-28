@@ -80,6 +80,7 @@ const ALEX = person('018f3f0a-0000-7000-8000-000000000002', 'alex');
 // A session with nothing in it, as the plugins look at one that opens.
 const SESSION = {
   contacts: { book: { payloads: { private: { extensions: {} } } } },
+  trust: { byOwnOnly: false },
 } as unknown as ClientContext;
 
 const cleanups: (() => unknown)[] = [];

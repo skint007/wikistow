@@ -219,6 +219,7 @@
     "none": "No hay plugins instalados.",
     "lockedLibrary": "Desbloquea tu bóveda para ver los plugins que instalaste desde la biblioteca. Cuáles instalaste está cifrado.",
     "locked": "Desbloquea tu bóveda para ver tus plugins. Cuáles instalaste está cifrado.",
+    "waiting": "Los plugins de la biblioteca esperan hasta que esta app vuelva a conectar con el servidor. Lo que este dispositivo sabe de ellos puede estar desactualizado.",
     "safeModeDesktop": "Si un plugin rompe la app, Ctrl+Mayús+Alt+P la reinicia sin plugins.",
     "safeModeBrowser": "Si un plugin rompe la app, Ctrl+Mayús+Alt+P, o ?safe-mode en la dirección, abre esta pestaña sin plugins.",
     "enabled": "{{name}} activado"

@@ -5,6 +5,8 @@ import { openOnDevice, sealOnDevice } from './device-seal.ts';
 import { canonical, parseJson, utf8 } from './encoding.ts';
 import type { PrivateIdentity } from './identity.ts';
 import { newId } from './ids.ts';
+import type { KeptStore } from './kept-store.ts';
+import { keptUnlock } from './kept-unlock.ts';
 import {
   requireCurrentPlan,
   type KeyVersionMarks,
@@ -31,12 +33,14 @@ export interface KeptFile {
 /**
  * How the tabs of one browser tell each other that one of them changed the
  * kept marks, once its write has landed: a `BroadcastChannel` carrying no
- * text, only that something changed. The others read the file again.
+ * text, only that something changed. The others read the file again. A tab
+ * that accepted a newer contacts record says its version at once, whether or
+ * not it can be kept, so none notes an older one as the newest (#1560).
  */
 export interface MarksChannel {
-  post(): void;
+  post(accepted?: number): void;
   /** Call `listener` on each other tab's post; returns a function that stops it. */
-  listen(listener: () => void): () => void;
+  listen(listener: (accepted?: number) => void): () => void;
 }
 
 // Pending changes of shares (section 6.8) are kept among the marks, under
@@ -71,6 +75,11 @@ const Contents = z.strictObject({
 });
 type Contents = z.infer<typeof Contents>;
 
+/** How long after a contacts record couldn't be kept the device tries again (#1560). */
+export const KEEP_CONTACTS_AGAIN_MS = 30_000;
+
+const versionOf = (mark: ContactsMark | null) => mark?.version ?? 0;
+
 const KEY = 'trust-marks-key/v1';
 const marksAd = (installationId: InstallationId, identity: PrivateIdentity) =>
   canonical('trust-marks/v1', [installationId, identity.public.id]);
@@ -86,6 +95,11 @@ const NONE: Contents = { contactsMark: null, contactsRecord: null, marks: {}, re
  * written back whole, sealed for this person on this server
  * (`sealOnDevice`), on every change. Writes go out in order but aren't
  * waited for, so a change made just before the app quits may not be kept.
+ *
+ * But for a contacts record, which the next offline unlock goes by: with
+ * `store`, the device notes which version it kept is its newest, forgets
+ * that before it keeps another, and tries again while the session is open
+ * if it couldn't (`contactsOutOfDate`, #1560).
  */
 export class KeptMarks implements KeyVersionMarks {
   readonly #file: KeptFile;
@@ -97,6 +111,17 @@ export class KeptMarks implements KeyVersionMarks {
   #contents: Contents;
   // This person on this server, for answers kept past a close.
   readonly #who: string;
+  readonly #store: KeptStore | undefined;
+  /** The record kept as the session opened wasn't noted as the device's newest. */
+  readonly #outOfDate: boolean;
+  /** The version of the record this session accepted last (`keepContacts`), 0 for none kept yet; null before it did. */
+  #accepted: { version: number } | null = null;
+  /** The newest version another tab said it accepted. */
+  #heard = 0;
+  /** The version this session knows the file holds, and is noted to. */
+  #noted: number | null;
+  #outdating: Promise<void> = Promise.resolve();
+  #again: ReturnType<typeof setTimeout> | undefined;
   // The marks as this tab's listeners last heard of them.
   #announced = '';
   #writing: Promise<void> = Promise.resolve();
@@ -114,15 +139,25 @@ export class KeptMarks implements KeyVersionMarks {
     contents: Contents,
     channel: MarksChannel | null,
     who: string,
+    store: KeptStore | undefined,
+    note: number | null | undefined,
   ) {
     this.#who = who;
+    this.#store = store;
+    const version = versionOf(contents.contactsMark);
+    this.#outOfDate = note === null || (note !== undefined && note > version);
+    this.#noted = !store || note === version ? version : null;
     this.#file = file;
     this.#seal = seal;
     this.#open = open;
     this.#contents = contents;
     this.#announced = JSON.stringify(contents.marks);
     this.#channel = channel;
-    this.#unlisten = channel?.listen(() => void this.refresh()) ?? (() => {});
+    this.#unlisten =
+      channel?.listen((accepted = 0) => {
+        this.#heard = Math.max(this.#heard, accepted);
+        void this.refresh();
+      }) ?? (() => {});
   }
 
   /**
@@ -138,6 +173,7 @@ export class KeptMarks implements KeyVersionMarks {
       identity,
       installationId,
       retired = [],
+      store,
     }: {
       identity: PrivateIdentity;
       installationId: InstallationId;
@@ -148,6 +184,8 @@ export class KeptMarks implements KeyVersionMarks {
        * The record then checks across the rotation as a served one does.
        */
       retired?: readonly PrivateIdentity[];
+      /** Where the device notes whether the contacts record it kept is its newest (`keptUnlock`). */
+      store?: KeptStore;
     },
   ): Promise<KeptMarks> {
     const ad = marksAd(installationId, identity);
@@ -189,7 +227,9 @@ export class KeptMarks implements KeyVersionMarks {
     const resealing = current ? null : earlier();
     const contents = current ?? resealing ?? NONE;
     const who = `${installationId} ${identity.public.id}`;
-    const marks = new KeptMarks(file, { seal, open }, contents, file.channel ?? null, who);
+    const note = store && (await keptUnlock(store).contactsNote());
+    const channel = file.channel ?? null;
+    const marks = new KeptMarks(file, { seal, open }, contents, channel, who, store, note);
     // Sealed again under the current key at once, so the retired key is
     // tried no more.
     if (resealing) void marks.#change(contents);
@@ -225,6 +265,13 @@ export class KeptMarks implements KeyVersionMarks {
    * mark and the No going back marks, which describe the server before it.
    */
   startOver(restoredAt: string): void {
+    // Whatever version it noted was the server's before.
+    if (this.#store) {
+      const unlock = keptUnlock(this.#store);
+      this.#noted = null;
+      this.#heard = 0;
+      this.#outdating = this.#outdating.then(() => unlock.forgetContactsNote().catch(() => {}));
+    }
     // Changes still being sent stay pending: their answers are the server's now.
     void this.#change({ ...NONE, marks: ownChanges(this.#contents.marks), restoredAt });
   }
@@ -244,18 +291,104 @@ export class KeptMarks implements KeyVersionMarks {
     }
   }
 
-  /** Keep the contacts mark the session accepted, with its record, for the next one. */
+  /**
+   * Whether the record kept as the session opened is known to be out of
+   * date: the device noted a newer one, or one it couldn't keep (#1560). A
+   * session opened offline then doesn't trust it for what others wrote.
+   */
+  get contactsOutOfDate(): boolean {
+    return this.#outOfDate;
+  }
+
+  /**
+   * Keep the contacts mark the session accepted, with its record, for the
+   * next one. After the session closed, as when the vault locked before the
+   * server answered, only that what's kept is older is noted.
+   */
   keepContacts({ mark, sealed }: { mark: ContactsMark | null; sealed: unknown }): void {
+    this.#accepted = { version: versionOf(mark) };
     const before = this.#contents.contactsMark;
-    if (mark === null || sealed === null) return;
-    const record = JSON.stringify(sealed);
-    if (
-      before?.version === mark.version &&
-      before.contactsHash === mark.contactsHash &&
-      this.#contents.contactsRecord === record
-    )
+    const record = sealed === null ? null : JSON.stringify(sealed);
+    const same =
+      before?.version === mark?.version &&
+      before?.contactsHash === mark?.contactsHash &&
+      this.#contents.contactsRecord === record;
+    if (mark === null || record === null || same) {
+      if (this.#contactsWait()) void this.#change(this.#contents);
       return;
+    }
+    // At once, not in turn: a session that closes before its turn writes nothing.
+    this.#outdate();
+    this.#channel?.post(mark.version);
     void this.#change({ ...this.#contents, contactsMark: mark, contactsRecord: record });
+  }
+
+  // What the file holds is older than what this session accepted, or another
+  // tab: no note says it is the newest, till it is. `#outdating` ends once
+  // that is so.
+  #outdate(): void {
+    const store = this.#store;
+    this.#noted = null;
+    if (!store) return;
+    const version = Math.max(this.#accepted?.version ?? 0, this.#heard);
+    // Nothing is begun afresh in a store a sign-out may have cleared.
+    const begin = !this.#closed;
+    this.#outdating = this.#outdating.then(() =>
+      keptUnlock(store)
+        .outdateContactsNote(version, { begin })
+        .catch(() => {}),
+    );
+  }
+
+  #keepContents(): Promise<void> {
+    return this.#contactsWait() ? this.#keepNoted() : this.#file.write(this.#seal(this.#contents));
+  }
+
+  // Keep the record this session accepted, and note it as the device's
+  // newest, unless it or another tab accepted one since. A note that can't be made
+  // leaves it out of date (`#keepAgain`).
+  async #keepNoted(): Promise<void> {
+    const version = versionOf(this.#contents.contactsMark);
+    await this.#outdating;
+    await this.#file.write(this.#seal(this.#contents));
+    if (!this.#store) {
+      this.#noted = version;
+      return;
+    }
+    const unlock = keptUnlock(this.#store);
+    // Closed meanwhile, and cleared, as at a sign-out: nothing is put back.
+    if (this.#closed && (await unlock.contactsNote()) === undefined) return;
+    const noted = await unlock.keepContactsNote(version).then(
+      () => true,
+      () => false,
+    );
+    if (this.#accepted?.version !== version || this.#heard > version) this.#outdate();
+    else if (noted) this.#noted = version;
+  }
+
+  // Whether the record this session accepted is still to be kept, or noted.
+  // One another tab kept since, newer than it, is that tab's to note: it
+  // may know of a newer one still.
+  #contactsWait(): boolean {
+    const version = versionOf(this.#contents.contactsMark);
+    return (
+      !this.#closed &&
+      this.#accepted?.version === version &&
+      this.#heard <= version &&
+      this.#noted !== version
+    );
+  }
+
+  // Try again later to keep a record the device couldn't, unless a write does first.
+  #keepAgain(): void {
+    if (!this.#contactsWait()) return;
+    this.#again ??= setTimeout(() => {
+      this.#again = undefined;
+      if (!this.#contactsWait()) return;
+      // Another tab's write, under way as this one accepted its record, may have noted an older one.
+      this.#outdate();
+      void this.#change(this.#contents);
+    }, KEEP_CONTACTS_AGAIN_MS);
   }
 
   get(spaceId: SpaceId, shareId: ShareId): number {
@@ -417,6 +550,7 @@ export class KeptMarks implements KeyVersionMarks {
    */
   close(): void {
     this.#closed = true;
+    clearTimeout(this.#again);
     this.#unlisten();
     this.#listeners.clear();
   }
@@ -469,7 +603,7 @@ export class KeptMarks implements KeyVersionMarks {
       const file = this.#file;
       if (!file.exclusive) {
         check?.();
-        await file.write(this.#seal(this.#contents));
+        await this.#keepContents();
       } else {
         await file.exclusive(async () => {
           const disk = this.#open(await file.read().catch(() => null));
@@ -478,7 +612,7 @@ export class KeptMarks implements KeyVersionMarks {
           this.#notify();
           if (this.#closed) return closed();
           check?.();
-          await file.write(this.#seal(this.#contents));
+          await this.#keepContents();
         });
       }
       // A pending change that landed is told to the other tabs before it
@@ -489,6 +623,7 @@ export class KeptMarks implements KeyVersionMarks {
     };
     const written = this.#writing.then(write);
     this.#writing = written.catch(() => {});
+    void this.#writing.then(() => this.#keepAgain());
     return strict ? written : this.#writing;
   }
 }

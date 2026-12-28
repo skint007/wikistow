@@ -1,10 +1,4 @@
-import {
-  readProperties,
-  splitFrontmatter,
-  type ClientContext,
-  type PageId,
-  type SpaceId,
-} from '@wikistow/client';
+import { readProperties, splitFrontmatter, type PageId, type SpaceId } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -19,7 +13,9 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { LinkAssist } from '../src/page/editor/surface.ts';
 import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
 import { Markdown } from '../src/page/markdown.tsx';
-import { openVault } from './page-view.ts';
+import { bareSession, openVault } from './page-view.ts';
+
+const session = bareSession();
 
 // References to the page's values in its body, as the reader draws them:
 // the value as text or a link chip, never HTML made from it.
@@ -53,7 +49,7 @@ async function render(source: string, editing: boolean): Promise<HTMLElement> {
     <Markdown
       source={source}
       attachments={{
-        ctx: {} as ClientContext,
+        ctx: session,
         page: { spaceId: 's-home' as SpaceId, pageId: 'p-self' as PageId },
         audience: 'published',
         attachments: [],

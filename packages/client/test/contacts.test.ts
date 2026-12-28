@@ -198,7 +198,7 @@ describe('merging a pending change into a newer record (section 8.6)', () => {
   };
   const conflictCode = code('contacts-conflict');
 
-  it('adds a pin with its label and drops a removed entry for that key', () => {
+  it('adds a pin with its label, and takes a removed key back only once confirmed (#1461)', () => {
     const removedFirst = {
       ...newer,
       shared: {
@@ -206,11 +206,18 @@ describe('merging a pending change into a newer record (section 8.6)', () => {
         removed: [{ id: friend.public.id, keyHash: friendLabel.keyHash, removedAt: verifiedAt }],
       },
     };
-    const merged = applyContactsChange(removedFirst, { kind: 'pin', pin, label: friendLabel });
-    expect(merged.shared.contacts).toEqual([pin]);
+    const seen = { kind: 'pin' as const, pin, label: friendLabel };
+    const confirmed = { ...seen, pin: { ...pin, method: 'confirmed' as const } };
+    // Seen first on this device, while another declined it.
+    expect(() =>
+      applyContactsChange(removedFirst, { ...seen, pin: { ...pin, method: 'first-seen' } }),
+    ).toThrow(conflictCode);
+    const merged = applyContactsChange(removedFirst, confirmed);
+    expect(merged.shared.contacts).toEqual([confirmed.pin]);
     expect(merged.shared.removed).toEqual([]);
     expect(merged.private.labels).toEqual([friendLabel]);
-    expect(applyContactsChange(merged, { kind: 'pin', pin, label: friendLabel })).toBe(merged);
+    expect(applyContactsChange(merged, confirmed)).toBe(merged);
+    expect(applyContactsChange(newer, seen).shared.contacts).toEqual([pin]);
   });
 
   it('stops for a pin to other keys', () => {

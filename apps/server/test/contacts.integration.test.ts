@@ -10,6 +10,7 @@ import {
   sealContacts,
   SpaceId,
   type ContactsChange,
+  type PublicIdentity,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { directoryEntry } from '@wikistow/client/testing';
@@ -72,6 +73,70 @@ describe('the contacts record', () => {
     const later = await openSession(alice.api, alice.vault);
     expect(later.trust.check(bob.vault.identity.public).kind).toBe('pinned');
     expect(later.contacts.book.payloads.private.labels.map((label) => label.name)).toEqual(['Bob']);
+  });
+
+  it('takes back a declined key once another device confirmed it (#1461)', async () => {
+    const alice = await personWithVault(t);
+    const id = newId(IdentityId);
+    const [old, next] = [1, 2].map(
+      (keyVersion) => generateIdentity({ kind: 'human', id, keyVersion }).public,
+    ) as [PublicIdentity, PublicIdentity];
+    alice.ctx.trust.use(directoryEntry(old, 'Fern'));
+    alice.ctx.trust.declineKey(next);
+    await saveContacts(alice.ctx);
+    const phone = await openSession(alice.api, alice.vault);
+    phone.trust.confirmKey(directoryEntry(next, 'Fern'));
+    await saveContacts(phone);
+    // Her next write merges the phone's record.
+    await saveContacts(alice.ctx, [acceptIn(newId(SpaceId))]);
+    expect(alice.ctx.trust.check(next).kind).toBe('pinned');
+    expect(alice.ctx.trust.opensNoMore(id, 2, keyHash(next))).toBe(false);
+  });
+
+  it('never takes a decline back for a key another device only saw first (#1461)', async () => {
+    const alice = await personWithVault(t);
+    const phone = await openSession(alice.api, alice.vault);
+    const fern = generateIdentity({ kind: 'human', id: newId(IdentityId) }).public;
+    phone.trust.use(directoryEntry(fern, 'Fern'));
+    alice.ctx.trust.declineKey(fern);
+    await saveContacts(alice.ctx);
+    // The phone's pin gives way: sealing to that key stops, and the decline stays.
+    await expect(saveContacts(phone, [], { sealTo: [fern] })).rejects.toMatchObject({
+      code: 'identity-key-changed',
+    });
+    expect(phone.trust.check(fern).kind).toBe('removed');
+    expect(phone.contacts.pending).toEqual([]);
+    await saveContacts(alice.ctx, [acceptIn(newId(SpaceId))]);
+    expect(alice.ctx.trust.check(fern).kind).toBe('removed');
+  });
+
+  it('keeps a decline waiting beside a pin that gave way, when its write then fails (#1461)', async () => {
+    const alice = await personWithVault(t);
+    const phone = await openSession(alice.api, alice.vault);
+    const [fern, gus] = [1, 2].map(
+      () => generateIdentity({ kind: 'human', id: newId(IdentityId) }).public,
+    ) as [PublicIdentity, PublicIdentity];
+    const otherFern = generateIdentity({ kind: 'human', id: fern.id }).public;
+    alice.ctx.trust.use(directoryEntry(fern, 'Fern'));
+    await saveContacts(alice.ctx);
+    // The phone saw Fern at another key, and declined Gus's; its second try gets no further.
+    phone.trust.use(directoryEntry(otherFern, 'Fern'));
+    phone.trust.declineKey(gus);
+    let puts = 0;
+    const failing = {
+      ...phone,
+      api: {
+        ...phone.api,
+        call: (...args: Parameters<typeof phone.api.call>) =>
+          args[0] === contactsRoutes.putContacts && ++puts > 1
+            ? Promise.reject(new ApiError(429, 'rate-limited', 'Slow down'))
+            : phone.api.call(...args),
+      },
+    } as typeof phone;
+    await expect(saveContacts(failing)).rejects.toMatchObject({ status: 429 });
+    expect(phone.trust.check(otherFern).kind).toBe('changed');
+    expect(phone.trust.check(gus).kind).toBe('removed');
+    expect(phone.contacts.pending).toMatchObject([{ kind: 'decline-key' }]);
   });
 
   it('queues changes again when a write fails', async () => {

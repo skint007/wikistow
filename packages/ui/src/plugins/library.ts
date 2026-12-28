@@ -173,6 +173,8 @@ export async function uploadAndInstall(
   { files, manifest, hash }: PluginUpload,
   visibility?: pluginRoutes.PluginVisibility,
 ) {
+  // Before it is shared, as it couldn't be installed (`approve`).
+  openToInstall();
   let version: Awaited<ReturnType<typeof uploadVersion>>;
   try {
     version = await uploadVersion(api, { files, hash }, visibility);
@@ -193,10 +195,23 @@ const openCtx = () => {
   return vault.ctx;
 };
 
-/** The approvals of the open account, none while the vault is locked. */
+/** `openCtx`, to install into: not by a record out of date, which may not say it is installed already. */
+const openToInstall = () => {
+  const ctx = openCtx();
+  if (ctx.trust.byOwnOnly) throw new Error(i18n.t('installed.waiting', { ns: 'plugins' }));
+  return ctx;
+};
+
+/**
+ * The approvals of the open account, none while the vault is locked, nor
+ * while the contacts record kept here is out of date (`byOwnOnly`, #1560):
+ * a plugin may have been turned off, or given fewer pages, since.
+ */
 export const openApprovals = () => {
   const vault = vaultStore.get();
-  return vault.status === 'unlocked' ? pluginOperations.listPluginApprovals(vault.ctx) : [];
+  return vault.status === 'unlocked' && !vault.ctx.trust.byOwnOnly
+    ? pluginOperations.listPluginApprovals(vault.ctx)
+    : [];
 };
 
 /**
@@ -226,7 +241,10 @@ export type OffHere = {
  * the person to every device and are known only while the vault is open.
  * `files` says which of them can run here. `offHere` keeps those turned
  * off on this device only: listed as off (`enabled` false), as if turned
- * off for the account, and named in the listing's `offHere`.
+ * off for the account, and named in the listing's `offHere`. While that
+ * record is known to be out of date (`byOwnOnly`, #1560), it is as if the
+ * vault were locked: none runs, `files` isn't asked, so the desktop deletes
+ * no copy, and what is off here stays noted.
  */
 export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore<LibraryRequest> {
   /** What is off here, forgetting any no longer approved, so a later install starts on. */
@@ -240,7 +258,7 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
     async list() {
       const safeMode = tabSafeMode.on();
       const vault = vaultStore.get();
-      if (vault.status !== 'unlocked')
+      if (vault.status !== 'unlocked' || vault.ctx.trust.byOwnOnly)
         return {
           safeMode,
           plugins: null,
@@ -271,7 +289,7 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
     // A new install is turned on with no page access; for an ID already
     // approved, the new hash replaces the old, keeping access and on/off.
     async approve(version) {
-      await pluginOperations.installLibraryPlugin(openCtx(), version);
+      await pluginOperations.installLibraryPlugin(openToInstall(), version);
     },
     async enable({ id }, on) {
       await pluginOperations.setPluginEnabled(openCtx(), id, on);

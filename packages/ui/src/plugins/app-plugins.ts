@@ -1,13 +1,9 @@
 import { ownerOperations, patient, searchOperations, trashOperations } from '@wikistow/client';
 import { PageId, pageRoutes, SpaceId } from '@wikistow/contracts';
 import { PluginError, type PageRef } from '@wikistow/plugin-sdk';
-import {
-  QueryObserver,
-  type FetchQueryOptions,
-  type QueryClient,
-  type QueryKey,
-} from '@tanstack/react-query';
+import { type FetchQueryOptions, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { createContext, use } from 'react';
+import { followSearchIndex } from '../data/checked-index';
 import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { noAnswer } from '../data/connection';
@@ -78,14 +74,17 @@ export function startAppPlugins(queryClient: QueryClient) {
   const followIndex = () => {
     const vault = vaultStore.get();
     if (vault.status !== 'unlocked') return () => {};
-    const observer = new QueryObserver(queryClient, searchIndexQuery(vault.ctx, queryClient));
-    let told = observer.getCurrentResult().data;
-    return observer.subscribe(({ data }) => {
-      if (!data || data === told) return;
-      const changes = indexChanges(told, data);
-      told = data;
-      own.indexChanged(changes);
+    let told: searchOperations.PageIndex | undefined;
+    let following = false;
+    const stop = followSearchIndex(vault.ctx, queryClient, (index) => {
+      if (!index || index === told) return;
+      const changes = following ? indexChanges(told, index) : [];
+      told = index;
+      // The one shown as this begins is no change.
+      if (following) own.indexChanged(changes);
     });
+    following = true;
+    return stop;
   };
   // Followed while any plugin listens for `index.changed`.
   let watchers = 0;
@@ -183,6 +182,20 @@ export function startAppPlugins(queryClient: QueryClient) {
       pluginError,
     );
 
+  // Library plugins wait while the contacts record kept here is out of date
+  // (`libraryStore`, #1560): listed again as the session is confirmed.
+  let unhear = () => {};
+  vaultStore.subscribe(() => {
+    unhear();
+    const vault = vaultStore.get();
+    if (vault.status !== 'unlocked' || !vault.ctx.trust.byOwnOnly) return;
+    unhear = vault.ctx.trust.subscribe(() => {
+      if (vault.ctx.trust.byOwnOnly) return;
+      unhear();
+      void own.refresh();
+    });
+  });
+
   const own = createRuntime(store, {
     session: vaultSession,
     pages: (caller) =>
@@ -193,7 +206,8 @@ export function startAppPlugins(queryClient: QueryClient) {
         // whether or not anything shows it (`latest`).
         tree: (ctx, spaceId) => latest(treeQuery(ctx, spaceId)),
         // The index query tables read, as up to date as `tree`.
-        index: (ctx) => latest(searchIndexQuery(ctx, queryClient)),
+        index: async (ctx) =>
+          searchOperations.readableIndex(ctx, await latest(searchIndexQuery(ctx, queryClient))),
         flush: (page) => drafts.flush(caller, page),
         trash: (ctx, pages, mayStill) =>
           trash(caller, ctx, pages, mayStill).catch((error: unknown) => {

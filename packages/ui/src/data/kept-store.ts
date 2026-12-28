@@ -690,16 +690,18 @@ const TRUST_MARKS = 'trust-marks';
 
 /**
  * How tabs say they wrote the trust marks (section 6.8): a
- * `BroadcastChannel` whose messages carry nothing but that, never text,
+ * `BroadcastChannel` whose messages carry nothing but that, or the version
+ * of a contacts record (`MarksChannel`), never text,
  * opened when a session first uses it.
  */
 function marksChannel(): MarksChannel {
   let channel: BroadcastChannel | null = null;
   const open = () => (channel ??= new BroadcastChannel(`${DATABASE}-${TRUST_MARKS}`));
   return {
-    post: () => open().postMessage(null),
+    post: (accepted) => open().postMessage(accepted ?? null),
     listen: (listener) => {
-      const heard = () => listener();
+      const heard = ({ data }: MessageEvent<unknown>) =>
+        listener(typeof data === 'number' ? data : undefined);
       open().addEventListener('message', heard);
       return () => open().removeEventListener('message', heard);
     },

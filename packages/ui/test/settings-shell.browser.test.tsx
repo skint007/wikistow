@@ -46,6 +46,7 @@ afterEach(() => {
 // first, and the rest share the one unlock.
 const ctx = {
   contacts: { book: { payloads: { private: { extensions: {} } } } },
+  trust: { byOwnOnly: false },
 } as unknown as ClientContext;
 let opened = false;
 const unlock = () => {
@@ -206,6 +207,21 @@ it('counts the plugins once it knows them, with a dot when one needs attention',
   expect(said(link(container, 'catalog'))).toBe('Catalog, 1');
   expect(said(link(container, 'this-server'))).toBe('This server, 2');
   expect(said(link(container, 'build-and-test'))).toBe('Build and test');
+});
+
+it('counts none while the contacts kept here are out of date (#1560)', async () => {
+  unlock();
+  const approved = { id: 'tally', hash: 'a'.repeat(64), enabled: true, access: [] };
+  const extensions = ctx.contacts.book.payloads.private.extensions as Record<string, unknown>;
+  extensions['wikistow.plugins'] = { plugins: [approved] };
+  Object.assign(ctx.trust, { byOwnOnly: true });
+  try {
+    const { container } = await draw(() => <SettingsNav current="installed" />, {});
+    await expect.poll(() => said(link(container, 'installed'))).toBe('Installed');
+  } finally {
+    Object.assign(ctx.trust, { byOwnOnly: false });
+    delete extensions['wikistow.plugins'];
+  }
 });
 
 it('puts the dot on a plugin the Installed list marks: one whose version the catalog pulled, though it still runs', async () => {
