@@ -41,12 +41,22 @@ const nodes = new WeakMap<Node, Span>();
 /** Where `node`, as a parser that notes spans made it, is in the text it was read from. */
 export const nodeSpan = (node: Node): Span | null => nodes.get(node) ?? null;
 
+/** Where text that shows is; `verbatim` if it's written just as it reads, with no escape or entity. */
+export type TextSpan = Span & { readonly verbatim: boolean };
+
 // Where the text each document shows is in the LF text it was read from, in
 // order, but a code block's: without the marks, tags and addresses around it.
-const texts = new WeakMap<Node, readonly Span[]>();
+const texts = new WeakMap<Node, readonly TextSpan[]>();
 
 /** Where the text `doc` shows, as a parser that notes spans read it, is in what it was read from. */
-export const textSpans = (doc: Node): readonly Span[] | null => texts.get(doc) ?? null;
+export const textSpans = (doc: Node): readonly TextSpan[] | null => texts.get(doc) ?? null;
+
+/** Where the spaces at `at` in `markdown` end. */
+function spacesEnd(markdown: string, at: number): number {
+  let to = at;
+  while (markdown[to] === ' ') to++;
+  return to;
+}
 
 // What a node that holds text starts and ends with, which is none of it.
 const EDGES: Partial<Record<string, readonly [start: RegExp, end: RegExp]>> = {
@@ -61,22 +71,25 @@ const EDGES: Partial<Record<string, readonly [start: RegExp, end: RegExp]>> = {
 // splits it into nodes that have none. An address the parser finds only
 // afterwards (`[see https://…]`) has split its text already: those pieces
 // are what's between the nodes beside them.
-function textIn(tree: Root, markdown: string): Span[] {
-  const found: Span[] = [];
+function textIn(tree: Root, markdown: string): TextSpan[] {
+  const found: TextSpan[] = [];
   const spanOf = (node: Root | RootContent): Span | null => {
     const [from, to] = [node.position?.start.offset, node.position?.end.offset];
     return from === undefined || to === undefined ? null : { from, to };
   };
   const visit = (node: Root | RootContent, span: Span | null) => {
     if (!('children' in node)) {
-      if (span && node.type === 'text') found.push(span);
+      // An address reads as it's written, `&amp;` in it too, as code does.
+      if (span && node.type === 'text')
+        found.push({ ...span, verbatim: markdown.slice(span.from, span.to) === node.value });
       if (!span || node.type !== 'inlineCode') return;
       const written = markdown.slice(span.from, span.to);
       const ticks = /^`+/.exec(written)?.[0].length ?? 0;
       const code = written.slice(ticks, -ticks);
       // A space at each end, as around a tick, is only written.
       const padding = /^\s[^]*\S[^]*\s$/.test(code) ? 1 : 0;
-      found.push({ from: span.from + ticks + padding, to: span.to - ticks - padding });
+      const [from, to] = [span.from + ticks + padding, span.to - ticks - padding];
+      found.push({ from, to, verbatim: true });
       return;
     }
     // Where what has no place starts, after the last child that has one.
@@ -90,13 +103,22 @@ function textIn(tree: Root, markdown: string): Span[] {
         unplaced ??= at;
         continue;
       }
-      if (unplaced !== null) found.push({ from: unplaced, to: there.from });
+      if (unplaced !== null) found.push({ from: unplaced, to: there.from, verbatim: false });
       unplaced = null;
       visit(child, there);
       at = there.to;
     }
     if (unplaced !== null)
-      found.push({ from: unplaced, to: (span?.to ?? markdown.length) - edge(1) });
+      found.push({
+        from: unplaced,
+        to: (span?.to ?? markdown.length) - edge(1),
+        verbatim: false,
+      });
+    // The spaces it ends with, which show too (`keepEndSpaces`).
+    else if (node.type === 'paragraph' || node.type === 'heading') {
+      const to = spacesEnd(markdown, at);
+      if (to > at) found.push({ from: at, to, verbatim: true });
+    }
   };
   visit(tree, spanOf(tree));
   return found;
@@ -145,8 +167,7 @@ function keepEndSpaces(tree: Parent, markdown: string) {
       const last = child.children.at(-1);
       const from = last?.position?.end.offset;
       if (from === undefined) continue;
-      let to = from;
-      while (markdown[to] === ' ') to++;
+      const to = spacesEnd(markdown, from);
       const next = markdown[to];
       if (to === from || (next !== undefined && next !== '\n' && next !== '\r')) continue;
       const spaces = markdown.slice(from, to);

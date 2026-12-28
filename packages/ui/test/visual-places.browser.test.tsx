@@ -31,6 +31,13 @@ const LOOKALIKES = [
   '> [!NOTE]\n> &copy; `i_j_k` [the](https://x.org/3(a)) *5 \\* 3*  &nbsp; [[Page|mark]] end',
   '## &lt; [see https://x.org/3] and *[see https://x.org/4]* &#x61;',
   '| a | <b>x</b> ~~amp~~ $x^2$ p |\n| - | - |\n| c ![lt](https://x.org/i.png) d | |',
+  'Get https://x.org/list?a=1&amp;b=2 for\nThe second says a map; is here.\nThe third has <https://x.org/?a&amp;b> in it.\nA fourth; ends.',
+  'See **bold**\nnext `code`\n[the link](https://x.org/a/long/address)\nwith \\\\ a break\\\nand two  \n*spaces*\nlast',
+  '- See **bold**\n  next `code`\n  last\n- [l](u)\\\n  end',
+  '| &copy; | no table',
+  'Ends [with a link](https://x.org/a) ',
+  '## Ends **bold** ',
+  '- **bold**  \n- `code` ',
   '![alt text](https://x.org/alt "a title") text [a **b** c](https://a.b/c) c',
 ].join('\n\n');
 const samples = [...Object.entries(corpus), ['lookalikes', LOOKALIKES] as const].flatMap(
@@ -93,6 +100,46 @@ describe('places in the visual editor and in the Markdown', () => {
       });
     }
     expect(characters).toBeGreaterThan(1_000);
+  });
+
+  it.each([false, true])(
+    'keeps a cursor on its line from anywhere in it (as written: %s)',
+    (own) => {
+      let offsets = 0;
+      for (const { name, body } of samples) {
+        const { doc, places } = read(body, own);
+        const { text } = places;
+        const lineOf = (at: number) => text.slice(0, at).split('\n').length;
+        // The lines with text on them: others, as a table's dashes, have no place of their own.
+        const lines = new Set<number>();
+        doc.descendants((node, pos) => {
+          if (!node.isText) return;
+          let at = pos;
+          for (const char of node.text ?? '') {
+            if (!/\s/.test(char)) lines.add(lineOf(places.toText(at, 'start')));
+            at += char.length;
+          }
+        });
+        for (let at = 0; at <= text.length; at++) {
+          if (!lines.has(lineOf(at))) continue;
+          const back = places.toText(places.toDoc(at));
+          expect(
+            lineOf(back),
+            `${name}, from ${at}: ${JSON.stringify(text.slice(at - 9, at + 9))}`,
+          ).toBe(lineOf(at));
+          offsets++;
+        }
+      }
+      expect(offsets).toBeGreaterThan(2_000);
+    },
+  );
+
+  it('ends a selection past the marks that close a line there, not on the next', () => {
+    const body = 'See **bold**\nnext line\n';
+    const { doc, places } = read(body);
+    expect(places.toDoc(body.indexOf('\n'), 'end')).toBe(posOf(doc, 'bold', 4));
+    expect(places.toDoc(body.indexOf('\n'))).toBe(posOf(doc, 'bold', 4));
+    expect(places.toDoc(body.indexOf('next'))).toBe(posOf(doc, 'next'));
   });
 
   it('keeps a cursor on its line, at the start of an item, a cell or a line after a break', () => {
