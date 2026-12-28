@@ -651,7 +651,7 @@ async function writeQueued(
       );
       ctx.kept?.keepContacts(ctx.contacts.book);
       // Pins another device wrote meanwhile, before anyone hears of it.
-      ctx.trust.load(ctx.contacts.book.payloads);
+      ctx.trust.load(ctx.contacts.book.payloads, ctx.contacts.pending);
       tellContacts(ctx, before);
       break;
     } catch (error) {
