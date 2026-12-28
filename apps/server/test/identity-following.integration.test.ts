@@ -456,14 +456,18 @@ describe('an agent', () => {
 // The connection drops for one request as the app follows someone's replaced
 // keys, then returns (#1724): that says nothing of the keys.
 describe('a follow that gets no answer', () => {
-  /** `ctx` whose `nth` request to `route` gets none: before it goes, or, `landed`, after. */
-  function dropping(ctx: ClientContext, route: RouteDef, { nth = 1, landed = false } = {}) {
+  /** `ctx` whose `nth` request to `route` gets none, or `error`: before it goes, or, `landed`, after. */
+  function dropping(
+    ctx: ClientContext,
+    route: RouteDef,
+    { nth = 1, landed = false, error = new ApiError(0, 'network', 'Dropped') } = {},
+  ) {
     const send = ctx.api.call as unknown as (r: RouteDef, input: unknown) => Promise<unknown>;
     let asked = 0;
     const call = (async (r: RouteDef, input: unknown) => {
       if (r !== route || ++asked !== nth) return send(r, input);
       if (landed) await send(r, input);
-      throw new ApiError(0, 'network', 'Dropped');
+      throw error;
     }) as ClientContext['api']['call'];
     return { ctx: { ...ctx, api: { ...ctx.api, call } }, dropped: () => asked >= nth };
   }
@@ -583,9 +587,16 @@ describe('a follow that gets no answer', () => {
       alice.ctx,
       await sharing.planShareRotation(alice.ctx, { ...share, tick }),
     );
-    const { ctx } = dropping(olive.ctx, identityRoutes.rotations);
-    await expect(sharing.planShareRotation(ctx, share)).rejects.toMatchObject({ code: 'network' });
-    const { plan } = await sharing.planShareRotation(ctx, share);
+    // Nor for one the server refuses for now, on the chain or the contacts write.
+    for (const [route, error] of [
+      [identityRoutes.rotations, new ApiError(0, 'network', 'Dropped')],
+      [identityRoutes.rotations, new ApiError(500, 'internal', 'Failed')],
+      [contactsRoutes.putContacts, new ApiError(429, 'rate-limited', 'Too many')],
+    ] as const) {
+      const { ctx } = dropping(olive.ctx, route, { error });
+      await expect(sharing.planShareRotation(ctx, share)).rejects.toBe(error);
+    }
+    const { plan } = await sharing.planShareRotation(olive.ctx, share);
     expect(plan.removed).toEqual([]);
     expect(plan.remaining.map((r) => r.identity.id)).toContain(old.id);
   });

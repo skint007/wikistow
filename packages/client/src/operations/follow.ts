@@ -4,7 +4,7 @@
 // chain open what those people signed and sealed before, and count for
 // nothing else.
 import { identityRoutes, ownerRoutes, type IdentityId, type SpaceId } from '@wikistow/contracts';
-import { ApiError, noAnswer } from '../api/client.ts';
+import { ApiError, noAnswer, refusedForNow } from '../api/client.ts';
 import type { ContactsChange } from '../contacts.ts';
 import { CryptoError } from '../errors.ts';
 import { followedIn, type FollowedEntry } from '../followed.ts';
@@ -22,6 +22,10 @@ const drop = (ctx: ClientContext, change: ContactsChange) => {
 // be fetched), which leaves the key a key change.
 const notFollowed = (error: unknown) => error instanceof CryptoError || error instanceof ApiError;
 
+// Whether a failure says nothing of the key: no answer, or a refusal only
+// for now, as past a rate limit or from a server that failed.
+const unsaid = (error: unknown) => noAnswer(error) || refusedForNow(error);
+
 /**
  * Follow the rotations the directory shows in `entries` (section 8.4): for
  * each person pinned at a lower key version than the one listed, fetch the
@@ -31,10 +35,10 @@ const notFollowed = (error: unknown) => error instanceof CryptoError || error in
  * way leaves the key a key change, with today's warning. Returns whom it
  * followed. An agent follows nobody: its person's record does (section 9.3).
  *
- * A follow that got no answer (`noAnswer`) leaves the key a key change too,
- * for people only looked up, whose answer is there to show. With `answered`
- * it fails, as nothing is known yet: for what the next step accepts or
- * refuses by these keys, such as a space's owners, or whom a share keeps (#1724).
+ * A follow that got no answer, or a refusal only for now (`unsaid`), leaves
+ * the key a key change too, for a lookup, whose people are there to show.
+ * With `answered` it fails, as nothing is known yet: for a load that goes by
+ * these keys at once, as for a space's owners, or whom a share keeps (#1724).
  */
 export async function followRotations(
   ctx: ClientContext,
@@ -62,7 +66,7 @@ export async function followRotations(
         void follow.finally(() => running.delete(key)).catch(() => {});
       }
       const to = await follow.catch((error: unknown) => {
-        if (answered || !noAnswer(error)) throw error;
+        if (answered || !unsaid(error)) throw error;
         return null;
       });
       if (to) followed.push(to);
@@ -85,7 +89,7 @@ const following = (ctx: ClientContext) => {
 };
 
 // Follow one person from `pinned` to `listed`, if the chain checks out: the
-// key followed to, or null when it stays a key change. No answer fails it.
+// key followed to, or null when it stays a key change. One `unsaid` fails.
 async function followOne(
   ctx: ClientContext,
   pinned: PublicIdentity,
@@ -107,8 +111,8 @@ async function followOne(
     ctx.trust.addEarlierKeys(chain);
     return chain.last;
   } catch (error) {
-    // No answer says nothing of the key: the caller decides (`followRotations`).
-    if (!notFollowed(error) || noAnswer(error)) throw error;
+    // The caller decides what that means (`followRotations`).
+    if (!notFollowed(error) || unsaid(error)) throw error;
     return null;
   }
 }
