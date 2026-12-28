@@ -20,6 +20,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } fro
 import { useT } from '../../../i18n';
 import type { Found } from '../../find/match';
 import { textEdits } from '../../link-renames';
+import { placeIn, scrollFor, type EditorPlace } from '../place';
 import { lineBreakFor, type EditorSurfaceProps } from '../surface';
 import { referenceCompletions, wikilinkCompletions } from './completion';
 import { multipleCursors } from './cursors';
@@ -146,16 +147,11 @@ export default function CodeMirrorSurface({
         const editor = view.current;
         if (editor) replaceText(editor, markdown);
       },
-      focus(at) {
+      focus: () => view.current?.focus(),
+      place: (cursor = true) => view.current && placeOf(view.current, cursor),
+      show(place, focus) {
         const editor = view.current;
-        if (!editor) return;
-        editor.focus();
-        if (at === undefined) return;
-        // Each line break is one position, however many characters it's written as.
-        const { lineBreak } = editor.state;
-        const breaks = editor.state.sliceDoc().slice(0, at).split(lineBreak).length - 1;
-        const anchor = Math.min(at - breaks * (lineBreak.length - 1), editor.state.doc.length);
-        editor.dispatch({ selection: { anchor }, scrollIntoView: true });
+        if (editor) showAt(editor, place, focus);
       },
       insertCode(code) {
         const editor = view.current;
@@ -364,6 +360,99 @@ function targetRanges(event: InputEvent, view: EditorView): { from: number; to: 
   return ranges;
 }
 
+// Where an offset in `text` is in the editor: a position counts each line break once, however it's written.
+const positionsIn = (text: string, lineBreak: string) => (offset: number) =>
+  offset - (lineBreak.length - 1) * (text.slice(0, offset).split(lineBreak).length - 1);
+
+/** Where the person is in `editor`, their cursor included if `cursor` (`EditorSurfaceHandle.place`). */
+function placeOf(editor: EditorView, cursor: boolean): EditorPlace {
+  const { state } = editor;
+  const offset = (at: number) =>
+    at + (state.lineBreak.length - 1) * (state.doc.lineAt(at).number - 1);
+  const { anchor, head } = state.selection.main;
+  const box = editor.scrollDOM.getBoundingClientRect();
+  const topOf = (at: number) => {
+    const line = editor.coordsAtPos(at);
+    const seen = line && line.bottom > box.top && line.top < box.bottom;
+    return seen ? line.top - box.top : null;
+  };
+  const headTop = cursor ? topOf(head) : null;
+  // The first line in sight, or one with text soon below it that starts in
+  // sight: each editor breaks lines into rows of its own.
+  const { left } = editor.contentDOM.getBoundingClientRect();
+  const y = Math.max(box.top, editor.documentTop) + 2;
+  let first = headTop === null ? editor.posAtCoords({ x: left + 1, y }, false) : head;
+  if (headTop === null)
+    for (let { number } = state.doc.lineAt(first); number <= state.doc.lines; number++) {
+      const { from, text } = state.doc.line(number);
+      const top = editor.lineBlockAt(from).top + editor.documentTop - box.top;
+      if (top > box.height / 2) break;
+      if (top < 0 || text.trim() === '') continue;
+      first = from;
+      break;
+    }
+  return {
+    text: state.sliceDoc(),
+    selection: cursor ? { anchor: offset(anchor), head: offset(head) } : null,
+    look: { at: offset(first), top: Math.max(0, headTop ?? topOf(first) ?? 0) },
+    inSight: headTop !== null,
+  };
+}
+
+// CodeMirror guesses the heights of lines it hasn't drawn, and hears of a new
+// width a frame after it: a line is scrolled to until it has stayed where
+// it's to be for this many frames, for at most so many.
+const STILL_FRAMES = 3;
+const MOST_FRAMES = 20;
+
+// What the person does that scrolling to a line gives way to.
+const TAKES_OVER = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+
+/** Scroll `editor` so the line at `pos` is `top` below its top, or as near as it can be. */
+function scrollToLine(editor: EditorView, pos: number, top: number) {
+  const { scrollDOM } = editor;
+  const over = new AbortController();
+  for (const type of TAKES_OVER)
+    editor.dom.addEventListener(type, () => over.abort(), { signal: over.signal, passive: true });
+  const step = (frames: number, still: number) => {
+    const { doc } = editor.state;
+    if (over.signal.aborted || !editor.dom.isConnected || pos > doc.length) return over.abort();
+    // Measured now (`coordsAtPos` does what's asked for): after, it would scroll by what's new to it.
+    editor.requestMeasure();
+    const there = editor.coordsAtPos(pos);
+    const was = scrollDOM.scrollTop;
+    if (there)
+      scrollDOM.scrollTop += scrollFor(
+        scrollDOM.getBoundingClientRect(),
+        there.top,
+        there.bottom - there.top,
+        top,
+      );
+    // Not drawn: about where it is, for the lines there to be drawn.
+    else scrollDOM.scrollTop = editor.lineBlockAt(pos).top + editor.documentPadding.top - top;
+    const stays = there && Math.abs(scrollDOM.scrollTop - was) < 1 ? still + 1 : 0;
+    if (stays >= STILL_FRAMES || frames === 0) return over.abort();
+    requestAnimationFrame(() => step(frames - 1, stays));
+  };
+  step(MOST_FRAMES, 0);
+}
+
+/** Show `editor` where `place` says (`EditorSurfaceHandle.show`). */
+function showAt(editor: EditorView, place: EditorPlace, focus: () => boolean) {
+  const { state } = editor;
+  const text = state.sliceDoc();
+  const { selection, look } = placeIn(place, text);
+  const position = positionsIn(text, state.lineBreak);
+  const at = (offset: number) => Math.max(0, Math.min(position(offset), state.doc.length));
+  if (selection)
+    editor.dispatch({
+      selection: { anchor: at(selection.anchor), head: at(selection.head) },
+      scrollIntoView: !look,
+    });
+  if (focus()) editor.focus();
+  if (look) scrollToLine(editor, at(look.at), look.top);
+}
+
 /**
  * Show `markdown` in `editor` by changing only what differs, one change per
  * link a save renamed (`textEdits`), so the cursor, and the person's undo
@@ -373,9 +462,7 @@ function replaceText(editor: EditorView, markdown: string) {
   const { state } = editor;
   const { lineBreak } = state;
   const now = state.sliceDoc();
-  // A position counts each line break once, however it's written.
-  const position = (offset: number) =>
-    offset - (lineBreak.length - 1) * (now.slice(0, offset).split(lineBreak).length - 1);
+  const position = positionsIn(now, lineBreak);
   // Whether `offset` is inside a CRLF line break, which no edit may start or end in.
   const splits = (offset: number) =>
     lineBreak === '\r\n' && offset > 0 && now.slice(offset - 1, offset + 1) === lineBreak;

@@ -471,7 +471,7 @@ class PlaceBookmark implements SelectionBookmark {
 }
 
 /** A cursor at `at`, or in the nearest text (`textNear`); with none on the page, between blocks (`TextlessPlace`). */
-function placeAt(doc: Node, at: number): Selection {
+export function placeAt(doc: Node, at: number): Selection {
   const near = textNear(doc, at);
   return near === null ? new TextlessPlace(doc.resolve(at)) : TextSelection.create(doc, near);
 }

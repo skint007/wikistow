@@ -2,7 +2,7 @@ import { ParserReady, parserCtx, remarkCtx, schemaCtx } from '@milkdown/kit/core
 import type { MilkdownPlugin } from '@milkdown/kit/ctx';
 import type { Node, Schema } from '@milkdown/kit/prose/model';
 import { ParserState, type MarkdownNode, type RemarkParser } from '@milkdown/kit/transformer';
-import type { Parent, Root } from 'mdast';
+import type { Parent, Root, RootContent } from 'mdast';
 
 // Where each top-level block of a document was read from (ADR 0015
 // decision 3, step 2), so a block nobody edited is written back as its
@@ -33,6 +33,31 @@ const read = new WeakMap<Node, readonly (Span | null)[]>();
  * the parser filled with an empty paragraph.
  */
 export const spansOf = (doc: Node): readonly (Span | null)[] | null => read.get(doc) ?? null;
+
+// Where each block and inline node a parser made, but text, is in the LF
+// text it was read from, for places in it (`Places`).
+const nodes = new WeakMap<Node, Span>();
+
+/** Where `node`, as a parser that notes spans made it, is in the text it was read from. */
+export const nodeSpan = (node: Node): Span | null => nodes.get(node) ?? null;
+
+/** Have `state` note where each node it makes is in the text read (`nodeSpan`). */
+function noting(state: ParserState) {
+  const { next } = state;
+  state.next = (read = []) => {
+    for (const child of [read].flat()) {
+      const content = state.top()?.content;
+      const before = content?.length ?? 0;
+      next(child);
+      const { start, end } = (child as Partial<RootContent>).position ?? {};
+      const made = content?.length === before + 1 ? content[before] : undefined;
+      if (!made || made.isText || start?.offset === undefined || end?.offset === undefined)
+        continue;
+      nodes.set(made, { from: start.offset, to: end.offset });
+    }
+    return state;
+  };
+}
 
 // Where the line `at` is on starts, if only spaces and tabs are before it
 // there, else `at`: a block's place starts after the spaces it's indented
@@ -82,6 +107,7 @@ function reading(schema: Schema, remark: RemarkParser) {
     const tree = remark.runSync(remark.parse(markdown), markdown) as Root;
     keepEndSpaces(tree, markdown);
     const state = new ParserState(schema);
+    noting(state);
     // As the document's own runner does (`injectRoot`), a child at a time.
     state.openNode(schema.topNodeType);
     const spans: (Span | null)[] = [];

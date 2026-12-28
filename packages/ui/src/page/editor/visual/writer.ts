@@ -1,10 +1,10 @@
 import type { Node } from '@milkdown/kit/prose/model';
-import { Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { writingLiterals, type Transformer } from './config';
 import { ending, endsInLine, shownOf, withLf, writesAsShown } from './fidelity';
 import type { Run } from './blocks';
-import { rawPlace, type Source, type Span } from './sources';
+import { Places, type PlacedBlocks } from './places';
+import type { Source, Span } from './sources';
 import type { LineBreak } from '../surface';
 
 /** A document as Markdown, and whether that reads back as the document. */
@@ -114,10 +114,6 @@ const sizeOf = (nodes: readonly Node[]) => nodes.reduce((sum, node) => sum + nod
 // break added, and they can be told apart, even one written as nothing.
 const MARK = '';
 const AROUND = /^\n\n([^]*)\n\n$/;
-
-// Where `caret` puts the cursor, written: another private-use character,
-// which no writing escapes.
-const CARET = '';
 
 // Units kept for each block they start with.
 const KEPT = 4;
@@ -378,89 +374,31 @@ export class Writer {
   }
 
   /**
-   * Where `pos` in `doc` is in its `page`, or null if that can't be told,
-   * as before `prepare` is done with it.
+   * Places in `doc` and in its `page`, each as the other, doing now whatever
+   * `prepare` hasn't.
    */
-  caret(doc: Node, pos: number, final = true): number | null {
-    if (!this.ready(doc)) return null;
+  places(doc: Node, final = true): Places {
     const { laid, page } = this.#composed(doc, final);
-    // Written whole, as no block alone would read as it shows.
-    if (laid.length === 0 && page !== '') return null;
-    const { runs, units } = this.#progressOf(doc);
-    const lineBreak = this.#lineBreak;
-    let start = 0;
-    let at = 0;
-    let next = 0;
+    const { runs } = this.#progressOf(doc);
+    const blocks: PlacedBlocks[] = [];
+    let [pos, next] = [0, 0];
     for (const [i, nodes] of runs.entries()) {
-      const unit = units[i];
       const place = laid[next]?.run === i ? laid[next++] : undefined;
-      if (typeof unit?.markdown !== 'string') return null;
-      if (place) at = place.from;
-      const size = sizeOf(nodes);
-      if (pos <= start + size) {
-        if (!place) return at;
-        const within = this.#within(unit, nodes, pos - start);
-        if (within === null) return place.from;
-        const raw = unit.sourced
-          ? rawPlace(unit.sourced.raw, within)
-          : within +
-            (lineBreak.length - 1) * (unit.markdown.slice(0, within).split('\n').length - 1);
-        return Math.min(place.from + raw, place.to);
-      }
-      if (place) at = place.to;
-      start += size;
+      if (place) blocks.push({ nodes, pos, from: place.from, to: place.to });
+      pos += sizeOf(nodes);
     }
-    return Math.min(at, page.length);
+    // Written whole, as no block alone would read as it shows.
+    if (laid.length === 0 && page !== '')
+      blocks.push({ nodes: doc.content.content, pos: 0, from: 0, to: page.length });
+    return new Places(page, blocks, { parse: this.#parse, atom: (node) => this.#atom(node) });
   }
 
-  // Where `pos`, in `nodes` as a document of their own, is in `unit`'s
-  // Markdown: as written again with the cursor in it; for a unit as its
-  // source, just after the text before it there, found in turn.
-  #within(unit: Unit, nodes: readonly Node[], pos: number): number | null {
-    const markdown = unit.markdown ?? '';
-    const marked = new Transform(this.#doc([nodes]));
-    const at = pos + (marked.doc.firstChild?.nodeSize ?? 0);
-    if (unit.sourced) {
-      // Its text before the cursor, each atom as the editor writes it, which
-      // is most often as the page did.
-      const start = marked.doc.firstChild?.nodeSize ?? 0;
-      const pieces: { text: string; atom: boolean }[] = [];
-      marked.doc.nodesBetween(start, at, (node, from) => {
-        if (node.isText)
-          pieces.push({
-            text: (node.text ?? '').slice(Math.max(0, start - from), at - from),
-            atom: false,
-          });
-        else if (node.isInline && node.isLeaf) pieces.push({ text: this.#atom(node), atom: true });
-      });
-      // A link's address and title show nothing: no text is found in them.
-      const shown = markdown.replace(/\]\([^)]*\)/g, (link) => `]${' '.repeat(link.length - 1)}`);
-      let found = 0;
-      for (const { text, atom } of pieces) {
-        if (atom) {
-          const next = text.trim() ? markdown.indexOf(text, found) : -1;
-          if (next >= 0) found = next + text.length;
-          continue;
-        }
-        for (const char of text) {
-          if (/\s/.test(char)) continue;
-          const next = shown.indexOf(char, found);
-          if (next < 0) return found;
-          found = next + char.length;
-        }
-      }
-      return found;
-    }
-    try {
-      marked.replaceWith(at, at, marked.doc.type.schema.text(CARET));
-    } catch {
-      return null;
-    }
-    // Without the paragraphs around it, written again with the cursor in it.
-    const blocks = marked.doc.content.content.slice(1, -1);
-    const [written] = this.#alone([blocks], unit.literals) ?? [];
-    const caret = written?.indexOf(CARET) ?? 0;
-    return Math.max(0, Math.min(caret, markdown.length));
+  /**
+   * Where `pos` in `doc` is in its `page`, or null if that can't be told
+   * yet, as before `prepare` is done with it.
+   */
+  caret(doc: Node, pos: number, final = true): number | null {
+    return this.ready(doc) ? this.places(doc, final).toText(pos) : null;
   }
 
   // `atom`, an inline node not text, as the editor writes it alone.
