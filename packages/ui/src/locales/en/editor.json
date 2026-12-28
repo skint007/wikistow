@@ -394,6 +394,11 @@
     "apply": "Apply",
     "reviewDraft": "Review merged draft",
     "save": "Save merged draft",
+    "tooManyFiles": {
+      "cancel": "Both versions together have {{files, number}} files, and a page can have at most {{max, number}}, so they can’t be merged yet. Cancel, remove files that both versions have, and the links to them, from your version, then choose Merge… again.",
+      "back": "As merged, the page would have {{files, number}} files, and a page can have at most {{max, number}}. Go back and leave out links to files that either version removed.",
+      "askAgain": "As merged, the page would have {{files, number}} files, and a page can have at most {{max, number}}. Cancel, then ask for the edit again."
+    },
     "back": "Back",
     "overlapUnfit": "This didn’t fit where it went.",
     "livePage": "The live page",

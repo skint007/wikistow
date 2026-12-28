@@ -406,6 +406,11 @@
     "apply": "Appliquer",
     "reviewDraft": "Vérifier le brouillon fusionné",
     "save": "Enregistrer le brouillon fusionné",
+    "tooManyFiles": {
+      "cancel": "Ensemble, les deux versions ont {{files, number}} fichiers, et une page peut en avoir {{max, number}} au maximum : elles ne peuvent donc pas encore être fusionnées. Annulez, retirez de votre version des fichiers que les deux versions ont, ainsi que leurs liens, puis choisissez à nouveau « Fusionner… ».",
+      "back": "Avec cette fusion, la page aurait {{files, number}} fichiers, et une page peut en avoir {{max, number}} au maximum. Revenez en arrière et laissez de côté les liens vers des fichiers que l’une des versions a retirés.",
+      "askAgain": "Avec cette fusion, la page aurait {{files, number}} fichiers, et une page peut en avoir {{max, number}} au maximum. Annulez, puis redemandez la modification."
+    },
     "back": "Retour",
     "overlapUnfit": "Ceci ne tenait pas là où il allait.",
     "livePage": "La page en direct",

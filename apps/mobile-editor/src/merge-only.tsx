@@ -51,15 +51,7 @@ export function MergeOnly({ message }: { message: MergeOnlyMessage }) {
         yours={{ kind: 'assistant', name: message.assistant }}
         pictures={{ url: (ref) => imageUrl(ref.id), attachments: message.attachments }}
         onCancel={() => send({ type: 'mergeCancelled', why: null })}
-        onSave={(payload) => {
-          // Both versions' files together may be more than one may list,
-          // and the merge view can't take a file out: it can't be saved here.
-          if (payload.attachments.length > message.maxFiles) {
-            send({ type: 'mergeRefused', why: 'tooMany' });
-            return;
-          }
-          send({ type: 'merged', payload });
-        }}
+        onSave={(payload) => send({ type: 'merged', payload })}
       />
     </main>
   );

@@ -525,9 +525,40 @@ function mergedAttachments(
   markdown: string,
   extensions: PagePayload['extensions'],
 ): AttachmentRef[] {
+  return attachmentsNamedBy(plan, `${markdown}\u0000${JSON.stringify(extensions)}`);
+}
+
+/**
+ * The fewest files `merge` can keep, whatever is chosen: those neither side
+ * removed, and one a side did that what merged on its own still names. More
+ * than a version may list, and no choice makes it one that can be saved
+ * (#1291).
+ */
+export function fewestFiles({ plan }: Merge): number {
+  const body = plan.body.segments.map((segment, index) =>
+    segment.taken && !plan.unfit.has(index) ? text(segment.taken) : '',
+  );
+  const fields = [plan.cover.banner, plan.cover.icon, ...plan.data.values()].flatMap((field) =>
+    'taken' in field ? [field.taken] : [],
+  );
+  return attachmentsNamedBy(
+    plan,
+    `${settledFrontmatter(plan)}${body.join('')}${JSON.stringify(fields)}`,
+  ).length;
+}
+
+// The front matter that merged on its own, with nothing at the keys to choose at.
+function settledFrontmatter({ frontmatter, frontmatterFits }: Plan): string {
+  if (!frontmatterFits) return '';
+  if (frontmatter.kind === 'whole') return frontmatter.taken ?? '';
+  const empty = frontmatter.keys.map(({ key }) => [key, { edit: '' }] as const);
+  const written = writeFrontmatter(frontmatter, new Map(empty));
+  return written.ok ? (written.frontmatter ?? '') : '';
+}
+
+function attachmentsNamedBy(plan: Plan, named: string): AttachmentRef[] {
   const ids = (payload: PagePayload) => new Set(payload.attachments.map((ref) => ref.id));
   const [base, yours, theirs] = [ids(plan.base), ids(plan.yours), ids(plan.theirs)];
-  const named = `${markdown}\u0000${JSON.stringify(extensions)}`;
   const candidates = [
     ...plan.theirs.attachments,
     ...plan.yours.attachments.filter((ref) => !theirs.has(ref.id)),

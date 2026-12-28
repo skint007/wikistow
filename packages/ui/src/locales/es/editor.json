@@ -406,6 +406,11 @@
     "apply": "Aplicar",
     "reviewDraft": "Revisar el borrador combinado",
     "save": "Guardar el borrador combinado",
+    "tooManyFiles": {
+      "cancel": "Las dos versiones juntas tienen {{files, number}} archivos y una página puede tener {{max, number}} como máximo, así que todavía no se pueden combinar. Cancela, quita de tu versión archivos que tengan las dos versiones, junto con sus enlaces, y elige de nuevo «Combinar…».",
+      "back": "Con esta combinación, la página tendría {{files, number}} archivos y una página puede tener {{max, number}} como máximo. Vuelve atrás y deja fuera los enlaces a archivos que alguna de las versiones haya quitado.",
+      "askAgain": "Con esta combinación, la página tendría {{files, number}} archivos y una página puede tener {{max, number}} como máximo. Cancela y vuelve a pedir la edición."
+    },
     "back": "Atrás",
     "overlapUnfit": "Esto no encajó donde iba.",
     "livePage": "La página en directo",
