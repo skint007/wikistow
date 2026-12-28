@@ -135,6 +135,35 @@ describe('the vault', () => {
     expect(await rejection(unlock(PASSPHRASE))).toBe('decrypt-failed');
   });
 
+  // As Android's HTTP client does when the connection drops before any answer (#1774).
+  it('is changed though the change was sent twice, and only the second was answered', async () => {
+    const alice = await personWithVault(t);
+    const answers: number[] = [];
+    const api = createApiClient({
+      fetch: async (url, init) => {
+        const twice = url === '/api/vault' && init.method === 'PUT';
+        if (twice) answers.push((await alice.browser.fetch(url, init)).status);
+        const res = await alice.browser.fetch(url, init);
+        if (twice) answers.push(res.status);
+        return res;
+      },
+    });
+    const changed = await changeVaultPassphrase({
+      api,
+      crypto: inlineVaultCrypto,
+      vault: alice.vault,
+      passphrase: 'a passphrase sent twice',
+      kdf: FAST_KDF,
+    });
+    expect(answers).toEqual([200, 409]);
+    expect(changed).toEqual(await alice.api.call(vaultRoutes.getVault));
+    await openVault({
+      api,
+      crypto: inlineVaultCrypto,
+      secret: { kind: 'passphrase', passphrase: 'a passphrase sent twice' },
+    });
+  });
+
   it('signs out every other session when its passphrase changes, and keeps this one', async () => {
     const alice = await personWithVault(t);
     const other = new Browser(t.app);

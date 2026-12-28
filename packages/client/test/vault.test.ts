@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   AccountId,
   aeadEncrypt,
+  ApiError,
   changeVaultPassphrase,
   newId,
   type ApiClient,
@@ -19,6 +20,7 @@ import {
   keptUnlock,
   memoryKeptStore,
   openVault,
+  outcomeUnknown,
   ServedVaultWrapper,
   toBase64,
   UNLOCKED_FORMATS,
@@ -414,5 +416,82 @@ describe('changing the passphrase', () => {
       secret: { kind: 'passphrase', passphrase: 'the second passphrase' },
     });
     expect(opened.identity.public).toEqual(identity.public);
+  });
+
+  // Android's HTTP client sends a request again when its connection dropped
+  // before any answer, and a proxy may too: the second is refused, as the
+  // first moved the version (#1774).
+  describe('refused as the vault moved', () => {
+    const accountId = newId(AccountId);
+    const identity = generateIdentity({ id: newId(IdentityId), kind: 'human' });
+    const made = createVault({ accountId, identity, passphrase: 'the first one', kdf: FAST_KDF });
+    type Stored = { wrapper: ServedVaultWrapper; version: number };
+    const stale = () => new ApiError(409, 'stale-vault-version', 'Stale vault version');
+    const elsewhere = (from: VaultWrapper) =>
+      changePassphrase({
+        vault: made.vault,
+        wrapper: from,
+        passphrase: 'one from another device',
+        kdf: FAST_KDF,
+      });
+
+    /** A server whose answer to the change is a refusal, with `after` its vault by then. */
+    const changing = (after: (sent: VaultWrapper) => Stored | ApiError) => {
+      let stored: Stored | ApiError = { wrapper: made.wrapper, version: 1 };
+      let sent: VaultWrapper | undefined;
+      const api = {
+        call: async (route: { method: string }, input?: { body?: { wrapper: VaultWrapper } }) => {
+          if (route.method === 'GET') {
+            if (stored instanceof ApiError) throw stored;
+            return stored;
+          }
+          sent = input!.body!.wrapper;
+          stored = after(sent);
+          throw stale();
+        },
+      } as unknown as ApiClient;
+      const change = changeVaultPassphrase({
+        api,
+        crypto: inlineVaultCrypto,
+        vault: made.vault,
+        passphrase: 'the second one',
+        kdf: FAST_KDF,
+      });
+      return { change, sent: () => sent! };
+    };
+
+    it('is changed when the vault holds the very wrapper sent', async () => {
+      // Its keys in another order, as the database gives them back.
+      const { change, sent } = changing((wrapper) => ({
+        wrapper: Object.fromEntries(Object.entries(wrapper).toReversed()) as VaultWrapper,
+        version: 2,
+      }));
+      expect(await change).toEqual({ wrapper: sent(), version: 2 });
+    });
+
+    it('didn’t change when the vault holds another wrapper', async () => {
+      const changes: ((sent: VaultWrapper) => Stored)[] = [
+        // Another device's passphrase, in place of this one or over it.
+        () => ({ wrapper: elsewhere(made.wrapper), version: 2 }),
+        (sent) => ({ wrapper: elsewhere(sent), version: 3 }),
+        // Keys replaced with a newer app.
+        () => ({ wrapper: { format: 3 }, version: 2 }),
+      ];
+      for (const after of changes)
+        await expect(changing(after).change).rejects.toMatchObject({ code: 'stale-vault-version' });
+    });
+
+    it('can’t be told when the vault can’t be read, whatever the reason', async () => {
+      for (const failure of [
+        new ApiError(0, 'network', 'No answer'),
+        new ApiError(500, 'internal', 'Failed'),
+        new ApiError(429, 'rate-limited', 'Later'),
+        // Signed out since: by whom, and whether this change came first, isn't known.
+        new ApiError(401, 'unauthenticated', 'Signed out'),
+      ]) {
+        const error = await changing(() => failure).change.catch((caught: unknown) => caught);
+        expect(outcomeUnknown(error)).toBe(true);
+      }
+    });
   });
 });

@@ -118,11 +118,13 @@ export function ChangePassphrase() {
   );
 }
 
+const vaultMoved = (caught: unknown) =>
+  caught instanceof ApiError && caught.code === 'stale-vault-version';
+
 /** What a failed change says. Nothing changed in any of these. */
 function failure(t: TFunction<'settings'>, caught: unknown): string {
   if (caught instanceof Refused) return caught.message;
-  if (caught instanceof ApiError && caught.code === 'stale-vault-version')
-    return t('vault.passphrase.stale');
+  if (vaultMoved(caught)) return t('vault.passphrase.stale');
   // As a change made on another device does to this one.
   if (caught instanceof ApiError && caught.status === 401) return t('vault.passphrase.signedOut');
   return vaultMessage(caught);
@@ -168,6 +170,7 @@ function PassphraseForm() {
     if ('error' in passphrase) throw new Refused(passphrase.error);
     // Whether the change itself went out, rather than only the read before it.
     let sent = false;
+    let refused = () => {};
     const tracked: ApiClient = {
       ...api,
       call: ((route, input) => {
@@ -175,9 +178,12 @@ function PassphraseForm() {
         sent = true;
         const write = passphraseOutcome.writing(accountId);
         written(write.over);
+        refused = write.refused;
         return api.call(route, input as never).catch((caught: unknown) => {
           // Refused, it changed nothing: a lock needn't wait on, as for a recent sign-in asked for now.
-          if (!outcomeUnknown(caught)) write.refused();
+          // But a vault that moved may have moved by this very change, sent twice on its way:
+          // `changeVaultPassphrase` reads it to tell (#1774).
+          if (!outcomeUnknown(caught) && !vaultMoved(caught)) write.refused();
           throw caught;
         });
       }) as ApiClient['call'],
@@ -197,7 +203,10 @@ function PassphraseForm() {
       // Offline, an unlock takes the wrapper kept here, which is the old one,
       // so locking to find out could lock the person out: sending it again
       // once back online is safe, whichever way it went.
-      if (!sent || !outcomeUnknown(caught)) throw caught;
+      if (!sent || !outcomeUnknown(caught)) {
+        refused();
+        throw caught;
+      }
       passphraseOutcome.landed(accountId, 'unknown');
       const forgot =
         !desktop &&
