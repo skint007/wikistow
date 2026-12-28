@@ -184,8 +184,10 @@ export async function reloadForNewVersion(reload = () => location.reload()): Pro
   if (state.step === 'saving') return;
   // It shows even if it was put off: this answers what the person just pressed.
   set({ step: 'saving', putOff: false });
+  const open = vaultStore.epoch();
   const saved = await saveAll().catch(() => false);
-  if (!saved) return set({ step: 'unsaved' });
+  // Locked meanwhile, what wasn't saved went with the vault: there is nothing left to finish.
+  if (!saved) return set({ step: vaultStore.epoch() === open ? 'unsaved' : 'idle' });
   set({ step: 'idle' });
   reload();
 }

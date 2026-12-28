@@ -303,6 +303,8 @@ function SpaceTiles({
       await saving;
     } catch {
       queryClient.setQueryData(query.queryKey, before);
+      // The phone drawer would cover the notice.
+      onNavigate?.();
       showNotice({ ctx: vault.ctx, message: t('rail.orderFailed'), failed: true });
       void queryClient.invalidateQueries({ queryKey: query.queryKey });
     }

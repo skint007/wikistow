@@ -327,6 +327,17 @@ it('takes back why it didn’t reload once the vault locks', async () => {
   expect(newVersionStore.get().step).toBe('unsaved');
   vaultStore.lock();
   expect(newVersionStore.get()).toMatchObject({ ready: true, step: 'idle' });
+  // Nor does one that was still saving as it locked say so after.
+  const saved = Promise.withResolvers<boolean>();
+  guard(() => saved.promise);
+  const reload = vi.fn();
+  const done = reloadForNewVersion(reload);
+  await settled();
+  vaultStore.lock();
+  saved.resolve(false);
+  await done;
+  expect(newVersionStore.get().step).toBe('idle');
+  expect(reload).not.toHaveBeenCalled();
 });
 
 it('stays when a message it waited for didn’t go', async () => {
