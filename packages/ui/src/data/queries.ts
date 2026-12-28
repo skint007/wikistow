@@ -502,9 +502,9 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
   queryOptions({
     queryKey: searchIndexKey,
     queryFn: async ({ signal }) => {
-      // Until a session opened offline is confirmed, it goes by what's kept,
-      // as offline: one by an older contacts record leaves pages out (#1560).
-      const live = () => connection.get().online && !ctx.unconfirmed;
+      // One by a contacts record out of date leaves others' pages out: it goes
+      // by what's kept, as offline, until the session is confirmed (#1560).
+      const live = () => connection.get().online && !ctx.trust.byOwnOnly;
       const shown = queryClient.getQueryData<searchOperations.PageIndex>(searchIndexKey);
       // Offline, one built from what's kept stays as it is until the server
       // answers, but for drafts saved on this device, which go in as written

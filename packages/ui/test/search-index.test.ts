@@ -2,7 +2,9 @@ import {
   FolderId,
   PageId,
   RevisionId,
+  InstallationId,
   SpaceId,
+  TrustStore,
   type ClientContext,
   type IndexedText,
   type searchOperations,
@@ -183,7 +185,8 @@ async function shownIndex(
   const revisions = { generation: 0 };
   // What sealing checks of a session: its cache, cleared at a lock or access change.
   const keptContent = drafts.length > 0 ? { queue: { drafts: async () => drafts } } : undefined;
-  const ctx = { revisions, keptContent, ...given } as unknown as ClientContext;
+  const trust = new TrustStore(InstallationId.parse('test'));
+  const ctx = { revisions, keptContent, trust, ...given } as unknown as ClientContext;
   const options = searchIndexQuery(ctx, queryClient);
   const stop = new QueryObserver(queryClient, options).subscribe(() => {});
   await settled();
@@ -217,9 +220,11 @@ describe('the index’s query', () => {
     stop();
   });
 
-  it('goes by what’s kept, and keeps nothing, till a session opened offline is confirmed (#1560)', async () => {
+  it('goes by what’s kept, and keeps nothing, while the contacts kept are out of date (#1560)', async () => {
+    const outdated = new TrustStore(InstallationId.parse('test'));
+    outdated.goByOwn([]);
     const { queryClient, options, stop, ctx } = await shownIndex([], {
-      unconfirmed: { vaultVersion: 1 },
+      trust: outdated,
     });
     expect(client.built).toEqual(['kept']);
     const index = queryClient.getQueryData<searchOperations.PageIndex>(options.queryKey)!;
@@ -228,7 +233,8 @@ describe('the index’s query', () => {
     await queryClient.refetchQueries({ queryKey: options.queryKey });
     expect(client.updates).toEqual([]);
     expect(builtFromKept(index)).toBe(true);
-    delete ctx.unconfirmed;
+    // Confirmed: a store by the record served.
+    ctx.trust = new TrustStore(InstallationId.parse('test'));
     searchIndexChanged(queryClient);
     await gathered();
     expect(client.updates).toHaveLength(1);

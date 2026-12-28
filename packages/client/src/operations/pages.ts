@@ -609,6 +609,8 @@ export async function fetchRevisions(
             revisionId,
             ...expected,
           });
+          // Online, but not confirmed yet: by a record that may be out of date too (#1560).
+          stillHeld(opened);
           ctx.revisions.put(opened, generation);
           // A kept version opened fresh, say after a move, is kept as it opens now.
           if (fresh) void ctx.keptContent?.refreshVersion(opened).catch(() => {});

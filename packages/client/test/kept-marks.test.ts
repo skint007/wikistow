@@ -33,13 +33,13 @@ const who = { identity, installationId };
 function browser() {
   let kept: Uint8Array | null = null;
   let turn = Promise.resolve();
-  const listeners = new Set<{ from: number; listener: () => void }>();
+  const listeners = new Set<{ from: number; listener: (accepted?: number) => void }>();
   let tabs = 0;
   const tab = (): KeptFile => {
     const me = ++tabs;
     const channel: MarksChannel = {
-      post: () => {
-        for (const { from, listener } of listeners) if (from !== me) listener();
+      post: (accepted) => {
+        for (const { from, listener } of listeners) if (from !== me) listener(accepted);
       },
       listen: (listener) => {
         const entry = { from: me, listener };
@@ -545,7 +545,10 @@ describe('a contacts record the device couldn’t keep (#1560)', () => {
     Object.assign(store.unlock, { write: whileRoom(store.unlock.write) });
     const open = () => KeptMarks.open(kept, { ...who, store });
     // Another tab of the same browser, which hears of the first's writes.
-    const tab = () => KeptMarks.open(shared.tab(), { ...who, store });
+    const tab = () => {
+      const other = shared.tab();
+      return KeptMarks.open({ ...other, write: whileRoom(other.write) }, { ...who, store });
+    };
     // What an offline unlock would go by: the version kept, and whether it is current.
     const unlock = async () => {
       const marks = await open();
@@ -643,6 +646,50 @@ describe('a contacts record the device couldn’t keep (#1560)', () => {
     await vi.advanceTimersByTimeAsync(KEEP_CONTACTS_AGAIN_MS);
     expect(await unlock()).toEqual({ version: 2, outOfDate: true });
     two.close();
+  });
+
+  it('is not noted from another tab’s older one, kept only once there is room again', async () => {
+    vi.useFakeTimers();
+    const { state, open, tab, unlock } = device();
+    const [one, two] = [await open(), await tab()];
+    one.keepContacts(record(1));
+    two.keepContacts(record(1));
+    await turns();
+    state.full = true;
+    two.keepContacts(record(2));
+    await turns();
+    // Declined in the first tab, which closes with it unkept.
+    one.keepContacts(record(3));
+    await turns();
+    one.close();
+    state.full = false;
+    await vi.advanceTimersByTimeAsync(KEEP_CONTACTS_AGAIN_MS * 2);
+    expect((await unlock()).outOfDate).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    // Once it takes a newer one itself, it is noted.
+    two.keepContacts(record(4));
+    await turns();
+    expect(await unlock()).toEqual({ version: 4, outOfDate: false });
+    two.close();
+  });
+
+  it('has a note an older tab’s write left taken back at the next try', async () => {
+    vi.useFakeTimers();
+    const { state, store, open, unlock } = device();
+    const marks = await open();
+    marks.keepContacts(record(1));
+    await turns();
+    state.full = true;
+    marks.keepContacts(record(2));
+    await turns();
+    // As by a tab already writing its note as this one accepted its record.
+    state.full = false;
+    await keptUnlock(store).keepContactsNote(1);
+    state.full = true;
+    expect(await unlock()).toEqual({ version: 1, outOfDate: false });
+    await vi.advanceTimersByTimeAsync(KEEP_CONTACTS_AGAIN_MS);
+    expect(await unlock()).toEqual({ version: 1, outOfDate: true });
+    marks.close();
   });
 
   it('keeps its note through a mark an older tab writes after the server was restored', async () => {
