@@ -25,10 +25,13 @@ const kept = (text: string): Kept => ({ text, title: null, places: [] });
 function editor(
   state: {
     unsaved?: boolean;
-    expired?: boolean;
+    /** What its save does, refused as the session ended (`signedOut`). */
+    refused?: () => void;
     text?: string | null;
     pageId?: string;
     settling?: Promise<void>;
+    /** What its page takes to say its text, as it is kept. */
+    reading?: Promise<void>;
   } = {},
 ) {
   const calls: string[] = [];
@@ -37,13 +40,14 @@ function editor(
     settle: async () => {
       calls.push('settle');
       await state.settling;
+      state.refused?.();
     },
     unsaved: () => state.unsaved ?? false,
-    expired: () => state.expired ?? false,
     close: () => void calls.push('close'),
     resume: () => void calls.push('resume'),
     capture: async () => {
       calls.push('capture');
+      await state.reading;
       return state.text ? kept(state.text) : null;
     },
   };
@@ -116,12 +120,70 @@ describe('what lock and sign-out do with an open editor', () => {
     under.closing();
   });
 
-  it('leaves the choice to the server’s sign-out once the session ended', async () => {
-    const { closing } = editor({ unsaved: true, expired: true });
-    let asked = false;
-    expect(await settleEdits(still, async () => (asked = true))).toBe(false);
-    expect(asked).toBe(false);
+  it('leaves the choice to the server’s sign-out once that began, as the save was refused', async () => {
+    const { calls, closing } = editor({
+      unsaved: true,
+      text: '# Typed',
+      refused: () => void rescueEdits(),
+    });
+    const ask = vi.fn(async () => true);
+    expect(await settleEdits(still, ask)).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+    expect(calls).not.toContain('resume');
+    expect(rescuedTexts()).toEqual([kept('# Typed')]);
+    dismissRescued();
     closing();
+  });
+
+  it('has a lock nobody asked for wait while the server’s sign-out reads the text', async () => {
+    let said = () => {};
+    const reading = new Promise<void>((resolve) => (said = resolve));
+    const { calls, closing } = editor({
+      text: '# Typed',
+      reading,
+      refused: () => void rescueEdits(),
+    });
+    let locked = false;
+    const locking = keepEditsBeforeLock(still).then(() => (locked = true));
+    await vi.waitFor(() => expect(calls).toContain('capture'));
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    expect(locked).toBe(false);
+    said();
+    await locking;
+    expect(rescuedTexts()).toEqual([kept('# Typed')]);
+    dismissRescued();
+    closing();
+  });
+
+  describe('a save refused as the session was replaced, and no sign-out after it (#1707)', () => {
+    /** The account screen asks the server again, and hears nothing. */
+    const refused = () => {};
+
+    it('locks or signs out once all is saved, asking nothing', async () => {
+      const { calls, closing } = editor({ refused });
+      const ask = vi.fn(async () => true);
+      expect(await settleEdits(still, ask)).toBe(true);
+      expect(ask).not.toHaveBeenCalled();
+      expect(calls).toEqual(['settle']);
+      closing();
+    });
+
+    it('asks of what isn’t saved, and lets the editor go on if the person stays', async () => {
+      const { calls, closing } = editor({ unsaved: true, refused });
+      const ask = vi.fn(async () => false);
+      expect(await settleEdits(still, ask)).toBe(false);
+      expect(ask).toHaveBeenCalledOnce();
+      expect(calls).toEqual(['settle', 'resume']);
+      closing();
+    });
+
+    it('keeps the text at a lock nobody asked for', async () => {
+      const { closing } = editor({ unsaved: true, text: '# Typed', refused });
+      await keepEditsBeforeLock(still);
+      expect(rescuedTexts()).toEqual([kept('# Typed')]);
+      dismissRescued();
+      closing();
+    });
   });
 });
 
