@@ -470,9 +470,9 @@ export function pagesFor(caller: EditingCaller, app: PagesApp): HostPages {
   /**
    * `guarded`, for `run` that reads the search index: run again if whom the
    * person trusts narrowed meanwhile, as once a contacts write merged another
-   * device's **Not them?**, so what it gives was read under the keys trusted
-   * as it is given (#1557). The index and tree read are the app's own, which
-   * each app keeps to those keys.
+   * device's **Not them?**, so it was read under the keys trusted as it is
+   * given (#1557). `index` and `query` are as current as the app's own index
+   * and tree, which they read.
    */
   const guardedIndex = <A extends unknown[], R>(
     run: (ctx: ClientContext, ...args: A) => Promise<R>,
