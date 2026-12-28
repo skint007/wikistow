@@ -4,6 +4,27 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.45.0-beta.3 - 2026-12-28
+
+### Highlights
+
+#### Fixes
+
+- Someone who replaced their keys no longer loses a shared folder when the server is busy as its keys change.
+- A key you declined with **Not them?** no longer becomes trusted again because another of your devices saw it for the first time.
+
+### Changes
+
+#### App
+
+##### Sharing and keys
+
+- Rotating a shared folder's keys, or removing someone from it, no longer leaves out a member who replaced theirs when the server is busy or fails for a moment: the app says so and you try again. (#1762)
+- A member is no longer offered the wrong role, or left out with nothing to tick, when a co-owner's earlier key can't be read as a folder's keys are rotated. (#1762)
+- **Finish replacing your keys** no longer says no folder is left when it couldn't work some out. (#1762)
+- A key you declined on one device stays declined when another of your devices sees it for the first time: only confirming it takes that back. (#1770)
+- A contact's key you confirmed on another device is no longer refused on this one until the vault locks. (#1770)
+
 ## 0.45.0-beta.2 - 2026-12-28
 
 ### Highlights
