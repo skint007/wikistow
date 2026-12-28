@@ -72,10 +72,17 @@ test('the editor expands over the app and shrinks back, its cursor, undo and con
   freshPage,
   admin,
 }) => {
+  // Going offline and back is each told within a minute, as the app next asks the server.
+  test.setTimeout(180_000);
   const { email } = await memberWithVault(page, admin);
   await newPage(page, 'Room to write');
   await fillSource(page, LINES.join('\n\n'));
   await waitForSave(page);
+  await test.step('on a narrow phone, the button is all on the screen', async () => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await expect(expand(page)).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
   const small = await box(page);
 
   for (const [mode, side, type] of [

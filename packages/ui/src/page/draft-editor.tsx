@@ -492,6 +492,11 @@ export function DraftEditor({
         )}
         <ErrorLine error={links.error} />
         <LinkChooser {...links.chooser} />
+        {expanded && snapshot.uploading && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('draft.encrypting')}
+          </p>
+        )}
         {expanded && <ErrorLine error={snapshot.uploadError?.() ?? null} />}
         <div className={cn(expanded && 'hidden')}>
           <AttachmentsPanel

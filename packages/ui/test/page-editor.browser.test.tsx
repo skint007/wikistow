@@ -1,7 +1,7 @@
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { EditorView } from '@codemirror/view';
 import { TextSelection } from '@milkdown/kit/prose/state';
-import { act, createRef } from 'react';
+import { act, createRef, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -65,6 +65,7 @@ function mount(
   mode: 'source' | 'split' | 'visual',
   live: LiveSource | null = null,
   onFiles: EditorSurfaceProps['onFiles'] = () => {},
+  expand?: ComponentProps<typeof PageEditor>['expand'],
 ): Mounted {
   window.localStorage.setItem('wikistow.editor', mode);
   const container = document.createElement('div');
@@ -86,6 +87,7 @@ function mount(
         onFiles={onFiles}
         page={PAGE_REF}
         live={live}
+        expand={expand}
       />,
     );
   act(() => draw(live));
@@ -620,6 +622,24 @@ function liveBody(initial: string) {
   };
   return { text, live, theirs, session };
 }
+
+it('expanded, shrinks back as frontmatter pasted into an empty page goes to Properties (#1764)', async () => {
+  const toggle = vi.fn();
+  const m = mount('', 'visual', null, () => {}, { on: true, label: 'Shrink', toggle });
+  await expect.poll(() => shown(m)).toBe('visual');
+  const paste = (text: string) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    act(() => {
+      visual(m)?.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+  };
+  paste('---\ntags: [a]\n---\nBody');
+  expect(toggle).toHaveBeenCalledOnce();
+  await expect.poll(() => m.handle.read()).toBe('---\ntags: [a]\n---\nBody');
+});
 
 describe('in a live session', () => {
   it('in split, both sides show the shared text, each taking the other’s changes', async () => {

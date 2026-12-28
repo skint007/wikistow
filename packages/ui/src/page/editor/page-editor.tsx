@@ -1025,7 +1025,8 @@ export function PageEditor({
     <div className="flex flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {status}
-        <div className={cn('flex items-center gap-2', expand && 'ml-auto')}>
+        {/* On two rows where one has no room, the switch and Expand kept together. */}
+        <div className={cn('flex flex-wrap items-center justify-end gap-2', expand && 'ml-auto')}>
           {properties === null && !expand?.on && (
             <Button
               size="sm"
@@ -1040,41 +1041,43 @@ export function PageEditor({
               {t('editor.addProperties')}
             </Button>
           )}
-          <div
-            role="group"
-            aria-label={t('editor.label')}
-            className="inline-flex rounded-control border border-input p-0.5"
-          >
-            {MODES.map((choice) => (
-              <button
-                key={choice}
-                type="button"
-                aria-pressed={choice === chosen}
-                // Not `disabled`, which would drop the focus while it checks.
-                aria-disabled={checking}
-                onClick={() => {
-                  if (choice !== chosen && !checking) void show(choice, true);
-                }}
-                className={cn(
-                  'rounded-row px-2.5 py-1 font-bold text-muted-foreground not-aria-disabled:hover:tint not-aria-disabled:hover:text-foreground not-aria-disabled:active:tint-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-disabled:cursor-wait',
-                  choice === chosen && 'bg-muted text-foreground',
-                )}
-              >
-                {t(`editor.modes.${choice}`)}
-              </button>
-            ))}
-          </div>
-          {expand && (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={expand.label}
-              data-hint={expand.label}
-              onClick={expand.toggle}
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label={t('editor.label')}
+              className="inline-flex rounded-control border border-input p-0.5"
             >
-              {expand.on ? <Minimize2 strokeWidth={1.75} /> : <Maximize2 strokeWidth={1.75} />}
-            </Button>
-          )}
+              {MODES.map((choice) => (
+                <button
+                  key={choice}
+                  type="button"
+                  aria-pressed={choice === chosen}
+                  // Not `disabled`, which would drop the focus while it checks.
+                  aria-disabled={checking}
+                  onClick={() => {
+                    if (choice !== chosen && !checking) void show(choice, true);
+                  }}
+                  className={cn(
+                    'rounded-row px-2.5 py-1 font-bold text-muted-foreground not-aria-disabled:hover:tint not-aria-disabled:hover:text-foreground not-aria-disabled:active:tint-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-disabled:cursor-wait',
+                    choice === chosen && 'bg-muted text-foreground',
+                  )}
+                >
+                  {t(`editor.modes.${choice}`)}
+                </button>
+              ))}
+            </div>
+            {expand && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={expand.label}
+                data-hint={expand.label}
+                onClick={expand.toggle}
+              >
+                {expand.on ? <Minimize2 strokeWidth={1.75} /> : <Maximize2 strokeWidth={1.75} />}
+              </Button>
+            )}
+          </div>
         </div>
       </div>
       <div role="status">
