@@ -3,7 +3,7 @@
 // goes back (#1700).
 import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { pageRoutes } from '@wikistow/contracts';
+import { ANSWER_WAIT_HEADER, pageRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api, turnApi } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
@@ -96,6 +96,9 @@ it('gives up a download that stops coming, and stays online', async () => {
   const file = download().catch((e: unknown) => e);
   await vi.advanceTimersByTimeAsync(0);
   more();
+  // The desktop app's main process is told how long the page waits.
+  const init = vi.mocked(globalThis.fetch).mock.calls[0]![1];
+  expect(new Headers(init?.headers).get(ANSWER_WAIT_HEADER)).toBe('60000');
   await vi.advanceTimersByTimeAsync(MINUTE);
   expect(await file).toBeInstanceOf(ApiError);
   expect(await file).toMatchObject(given);
@@ -218,6 +221,15 @@ it('answers an upload as fetch does: its result, a refusal, or no answer', async
   sent[1]!.fails();
   expect(await failed).toMatchObject(given);
   expect(connection.get().online).toBe(false);
+});
+
+it('takes an upload the browser itself stops, as the page’s Stop does, for no answer', async () => {
+  const sent = uploads();
+  const file = upload().catch((e: unknown) => e);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  // Told as `abort` alone, never `error`.
+  sent[0]!.abort();
+  expect(await file).toMatchObject(given);
 });
 
 it('takes an answer no Response can hold, as a proxy’s status of 999, for none', async () => {

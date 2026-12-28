@@ -199,17 +199,20 @@ export function sendWatched(url: string, init: RequestInit, moved: () => void): 
     request.responseType = 'arraybuffer';
     new Headers(init.headers).forEach((value, name) => request.setRequestHeader(name, value));
     const abort = () => {
-      request.abort();
       reject(signal?.reason);
+      request.abort();
     };
     signal?.addEventListener('abort', abort, { once: true });
     const over = () => signal?.removeEventListener('abort', abort);
     request.upload.addEventListener('progress', moved);
     request.addEventListener('progress', moved);
-    request.addEventListener('error', () => {
+    const failed = () => {
       over();
       reject(new TypeError('Failed to fetch'));
-    });
+    };
+    request.addEventListener('error', failed);
+    // The browser's own, as the person stops the page: ours rejected already, with its reason.
+    request.addEventListener('abort', failed);
     request.addEventListener('load', () => {
       over();
       // One `Response` won't take, as a proxy's status of 999, is no answer.
