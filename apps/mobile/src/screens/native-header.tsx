@@ -49,6 +49,8 @@ export const GLYPH_SYMBOLS: Readonly<Record<Glyph, SymbolName>> = {
   search: 'magnifyingglass',
   puzzle: 'puzzlepiece.extension',
   'panel-right': 'sidebar.right',
+  star: 'star',
+  'star-off': 'star.slash',
 };
 
 /** The same, for what may be done to a folder or space (`manage.ts`). */

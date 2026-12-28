@@ -21,6 +21,8 @@ export const KEYS = {
   autoLock: 'wikistow.vault.autoLock',
   declined: 'wikistow.vault.declined',
   showProperties: 'wikistow.showProperties',
+  favouritesOpen: 'wikistow.favouritesOpen',
+  recentOpen: 'wikistow.recentOpen',
   remembered: 'wikistow.vault.remembered',
   restores: 'wikistow.restore.servers',
 } as const;

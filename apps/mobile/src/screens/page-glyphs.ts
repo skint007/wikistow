@@ -22,6 +22,8 @@ import RotateCcwClock from 'lucide-react-native/icons/rotate-ccw-clock';
 import Search from 'lucide-react-native/icons/search';
 import Share from 'lucide-react-native/icons/share';
 import Sparkles from 'lucide-react-native/icons/sparkles';
+import Star from 'lucide-react-native/icons/star';
+import StarOff from 'lucide-react-native/icons/star-off';
 import Trash from 'lucide-react-native/icons/trash';
 import Undo2 from 'lucide-react-native/icons/undo-2';
 import Unlink from 'lucide-react-native/icons/unlink';
@@ -55,4 +57,6 @@ export const GLYPHS: Readonly<Record<Glyph, LucideIcon>> = {
   search: Search,
   puzzle: Puzzle,
   'panel-right': PanelRight,
+  star: Star,
+  'star-off': StarOff,
 };

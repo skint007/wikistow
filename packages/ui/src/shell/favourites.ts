@@ -28,18 +28,6 @@ export const starNode: Command<typeof NoInput, CommandEnv & { toggle: () => Prom
   run: async (_input, { toggle }) => toggle(),
 };
 
-/** `favourite-move`'s `after`: which favourite `id` goes right after to be before `before`, or last for null. */
-export function placeBefore(
-  favourites: readonly Pick<Favourite, 'id'>[],
-  id: string,
-  before: string | null,
-): Favourite['id'] | null {
-  // Among all of them, those not shown now too, which keep their places.
-  const others = favourites.filter((other) => other.id !== id);
-  const at = before === null ? others.length : others.findIndex((other) => other.id === before);
-  return others[(at === -1 ? others.length : at) - 1]?.id ?? null;
-}
-
 /** The person's favourites, and changes to them. One that fails says so in the notice. */
 export function useFavourites() {
   const ctx = useClient();

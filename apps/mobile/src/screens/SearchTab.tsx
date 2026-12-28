@@ -40,6 +40,7 @@ import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
 import { useMeaningResults } from './meaning-results';
+import { ListedSections, type ListedRow } from './ListedSections';
 import { foundList, SearchShell } from './search-shell';
 import { noteActivity } from '../activity';
 
@@ -256,6 +257,24 @@ export function SearchTab({
     });
   };
 
+  /** A favourite, or a page opened lately (#1733): a page as a result opens, a folder on its own screen. */
+  const openListed = ({ row, spaceId }: ListedRow) => {
+    if (row.kind === 'page') {
+      open({ spaceId, pageId: row.id, inDraft: false, title: { text: row.name } });
+      return;
+    }
+    if (editorOpen()) {
+      navigation.navigate('Pages');
+      Alert.alert(words.search.leaveEditor);
+      return;
+    }
+    navigation.navigate('Pages', {
+      screen: 'Tree',
+      params: { spaceId, folderId: row.id, title: row.name },
+      initial: false,
+    });
+  };
+
   // A running plugin that replaces the results (`search.results`, #1270), as
   // its manifest says: Search then holds a document for its view.
   const mayReplace = useReplacer(tools.plugins, 'search.results', submissions);
@@ -394,6 +413,22 @@ export function SearchTab({
   );
 
   const indexed = indexing?.state === 'ready' && indexing.index.size > 0;
+  // While the index is being built, or why it couldn't be.
+  const notReady = (
+    <View style={styles.note}>
+      {indexing?.state === 'failed' ? (
+        <>
+          <Problem>{filled(words.search.indexFailed, { error: isolated(indexing.why) })}</Problem>
+          <Button label={words.search.tryAgain} onPress={tools.index.build} />
+        </>
+      ) : (
+        <>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.hint}>{words.search.finding}</Text>
+        </>
+      )}
+    </View>
+  );
   return (
     // The field is the system's on iOS, in the tab bar's place, and at the top
     // on Android. A plugin's view in the results' place ends above the bar.
@@ -501,64 +536,63 @@ export function SearchTab({
         )}
         {!replaced && (
           <View style={[styles.fill, surface && styles.over]}>
-            {indexing?.state === 'failed' ? (
+            {!looking ? (
               // It scrolls, so a long error's Try again is in reach above the keyboard.
               <ScrollView
                 {...foundList}
-                contentContainerStyle={styles.note}
+                testID="search-hints"
+                contentContainerStyle={styles.hints}
                 keyboardShouldPersistTaps="handled"
               >
-                <Problem>
-                  {filled(words.search.indexFailed, { error: isolated(indexing.why) })}
-                </Problem>
-                <Button label={words.search.tryAgain} onPress={tools.index.build} />
+                {/* Before anything is typed: favourites, then the pages opened
+                    lately (#1733), which need no index. */}
+                {query.trim() === '' && (
+                  <View style={styles.listed}>
+                    <ListedSections tools={tools} open={openListed} foldable={false} />
+                  </View>
+                )}
+                {indexing?.state !== 'ready' ? (
+                  notReady
+                ) : indexing.index.size === 0 ? (
+                  <Text style={[styles.hint, styles.note]}>{words.search.nothing}</Text>
+                ) : (
+                  <>
+                    <Text style={styles.hintText}>{words.search.description}</Text>
+                    {/* How to filter, as the web's search says before a query. */}
+                    <Text style={styles.hintText}>{words.searchHints.filters}</Text>
+                    {tags.length > 0 && (
+                      <View style={styles.tags}>
+                        <Text style={styles.tagsTitle} accessibilityRole="header">
+                          {words.searchHints.tags}
+                        </Text>
+                        <View style={styles.tagRow}>
+                          {tags.map(({ tag, query: search }) => (
+                            <Pressable
+                              key={search}
+                              testID={`search-tag-${tag}`}
+                              accessibilityRole="button"
+                              accessibilityLabel={filled(words.searchHints.searchTag, {
+                                query: isolated(search),
+                              })}
+                              onPress={() => searchFor(search)}
+                              style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
+                            >
+                              <Ionicons name="pricetag-outline" size={14} color={colors.muted} />
+                              <Text style={styles.chipText} numberOfLines={1}>
+                                {tag}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    )}
+                  </>
+                )}
               </ScrollView>
             ) : indexing?.state !== 'ready' ? (
-              <View style={styles.note}>
-                <ActivityIndicator color={colors.primary} />
-                <Text style={styles.hint}>{words.search.finding}</Text>
-              </View>
-            ) : !looking ? (
-              indexing.index.size === 0 ? (
-                <Text style={[styles.hint, styles.note]}>{words.search.nothing}</Text>
-              ) : (
-                <ScrollView
-                  {...foundList}
-                  testID="search-hints"
-                  contentContainerStyle={styles.hints}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  <Text style={styles.hintText}>{words.search.description}</Text>
-                  {/* How to filter, as the web's search says before a query. */}
-                  <Text style={styles.hintText}>{words.searchHints.filters}</Text>
-                  {tags.length > 0 && (
-                    <View style={styles.tags}>
-                      <Text style={styles.tagsTitle} accessibilityRole="header">
-                        {words.searchHints.tags}
-                      </Text>
-                      <View style={styles.tagRow}>
-                        {tags.map(({ tag, query: search }) => (
-                          <Pressable
-                            key={search}
-                            testID={`search-tag-${tag}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={filled(words.searchHints.searchTag, {
-                              query: isolated(search),
-                            })}
-                            onPress={() => searchFor(search)}
-                            style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
-                          >
-                            <Ionicons name="pricetag-outline" size={14} color={colors.muted} />
-                            <Text style={styles.chipText} numberOfLines={1}>
-                              {tag}
-                            </Text>
-                          </Pressable>
-                        ))}
-                      </View>
-                    </View>
-                  )}
-                </ScrollView>
-              )
+              <ScrollView {...foundList} keyboardShouldPersistTaps="handled">
+                {notReady}
+              </ScrollView>
             ) : (
               <FlatList
                 {...foundList}
@@ -728,6 +762,8 @@ const useStyles = themed((colors) => ({
   note: { padding: space.edge, gap: space.medium, alignItems: 'center' },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted, textAlign: 'center' },
   hints: { padding: space.medium, gap: space.medium },
+  // Its rows reach the edges as the results' do; with neither list it takes no room.
+  listed: { marginHorizontal: -space.small, marginBottom: -space.small },
   hintText: { fontSize: 15, lineHeight: 21, color: colors.muted },
   list: { paddingBottom: space.large },
   hit: {

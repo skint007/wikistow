@@ -81,7 +81,7 @@ test('pages and folders keep an order of their own, by drag and by Move up and M
     await expect.poll(titles).toEqual(['Apple pie', 'Cheese', 'Bread']);
 
     await row('Cheese').hover();
-    await page.getByRole('button', { name: 'Actions for Cheese' }).click();
+    await page.getByRole('tree').getByRole('button', { name: 'Actions for Cheese' }).click();
     await page.getByRole('menuitem', { name: 'Move up' }).click();
     await expect.poll(titles).toEqual(['Cheese', 'Apple pie', 'Bread']);
   });

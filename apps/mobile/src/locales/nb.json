@@ -2036,6 +2036,21 @@
     "tags": "Tagger",
     "searchTag": "Søk etter {{query}}"
   },
+  "favourites": {
+    "title": "Favoritter",
+    "add": "Legg til i favoritter",
+    "remove": "Fjern fra favoritter",
+    "moved": "{{name}} er nå nummer {{place}} av {{count}} i favorittene.",
+    "full": "Du har allerede {{count}} favoritter, som er det meste du kan ha. Fjern en først.",
+    "shared": "Delt med deg"
+  },
+  "recent": {
+    "title": "Nylige",
+    "clear": "Tøm",
+    "clearLabel": "Tøm nylige sider",
+    "showAll": "Vis alle {{count}}",
+    "showFewer": "Vis færre"
+  },
   "searchChips": {
     "filters": "Filtre",
     "allSpaces": "Alle områder",

@@ -25,7 +25,6 @@ import { userEvent } from 'vite-plus/test/browser/context';
 import { connection } from '../src/data/connection.ts';
 import { treeQuery } from '../src/data/queries.ts';
 import type { Tree } from '../src/sharing/names.ts';
-import { placeBefore } from '../src/shell/favourites.ts';
 import { SidebarLists } from '../src/shell/sidebar-lists.tsx';
 import { vaultStore } from '../src/vault/store.ts';
 import { testSession } from './session.ts';
@@ -297,13 +296,4 @@ it('shows five recent pages, then all of them', async () => {
   await expect.poll(rows('Recent')).toEqual([6, 5, 4, 3, 2].map((i) => `Page ${i}`));
   button('Show all 7').click();
   await expect.poll(() => rows('Recent')().length).toBe(7);
-});
-
-it('places a favourite among all of them, those not shown too', () => {
-  const [a, b, c, d] = [BREAD, PLAN, NOTES, newId(PageId)];
-  const all = [a, b, c, d].map((id) => ({ id }));
-  expect(placeBefore(all, d, a)).toBe(null);
-  expect(placeBefore(all, d, c)).toBe(b);
-  expect(placeBefore(all, a, c)).toBe(b);
-  expect(placeBefore(all, a, null)).toBe(d);
 });

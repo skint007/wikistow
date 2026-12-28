@@ -112,7 +112,8 @@ async function browserStorage(page: Page) {
  * item sealed and named by a tag, with the account they belong to beside
  * them, open or locked, what unlocking offline reads (the last `/api/me`
  * answer, the vault wrapper and the installation ID, unsealed), and the
- * trust marks with the contacts record, sealed. Signing out deletes them.
+ * trust marks with the contacts record, sealed, and so is which pages were
+ * opened lately. Signing out deletes them.
  */
 async function expectNothingStored(
   page: Page,
@@ -151,7 +152,8 @@ async function expectNothingStored(
   // The index, the space, the page's versions and its image, at least.
   expect(stored.kept?.items.length).toBeGreaterThanOrEqual(4);
   expect(stored.kept?.items.every(([name]) => /^[\w-]{22}$/.test(name ?? ''))).toBe(true);
-  expect(stored.kept?.queue).toEqual([]);
+  // Nothing waits to be sent: the pages opened here lately, in one item (#1733).
+  expect(stored.kept?.queue.map(([name]) => name)).toEqual([expect.stringMatching(/^p[\w-]{22}$/)]);
   // `unlock anchor` holds public keys only: the key this device last unlocked with (section 4.6).
   expect(stored.kept?.meta.map(([key]) => key).sort()).toEqual([
     'account',

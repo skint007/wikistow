@@ -9,7 +9,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { SpaceId } from '@wikistow/contracts';
 import { Platform, Pressable, Text, View } from 'react-native';
-import { isolated } from '../pages';
+import { isolated, type NodeRow } from '../pages';
 import type { TreeRow } from '../tree-rows';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
@@ -56,13 +56,6 @@ export function TreeItem({
   const styles = useStyles();
   const { words } = tools;
   const marks = words.treeExtras;
-  // A page's own image, as the web's sidebar draws it (#1440).
-  const pageImage = usePageIcon(
-    tools,
-    spaceId,
-    row.kind === 'page' ? row.id : null,
-    row.kind === 'page' ? row.icon : null,
-  );
   const folder = row.kind === 'folder';
   const actionsLabel = filled(words.manage.actionsFor, { name: isolated(row.name) });
   return (
@@ -100,41 +93,7 @@ export function TreeItem({
           pressed && styles.pressed,
         ]}
       >
-        {folder ? (
-          <View style={[styles.folderTile, { backgroundColor: colors.folder[row.tint] }]}>
-            <Picture
-              image={row.image}
-              symbol={row.symbol}
-              size={18}
-              emoji={<Text style={styles.folderEmoji}>{row.emoji}</Text>}
-            />
-          </View>
-        ) : (
-          <View style={styles.icon}>
-            {/* A page's image in a badge of the emoji's size. */}
-            <View style={pageImage !== null ? styles.pageImage : undefined}>
-              <Picture
-                image={pageImage}
-                symbol={row.symbol}
-                size={20}
-                emoji={
-                  row.emoji ? (
-                    <Text style={styles.emoji}>{row.emoji}</Text>
-                  ) : (
-                    <SymbolIcon
-                      name="file-text"
-                      size={20}
-                      colour={colors.muted}
-                      fallback={
-                        <Ionicons name="document-text-outline" size={20} color={colors.muted} />
-                      }
-                    />
-                  )
-                }
-              />
-            </View>
-          </View>
-        )}
+        <NodePicture tools={tools} spaceId={spaceId} row={row} />
         <View style={styles.title}>
           <Text style={[styles.name, folder && styles.folderName]} numberOfLines={2}>
             {row.name}
@@ -178,6 +137,60 @@ export function TreeItem({
         {folder && !inPlace && <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
       </Pressable>
     </HoldMenu>
+  );
+}
+
+/** A folder's look on its tint, or a page's image, icon or emoji, else a page icon, as a row shows it. */
+export function NodePicture({
+  tools,
+  spaceId,
+  row,
+}: {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  row: NodeRow;
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  // A page's own image, as the web's sidebar draws it (#1440).
+  const pageImage = usePageIcon(
+    tools,
+    spaceId,
+    row.kind === 'page' ? row.id : null,
+    row.kind === 'page' ? row.icon : null,
+  );
+  return row.kind === 'folder' ? (
+    <View style={[styles.folderTile, { backgroundColor: colors.folder[row.tint] }]}>
+      <Picture
+        image={row.image}
+        symbol={row.symbol}
+        size={18}
+        emoji={<Text style={styles.folderEmoji}>{row.emoji}</Text>}
+      />
+    </View>
+  ) : (
+    <View style={styles.icon}>
+      {/* A page's image in a badge of the emoji's size. */}
+      <View style={pageImage !== null ? styles.pageImage : undefined}>
+        <Picture
+          image={pageImage}
+          symbol={row.symbol}
+          size={20}
+          emoji={
+            row.emoji ? (
+              <Text style={styles.emoji}>{row.emoji}</Text>
+            ) : (
+              <SymbolIcon
+                name="file-text"
+                size={20}
+                colour={colors.muted}
+                fallback={<Ionicons name="document-text-outline" size={20} color={colors.muted} />}
+              />
+            )
+          }
+        />
+      </View>
+    </View>
   );
 }
 

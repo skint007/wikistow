@@ -1,4 +1,12 @@
-import { recentPages, type ClientContext, type Favourite, type PageId } from '@wikistow/client';
+import {
+  placeBefore,
+  recentEntries,
+  recentPages,
+  stepBefore,
+  type ClientContext,
+  type Favourite,
+  type PageId,
+} from '@wikistow/client';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useId, useMemo, useState, type DragEvent, type ReactNode } from 'react';
@@ -15,7 +23,7 @@ import { showNotice } from '../page/undo-notice';
 import { nameOf } from '../sharing/names';
 import { useClient } from '../vault/store';
 import { deviceStore } from './device-store';
-import { followFavourite, placeBefore, useFavourites } from './favourites';
+import { followFavourite, useFavourites } from './favourites';
 import { FolderTile } from './folder-look';
 import { folderName, PageRowIcon, pageTitle } from './sidebar';
 import { FolderMenu, FolderMenuItems, RowMenu, type MenuAction } from './tree-menus';
@@ -75,10 +83,7 @@ export function useListedFavourites(ctx: ClientContext, enabled = true) {
 /** The pages opened lately as their trees have them, following those that moved. */
 export function useListedRecent(ctx: ClientContext, enabled = true) {
   const pages = useRecentPages(ctx);
-  const entries = useMemo(
-    () => pages.map(({ spaceId, pageId }): Favourite => ({ kind: 'page', id: pageId, spaceId })),
-    [pages],
-  );
+  const entries = useMemo(() => recentEntries(pages), [pages]);
   return useListedNodes(ctx, entries, {
     enabled,
     onMoved: (from, to) => {
@@ -157,7 +162,6 @@ function Favourites({ here, onNavigate, folded }: RowsProps) {
     );
   };
   const actionsOf = (node: ShownNode): MenuAction[] => {
-    const index = at(node.id);
     const item = (label: string, onSelect: () => void): MenuAction => ({
       label,
       kind: 'open',
@@ -166,12 +170,12 @@ function Favourites({ here, onNavigate, folded }: RowsProps) {
     });
     const star = action({ kind: node.kind, id: node.id, spaceId: node.spaceId } as Favourite);
     return [
-      ...(index > 0
-        ? [item(t('treeMenu.moveUp'), () => void move(node, shown[index - 1]!.id))]
-        : []),
-      ...(index < shown.length - 1
-        ? [item(t('treeMenu.moveDown'), () => void move(node, shown[index + 2]?.id ?? null))]
-        : []),
+      ...([-1, 1] as const).flatMap((by) => {
+        const before = stepBefore(shown, node.id, by);
+        if (before === undefined) return [];
+        const label = by === -1 ? t('treeMenu.moveUp') : t('treeMenu.moveDown');
+        return [item(label, () => void move(node, before))];
+      }),
       item(star.label, () => void star.toggle()),
     ];
   };

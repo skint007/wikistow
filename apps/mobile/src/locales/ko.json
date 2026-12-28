@@ -2036,6 +2036,21 @@
     "tags": "태그",
     "searchTag": "{{query}} 검색"
   },
+  "favourites": {
+    "title": "즐겨찾기",
+    "add": "즐겨찾기에 추가",
+    "remove": "즐겨찾기에서 제거",
+    "moved": "{{name}} 항목이 즐겨찾기 {{count}}개 중 {{place}}번째가 되었습니다.",
+    "full": "즐겨찾기가 이미 최대인 {{count}}개입니다. 먼저 하나를 제거하세요.",
+    "shared": "나와 공유됨"
+  },
+  "recent": {
+    "title": "최근",
+    "clear": "지우기",
+    "clearLabel": "최근에 연 페이지 지우기",
+    "showAll": "{{count}}개 모두 표시",
+    "showFewer": "간단히 표시"
+  },
   "searchChips": {
     "filters": "필터",
     "allSpaces": "모든 스페이스",

@@ -118,6 +118,7 @@ import { PageSheets, usePageSheet } from './PageSheets';
 import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
 import { RenamePageScreen } from './RenamePageScreen';
+import { starred, useFavourites } from './favourites';
 import { useManage, type Target } from './ManageSheet';
 import { TreeSheet } from './tree-sheet';
 import { TreeItem } from './TreeItem';
@@ -971,9 +972,12 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const online = useLive(tools);
   const shareRoot = useShareRoot(tools, spaceId, folderId, { covering: false });
   const headerTitle = name ?? route.params.title;
+  // A folder's or page's star (#1733).
+  const { starOf } = useFavourites(tools);
+  const extraFor = (at: Target | null) => (at?.kind === 'node' ? [starOf(starred(at.acting))] : []);
   const headerSections = placeSections({
     words,
-    extra: [],
+    extra: extraFor(headerTarget),
     // Share has its own button beside the menu.
     offered: headerTarget
       ? manage.offersFor(headerTarget).filter(({ action }) => !shareRoot || action !== 'share')
@@ -995,7 +999,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     const at = rowTarget(row);
     return placeSections({
       words,
-      extra: [],
+      extra: extraFor(at),
       offered: rowOffers(manage.offersFor(at), filtering.trim() !== ''),
       kind: row.kind,
       choose: (action) => openSheet(at, action),
@@ -1187,6 +1191,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       navigation={navigation}
       spaceId={spaceId}
       target={target}
+      extra={extraFor(target)}
       start={sheetOpen?.start}
       close={closeSheet}
       // A row's sheet while the filter hides the rows around it; not the header's.
@@ -1917,6 +1922,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   useEffect(() => {
     if (shownPage) tools.pageOpened?.({ spaceId: pageSpace, pageId });
   }, [shownPage, pageSpace, pageId, tools]);
+  // One of the pages opened lately (#1733).
+  const { ctx } = tools;
+  useEffect(() => {
+    if (shownPage) void library.recentPages(ctx).opened({ spaceId: pageSpace, pageId });
+  }, [shownPage, pageSpace, pageId, library, ctx]);
   // The space's pages, for its wikilinks: the tree the Pages tab loads.
   const tree = useQuery(treeOptions(tools, pageSpace));
   const resolved = useMemo(

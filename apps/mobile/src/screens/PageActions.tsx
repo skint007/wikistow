@@ -29,6 +29,7 @@ import type { PluginCommand, PluginPanel } from '../plugins';
 import { useShareRoot } from './ShareScreen';
 import { useAssistantAction } from './AssistantScreen';
 import { otherViews } from '../state-pills';
+import { useFavourites } from './favourites';
 
 /**
  * The page as its actions see it: the screen's tools, where it is, and
@@ -101,6 +102,7 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     useUnpublish(shown),
     ...usePageManage(shown),
     useExport(shown),
+    useStar(shown),
     useAssistantAction(shown),
     ...pluginPanels(shown),
     ...pluginCommands(shown),
@@ -678,6 +680,21 @@ function useExport({
         name: title || tools.words.pages.untitled,
         trustAt: titleAt,
       }),
+  };
+}
+
+/** Add to favourites, or Remove from favourites (#1733), in the menu, for anyone, offline too. */
+function useStar({ tools, page, opened }: PageShown): PageAction | null {
+  const { starOf } = useFavourites(tools);
+  if (!opened) return null;
+  const { key, label, onPress } = starOf({ kind: 'page', id: page.pageId, spaceId: page.spaceId });
+  return {
+    id: key,
+    label,
+    icon: key === 'star' ? 'star' : 'star-off',
+    place: 'menu',
+    order: ORDER.star,
+    run: onPress,
   };
 }
 

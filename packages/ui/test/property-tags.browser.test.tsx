@@ -1,10 +1,4 @@
-import {
-  FolderId,
-  PageId,
-  RevisionId,
-  searchOperations,
-  SpaceId,
-} from '@wikistow/client';
+import { FolderId, PageId, RevisionId, searchOperations, SpaceId } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
