@@ -422,7 +422,7 @@ it('asks no more for a page that is refused', async () => {
 });
 
 it('says a page waits while the contacts kept here are out of date, and opens it once confirmed (#1560)', async () => {
-  trust.goByOwn([self.id]);
+  trust.goByOwn([self.public.id]);
   failing = new CryptoError('contacts-outdated', 'out of date');
   const { container } = await mount();
   await expect.poll(() => text(container)).toContain('couldn’t save your latest contacts');
