@@ -46,6 +46,7 @@ afterEach(() => {
 // first, and the rest share the one unlock.
 const ctx = {
   contacts: { book: { payloads: { private: { extensions: {} } } } },
+  trust: { byOwnOnly: false },
 } as unknown as ClientContext;
 let opened = false;
 const unlock = () => {

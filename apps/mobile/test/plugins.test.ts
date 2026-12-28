@@ -526,7 +526,7 @@ describe('the phone’s plugins', () => {
       undefined,
       offHere,
     );
-    ctx.trust = { byOwnOnly: true };
+    ctx.trust = { ...ctx.trust, byOwnOnly: true };
     // Online already, but not confirmed.
     expect((await plugins.set()).plugins).toEqual([]);
     expect(
@@ -534,7 +534,7 @@ describe('the phone’s plugins', () => {
     ).toBe('unloaded');
     expect(asked).toEqual([]);
     // Confirmed, by a record that turned one off elsewhere.
-    ctx.trust = { byOwnOnly: false };
+    ctx.trust = { ...ctx.trust, byOwnOnly: false };
     state.approvals = [
       { id: 'on', ...approval },
       { id: 'tally', ...approval, enabled: false },
