@@ -74,6 +74,7 @@ export default function CodeMirrorSurface({
     latest.current = { onChange, links, onFiles, properties, otherPages };
   });
   const text = useRef(initial);
+  const shownAt = useRef<{ place: EditorPlace; focus: () => boolean } | null>(null);
   // Who hears what Find on page finds, while it searches here.
   const findReport = useRef<((found: Found) => void) | null>(null);
   const [findable] = useState(() =>
@@ -108,6 +109,8 @@ export default function CodeMirrorSurface({
       }),
     });
     view.current = editor;
+    // Strict Mode makes it twice, the second after it was shown somewhere.
+    if (shownAt.current) showAt(editor, shownAt.current.place, shownAt.current.focus);
     return () => {
       text.current = editor.state.sliceDoc();
       editor.destroy();
@@ -150,6 +153,7 @@ export default function CodeMirrorSurface({
       focus: () => view.current?.focus(),
       place: (cursor = true) => view.current && placeOf(view.current, cursor),
       show(place, focus) {
+        shownAt.current = { place, focus };
         const editor = view.current;
         if (editor) showAt(editor, place, focus);
       },

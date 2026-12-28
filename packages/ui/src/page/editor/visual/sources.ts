@@ -41,6 +41,30 @@ const nodes = new WeakMap<Node, Span>();
 /** Where `node`, as a parser that notes spans made it, is in the text it was read from. */
 export const nodeSpan = (node: Node): Span | null => nodes.get(node) ?? null;
 
+// Where the text each document shows is in the LF text it was read from, in
+// order, but a code block's: without the marks, tags and addresses around it.
+const texts = new WeakMap<Node, readonly Span[]>();
+
+/** Where the text `doc` shows, as a parser that notes spans read it, is in what it was read from. */
+export const textSpans = (doc: Node): readonly Span[] | null => texts.get(doc) ?? null;
+
+// The places of `tree`'s text in `markdown`, as parsed, before anything
+// splits it into nodes that have none.
+function textIn(tree: Root, markdown: string): Span[] {
+  const found: Span[] = [];
+  const visit = (node: Root | RootContent) => {
+    if ('children' in node) return node.children.forEach(visit);
+    const [from, to] = [node.position?.start.offset, node.position?.end.offset];
+    if (from === undefined || to === undefined) return;
+    if (node.type === 'text') found.push({ from, to });
+    if (node.type !== 'inlineCode') return;
+    const ticks = /^`+/.exec(markdown.slice(from, to))?.[0].length ?? 0;
+    found.push({ from: from + ticks, to: to - ticks });
+  };
+  visit(tree);
+  return found;
+}
+
 /** Have `state` note where each node it makes is in the text read (`nodeSpan`). */
 function noting(state: ParserState) {
   const { next } = state;
@@ -104,7 +128,9 @@ function keepEndSpaces(tree: Parent, markdown: string) {
  */
 function reading(schema: Schema, remark: RemarkParser) {
   return (markdown: string): Node => {
-    const tree = remark.runSync(remark.parse(markdown), markdown) as Root;
+    const parsed = remark.parse(markdown) as Root;
+    const shown = textIn(parsed, markdown);
+    const tree = remark.runSync(parsed, markdown) as Root;
     keepEndSpaces(tree, markdown);
     const state = new ParserState(schema);
     noting(state);
@@ -123,6 +149,7 @@ function reading(schema: Schema, remark: RemarkParser) {
       for (let i = 0; i < made; i++) spans.push(span);
     }
     const doc = state.toDoc();
+    texts.set(doc, shown);
     if (doc.childCount === spans.length && spans.length > 0) read.set(doc, spans);
     return doc;
   };

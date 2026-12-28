@@ -4,7 +4,7 @@ import { undoDepth } from '@codemirror/commands';
 import { undoDepth as visualUndoDepth } from '@milkdown/kit/prose/history';
 import type { Node } from '@milkdown/kit/prose/model';
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
-import { act, createRef } from 'react';
+import { act, createRef, Fragment, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { PageEditor, type EditorMode } from '../src/page/editor/page-editor.tsx';
@@ -69,7 +69,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-async function mount(initial: string, mode: EditorMode) {
+async function mount(initial: string, mode: EditorMode, strict = false) {
   window.localStorage.setItem('wikistow.editor', mode);
   const container = document.createElement('div');
   container.className = 'page';
@@ -81,19 +81,22 @@ async function mount(initial: string, mode: EditorMode) {
   const ref = createRef<EditorSurfaceHandle>();
   const changes: string[] = [];
   let editing = 0;
+  const Around = strict ? StrictMode : Fragment;
   act(() =>
     root.render(
-      <PageEditor
-        ref={ref}
-        initial={initial}
-        onChange={(markdown) => changes.push(markdown)}
-        onEditing={() => (editing += 1)}
-        status={null}
-        links={links}
-        attachments={{ list: [], url: async () => null }}
-        onFiles={() => {}}
-        page={PAGE_REF}
-      />,
+      <Around>
+        <PageEditor
+          ref={ref}
+          initial={initial}
+          onChange={(markdown) => changes.push(markdown)}
+          onEditing={() => (editing += 1)}
+          status={null}
+          links={links}
+          attachments={{ list: [], url: async () => null }}
+          onFiles={() => {}}
+          page={PAGE_REF}
+        />
+      </Around>,
     ),
   );
   unmounts.push(() => {
@@ -244,6 +247,29 @@ const untouched = (m: Mounted, text = PAGE) => {
 };
 
 describe('turning from one editor to another', () => {
+  // First here: only the first visual editor made waits for what it's made with.
+  it('keeps the place turned back from an editor not there yet', async () => {
+    const m = await mount(PAGE, 'source');
+    await inSource(m, 'Here is', 4);
+    // Turned back as soon as the switch works again, the check over.
+    const turnedBack = new Promise<boolean>((resolve) => {
+      const seen = new MutationObserver(() => {
+        if (button(m, 'Source').ariaDisabled !== 'false') return;
+        seen.disconnect();
+        const there = visualDom(m) !== null;
+        choose(m, 'source');
+        resolve(there);
+      });
+      seen.observe(m.container, { attributes: true, subtree: true });
+      choose(m, 'visual');
+    });
+    expect(await turnedBack).toBe(false);
+    await until(m, 'source');
+    await expect.poll(() => beforeCursor(m, 'source')).toBe('Here');
+    await expect.poll(() => sourceTop(m, 'Here is')).toEqual(near(200));
+    expect(focused(m, 'source')).toBe(true);
+  });
+
   it('keeps the cursor, at its height and focused, from source to visual and back', async () => {
     const m = await mount(PAGE, 'source');
     await inSource(m, 'Here is', 'Here is **the tar'.length);
@@ -423,5 +449,46 @@ describe('turning from one editor to another', () => {
     await until(m, 'visual');
     await expect.poll(() => beforeCursor(m, 'visual')).toBe('Here');
     expect(document.activeElement).toBe(m.elsewhere);
+  });
+
+  it('leaves the source where the person moved on to as split was refused', async () => {
+    const page = `${PAGE}\n[a][r]\n\n[r]: https://example.test/\n`;
+    const m = await mount(page, 'source');
+    await inSource(m, 'Here is', 4);
+    choose(m, 'split');
+    // A press there, which what's still scrolling to their place gives way to.
+    act(() => {
+      source(m).contentDOM.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    });
+    await inSource(m, 'Late 9 ', 4, 100);
+    await expect.poll(() => m.container.textContent).toContain('stays in source mode');
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(sourceTop(m, 'Late 9 ')).toEqual(near(100));
+    }
+    expect(beforeCursor(m, 'source')).toBe('Late');
+  });
+
+  it('keeps the place as text given turns the page to source mode', async () => {
+    const m = await mount(PAGE, 'visual');
+    inVisual(m, 'Here is', 4);
+    const theirs = `${PAGE}\n[a][r]\n\n[r]: https://example.test/\n`;
+    act(() => m.handle().replace(theirs));
+    await until(m, 'source');
+    await expect.poll(() => beforeCursor(m, 'source')).toBe('Here');
+    await expect.poll(() => sourceTop(m, 'Here is')).toEqual(near(200));
+    expect(focused(m, 'source')).toBe(true);
+    untouched(m, theirs);
+  });
+
+  it('keeps the place in Strict Mode, which makes each editor twice', async () => {
+    const m = await mount(PAGE, 'visual', true);
+    inVisual(m, 'Here is', 4);
+    await turnTo(m, 'source');
+    await expect.poll(() => beforeCursor(m, 'source')).toBe('Here');
+    await expect.poll(() => sourceTop(m, 'Here is')).toEqual(near(200));
+    await turnTo(m, 'visual');
+    await expect.poll(() => beforeCursor(m, 'visual')).toBe('Here');
+    expect(visualTop(m, 'Here is')).toEqual(near(200));
   });
 });

@@ -286,9 +286,13 @@ export function PageEditor({
    * too: in split, in the side they were in last, or if they were in
    * neither, the one that stays. On their way already, they still are.
    */
-  const leave = (next: EditorMode) => {
+  const leave = (next: EditorMode, chosen = false) => {
     const main = mainOf(modeNow.current);
-    if (!surface.current || !main) return;
+    if (!surface.current || !main) {
+      // Turned again by their own choice, what has the focus now is that choice.
+      if (chosen && moving.current) moving.current.from = document.activeElement;
+      return goTo(next);
+    }
     const [first = main] = sidesOf(next);
     const side = modeNow.current === 'split' ? (entered.current ? lastSide.current : first) : main;
     const place = editorOn(side)?.place?.(entered.current) ?? null;
@@ -441,10 +445,27 @@ export function PageEditor({
     return { ok: true } as const;
   };
 
+  /** The page can't be shown in the visual editor, which `next` has: the person's place is for the source. */
+  const refused = (next: EditorMode) => {
+    const on = moving.current;
+    const source = next === 'split' ? mirror.current : null;
+    // Beside the check, as split opened, it has been there since: they stay
+    // where they are in it now, as it gets the other's room.
+    if (on && source)
+      moving.current = {
+        ...on,
+        place: source.place?.(entered.current) ?? null,
+        side: 'source',
+        stays: true,
+        focus: on.focus === 'visual' ? 'source' : null,
+      };
+    goTo('source');
+  };
+
   /** Show the body in `next`, the visual editor only if it keeps the body whole. */
   const show = async (next: EditorMode, remember: boolean) => {
     const ask = ++asked.current;
-    leave(next);
+    leave(next, remember);
     body.current = bodyNow();
     if (remember) preferMode(next);
     if (next === 'source') {
@@ -480,7 +501,7 @@ export function PageEditor({
     visualFrom.current = checked;
     // The visual editor made next opens on it, with nothing more to wait for.
     if (fidelity.visual) release();
-    else goTo('source');
+    else refused(next);
     setMode(fidelity.visual ? next : 'source');
     setNote(fidelity.visual ? null : { kind: 'source', reason: fidelity.reason });
   };
@@ -697,6 +718,7 @@ export function PageEditor({
           return;
         }
         asked.current++;
+        toSource(!!document.activeElement?.closest('#page-visual'));
         setMode('source');
         setNote({ kind: 'source', reason: fidelity.reason });
       });

@@ -1,5 +1,5 @@
 import type { Node } from '@milkdown/kit/prose/model';
-import { nodeSpan, rawPlace, type Span } from './sources';
+import { nodeSpan, rawPlace, textSpans, type Span } from './sources';
 import { withLf } from './fidelity';
 
 // Places in the visual editor's document and in the page's Markdown, each
@@ -47,6 +47,9 @@ type Leaf = {
   /** Where each node in it that isn't text is, in order, as far as it's known. */
   readonly atoms: readonly (Span | null)[];
 };
+
+/** Blocks' Markdown, and the same with only the text that shows left in it (`onlyText`). */
+type Written = { readonly markdown: string; readonly text: string };
 
 /** One character of a textblock, or a node in it that isn't text, and where it's written. */
 type Piece = {
@@ -114,22 +117,41 @@ function textStart(markdown: string, node: Node, { from, to }: Span): number {
 const ENTITY = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,31});/iy;
 const AMPERSAND = /^&(?:amp|#38|#x26);$/i;
 
-// What shows nothing, so no text is found in it: a link's address and title,
-// and the tags a colour is written as.
-const UNSHOWN = /\]\([^)]*\)|<\/?(?:mark|span)\b[^>]*>/gi;
-const hidden = (written: string) => written.replace(/[^\]\n]/g, '\0');
+// `markdown` with only the text at `spans` left, and its line breaks: no
+// text is found in the marks, tags and addresses around it.
+function onlyText(markdown: string, spans: readonly Span[]): string {
+  const blank = (from: number, to: number) => markdown.slice(from, to).replace(/[^\n]/g, '\0');
+  let [text, at] = ['', 0];
+  for (const { from, to } of spans) {
+    text += blank(at, from) + markdown.slice(from, to);
+    at = to;
+  }
+  return text + blank(at, markdown.length);
+}
 
-/** The pieces of the textblock `leaf`, in order, each found in `markdown` after the one before. */
-function* piecesOf(leaf: Leaf, markdown: string, tools: PlaceTools): Generator<Piece> {
+/**
+ * The pieces of the textblock `leaf`, in order, each found after the one
+ * before: a node in `written`, its blocks' Markdown, and a character in the
+ * text that shows. One that can't be found is where it would have been, and
+ * moves none after it.
+ */
+function* piecesOf(leaf: Leaf, { markdown, text }: Written, tools: PlaceTools): Generator<Piece> {
   const { node, to } = leaf;
-  const shown = node.type.spec.code ? markdown : markdown.replace(UNSHOWN, hidden);
+  const inCode = !!node.type.spec.code;
+  const shown = inCode ? markdown : text;
   let found = leaf.text;
-  // White space, placed once what's after it is found: it's between them.
+  // White space not placed yet: what's after it says how far it can be.
   let spaces: { pos: number; end: number; breaks: boolean }[] = [];
+  const isSpace = (at: number) => at < to && /\s/.test(shown[at] ?? '');
+  // The entity at `at`, which stands for one character.
+  const entityAt = (at: number, code: boolean) => {
+    ENTITY.lastIndex = at;
+    return code || inCode ? undefined : ENTITY.exec(shown)?.[0];
+  };
   function* placeSpaces(until: number): Generator<Piece> {
     for (const { breaks, ...space } of spaces) {
       let from = found;
-      while (from < until && !/\s/.test(shown[from] ?? '')) from++;
+      while (from < until && !isSpace(from)) from++;
       const there = from < until;
       yield {
         ...space,
@@ -142,10 +164,21 @@ function* piecesOf(leaf: Leaf, markdown: string, tools: PlaceTools): Generator<P
     }
     spaces = [];
   }
+  // Those right after what's found, written as they are or as entities (`&nbsp;`).
+  function* placeSpacesHere(code: boolean): Generator<Piece> {
+    for (let space = spaces[0]; space; space = spaces[0]) {
+      const length = isSpace(found) ? 1 : entityAt(found, code)?.length;
+      if (length === undefined) return;
+      spaces.shift();
+      const from = found;
+      found += length;
+      yield { ...space, from, to: found, atom: false };
+    }
+  }
   // Where white space right after what's found ends: that at the text's end is only there.
   const spaceEnd = () => {
     let at = found;
-    while (at < to && /\s/.test(shown[at] ?? '')) at++;
+    while (isSpace(at)) at++;
     return at;
   };
   let atoms = 0;
@@ -158,7 +191,7 @@ function* piecesOf(leaf: Leaf, markdown: string, tools: PlaceTools): Generator<P
       const span = leaf.atoms[atoms++];
       if (child.type.name === 'hardbreak') {
         yield* placeSpaces(spaceEnd());
-        const line = shown.indexOf('\n', found);
+        const line = markdown.indexOf('\n', found);
         const from = found;
         if (line >= 0 && line < to) found = line + 1;
         yield { pos, end, from, to: found, atom: true, breaks: true };
@@ -174,6 +207,7 @@ function* piecesOf(leaf: Leaf, markdown: string, tools: PlaceTools): Generator<P
       yield { pos, end, from, to: found, atom: true, breaks: false };
       continue;
     }
+    const code = child.marks.some((mark) => mark.type.name === 'inlineCode');
     let place = pos;
     for (const char of child.text ?? '') {
       const [start, end] = [place, place + char.length];
@@ -182,11 +216,11 @@ function* piecesOf(leaf: Leaf, markdown: string, tools: PlaceTools): Generator<P
         spaces.push({ pos: start, end, breaks: char === '\n' });
         continue;
       }
-      ENTITY.lastIndex = spaceEnd();
-      const entity = ENTITY.exec(shown)?.[0];
+      yield* placeSpacesHere(code);
+      const entity = entityAt(found, code);
       const [at, length] =
         entity && (char !== '&' || AMPERSAND.test(entity))
-          ? [ENTITY.lastIndex - entity.length, entity.length]
+          ? [found, entity.length]
           : [shown.indexOf(char, found), char.length];
       const there = at >= 0 && at + length <= to;
       yield* placeSpaces(there ? at : spaceEnd());
@@ -195,6 +229,7 @@ function* piecesOf(leaf: Leaf, markdown: string, tools: PlaceTools): Generator<P
       yield { pos: start, end, from, to: found, atom: false, breaks: false };
     }
   }
+  yield* placeSpacesHere(false);
   yield* placeSpaces(spaceEnd());
 }
 
@@ -210,16 +245,25 @@ function atomsIn(node: Node, read: Node | undefined): (Span | null)[] {
 // Where each leaf of `nodes` is in `markdown`, which they're written as: as
 // reading it alone finds each, or, if that makes others, as a table whose
 // missing cells were filled in, where its text is found, in turn.
-function leavesOf(nodes: readonly Node[], markdown: string, tools: PlaceTools): Leaf[] {
+function leavesOf(
+  nodes: readonly Node[],
+  markdown: string,
+  tools: PlaceTools,
+): Written & { leaves: Leaf[] } {
   const mine = leavesIn(nodes);
   let read: ReturnType<typeof leavesIn> = [];
+  let text = markdown;
   try {
-    read = leavesIn(tools.parse(markdown).content.content);
+    const doc = tools.parse(markdown);
+    read = leavesIn(doc.content.content);
+    const spans = textSpans(doc);
+    if (spans) text = onlyText(markdown, spans);
   } catch {
     // Found in turn.
   }
   const alike =
     read.length === mine.length && read.every(({ node }, i) => node.type === mine[i]?.node.type);
+  const written = { markdown, text };
   const leaves: Leaf[] = [];
   for (const [i, { node, pos }] of mine.entries()) {
     const there = alike ? read[i] : undefined;
@@ -238,14 +282,14 @@ function leavesOf(nodes: readonly Node[], markdown: string, tools: PlaceTools): 
     else {
       let [from, to]: [number | null, number] = [null, last];
       if (node.isTextblock)
-        for (const piece of piecesOf(placed, markdown, tools)) {
+        for (const piece of piecesOf(placed, written, tools)) {
           from ??= piece.from;
           to = piece.to;
         }
       leaves.push({ ...placed, from: from ?? last, to, text: from ?? last });
     }
   }
-  return leaves;
+  return { ...written, leaves };
 }
 
 /**
@@ -268,7 +312,7 @@ function nearest<T extends Span>(items: readonly T[], text: string, at: number, 
 }
 
 // Leaves worked out for blocks, by the first, while it's there.
-type Known = { nodes: readonly Node[]; markdown: string; leaves: Leaf[] };
+type Known = Written & { nodes: readonly Node[]; leaves: Leaf[] };
 const known = new WeakMap<Node, Known>();
 
 /**
@@ -297,16 +341,18 @@ export class Places {
       was?.markdown === markdown &&
       was.nodes.length === block.nodes.length &&
       was.nodes.every((node, i) => node === block.nodes[i]);
-    const leaves = same ? was.leaves : leavesOf(block.nodes, markdown, this.#tools);
-    if (first && !same) known.set(first, { nodes: block.nodes, markdown, leaves });
-    return { raw, markdown, leaves };
+    if (same) return { raw, ...was };
+    const { nodes } = block;
+    const now = { nodes, ...leavesOf(nodes, markdown, this.#tools) };
+    if (first) known.set(first, now);
+    return { raw, ...now };
   }
 
   /** Where `pos` in the document is in the text. */
   toText(pos: number, side: Side = 'cursor'): number {
     const block = this.#blocks.findLast((block) => block.pos <= pos) ?? this.#blocks[0];
     if (!block) return 0;
-    const { raw, markdown, leaves } = this.#within(block);
+    const { raw, leaves, ...written } = this.#within(block);
     const at = pos - block.pos;
     const leaf =
       leaves.find((leaf) => leaf.pos <= at && at <= leaf.end) ??
@@ -314,14 +360,14 @@ export class Places {
         ? (leaves.findLast((leaf) => leaf.end < at) ?? leaves[0])
         : (leaves.find((leaf) => leaf.pos > at) ?? leaves.at(-1)));
     if (!leaf) return block.from;
-    return block.from + rawPlace(raw, this.#written(leaf, markdown, at, side));
+    return block.from + rawPlace(raw, this.#written(leaf, written, at, side));
   }
 
   // Where `at`, in or beside `leaf`, is in its blocks' Markdown.
-  #written(leaf: Leaf, markdown: string, at: number, side: Side): number {
+  #written(leaf: Leaf, written: Written, at: number, side: Side): number {
     if (!leaf.node.isTextblock) return side === 'end' || at >= leaf.end ? leaf.to : leaf.from;
     let before: Piece | undefined;
-    for (const piece of piecesOf(leaf, markdown, this.#tools)) {
+    for (const piece of piecesOf(leaf, written, this.#tools)) {
       if (piece.pos >= at) {
         const next = side === 'start' || !before || (side === 'cursor' && before.breaks);
         return next ? piece.from : before!.to;
@@ -335,20 +381,20 @@ export class Places {
   toDoc(at: number, side: Side = 'cursor'): number {
     const block = nearest(this.#blocks, this.text, at, side);
     if (!block) return 0;
-    const { raw, markdown, leaves } = this.#within(block);
+    const { raw, leaves, ...written } = this.#within(block);
     const there = withLf(raw.slice(0, Math.max(0, at - block.from))).length;
-    const leaf = nearest(leaves, markdown, there, side);
-    return block.pos + (leaf ? this.#shown(leaf, markdown, there, side) : 0);
+    const leaf = nearest(leaves, written.markdown, there, side);
+    return block.pos + (leaf ? this.#shown(leaf, written, there, side) : 0);
   }
 
   // Where `at` in its blocks' Markdown, in or beside `leaf`, is in them.
-  #shown(leaf: Leaf, markdown: string, at: number, side: Side): number {
+  #shown(leaf: Leaf, written: Written, at: number, side: Side): number {
     if (!leaf.node.isTextblock) {
       if (side === 'end') return at >= leaf.to ? leaf.end : leaf.pos;
       return side === 'start' && at > leaf.from ? leaf.end : leaf.pos;
     }
     let end = leaf.pos;
-    for (const { pos, end: next, from, to, atom } of piecesOf(leaf, markdown, this.#tools)) {
+    for (const { pos, end: next, from, to, atom } of piecesOf(leaf, written, this.#tools)) {
       if (side === 'start' && to > at) return pos;
       if (side === 'end' && from >= at) return end;
       if (side === 'cursor' && from >= at) return pos;

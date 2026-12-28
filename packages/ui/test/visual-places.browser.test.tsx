@@ -15,15 +15,27 @@ const corpus = import.meta.glob<string>('../../client/test/corpus/*.md', {
   query: '?raw',
   import: 'default',
 });
-const samples = Object.entries(corpus).flatMap(([path, markdown]) => {
-  const name = path.split('/').at(-1) ?? path;
-  const { body } = splitFrontmatter(markdown);
-  const lf = withLf(body);
-  return [
-    { name, body: lf },
-    { name: `${name} (CRLF)`, body: lf.replaceAll('\n', '\r\n') },
-  ];
-});
+// Text that looks like marks where it isn't: in code, escaped, or as an entity.
+const LOOKALIKES = [
+  'The `<mark>` tag marks text, and the word target is here, with more after it.',
+  '```xml\n<a>x &amp; y</a>\n\n  target &lt;\n```',
+  'An array\\[0](x) note and the word target is here (y).',
+  'Use `a[0](b)` and then call foo(bar) to finish.',
+  'A `` ` &amp; `` tick, a&nbsp;target&nbsp;b and &copy; **c** <mark style="background: red">ark</mark> rk',
+  '> - Quoted `a&nbsp;b`\n>   goes on\n>\n>   > and in\n',
+  '![alt text](https://x.org/alt "a title") text [a **b** c](https://a.b/c) c',
+].join('\n\n');
+const samples = [...Object.entries(corpus), ['lookalikes', LOOKALIKES] as const].flatMap(
+  ([path, markdown]) => {
+    const name = path.split('/').at(-1) ?? path;
+    const { body } = splitFrontmatter(markdown);
+    const lf = withLf(body);
+    return [
+      { name, body: lf },
+      { name: `${name} (CRLF)`, body: lf.replaceAll('\n', '\r\n') },
+    ];
+  },
+);
 
 let t: Awaited<ReturnType<typeof transformer>>;
 beforeAll(async () => {
@@ -64,7 +76,7 @@ describe('places in the visual editor and in the Markdown', () => {
           const there = places.text.slice(from, from + char.length);
           const where = `${name}, ${JSON.stringify(char)} at ${at}`;
           // An entity stands for its character.
-          if (/\s/.test(char)) expect(there, where).toMatch(/^\s$/);
+          if (/\s/.test(char)) expect(there, where).toMatch(/^[\s&]$/);
           else if (there !== '&') expect(there, where).toBe(char);
           expect(places.toDoc(places.toText(at)), where).toBe(at);
           characters++;
@@ -147,8 +159,12 @@ describe('places in the visual editor and in the Markdown', () => {
   });
 
   it('finds text as written with escapes, entities and colours', () => {
-    const body = 'A\\*b &amp; amp <mark style="background: red">ark</mark> end\n';
+    const body = 'A\\*b &amp; amp <mark style="background: red">ark</mark> a&nbsp;target end\n';
     const { doc, places } = read(body);
+    const target = posOf(doc, 'target');
+    const [from, to] = [places.toText(target, 'start'), places.toText(target + 6, 'end')];
+    expect(body.slice(from, to)).toBe('target');
+    expect(places.toDoc(from)).toBe(target);
     const last = posOf(doc, 'end');
     expect(places.toText(last, 'start')).toBe(body.indexOf('end'));
     expect(places.toText(posOf(doc, ' amp', 1), 'start')).toBe(body.indexOf('amp <'));
