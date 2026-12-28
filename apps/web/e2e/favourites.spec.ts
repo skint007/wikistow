@@ -4,7 +4,7 @@ import { newFolder, newSpace } from './sharing';
 import { memberWithVault, newPage, PASSPHRASE, sameAccountElsewhere, waitForSave } from './vault';
 
 const list = (page: Page, name: 'Favourites' | 'Recent') =>
-  page.locator('[data-region="sidebar.lists"]').getByRole('list', { name });
+  page.locator('[data-sidebar-lists]').getByRole('list', { name });
 const rowsOf = (page: Page, name: 'Favourites' | 'Recent') =>
   list(page, name).getByRole('link').locator('.flex-1 bdi');
 

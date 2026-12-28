@@ -161,7 +161,7 @@ it('lists favourites and recent pages of any space as they are now, and takes no
   seed(HOME, treeOf('Home', { Bread: BREAD }, { Recipes: RECIPES }));
   seed(WORK, treeOf('Work', { Plan: PLAN }));
   const router = await mount();
-  expect(document.querySelector('[data-region="sidebar.lists"]')).toBeNull();
+  expect(document.querySelector('[data-sidebar-lists]')).toBeNull();
   await star(page(PLAN, WORK));
   await star({ kind: 'folder', id: RECIPES, spaceId: HOME });
   await expect.poll(rows('Favourites')).toEqual(['PlanWork', '⭐Recipes']);

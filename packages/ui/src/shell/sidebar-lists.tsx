@@ -119,7 +119,7 @@ export function SidebarLists({ onNavigate }: { onNavigate?: (() => void) | undef
   const rows = { here: spaceId, onNavigate };
   return (
     <div
-      data-region="sidebar.lists"
+      data-sidebar-lists
       className="relative -mx-1 flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto px-1 empty:hidden"
     >
       {favourites.length > 0 && <Favourites {...rows} folded={folded.favourites ?? false} />}
