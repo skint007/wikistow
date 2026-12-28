@@ -277,7 +277,7 @@ type Message =
   | { type: 'diagram'; id: number; source: string; look: unknown }
   | { type: 'merged'; payload: unknown }
   | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
-  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
+  | { type: 'mergeRefused' }
   | { type: 'comment'; id: number; quote: QuoteText }
   | ({ type: 'plugin' } & PluginCall);
 
@@ -380,10 +380,8 @@ function messageOf(data: string): Message | null {
       const why = message['why'];
       return { type: 'mergeCancelled', why: why === 'failed' || why === 'changed' ? why : null };
     }
-    case 'mergeRefused': {
-      const why = message['why'];
-      return why === 'changed' || why === 'tooMany' ? { type: 'mergeRefused', why } : null;
-    }
+    case 'mergeRefused':
+      return { type: 'mergeRefused' };
     case 'comment': {
       const quote = selectionOf(message['quote']);
       return typeof message['id'] === 'number' && quote !== null && quote !== 'too-long'
@@ -1878,7 +1876,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (message.why) setMergeProblem(words.merge[message.why]);
     } else if (message.type === 'mergeRefused') {
       // Still open, to copy from or cancel: why it can't be saved shows above it.
-      if (mergeOver.current) setMergeProblem(words.merge[message.why]);
+      if (mergeOver.current) setMergeProblem(words.merge.changed);
     } else if (message.type === 'comment') {
       commentOn(message);
     } else if (message.type === 'plugin') {
@@ -2145,7 +2143,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         yours: now.yours,
         theirs: over.payload,
         who,
-        maxFiles: library.editing.maxAttachments,
       });
     })();
 
@@ -2169,11 +2166,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const opened = library.parsePayload(json);
       if (opened.kind !== 'current') throw new Error('Not a payload this app writes');
       payload = opened.payload;
-      // As the editor's page refuses it: more files than a version may list.
-      if (payload.attachments.length > library.maxAttachments) {
-        setMergeProblem(words.merge.tooMany);
-        return;
-      }
     } catch {
       // Never from this app's own editor: the text it shows stays to save.
       setMergeProblem(words.merge.failed);
@@ -2348,8 +2340,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             />
           )}
           {merging !== 'open' && <Button label={words.edit.copyText} quiet onPress={copyText} />}
-          {/* Someone else's save first, as the online conflict offers it, and as
-              a merge with too many files says to (#1318). */}
+          {/* Someone else's save first, as the online conflict offers it (#1318). */}
           {failure.kind === 'conflict' && (
             <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
           )}

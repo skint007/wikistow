@@ -35,7 +35,7 @@ type Said =
   | { type: 'attachment'; id: string }
   | { type: 'merged'; payload: unknown }
   | { type: 'mergeCancelled' }
-  | { type: 'mergeRefused'; why: string }
+  | { type: 'mergeRefused' }
   /** The person typed in the merge, as into an Edit… box: someone using the app. */
   | { type: 'activity' };
 
@@ -60,7 +60,7 @@ function saidOf(data: string): Said | null {
     case 'activity':
       return { type: 'activity' };
     case 'mergeRefused':
-      return { type: 'mergeRefused', why: String(fields['why']) };
+      return { type: 'mergeRefused' };
     default:
       return null;
   }
@@ -201,7 +201,6 @@ function AssistantMerge({ tools, chat, mine }: { tools: PagesTools; chat: Chat; 
               : { kind: 'unknown' },
           assistant: agentName,
           attachments: opened.attachments,
-          maxFiles: library.editing.maxAttachments,
           language,
           palette: colors.palette,
           theme: colors.theme?.css ?? '',
@@ -215,7 +214,7 @@ function AssistantMerge({ tools, chat, mine }: { tools: PagesTools; chat: Chat; 
         settle(null);
         return;
       case 'mergeRefused':
-        setProblem(said.why === 'tooMany' ? words.merge.tooMany : words.merge.changed);
+        setProblem(words.merge.changed);
         return;
       case 'merged': {
         const { editing } = library;

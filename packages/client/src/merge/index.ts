@@ -53,6 +53,7 @@ export {
 export { mergeFrontmatter, writeFrontmatter, type FrontmatterMerge } from './frontmatter.ts';
 export {
   linksChosen,
+  fewestFiles,
   mergePayloads,
   narrowMerge,
   resolve,

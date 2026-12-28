@@ -382,6 +382,11 @@
     "apply": "应用",
     "reviewDraft": "审阅合并后的草稿",
     "save": "保存合并后的草稿",
+    "tooManyFiles": {
+      "cancel": "两个版本合起来有 {{files, number}} 个文件，而一个页面最多只能有 {{max, number}} 个，因此暂时无法合并。请先取消，从你的版本中移除两个版本都有的一些文件及其链接，然后再次选择“合并…”。",
+      "back": "这样合并后，页面会有 {{files, number}} 个文件，而一个页面最多只能有 {{max, number}} 个。请返回，去掉指向任一版本已移除文件的链接。",
+      "askAgain": "这样合并后，页面会有 {{files, number}} 个文件，而一个页面最多只能有 {{max, number}} 个。请取消，然后重新请求这次编辑。"
+    },
     "back": "返回",
     "overlapUnfit": "这处放不进原来的位置。",
     "livePage": "实时页面",

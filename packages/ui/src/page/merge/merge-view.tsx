@@ -9,9 +9,10 @@ import {
   type pageOperations,
   type PagePayload,
 } from '@wikistow/client';
+import { pageRoutes } from '@wikistow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Picture } from '@/components/symbol-icon';
 import { cn } from '@/lib/utils';
@@ -76,7 +77,11 @@ export type ReviewMode = {
  * place of the editor: choosing at each place both changed, then reviewing
  * what saving changes in theirs. Nothing is saved before **Save merged
  * draft**, which hands the payload to `onSave`; **Cancel** leaves
- * everything as it was. With `review`, Review of a live session's note.
+ * everything as it was. A merge that keeps more files than a version may
+ * list can't be saved (#1291). Where no choice would change that, it says so
+ * at once, with nothing to choose, before the person does work it would
+ * lose. Nothing is dropped for them, as a file of theirs that no version
+ * lists yet would be gone for good. With `review`, Review of a live session's note.
  * `yours` names the side merged in, by default the person's own.
  */
 export function MergeView({
@@ -116,6 +121,20 @@ export function MergeView({
   });
   const [choices, setChoices] = useState<Choices>({});
   const { merge, review } = state;
+  // More files than a version may list: whatever is chosen, or as chosen.
+  const max = pageRoutes.MAX_ATTACHMENTS;
+  const reviewing = reviewMode !== undefined;
+  const fewest = useMemo(() => (reviewing ? 0 : pageMerge.fewestFiles(merge)), [merge, reviewing]);
+  const files = Math.max(fewest, review?.payload.attachments.length ?? 0);
+  const canGoBack = merge.overlaps.length > 0;
+  const tooMany =
+    files <= max
+      ? null
+      : fewest <= max && canGoBack
+        ? t('merge.tooManyFiles.back', { files, max })
+        : yours.kind === 'you'
+          ? t('merge.tooManyFiles.cancel', { files, max })
+          : t('merge.tooManyFiles.askAgain', { files, max });
   const heading = useRef<HTMLHeadingElement>(null);
   const step = review ? 'review' : 'choose';
   useLayoutEffect(() => heading.current?.focus(), [step]);
@@ -163,7 +182,7 @@ export function MergeView({
         </h2>
         <ol
           aria-label={t('merge.steps')}
-          className={cn('flex gap-2 text-sm', reviewMode && 'hidden')}
+          className={cn('flex gap-2 text-sm', (reviewMode || fewest > max) && 'hidden')}
         >
           {(['choose', 'review'] as const).map((name, index) => (
             <li
@@ -179,14 +198,26 @@ export function MergeView({
           ))}
         </ol>
       </div>
-      {review ? (
+      {fewest > max ? (
+        <>
+          <p role="alert" className="text-sm text-destructive">
+            {tooMany}
+          </p>
+          <div className="flex justify-end border-t pt-3">
+            <Button variant="outline" onClick={onCancel}>
+              {t('merge.cancel')}
+            </Button>
+          </div>
+        </>
+      ) : review ? (
         <ReviewStep
           review={review.review}
           summary={merge.overlaps.length === 0 ? summaryOf(t, merge, theirs, yours) : null}
           theirs={theirs}
-          onBack={merge.overlaps.length > 0 ? () => setState({ ...state, review: null }) : null}
+          onBack={canGoBack ? () => setState({ ...state, review: null }) : null}
           onCancel={onCancel}
           onSave={() => onSave(review.payload)}
+          tooMany={tooMany}
         />
       ) : (
         <>
@@ -550,6 +581,7 @@ function ReviewStep({
   onBack,
   onCancel,
   onSave,
+  tooMany,
 }: {
   review: Review;
   summary: string | null;
@@ -557,6 +589,8 @@ function ReviewStep({
   onBack: (() => void) | null;
   onCancel: () => void;
   onSave: () => void;
+  /** Why it can't be saved, where it keeps more files than a version may list. */
+  tooMany: string | null;
 }) {
   const { t } = useT('editor');
   const { lines, fields } = review;
@@ -594,6 +628,11 @@ function ReviewStep({
           ))}
         </ul>
       )}
+      {tooMany && (
+        <p role="alert" className="text-sm text-destructive">
+          {tooMany}
+        </p>
+      )}
       <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
         {onBack && (
           <Button variant="outline" onClick={onBack}>
@@ -603,7 +642,9 @@ function ReviewStep({
         <Button variant="outline" onClick={onCancel}>
           {t('merge.cancel')}
         </Button>
-        <Button onClick={onSave}>{t('merge.save')}</Button>
+        <Button disabled={tooMany !== null} onClick={onSave}>
+          {t('merge.save')}
+        </Button>
       </div>
     </>
   );

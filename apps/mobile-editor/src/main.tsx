@@ -352,7 +352,6 @@ function Editor({
     attachments: AttachmentRef[];
     /** The text it was made from, which it saves over only as it is. */
     from: string | undefined;
-    maxFiles: number;
   } | null>(null);
   // What links may name as the editor shows them: kept as they were while a
   // merge opens or shows, so its completion list doesn't open again over it.
@@ -379,7 +378,7 @@ function Editor({
     setMerging(null);
   };
   const startMerge = useCallback((message: MergeMessage) => {
-    const { base, theirs, who, maxFiles } = message;
+    const { base, theirs, who } = message;
     // Files still going in would land beneath the merge, which would save over them.
     if (adding.current > 0) {
       send({ type: 'mergeCancelled', why: 'changed' });
@@ -435,7 +434,6 @@ function Editor({
         who,
         attachments: [...yours.attachments, ...theirs.attachments],
         from: markdown,
-        maxFiles,
       });
     })();
   }, []);
@@ -606,13 +604,7 @@ function Editor({
               // Work still under way in it, as a paste being checked, would
               // go in after the merge replaced the text, and be lost.
               if (surface.current?.pending?.() || surface.current?.read() !== merging.from) {
-                send({ type: 'mergeRefused', why: 'changed' });
-                return;
-              }
-              // Both versions' files together may be more than one may list,
-              // and the merge view can't take a file out: it can't be saved here.
-              if (payload.attachments.length > merging.maxFiles) {
-                send({ type: 'mergeRefused', why: 'tooMany' });
+                send({ type: 'mergeRefused' });
                 return;
               }
               closeMerge();

@@ -394,6 +394,11 @@
     "apply": "Übernehmen",
     "reviewDraft": "Zusammengeführten Entwurf prüfen",
     "save": "Zusammengeführten Entwurf speichern",
+    "tooManyFiles": {
+      "cancel": "Beide Versionen haben zusammen {{files, number}} Dateien, eine Seite kann aber höchstens {{max, number}} haben. Deshalb lassen sie sich noch nicht zusammenführen. Brich ab, entferne Dateien, die beide Versionen haben, und die Links zu ihnen aus deiner Version und wähle dann erneut „Zusammenführen…“.",
+      "back": "So zusammengeführt hätte die Seite {{files, number}} Dateien, eine Seite kann aber höchstens {{max, number}} haben. Geh zurück und lass Links zu Dateien weg, die eine der Versionen entfernt hat.",
+      "askAgain": "So zusammengeführt hätte die Seite {{files, number}} Dateien, eine Seite kann aber höchstens {{max, number}} haben. Brich ab und bitte dann erneut um die Bearbeitung."
+    },
     "back": "Zurück",
     "overlapUnfit": "Das passte nicht dorthin, wo es hingehörte.",
     "livePage": "Die Live-Seite",
