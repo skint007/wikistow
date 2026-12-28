@@ -42,7 +42,6 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ##### Sharing and keys
 
-- A key you declined on one device no longer becomes trusted again because another of your devices saw it for the first time, and one you confirmed on another device is no longer refused here until the vault locks. (#1461)
 - An offline unlock no longer goes by older contacts and plugin choices, with nothing said, after the device couldn't save the newest. (#1560)
 - Search on the web and desktop stops finding pages by a declined key as soon as another device's decline arrives. (#1559)
 - Plugins no longer get a page in search when its author's key was declined on another device while they searched. (#1557)
@@ -51,6 +50,28 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 ##### Unlocking and settings
 
 - If you leave Settings, or You on the phone, before a passphrase change ends, the locked screen and Sign out tell you what came of it, also when WikiStow can't tell whether it changed. (#1323)
+- If the connection drops while you change your vault passphrase, or set a new one after recovery, WikiStow no longer says it didn't change when it did, as Android could send the change twice. (#1774)
+
+## 0.45.0-beta.3 - 2026-12-28
+
+### Highlights
+
+#### Fixes
+
+- Someone who replaced their keys no longer loses a shared folder when the server is busy as its keys change.
+- A key you declined with **Not them?** no longer becomes trusted again because another of your devices saw it for the first time.
+
+### Changes
+
+#### App
+
+##### Sharing and keys
+
+- Rotating a shared folder's keys, or removing someone from it, no longer leaves out a member who replaced theirs when the server is busy or fails for a moment: the app says so and you try again. (#1762)
+- A member is no longer offered the wrong role, or left out with nothing to tick, when a co-owner's earlier key can't be read as a folder's keys are rotated. (#1762)
+- **Finish replacing your keys** no longer says no folder is left when it couldn't work some out. (#1762)
+- A key you declined on one device stays declined when another of your devices sees it for the first time: only confirming it takes that back. (#1770)
+- A contact's key you confirmed on another device is no longer refused on this one until the vault locks. (#1770)
 
 ## 0.45.0-beta.2 - 2026-12-28
 
