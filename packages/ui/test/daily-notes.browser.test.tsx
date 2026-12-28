@@ -1,9 +1,9 @@
-import type { ClientContext, TodaysNoteAsked } from '@wikistow/client';
+import { dayTitle, type ClientContext, type TodaysNoteAsked } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { page } from 'vite-plus/test/browser/context';
-import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { Dialog, DialogContent } from '../src/components/ui/dialog.tsx';
 import { Ask } from '../src/daily/todays-note.tsx';
 
@@ -16,10 +16,12 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const unmounts: (() => void)[] = [];
 afterEach(() => {
   for (const unmount of unmounts.splice(0)) unmount();
+  vi.useRealTimers();
 });
 
-const day = '2026-12-27';
 const asked: TodaysNoteAsked = { now: new Date(2026, 11, 27, 9, 30) };
+const day = '2026-12-27';
+beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 11, 27, 9, 31), toFake: ['Date'] }));
 
 async function ask(question: ComponentProps<typeof Ask>['asking']['question'], was = asked) {
   const answers = { run: vi.fn(), ask: vi.fn(), open: vi.fn() };
@@ -53,9 +55,19 @@ it('says why it can’t tell, and makes a note only when told to', async () => {
   const { run, press } = await ask({ kind: 'unsure', day, why: 'unreadable', count: 2 });
   await expect.element(page.getByText(/^2 pages in the folder can’t be opened/)).toBeVisible();
   await press('Try again');
-  expect(run).toHaveBeenLastCalledWith({ now: asked.now });
+  expect(run).toHaveBeenLastCalledWith({ ...asked, anyway: {} });
   await press('Make a new note');
   expect(run).toHaveBeenLastCalledWith({ ...asked, anyway: { unsure: true } });
+});
+
+it('asks for the new day’s note once it stood open past midnight', async () => {
+  const { run, press } = await ask({ kind: 'unread' });
+  vi.setSystemTime(new Date(2026, 11, 28, 7, 0));
+  await press('Try again');
+  // The clock goes on ticking: the day is what counts.
+  const sent = run.mock.lastCall?.[0] as TodaysNoteAsked;
+  expect(Object.keys(sent)).toEqual(['now']);
+  expect(dayTitle(sent.now)).toBe('2026-12-28');
 });
 
 it('keeps what was answered before as it goes on without the template', async () => {

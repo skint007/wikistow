@@ -30,6 +30,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { draftOf, personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
+import { invite, shareFolder } from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -53,12 +54,20 @@ async function person() {
   const folderId = await spaces.createFolder(who.ctx, { spaceId, parentId: null, name: 'Daily' });
 
   async function device(content: KeptStore | null = memoryKeptStore()) {
-    const net = { cut: null as Cut, writes: 'all' as 'all' | 'only' };
+    // `tree`: a space's listing as it was, answered again in place of the one now.
+    const net = {
+      cut: null as Cut,
+      writes: 'all' as 'all' | 'only',
+      tree: null as string | null,
+    };
     const api = createApiClient({
       fetch: async (url, init) => {
         const write = (init?.method ?? 'GET') !== 'GET' && String(url).endsWith('/pages');
         const cut = net.writes === 'all' || write ? net.cut : null;
         if (cut === 'before') throw new TypeError('Offline');
+        if (net.tree !== null && new URL(url, 'http://app').pathname.endsWith('/tree')) {
+          return new Response(net.tree, { headers: { 'content-type': 'application/json' } });
+        }
         const answer = await who.browser.fetch(url, init);
         if (cut === 'after') throw new TypeError('Lost');
         return answer;
@@ -139,6 +148,30 @@ describe('today’s note online', () => {
     expect(await onServer()).toHaveLength(1);
   });
 
+  it('names no page its readers can’t open, though the template’s table does', async () => {
+    const { who, device, choose, page, folderId, spaceId } = await person();
+    const secret = await page('Diary');
+    const template = await page('{{date}}');
+    const file = { name: 'sun.png', mediaType: 'image/png', bytes: utf8('sun') };
+    const ref = await pages.uploadAttachment(who.ctx, template, file);
+    await pages.editDraft(who.ctx, template, {
+      markdown: `![sun](attachment:${ref.id}) [[Diary]]`,
+      attachments: [ref],
+    });
+    // Out of the tree since, so the writer sees it no more, and only the table names it.
+    await pages.deleteNode(who.ctx, { spaceId, nodeId: secret.pageId });
+    const friend = await personWithVault(t);
+    const people = [await invite(who, friend, 'reader')];
+    await shareFolder(who.ctx, { spaceId, rootId: folderId, people });
+    const { ctx, press } = await device();
+    await choose(ctx, template);
+    const note = opened(await press());
+    expect(note.filesLeft).toBe(false);
+    const { payload } = await draftOf(who.ctx, { spaceId, pageId: note.pageId });
+    expect(payload.attachments).toHaveLength(1);
+    expect(JSON.stringify(payload.extensions)).not.toContain(secret.pageId);
+  });
+
   it('is asked for again once its folder is in the trash, and followed to another space', async () => {
     const { who, device, choose, folderId, spaceId, onServer } = await person();
     const { ctx, press } = await device();
@@ -184,23 +217,26 @@ describe('a note whose request got no answer', () => {
   );
 
   it('is asked for again under its IDs on a device that keeps nothing', async () => {
-    const { device, choose, onServer } = await person();
-    const { ctx, net, source, press } = await device(null);
+    const { who, spaceId, device, choose, onServer } = await person();
+    const { ctx, net, press } = await device(null);
     await choose(ctx);
+    const listing = `/api/spaces/${spaceId}/tree?order=1&restored=1`;
+    const before = await (await who.browser.fetch(listing, {})).text();
     Object.assign(net, { cut: 'after', writes: 'only' });
     await expect(press()).rejects.toMatchObject({ code: 'network' });
     net.cut = null;
     // As when the space was listed just before it landed.
-    const look = source.look.bind(source);
-    source.look = async (place) => {
-      source.look = look;
-      const looked = await look(place);
-      if (looked.kind !== 'tree') return looked;
-      return { ...looked, tree: { ...looked.tree, pages: [] } };
-    };
+    net.tree = before;
     const [listed] = await onServer();
     expect(opened(await press()).pageId).toBe(listed?.id);
     expect(await onServer()).toHaveLength(1);
+    // Deleted later, the day's next note is a new one, not that one again.
+    net.tree = null;
+    expect(opened(await press()).made).toBe(false);
+    await pages.deleteNode(who.ctx, { spaceId, nodeId: opened(await press()).pageId });
+    const next = opened(await press());
+    expect(next.made).toBe(true);
+    expect(next.pageId).not.toBe(listed?.id);
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   dailyNotesSource,
   firstWords,
+  goOn,
   todaysNote,
   type ClientContext,
   type DailyPage,
@@ -210,7 +211,7 @@ export function Ask({
   const { t } = useT('shell');
   const offline = useOffline();
   const again = (
-    <Button variant="outline" disabled={busy} onClick={() => run({ now: asked.now })}>
+    <Button variant="outline" disabled={busy} onClick={() => run(goOn(asked, new Date()))}>
       {t('daily.tryAgain')}
     </Button>
   );
@@ -226,6 +227,7 @@ export function Ask({
           />
           <DailyNotesForm
             ctx={ctx}
+            templateGone={question.why === 'template-gone'}
             submit={t('daily.setUp.save')}
             // The day as it is now: this may have stood open past midnight.
             onSaved={() => run({ now: new Date() })}
@@ -282,10 +284,7 @@ export function Ask({
           />
           <DialogFooter>
             {again}
-            <Button
-              disabled={busy}
-              onClick={() => run({ ...asked, anyway: { ...asked.anyway, unsure: true } })}
-            >
+            <Button disabled={busy} onClick={() => run(goOn(asked, new Date(), { unsure: true }))}>
               {t('daily.unsure.make')}
             </Button>
           </DialogFooter>
@@ -310,10 +309,7 @@ export function Ask({
             >
               {t('daily.noTemplate.another')}
             </Button>
-            <Button
-              disabled={busy}
-              onClick={() => run({ ...asked, anyway: { ...asked.anyway, empty: true } })}
-            >
+            <Button disabled={busy} onClick={() => run(goOn(asked, new Date(), { empty: true }))}>
               {t('daily.noTemplate.without')}
             </Button>
           </DialogFooter>

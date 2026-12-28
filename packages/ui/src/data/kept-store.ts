@@ -467,7 +467,7 @@ function tabLease(
   return {
     holding: (): readonly Held[] => (holding ? [holding] : []),
     /** `work` once no other tab holds the lease, asked for as `deletes` was `at`. */
-    async wait<T>(work: () => Promise<T>, at: number): Promise<T> {
+    async wait<T>(work: (still: Still) => Promise<T>, at: number): Promise<T> {
       const token = newToken();
       await claim(token, false, at);
       return hold(token, work, at);
@@ -490,7 +490,7 @@ function tabLease(
 export function leaseTurn(name: string, options: LeaseOptions = {}) {
   const here = inTurn();
   const lease = tabLease(name, options);
-  const turn = <T>(work: () => Promise<T>): Promise<T> => {
+  const turn = <T>(work: (still: Still) => Promise<T>): Promise<T> => {
     const at = deletes;
     return here(() => lease.wait(work, at));
   };
@@ -730,8 +730,8 @@ export const browserTrustMarks: KeptFile = {
 // One tab at a time looks for today's note and makes it (`todaysNote`,
 // #1734), so two that ask at once never make two.
 const dailyTurn = leaseTurn(`${DATABASE}-daily`);
-export const dailyNotesTurn = <T>(work: () => Promise<T>): Promise<T> =>
-  hasLocks() ? navigator.locks.request(`${DATABASE}-daily`, work) : dailyTurn(work);
+export const dailyNotesTurn = <T>(work: (still?: Still) => Promise<T>): Promise<T> =>
+  hasLocks() ? navigator.locks.request(`${DATABASE}-daily`, () => work()) : dailyTurn(work);
 
 let kept: Promise<{ store: KeptStore; onDisk: boolean }> | null = null;
 

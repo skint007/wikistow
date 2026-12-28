@@ -7,6 +7,7 @@ import {
   dayOf,
   dayTitle,
   firstWords,
+  goOn,
   FolderId,
   inTurn,
   newPayload,
@@ -130,6 +131,7 @@ describe('the first words of a note', () => {
     expect(firstWords('# Plan\n\n- **Bread** and [flour](https://example.test)\n')).toBe(
       'Plan - Bread and flour',
     );
+    expect(firstWords('---\ntags: daily\n---\nRain')).toBe('Rain');
     expect(firstWords(' \n')).toBe('');
     expect(firstWords('word '.repeat(100))).toHaveLength(160);
   });
@@ -213,6 +215,28 @@ describe('where it can’t be told whether today’s note is there', () => {
     for (const { source } of [unread, older, unanswered]) {
       expect(source.make).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('an answer', () => {
+  const asked = { now, asked: { mood: 'good' }, anyway: { unsure: true } };
+
+  it('goes on with what was asked, and on another day by then asks for that day’s afresh', () => {
+    const later = new Date(2026, 11, 27, 23, 59);
+    expect(goOn(asked, later, { empty: true })).toEqual({
+      ...asked,
+      anyway: { unsure: true, empty: true },
+    });
+    const next = new Date(2026, 11, 28, 0, 1);
+    expect(goOn(asked, next, { empty: true })).toEqual({ now: next });
+  });
+});
+
+describe('a turn another tab took meanwhile', () => {
+  it('makes nothing', async () => {
+    const { source } = space([], { turn: (work) => work(async () => false) });
+    expect(await todaysNote(source, { now })).toEqual({ kind: 'unread' });
+    expect(source.make).not.toHaveBeenCalled();
   });
 });
 

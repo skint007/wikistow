@@ -40,10 +40,13 @@ const NONE = 'none';
  */
 export function DailyNotesForm({
   ctx,
+  templateGone = false,
   submit,
   onSaved,
 }: {
   ctx: ClientContext;
+  /** The template chosen before is gone: none is chosen then, until the person picks another. */
+  templateGone?: boolean;
   /** What the button says. */
   submit: string;
   onSaved: () => void;
@@ -53,7 +56,8 @@ export function DailyNotesForm({
   const { dailyNotes, ready } = useAccountSettings(ctx);
   const { t } = useT('shell');
   if (!ready) return <p className="text-sm text-muted-foreground">{t('daily.form.loading')}</p>;
-  return <ChooseFolder ctx={ctx} choice={dailyNotes} submit={submit} onSaved={onSaved} />;
+  const choice = dailyNotes && templateGone ? { ...dailyNotes, template: null } : dailyNotes;
+  return <ChooseFolder ctx={ctx} choice={choice} submit={submit} onSaved={onSaved} />;
 }
 
 function ChooseFolder({

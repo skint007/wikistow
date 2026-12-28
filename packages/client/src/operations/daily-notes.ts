@@ -97,8 +97,12 @@ export type TemplateRead =
 
 /** What `todaysNote` reads and makes things through (`dailyNotesSource`). */
 export type DailyNotesSource = {
-  /** `work` with no other press, in any tab of the app, looking or making meanwhile. */
-  turn<T>(work: () => Promise<T>): Promise<T>;
+  /**
+   * `work` with no other press, in any tab of the app, looking or making
+   * meanwhile. `still` says whether it holds the turn yet, where another tab
+   * may take it from one that stalled, as in a browser without Web Locks.
+   */
+  turn<T>(work: (still?: () => Promise<boolean>) => Promise<T>): Promise<T>;
   /** The choice as the account has it now, or null for none; `'unread'` if that can't be told yet. */
   choice(): Promise<DailyNotes | null | 'unread'>;
   choose(dailyNotes: DailyNotes): Promise<void>;
@@ -142,7 +146,7 @@ export function todaysNote(
   { now, asked, anyway = {} }: TodaysNoteAsked,
 ): Promise<TodaysNote> {
   const day = dayTitle(now);
-  return source.turn(async () => {
+  return source.turn(async (still) => {
     for (let move = 0; move < MOVES; move++) {
       const choice = await source.choice();
       if (choice === 'unread') return { kind: 'unread' };
@@ -213,6 +217,8 @@ export function todaysNote(
         markdown = fillTemplate(payload.markdown, values);
         from = { payload, files };
       }
+      // Stalled meanwhile, as in a frozen tab: another may have made it since.
+      if (still && !(await still())) return { kind: 'unread' };
       const made = await source.make({ spaceId, folderId, day, markdown, from });
       return { kind: 'open', day, spaceId, made: true, ...made };
     }
@@ -326,7 +332,11 @@ export function dailyNotesSource(
         title: page.title ?? drafts.get(page.id) ?? null,
       }));
       const [note] = notesFor(pages, folderId, day);
-      if (note) seen.set(key, note.id);
+      if (note) {
+        seen.set(key, note.id);
+        // It landed: gone later, the day's next note is another.
+        unanswered.delete(key);
+      }
       // The server's word: it is gone, renamed or somewhere else.
       else if (fromServer) seen.delete(key);
       const before = seen.get(key);
@@ -409,10 +419,20 @@ export function dailyNotesSource(
           text = text.replaceAll(id, ref.id);
         }
         const own = JSON.parse(text) as { markdown: string; covered: PagePayload['extensions'] };
+        // The template's link table went into the first draft, which kept only
+        // what everyone who opens this page can open: its table goes on, never
+        // the template's again, which this save would take for the page's own.
+        // Waiting on this device it isn't worked out yet, and is as it is sent.
+        const first =
+          version === null
+            ? await openRevisionOf(ctx, page, 'draft', revisionId).catch(() => null)
+            : null;
+        const table =
+          first?.opened.kind === 'current' && first.opened.payload.extensions[LINKS_NAMESPACE];
         const payload = newPayload({
           title: day,
           markdown: own.markdown,
-          extensions: { ...linked, ...own.covered },
+          extensions: { ...(table && { [LINKS_NAMESPACE]: table }), ...own.covered },
         });
         await writer.draft(page, { seen: version }).save({
           basedOn: revisionId,

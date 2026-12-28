@@ -4,6 +4,8 @@
 // loads it before that is ready (`apps/mobile/src/sodium.ts`).
 // `operations/daily-notes.ts` finds or makes today's.
 import type { DailyNotes } from './account-settings.ts';
+import { splitFrontmatter } from './markdown/frontmatter.ts';
+import type { TodaysNoteAsked } from './operations/daily-notes.ts';
 import { shareCovering } from './sharing-model.ts';
 import { formatDate } from './templates.ts';
 
@@ -73,6 +75,20 @@ export function notesBeside<P extends Listed & { id: string }>(
   };
 }
 
+/**
+ * What to ask again with once the person answered a question that didn't
+ * name its day, pressed at `now`: `answer` on top of what was asked, or, on
+ * another day by then, that day's note, asked for afresh.
+ */
+export const goOn = (
+  asked: TodaysNoteAsked,
+  now: Date,
+  answer: TodaysNoteAsked['anyway'] = {},
+): TodaysNoteAsked =>
+  dayTitle(now) === dayTitle(asked.now)
+    ? { ...asked, anyway: { ...asked.anyway, ...answer } }
+    : { now };
+
 type Role = 'reader' | 'editor' | 'owner';
 
 /** Whether the person can add pages in `folderId`, the top of the space for null: by the share it is in, or the space. */
@@ -88,10 +104,10 @@ export function canAddPages(
   return role === 'editor' || role === 'owner';
 }
 
-/** The first words of a note, as one line, for telling two of a day apart. Empty for an empty one. */
+/** The first words of a note under its properties, as one line, for telling two of a day apart. Empty for an empty one. */
 export const firstWords = (markdown: string): string =>
-  markdown
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  splitFrontmatter(markdown)
+    .body.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/[#>*_`~|]/g, '')
     .replace(/\s+/g, ' ')
     .trim()

@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DailyNotes, DailyPage, TodaysNoteAsked } from '@wikistow/client';
-import { firstWords, notesBeside } from '@wikistow/client/daily-notes';
+import { firstWords, goOn, notesBeside } from '@wikistow/client/daily-notes';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import {
   useCallback,
@@ -174,7 +174,7 @@ export function TodaysNoteQuestion({
       quiet
       label={label}
       disabled={busy}
-      onPress={() => void run({ now: asked.now })}
+      onPress={() => void run(goOn(asked, new Date()))}
     />
   );
   return (
@@ -187,6 +187,7 @@ export function TodaysNoteQuestion({
       {question.kind === 'set-up' && (
         <DailyNotesForm
           tools={tools}
+          templateGone={question.why === 'template-gone'}
           submit={words.daily.saveAndOpen}
           // The day as it is now: this may have stood open past midnight.
           onSaved={() => {
@@ -213,6 +214,8 @@ export function TodaysNoteQuestion({
               page={page}
               divided={index < question.pages.length - 1}
               onPress={() => {
+                // One editor at a time: the open one shows, to be left first.
+                if (editorOpen()) return Alert.alert(words.newTab.leaveEditor);
                 today.close();
                 const { spaceId, day } = question;
                 opened({ spaceId, pageId: page.id, day, made: false });
@@ -227,7 +230,7 @@ export function TodaysNoteQuestion({
             testID="daily-make"
             label={words.daily.make}
             busy={busy}
-            onPress={() => void run({ ...asked, anyway: { ...asked.anyway, unsure: true } })}
+            onPress={() => void run(goOn(asked, new Date(), { unsure: true }))}
           />
           {again(words.account.retry)}
         </>
@@ -238,7 +241,7 @@ export function TodaysNoteQuestion({
             testID="daily-without"
             label={words.daily.without}
             busy={busy}
-            onPress={() => void run({ ...asked, anyway: { ...asked.anyway, empty: true } })}
+            onPress={() => void run(goOn(asked, new Date(), { empty: true }))}
           />
           <Button
             testID="daily-another"
@@ -423,10 +426,13 @@ const NONE = 'none';
  */
 function DailyNotesForm({
   tools,
+  templateGone = false,
   submit,
   onSaved,
 }: {
   tools: PagesTools;
+  /** The template chosen before is gone: none is chosen then, until the person picks another. */
+  templateGone?: boolean;
   submit: string;
   onSaved: () => void;
 }) {
@@ -435,7 +441,8 @@ function DailyNotesForm({
   // made there is then the one shown.
   const { dailyNotes, ready } = useSyncedSettings(tools);
   if (!ready) return <ActivityIndicator color={colors.primary} />;
-  return <ChooseFolder tools={tools} choice={dailyNotes} submit={submit} onSaved={onSaved} />;
+  const choice = dailyNotes && templateGone ? { ...dailyNotes, template: null } : dailyNotes;
+  return <ChooseFolder tools={tools} choice={choice} submit={submit} onSaved={onSaved} />;
 }
 
 function ChooseFolder({
