@@ -56,25 +56,33 @@ export function showNotice(notice: Notice) {
   };
 }
 
-// What notices say is running, and each Undo, until it ends either way.
+// What notices say is running, and each Undo, until it ends either way, and
+// how many failed since the app loaded.
 const underway = new Set<Promise<unknown>>();
+let failures = 0;
 
 /** Count `work`, which a notice says is running or how it went, among what `nothingUnderway` waits for. */
 export function whileUnderway(work: Promise<unknown>): void {
   underway.add(work);
-  const over = () => underway.delete(work);
-  work.then(over, over);
+  work.then(
+    () => underway.delete(work),
+    () => {
+      failures += 1;
+      underway.delete(work);
+    },
+  );
 }
 
-/** Once no move, copy, reorder or Undo is running: whether all it waited for went through. */
-export async function nothingUnderway(): Promise<boolean> {
-  let done = true;
-  while (underway.size > 0) {
-    const ended = await Promise.allSettled(underway);
-    done &&= ended.every(({ status }) => status === 'fulfilled');
-  }
-  return done;
+/** Once no move, copy, reorder or Undo is running. */
+export async function nothingUnderway(): Promise<void> {
+  while (underway.size > 0) await Promise.allSettled(underway);
 }
+
+/** How many have failed so far, each said by its notice. */
+export const underwayFailed = (): number => failures;
+
+/** Whether the notice shows. */
+export const useNoticeShown = (): boolean => useSyncExternalStore(subscribe, () => shown !== null);
 
 // How long a notice stays once whatever it says is done.
 const SHOWN_MS = 10_000;
@@ -83,7 +91,8 @@ const SHOWN_MS = 10_000;
  * The notice in the bottom corner after a delete, a move or a copy: what
  * happened, and Undo; or after a clip from the browser, and Open. It goes
  * after 10 seconds, or when the vault session it was made in ends; one
- * that says something is running stays until it's done.
+ * that says something is running stays until it's done. The corner is
+ * `CornerNotices`', which stacks it with the new version's.
  */
 export function UndoNotice({ ctx }: { ctx: ClientContext }) {
   const notice = useSyncExternalStore(subscribe, () => shown);
@@ -123,7 +132,7 @@ export function UndoNotice({ ctx }: { ctx: ClientContext }) {
   return (
     <div
       role={notice.failed || error ? 'alert' : 'status'}
-      className="fixed bottom-4 left-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-card bg-card py-2 pr-2 pl-4 text-sm shadow-card min-[900px]:left-20"
+      className="flex w-fit max-w-full items-center gap-3 rounded-card bg-card py-2 pr-2 pl-4 text-sm shadow-card"
     >
       <div className="grid min-w-0 gap-0.5">
         <span className={notice.failed || error ? 'text-destructive' : undefined}>

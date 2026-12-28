@@ -44,13 +44,12 @@ import {
   usePaletteEntries,
 } from '../commands/palette-entries';
 import { lockVault, openSearch, requirementsHere, setTheme } from '../commands/ui-commands';
-import { NewVersionNotice, useNewVersion } from './new-version';
+import { CornerNotices, useNewVersion } from './new-version';
 import { Rail, UpdateDot, useSignOut } from './rail';
 import { useConfirmSession, useSessionConfirmed } from '../vault/confirm';
 import { signedInAs, typingLostSeen, useTypingLost } from '../vault/account-switch';
 import { signedOutElsewhere } from '../vault/other-tabs';
 import { useVault, vaultStore } from '../vault/store';
-import { UndoNotice } from '../page/undo-notice';
 import { FollowNotice } from '../sharing/follow-notice';
 import { RestoreNotice } from './restore-notice';
 import { SearchDialog } from './search-dialog';
@@ -350,9 +349,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SafeModeBanner />
             {vault.status === 'unlocked' && <PluginTrashPrompt />}
             <RestoreNotice />
-            <NewVersionNotice />
             {vault.status === 'unlocked' && <FollowNotice ctx={vault.ctx} />}
-            {vault.status === 'unlocked' && <UndoNotice ctx={vault.ctx} />}
+            <CornerNotices ctx={ctx} />
             {vault.status === 'unlocked' && <OfflineChangesNote ctx={vault.ctx} />}
           </SpaceMoves>
           <Dialog open={typingLost} onOpenChange={(open) => !open && typingLostSeen()}>

@@ -1,10 +1,11 @@
+import type { ClientContext } from '@wikistow/client';
 import { useCallback, useId, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { chatStore, useChatStore } from '../ai/chat';
 import { commentsSent } from '../comments/store';
 import { useT } from '../i18n';
-import { nothingUnderway } from '../page/undo-notice';
+import { nothingUnderway, underwayFailed, UndoNotice, useNoticeShown } from '../page/undo-notice';
 import { opened } from '../vault/other-tabs';
 import { vaultStore } from '../vault/store';
 
@@ -113,17 +114,22 @@ async function inTime(work: Promise<boolean>): Promise<boolean> {
   }
 }
 
-/** Once the page chat isn't sending a message, nor making changes the person approved. */
-function chatQuiet(): Promise<void> {
+/**
+ * Once the page chat isn't sending a message, nor making changes the person
+ * approved: false if a message it was sending didn't go, which the box then
+ * has again.
+ */
+function chatQuiet(): Promise<boolean> {
   const { chat } = chatStore.get();
-  if (!chat || 'workshop' in chat) return Promise.resolve();
+  if (!chat || 'workshop' in chat) return Promise.resolve(true);
+  const { sending, turns } = chat.state();
   return new Promise((resolve) => {
     let stop = () => {};
     const look = () => {
-      const { sending, applying } = chat.state();
-      if (sending || applying) return;
+      const now = chat.state();
+      if (now.sending || now.applying) return;
       stop();
-      resolve();
+      resolve(!sending || now.turns.length > turns.length);
     };
     stop = chat.subscribe(look);
     look();
@@ -133,18 +139,22 @@ function chatQuiet(): Promise<void> {
 /**
  * Once what ends by itself has: a vault being set up, comments and messages
  * being sent, approved changes, and a page or folder dropped somewhere, or
- * its Undo. Whether none of those moves failed, as its notice then says why.
+ * its Undo. False if a message didn't go.
  */
 const quiet = (): Promise<boolean> =>
-  Promise.all([nothingUnderway(), opened(), commentsSent(), chatQuiet()]).then(([done]) => done);
+  Promise.all([chatQuiet(), opened(), commentsSent(), nothingUnderway()]).then(([sent]) => sent);
 
 /** Whether `quiet` has nothing to wait for now. */
 const quietNow = (): Promise<boolean> =>
-  Promise.race([quiet(), new Promise<false>((resolve) => setTimeout(resolve, 0, false))]);
+  Promise.race([
+    quiet().then(() => true),
+    new Promise<false>((resolve) => setTimeout(resolve, 0, false)),
+  ]);
 
 /** Save what a lock would: whether nothing would be lost by a reload now that wasn't said. */
 async function saveAll(): Promise<boolean> {
   const said = chatLost();
+  const failed = underwayFailed();
   do {
     if (!(await inTime(quiet()))) return false;
     if (!(await vaultStore.saveAll(SAVE_AT_MOST_MS))) return false;
@@ -153,6 +163,8 @@ async function saveAll(): Promise<boolean> {
     if (chat && 'workshop' in chat && !(await inTime(chat.keepNow()))) return false;
     // Begun while it saved, as a page dropped in another space: waited for too.
   } while (!(await quietNow()));
+  // A move that failed meanwhile has a notice of its own beside this one, to be read first.
+  if (underwayFailed() !== failed) return false;
   // Typed meanwhile, or a conversation begun, which the notice now says would end.
   return !vaultStore.unsaved() && (chatLost() !== 'endsChat' || said === 'endsChat');
 }
@@ -222,11 +234,28 @@ export function NewVersionText() {
 }
 
 /**
- * The quiet notice in the bottom corner that a newer build is ready, until
- * the person reloads or puts it off. It sits below the corner's other
- * notices, but while Reload saves or says why it didn't: that answers what
- * was just pressed.
+ * The bottom left corner: that a newer build is ready, above what the last
+ * move or delete came to (`UndoNotice`), so neither covers the other. It
+ * sits below the notices of other corners, which meet it on a phone, but
+ * while Reload saves or says why it didn't: that answers what was just pressed.
  */
+export function CornerNotices({ ctx }: { ctx: ClientContext | null }) {
+  const { step } = useNewVersion();
+  const undo = useNoticeShown();
+  return (
+    <div
+      className={cn(
+        'pointer-events-none fixed bottom-4 left-4 grid max-w-[calc(100vw-2rem)] gap-2 *:pointer-events-auto min-[900px]:left-20',
+        step !== 'idle' ? 'z-60' : undo ? 'z-50' : 'z-30',
+      )}
+    >
+      <NewVersionNotice />
+      {ctx && <UndoNotice ctx={ctx} />}
+    </div>
+  );
+}
+
+/** The quiet notice that a newer build is ready, until the person reloads or puts it off. */
 export function NewVersionNotice() {
   const { t } = useT('shell');
   const { ready, putOff, step } = useNewVersion();
@@ -238,10 +267,7 @@ export function NewVersionNotice() {
       {ready && !putOff && (
         <section
           aria-label={t('newVersion.ready')}
-          className={cn(
-            'fixed bottom-4 left-4 grid w-[min(24rem,calc(100vw-2rem))] gap-3 rounded-card bg-card p-4 text-sm shadow-card min-[900px]:left-20',
-            step === 'idle' ? 'z-30' : 'z-60',
-          )}
+          className="grid w-[min(24rem,calc(100vw-2rem))] gap-3 rounded-card bg-card p-4 text-sm shadow-card"
         >
           <div id={about} className="grid gap-1 text-xs text-muted-foreground">
             <NewVersionText />

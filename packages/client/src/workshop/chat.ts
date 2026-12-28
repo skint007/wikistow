@@ -413,6 +413,8 @@ export class WorkshopChat {
    * that would be kept is left unkept.
    */
   async keepNow(): Promise<boolean> {
+    // A message sent while the kept conversation was read joins it first.
+    await this.#restored;
     if (!this.#done) this.#keep();
     await this.#saving;
     return this.#keeping.status !== 'kept' || this.#unsure.length === 0;

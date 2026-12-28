@@ -9,8 +9,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { chatStore, type AgentChat } from '../src/ai/chat.ts';
 import { ChatComposer } from '../src/ai/chat-composer.tsx';
 import { commentsStore } from '../src/comments/store.ts';
-import { whileUnderway } from '../src/page/undo-notice.tsx';
+import { showNotice, whileUnderway } from '../src/page/undo-notice.tsx';
 import {
+  CornerNotices,
   NewVersionNotice,
   newVersionStore,
   reloadForNewVersion,
@@ -25,6 +26,9 @@ vi.mock('@wikistow/client', async (original) => ({
   ...(await original<typeof import('@wikistow/client')>()),
   closeSession: () => {},
 }));
+
+// The corner's stack is laid out by the app's own styles.
+import '../src/styles/app.css';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -257,12 +261,49 @@ it('waits for a page dropped in another space, and looks again at what was typed
   expect(reload).toHaveBeenCalledOnce();
 });
 
-it('stays when a move it waited for failed, whose notice says why', async () => {
-  const moved = Promise.withResolvers<void>();
-  whileUnderway(moved.promise);
+it('stays when a move failed as it saved, and shows why beside its own notice', async () => {
+  const now = vaultStore.get();
+  const ctx = now.status === 'unlocked' ? now.ctx : null;
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<CornerNotices ctx={ctx} />));
+  cleanups.push(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+  // Dropped, and refused, while a comment's answer is waited for.
+  const landed = Promise.withResolvers<void>();
+  void commentsStore.send(
+    'page draft new',
+    () => landed.promise,
+    () => 'failed',
+  );
+  const reload = vi.fn();
+  await act(async () => {
+    const done = reloadForNewVersion(reload);
+    whileUnderway(Promise.reject(new Error('Refused')));
+    showNotice({ ctx: ctx!, message: 'It couldn’t move there.', failed: true });
+    await settled();
+    landed.resolve();
+    await done;
+  });
+  expect(newVersionStore.get().step).toBe('unsaved');
+  expect(reload).not.toHaveBeenCalled();
+  const [mine, theirs] = [...container.querySelectorAll('[role="alert"]')].map((alert) =>
+    (alert.closest('section') ?? alert).getBoundingClientRect(),
+  );
+  expect(container.textContent).toContain('It couldn’t move there.');
+  expect(mine!.bottom).toBeLessThanOrEqual(theirs!.top);
+});
+
+it('stays when a message it waited for didn’t go', async () => {
+  const set = pageChat({ turns: [{}], sending: true });
   const reload = vi.fn();
   const done = reloadForNewVersion(reload);
-  moved.reject(new Error('Refused'));
+  await settled();
+  // Its page couldn't be read, so the box has it again.
+  set({ sending: false });
   await done;
   expect(newVersionStore.get().step).toBe('unsaved');
   expect(reload).not.toHaveBeenCalled();
