@@ -8,12 +8,13 @@ import {
   type UnlockedVault,
 } from '@wikistow/client';
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, vi } from 'vite-plus/test';
 import { installationQuery } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
 import { publicLinksChanged, publicLinksQuery, treeQuery } from '../src/data/queries.ts';
+import { useTreeChanges } from '../src/data/tree-changes.ts';
 import { PublicLinkDialog } from '../src/page/public-link.tsx';
 import { vaultStore } from '../src/vault/store.ts';
 import { pollActing } from './acting.ts';
@@ -35,6 +36,8 @@ vi.mock('@wikistow/client', async (importOriginal) => {
   const payload = { title: 'Seeds', markdown: 'Sow in May.' };
   return {
     ...actual,
+    // No stream: nothing is heard of a change.
+    watchTreeChanges: () => new Promise(() => {}),
     pageOperations: {
       ...actual.pageOperations,
       openRevisionOf: async () => ({ opened: { kind: 'current', payload } }),
@@ -72,7 +75,7 @@ afterEach(() => {
 beforeAll(() => vaultStore.unlock(ctx, {} as UnlockedVault));
 
 /** The dialog, opened when the app had read `before` as the space's links. */
-async function open(before?: Listed) {
+async function open(before?: Listed, beside?: ReactNode) {
   queryClient.setQueryData(installationQuery.queryKey, { origin: 'https://wiki.test' } as never);
   queryClient.setQueryData(treeQuery(ctx, page.spaceId).queryKey, {
     pages: [{ id: page.pageId, publishedHead: 'r1' as RevisionId }],
@@ -88,6 +91,7 @@ async function open(before?: Listed) {
   await act(async () =>
     root.render(
       <QueryClientProvider client={queryClient}>
+        {beside}
         <PublicLinkDialog page={page} title="Seeds" open onOpenChange={() => {}} />
       </QueryClientProvider>,
     ),
@@ -146,6 +150,27 @@ it('offers no link from its first list when the link changed before that came', 
   await pollActing(() => fake.asked.length).toBe(2);
   await act(async () => fake.asked[0]!.answer(ON));
   expect(address()).toBeUndefined();
+  await reply(1, (request) => request.answer([]));
+  await pollActing(() => !!button('Turn on public link')).toBe(true);
+});
+
+it('offers no link from its first list when the tab was out of view before that came (#1587)', async () => {
+  function Listening() {
+    useTreeChanges(ctx);
+    return null;
+  }
+  await open(undefined, <Listening />);
+  await pollActing(() => fake.asked.length).toBe(1);
+  // Turned off elsewhere while the change stream is stopped.
+  const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  seen.mockReturnValue('visible');
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  seen.mockRestore();
+  await pollActing(() => fake.asked.length).toBe(2);
+  await act(async () => fake.asked[0]!.answer(ON));
+  expect(address()).toBeUndefined();
+  expect(said()).toContain('Checking for a public link…');
   await reply(1, (request) => request.answer([]));
   await pollActing(() => !!button('Turn on public link')).toBe(true);
 });
