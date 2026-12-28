@@ -370,10 +370,9 @@ export class DraftSession {
   #tableRegion: Region;
   #content: Content;
   #extensions: PagePayload['extensions'] = {};
-  // Another window's change a merge was saved over, or the text before a
-  // merge with a draft, until a save lands: what a merge with that window's
-  // next change compares against, as the merged text grew from it (ADR 0013,
-  // decision 7). Until then, `#payload` is.
+  // Another window's change a merge was saved over, until a save lands: what
+  // a merge with that window's next change compares against, as the merged
+  // text grew from it (ADR 0013, decision 7). Until then, `#payload` is.
   #windowBase: PagePayload | null = null;
   readonly #picks = new Map<string, PageId>();
   // The live session's choices between pages of one title as this view last read them.
@@ -946,9 +945,16 @@ export class DraftSession {
       // Once that change's landing is taken, one made after it went on top of it.
       const own = openedAt === null || openedAt === at || this.#base !== opened;
       if (own && version !== undefined && this.#behind(revisionId)) {
-        this.landed(revisionId, version);
+        if (this.#lacks(version)) void this.#take(revisionId);
+        else this.landed(revisionId, version);
       } else this.#passed.add(revisionId);
     }
+  }
+
+  // Whether the page's change at `version` is one this view never showed.
+  #lacks(version: number | undefined): boolean {
+    const shown = this.#ports.shown?.();
+    return version !== undefined && shown !== undefined && (shown === null || shown < version);
   }
 
   // Whether `revisionId` went on top of the draft this view builds on, with only this device's tries between.
@@ -961,11 +967,10 @@ export class DraftSession {
     return false;
   }
 
-  // The page's change landed as `revisionId`, with text this view never
-  // showed: another window's, or one that went as this view opened on the
-  // draft before it. A view the person changed nothing in shows it. One
-  // they typed in meets it as a conflict, as its next save would otherwise
-  // go on top of text it lacks.
+  // The page's change landed as `revisionId` before this view listened, with
+  // text it never showed, as it opened on the draft before it. A view the
+  // person changed nothing in shows it. One they typed in meets it as a
+  // conflict, as its next save would otherwise go on top of text it lacks.
   async #take(revisionId: RevisionId) {
     // The queue holds it no more: only the server says whether it is the head (`#judgeQueued`).
     this.#passed.add(revisionId);
@@ -1025,15 +1030,11 @@ export class DraftSession {
   /**
    * `revisionId`, sent from this device's queue, landed: the next save goes
    * on top of it, as after one of this session's own, its region opened
-   * afresh. `version` is the page's change's as it went: one this view never
-   * showed isn't in its text (`#take`, #1235).
+   * afresh. `version` is the page's change's as it went.
    */
   landed(revisionId: RevisionId, version?: number) {
-    const shown = version === undefined ? undefined : this.#ports.shown?.();
-    const lacks = shown !== undefined && (shown === null || shown < version!);
-    if (lacks && revisionId !== this.#base && !this.#participant && !this.#settling) {
-      return void this.#take(revisionId);
-    }
+    // On top of one being opened (`#take`): that is what to show instead.
+    if (this.#taking && this.#lacks(version)) return void this.#take(revisionId);
     this.#known.add(revisionId);
     this.#base = revisionId;
     // What comes next grows from what landed, not from a session's base; a
@@ -1171,8 +1172,7 @@ export class DraftSession {
    * screen is with that change (ADR 0013, decision 2): the payload both
    * windows' text grew from, as this session last saved or opened it, the
    * person's own, and theirs: the change as it waits now, or, once it was
-   * sent, the draft it landed as: the one the conflict is with since, or
-   * that this session builds on.
+   * sent, the draft it landed as, which this session builds on since.
    */
   async windowMergeVersions(): Promise<{
     base: PagePayload;
@@ -1184,9 +1184,7 @@ export class DraftSession {
     const change = await this.#ports.waitingChange?.();
     return {
       base: this.#windowBase ?? this.#payload,
-      theirs: change
-        ? { kind: 'window', ...change }
-        : { kind: 'draft', revisionId: this.#theirs ?? this.#base },
+      theirs: change ? { kind: 'window', ...change } : { kind: 'draft', revisionId: this.#base },
       yours: this.#current(),
     };
   }
@@ -1200,10 +1198,6 @@ export class DraftSession {
    * the conflict as usual, with theirs as read the base.
    */
   async saveMerged(over: MergedOver, merged: PagePayload) {
-    // What a merge with another window's change compares against until a save
-    // lands: the text before this merge, which both grew from. Not the merged
-    // text, where what the person wrote would look like that window's to drop.
-    this.#windowBase ??= this.#payload;
     // The merged text grows from theirs, not from a live session's base.
     this.#keptLive = null;
     this.#putBack = null;
