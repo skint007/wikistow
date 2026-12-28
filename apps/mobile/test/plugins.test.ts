@@ -177,6 +177,7 @@ function session(
 ) {
   const asked: string[] = [];
   const ctx = {
+    trust: { narrowed: 0 },
     contacts: { book: { mark: { version: 1, contactsHash: 'h1' } } },
     api: {
       call: async (route: unknown) => {
