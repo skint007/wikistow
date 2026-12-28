@@ -6,6 +6,7 @@ import {
 } from '@wikistow/client';
 import { noAnswer } from '@wikistow/client/api';
 import { useSyncExternalStore } from 'react';
+import { turnApi } from '../api';
 import { desktop } from '../desktop';
 import { deviceSwitch, type DeviceSwitch } from '../shell/device-switch';
 import { keptStore, TurnLost } from './kept-store';
@@ -130,13 +131,15 @@ const UNANSWERED = 3;
  */
 function sourceOf(ctx: ClientContext): keptOperations.KeeperSource {
   const source = keptOperations.serverSource(ctx);
+  // Each given up once it stops moving, or as the vault locks.
+  const files = keptOperations.serverSource({ ...ctx, api: turnApi });
   let unanswered = 0;
   return {
     ...source,
     blob: async (blobHash) => {
       if (unanswered >= UNANSWERED) throw new Error('The server sends no files for now');
       try {
-        return await source.blob(blobHash);
+        return await files.blob(blobHash);
       } catch (error) {
         if (noAnswer(error)) unanswered += 1;
         throw error;

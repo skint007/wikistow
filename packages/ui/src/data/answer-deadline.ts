@@ -11,13 +11,6 @@ export type Wait = {
    * stalls while other requests are answered: `gone` isn't told.
    */
   quiet?: boolean;
-  /**
-   * What starts the wait for headers again, of each request that shares this
-   * and has none yet: as any of them moves, all wait anew. A browser holds a
-   * request back while others use its connections to the server, six over
-   * HTTP/1.1, and doesn't say so.
-   */
-  together?: Set<() => void>;
   /** Gives the request up from outside, as going offline does a write. */
   stop?: AbortController;
   /**
@@ -64,7 +57,6 @@ export async function fetchWithin(
   {
     ms,
     quiet = false,
-    together = new Set(),
     stop = new AbortController(),
     gone,
     answered,
@@ -102,33 +94,23 @@ export async function fetchWithin(
     clearTimeout(timer);
     if (waiting && ms !== null) timer = setTimeout(late, ms);
   };
-  const moved = () => {
-    for (const again of together) again();
-  };
-  together.add(wait);
   wait();
   let response!: Response;
   try {
-    response = await send(url, { ...init, signal: stop.signal }, moved);
+    response = await send(url, { ...init, signal: stop.signal }, wait);
   } catch (error) {
     ended('failed');
     throw error;
   } finally {
     waiting = false;
-    together.delete(wait);
     clearTimeout(timer);
   }
-  moved();
   const { body, status } = response;
   if (body === null || NO_BODY.has(status) || status < 200 || status > 599) {
     ended('whole');
     return response;
   }
-  const came = () => {
-    moved();
-    progressed?.();
-  };
-  return new Response(watched(body, ms, stop.signal, late, ended, came), {
+  return new Response(watched(body, ms, stop.signal, late, ended, progressed), {
     status,
     statusText: response.statusText,
     headers: response.headers,

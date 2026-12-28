@@ -11,6 +11,9 @@ vi.mock('../src/data/kept-store', () => ({
   TurnLost: class TurnLost extends Error {},
 }));
 
+const api = vi.hoisted(() => ({ download: vi.fn() }));
+vi.mock('../src/api', () => ({ turnApi: api }));
+
 const space = (id: string) => id as SpaceId;
 const GATHERED = 300;
 
@@ -90,14 +93,14 @@ it('asks for no more files in a run once three got no answer, and again in the n
     kept.push(got);
   });
   let stalled = true;
-  const download = async (path: string) => {
+  api.download.mockImplementation(async (path: string) => {
     const hash = path.split('/').at(-1)!;
     asked.push(hash);
     if (hash === 'gone') throw new ApiError(404, 'not-found', 'Not found');
     if (stalled) throw new ApiError(0, 'network', 'No answer');
     return new Uint8Array(1);
-  };
-  const ctx = { api: { download }, keptContent: { closed: false } } as unknown as ClientContext;
+  });
+  const ctx = { keptContent: { closed: false } } as unknown as ClientContext;
   keepChanged(ctx);
   await vi.advanceTimersByTimeAsync(GATHERED);
   // One the server says is gone is an answer.

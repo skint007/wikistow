@@ -1,10 +1,11 @@
-// A file on its way that stops moving, or whose vault locks, is given up, so
-// the tab's turn at keeping pages or sending changes goes back (#1700).
+// A file of the keeper's or the queue's that stops moving, or whose vault
+// locks, is given up, so the tab's turn at keeping pages or sending changes
+// goes back (#1700).
 import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { pageRoutes, publicLinkRoutes } from '@wikistow/contracts';
+import { pageRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { api } from '../src/api.ts';
+import { api, turnApi } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
 import { vaultStore } from '../src/vault/store.ts';
 
@@ -16,20 +17,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const download = () => api.download(pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', 'abc'));
-const upload = () =>
-  api.upload(
+const download = (from = turnApi) =>
+  from.download(pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', 'abc'));
+const upload = (to = turnApi) =>
+  to.upload(
     pageRoutes.BLOB_UPLOAD_PATH.replace(':pageId', 'seed'),
     new Uint8Array(3),
     pageRoutes.BlobUploadResult,
   );
 const MINUTE = 60_000;
-
-/** An answer that never comes, until the request is given up. */
-const silent = (init?: RequestInit) =>
-  new Promise<Response>((_resolve, reject) => {
-    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-  });
 
 /** A server that sends a file's headers, then a part each time `more` is called. */
 function slowServer() {
@@ -120,48 +116,6 @@ it('waits for a download as long as it keeps coming', async () => {
   expect((await file).length).toBe(20);
 });
 
-it('waits for a download the browser holds back while others use its connections', async () => {
-  vi.useFakeTimers();
-  // One connection, as a browser has six over HTTP/1.1: the second is sent once the first has ended.
-  let first!: ReadableStreamDefaultController<Uint8Array>;
-  const freed = Promise.withResolvers<void>();
-  let asked = 0;
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-    asked += 1;
-    if (asked === 1) {
-      return new Response(
-        new ReadableStream<Uint8Array>({ start: (controller) => void (first = controller) }),
-      );
-    }
-    await Promise.race([freed.promise, silent(init)]);
-    return new Response(new Uint8Array(3));
-  });
-  const files = [download(), download()].map((file) =>
-    file.then(
-      (bytes) => bytes.length,
-      () => 'given up',
-    ),
-  );
-  await vi.advanceTimersByTimeAsync(0);
-  for (let part = 0; part < 5; part += 1) {
-    await vi.advanceTimersByTimeAsync(MINUTE / 2);
-    first.enqueue(new Uint8Array(1));
-  }
-  await vi.advanceTimersByTimeAsync(MINUTE / 2);
-  first.close();
-  freed.resolve();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(await Promise.all(files)).toEqual([5, 3]);
-});
-
-it('gives up every download once none of them moves', async () => {
-  vi.useFakeTimers();
-  vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => silent(init));
-  const files = [download(), download()].map((file) => file.catch((e: unknown) => e));
-  await vi.advanceTimersByTimeAsync(MINUTE);
-  expect(await Promise.all(files)).toMatchObject([given, given]);
-});
-
 it('gives up files on their way as another session takes the open one’s place', async () => {
   const session = () => {
     const key = () => new Uint8Array(32);
@@ -224,6 +178,28 @@ it('gives up files on their way as the vault locks, and stays online', async () 
   expect(sent[1]!.aborted).toBe(false);
 });
 
+it('gives up nothing a person asked for, however long it is held back, nor as the vault locks', async () => {
+  vi.useFakeTimers();
+  // As a browser with six connections to a server holds a page's later images back.
+  const answers: (() => void)[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(
+    (_input, init) =>
+      new Promise((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        answers.push(() => resolve(new Response('{"hash":"","size":3}', { status: 201 })));
+      }),
+  );
+  const files = [download(api), upload(api)].map((file) => file.catch((e: unknown) => e));
+  await vi.advanceTimersByTimeAsync(60 * MINUTE);
+  vaultStore.lock();
+  expect(answers).toHaveLength(2);
+  for (const answer of answers) answer();
+  const [image, sent] = await Promise.all(files);
+  expect(image).toHaveLength(20);
+  // Its answer came, whatever it says.
+  expect(sent).not.toMatchObject(given);
+});
+
 it('answers an upload as fetch does: its result, a refusal, or no answer', async () => {
   const sent = uploads();
   const refused = upload().catch((e: unknown) => e);
@@ -250,20 +226,6 @@ it('takes an answer no Response can hold, as a proxy’s status of 999, for none
   await vi.waitFor(() => expect(sent).toHaveLength(1));
   sent[0]!.answers(999, {});
   expect(await file).toMatchObject(given);
-});
-
-it('lets a public copy’s files go on as the vault locks', async () => {
-  const sent = uploads();
-  const path = publicLinkRoutes.FILE_UPLOAD_PATH.replace(':copyId', 'copy').replace(
-    ':attachmentId',
-    'file',
-  );
-  const file = api.upload(path, new Uint8Array(3), publicLinkRoutes.FileUploadResult);
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
-  vaultStore.lock();
-  expect(sent[0]!.aborted).toBe(false);
-  sent[0]!.answers(200, { ok: true });
-  expect(await file).toEqual({ ok: true });
 });
 
 it('gives up an upload once the app goes offline, as any write', async () => {

@@ -24,13 +24,14 @@ import { vaultStore } from './vault/store';
 // server that's down often drops packets, and the system then waits a minute
 // or more, and one that sent its headers can stall too. A large answer on a
 // slow link takes as long as it needs while its parts keep coming. The reads
-// before the vault opens, and the probe, wait less. Writes keep no deadline
-// here, but for a file's upload.
+// before the vault opens, and the probe, wait less. Writes, and downloads of
+// attachments, keep no deadline here, but for those below.
 const READ_MS = 10_000;
-// A file on its way holds the tab's turn at keeping pages or at sending
-// changes, so one that stops moving is given up (#1700), however long it
-// takes while it moves. An upload waits longer: its last bytes may still be
-// in the system's buffers, or a proxy's, which tells the browser nothing.
+// A file of the keeper's or of the queue's (`turnApi`) holds the tab's turn at
+// keeping pages or at sending changes, so one that stops moving is given up
+// (#1700), however long it takes while it moves. An upload waits longer: its
+// last bytes may still be in the system's buffers, or a proxy's, which tells
+// the browser nothing.
 const DOWNLOAD_MS = 60_000;
 const UPLOAD_MS = 5 * 60_000;
 const BEFORE_VAULT_MS = 5_000;
@@ -44,7 +45,6 @@ const BEFORE_VAULT = new Set<string>([
 // The keys check before an unlock (section 4.6), by prefix: its path names the person.
 const BEFORE_VAULT_PREFIX = '/api/identities/';
 const BLOBS = pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', '');
-const PAGE_BLOBS = new RegExp(`^${pageRoutes.BLOB_UPLOAD_PATH.replace(':pageId', '[^/]+')}$`);
 // Reads a person asks for as they act, sent as POST so that what they carry
 // (an invitation's token, an email) stays out of the address: they wait as
 // reads do, but while offline ask the server first, as a write does.
@@ -72,10 +72,8 @@ connection.subscribe(() => {
   writes.clear();
 });
 
-// Pages' files on their way, given up as the vault locks, or another session
-// takes the open one's place, as when the person's keys are replaced: nobody
-// is left to open or send them, and the browser's other tabs wait for the
-// turn (#1700). Not a public copy's, which are ready before the first goes.
+// The files of `turnApi` on their way, given up as the vault locks, or another
+// session takes the open one's place, as when the person's keys are replaced.
 let files = new AbortController();
 let session: unknown = null;
 vaultStore.subscribe(() => {
@@ -87,25 +85,22 @@ vaultStore.subscribe(() => {
   files = new AbortController();
 });
 
-// Every file waiting for its answer: as one moves, those the browser holds back wait anew.
-const waitingFiles = new Set<() => void>();
-
 /**
- * `fetch`, giving up on a read with no answer in time, on a write once
- * offline, and on a file that stops moving, or a page's as the vault locks.
- * `told` hears whether the server answered (`fetchWithin`).
+ * `fetch`, giving up on a read with no answer in time, and on a write once
+ * offline. `told` hears whether the server answered (`fetchWithin`). With
+ * `turn`, it gives up a file that stops moving, or whose vault locks, too.
  */
 async function withDeadline(
   url: string,
   init: RequestInit,
   told: Pick<Wait, 'gone' | 'answered' | 'progressed'> = {},
+  turn = false,
 ): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   const reading = reads(path, init);
   // Bytes, as only a file's upload sends (`ApiClient.upload`).
-  const uploading = init.body instanceof Uint8Array;
-  const file = uploading || path.startsWith(BLOBS);
-  const locks = path.startsWith(BLOBS) || (uploading && PAGE_BLOBS.test(path));
+  const uploading = turn && init.body instanceof Uint8Array;
+  const file = uploading || (turn && path.startsWith(BLOBS));
   // The desktop app takes an upload whole and sends it on itself, so its page
   // can't tell whether one moves.
   const watching = uploading && !desktop;
@@ -115,13 +110,15 @@ async function withDeadline(
       : null
     : BEFORE_VAULT.has(path) || path.startsWith(BEFORE_VAULT_PREFIX)
       ? BEFORE_VAULT_MS
-      : file
-        ? DOWNLOAD_MS
+      : path.startsWith(BLOBS)
+        ? file
+          ? DOWNLOAD_MS
+          : null
         : READ_MS;
   // The desktop app sends the request on itself, and isn't told when a page
   // gives one up: this says how long the page waits.
   let sent = init;
-  if (locks) {
+  if (file) {
     const { signal } = files;
     sent = { ...init, signal: init.signal ? AbortSignal.any([init.signal, signal]) : signal };
   }
@@ -138,7 +135,6 @@ async function withDeadline(
     stop,
     // Other requests may well be answered: a file alone doesn't take the app offline.
     quiet: file,
-    ...(file && { together: waitingFiles }),
     ...(watching && { send: sendWatched }),
     ...told,
     settled: () => writes.delete(stop),
@@ -153,7 +149,7 @@ async function withDeadline(
  * first, so one that answers again after a moment's outage takes it; so
  * do the reads a person asks for as they act.
  */
-async function connected(url: string, init: RequestInit): Promise<Response> {
+async function connected(url: string, init: RequestInit, turn = false): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
   if (!connection.get().online && (!reads(path, init) || ASKED_READS.has(path))) {
     // Its caller may give it up meanwhile, as a restore's deadline does (#975).
@@ -171,7 +167,7 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
   // proxy's error.
   let before: number | null = null;
   let proxied = false;
-  const response = await withDeadline(url, init, {
+  const told: Parameters<typeof withDeadline>[2] = {
     // Offline once the server doesn't answer, but never for a request its
     // caller gave up, as a query does when the page changes: that says
     // nothing of the server, and going offline would give up the writes on
@@ -191,7 +187,8 @@ async function connected(url: string, init: RequestInit): Promise<Response> {
     progressed: () => {
       before = connection.returns();
     },
-  });
+  };
+  const response = await withDeadline(url, init, told, turn);
   before = connection.returns();
   proxied = proxy(response);
   if (proxied) connection.lost();
@@ -237,6 +234,17 @@ function inMeTurn(send: (url: string, init: RequestInit) => Promise<Response>) {
 
 /** The typed API client. The browser sends the session cookie itself. */
 export const api = createApiClient({ fetch: inMeTurn(connected) });
+
+/**
+ * The same, for work that holds a turn the browser's other tabs wait for, as
+ * the keeper and the queue's sending do: a file that stops moving is given
+ * up, and so is any as the vault locks (#1700). Not for what a person asked
+ * for, which goes on as long as it takes, and may be held back a while, as a
+ * page's many images are by a browser with six connections to a server.
+ */
+export const turnApi = createApiClient({
+  fetch: inMeTurn((url, init) => connected(url, init, true)),
+});
 
 /**
  * The same, but telling `connection` nothing, for reads whose failure says

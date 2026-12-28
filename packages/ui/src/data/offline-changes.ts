@@ -15,6 +15,7 @@ import { followUnreadChanges, READ_AGAIN_MS } from '@wikistow/client/unread-chan
 import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { z } from 'zod';
+import { turnApi } from '../api';
 import { desktop } from '../desktop';
 import { readWikilinks } from '../page/page-reader';
 import { livePageHeld, onLivePageReleased } from '../page/live/live-lock';
@@ -341,7 +342,11 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
             heldBack ||= isHeld;
             return isHeld;
           };
-          const sent = await queue.send(ctx, { read: readWikilinks, held }).catch(() => null);
+          // Its files are given up once they stop moving, or as the vault
+          // locks, so the browser's other tabs can send (#1700).
+          const sent = await queue
+            .send({ ...ctx, api: turnApi }, { read: readWikilinks, held })
+            .catch(() => null);
           if (ended) return;
           // Another tab or window is sending: try again later, in case it closes.
           if (sent === 'busy') later(BUSY_MS);
