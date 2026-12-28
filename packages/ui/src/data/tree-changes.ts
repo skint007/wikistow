@@ -58,6 +58,9 @@ export function useTreeChanges(ctx: ClientContext | null) {
     if (!visible) return;
     // Trees load again when the tab is back in view, being stale at once;
     // the index is told it may have missed changes anywhere.
+    // One nothing shows now, as a closed list's (`useListedNodes`), is marked
+    // out of date, so it isn't shown as it was: offline, only the kept pages.
+    void queryClient.invalidateQueries({ queryKey: [PLAIN, 'tree'], type: 'inactive' });
     searchIndexChanged(queryClient);
     keepChanged(ctx);
     const stop = new AbortController();

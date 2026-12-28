@@ -38,6 +38,8 @@ vi.mock(import('../src/data/keeper.ts'), async (actual) => ({
 const { contentChanged } = await import('../src/data/content-changed.ts');
 const { useTreeChanges } = await import('../src/data/tree-changes.ts');
 const { meQuery } = await import('../src/api.ts');
+const { connection } = await import('../src/data/connection.ts');
+const { treeQuery } = await import('../src/data/queries.ts');
 
 const unmounts: (() => void)[] = [];
 afterEach(() => {
@@ -154,4 +156,17 @@ it('gives up reading a refusal that stalls, and leaves the session be', async ()
   // The caller's cancel, as `watchStream` makes, ends the request.
   await response.body?.cancel();
   expect(cancelled).toBe(true);
+});
+
+it('marks the trees nothing shows out of date once it is back online, as they are only what is kept', async () => {
+  const queryClient = new QueryClient();
+  const ctx = {} as ClientContext;
+  const { queryKey } = treeQuery(ctx, SpaceId.parse('work'));
+  await listening(ctx, queryClient);
+  act(() => connection.lost());
+  // Read offline, by a list closed since.
+  queryClient.setQueryData(queryKey, { pages: [] } as never);
+  expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+  act(() => connection.heard());
+  await expect.poll(() => queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
 });

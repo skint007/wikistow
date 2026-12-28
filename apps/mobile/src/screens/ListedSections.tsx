@@ -28,6 +28,7 @@ import { listOpenChoices } from '../device';
 import { hearsSignOut } from '../hears-sign-out';
 import { folderRow, isolated, pageRow, shown, type NodeRow } from '../pages';
 import { ShowProperties } from '../show-properties';
+import { servedTree } from '../space-refusals';
 import type { SpaceTree } from '../space-tree';
 import { useSyncedSettings } from '../synced-settings';
 import { space, themed, useColors } from '../theme';
@@ -61,7 +62,9 @@ const treesOf = (results: UseQueryResult<SpaceTree>[]): Trees =>
       // Only the first time: one that failed, as a space this person lost, is read again unseen.
       loading: query.isPending && errorUpdateCount === 0,
       sure:
-        !isFetching && (refusal(error) || (!error && tree !== undefined && !tree.changesUnread)),
+        !isFetching &&
+        (refusal(error) ||
+          (!error && tree !== undefined && servedTree(tree) && !tree.changesUnread)),
       trust: titleTrust(tree),
     };
   });
@@ -244,6 +247,10 @@ function Section({
   const rows = listed.filter((each) => 'row' in each);
   // As the row is now: named no longer than the row is.
   const held = rows.find(({ row }) => row.id === heldId);
+  useEffect(() => {
+    // Its row went: its menu doesn't open by itself if it comes back.
+    if (heldId !== null && !held) setHeldId(null);
+  }, [heldId, held]);
   const ids = rows.map(({ row }) => ({ id: row.id }));
   const title = words[list].title;
 
