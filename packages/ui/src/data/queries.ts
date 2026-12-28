@@ -24,6 +24,7 @@ import {
   hashKey,
   isCancelledError,
   queryOptions,
+  type Query,
   type FetchQueryOptions,
   type QueryClient,
   type QueryKey,
@@ -302,11 +303,27 @@ export const dialogLinksQuery = (ctx: ClientContext, spaceId: SpaceId, id: strin
  * again, as its answer may be from before the change.
  */
 export async function publicLinksChanged(queryClient: QueryClient, queryKey: QueryKey) {
-  await queryClient.cancelQueries({
-    queryKey,
-    predicate: (query) => query.queryKey[3] === DIALOG && query.state.data === undefined,
-  });
+  await queryClient.cancelQueries({ queryKey, predicate: dialogsFirst });
   await queryClient.invalidateQueries({ queryKey });
+}
+
+const dialogsFirst = (query: Query) =>
+  query.queryKey[3] === DIALOG && query.state.data === undefined;
+
+/**
+ * Start a dialog's load of its links again, if one is under way, as the tab
+ * is back in view: it heard of no change while hidden (`useTreeChanges`),
+ * and the load on focus, which refreshes the rest, joins it (#1587).
+ */
+export async function dialogLinksAfresh(queryClient: QueryClient) {
+  const loading = {
+    queryKey: [PLAIN, 'public-links'],
+    predicate: (query: Query) =>
+      dialogsFirst(query) ||
+      (query.queryKey[3] === DIALOG && query.state.fetchStatus === 'fetching'),
+  };
+  await queryClient.cancelQueries({ ...loading, predicate: dialogsFirst });
+  await queryClient.invalidateQueries(loading);
 }
 
 /**

@@ -9,6 +9,7 @@ import { contentChanged } from './content-changed';
 import { keepChanged } from './keeper';
 import { pageFlushing } from '../page/reading-changes-model';
 import {
+  dialogLinksAfresh,
   historyQuery,
   loadPageInfo,
   pageQuery,
@@ -67,6 +68,8 @@ export function useTreeChanges(ctx: ClientContext | null) {
     });
     searchIndexChanged(queryClient);
     keepChanged(ctx);
+    // But for a public link dialog still waiting for an answer, which may be from before.
+    void dialogLinksAfresh(queryClient);
     const stop = new AbortController();
     const reloadLists = () => {
       void queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
