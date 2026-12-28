@@ -261,33 +261,68 @@ const UnreadJson = z.record(
 const UNREADABLE_TRIES = 3;
 const UNREADABLE_MS = 24 * 60 * 60 * 1000;
 
+type Unread = z.output<typeof UnreadJson>;
+
+// Says the note there is from before a run that couldn't take it away.
+const UNREAD_VOID = 'unread changes void';
+
+/**
+ * The note of earlier runs' failures, taken away before the queue is read:
+ * the count goes on in memory, and is kept again only by a run that couldn't
+ * read a change once more (`stillHeld`). So none outlasts a run that may
+ * have read one, whatever happens to it (#1717). A note that can't be
+ * removed, as while another program holds it, is marked void beside it, for
+ * as long as it stays, and counts for nothing, as one that can't be read or
+ * is damaged does. Where it can't be marked either, the run fails before it
+ * read the queue, and counts neither way.
+ */
+async function takeUnread(
+  store: KeptStore,
+  to: KeptSealer,
+  listed: ReadonlySet<string>,
+): Promise<Unread> {
+  const [noted, voided] = [to.name(UNREAD), to.name(UNREAD_VOID)];
+  let opened: Uint8Array | null = null;
+  if (listed.has(noted)) {
+    const sealed = await store.items.read(noted).catch(() => null);
+    try {
+      await store.items.remove([noted]);
+    } catch {
+      if (!listed.has(voided)) await store.items.write(voided, to.seal(voided, utf8('{}')));
+      return {};
+    }
+    opened = sealed && to.open(noted, sealed);
+  }
+  if (listed.has(voided)) {
+    // One left only voids the next count too.
+    await store.items.remove([voided]).catch(() => {});
+    return {};
+  }
+  try {
+    return opened ? UnreadJson.parse(JSON.parse(decodeUtf8(opened, 'unread changes'))) : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Whether any of `names`, the queue's items this run couldn't read, may be
- * held only for now, noting this run for those to come. An item read since,
- * or a note that can't be read or is from a clock set back, starts afresh.
+ * held only for now, noting this run for those to come, on top of those
+ * `seen` before (`takeUnread`). One noted by a clock set back since starts afresh.
  */
 async function stillHeld(
   store: KeptStore,
   to: KeptSealer,
-  names: readonly string[],
-  now: number,
+  { names, seen, now }: { names: readonly string[]; seen: Unread; now: number },
 ): Promise<boolean> {
   const noted = to.name(UNREAD);
-  const sealed = await store.items.read(noted).catch(() => null);
-  const opened = sealed && to.open(noted, sealed);
-  let seen: z.output<typeof UnreadJson> = {};
-  try {
-    if (opened) seen = UnreadJson.parse(JSON.parse(decodeUtf8(opened, 'unread changes')));
-  } catch {
-    // Damaged: from now.
-  }
   const notes = names.map((name) => {
     const before = seen[name];
     const { since, tries } = before && before.since <= now ? before : { since: now, tries: 0 };
     return { name, since, tries: tries + 1 };
   });
   const json = Object.fromEntries(notes.map(({ name, since, tries }) => [name, { since, tries }]));
-  // Best effort: where this can't be written, no page can be sealed again either.
+  // Best effort: one not kept only counts from the start again.
   await store.items.write(noted, to.seal(noted, utf8(JSON.stringify(json)))).catch(() => {});
   return notes.some((n) => n.tries < UNREADABLE_TRIES || now - n.since < UNREADABLE_MS);
 }
@@ -366,8 +401,6 @@ export async function sealKeptAgain(
 ): Promise<void> {
   if (retired.length === 0) return;
   const to = keptSealer({ identity, installationId });
-  // Named at once, so it goes even if the keys are wiped meanwhile.
-  const noted = to.name(UNREAD);
   await store.exclusive(async () => {
     const index = await readIndex(store, to);
     // One listing for all that moves the pages, so what it leaves out never
@@ -391,33 +424,26 @@ export async function sealKeptAgain(
     // The changes sealed with wiped keys the passes came across.
     const wiped = wipedSealer({ identity, installationId });
     const found = new Set<string>();
-    const startAgain = () => store.items.remove([noted]).catch(() => {});
-    try {
-      // Within the keeper's turn: a run still under way under the earlier key
-      // reads what queued changes are based on as it writes each space, and
-      // would take one sealed again for none (#1553).
-      for (const key of [...retired].reverse()) {
-        const from = keptSealer({ identity: key, installationId });
-        const left = await store.queueExclusive(() =>
-          sealQueueAgain(store, { from, to, strict, wiped, found }),
-        );
-        for (const name of left) unread.set(name, (unread.get(name) ?? 0) + 1);
+    const seen = strict ? await takeUnread(store, to, listed) : {};
+    // Within the keeper's turn: a run still under way under the earlier key
+    // reads what queued changes are based on as it writes each space, and
+    // would take one sealed again for none (#1553).
+    for (const key of [...retired].reverse()) {
+      const from = keptSealer({ identity: key, installationId });
+      const left = await store.queueExclusive(() =>
+        sealQueueAgain(store, { from, to, strict, wiped, found }),
+      );
+      for (const name of left) unread.set(name, (unread.get(name) ?? 0) + 1);
+    }
+    // Wiped meanwhile, it can't tell what it read.
+    requireAll();
+    if (strict && unread.size > 0) {
+      // One a pass could read isn't held for good, though it may be one of the
+      // key whose pass couldn't: counted afresh.
+      const read = [...unread.values()].some((passes) => passes < retired.length);
+      if (read || (await stillHeld(store, to, { names: [...unread.keys()], seen, now }))) {
+        throw new KeptReadFailed();
       }
-      // Wiped meanwhile, it can't tell what it read.
-      requireAll();
-      if (strict) {
-        // One a pass could read isn't held for good, though it may be one of the
-        // key whose pass couldn't.
-        const read = [...unread.values()].some((passes) => passes < retired.length);
-        if (unread.size === 0 || read) await startAgain();
-        if (read || (unread.size > 0 && (await stillHeld(store, to, [...unread.keys()], now)))) {
-          throw new KeptReadFailed();
-        }
-      }
-    } catch (error) {
-      // Stopped with nothing noted, once it may have been read: counted afresh.
-      if (strict && !(error instanceof KeptReadFailed)) await startAgain();
-      throw error;
     }
     if (found.size > 0) {
       const earlier = retired.map((key) => keptSealer({ identity: key, installationId }));
