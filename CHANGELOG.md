@@ -4,6 +4,42 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- A file that gets stuck on its way no longer keeps your other tabs from sending changes or keeping pages for offline.
+- On the phone, a change made offline that needs you to choose now shows on the You tab, in the page list and on the page itself.
+
+### Changes
+
+#### App
+
+##### Offline changes
+
+- Locking the vault while a folder made offline is deleted no longer loses the delete of a page moved into it. (#1745)
+- Locking the vault while ticks or a draft are saved offline no longer leaves them without their publish, or a publish stopped for nothing. (#1745)
+- After you replace your keys, a change made offline is no longer given up as unreadable after a session that may have read it. (#1752)
+- A change made offline that couldn't be sent because the device's storage failed for a moment is tried again after 30 seconds, not only at the next change or reconnect. (#1743)
+- A file being sent from the offline queue, or kept for offline, is given up once it stops moving: a download after a minute, an upload in a browser after five, however large the file. Locking the vault gives up both. (#1748)
+- A folder made as the connection dropped no longer takes its old name back when it was renamed elsewhere since: the app asks which name stays. (#1758)
+- A page moved on another device while a space's page list was still loading no longer stays in its old place when you come back to that space. (#1744)
+
+##### Sharing and keys
+
+- A change made offline no longer stops as refused when the connection drops while the app takes up someone's new keys: it goes once you're connected. (#1755)
+- Rotating a shared folder's keys no longer leaves out someone who replaced theirs when the connection drops for a moment. (#1755)
+
+##### Unlocking and setup
+
+- Keys opened by an unlock, vault setup or recovery that doesn't finish are wiped from memory at once, and an unlock overtaken by a lock no longer makes the next one fail. (#1738)
+- A slow unlock no longer keeps its vault for offline use over that of someone who signed in meanwhile in another tab. (#1738)
+
+##### Phone
+
+- A change made offline that stopped is marked outside **You** too, with a badge on the tab, a mark on its row, and why on its page, with a way to the choice. **Changes made offline** opens the draft of a page someone else saved first. (#1754)
+- After a password change, **Lock vault** and **Sign out** no longer do nothing while an editor whose save was refused is open. (#1751)
+
 ## 0.45.0-beta.1 - 2026-12-28
 
 ### Highlights
