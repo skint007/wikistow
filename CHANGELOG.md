@@ -4,6 +4,8 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.44.0-beta.1 - 2026-12-28
+
 ### Highlights
 
 #### Fixes
