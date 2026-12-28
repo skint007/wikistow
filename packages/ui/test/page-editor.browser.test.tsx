@@ -861,4 +861,35 @@ describe('in a live session', () => {
     act(() => view.dispatch(view.state.tr.insertText('!', view.state.doc.content.size - 1)));
     await expect.poll(() => text.toJSON()).toBe('One.\n\nTwo.!\n');
   });
+
+  it('forgets the end of a paste still going in as a session is joined, for later (#1763)', async () => {
+    const pasted = 'First words\n\nLast words';
+    const { text, live, theirs } = liveBody(pasted);
+    const m = mount('', 'split');
+    await expect.poll(() => !!visual(m) && !!sourceView(m)).toBe(true);
+    const editor = visual(m);
+    const code = sourceView(m);
+    if (!editor || !code) throw new Error('No editors');
+    const data = new DataTransfer();
+    data.setData('text/plain', `---\na: 1\n---\n${pasted}`);
+    act(() => {
+      editor.focus();
+      editor.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    // Before the visual side has it.
+    m.rejoin(live);
+    theirs('sam', (body) => body.insert(body.length, '.'));
+    await expect.poll(() => editor.textContent).toContain('Last words.');
+    m.rejoin(null);
+    const view = viewOf(editor);
+    act(() => {
+      editor.focus();
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)));
+    });
+    act(() => code.dispatch({ changes: { from: text.length, insert: ' More' } }));
+    await expect.poll(() => editor.textContent).toContain('Last words. More');
+    expect(view.state.selection.head).toBe(4);
+  });
 });

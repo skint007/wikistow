@@ -23,6 +23,14 @@ const LOOKALIKES = [
   'Use `a[0](b)` and then call foo(bar) to finish.',
   'A `` ` &amp; `` tick, a&nbsp;target&nbsp;b and &copy; **c** <mark style="background: red">ark</mark> rk',
   '> - Quoted `a&nbsp;b`\n>   goes on\n>\n>   > and in\n',
+  'Source [see https://x.org/a] says **the** words here go on for a while.',
+  '- [https://x.org/a] one\n- **b** [me@x.org] *two* -www.x.org and [see www.x.org',
+  '**Tag** &lt;b and more words here, where x < y at the end',
+  '**Say "yes"**&#x61;nd the next one, say *"yes"*&#x6E;o and `c`&nbsp;[l](https://u.v)&amp; on',
+  'me@x.org &nbsp; `and (so) on` &copy; \\\\ `` ` `` &copy; \\\\ &#x61; www.x.org&#x61; b',
+  '> [!NOTE]\n> &copy; `i_j_k` [the](https://x.org/3(a)) *5 \\* 3*  &nbsp; [[Page|mark]] end',
+  '## &lt; [see https://x.org/3] and *[see https://x.org/4]* &#x61;',
+  '| a | <b>x</b> ~~amp~~ $x^2$ p |\n| - | - |\n| c ![lt](https://x.org/i.png) d | |',
   '![alt text](https://x.org/alt "a title") text [a **b** c](https://a.b/c) c',
 ].join('\n\n');
 const samples = [...Object.entries(corpus), ['lookalikes', LOOKALIKES] as const].flatMap(

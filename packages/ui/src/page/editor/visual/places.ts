@@ -88,8 +88,9 @@ function leavesIn(nodes: readonly Node[]) {
 function spanIn(node: Node, within: readonly Node[]): Span | null {
   const own = nodeSpan(node);
   if (own) return own;
-  const inside = node.content.content.flatMap((child) => nodeSpan(child) ?? []);
+  const inside = node.content.content.map(nodeSpan);
   const [first, last] = [inside[0], inside.at(-1)];
+  // Text has none of its own, so only where it's other nodes at both ends.
   if (first && last) return { from: first.from, to: last.to };
   for (const around of within) {
     const span = nodeSpan(around);
@@ -117,13 +118,17 @@ function textStart(markdown: string, node: Node, { from, to }: Span): number {
 const ENTITY = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][a-z\d]{1,31});/iy;
 const AMPERSAND = /^&(?:amp|#38|#x26);$/i;
 
+// What a line in a quote or an item starts with, which is in the text going on there.
+const LINE_STARTS = /\n[ \t]*(?:>[ \t]*)*/g;
+
 // `markdown` with only the text at `spans` left, and its line breaks: no
 // text is found in the marks, tags and addresses around it.
 function onlyText(markdown: string, spans: readonly Span[]): string {
-  const blank = (from: number, to: number) => markdown.slice(from, to).replace(/[^\n]/g, '\0');
+  const hidden = (written: string) => written.replace(/[^\n]/g, '\0');
+  const blank = (from: number, to: number) => hidden(markdown.slice(from, to));
   let [text, at] = ['', 0];
   for (const { from, to } of spans) {
-    text += blank(at, from) + markdown.slice(from, to);
+    text += blank(at, from) + markdown.slice(from, to).replace(LINE_STARTS, hidden);
     at = to;
   }
   return text + blank(at, markdown.length);
@@ -143,6 +148,12 @@ function* piecesOf(leaf: Leaf, { markdown, text }: Written, tools: PlaceTools): 
   // White space not placed yet: what's after it says how far it can be.
   let spaces: { pos: number; end: number; breaks: boolean }[] = [];
   const isSpace = (at: number) => at < to && /\s/.test(shown[at] ?? '');
+  // Where text goes on after what's found, past marks that show nothing.
+  const onward = () => {
+    let at = found;
+    while (at < to && shown[at] === '\0') at++;
+    return at;
+  };
   // The entity at `at`, which stands for one character.
   const entityAt = (at: number, code: boolean) => {
     ENTITY.lastIndex = at;
@@ -167,11 +178,11 @@ function* piecesOf(leaf: Leaf, { markdown, text }: Written, tools: PlaceTools): 
   // Those right after what's found, written as they are or as entities (`&nbsp;`).
   function* placeSpacesHere(code: boolean): Generator<Piece> {
     for (let space = spaces[0]; space; space = spaces[0]) {
-      const length = isSpace(found) ? 1 : entityAt(found, code)?.length;
+      const from = onward();
+      const length = isSpace(from) ? 1 : entityAt(from, code)?.length;
       if (length === undefined) return;
       spaces.shift();
-      const from = found;
-      found += length;
+      found = from + length;
       yield { ...space, from, to: found, atom: false };
     }
   }
@@ -189,6 +200,7 @@ function* piecesOf(leaf: Leaf, { markdown, text }: Written, tools: PlaceTools): 
     if (!child.isText) {
       const end = pos + child.nodeSize;
       const span = leaf.atoms[atoms++];
+      yield* placeSpacesHere(false);
       if (child.type.name === 'hardbreak') {
         yield* placeSpaces(spaceEnd());
         const line = markdown.indexOf('\n', found);
@@ -217,17 +229,21 @@ function* piecesOf(leaf: Leaf, { markdown, text }: Written, tools: PlaceTools): 
         continue;
       }
       yield* placeSpacesHere(code);
-      const entity = entityAt(found, code);
-      const [at, length] =
-        entity && (char !== '&' || AMPERSAND.test(entity))
-          ? [found, entity.length]
-          : [shown.indexOf(char, found), char.length];
+      const next = onward();
+      const written = entityAt(next, code);
+      // An `&` of its own may start what looks like one, as in an address.
+      const entity = written && (char !== '&' || AMPERSAND.test(written)) ? written : null;
+      const at = entity ? next : shown.indexOf(char, found);
+      // A backslash is written as two, but in code.
+      const escaped = char === '\\' && !code && !inCode && shown[at + 1] === '\\';
+      const length = entity?.length ?? (escaped ? 2 : char.length);
       const there = at >= 0 && at + length <= to;
       yield* placeSpaces(there ? at : spaceEnd());
       const from = there ? at : found;
       if (there) found = at + length;
       yield { pos: start, end, from, to: found, atom: false, breaks: false };
     }
+    yield* placeSpacesHere(code);
   }
   yield* placeSpacesHere(false);
   yield* placeSpaces(spaceEnd());

@@ -840,6 +840,8 @@ export function PageEditor({
     syncing.current = null;
     if (given.current !== null) {
       release();
+      // Nor does the end of a paste that was waiting to go in with it.
+      moving.current = null;
       if (shown === 'split') setNote(null);
     }
   }, [assist.live]);

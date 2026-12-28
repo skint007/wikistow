@@ -48,20 +48,57 @@ const texts = new WeakMap<Node, readonly Span[]>();
 /** Where the text `doc` shows, as a parser that notes spans read it, is in what it was read from. */
 export const textSpans = (doc: Node): readonly Span[] | null => texts.get(doc) ?? null;
 
+// What a node that holds text starts and ends with, which is none of it.
+const EDGES: Partial<Record<string, readonly [start: RegExp, end: RegExp]>> = {
+  heading: [/^#{1,6}[ \t]*/, /$/],
+  tableCell: [/^\|?[ \t]*/, /[ \t]*\|?$/],
+  strong: [/^[*_]{2}/, /[*_]{2}$/],
+  emphasis: [/^[*_]/, /[*_]$/],
+  delete: [/^~{1,2}/, /~{1,2}$/],
+};
+
 // The places of `tree`'s text in `markdown`, as parsed, before anything
-// splits it into nodes that have none.
+// splits it into nodes that have none. An address the parser finds only
+// afterwards (`[see https://…]`) has split its text already: those pieces
+// are what's between the nodes beside them.
 function textIn(tree: Root, markdown: string): Span[] {
   const found: Span[] = [];
-  const visit = (node: Root | RootContent) => {
-    if ('children' in node) return node.children.forEach(visit);
+  const spanOf = (node: Root | RootContent): Span | null => {
     const [from, to] = [node.position?.start.offset, node.position?.end.offset];
-    if (from === undefined || to === undefined) return;
-    if (node.type === 'text') found.push({ from, to });
-    if (node.type !== 'inlineCode') return;
-    const ticks = /^`+/.exec(markdown.slice(from, to))?.[0].length ?? 0;
-    found.push({ from: from + ticks, to: to - ticks });
+    return from === undefined || to === undefined ? null : { from, to };
   };
-  visit(tree);
+  const visit = (node: Root | RootContent, span: Span | null) => {
+    if (!('children' in node)) {
+      if (span && node.type === 'text') found.push(span);
+      if (!span || node.type !== 'inlineCode') return;
+      const written = markdown.slice(span.from, span.to);
+      const ticks = /^`+/.exec(written)?.[0].length ?? 0;
+      const code = written.slice(ticks, -ticks);
+      // A space at each end, as around a tick, is only written.
+      const padding = /^\s[^]*\S[^]*\s$/.test(code) ? 1 : 0;
+      found.push({ from: span.from + ticks + padding, to: span.to - ticks - padding });
+      return;
+    }
+    // Where what has no place starts, after the last child that has one.
+    let unplaced: number | null = null;
+    const written = span ? markdown.slice(span.from, span.to) : markdown;
+    const edge = (which: 0 | 1) => EDGES[node.type]?.[which].exec(written)?.[0].length ?? 0;
+    let at = (span?.from ?? 0) + edge(0);
+    for (const child of node.children) {
+      const there = spanOf(child);
+      if (!there) {
+        unplaced ??= at;
+        continue;
+      }
+      if (unplaced !== null) found.push({ from: unplaced, to: there.from });
+      unplaced = null;
+      visit(child, there);
+      at = there.to;
+    }
+    if (unplaced !== null)
+      found.push({ from: unplaced, to: (span?.to ?? markdown.length) - edge(1) });
+  };
+  visit(tree, spanOf(tree));
   return found;
 }
 
