@@ -34,6 +34,11 @@ export type Choice =
   /** Keep a page's change as a page of its own in the home space. */
   | 'saveAsNew'
   | 'copyText'
+  /**
+   * For a page someone else saved first: open its draft, whose editor
+   * merges the two, as the web's note links to it.
+   */
+  | 'openDraft'
   /** Drop it, asked first. */
   | 'discard'
   /**
@@ -134,6 +139,7 @@ function choicesFor(rules: OfflineRules, entry: Entry, entries: readonly Entry[]
       ...(failure.kind !== 'conflict' ? (['tryAgain'] as const) : []),
       // Kept as a page of its own where its page, or its folder, is gone.
       ...(failure.kind === 'gone' ? (['saveAsNew'] as const) : []),
+      ...(failure.kind === 'conflict' ? (['openDraft'] as const) : []),
       'copyText',
       'discard',
     ];
@@ -152,6 +158,20 @@ function choicesFor(rules: OfflineRules, entry: Entry, entries: readonly Entry[]
     ];
   }
   return ['tryAgain', 'discard'];
+}
+
+/** How many changes stopped, and wait for the person to choose: the You tab's badge (#1728). */
+export const stoppedCount = (entries: readonly Pick<Entry, 'failure'>[]): number =>
+  entries.filter((entry) => entry.failure !== null).length;
+
+/**
+ * Of what waits for one page, the change that stopped, which its page says
+ * needs a choice (#1728): its text's before any other. Not a Publish, which
+ * the page says apart, with Discard (`publishFailed`).
+ */
+export function pageStopped(entries: readonly Entry[]): Entry | null {
+  const stopped = entries.filter((entry) => entry.failure !== null && entry.kind !== 'publish');
+  return stopped.find((entry) => entry.kind === 'page') ?? stopped[0] ?? null;
 }
 
 /** Each change waiting on this phone, in the order made, as the list shows it. */

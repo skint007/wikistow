@@ -6,7 +6,7 @@ import {
   type NavigatorScreenParams,
   type Theme,
 } from '@react-navigation/native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import {
   useCallback,
   useEffect,
@@ -19,6 +19,9 @@ import {
 } from 'react';
 import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
+import { stoppedCount } from '../offline-changes';
+import { waitingQuery } from '../waiting-reads';
+import { filled } from '../words';
 import { firstRoutes } from '../current-place';
 import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
@@ -771,6 +774,19 @@ export function SignedInTabs({
     pages.connection.subscribe,
     () => pages.connection.get().online,
   );
+  // How many changes made here stopped, and wait under You for a choice (#1728).
+  const waiting = useQuery(waitingQuery(given.ctx), queries);
+  const stopped = stoppedCount(waiting.data ?? []);
+  const badge =
+    stopped > 0
+      ? {
+          count: stopped,
+          spoken: filled(words.pages.youNeedsChoice, {
+            tab: words.pages.you,
+            count: String(stopped),
+          }),
+        }
+      : null;
   const agentTools = useMemo(() => ({ pages, you: youTools }), [pages, youTools]);
   // Each tab, drawn in the order its system's bar has them (`TAB_ORDER`).
   const screens: Record<TabName, ReactElement> = {
@@ -818,7 +834,7 @@ export function SignedInTabs({
         key="You"
         name="You"
         options={{
-          ...tabOptions('You', words.pages.you),
+          ...tabOptions('You', words.pages.you, badge),
           // Its own stack draws the header (`YouTab`).
           headerShown: false,
         }}

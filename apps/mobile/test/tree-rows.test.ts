@@ -113,6 +113,20 @@ describe('treeRows', () => {
     ]);
   });
 
+  it('marks what stopped here apart, until the person chooses (#1728)', () => {
+    const entries = [
+      { kind: 'page', id: 'p-plan', failure: null },
+      { kind: 'move', id: 'p-plan', failure: { kind: 'gone' } },
+      { kind: 'rename', id: 'p-blank', failure: null },
+    ];
+    const rows = treeRows(garden('owner'), null, '', library, UNNAMED, entries);
+    expect(rows.filter((row) => row.stopped).map((row) => row.id)).toEqual(['p-plan']);
+    expect(rows.find((row) => row.id === 'p-blank')).toMatchObject({
+      onDevice: true,
+      stopped: false,
+    });
+  });
+
   it('marks unpublished changes as the page shows them, for those who edit there', () => {
     const extra = [
       page('p-changed', null, 'Changed', { draftChanges: true }),

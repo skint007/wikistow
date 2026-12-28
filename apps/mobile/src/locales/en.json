@@ -87,6 +87,7 @@
   "pages": {
     "tab": "Pages",
     "you": "You",
+    "youNeedsChoice": "{{tab}}, changes that need a choice: {{count}}",
     "spaces": "Spaces",
     "noSpaces": "No spaces yet.",
     "shared": "Shared with me",
@@ -138,6 +139,8 @@
     "notSent": "Couldn’t be saved.",
     "tryAgain": "Try again",
     "notSentYet": "Saved on this device, not sent yet",
+    "needsChoice": "Saved on this device, needs a choice",
+    "choose": "Choose what to do",
     "changesHere": "Changes made offline",
     "saveAsNew": "Save as a new page in my space",
     "saveAsNewNote": "“<1/>” goes at the top of your own space, with its text and the files this device has.",

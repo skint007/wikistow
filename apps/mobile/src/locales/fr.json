@@ -87,6 +87,7 @@
   "pages": {
     "tab": "Pages",
     "you": "Vous",
+    "youNeedsChoice": "{{tab}}, modifications qui demandent un choix : {{count}}",
     "spaces": "Espaces",
     "noSpaces": "Aucun espace pour l’instant.",
     "shared": "Partagé avec moi",
@@ -138,6 +139,8 @@
     "notSent": "N’a pas pu être enregistré.",
     "tryAgain": "Réessayer",
     "notSentYet": "Enregistré sur cet appareil, pas encore envoyé",
+    "needsChoice": "Enregistré sur cet appareil, demande un choix",
+    "choose": "Choisir quoi faire",
     "changesHere": "Modifications faites hors ligne",
     "saveAsNew": "Enregistrer comme nouvelle page dans mon espace",
     "saveAsNewNote": "« <1/> » va en haut de votre propre espace, avec son texte et les fichiers que possède cet appareil.",

@@ -15,7 +15,7 @@ import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-screens/experimental';
 import type { Colors } from '../theme';
-import type { TabName } from './tab-names';
+import type { TabBadge, TabName } from './tab-names';
 
 export const createTabs = createNativeBottomTabNavigator;
 
@@ -44,9 +44,18 @@ const SYMBOLS = {
   New: ['plus', 'plus'],
 } as const satisfies Record<TabName, readonly [string, string]>;
 
-/** One tab's options, by its screen's name; `label` says it, shown or spoken. */
-export const tabOptions = (tab: TabName, label: string): NativeBottomTabNavigationOptions => ({
+/**
+ * One tab's options, by its screen's name; `label` says it, shown or
+ * spoken. `badge`, a count of what waits there (#1728), shows as the
+ * system's red badge, which it reads out itself.
+ */
+export const tabOptions = (
+  tab: TabName,
+  label: string,
+  badge: TabBadge | null = null,
+): NativeBottomTabNavigationOptions => ({
   title: label,
+  ...(badge && { tabBarBadge: badge.count }),
   tabBarIcon: ({ focused }) => ({ type: 'sfSymbol', name: SYMBOLS[tab][focused ? 1 : 0] }),
   // The system's search tab: pressed, the bar becomes its field (`search-shell.ios.tsx`).
   // Its screen is there before it is first opened, or iOS finds no field to

@@ -4,7 +4,8 @@
 // closes it in place, and on a folder's own screen it opens that folder's.
 // A page shows its picture, or a page icon, and its title, with a Draft
 // pill when nothing of it is published, a dot for changes readers don't
-// see yet, and the marks for a public link and for a change waiting here.
+// see yet, and the marks for a public link and for a change waiting here,
+// or stopped here until the person chooses.
 import { Ionicons } from '@expo/vector-icons';
 import type { SpaceId } from '@wikistow/contracts';
 import { Platform, Pressable, Text, View } from 'react-native';
@@ -73,7 +74,7 @@ export function TreeItem({
           row.name,
           ...(folder ? [filled(words.spaceHome.pageCount, { count: String(row.pages) })] : []),
           ...(publicLink ? [words.pageLinks.marker] : []),
-          ...(row.onDevice ? [marks.onDevice] : []),
+          ...(row.stopped ? [words.edit.needsChoice] : row.onDevice ? [marks.onDevice] : []),
           ...(row.draft ? [words.pageView.draft] : row.unpublished ? [marks.unpublished] : []),
         ].join(', ')}
         {...(folder && inPlace && { accessibilityState: { expanded: row.open } })}
@@ -146,14 +147,24 @@ export function TreeItem({
           )}
         </View>
         {publicLink && <PublicMarker id={row.id} label={words.pageLinks.marker} />}
-        {/* Saved on this phone, not sent yet, as the web's `OnDeviceMarker`. */}
-        {row.onDevice && (
+        {/* Saved on this phone, not sent yet, as the web's `OnDeviceMarker`;
+            or stopped, until the person chooses (#1728). */}
+        {row.stopped ? (
           <Ionicons
-            testID={`on-device-${row.id}`}
-            name="cloud-upload-outline"
-            size={16}
-            color={colors.muted}
+            testID={`needs-choice-${row.id}`}
+            name="alert-circle-outline"
+            size={18}
+            color={colors.problem}
           />
+        ) : (
+          row.onDevice && (
+            <Ionicons
+              testID={`on-device-${row.id}`}
+              name="cloud-upload-outline"
+              size={16}
+              color={colors.muted}
+            />
+          )
         )}
         {/* Published, with changes readers don't see yet: the web's draft dot. */}
         {row.unpublished && !row.draft && (

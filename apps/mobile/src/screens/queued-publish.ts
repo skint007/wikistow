@@ -1,4 +1,5 @@
 import type { ClientContext, queueOperations } from '@wikistow/client';
+import { pageStopped } from '../offline-changes';
 import { ticksQueued } from '../reading-ticks';
 import type { PageId } from '@wikistow/contracts';
 import { useEffect, useState } from 'react';
@@ -14,6 +15,8 @@ export type QueuedPublishes = {
   waiting: QueuedPublish | null;
   stopped: QueuedPublish | null;
   change: queueOperations.QueuedPage | null;
+  /** The page's change that stopped, not a Publish: it waits for the person to choose (#1728). */
+  needsChoice: queueOperations.QueueEntry | null;
   /**
    * Whether they are what ticks waiting offline leave, and nothing else of
    * the page's waits (`ticksQueued`): what Undo takes back (#1385).
@@ -21,7 +24,13 @@ export type QueuedPublishes = {
   undoable: boolean;
 };
 
-const NONE: QueuedPublishes = { waiting: null, stopped: null, change: null, undoable: false };
+const NONE: QueuedPublishes = {
+  waiting: null,
+  stopped: null,
+  change: null,
+  needsChoice: null,
+  undoable: false,
+};
 
 /**
  * The page's Publish in this phone's queue, followed from the queue
@@ -68,6 +77,7 @@ export function useQueuedPublish(
               waiting,
               stopped: publishes.find((entry) => entry.failure !== null) ?? null,
               change,
+              needsChoice: pageStopped(entries),
               undoable: ticksQueued(entries) !== null,
             },
           });

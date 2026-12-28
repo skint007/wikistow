@@ -9,7 +9,7 @@ import {
   type queueOperations,
 } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
-import { changeRows as rowsOf } from '../src/offline-changes.ts';
+import { changeRows as rowsOf, pageStopped, stoppedCount } from '../src/offline-changes.ts';
 import { wordsFor } from '../src/words.ts';
 
 type Entry = queueOperations.QueueEntry;
@@ -197,6 +197,8 @@ describe('changeRows', () => {
 
   it('keeps a page’s choices as its editor’s: none to try again where someone saved first', () => {
     expect(row([page('p1', { failure: { kind: 'conflict' } })], 'p1').choices).toEqual([
+      // To the editor, whose Merge… settles it, as the web's note links there (#1728).
+      'openDraft',
       'copyText',
       'discard',
     ]);
@@ -209,5 +211,29 @@ describe('changeRows', () => {
     expect(row([page('p1', { made: true, failure: GONE })], 'p1').said).toBe(
       words.offlineChanges.goneNewPage,
     );
+  });
+});
+
+describe('what waits for the person to choose (#1728)', () => {
+  const CONFLICT = { kind: 'conflict' } as const;
+
+  it('counts only what stopped, whatever its kind', () => {
+    const entries = [
+      page('p1'),
+      page('p2', { failure: CONFLICT }),
+      folder('f1', null, REFUSED),
+      other('move', null),
+      other('publish', GONE),
+    ];
+    expect(stoppedCount(entries)).toBe(3);
+    expect(stoppedCount([page('p1'), other('move', null)])).toBe(0);
+  });
+
+  it('gives the page its text’s change before another, and leaves a Publish to its own note', () => {
+    const text = page('p1', { failure: CONFLICT });
+    const moved = other('move', REFUSED);
+    expect(pageStopped([moved, text])).toBe(text);
+    expect(pageStopped([page('p1'), moved])).toBe(moved);
+    expect(pageStopped([page('p1'), other('publish', REFUSED)])).toBeNull();
   });
 });
