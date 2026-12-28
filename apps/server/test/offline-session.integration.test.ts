@@ -1,4 +1,5 @@
 import {
+  accountSettings,
   changeVaultPassphrase,
   confirmSession,
   createApiClient,
@@ -14,6 +15,7 @@ import {
   newId,
   openKeptSession,
   openSession,
+  PageId,
   saveContacts,
   SpaceId,
   type ClientContext,
@@ -21,7 +23,7 @@ import {
   type KeptFile,
 } from '@wikistow/client';
 import { directoryEntry, FAST_KDF } from '@wikistow/client/testing';
-import { AccountId, contactsRoutes, vaultRoutes } from '@wikistow/contracts';
+import { AccountId, contactsRoutes, systemRoutes, vaultRoutes } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
@@ -104,6 +106,34 @@ describe('a session opened offline', () => {
     expect(await confirmSession(backOnline)).toBe('confirmed');
     expect(backOnline.unconfirmed).toBeUndefined();
     expect(backOnline.trust.check(fernAgain.public).kind).toBe('pinned');
+  });
+
+  it('shows the account settings a restored server has, not the newer ones it kept', async () => {
+    const { alice, online, opened, content } = await keptDevice();
+    await accountSettings(online).change({
+      kind: 'favourite-add',
+      favourite: { kind: 'page', id: newId(PageId), spaceId: newId(SpaceId) },
+    });
+    // Seen here, but only in a version from after the backup.
+    const before = await alice.api.call(contactsRoutes.getContacts, { query: {} });
+    expect(await accountSettings(online).send()).toBe('sent');
+    const restoredAt = '2026-12-28T00:00:00.000Z';
+    const api = createApiClient({
+      fetch: async (url, init) => {
+        const { pathname } = new URL(url, 'http://app');
+        if (pathname === contactsRoutes.getContacts.path) return Response.json(before);
+        const answer = await alice.browser.fetch(url, init);
+        if (pathname !== systemRoutes.installation.path) return answer;
+        const restore = { restoredAt, backupTakenAt: restoredAt };
+        return Response.json({ ...((await answer.json()) as object), restore });
+      },
+    });
+    const back: ClientContext = { ...opened, api, contacts: { ...online.contacts, pending: [] } };
+    expect(accountSettings(back).get().favourites).toHaveLength(1);
+    expect(await confirmSession(back)).toBe('confirmed');
+    expect(accountSettings(back).get().favourites).toEqual([]);
+    expect(await accountSettings(back).send()).toBe('sent');
+    expect(await content.queue.list()).toEqual([]);
   });
 
   it('is checked against the mark back online, and ends after a passphrase change elsewhere', async () => {

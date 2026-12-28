@@ -84,8 +84,10 @@ export const AccountSettingsChange = z.discriminatedUnion('kind', [
 export type AccountSettingsChange = z.infer<typeof AccountSettingsChange>;
 
 /**
- * A change with its number: `sender` names the device that made it, by a
- * random ID known to nobody else, and `seq` counts up with each it makes.
+ * A change with its number: `sender` names the session that made it, by a
+ * random ID of its own, and `seq` counts up with each it makes. Never one a
+ * device keeps for its next session: a device restored from a backup, or
+ * copied, would number its next changes as others it sent already.
  */
 export const NumberedChange = z.object({
   sender: z.string().min(1).max(64),
@@ -100,14 +102,14 @@ export type AccountSettingsWrite = {
   changes: readonly NumberedChange[];
 };
 
-/** The last change of one device the record holds. */
+/** The last change of one session the record holds. */
 const Applied = z.looseObject({
   sender: NumberedChange.shape.sender,
   seq: NumberedChange.shape.seq,
 });
 
-/** How many devices' numbers the record keeps, those that wrote last. */
-const MAX_APPLIED = 50;
+/** How many sessions' numbers the record keeps, those that wrote last: about 9 kB of them. */
+const MAX_APPLIED = 200;
 
 type Json = PrivateContacts['extensions'][string];
 type JsonObject = { [key: string]: Json };
@@ -139,7 +141,7 @@ export function accountSettingsIn(own: PrivateContacts): AccountSettings {
   return { favourites, dailyNotes: dailyNotes.success ? dailyNotes.data : null };
 }
 
-/** Whether the record holds `change`, or a later one of the same device. */
+/** Whether the record holds `change`, or a later one of the same session. */
 export function holdsChange(
   own: PrivateContacts,
   { sender, seq }: Pick<NumberedChange, 'sender' | 'seq'>,

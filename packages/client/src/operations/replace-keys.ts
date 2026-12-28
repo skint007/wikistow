@@ -89,10 +89,10 @@ export type PreparedRotation = {
 
 /**
  * How long changes to the account's settings wait from here: a new version
- * of the contacts record before the rotation lands would refuse it, while
- * the person saves their new recovery key.
+ * of the contacts record before the rotation lands would have the server
+ * refuse it, with the recovery key the person is saving meanwhile.
  */
-const SETTINGS_HELD_MS = 10 * 60 * 1000;
+const SETTINGS_HELD_MS = 30 * 60 * 1000;
 
 /**
  * Make everything a rotation sends (section 4.6): new keys at the next key

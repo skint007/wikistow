@@ -630,9 +630,8 @@ export async function readNewerContacts(ctx: ClientContext): Promise<ContactsBoo
  * Take `written`, a version of the record this session wrote on its own,
  * apart from `saveContacts`, on top of `from`, or read as it did: as the
  * session's own once no write of its is under way, so it waits for the
- * server no longer than that one does. Only if it follows on from the record
- * the session holds then: never one older, or that another version came
- * before unseen. Whether the session holds `written` now.
+ * server no longer than that one does. Only if the session still holds
+ * `from` then, so never one older than what it holds. Whether the session holds `written` now.
  */
 export function takeWritten(
   ctx: ClientContext,
@@ -642,11 +641,7 @@ export function takeWritten(
   const take = async () => {
     const { book } = ctx.contacts;
     if (book.mark?.contactsHash === written.mark?.contactsHash) return true;
-    const onTop =
-      written.record !== null &&
-      written.record.prevHash === (book.mark?.contactsHash ?? null) &&
-      written.record.version === (book.mark?.version ?? 0) + 1;
-    if (book !== from && !onTop) return false;
+    if (book !== from) return false;
     ctx.contacts.book = written;
     ctx.kept?.keepContacts(written);
     ctx.trust.load(written.payloads);

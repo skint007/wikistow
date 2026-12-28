@@ -39,7 +39,10 @@ import {
   type UnlockedVault,
 } from '../src/index.ts';
 import { ApiError, type ApiClient } from '../src/api/client.ts';
+import { sealSettingsAgain } from '../src/kept-settings.ts';
+import { keptSealer } from '../src/kept-store.ts';
 import { prepareRotation } from '../src/operations/replace-keys.ts';
+import { directoryEntry } from './support/testing.ts';
 
 const spaceId = SpaceId.parse('space');
 const page = (id: string): Favourite => ({ kind: 'page', id: PageId.parse(id), spaceId });
@@ -145,6 +148,7 @@ function server() {
       query?: { after?: number };
       body?: { expectedVersion: number; record: SealedContacts };
     },
+    options?: { signal?: AbortSignal },
   ) => {
     const offline = () => new ApiError(0, 'network', 'No answer');
     if (state.cut === 'before') throw offline();
@@ -157,7 +161,10 @@ function server() {
     }
     if (route !== contactsRoutes.putContacts) throw new Error('Not served here');
     state.puts++;
-    await state.onPut();
+    const given = Promise.withResolvers<never>();
+    given.promise.catch(() => {});
+    options?.signal?.addEventListener('abort', () => given.reject(offline()));
+    await Promise.race([state.onPut(), given.promise]);
     if (input.body!.expectedVersion !== versions.length) {
       throw new ApiError(409, 'stale-head', 'Changed');
     }
@@ -208,6 +215,12 @@ function device(api: ApiClient, identity: PrivateIdentity) {
     },
   };
 }
+
+/** What waits on a device, as a backup of it would hold. */
+const itemsOf = async ({ queue }: KeptStore) =>
+  Promise.all(
+    (await queue.list()).map(async ({ name }) => [name, (await queue.read(name))!] as const),
+  );
 
 const accept = () => {
   const id = newId(IdentityId);
@@ -291,6 +304,11 @@ describe('account settings in a session', () => {
     const one = accountSettings(await browser.open());
     const two = accountSettings(await browser.open());
     one.onKept(() => void two.heard());
+    // Taken out in a tab that hasn't heard it was added.
+    const quiet = accountSettings(await browser.open());
+    await quiet.heard();
+    await one.change(add('c'));
+    await quiet.change(remove('c'));
     await Promise.all([one.change(add('a')), two.change(add('b'))]);
     await two.heard();
     expect(ids(two.get()).toSorted()).toEqual(['a', 'b']);
@@ -350,6 +368,79 @@ describe('account settings in a session', () => {
     expect(ctx.contacts.book.payloads.shared.spaceOwners).toHaveLength(2);
     expect(settings.get()).toMatchObject({ favourites: [page('a')], waiting: false });
     expect(state.versions).toHaveLength(3);
+  });
+
+  it('takes each of a few quick changes on top of the one before', async () => {
+    const { api } = server();
+    const kept = accountSettings(await device(api, person()).open());
+    const direct = accountSettings(await openSession(server().api, vaultOf(person())));
+    for (const settings of [kept, direct]) {
+      await Promise.all([
+        settings.change(add('a')),
+        settings.change(remove('a')),
+        settings.change(add('b')),
+        settings.change(add('b')),
+      ]);
+      expect(ids(settings.get())).toEqual(['b']);
+    }
+  });
+
+  it('sends what a device restored from a backup changes, whatever it sent before', async () => {
+    const { api } = server();
+    const phone = device(api, person());
+    const { queue } = phone.content;
+    const first = accountSettings(await phone.open());
+    await first.change(add('a'));
+    const backup = await itemsOf(phone.content);
+    await first.send();
+    await first.change(add('b'));
+    await first.change(remove('a'));
+    await first.send();
+    for (const [name, sealed] of backup) await queue.write(name, sealed);
+    const restored = accountSettings(await phone.open());
+    await restored.change(add('c'));
+    expect(await restored.send()).toBe('sent');
+    // The change in the backup had landed: it doesn't bring `a` back.
+    expect(ids(restored.get())).toEqual(['b', 'c']);
+  });
+
+  it('gives up a write under way when keys are replaced, or the vault locks', async () => {
+    vi.useFakeTimers();
+    try {
+      const { state, api } = server();
+      const ctx = await device(api, person()).open();
+      const settings = accountSettings(ctx);
+      await settings.change(add('a'));
+      state.onPut = () => new Promise(() => {});
+      const sending = settings.send();
+      await vi.waitFor(() => expect(state.puts).toBe(1));
+      let held = false;
+      const holding = settings.hold(1_000).then(() => (held = true));
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(held).toBe(false);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await holding;
+      expect(await sending).toBe('offline');
+      const again = settings.send();
+      await vi.waitFor(() => expect(state.puts).toBe(2));
+      closeSession(ctx);
+      expect(await again).toBe('offline');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes the pins of the record it wrote on top of', async () => {
+    const { api } = server();
+    const identity = person();
+    const here = await device(api, identity).open();
+    const there = await device(api, identity).open();
+    const fern = person();
+    there.trust.use(directoryEntry(fern.public, 'Fern'));
+    await saveContacts(there);
+    await accountSettings(here).change(add('a'));
+    expect(await accountSettings(here).send()).toBe('sent');
+    expect(here.trust.check(fern.public).kind).toBe('pinned');
   });
 
   it('keeps the record it wrote with its mark, for the next offline unlock', async () => {
@@ -431,9 +522,7 @@ describe('account settings in a session', () => {
 
     const next = generateIdentity({ kind: 'human', id: identity.public.id, keyVersion: 2 });
     const { queue } = phone.content;
-    const old = await Promise.all(
-      (await queue.list()).map(async ({ name }) => [name, (await queue.read(name))!] as const),
-    );
+    const old = await itemsOf(phone.content);
     const unlock = async () => {
       const after = await openSession(server().api, vaultOf(next, [identity]), {
         content: phone.content,
@@ -448,6 +537,16 @@ describe('account settings in a session', () => {
     for (const [name, sealed] of old) await queue.write(name, sealed);
     const again = await unlock();
     expect(ids(again.get())).toEqual(['a', 'b']);
+    // Its keys wiped as it is read, as by a lock meanwhile, it stays for the next unlock.
+    for (const [name, sealed] of old) await queue.write(name, sealed);
+    const { name: named } = keptSealer({ identity, installationId });
+    const wiped = { ...identity, boxSecretKey: new Uint8Array(32) };
+    const from = { ...keptSealer({ identity: wiped, installationId }), name: named };
+    const to = keptSealer({ identity: next, installationId });
+    const listed = new Set(old.map(([name]) => name));
+    await sealSettingsAgain(phone.content, { from, to }, listed);
+    for (const [name] of old) expect(await queue.read(name)).not.toBeNull();
+    await unlock();
     // Nothing is left under the old key.
     const names = new Set((await queue.list()).map((item) => item.name));
     expect(old.filter(([name]) => names.has(name))).toEqual([]);
@@ -494,6 +593,20 @@ describe('account settings in a session', () => {
 describe('sending account settings', () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+
+  it('sends what another tab made and closed on', async () => {
+    const { state, api } = server();
+    const browser = device(api, person());
+    const [one, two] = [await browser.open(), await browser.open()];
+    const stop = accountSettings(two).sendWhile();
+    await vi.advanceTimersByTimeAsync(0);
+    await accountSettings(one).change(add('a'));
+    closeSession(one);
+    await accountSettings(two).heard();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(state.versions).toHaveLength(1);
+    stop();
+  });
 
   it('sends a few changes in a row as one version, and tries a failed send again', async () => {
     const { state, api } = server();

@@ -19,7 +19,7 @@ import type { PrivateContacts } from '../contacts.ts';
 import { CryptoError } from '../errors.ts';
 import { newId } from '../ids.ts';
 import { dropSettings, keepSetting, waitingSettings } from '../kept-settings.ts';
-import { keptSealer, type KeptStore } from '../kept-store.ts';
+import { inTurn, keptSealer, type KeptStore } from '../kept-store.ts';
 import { sendLaterDeadline } from '../send-later.ts';
 import { writeContacts, type ContactsBook } from './contacts.ts';
 import {
@@ -54,6 +54,8 @@ const AGAIN_MS = 30_000;
 const LONGEST_MS = 10 * 60 * 1000;
 // A request not answered in full by then is given up. It is safe to send again.
 const REQUEST_MS = 60_000;
+// How long keys being replaced wait for a write under way before it is given up.
+const HOLD_MS = 5_000;
 // How often one send takes up the record again after losing a race.
 const ATTEMPTS = 3;
 
@@ -84,6 +86,11 @@ export class SessionSettings {
   // Where changes wait, or null on a device that keeps nothing (`change`).
   readonly #store: Pick<KeptStore, 'queue' | 'queueExclusive'> | null;
   readonly #sealer: ReturnType<typeof keptSealer>;
+  // This session's changes are numbered under an ID of its own (`NumberedChange`).
+  readonly #sender = newId(NumberedChange.shape.sender);
+  #seq = 0;
+  // One at a time, for a session with no store.
+  readonly #direct = inTurn();
   // The newest record this session knows of, taken as its own or not.
   #seen: Seen;
   #waiting: NumberedChange[] = [];
@@ -93,6 +100,9 @@ export class SessionSettings {
   #now: AccountSettingsNow;
   readonly #listeners = new Set<() => void>();
   readonly #keptListeners = new Set<() => void>();
+  readonly #wakes = new Set<() => void>();
+  // Writes of the record under way.
+  readonly #writes = new Set<Promise<void>>();
   #sending: Promise<SettingsSent> | null = null;
   readonly #held = sendLaterDeadline();
   #unconfirmed: boolean;
@@ -118,6 +128,7 @@ export class SessionSettings {
       unwatch();
       this.#listeners.clear();
       this.#keptListeners.clear();
+      this.#wakes.clear();
       for (const request of this.#requests) request.abort();
     });
     void this.heard();
@@ -144,25 +155,38 @@ export class SessionSettings {
    */
   async change(asked: AccountSettingsChange): Promise<void> {
     if (this.#closed) throw new Error('The session has ended');
-    if (!this.#ready) await this.#read();
-    const change = placed(asked, this.#now);
-    const numbered = { sender: newId(NumberedChange.shape.sender), seq: 1, change };
-    const after = accountSettingsIn(withAccountSettings(this.#shown(), { changes: [numbered] }));
-    const { favourites, dailyNotes } = this.#now;
-    if (JSON.stringify(after) === JSON.stringify({ favourites, dailyNotes })) return;
-    if (after.favourites.length > favourites.length && after.favourites.length > MAX_FAVOURITES) {
-      throw new FavouritesFull();
-    }
     const store = this.#store;
     if (!store) {
-      if (this.#ctx.unconfirmed) throw new ApiError(0, 'network', 'No connection');
-      return this.#write([numbered]);
+      return this.#direct(async () => {
+        const change = this.#wanted(asked);
+        if (!change) return;
+        if (this.#ctx.unconfirmed) throw new ApiError(0, 'network', 'No connection');
+        await this.#write([change]);
+      });
     }
-    await store.queueExclusive(async () => {
-      if (this.#closed) throw new Error('The session has ended');
+    const kept = await store.queueExclusive(async () => {
+      // On top of every change made before it, another tab's too.
+      this.#take(await waitingSettings(store, this.#sealer));
+      const change = this.#wanted(asked);
+      if (!change) return false;
       this.#take(await keepSetting(store, this.#sealer, change));
+      return true;
     });
-    for (const listener of [...this.#keptListeners]) listener();
+    if (kept) for (const listener of [...this.#keptListeners]) listener();
+  }
+
+  // `asked` with its place and number, or null if it changes nothing of what shows now.
+  #wanted(asked: AccountSettingsChange): NumberedChange | null {
+    if (this.#closed) throw new Error('The session has ended');
+    const { favourites, dailyNotes } = this.#now;
+    const change = { sender: this.#sender, seq: this.#seq + 1, change: placed(asked, this.#now) };
+    const after = accountSettingsIn(withAccountSettings(this.#shown(), { changes: [change] }));
+    if (JSON.stringify(after) === JSON.stringify({ favourites, dailyNotes })) return null;
+    const { length } = after.favourites;
+    if (length > favourites.length && length > MAX_FAVOURITES) throw new FavouritesFull();
+    // Used up even if the change isn't kept: never one number twice.
+    this.#seq += 1;
+    return change;
   }
 
   /**
@@ -214,13 +238,13 @@ export class SessionSettings {
         later(Math.min(AGAIN_MS * 2 ** failures++, LONGEST_MS));
       }
     };
-    const stop = this.onKept(() => {
-      if (this.#now.waiting) later(SEND_AFTER_MS);
-    });
+    // Made here or in another tab, which may close before it sends it.
+    const wake = () => later(SEND_AFTER_MS);
+    this.#wakes.add(wake);
     void run();
     return () => {
       ended = true;
-      stop();
+      this.#wakes.delete(wake);
       clearTimeout(timer);
     };
   }
@@ -242,12 +266,17 @@ export class SessionSettings {
   }
 
   /**
-   * Send nothing for `ms`, once what is under way is over: while a write
-   * about keys needs the record to stay as it is (`prepareRotation`).
+   * Send nothing for `ms`, once what is under way is over, or was given up
+   * for want of an answer: while a write about keys needs the record to stay
+   * as it is (`prepareRotation`).
    */
   async hold(ms: number): Promise<void> {
     this.#held.set(ms);
-    await this.#sending;
+    const giveUp = setTimeout(() => {
+      for (const request of this.#requests) request.abort();
+    }, HOLD_MS);
+    await Promise.allSettled([...this.#writes]);
+    clearTimeout(giveUp);
   }
 
   async #send(): Promise<SettingsSent> {
@@ -268,9 +297,14 @@ export class SessionSettings {
 
   // Write `changes` as a version of their own, apart from the session's
   // writes about keys (`saveContacts`), which neither carry them nor wait for
-  // their request. Done once the session's own record holds them, which the
-  // device keeps, so none is let go of before.
-  async #write(changes: readonly NumberedChange[]): Promise<void> {
+  // their request. Done once the session's own record holds them.
+  #write(changes: readonly NumberedChange[]): Promise<void> {
+    const writing = this.#writeOnTop(changes).finally(() => this.#writes.delete(writing));
+    this.#writes.add(writing);
+    return writing;
+  }
+
+  async #writeOnTop(changes: readonly NumberedChange[]): Promise<void> {
     const ctx = this.#ctx;
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
       const left = this.#held.wait(0);
@@ -343,10 +377,14 @@ export class SessionSettings {
   #take(waiting: NumberedChange[]): void {
     const there = new Set(waiting.map(keyOf));
     const gone = this.#waiting.filter((change) => !there.has(keyOf(change)));
+    const before = new Set(this.#waiting.map(keyOf));
     this.#landed = [...this.#landed, ...gone];
     this.#waiting = waiting;
     this.#ready = true;
     this.#tell();
+    if (waiting.some((change) => !before.has(keyOf(change)))) {
+      for (const wake of [...this.#wakes]) wake();
+    }
   }
 
   #observe(book: ContactsBook, afresh: boolean): void {
