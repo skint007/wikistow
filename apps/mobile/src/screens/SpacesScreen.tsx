@@ -31,6 +31,7 @@ import {
   type PagesParams,
   type PagesTools,
 } from './PagesTab';
+import { ListedSections } from './ListedSections';
 import { PendingOwnerWork, useOwnerWorkFollows } from './PendingOwnerWork';
 import { BarredScreen, MenuSheet, PlaceBar } from './PlaceBar';
 import { newsSections, usePlaceLists, usePlaceNews, usePlacesHeld } from './place-lists';
@@ -102,6 +103,30 @@ export function SpacesScreen({ navigation }: NativeStackScreenProps<PagesParams,
             />
           </View>
         )}
+        {/* Favourites and Recent (#1733), then the spaces, under their name once either shows. */}
+        <ListedSections
+          tools={tools}
+          foldable
+          open={({ row, spaceId, trustAt }) =>
+            row.kind === 'page'
+              ? navigation.push('Page', {
+                  spaceId,
+                  pageId: row.id,
+                  title: row.name,
+                  emoji: row.emoji,
+                  ...(trustAt !== undefined && { trustAt }),
+                })
+              : navigation.push('Tree', { spaceId, folderId: row.id, title: row.name })
+          }
+        >
+          {(shows) =>
+            shows && (
+              <Text style={styles.section} accessibilityRole="header">
+                {words.pages.spaces}
+              </Text>
+            )
+          }
+        </ListedSections>
         {spaces?.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
         {spaces?.map((row) => {
           const line = (

@@ -145,6 +145,12 @@
       "words": "kontakte prüfen",
       "open": "Personen prüfen, die ihre Schlüssel ersetzt haben"
     },
+    "daily-notes": {
+      "name": "Tagesnotizen",
+      "explanation": "„Heutige Notiz“ öffnet in diesem Ordner die Seite für heute und erstellt sie vorher, falls es keine gibt. Die Auswahl folgt deinem Konto auf jedes Gerät, und der Server kann sie nicht lesen.",
+      "words": "tagebuch journal",
+      "open": "Ordner für Tagesnotizen ändern"
+    },
     "ask-before-moving": {
       "name": "Vor dem Verschieben fragen",
       "explanation": "Wenn du eine Seite oder einen Ordner ablegst, öffnet sich „Verschieben nach…“, und du drückst „Verschieben“. Wenn aus, verschiebt das Ablegen sofort, mit „Rückgängig“.",
@@ -252,6 +258,15 @@
     }
   },
   "pages": {
+    "dailyNotes": {
+      "none": "Nicht eingerichtet",
+      "choose": "Einrichten",
+      "locked": "Entsperre deinen Tresor, um das zu sehen oder zu ändern",
+      "withTemplate": "{{folder}}, mit der Vorlage {{template}}",
+      "unread": "Der Name des Ordners kann gerade nicht angezeigt werden",
+      "missing": "Der Ordner ist nicht mehr dort, wo er war. Öffne die heutige Notiz, um ihn zu suchen, oder wähle einen anderen",
+      "save": "Speichern"
+    },
     "askBeforeMoving": {
       "on": "Beim Ablegen einer Seite oder eines Ordners öffnet sich „Verschieben nach…“, und du drückst „Verschieben“",
       "off": "Eine abgelegte Seite oder ein Ordner wird sofort verschoben, mit „Rückgängig“"
@@ -312,6 +327,8 @@
     "passphrase": {
       "state": "Deine Schlüssel und dein Wiederherstellungsschlüssel bleiben gleich",
       "locked": "Entsperre zuerst deinen Tresor. Wenn du deine Passphrase verloren hast, verwende deinen Wiederherstellungsschlüssel.",
+      "lockedChanged": "Deine Passphrase ist geändert. Entsperre mit der neuen.",
+      "lockedUnknown": "Der Server hat nicht geantwortet, daher kann WikiStow nicht sagen, ob deine Passphrase geändert wurde. Versuche die neue, dann die alte.",
       "note": "Das meldet dich auf deinen anderen Geräten ab. Ein Gerät, das offline ist, öffnet sich weiter mit deiner alten Passphrase, bis es wieder online ist.",
       "noteRemembered": "Das meldet dich auf deinen anderen Geräten ab. Dieser Browser merkt sich deine Entsperrung nicht mehr. Ein Gerät, das offline ist, öffnet sich weiter mit deiner alten Passphrase, bis es wieder online ist.",
       "submit": "Passphrase ändern",

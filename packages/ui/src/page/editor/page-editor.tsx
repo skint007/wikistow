@@ -6,10 +6,11 @@ import {
   type pageOperations,
   type PropertyValue,
 } from '@wikistow/client';
-import { Plus } from 'lucide-react';
+import { Maximize2, Minimize2, Plus } from 'lucide-react';
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -25,6 +26,7 @@ import { PropertiesEditor, type PropertyKeys } from '../properties-box';
 import type { Findable } from '../find/findable';
 import { useFindTarget } from '../find/find-bar';
 import { pastedFiles } from './pasted-files';
+import type { EditorPlace } from './place';
 import { PendingWork } from './pending-work';
 import { said } from './said';
 import { preloadSourceEditor, SourceEditor } from './source-editor';
@@ -47,6 +49,20 @@ type Shown = EditorMode | 'checking' | 'checking-split';
 /** The mode the switch shows as picked. */
 const picked = (shown: Shown): EditorMode =>
   shown === 'checking' ? 'visual' : shown === 'checking-split' ? 'split' : shown;
+
+type Side = 'source' | 'visual';
+
+/** The editors shown, or that are to be once the visual one's check is done. */
+const sidesOf = (shown: Shown): Side[] =>
+  picked(shown) === 'split' ? ['source', 'visual'] : [picked(shown) as Side];
+
+/** The end of `text`, just pasted, where typing goes on. */
+const endOf = (text: string): EditorPlace => ({
+  text,
+  selection: { anchor: text.length, head: text.length },
+  look: null,
+  inSight: true,
+});
 
 /** The editor whose text is the page's, `surface`: in split, the visual one. */
 const mainOf = (shown: Shown) =>
@@ -94,6 +110,20 @@ function noteText(t: TFunction<'editor'>, note: Note): string {
       return t(note.held ? 'editor.heldBy' : 'editor.cantShowBy', { name: note.name });
   }
 }
+
+/** The person on their way from one editor to another. */
+type Moving = {
+  /** Where they were; null if that couldn't be told, as in an editor still being made. */
+  place: EditorPlace | null;
+  /** The editor they were in, and whether it stays, as the source does as split opens. */
+  side: Side;
+  stays: boolean;
+  /** The editors still to be shown there. */
+  to: Set<Side>;
+  /** The one typing goes on in, if they were typing, and what had the focus as they turned. */
+  focus: Side | null;
+  from: Element | null;
+};
 
 const NOT_LOADED: Fidelity = { visual: false, reason: { why: 'notLoaded' } };
 
@@ -146,6 +176,7 @@ export function PageEditor({
   onChange,
   status,
   propertyKeys,
+  expand,
   ref,
   ...assist
 }: EditorSurfaceProps & {
@@ -154,6 +185,13 @@ export function PageEditor({
   status: ReactNode;
   /** The keys pages in this page's folder use, which Add property suggests. */
   propertyKeys?: PropertyKeys | undefined;
+  /**
+   * Whether it's expanded to fill the window (#1764), its frontmatter then
+   * left out of sight, and its button to turn that on and off, by what it
+   * does next (`label`). None where it can't be, as on the phone, whose
+   * screen it fills.
+   */
+  expand?: { on: boolean; label: string; toggle: () => void } | undefined;
 }) {
   const { t } = useT('editor');
   const [first] = useState(() => splitFrontmatter(initial));
@@ -175,8 +213,8 @@ export function PageEditor({
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // In split, the source editor beside the visual one, `surface`.
   const mirror = useRef<EditorSurfaceHandle | null>(null);
-  // Where the next surface shown is focused, once it's there.
-  const focusAt = useRef<{ at: number | undefined } | null>(null);
+  // The person's place, for the editors shown next (`arrive`), once they're there.
+  const moving = useRef<Moving | null>(null);
   const [mode, setShown] = useState<Shown>(() => {
     const preferred = preferredMode();
     return preferred === 'source'
@@ -215,7 +253,9 @@ export function PageEditor({
   const liveNow = useRef(assist.live);
   liveNow.current = assist.live;
   // In split, the side the person was in last, where Insert in page puts its code.
-  const lastSide = useRef<'source' | 'visual'>('visual');
+  const lastSide = useRef<Side>('visual');
+  // Whether they were ever in either editor, so its cursor is where they put it.
+  const entered = useRef(false);
   // What Find on page searches: the editor the page's text is in, or in
   // split, the side the person was in last.
   const [findIn, setFindIn] = useState<Findable | null>(null);
@@ -234,17 +274,81 @@ export function PageEditor({
       // An edit the last surface reported as it went, after this one was drawn.
       if (handle.read() !== body.current) handle.replace(body.current);
     }
-    const focus = focusAt.current;
-    focusAt.current = null;
-    // Unless the person went elsewhere meanwhile.
-    const free = !document.activeElement || document.activeElement === document.body;
-    if (focus && free) handle.focus(focus.at);
+    arrive();
   });
   const [attachMirror] = useState(() => (handle: EditorSurfaceHandle | null) => {
     mirror.current = handle;
     refind();
     if (handle && handle.read() !== body.current) handle.replace(body.current);
+    if (handle) arrive();
   });
+  /** The editor on `side`, if it's shown and made. */
+  const editorOn = (side: Side) =>
+    (side === 'source') === (mainOf(modeNow.current) === 'source')
+      ? surface.current
+      : side === 'source'
+        ? mirror.current
+        : null;
+  /**
+   * Note where the person is, for the editors `next` shows to be shown there
+   * too: in split, in the side they were in last, or if they were in
+   * neither, the one that stays. On their way already, they still are.
+   */
+  const leave = (next: EditorMode, chosen = false) => {
+    const main = mainOf(modeNow.current);
+    if (!surface.current || !main) {
+      // Turned again by their own choice, what has the focus now is that choice.
+      if (chosen && moving.current) moving.current.from = document.activeElement;
+      return goTo(next);
+    }
+    const [first = main] = sidesOf(next);
+    const side = modeNow.current === 'split' ? (entered.current ? lastSide.current : first) : main;
+    const place = editorOn(side)?.place?.(entered.current) ?? null;
+    moving.current = {
+      place,
+      side,
+      stays: sidesOf(next).includes(side),
+      to: new Set(),
+      focus: entered.current && place?.inSight ? side : null,
+      from: document.activeElement,
+    };
+    goTo(next);
+  };
+  /** They're on their way to the editors `next` shows, focused in the one they were in, if it's there. */
+  const goTo = (next: EditorMode) => {
+    const on = moving.current;
+    if (!on) return;
+    const sides = sidesOf(next);
+    on.to = new Set(sides);
+    if (on.focus && !sides.includes(on.focus)) on.focus = sides[0] ?? null;
+  };
+  /**
+   * Show the person's place in each editor they're on their way to that's
+   * made: first the one they were in, if it stays, as it was, at its new
+   * width; then the other, where they are in that one now, as they may have
+   * typed on meanwhile. The focus is taken only if they haven't turned
+   * elsewhere since.
+   */
+  const arrive = () => {
+    const on = moving.current;
+    if (!on) return;
+    const free = () => {
+      const { activeElement } = document;
+      return !activeElement || activeElement === document.body || activeElement === on.from;
+    };
+    for (const side of [...on.to].toSorted((a, b) => +(b === on.side) - +(a === on.side))) {
+      const editor = editorOn(side);
+      if (!editor) continue;
+      const stayed = on.stays && !on.to.has(on.side) ? editorOn(on.side) : null;
+      on.to.delete(side);
+      const place = stayed?.place?.(entered.current) ?? on.place;
+      const focus = () => on.focus === side && free();
+      const kept = on.stays && side === on.side;
+      if (place) editor.show?.(kept ? { ...place, selection: null } : place, focus);
+      else if (focus()) editor.focus();
+    }
+    if (on.to.size === 0) moving.current = null;
+  };
   /**
    * Show the visual editor as busy (`on`), and say so, as text given to it
    * is checked off the page's thread: it takes no edit then, and looked as
@@ -349,9 +453,27 @@ export function PageEditor({
     return { ok: true } as const;
   };
 
+  /** The page can't be shown in the visual editor, which `next` has: the person's place is for the source. */
+  const refused = (next: EditorMode) => {
+    const on = moving.current;
+    const source = next === 'split' ? mirror.current : null;
+    // Beside the check, as split opened, it has been there since: they stay
+    // where they are in it now, as it gets the other's room.
+    if (on && source)
+      moving.current = {
+        ...on,
+        place: source.place?.(entered.current) ?? null,
+        side: 'source',
+        stays: true,
+        focus: on.focus === 'visual' ? 'source' : null,
+      };
+    goTo('source');
+  };
+
   /** Show the body in `next`, the visual editor only if it keeps the body whole. */
   const show = async (next: EditorMode, remember: boolean) => {
     const ask = ++asked.current;
+    leave(next, remember);
     body.current = bodyNow();
     if (remember) preferMode(next);
     if (next === 'source') {
@@ -371,6 +493,8 @@ export function PageEditor({
       setNote(null);
       return;
     }
+    // The visual editor, if it was there, is made again.
+    if (moving.current?.side === 'visual') moving.current.stays = false;
     setMode(next === 'split' ? 'checking-split' : 'checking');
     // Text given meanwhile, pasted or from the session, is checked in turn.
     let checked: string;
@@ -385,6 +509,7 @@ export function PageEditor({
     visualFrom.current = checked;
     // The visual editor made next opens on it, with nothing more to wait for.
     if (fidelity.visual) release();
+    else refused(next);
     setMode(fidelity.visual ? next : 'source');
     setNote(fidelity.visual ? null : { kind: 'source', reason: fidelity.reason });
   };
@@ -411,10 +536,8 @@ export function PageEditor({
     if (waiting) clearTimeout(waiting.timer);
     const ask = asked.current;
     const settle = () => {
-      const focus = focusAt.current;
-      focusAt.current = null;
       setNote(null);
-      if (focus) surface.current?.focus(focus.at);
+      arrive();
     };
     // Whatever was given since, once what's under way is done; or what's
     // waiting, if what was under way was for an earlier split.
@@ -508,9 +631,8 @@ export function PageEditor({
             stuck.current = true;
             busy(false);
             setNote({ kind: 'held', reason: fidelity.reason });
-            const focus = focusAt.current;
-            focusAt.current = null;
-            if (focus) mirror.current?.focus(focus.at);
+            goTo('source');
+            arrive();
           }
         }
         onward(text);
@@ -568,8 +690,6 @@ export function PageEditor({
       body.current = text;
       return;
     }
-    // A cursor kept for the next editor was in other text.
-    focusAt.current = null;
     body.current = text;
     if (given.current !== null) holdFor(text);
     mirror.current?.replace(text);
@@ -606,6 +726,7 @@ export function PageEditor({
           return;
         }
         asked.current++;
+        toSource(!!document.activeElement?.closest('#page-visual'));
         setMode('source');
         setNote({ kind: 'source', reason: fidelity.reason });
       });
@@ -623,6 +744,12 @@ export function PageEditor({
       });
   };
 
+  /** The page turns to source mode by itself: at the same place, focused if they were `typing`. */
+  const toSource = (typing: boolean) => {
+    leave('source');
+    if (moving.current) moving.current.focus = typing ? 'source' : null;
+  };
+
   /**
    * An edit the visual editor wrote as Markdown that reads otherwise: the
    * page's text now, typed since included, shown in the source editor at
@@ -633,9 +760,7 @@ export function PageEditor({
     asked.current++;
     body.current = bodyNow();
     const typing = !!document.activeElement?.closest('#page-visual');
-    // Where it was in what it shows, unless that isn't the text given since.
-    const caret = given.current === null ? surface.current?.caret?.() : null;
-    if (typing) focusAt.current = { at: caret ?? undefined };
+    toSource(typing);
     flushSync(() => {
       setMode('source');
       setNote({ kind: 'unfaithful' });
@@ -703,7 +828,7 @@ export function PageEditor({
     asked.current++;
     body.current = bodyNow();
     const typing = !!document.activeElement?.closest('#page-visual');
-    if (typing) focusAt.current = { at: surface.current?.caret?.() ?? undefined };
+    toSource(typing);
     setMode('source');
     setNote(said(false));
   };
@@ -723,9 +848,16 @@ export function PageEditor({
     syncing.current = null;
     if (given.current !== null) {
       release();
+      // Nor does the end of a paste that was waiting to go in with it.
+      moving.current = null;
       if (shown === 'split') setNote(null);
     }
   }, [assist.live]);
+
+  // An editor that stays, as split opens or closes, is as wide as it's to be now.
+  useLayoutEffect(() => {
+    if (mode !== 'checking' && mode !== 'checking-split') arrive();
+  }, [mode]);
 
   // The source editor too, which an edit the visual editor can't write turns to.
   useEffect(() => {
@@ -767,6 +899,14 @@ export function PageEditor({
       focus: () => surface.current?.focus(),
       // Either editor's, split mode's two included. The page's own checks of
       // text given aren't counted: the page holds that text already (`bodyNow`).
+      keepPlace(change) {
+        const kept = (['source', 'visual'] as const).flatMap((side) => {
+          const place = editorOn(side)?.place?.(entered.current);
+          return place ? [{ side, place: { ...place, selection: null } }] : [];
+        });
+        change();
+        for (const { side, place } of kept) editorOn(side)?.show?.(place, () => false);
+      },
       pending: () => work.pending(),
       settled: () => work.settled(),
       // Either editor shown, split mode's two included.
@@ -808,13 +948,26 @@ export function PageEditor({
     if (!text || (split.frontmatter === null && (!visual || html))) return;
     event.preventDefault();
     event.stopPropagation();
-    if (split.frontmatter !== null) setFrontmatter(split.frontmatter);
+    if (split.frontmatter !== null) {
+      setFrontmatter(split.frontmatter);
+      // In Properties, which an expanded editor leaves out: back, for it to be seen.
+      if (expand?.on) expand.toggle();
+    }
     const typing = !!document.activeElement?.closest('#page-visual');
     // As it is, at once: the visual editor gives back text it was given unchanged.
     give(split.body, true);
     changed(split.body);
     // Typing goes on at its end, in whichever editor it ends up in.
-    if (split.body && typing) focusAt.current = { at: split.body.length };
+    // It has it already in a live session, where its binding takes it in.
+    if (split.body && typing && (given.current !== null || !surface.current))
+      moving.current = {
+        place: endOf(split.body),
+        side: 'visual',
+        stays: false,
+        to: new Set(['visual']),
+        focus: 'visual',
+        from: document.activeElement,
+      };
   };
 
   const lineBreak = lineBreakOf(frontmatter.current ?? '');
@@ -872,8 +1025,9 @@ export function PageEditor({
     <div className="flex flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {status}
-        <div className="flex items-center gap-2">
-          {properties === null && (
+        {/* On two rows where one has no room, the switch and Expand kept together. */}
+        <div className={cn('flex flex-wrap items-center justify-end gap-2', expand && 'ml-auto')}>
+          {properties === null && !expand?.on && (
             <Button
               size="sm"
               variant="ghost"
@@ -887,29 +1041,42 @@ export function PageEditor({
               {t('editor.addProperties')}
             </Button>
           )}
-          <div
-            role="group"
-            aria-label={t('editor.label')}
-            className="inline-flex rounded-control border border-input p-0.5"
-          >
-            {MODES.map((choice) => (
-              <button
-                key={choice}
-                type="button"
-                aria-pressed={choice === chosen}
-                // Not `disabled`, which would drop the focus while it checks.
-                aria-disabled={checking}
-                onClick={() => {
-                  if (choice !== chosen && !checking) void show(choice, true);
-                }}
-                className={cn(
-                  'rounded-row px-2.5 py-1 font-bold text-muted-foreground not-aria-disabled:hover:tint not-aria-disabled:hover:text-foreground not-aria-disabled:active:tint-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-disabled:cursor-wait',
-                  choice === chosen && 'bg-muted text-foreground',
-                )}
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label={t('editor.label')}
+              className="inline-flex rounded-control border border-input p-0.5"
+            >
+              {MODES.map((choice) => (
+                <button
+                  key={choice}
+                  type="button"
+                  aria-pressed={choice === chosen}
+                  // Not `disabled`, which would drop the focus while it checks.
+                  aria-disabled={checking}
+                  onClick={() => {
+                    if (choice !== chosen && !checking) void show(choice, true);
+                  }}
+                  className={cn(
+                    'rounded-row px-2.5 py-1 font-bold text-muted-foreground not-aria-disabled:hover:tint not-aria-disabled:hover:text-foreground not-aria-disabled:active:tint-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-disabled:cursor-wait',
+                    choice === chosen && 'bg-muted text-foreground',
+                  )}
+                >
+                  {t(`editor.modes.${choice}`)}
+                </button>
+              ))}
+            </div>
+            {expand && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={expand.label}
+                data-hint={expand.label}
+                onClick={expand.toggle}
               >
-                {t(`editor.modes.${choice}`)}
-              </button>
-            ))}
+                {expand.on ? <Minimize2 strokeWidth={1.75} /> : <Maximize2 strokeWidth={1.75} />}
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -918,41 +1085,49 @@ export function PageEditor({
       </div>
       <span ref={busyStatus} role="status" className="sr-only" />
       {properties !== null && (
-        <PropertiesEditor
-          frontmatter={properties}
-          adding={propertiesAdded}
-          page={assist.page}
-          scope={{
-            spaceId: assist.page.spaceId,
-            selfId: assist.links.selfId,
-            pages: assist.links.pages,
-            links: assist.links.table,
-            editor: true,
-            moved: assist.links.moved,
-          }}
-          onChange={(block) => {
-            setFrontmatter(block);
-            changed();
-          }}
-          onRemove={() => {
-            setFrontmatter(null);
-            setPropertiesAdded(false);
-            changed();
-          }}
-          onInsert={insertCode}
-          propertyKeys={propertyKeys}
-        />
+        <div className={cn(expand?.on && 'hidden')}>
+          <PropertiesEditor
+            frontmatter={properties}
+            adding={propertiesAdded}
+            page={assist.page}
+            scope={{
+              spaceId: assist.page.spaceId,
+              selfId: assist.links.selfId,
+              pages: assist.links.pages,
+              links: assist.links.table,
+              editor: true,
+              moved: assist.links.moved,
+            }}
+            onChange={(block) => {
+              setFrontmatter(block);
+              changed();
+            }}
+            onRemove={() => {
+              setFrontmatter(null);
+              setPropertiesAdded(false);
+              changed();
+            }}
+            onInsert={insertCode}
+            propertyKeys={propertyKeys}
+          />
+        </div>
       )}
       {/* The editor fills the space the page leaves it, at least two fifths of
           the window (all of it, less the top bar, on phones), and scrolls
           within it, so a long page doesn't stretch the page around it. In
           split, the source is on the left and the visual editor on the
-          right, or where the card is narrow, above it, each half as tall. */}
+          right, or where the card is narrow, above it, each half as tall.
+          Expanded, it has what the window leaves it, however little. */}
       <div
         onPasteCapture={pasteIntoEmpty}
         className={cn(
-          'relative min-h-[max(16rem,40svh)] flex-1 max-[899px]:min-h-[calc(100svh-5rem-var(--titlebar-height))]',
-          chosen === 'split' && '@max-[799px]:min-h-[calc(100svh-5rem-var(--titlebar-height))]',
+          'relative flex-1',
+          expand?.on
+            ? 'min-h-48'
+            : 'min-h-[max(16rem,40svh)] max-[899px]:min-h-[calc(100svh-5rem-var(--titlebar-height))]',
+          chosen === 'split' &&
+            !expand?.on &&
+            '@max-[799px]:min-h-[calc(100svh-5rem-var(--titlebar-height))]',
         )}
       >
         <div
@@ -967,6 +1142,7 @@ export function PageEditor({
               className="min-h-0 min-w-0"
               onFocusCapture={() => {
                 lastSide.current = 'source';
+                entered.current = true;
                 takeVisual();
                 refind();
               }}
@@ -984,6 +1160,7 @@ export function PageEditor({
                 // A plugin's button in its toolbar works where the person was.
                 if (event.target instanceof Element && event.target.closest(PLUGIN_BUTTONS)) return;
                 lastSide.current = 'visual';
+                entered.current = true;
                 syncNow();
                 refind();
               }}

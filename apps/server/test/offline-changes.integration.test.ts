@@ -5104,10 +5104,23 @@ describe('moves and publishes made offline', () => {
     });
     // A publish that can't be read for now may hold one.
     const read = store.queue.read.bind(store.queue);
+    const names: string[] = [];
+    store.queue.read = async (name) => {
+      names.push(name);
+      // The page's own change is read first.
+      if (names.length > 1) throw new Error('Not now');
+      return read(name);
+    };
+    expect(await queue.joinEntry(page.pageId)).toMatchObject({
+      entry: { kind: 'page', sending: null },
+      publishTry: true,
+    });
+    expect(new Set(names).size).toBe(2);
+    // The change itself unread is no answer at all: the join waits (#1233).
     store.queue.read = async () => {
       throw new Error('Not now');
     };
-    expect(await queue.joinEntry(page.pageId)).toMatchObject({ publishTry: true });
+    await expect(queue.joinEntry(page.pageId)).rejects.toBeInstanceOf(QueueReadFailed);
     store.queue.read = read;
     // Settled: it lands as itself, and nothing holds the change back.
     expect(await queue.send(ctx)).toBe('sent');
@@ -6532,6 +6545,47 @@ describe('moves and publishes made offline', () => {
       unticked: 0,
       properties: [],
     });
+  });
+
+  it('move a save onto a change that just landed only where the caller saw it (#1235)', async () => {
+    for (const saw of [true, false]) {
+      const { ctx, queue, page, head, based, payload } = await device();
+      const told: unknown[] = [];
+      queue.subscribe((event) => told.push(event));
+      const version = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('landed'),
+        seen: null,
+      });
+      expect(await queue.send(ctx)).toBe('sent');
+      const landed = await head();
+      expect(landed).not.toBe(based);
+      // Said with the draft it went on, and the version that landed.
+      expect(told).toContainEqual({
+        kind: 'recorded',
+        ...page,
+        revisionId: landed,
+        basedOn: based,
+      });
+      expect(told).toContainEqual({
+        kind: 'landed',
+        ...page,
+        revisionId: landed,
+        version,
+        at: expect.any(Number) as number,
+      });
+      // Another window, which hasn't heard, saves on the draft before it.
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('typed after'),
+        seen: saw ? version : null,
+      });
+      expect(await queue.entry(page.pageId)).toMatchObject({ basedOn: saw ? landed : based });
+    }
   });
 
   it('never move a rename made from its base’s own text onto a change that just landed (#816)', async () => {

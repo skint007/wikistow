@@ -1,10 +1,15 @@
 import {
+  ACCOUNT_SETTINGS_NAMESPACE,
+  accountSettings,
+  createApiClient,
   generateIdentity,
   IdentityId,
   keyHash,
+  memoryKeptStore,
   newContactsPayloads,
   newId,
   openSession,
+  PageId,
   pluginOperations,
   saveContacts,
   sealContacts,
@@ -43,6 +48,38 @@ const rowsOf = (person: Person) =>
     .orderBy(schema.contactsRecords.version);
 
 describe('the contacts record', () => {
+  it('takes account settings from two devices, once each though an answer was lost', async () => {
+    const alice = await personWithVault(t);
+    let lose = true;
+    const losing = createApiClient({
+      fetch: async (url, init) => {
+        const answer = await alice.browser.fetch(url, init);
+        if (init.method !== 'PUT' || !lose) return answer;
+        lose = false;
+        throw new TypeError('The connection went');
+      },
+    });
+    const phone = await openSession(losing, alice.vault, { content: memoryKeptStore() });
+    const laptop = await openSession(alice.api, alice.vault, { content: memoryKeptStore() });
+    const page = { kind: 'page', id: newId(PageId), spaceId: newId(SpaceId) } as const;
+    const other = { kind: 'page', id: newId(PageId), spaceId: newId(SpaceId) } as const;
+    await accountSettings(phone).change({ kind: 'favourite-add', favourite: page });
+    expect(await accountSettings(phone).send()).toBe('offline');
+    // It landed: the laptop's own goes on top of it, and then the laptop takes it out.
+    await accountSettings(laptop).change({ kind: 'favourite-add', favourite: other });
+    expect(await accountSettings(laptop).send()).toBe('sent');
+    expect(accountSettings(laptop).get().favourites).toEqual([page, other]);
+    await accountSettings(laptop).change({ kind: 'favourite-remove', id: page.id });
+    expect(await accountSettings(laptop).send()).toBe('sent');
+    expect(await accountSettings(phone).send()).toBe('sent');
+    expect(accountSettings(phone).get()).toMatchObject({ favourites: [other], waiting: false });
+    const rows = await rowsOf(alice);
+    expect(rows.map((row) => row.version)).toEqual([1, 2, 3]);
+    // The server has no word of what was starred.
+    expect(JSON.stringify(rows)).not.toContain(page.id);
+    expect(JSON.stringify(rows)).not.toContain(ACCOUNT_SETTINGS_NAMESPACE);
+  });
+
   it('is replaced by compare-and-swap, keeping what another device wrote meanwhile', async () => {
     const alice = await personWithVault(t);
     // A second device, opened before the first writes anything.

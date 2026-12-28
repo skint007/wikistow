@@ -22,6 +22,7 @@ import { treeRows, type TreeRow } from '../tree-rows';
 import { titleTrust } from '../trust-checked';
 import { filled } from '../words';
 import { AgentActivityCard } from './AgentActivityCard';
+import { starred, useFavourites } from './favourites';
 import { useManage, type Target } from './ManageSheet';
 import { leaveRoute } from './move-parts';
 import type { ExtraItem } from './NodeSheet';
@@ -376,11 +377,15 @@ function PlaceTree({
     });
   const actionsLabel = filled(words.manage.actionsFor, { name: isolated(shown(name)) });
   // Open folder on a folder's sheet, for its own screen, with List and Table (#1246).
+  // Its star too (#1733), a page's as well.
+  const { starOf } = useFavourites(tools);
   const extraFor = (at: Target): readonly ExtraItem[] => {
-    if (at.kind === 'top' || (placeTarget && sameTarget(at, placeTarget))) return menuItems;
+    if (at.kind === 'top') return menuItems;
+    const star = starOf(starred(at.acting));
+    if (placeTarget && sameTarget(at, placeTarget)) return [...menuItems, star];
     return at.acting.kind === 'folder'
-      ? [openFolder(at.acting.id as FolderId, at.acting.name, false)]
-      : [];
+      ? [openFolder(at.acting.id as FolderId, at.acting.name, false), star]
+      : [star];
   };
   /** What a row's press and hold acts on. */
   const rowTarget = (row: TreeRow): Target => ({
@@ -416,7 +421,7 @@ function PlaceTree({
           sections: placeSections({
             words,
             // With no tree, as offline with nothing kept, only what needs none.
-            extra: tree && placeTarget ? menuItems : news.items,
+            extra: tree && placeTarget ? extraFor(placeTarget) : news.items,
             // Share… is among the place's own.
             offered:
               tree && placeTarget

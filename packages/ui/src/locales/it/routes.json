@@ -140,6 +140,8 @@
   "vaultUnlock": {
     "title": "Sblocca la tua cassaforte",
     "description": "Le tue pagine sono cifrate con chiavi che solo la tua passphrase apre.",
+    "passphraseChanged": "La passphrase è cambiata. Sblocca con quella nuova.",
+    "passphraseUnknown": "Il server non ha risposto, quindi WikiStow non sa se la passphrase è cambiata. Prova quella nuova, poi quella vecchia.",
     "substituted": "Il server mostra per te chiavi che non derivano da quelle con cui questo dispositivo ha sbloccato l’ultima volta. Potrebbe essere un attacco. Avvisa chi gestisce il tuo server e confronta l’impronta della tua chiave con le persone con cui condividi prima di condividere qualcosa di nuovo.",
     "clipsWait_one": "{{count}} ritaglio aspetta di essere salvato dal tuo browser.",
     "clipsWait_many": "{{count}} ritagli aspettano di essere salvati dal tuo browser.",
@@ -446,6 +448,8 @@
     "banner": "Copertina",
     "done": "Fine",
     "doneEditing": "Fine modifica",
+    "expandEditor": "Espandi l’editor",
+    "shrinkEditor": "Riduci l’editor",
     "publish": "Pubblica",
     "discardChanges": "Scarta modifiche",
     "detach": "Scollega per modificare…",

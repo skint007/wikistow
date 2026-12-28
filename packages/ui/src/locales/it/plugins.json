@@ -219,6 +219,7 @@
     "none": "Nessun plugin è installato.",
     "lockedLibrary": "Sblocca la tua cassaforte per vedere i plugin installati dalla libreria. Quali hai installato è cifrato.",
     "locked": "Sblocca la tua cassaforte per vedere i tuoi plugin. Quali hai installato è cifrato.",
+    "waiting": "I plugin della libreria attendono che questa app raggiunga di nuovo il server. Ciò che questo dispositivo sa di loro potrebbe non essere aggiornato.",
     "safeModeDesktop": "Se un plugin rompe l’app, Ctrl+Maiusc+Alt+P la riavvia senza plugin.",
     "safeModeBrowser": "Se un plugin rompe l’app, Ctrl+Maiusc+Alt+P, o ?safe-mode nell’indirizzo, apre questa scheda senza plugin.",
     "enabled": "{{name}} attivo"

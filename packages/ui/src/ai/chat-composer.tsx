@@ -3,6 +3,7 @@ import { Square } from 'lucide-react';
 import {
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -175,6 +176,18 @@ export function ChatComposer({
 }) {
   const { t } = useT('settings');
   const box = useRef<HTMLTextAreaElement>(null);
+  // A lock lets a message not sent go, as it does an unsent comment, but
+  // what asks what would be lost (`vaultStore.unsaved`) is told of it.
+  const typed = useRef(text);
+  typed.current = text;
+  useEffect(
+    () =>
+      vaultStore.guardLock(
+        async () => true,
+        () => typed.current.trim() !== '',
+      ),
+    [],
+  );
   const mirror = useRef<HTMLTextAreaElement>(null);
   const [limit, setLimit] = useKeptLimit(null);
   // The box's height for two rows, and for all its text: read from a hidden copy.

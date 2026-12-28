@@ -81,6 +81,16 @@ export interface PagesLibrary {
   watchContactsChanges: typeof import('@wikistow/client').watchContactsChanges;
   /** The record as the server holds it, if newer than the session's, not taken (`readNewerContacts`). */
   readNewerContacts: typeof import('@wikistow/client').readNewerContacts;
+  /** The settings that follow the account, for a session (`synced-settings.ts`). */
+  accountSettings: typeof import('@wikistow/client').accountSettings;
+  /** The pages opened lately on this phone, for a session (`favourites.ts`). */
+  recentPages: typeof import('@wikistow/client').recentPages;
+  /** Today's note, found or made (#1734, `todaysNote`), one press at a time in the app (`turn`). */
+  daily: {
+    todaysNote: typeof import('@wikistow/client').todaysNote;
+    source: typeof import('@wikistow/client').dailyNotesSource;
+    turn: import('@wikistow/client').DailyNotesSource['turn'];
+  };
   /** Hear each time the session takes a newer record (`watchContacts`). */
   watchContacts: typeof import('@wikistow/client').watchContacts;
   /** What a record that fails its checks throws, on which the session must stop. */
@@ -500,30 +510,37 @@ export function nodeRows(
     page.title?.trim() ? page.title : unnamed.page;
   return library
     .childrenInOrder(tree, folderId, { folder: folderName, page: pageName })
-    .map((child) => {
-      if (child.kind === 'folder') {
-        const name = opened(child.node.metadata);
-        return {
-          kind: 'folder',
-          id: child.node.id,
-          name: shown(child.label),
-          emoji: name ? shown(name.emoji ?? FOLDER_EMOJI) : '⚠️',
-          tint: tintOf(name?.tint),
-          image: name ? storedImage(name) : null,
-          symbol: name ? storedSymbol(name) : null,
-        };
-      }
-      return {
-        kind: 'page',
-        id: child.node.id,
-        name: shown(child.label),
-        emoji: child.node.emoji ? shown(child.node.emoji) : null,
-        // A page's own image shows in place of its icon, as on the web, and
-        // its emoji until the image is read, or where it can't be (#1440).
-        symbol: child.node.icon ? null : (child.node.symbol ?? null),
-        icon: child.node.icon ?? null,
-      };
-    });
+    .map((child) =>
+      child.kind === 'folder' ? folderRow(child.node, unnamed) : pageRow(child.node, unnamed),
+    );
+}
+
+/** A folder's row, by its name and look in its tree. */
+export function folderRow(folder: Tree['folders'][number], unnamed: Unnamed) {
+  const name = opened(folder.metadata);
+  return {
+    kind: 'folder' as const,
+    id: folder.id,
+    name: shown(name?.name ?? unnamed.folder),
+    emoji: name ? shown(name.emoji ?? FOLDER_EMOJI) : '⚠️',
+    tint: tintOf(name?.tint),
+    image: name ? storedImage(name) : null,
+    symbol: name ? storedSymbol(name) : null,
+  };
+}
+
+/** A page's row, by its title and look in its tree. */
+export function pageRow(page: Tree['pages'][number], unnamed: Unnamed) {
+  return {
+    kind: 'page' as const,
+    id: page.id,
+    name: shown(page.title?.trim() ? page.title : unnamed.page),
+    emoji: page.emoji ? shown(page.emoji) : null,
+    // A page's own image shows in place of its icon, as on the web, and
+    // its emoji until the image is read, or where it can't be (#1440).
+    symbol: page.icon ? null : (page.symbol ?? null),
+    icon: page.icon ?? null,
+  };
 }
 
 /**

@@ -9,6 +9,7 @@ import { contentChanged } from './content-changed';
 import { keepChanged } from './keeper';
 import { pageFlushing } from '../page/reading-changes-model';
 import {
+  dialogLinksAfresh,
   historyQuery,
   loadPageInfo,
   pageQuery,
@@ -58,8 +59,17 @@ export function useTreeChanges(ctx: ClientContext | null) {
     if (!visible) return;
     // Trees load again when the tab is back in view, being stale at once;
     // the index is told it may have missed changes anywhere.
+    // One nothing shows now, as a closed list's (`useListedNodes`), is marked
+    // out of date, so it isn't shown as it was: offline, only the kept pages.
+    void queryClient.invalidateQueries({
+      queryKey: [PLAIN, 'tree'],
+      type: 'inactive',
+      refetchType: 'none',
+    });
     searchIndexChanged(queryClient);
     keepChanged(ctx);
+    // But for a public link dialog still waiting for an answer, which may be from before.
+    void dialogLinksAfresh(queryClient);
     const stop = new AbortController();
     const reloadLists = () => {
       void queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });

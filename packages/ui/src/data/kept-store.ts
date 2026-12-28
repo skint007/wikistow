@@ -467,7 +467,7 @@ function tabLease(
   return {
     holding: (): readonly Held[] => (holding ? [holding] : []),
     /** `work` once no other tab holds the lease, asked for as `deletes` was `at`. */
-    async wait<T>(work: () => Promise<T>, at: number): Promise<T> {
+    async wait<T>(work: (still: Still) => Promise<T>, at: number): Promise<T> {
       const token = newToken();
       await claim(token, false, at);
       return hold(token, work, at);
@@ -490,7 +490,7 @@ function tabLease(
 export function leaseTurn(name: string, options: LeaseOptions = {}) {
   const here = inTurn();
   const lease = tabLease(name, options);
-  const turn = <T>(work: () => Promise<T>): Promise<T> => {
+  const turn = <T>(work: (still: Still) => Promise<T>): Promise<T> => {
     const at = deletes;
     return here(() => lease.wait(work, at));
   };
@@ -690,16 +690,18 @@ const TRUST_MARKS = 'trust-marks';
 
 /**
  * How tabs say they wrote the trust marks (section 6.8): a
- * `BroadcastChannel` whose messages carry nothing but that, never text,
+ * `BroadcastChannel` whose messages carry nothing but that, or the version
+ * of a contacts record (`MarksChannel`), never text,
  * opened when a session first uses it.
  */
 function marksChannel(): MarksChannel {
   let channel: BroadcastChannel | null = null;
   const open = () => (channel ??= new BroadcastChannel(`${DATABASE}-${TRUST_MARKS}`));
   return {
-    post: () => open().postMessage(null),
+    post: (accepted) => open().postMessage(accepted ?? null),
     listen: (listener) => {
-      const heard = () => listener();
+      const heard = ({ data }: MessageEvent<unknown>) =>
+        listener(typeof data === 'number' ? data : undefined);
       open().addEventListener('message', heard);
       return () => open().removeEventListener('message', heard);
     },
@@ -726,6 +728,12 @@ export const browserTrustMarks: KeptFile = {
       : work(),
   ...(typeof BroadcastChannel !== 'undefined' && { channel: marksChannel() }),
 };
+
+// One tab at a time looks for today's note and makes it (`todaysNote`,
+// #1734), so two that ask at once never make two.
+const dailyTurn = leaseTurn(`${DATABASE}-daily`);
+export const dailyNotesTurn = <T>(work: (still?: Still) => Promise<T>): Promise<T> =>
+  hasLocks() ? navigator.locks.request(`${DATABASE}-daily`, () => work()) : dailyTurn(work);
 
 let kept: Promise<{ store: KeptStore; onDisk: boolean }> | null = null;
 

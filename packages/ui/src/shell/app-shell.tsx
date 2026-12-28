@@ -25,6 +25,9 @@ import {
 import { meQuery } from '../api';
 import { onSignedOutElsewhere } from '../data/kept-store';
 import { OfflinePill, useShellShown } from './offline-pill';
+import { TodaysNote, useTodaysNote } from '../daily/todays-note';
+import { useSendAccountSettings } from '../data/account-settings';
+import { useFollowRecentPages } from '../data/recent-pages';
 import { useOfflineChanges } from '../data/offline-changes';
 import { useTreeChanges } from '../data/tree-changes';
 import { useMeaningIndex } from '../meaning/background';
@@ -43,13 +46,19 @@ import {
   PaletteOffersProvider,
   usePaletteEntries,
 } from '../commands/palette-entries';
-import { lockVault, openSearch, requirementsHere, setTheme } from '../commands/ui-commands';
+import {
+  lockVault,
+  openSearch,
+  openTodaysNote,
+  requirementsHere,
+  setTheme,
+} from '../commands/ui-commands';
+import { CornerNotices, useNewVersion } from './new-version';
 import { Rail, UpdateDot, useSignOut } from './rail';
 import { useConfirmSession, useSessionConfirmed } from '../vault/confirm';
 import { signedInAs, typingLostSeen, useTypingLost } from '../vault/account-switch';
 import { signedOutElsewhere } from '../vault/other-tabs';
 import { useVault, vaultStore } from '../vault/store';
-import { UndoNotice } from '../page/undo-notice';
 import { FollowNotice } from '../sharing/follow-notice';
 import { RestoreNotice } from './restore-notice';
 import { SearchDialog } from './search-dialog';
@@ -110,6 +119,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   useCommentChanges(confirmed ? ctx : null);
   // Changes made offline go once the server answers and the session is confirmed.
   useOfflineChanges(ctx, confirmed);
+  useSendAccountSettings(ctx, confirmed);
+  useFollowRecentPages(ctx);
   // Search by meaning's vectors, made in the background where it is on
   // (ADR 0016): from what the word index holds, so offline too.
   useMeaningIndex(ctx);
@@ -145,6 +156,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [reader] = useState(() => appReader(plugins.location));
   // The avatar's update mark is in the drawer, so the button opening it carries it too.
   const { data: update } = useQuery(desktopUpdateQuery);
+  const newVersion = useNewVersion();
+  const updated = !!update || newVersion.ready;
   // The session search was opened in: unlocking again starts a new one, closed.
   const [searchIn, setSearchIn] = useState<ClientContext | null>(null);
   // What it opens with: empty, or a link's query.
@@ -260,7 +273,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [offers] = useState(() => new PaletteOffers());
   return (
     <SlotContext value={slot}>
-      <PaletteOffersProvider value={offers}>
+      <Commands offers={offers} onOpenToday={closeDrawer}>
         <AppCommands />
         <SearchOpener value={search}>
           <SpaceMoves unlocked={vault.status === 'unlocked'} onOpen={closeDrawer}>
@@ -278,13 +291,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   aria-label={
-                    update ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
+                    updated ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
                   }
                   onClick={() => setDrawer(true)}
                   className="relative grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
                 >
                   <Menu className="size-5" strokeWidth={1.75} />
-                  {update && <UpdateDot />}
+                  {updated && <UpdateDot />}
                 </button>
                 <span className="font-extrabold">
                   Wiki<span className="text-primary">Stow</span>
@@ -348,8 +361,24 @@ export function AppShell({ children }: { children: ReactNode }) {
             {vault.status === 'unlocked' && <PluginTrashPrompt />}
             <RestoreNotice />
             {vault.status === 'unlocked' && <FollowNotice ctx={vault.ctx} />}
-            {vault.status === 'unlocked' && <UndoNotice ctx={vault.ctx} />}
             {vault.status === 'unlocked' && <OfflineChangesNote ctx={vault.ctx} />}
+            <CornerNotices ctx={ctx}>
+              {signOutFailed && (
+                <div
+                  role="alert"
+                  className="grid w-fit max-w-sm min-w-0 gap-3 rounded-card bg-card px-4 py-2 text-sm shadow-card"
+                >
+                  <p className="text-destructive">
+                    {signOutFailed === 'refused'
+                      ? t('appShell.signOutRefused')
+                      : t('appShell.signOutGone')}
+                  </p>
+                  {signOutFailed === 'gone' && signOutHere && (
+                    <SignOutHere signOutHere={signOutHere} />
+                  )}
+                </div>
+              )}
+            </CornerNotices>
           </SpaceMoves>
           <Dialog open={typingLost} onOpenChange={(open) => !open && typingLostSeen()}>
             <DialogContent showCloseButton={false}>
@@ -362,36 +391,48 @@ export function AppShell({ children }: { children: ReactNode }) {
               </DialogFooter>
             </DialogContent>
           </Dialog>
-          {signOutFailed && (
-            <div
-              role="alert"
-              className="fixed bottom-4 left-4 z-50 grid max-w-sm gap-3 rounded-card bg-card px-4 py-2 text-sm shadow-card min-[900px]:left-20"
-            >
-              <p className="text-destructive">
-                {signOutFailed === 'refused'
-                  ? t('appShell.signOutRefused')
-                  : t('appShell.signOutGone')}
-              </p>
-              {signOutFailed === 'gone' && signOutHere && <SignOutHere signOutHere={signOutHere} />}
-            </div>
-          )}
         </SearchOpener>
-      </PaletteOffersProvider>
+      </Commands>
     </SlotContext>
   );
 }
 
+/** Around the shell: where commands are offered to the palette, and what opens today's note (#1734). */
+function Commands({
+  offers,
+  onOpenToday,
+  children,
+}: {
+  offers: PaletteOffers;
+  onOpenToday: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <PaletteOffersProvider value={offers}>
+      <TodaysNote onOpen={onOpenToday}>{children}</TodaysNote>
+    </PaletteOffersProvider>
+  );
+}
+
 /**
- * What the palette offers anywhere: locking, the theme, which Settings
- * changes, and each plugin's settings.
+ * What the palette offers anywhere: today's note, locking, the theme, which
+ * Settings changes, and each plugin's settings.
  */
 function AppCommands() {
   const { t } = useT('shell');
   const navigate = useNavigate();
   const satisfies = requirementsHere();
   const pluginSettings = usePluginSettingsEntries();
+  const { openToday } = useTodaysNote();
   usePaletteEntries([
     ...pluginSettings,
+    {
+      command: openTodaysNote,
+      satisfies,
+      title: t('daily.today'),
+      english: shellEnglish('daily.today'),
+      run: () => void runCommand(openTodaysNote, {}, { satisfies, openToday }),
+    },
     {
       command: lockVault,
       satisfies,

@@ -145,6 +145,12 @@
       "words": "contactos verificar",
       "open": "Revisar a las personas que reemplazaron sus claves"
     },
+    "daily-notes": {
+      "name": "Notas diarias",
+      "explanation": "Nota de hoy abre la página de hoy en esta carpeta, y la crea antes si no existe. La elección sigue a tu cuenta en todos los dispositivos, y el servidor no puede leerla.",
+      "words": "diario agenda",
+      "open": "Cambiar dónde van las notas diarias"
+    },
     "ask-before-moving": {
       "name": "Preguntar antes de mover",
       "explanation": "Soltar una página o carpeta abre «Mover a…», para que pulses «Mover». Si está desactivado, soltar la mueve al instante, con «Deshacer».",
@@ -252,6 +258,15 @@
     }
   },
   "pages": {
+    "dailyNotes": {
+      "none": "Sin configurar",
+      "choose": "Configurar",
+      "locked": "Desbloquea tu bóveda para verlo o cambiarlo",
+      "withTemplate": "{{folder}}, con la plantilla {{template}}",
+      "unread": "El nombre de la carpeta no se puede mostrar ahora",
+      "missing": "La carpeta no está donde estaba. Abre la nota de hoy para buscarla, o elige otra",
+      "save": "Guardar"
+    },
     "askBeforeMoving": {
       "on": "Soltar una página o carpeta abre «Mover a…», para que pulses «Mover»",
       "off": "Soltar una página o carpeta la mueve al instante, con «Deshacer»"
@@ -316,6 +331,8 @@
     "passphrase": {
       "state": "Tus claves y tu clave de recuperación no cambian",
       "locked": "Desbloquea primero tu bóveda. Si perdiste tu frase de contraseña, usa tu clave de recuperación.",
+      "lockedChanged": "Tu frase de contraseña ha cambiado. Desbloquea con la nueva.",
+      "lockedUnknown": "El servidor no respondió, así que WikiStow no puede saber si tu frase de contraseña cambió. Prueba la nueva y luego la anterior.",
       "note": "Esto cierra tu sesión en tus otros dispositivos. Un dispositivo sin conexión se sigue abriendo con tu frase de contraseña anterior hasta que vuelva a estar en línea.",
       "noteRemembered": "Esto cierra tu sesión en tus otros dispositivos. Este navegador deja de recordar tu desbloqueo. Un dispositivo sin conexión se sigue abriendo con tu frase de contraseña anterior hasta que vuelva a estar en línea.",
       "submit": "Cambiar la frase de contraseña",

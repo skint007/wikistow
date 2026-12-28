@@ -3,6 +3,7 @@ import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { queueQuery } from './offline-changes';
 import { searchIndexQuery, searchProgressKey } from './queries';
+import { useTrustNow } from './trust-now';
 
 /** The search index as a component sees it (`usePageIndex`). */
 export type PageIndexState = {
@@ -58,7 +59,8 @@ function placed(
  * (`contentChanged`, `searchIndexChanged`), or once a minute old when the component mounts.
  * Each update that changes anything is a new `index` object, so derive
  * from it with `useMemo([index])`, and a component shows changes as they
- * come; one that finds nothing changed keeps the same object. Building it
+ * come; one that finds nothing changed keeps the same object. A page a key
+ * declined since signed goes from it at once (`readableIndex`). Building it
  * the first time reads every space's tree, and opens each page whose
  * version changed, so leave it disabled until it is needed: for instance
  * until a menu that suggests keys opens.
@@ -70,10 +72,12 @@ export function usePageIndex(
   const queryClient = useQueryClient();
   const query = useQuery({ ...searchIndexQuery(ctx, queryClient), enabled });
   const { data: entries } = useQuery({ ...queueQuery(ctx), enabled });
-  const index = useMemo(
-    () => (enabled && query.data ? placed(query.data, entries ?? []) : query.data),
-    [enabled, query.data, entries],
-  );
+  // Read again as whom this app trusts narrows: `readableIndex` goes by it.
+  const trustNow = useTrustNow(ctx);
+  const index = useMemo(() => {
+    const readable = query.data && searchOperations.readableIndex(ctx, query.data);
+    return enabled && readable ? placed(readable, entries ?? []) : readable;
+  }, [ctx, enabled, query.data, entries, trustNow]);
   const { data: progress } = useQuery<searchOperations.IndexProgress>({
     queryKey: searchProgressKey,
     queryFn: skipToken,

@@ -1,14 +1,20 @@
 import {
+  applyContactsChange,
+  accountSettings,
   FolderId,
   PageId,
   quantizeVector,
+  recentPages,
   RevisionId,
   searchOperations,
   SpaceId,
-  type ClientContext,
-  type UnlockedVault,
+  generateIdentity,
+  IdentityId,
+  indexedContent,
+  keyHash,
+  newContactsPayloads,
+  type PublicIdentity,
 } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -31,7 +37,7 @@ import {
   usePaletteEntries,
 } from '../src/commands/palette-entries.tsx';
 import { queueQuery } from '../src/data/offline-changes.ts';
-import { searchIndexQuery } from '../src/data/queries.ts';
+import { searchIndexQuery, treeQuery } from '../src/data/queries.ts';
 import { SearchDialog } from '../src/shell/search-dialog.tsx';
 import {
   filterQuery,
@@ -48,30 +54,26 @@ import { MEANING_PAUSE_MS, MeaningReader } from '../src/meaning/search.ts';
 import { PluginsContext } from '../src/plugins/runtime.ts';
 import { vaultStore } from '../src/vault/store.ts';
 import { noPages, testRuntime } from './plugin-runtime.ts';
+import { testSession } from './session.ts';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 // Nothing here reaches a server: the index is in the cache already.
-const ctx = {
-  api: {
-    call: async () => {
-      throw new ApiError(0, 'network', 'No answer');
-    },
-  },
-} as unknown as ClientContext;
-vaultStore.unlock(ctx, {} as UnlockedVault);
+const { ctx, vault } = await testSession();
+vaultStore.unlock(ctx, vault);
 
 const SPACE = SpaceId.parse('home');
 const RECIPES = FolderId.parse('recipes');
 
-/** An index of pages by title, each with its Markdown. */
-function indexOf(pages: Record<string, string>) {
+/** An index of pages by title, each with its Markdown, and the key that signed it, if given. */
+function indexOf(pages: Record<string, string>, signers: Record<string, PublicIdentity> = {}) {
   const index = new searchOperations.PageIndex();
   const folder = { id: RECIPES, parentId: null, permissionVersion: 1, position: null };
   index.addTree(SPACE, { space: null, shares: [], folders: [{ ...folder, metadata: null }] });
   for (const [title, markdown] of Object.entries(pages)) {
     const id = title.toLowerCase().replace(/\W+/g, '-');
-    index.add(
+    const by = signers[title];
+    index.addText(
       {
         spaceId: SPACE,
         pageId: PageId.parse(id),
@@ -82,7 +84,11 @@ function indexOf(pages: Record<string, string>) {
         draft: false,
         unpublished: false,
       },
-      { title, markdown },
+      {
+        title,
+        ...indexedContent(markdown),
+        signed: by ? { authorId: by.id, keyVersion: by.keyVersion, signer: keyHash(by) } : null,
+      },
     );
   }
   return index;
@@ -253,6 +259,30 @@ it('opens with a link’s query, and keeps the hit chosen while the index rebuil
   await type('tag:soup stock');
   await expect.poll(titles).toEqual(['Bean soup', 'Pea soup']);
   expect(active()).toBe('Bean soup');
+});
+
+it('finds nothing a key signed once another device’s decline of it comes, whatever puts the index back (#1559)', async () => {
+  const sam = generateIdentity({ kind: 'human', id: IdentityId.parse('sam') }).public;
+  await mount('tag:soup');
+  const key = searchIndexQuery(ctx, queryClient).queryKey;
+  const built = indexOf(PAGES, { 'Pea soup': sam });
+  await act(async () => queryClient.setQueryData(key, built));
+  await expect.poll(titles).toEqual(['Bean soup', 'Pea soup']);
+  // As a contacts write merges it (`TrustStore.load`): at once, with nothing built again.
+  const declined = applyContactsChange(newContactsPayloads(), {
+    kind: 'decline-key',
+    id: sam.id,
+    keyHash: keyHash(sam),
+    removedAt: '2026-12-28T09:00:00.000Z',
+  });
+  act(() => ctx.trust.load(declined));
+  expect(titles()).toEqual(['Bean soup']);
+  // An update given up puts back the index it began with.
+  await act(async () => {
+    queryClient.setQueryData(key, indexOf({}));
+    queryClient.setQueryData(key, built);
+  });
+  await expect.poll(titles).toEqual(['Bean soup']);
 });
 
 it('links to a search, opening it where the page is without leaving', async () => {
@@ -621,4 +651,43 @@ it('lists by meaning in a list of its own below a plugin’s results, for the ke
   await expect.poll(listboxes).toEqual([]);
   expect(input().hasAttribute('aria-controls')).toBe(false);
   expect(input().getAttribute('aria-expanded')).toBe('false');
+});
+
+it('lists favourites, then recent pages, before anything is typed, and opens one with the keys', async () => {
+  const [bread, soup] = [PageId.parse('bread'), PageId.parse('bean-soup')];
+  const router = await mount();
+  expect(document.querySelector('[role="option"]')).toBeNull();
+  const listed = { parentId: null, emoji: null, icon: null, symbol: null };
+  const pages = [
+    { ...listed, id: bread, title: 'Bread' },
+    { ...listed, id: soup, title: 'Bean soup' },
+  ];
+  const tree = { space: null, shares: [], folders: [], pages };
+  queryClient.setQueryData(treeQuery(ctx, SPACE).queryKey, tree as never);
+  const favourite = { kind: 'page', id: bread, spaceId: SPACE } as const;
+  await act(async () => {
+    await accountSettings(ctx).change({ kind: 'favourite-add', favourite });
+    for (const pageId of [bread, soup]) await recentPages(ctx).opened({ spaceId: SPACE, pageId });
+  });
+  const groups = () =>
+    [...document.querySelectorAll('[role="group"]')].map((group) => [
+      group.getAttribute('aria-label'),
+      ...[...group.querySelectorAll('[role="option"] .font-bold')].map((row) => row.textContent),
+    ]);
+  await expect.poll(groups).toEqual([
+    ['Favourites', 'Bread'],
+    ['Recent', 'Bean soup', 'Bread'],
+  ]);
+  expect(status()).toBe(searchHelp());
+  // Typing searches as before; clearing the box brings them back.
+  await type('mint');
+  await expect.poll(titles).toEqual(['Pea soup']);
+  await type('');
+  await expect.poll(() => groups().length).toBe(2);
+  await press('ArrowDown');
+  const chosen = () => document.querySelector('[role="option"][aria-selected="true"]');
+  expect(chosen()?.textContent).toContain('Bean soup');
+  expect(input().getAttribute('aria-activedescendant')).toBe(chosen()?.id);
+  await press('Enter');
+  await expect.poll(() => router.state.location.href).toBe('/s/home/p/bean-soup');
 });

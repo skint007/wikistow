@@ -33,6 +33,7 @@ import {
 import type { KeptAnchor } from '../kept-unlock.ts';
 import { enrollAgent } from '../trust.ts';
 import type { KdfParams, UnlockedVault } from '../vault.ts';
+import { accountSettings } from './account-settings.ts';
 import { listAgents } from './agents.ts';
 import { readContacts } from './contacts.ts';
 import { saveContacts, type ClientContext } from './session.ts';
@@ -87,6 +88,13 @@ export type PreparedRotation = {
 };
 
 /**
+ * How long changes to the account's settings wait from here: a new version
+ * of the contacts record before the rotation lands would have the server
+ * refuse it, with the recovery key the person is saving meanwhile.
+ */
+const SETTINGS_HELD_MS = 30 * 60 * 1000;
+
+/**
  * Make everything a rotation sends (section 4.6): new keys at the next key
  * version, under the same ID; the statement both keys sign, naming the
  * contacts version this device holds, after writing what it has waiting;
@@ -127,6 +135,8 @@ export async function prepareRotation(
   if (vault.identity.public.id !== ctx.identity.public.id) {
     throw new CryptoError('binding-mismatch', 'The vault is another person’s');
   }
+  // Nor may a change to the account's settings write one after it: those wait.
+  await accountSettings(ctx).hold(SETTINGS_HELD_MS);
   // The statement names the version this writes, so nothing waits after
   // it, read again from the server, so a version another device wrote since
   // is the one named.

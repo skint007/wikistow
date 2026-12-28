@@ -406,6 +406,11 @@
     "apply": "Aplicar",
     "reviewDraft": "Revisar o rascunho mesclado",
     "save": "Salvar o rascunho mesclado",
+    "tooManyFiles": {
+      "cancel": "Juntas, as duas versões têm {{files, number}} arquivos, e uma página pode ter no máximo {{max, number}}, então elas ainda não podem ser mescladas. Cancele, remova da sua versão arquivos que as duas versões têm, com os links para eles, e escolha “Mesclar…” de novo.",
+      "back": "Com esta mesclagem, a página teria {{files, number}} arquivos, e uma página pode ter no máximo {{max, number}}. Volte e deixe de fora os links para arquivos que uma das versões removeu.",
+      "askAgain": "Com esta mesclagem, a página teria {{files, number}} arquivos, e uma página pode ter no máximo {{max, number}}. Cancele e peça a edição de novo."
+    },
     "back": "Voltar",
     "overlapUnfit": "Isto não coube onde deveria.",
     "livePage": "A página ao vivo",

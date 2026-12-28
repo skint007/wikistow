@@ -10,6 +10,7 @@ import type { ReactNode, Ref } from 'react';
 import type { OtherPages } from '../other-pages';
 import type { Findable } from '../find/findable';
 import type { Passages } from '../../comments/passages';
+import type { EditorPlace } from './place';
 import type { LiveSource } from './source/live';
 
 // An editor surface is one way of editing a page's Markdown body: the
@@ -222,12 +223,30 @@ export type EditorSurfaceHandle = {
    * in, or files being added before their links go in.
    */
   pending?(): boolean;
+  /**
+   * The page editor's: make `change`, which gives it another size at once,
+   * each editor showing what it did after: its cursor's line, or the first
+   * in sight, at the height it was.
+   */
+  keepPlace?(change: () => void): void;
   /** The page editor's: settles once no such work is under way, what starts meanwhile included. */
   settled?(): Promise<void>;
-  /** Focus it. The source surface puts its cursor `at` that offset in `read()`'s text. */
-  focus(at?: number): void;
-  /** Where the cursor is, as an offset in `read()`'s text; null if it can't tell. */
-  caret?(): number | null;
+  /** Focus it. */
+  focus(): void;
+  /**
+   * An editor's: where the person is in it, for another to be shown there
+   * (`show`), and with `cursor` false, as they never put one in it, only
+   * what they're looking at; null while it can't tell, as it's being made.
+   */
+  place?(cursor?: boolean): EditorPlace | null;
+  /**
+   * An editor's: put its cursor or selection where `place` says, or, where
+   * it can't show the same, the cursor at the nearest place in the same
+   * block, and scroll there: once it's made, if it isn't yet. It changes no
+   * text, so it's no edit, to save or undo. Focused then if `focus`, asked
+   * at that moment, says so.
+   */
+  show?(place: EditorPlace, focus: () => boolean): void;
   /**
    * Put `code` as inline code where the cursor is, in place of what's
    * selected, and focus there, the cursor after it. Reported as an edit.

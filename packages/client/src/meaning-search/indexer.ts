@@ -347,6 +347,23 @@ export class MeaningIndexer {
     this.#setStatus(null);
   }
 
+  /**
+   * Whom the person trusts narrowed (`TrustStore.narrowed`), as once another
+   * device's **Not them?** came: a version it refuses stands in for no newer
+   * draft from now on, and its vectors go, though the word index may show
+   * the same pages (#1559).
+   */
+  trustNarrowed() {
+    if (this.#stopped || !this.#forgetRefused()) return;
+    if (!this.#index) {
+      this.#deferred = 'now';
+      return;
+    }
+    this.#keep(true);
+    this.#plan();
+    this.#wake();
+  }
+
   /** A draft this person saved: it waits until their saves of the page pause. */
   saved(save: SavedVersion) {
     if (this.#stopped) return;

@@ -1,8 +1,13 @@
 import {
   FolderId,
+  generateIdentity,
+  IdentityId,
+  InstallationId,
+  keyHash,
   PageId,
   RevisionId,
   SpaceId,
+  TrustStore,
   type ClientContext,
   type IndexedText,
   type searchOperations,
@@ -22,10 +27,13 @@ const work = SpaceId.parse('work');
 const client = vi.hoisted(() => ({
   server: new Map<string, { doc: unknown; content: unknown }>(),
   updates: [] as unknown[],
+  built: [] as string[],
   failNext: false,
   // The next update waits until it is given up.
   slowNext: false,
   keepSearchIndex: vi.fn(),
+  // The pages of each index sealed, to be kept.
+  sealed: [] as string[][],
 }));
 const listed = () => [...client.server.values()] as { doc: SearchPage; content: IndexedText }[];
 
@@ -36,7 +44,8 @@ vi.mock('@wikistow/client', async (actual) => {
     ...real,
     searchOperations: {
       ...ops,
-      indexSpaces: async () => {
+      indexSpaces: async (_ctx: unknown, { from }: { from: 'server' | 'kept' }) => {
+        client.built.push(from);
         const index = new ops.PageIndex();
         for (const { doc, content } of listed()) index.addText(doc, content);
         return index;
@@ -65,7 +74,10 @@ vi.mock('@wikistow/client', async (actual) => {
           .map(({ doc, content }) => [doc, content]);
         return index.with(pages, { spaces: changes.spaces === 'all' ? 'all' : spaces });
       },
-      sealKept: () => new Uint8Array([1]),
+      sealKept: (_ctx: unknown, kept: searchOperations.KeptPages) => {
+        client.sealed.push([...kept.values()].map(({ pageId }) => pageId).sort());
+        return new Uint8Array([1]);
+      },
       openKept: () => null,
     },
   };
@@ -77,7 +89,9 @@ vi.mock('../src/data/index-file', () => ({
   searchIndexFile: async () => ({ read: async () => null, write: client.keepSearchIndex }),
 }));
 
-const { searchIndexChanged, searchIndexQuery } = await import('../src/data/queries.ts');
+const { builtFromKept, searchIndexChanged, searchIndexQuery } =
+  await import('../src/data/queries.ts');
+const { connection } = await import('../src/data/connection.ts');
 
 vi.stubGlobal('__APP_VERSION__', 'test');
 
@@ -172,16 +186,20 @@ function put(spaceId: SpaceId, id: string, revisionId: string) {
  * The index's own query, shown, for a session whose cache is at
  * `revisions.generation`, with `drafts` waiting in its queue.
  */
-async function shownIndex(drafts: searchOperations.SavedVersion[] = []) {
+async function shownIndex(
+  drafts: searchOperations.SavedVersion[] = [],
+  given: Partial<ClientContext> = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const revisions = { generation: 0 };
   // What sealing checks of a session: its cache, cleared at a lock or access change.
   const keptContent = drafts.length > 0 ? { queue: { drafts: async () => drafts } } : undefined;
-  const ctx = { revisions, keptContent } as unknown as ClientContext;
+  const trust = new TrustStore(InstallationId.parse('test'));
+  const ctx = { revisions, keptContent, trust, ...given } as unknown as ClientContext;
   const options = searchIndexQuery(ctx, queryClient);
   const stop = new QueryObserver(queryClient, options).subscribe(() => {});
   await settled();
-  return { queryClient, options, stop, revisions };
+  return { queryClient, options, stop, revisions, ctx, trust };
 }
 
 // How the index's query function uses what changed: what it puts back,
@@ -190,9 +208,11 @@ describe('the index’s query', () => {
   beforeEach(() => {
     client.server.clear();
     client.updates = [];
+    client.built = [];
     client.failNext = false;
     client.slowNext = false;
     client.keepSearchIndex.mockReset().mockResolvedValue(undefined);
+    client.sealed = [];
     put(home, 'soup', 'r1');
     put(work, 'notes', 'r2');
   });
@@ -207,6 +227,28 @@ describe('the index’s query', () => {
     };
     const { stop } = await shownIndex([waiting]);
     expect(client.updates).toEqual([{ spaces: [], saved: [waiting] }]);
+    stop();
+  });
+
+  it('goes by what’s kept, and keeps nothing, while the contacts kept are out of date (#1560)', async () => {
+    const outdated = new TrustStore(InstallationId.parse('test'));
+    outdated.goByOwn([]);
+    const { queryClient, options, stop, ctx } = await shownIndex([], {
+      trust: outdated,
+    });
+    expect(client.built).toEqual(['kept']);
+    const index = queryClient.getQueryData<searchOperations.PageIndex>(options.queryKey)!;
+    expect(builtFromKept(index)).toBe(true);
+    // Updated meanwhile, as when the connection is back: still by what's kept.
+    await queryClient.refetchQueries({ queryKey: options.queryKey });
+    expect(client.updates).toEqual([]);
+    expect(builtFromKept(index)).toBe(true);
+    // Confirmed: a store by the record served.
+    ctx.trust = new TrustStore(InstallationId.parse('test'));
+    searchIndexChanged(queryClient);
+    await gathered();
+    expect(client.updates).toHaveLength(1);
+    expect(builtFromKept(queryClient.getQueryData(options.queryKey)!)).toBe(false);
     stop();
   });
 
@@ -280,5 +322,46 @@ describe('the index’s query', () => {
     await vi.advanceTimersByTimeAsync(KEEP_AT_MOST_MS);
     expect(client.keepSearchIndex).toHaveBeenCalledTimes(2);
     stop();
+  });
+
+  it('is kept again at once without what a key declined on another device signed (#1559)', async () => {
+    const { public: sam } = generateIdentity({ kind: 'human', id: IdentityId.parse('sam') });
+    const signed = { authorId: sam.id, keyVersion: sam.keyVersion, signer: keyHash(sam) };
+    const soup = client.server.get(`${home}/soup`)!;
+    soup.content = { ...(soup.content as IndexedText), signed };
+    const { queryClient, options, stop, trust } = await shownIndex();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(client.sealed).toEqual([['notes', 'soup']]);
+    // A decline that touches nothing it holds writes nothing.
+    trust.declineKey(generateIdentity({ id: IdentityId.parse('gus'), kind: 'human' }).public);
+    await vi.advanceTimersByTimeAsync(KEEP_AT_MOST_MS);
+    expect(client.sealed).toHaveLength(1);
+    trust.declineKey(sam);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(client.sealed.slice(1)).toEqual([['notes']]);
+    // Nothing was built again for it.
+    expect(client.updates).toEqual([]);
+    expect(queryClient.getQueryData(options.queryKey)).toBeDefined();
+    stop();
+  });
+
+  it('is kept once whole after one built offline, though nothing changed (#1559)', async () => {
+    connection.lost();
+    try {
+      const { queryClient, stop } = await shownIndex();
+      await vi.advanceTimersByTimeAsync(KEEP_AT_MOST_MS);
+      expect(client.sealed).toEqual([]);
+      connection.heard();
+      searchIndexChanged(queryClient);
+      await vi.advanceTimersByTimeAsync(GATHER_MS + 1);
+      expect(client.sealed).toEqual([['notes', 'soup']]);
+      // And only then: the next update that finds nothing changed keeps nothing.
+      searchIndexChanged(queryClient);
+      await vi.advanceTimersByTimeAsync(KEEP_AT_MOST_MS);
+      expect(client.sealed).toHaveLength(1);
+      stop();
+    } finally {
+      connection.heard();
+    }
   });
 });

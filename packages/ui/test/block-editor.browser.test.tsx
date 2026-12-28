@@ -1,3 +1,5 @@
+import { EditorView } from '@codemirror/view';
+import { TextSelection } from '@milkdown/kit/prose/state';
 import { PluginError, type BlockProps } from '@wikistow/plugin-sdk';
 import type { BlockSpec } from '@wikistow/plugin-sdk/protocol';
 import { act, createRef } from 'react';
@@ -8,6 +10,7 @@ import { PageEditor } from '../src/page/editor/page-editor.tsx';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
 import { PluginsContext, type PluginRuntime } from '../src/plugins/runtime.ts';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
+import { viewOf } from './editor-view.ts';
 import { openVault, PAGE_REF } from './page-view.ts';
 import { fakeScript, testRuntime, testSession } from './plugin-runtime.ts';
 
@@ -57,8 +60,8 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-function mount(initial: string, runtime: PluginRuntime) {
-  window.localStorage.setItem('wikistow.editor', 'visual');
+function mount(initial: string, runtime: PluginRuntime, mode: 'source' | 'visual' = 'visual') {
+  window.localStorage.setItem('wikistow.editor', mode);
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -115,6 +118,35 @@ describe('a plugin block in the visual editor', () => {
     act(() => m.handle.replace(m.handle.read().replace('servings: 6', 'servings: 8')));
     await expect.poll(() => drawn.length).toBe(2);
     expect(drawn[1]?.properties?.['servings']).toBe(8);
+  });
+
+  it('takes a cursor from its source to the text beside it, never selected for the next key (#1763)', async () => {
+    const { drawn, runtime } = await recorder();
+    const page = 'Before\n\n```plugin:test/servings\nx: 1\n```\n\nAfter\n';
+    const m = mount(page, runtime, 'source');
+    const source = () => {
+      for (const div of m.container.querySelectorAll('div')) {
+        const editor = div.shadowRoot?.querySelector<HTMLElement>('.cm-editor');
+        if (editor) return EditorView.findFromDOM(editor);
+      }
+      return null;
+    };
+    await expect.poll(source).not.toBeNull();
+    act(() => {
+      source()?.focus();
+      source()?.dispatch({ selection: { anchor: page.indexOf('x: 1') + 2 } });
+    });
+    act(() =>
+      [...m.container.querySelectorAll('button')].find((b) => b.textContent === 'Visual')?.click(),
+    );
+    await expect.poll(() => drawn.length).toBeGreaterThan(0);
+    const editor = m.container.querySelector('#page-visual');
+    if (!editor) throw new Error('No visual editor');
+    const { selection } = viewOf(editor).state;
+    expect(selection).toBeInstanceOf(TextSelection);
+    expect(selection.$head.parent.textContent).toBe('After');
+    expect(selection.$head.parentOffset).toBe(0);
+    expect(m.changes).toEqual([]);
   });
 
   it('refuses what can’t be set in place, and what isn’t a property, changing nothing', async () => {

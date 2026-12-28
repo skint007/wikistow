@@ -191,6 +191,8 @@ export class TrustStore {
   // that ended at their pin, and goes when the pin does.
   readonly #earlier = new Map<IdentityId, ReadonlyMap<number, Readonly<PublicIdentity>>>();
   #removed = new Set<string>();
+  // Whose writing alone opens, while the record loaded is out of date (`goByOwn`).
+  #own: ReadonlySet<IdentityId> | null = null;
   // Each person whose rotation the person declined, and the key hash of the
   // pin it restored (`wikistow.declined`, section 8.4): while it is their
   // pin, it counts for opening only, and nothing of theirs is followed.
@@ -237,6 +239,24 @@ export class TrustStore {
    * offline, may not have taken a person's earlier keys or agents yet.
    */
   opensNoMore(id: IdentityId, keyVersion: number, signer?: string): boolean {
+    return (
+      this.#refuses(id, keyVersion, signer) ||
+      this.waitsForContacts({ authorId: id, keyVersion, signer })
+    );
+  }
+
+  /**
+   * Whether what is held of `authorId`'s opens no more only until a newer
+   * contacts record is loaded (`goByOwn`), by no key known to be declined.
+   */
+  waitsForContacts({ authorId, keyVersion, signer }: SignedBy): boolean {
+    return (
+      this.#own !== null && !this.#own.has(authorId) && !this.#refuses(authorId, keyVersion, signer)
+    );
+  }
+
+  // `opensNoMore`, as the record loaded says of a key it knows.
+  #refuses(id: IdentityId, keyVersion: number, signer?: string): boolean {
     if (signer !== undefined && this.#removed.has(signer)) return true;
     const pinned = this.#pins.get(id);
     const key = pinned?.keyVersion === keyVersion ? pinned : this.#earlier.get(id)?.get(keyVersion);
@@ -251,7 +271,22 @@ export class TrustStore {
    * record, or one with none: it says nothing against what is held.
    */
   get refusesAny(): boolean {
-    return this.#removed.size > 0 || this.#declined.size > 0;
+    return this.#removed.size > 0 || this.#declined.size > 0 || this.#own !== null;
+  }
+
+  /**
+   * The record loaded is out of date, as the device couldn't keep a newer
+   * one (`KeptMarks.contactsOutOfDate`, #1560): a key it trusts may have been
+   * declined since. So of what is held, only what `own`, the person and
+   * their agents, wrote opens (`opensNoMore`), until a newer one is loaded.
+   */
+  goByOwn(own: readonly IdentityId[]): void {
+    this.#own = new Set(own);
+  }
+
+  /** Whether only this person's own writing opens (`goByOwn`). */
+  get byOwnOnly(): boolean {
+    return this.#own !== null;
   }
 
   /**
@@ -309,6 +344,7 @@ export class TrustStore {
     payloads: Pick<OpenedContacts, 'shared' | 'private'>,
     unwritten: readonly ContactsChange[] = [],
   ): void {
+    this.#own = null;
     if (this.#take(payloads, unwritten)) this.#narrow();
   }
 

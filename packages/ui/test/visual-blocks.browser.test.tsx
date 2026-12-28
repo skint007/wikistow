@@ -292,12 +292,14 @@ describe('an edit in the visual editor', () => {
       act(() =>
         view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
       );
-      expect(m.handle.caret?.(), JSON.stringify(lineBreak)).toBe('Plan [[Plan]] P and *x'.length);
+      expect(m.handle.place?.()?.selection?.head, JSON.stringify(lineBreak)).toBe(
+        'Plan [[Plan]] P and *x'.length,
+      );
       const p = find(view.state.doc, ' P');
       act(() =>
         view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p + 2))),
       );
-      expect(m.handle.caret?.()).toBe('Plan [[Plan]] P'.length);
+      expect(m.handle.place?.()?.selection?.head).toBe('Plan [[Plan]] P'.length);
       m.unmount();
     }
     // Not in a link's address.
@@ -306,7 +308,7 @@ describe('an edit in the visual editor', () => {
     await typeAt(m, find(view.state.doc, 'Next') + 4, '!');
     const end = (view.state.doc.firstChild?.nodeSize ?? 0) - 1;
     act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))));
-    expect(m.handle.caret?.()).toBe('[x](https://y.org/abc) abc'.length);
+    expect(m.handle.place?.()?.selection?.head).toBe('[x](https://y.org/abc) abc'.length);
   });
 
   it('writes a page with no text yet in the frontmatter’s line breaks', async () => {

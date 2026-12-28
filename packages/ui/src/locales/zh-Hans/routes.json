@@ -138,6 +138,8 @@
   "vaultUnlock": {
     "title": "解锁你的保险库",
     "description": "你的页面用只有你的密码短语才能打开的密钥加密。",
+    "passphraseChanged": "你的密码短语已更改。请用新的密码短语解锁。",
+    "passphraseUnknown": "服务器没有回应，所以 WikiStow 无法确定你的密码短语是否已更改。请先试新的，再试旧的。",
     "substituted": "服务器为你显示的密钥，不是从这台设备上次解锁所用的密钥延续而来。这可能是一次攻击。请告诉运行你服务器的人，并在共享任何新内容前，与你共享的对象核对你的密钥指纹。",
     "clipsWait_other": "有 {{count}} 个剪藏等待从你的浏览器保存。",
     "rememberComputer": "在这台电脑上记住",
@@ -430,6 +432,8 @@
     "banner": "横幅",
     "done": "完成",
     "doneEditing": "完成编辑",
+    "expandEditor": "展开编辑器",
+    "shrinkEditor": "收起编辑器",
     "publish": "发布",
     "discardChanges": "放弃更改",
     "detach": "分离以编辑…",

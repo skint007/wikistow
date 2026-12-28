@@ -168,6 +168,7 @@ export async function openSession(
       identity: vault.identity,
       installationId,
       retired: vault.retired,
+      ...(content && { store: content }),
     }));
   try {
     return await sessionFrom(api, vault, { installationId, restore, kept, content });
@@ -247,7 +248,9 @@ async function sessionFrom(
  * Open a session with no answer from the server (ADR 0009, decision 5): from
  * the installation ID this device kept in `content`, and the contacts record
  * kept with its mark in `kept`, checked as a served record is
- * (`openKeptContacts`), which stops the session if it fails. Null if the
+ * (`openKeptContacts`), which stops the session if it fails. Where the
+ * device couldn't keep a newer record since, what others wrote stays closed
+ * until the session is confirmed (`TrustStore.goByOwn`). Null if the
  * device kept no installation ID, so it can't open offline. The session reads what's
  * kept; nothing is signed or written until it is back online, where
  * `confirmSession` runs what this skipped. `vaultVersion` is the version of
@@ -270,7 +273,7 @@ export async function openKeptSession(
   // session seals it again (`sealKeptAgain`).
   const who = { identity: vault.identity, installationId };
   if (await keptUnderEarlierKeys(content, { ...who, retired: vault.retired })) return null;
-  const kept = await KeptMarks.open(file, { ...who, retired: vault.retired });
+  const kept = await KeptMarks.open(file, { ...who, retired: vault.retired, store: content });
   const owner = { installationId, identity: vault.identity };
   let book: ReturnType<typeof openKeptContacts>;
   try {
@@ -283,6 +286,10 @@ export async function openKeptSession(
   const trust = new TrustStore(installationId);
   trust.pinSelf(vault.identity);
   trust.load(book.payloads);
+  if (kept.contactsOutOfDate) {
+    const agents = book.payloads.shared.agents.map(({ enrollment }) => enrollment.agent.id);
+    trust.goByOwn([vault.identity.public.id, ...agents]);
+  }
   const keptContent = await KeptContent.open(content, { identity: vault.identity, installationId });
   return {
     api,
@@ -482,11 +489,22 @@ export function agentContactsMark(ctx: ClientContext): ContactsMark | null {
  * The context can't be used after this; unlocking opens a new session.
  */
 export function closeSession(ctx: ClientContext): void {
+  for (const close of closers.get(ctx.contacts) ?? []) close();
+  closers.delete(ctx.contacts);
   ctx.kept?.close();
   ctx.keptContent?.close();
   ctx.revisions.close();
   ctx.keyring.wipe();
   ctx.spaces.clear();
+}
+
+// What ends with each session (`onSessionClosed`).
+const closers = new WeakMap<ClientContext['contacts'], Set<() => void>>();
+
+/** Run `close` once the session closes, before its keys are wiped. */
+export function onSessionClosed(ctx: ClientContext, close: () => void): void {
+  const own = closers.get(ctx.contacts) ?? new Set();
+  closers.set(ctx.contacts, own.add(close));
 }
 
 // Each session writes its contacts record one change set at a time, each
@@ -532,13 +550,7 @@ export function saveContacts(
     }
     return keepAgentPins(ctx, ctx.agent.pins);
   }
-  const write = () => writeQueued(ctx, changes, options);
-  const run = (writing.get(ctx.contacts) ?? Promise.resolve()).then(write, write);
-  writing.set(
-    ctx.contacts,
-    run.catch(() => {}),
-  );
-  return run.then(() => {
+  return inTurn(ctx, () => writeQueued(ctx, changes, options)).then(() => {
     for (const identity of sealTo) {
       if (ctx.trust.check(identity).kind !== 'pinned') {
         throw new CryptoError(
@@ -621,6 +633,42 @@ export async function readNewerContacts(ctx: ClientContext): Promise<ContactsBoo
   const now = ctx.contacts.book.mark;
   if (!book.mark || (now && book.mark.version <= now.version)) return null;
   return book;
+}
+
+/**
+ * Take `written`, a version of the record this session wrote on its own,
+ * apart from `saveContacts`, on top of `from`, or read as it did: as the
+ * session's own once no write of its is under way, so it waits for the
+ * server no longer than that one does. Only if the session still holds
+ * `from` then, so never one older than what it holds. Whether the session holds `written` now.
+ */
+export function takeWritten(
+  ctx: ClientContext,
+  from: ContactsBook,
+  written: ContactsBook,
+): Promise<boolean> {
+  const take = async () => {
+    const { book } = ctx.contacts;
+    if (book.mark?.contactsHash === written.mark?.contactsHash) return true;
+    if (book !== from) return false;
+    ctx.contacts.book = written;
+    ctx.kept?.keepContacts(written);
+    // Declines this session has still to write stay (#1461).
+    ctx.trust.load(written.payloads, ctx.contacts.pending);
+    tellContacts(ctx, book.mark);
+    return true;
+  };
+  return inTurn(ctx, take);
+}
+
+// `work` once every write of the record before it is done.
+function inTurn<T>(ctx: ClientContext, work: () => Promise<T>): Promise<T> {
+  const run = (writing.get(ctx.contacts) ?? Promise.resolve()).then(work, work);
+  writing.set(
+    ctx.contacts,
+    run.catch(() => {}),
+  );
+  return run;
 }
 
 async function writeQueued(

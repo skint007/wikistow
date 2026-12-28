@@ -50,6 +50,17 @@ export * from './people.ts';
 export * from './payload.ts';
 export * from './positions.ts';
 export * from './plugin-approvals.ts';
+export * from './account-settings.ts';
+export * from './daily-notes.ts';
+export {
+  accountSettings,
+  type AccountSettingsNow,
+  type SessionSettings,
+} from './operations/account-settings.ts';
+export { MAX_RECENT, RecentPage } from './kept-recent.ts';
+export * from './listed-nodes.ts';
+export { recentPages, type SessionRecentPages } from './operations/recent-pages.ts';
+export * from './operations/daily-notes.ts';
 export * from './plugin-pages.ts';
 export * from './regions.ts';
 export * from './restore.ts';

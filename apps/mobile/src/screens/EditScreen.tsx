@@ -277,7 +277,7 @@ type Message =
   | { type: 'diagram'; id: number; source: string; look: unknown }
   | { type: 'merged'; payload: unknown }
   | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
-  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
+  | { type: 'mergeRefused' }
   | { type: 'comment'; id: number; quote: QuoteText }
   | ({ type: 'plugin' } & PluginCall);
 
@@ -380,10 +380,8 @@ function messageOf(data: string): Message | null {
       const why = message['why'];
       return { type: 'mergeCancelled', why: why === 'failed' || why === 'changed' ? why : null };
     }
-    case 'mergeRefused': {
-      const why = message['why'];
-      return why === 'changed' || why === 'tooMany' ? { type: 'mergeRefused', why } : null;
-    }
+    case 'mergeRefused':
+      return { type: 'mergeRefused' };
     case 'comment': {
       const quote = selectionOf(message['quote']);
       return typeof message['id'] === 'number' && quote !== null && quote !== 'too-long'
@@ -721,8 +719,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     setMergingShown(phase);
   }, []);
   const [mergeProblem, setMergeProblem] = useState<string | null>(null);
-  // The draft the merge open reads as theirs, which its save goes on top of.
-  const mergeOver = useRef<EditBase | null>(null);
+  // The draft the merge open reads as theirs, which its save goes on top of,
+  // and the links it chose a page for since the merge's base (#1296).
+  const mergeOver = useRef<{ over: EditBase; links: ReadonlySet<string> } | null>(null);
   // Each opening, so one the person left meanwhile shows nothing.
   const mergeOpening = useRef(0);
   // Theirs' files, whose pictures the merge shows too.
@@ -1877,7 +1876,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (message.why) setMergeProblem(words.merge[message.why]);
     } else if (message.type === 'mergeRefused') {
       // Still open, to copy from or cancel: why it can't be saved shows above it.
-      if (mergeOver.current) setMergeProblem(words.merge[message.why]);
+      if (mergeOver.current) setMergeProblem(words.merge.changed);
     } else if (message.type === 'comment') {
       commentOn(message);
     } else if (message.type === 'plugin') {
@@ -2134,7 +2133,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (now.base.revisionId !== from.revisionId) return fail(words.merge.failed);
       // Files still being added would go into the editor under the merge, and its save over them.
       if (uploads.current.size > 0 || adding.current.count > 0) return fail(words.merge.changed);
-      mergeOver.current = over;
+      const links = library.editing.linksChosen(basePayload, over.payload);
+      mergeOver.current = { over, links };
       mergeFiles.current = over.payload.attachments;
       setMerging('open');
       post({
@@ -2143,7 +2143,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         yours: now.yours,
         theirs: over.payload,
         who,
-        maxFiles: library.editing.maxAttachments,
       });
     })();
 
@@ -2153,8 +2152,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // stops it at the conflict as usual, with theirs the base.
   const saveMerge = (json: unknown) => {
     const editing = session.current;
-    const over = mergeOver.current;
-    if (!editing || !over || editing.closed) return;
+    if (!editing || !mergeOver.current || editing.closed) return;
+    const { over, links } = mergeOver.current;
     // The editor's page shows it already, so it is saved however else
     // this phone is busy: a file can't be going into the editor beneath the
     // merge (its page cancels a merge while one is, and takes none while one
@@ -2167,11 +2166,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const opened = library.parsePayload(json);
       if (opened.kind !== 'current') throw new Error('Not a payload this app writes');
       payload = opened.payload;
-      // As the editor's page refuses it: more files than a version may list.
-      if (payload.attachments.length > library.maxAttachments) {
-        setMergeProblem(words.merge.tooMany);
-        return;
-      }
     } catch {
       // Never from this app's own editor: the text it shows stays to save.
       setMergeProblem(words.merge.failed);
@@ -2180,7 +2174,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     setMergeProblem(null);
     files.current = payload.attachments;
     drafts.current?.onTopOf(over.revisionId);
-    void editing.saveMerged(over, payload);
+    void editing.saveMerged(over, payload, links);
   };
 
   // The text not saved, to keep elsewhere before choosing in the browser.
@@ -2346,8 +2340,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             />
           )}
           {merging !== 'open' && <Button label={words.edit.copyText} quiet onPress={copyText} />}
-          {/* Someone else's save first, as the online conflict offers it, and as
-              a merge with too many files says to (#1318). */}
+          {/* Someone else's save first, as the online conflict offers it (#1318). */}
           {failure.kind === 'conflict' && (
             <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
           )}

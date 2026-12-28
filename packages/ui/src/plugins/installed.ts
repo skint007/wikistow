@@ -133,6 +133,7 @@ export function useInstalled() {
     if (library && !listed) void runtime.refresh();
   }, [library, listed, runtime]);
   const approvals = ctx ? store.approvals() : [];
+  const waiting = ctx !== null && ctx.trust.byOwnOnly;
   const entries = installedEntries({
     running,
     approvals,
@@ -149,6 +150,8 @@ export function useInstalled() {
     entries,
     /** The open vault's session, or null while it is locked. */
     ctx,
+    /** Library plugins wait for the connection: the choices kept here are out of date (`openApprovals`). */
+    waiting,
     /**
      * The approved library plugins `entries` leaves out, by ID, as the
      * library hasn't said what they are: still on its way, or it failed
@@ -156,8 +159,8 @@ export function useInstalled() {
      */
     unknown,
     /** Rows wait for the library, which says what each approval is, and for the plugins to be listed. */
-    loading: ctx !== null && (unknown.size > 0 || !listed) && !listing.error,
-    listError: ctx ? listing.error : null,
+    loading: ctx !== null && !waiting && (unknown.size > 0 || !listed) && !listing.error,
+    listError: ctx && !waiting ? listing.error : null,
     /** Whether the server has said which plugins are the catalog's, is yet to, or couldn't. */
     provenance:
       ctx && catalog

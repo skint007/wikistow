@@ -42,7 +42,9 @@
     "signOutWarning_other": "{{count}} Änderungen, die du offline gemacht hast, sind noch nicht gespeichert. Abmelden löscht sie.",
     "signOutUnsaved": "Deine letzten Änderungen konnten nicht rechtzeitig gespeichert werden. Trotzdem abmelden und sie verlieren?",
     "signOutOtherTab": "Ein anderer Tab enthält möglicherweise noch nicht gespeicherte Änderungen. Trotzdem abmelden und sie verlieren?",
-    "signOutUnknown": "Es konnte nicht geprüft werden, ob alle Änderungen gespeichert sind, die du offline gemacht hast. Abmelden löscht alle, die es nicht sind."
+    "signOutUnknown": "Es konnte nicht geprüft werden, ob alle Änderungen gespeichert sind, die du offline gemacht hast. Abmelden löscht alle, die es nicht sind.",
+    "signOutPassphraseChanged": "Deine Passphrase ist geändert. Entsperre nach dem nächsten Anmelden mit der neuen.",
+    "signOutPassphraseUnknown": "Der Server hat nicht geantwortet, daher kann WikiStow nicht sagen, ob deine Passphrase geändert wurde. Versuche nach dem nächsten Anmelden die neue, dann die alte."
   },
   "update": {
     "available": "Update verfügbar",
@@ -63,6 +65,17 @@
       "installer": "Installationsprogramm herunterladen",
       "release": "Release öffnen"
     }
+  },
+  "newVersion": {
+    "ready": "Eine neue Version von WikiStow ist bereit",
+    "how": "Lade neu, um sie zu verwenden. Nicht gespeicherte Änderungen an deinen Seiten werden vorher gespeichert.",
+    "endsChat": "Neu laden beendet deine Unterhaltung mit dem Assistenten, die nur in diesem Tab behalten wird.",
+    "stopsReply": "Der Assistent schreibt noch. Neu laden bricht seine Antwort ab.",
+    "reload": "Neu laden",
+    "reloadAnyway": "Trotzdem neu laden",
+    "saving": "Wird gespeichert …",
+    "notNow": "Nicht jetzt",
+    "unsaved": "WikiStow hat nicht neu geladen, weil hier etwas nicht gespeichert ist, zum Beispiel eine Datei, die noch hochgeladen wird, eine Nachricht oder ein Kommentar, die du nicht gesendet hast, oder eine Änderung, die nicht gespeichert werden konnte. Schließe es ab oder verwirf es und versuche es dann erneut. Wenn du trotzdem neu lädst, geht es verloren."
   },
   "availability": {
     "needsConnection": "Braucht die Verbindung",
@@ -88,6 +101,7 @@
     "pageNotFound": "Diese Seite gibt es nicht, oder sie wurde nicht mit dir geteilt.",
     "pageNotKeptEveryPage": "Diese Seite ist nicht auf diesem Gerät gespeichert. Um jede Seite offline zu behalten, ändere in den Einstellungen „{{setting}}“.",
     "pageNotKept": "Diese Seite ist noch nicht auf diesem Gerät gespeichert. Sie öffnet sich, sobald du wieder online bist.",
+    "contactsOutdated": "Diese Seite hat jemand anderes geschrieben, und dieses Gerät konnte deine neuesten Kontakte nicht speichern, um das zu prüfen. Sie öffnet sich, sobald du wieder online bist.",
     "auth": {
       "account-suspended": "Dieses Konto ist gesperrt. Bitte eine Person aus der Verwaltung um Hilfe.",
       "email-unverified": "Bestätige zuerst deine E-Mail-Adresse. Wir haben dir einen Link geschickt.",
@@ -234,6 +248,20 @@
     "actionsFor": "Aktionen für {{name}}",
     "loading": "Wird geladen…"
   },
+  "favourites": {
+    "title": "Favoriten",
+    "add": "Zu Favoriten hinzufügen",
+    "remove": "Aus Favoriten entfernen",
+    "moved": "{{name}} ist jetzt {{place}} von {{count}} in den Favoriten.",
+    "full": "Du hast schon {{count}} Favoriten, mehr gehen nicht. Entferne zuerst einen."
+  },
+  "recent": {
+    "title": "Zuletzt geöffnet",
+    "clear": "Leeren",
+    "clearLabel": "Zuletzt geöffnete Seiten leeren",
+    "showAll": "Alle {{count}} anzeigen",
+    "showFewer": "Weniger anzeigen"
+  },
   "spaceHeader": {
     "exportSpace": "Bereich exportieren…",
     "shareSpace": "Bereich teilen…",
@@ -271,6 +299,7 @@
     "commands_other": "{{count}} Befehle",
     "byMeaning": "Nach Bedeutung",
     "resultsLabel": "Ergebnisse",
+    "keptLabel": "Favoriten und zuletzt geöffnete Seiten",
     "runCommand": "Befehl ausführen",
     "searchPages": "Seiten durchsuchen",
     "updating": "Wird aktualisiert",
@@ -516,6 +545,79 @@
     "newer": "Eine neuere Version von WikiStow hat diese Vorlage gespeichert. Aktualisiere die App, um sie zu verwenden.",
     "titleLabel": "Titel",
     "create": "Seite erstellen"
+  },
+  "daily": {
+    "today": "Heutige Notiz",
+    "tryAgain": "Noch einmal versuchen",
+    "filesLeft": "Die heutige Notiz wurde erstellt, aber nicht alle Dateien ihrer Vorlage konnten hinzugefügt werden.",
+    "setUp": {
+      "title": "Wohin gehören die Tagesnotizen?",
+      "first": "Wähle einmal einen Ordner, dann öffnet „Heutige Notiz“ darin die Seite für heute und erstellt sie vorher, falls es keine gibt. Du kannst das in den Einstellungen ändern.",
+      "folder-gone": "Den gewählten Ordner gibt es nicht mehr, oder er ist nicht mehr mit dir geteilt. Wähle einen anderen.",
+      "read-only": "Du kannst dem gewählten Ordner keine Seiten mehr hinzufügen. Wähle einen anderen.",
+      "template-gone": "Die gewählte Vorlage gibt es nicht mehr, oder sie ist nicht mehr mit dir geteilt. Wähle eine andere oder keine.",
+      "save": "Speichern und heutige Notiz öffnen"
+    },
+    "form": {
+      "folder": "Ordner",
+      "folders": "Ordner",
+      "find": "Ordner suchen",
+      "noMatch": "Kein Ordner passt.",
+      "nowhere": "Es gibt keinen Ordner, dem du Seiten hinzufügen kannst.",
+      "unread": "Einige Bereiche konnten nicht geladen werden, ihre Ordner fehlen deshalb in der Liste.",
+      "loading": "Wird geladen…",
+      "loadFailed": "Deine Ordner konnten nicht geladen werden.",
+      "template": "Vorlage",
+      "noTemplate": "Keine Vorlage",
+      "templateElsewhere": "Die zuvor gewählte",
+      "templateNote": "Jede neue Notiz beginnt als Kopie davon, mit ausgefüllten Feldern.",
+      "noTemplates": "Jede Seite in einem Ordner namens „Templates“ in diesem Bereich kann eine sein."
+    },
+    "fill": {
+      "title": "Heutige Notiz, {{day}}",
+      "description": "Die Vorlage fragt nach diesen Angaben.",
+      "create": "Notiz erstellen"
+    },
+    "choose": {
+      "title": "Mehr als eine Notiz für den {{day}}",
+      "description": "Zwei Geräte, die beide offline waren, können je eine erstellen. Nichts wurde zusammengeführt oder gelöscht: Öffne die gewünschte.",
+      "empty": "Noch nichts geschrieben",
+      "unread": "Der Text kann gerade nicht angezeigt werden",
+      "published": "Veröffentlicht",
+      "draft": "Entwurf",
+      "saved": "gespeichert: {{when}}"
+    },
+    "unsure": {
+      "title": "Die heutige Notiz gibt es vielleicht schon",
+      "unreadable_one": "{{count, number}} Seite im Ordner kann nicht geöffnet werden, deshalb kann WikiStow nicht erkennen, ob sie die heutige Notiz ist.",
+      "unreadable_other": "{{count, number}} Seiten im Ordner können nicht geöffnet werden, deshalb kann WikiStow nicht erkennen, ob eine davon die heutige Notiz ist.",
+      "notKept_one": "{{count, number}} Seite im Ordner ist nicht auf diesem Gerät gespeichert. WikiStow kann erst erkennen, ob sie die heutige Notiz ist, wenn du wieder online bist.",
+      "notKept_other": "{{count, number}} Seiten im Ordner sind nicht auf diesem Gerät gespeichert. WikiStow kann erst erkennen, ob eine davon die heutige Notiz ist, wenn du wieder online bist.",
+      "waiting": "Offline gemachte Änderungen warten auf diesem Gerät und können gerade nicht gelesen werden. Die heutige Notiz ist vielleicht darunter.",
+      "seen": "Dieses Gerät hatte die heutige Notiz gerade noch und findet sie nicht, solange du offline bist. Wenn du sie gelöscht hast, erstelle eine neue.",
+      "make": "Neue Notiz erstellen"
+    },
+    "noTemplate": {
+      "title": "Die Vorlage kann gerade nicht verwendet werden",
+      "offline": "Du bist offline, und die Vorlage oder eine ihrer Dateien ist nicht auf diesem Gerät gespeichert.",
+      "unread": "Die Vorlage oder eine ihrer Dateien konnte nicht geöffnet werden.",
+      "newer": "Eine neuere Version von WikiStow hat diese Vorlage gespeichert. Aktualisiere die App, um sie zu verwenden.",
+      "empty": "Diese Vorlage hat noch nichts zum Kopieren.",
+      "another": "Andere wählen",
+      "without": "Ohne Vorlage erstellen"
+    },
+    "unread": {
+      "title": "Die heutige Notiz konnte nicht gesucht werden",
+      "offline": "Du bist offline, und der Ordner für Tagesnotizen ist nicht auf diesem Gerät gespeichert. Es wurde nichts erstellt.",
+      "online": "Der Ordner für Tagesnotizen konnte nicht geladen werden. Es wurde nichts erstellt."
+    },
+    "beside": {
+      "label": "Tagesnotizen",
+      "before": "Tag davor: {{day}}",
+      "after": "Tag danach: {{day}}",
+      "same": "Für diesen Tag gibt es noch eine Notiz.",
+      "openOther": "Öffnen"
+    }
   },
   "offlineNote": {
     "label": "Offline gemachte Änderungen",

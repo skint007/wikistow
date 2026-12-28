@@ -394,6 +394,11 @@
     "apply": "Bruk",
     "reviewDraft": "Gå gjennom det sammenslåtte utkastet",
     "save": "Lagre det sammenslåtte utkastet",
+    "tooManyFiles": {
+      "cancel": "Til sammen har begge versjonene {{files, number}} filer, og en side kan ha høyst {{max, number}}, så de kan ikke slås sammen ennå. Avbryt, fjern filer som begge versjonene har, og lenkene til dem, fra din versjon, og velg så «Slå sammen…» igjen.",
+      "back": "Slik sammenslått ville siden hatt {{files, number}} filer, og en side kan ha høyst {{max, number}}. Gå tilbake og utelat lenker til filer som en av versjonene har fjernet.",
+      "askAgain": "Slik sammenslått ville siden hatt {{files, number}} filer, og en side kan ha høyst {{max, number}}. Avbryt, og be så om endringen på nytt."
+    },
     "back": "Tilbake",
     "overlapUnfit": "Dette passet ikke der det skulle.",
     "livePage": "Direktesiden",

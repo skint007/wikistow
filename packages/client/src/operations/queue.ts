@@ -34,11 +34,13 @@ import {
   type KeptStore,
   type Sender,
 } from '../kept-store.ts';
+import { sealRecentAgain } from '../kept-recent.ts';
+import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
-import type { ReadWikilinks } from '../link-table.ts';
+import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
 import { pause } from './patience.ts';
@@ -371,8 +373,23 @@ export type QueueEvent =
   | { kind: 'changed'; spaceId: SpaceId; id: PageId | FolderId | SpaceId; putBack?: true }
   | { kind: 'sent'; spaceId: SpaceId }
   | { kind: 'discarded'; spaceId: SpaceId; pageId: PageId }
-  | { kind: 'recorded'; spaceId: SpaceId; pageId: PageId; revisionId: RevisionId }
-  | { kind: 'landed'; spaceId: SpaceId; pageId: PageId; revisionId: RevisionId };
+  /** A try about to go, told again before each request under its ID, on `basedOn`: null for a new page's. */
+  | {
+      kind: 'recorded';
+      spaceId: SpaceId;
+      pageId: PageId;
+      revisionId: RevisionId;
+      basedOn: RevisionId | null;
+    }
+  /** The page's change landed, as it stood at `version`: the entry made at `at`, whichever versions it had since. */
+  | {
+      kind: 'landed';
+      spaceId: SpaceId;
+      pageId: PageId;
+      revisionId: RevisionId;
+      version: number;
+      at: number;
+    };
 
 // How long after a change landed a save on its base still goes on top of it.
 const LANDING_MS = 10_000;
@@ -501,11 +518,13 @@ const LATER_MAX_MS = 24 * 60 * 60 * 1000;
  * How many changes `store` holds that haven't been sent, read before any
  * vault opens, for the warnings before signing out or in as someone else
  * (ADR 0009, decision 10). Fails where the queue can't be listed for now,
- * never counting none (#1599).
+ * never counting none (#1599). Changes to the account's settings
+ * (`kept-settings.ts`) count as one, however many wait.
  */
 export async function queuedChanges(store: Pick<KeptStore, 'queue'>): Promise<number> {
   const items = await listOrFail(store.queue);
-  return items.filter((item) => item.name.startsWith(ENTRY)).length;
+  return items.filter(({ name }) => name.startsWith(ENTRY) || name.startsWith(WAITING_SETTINGS))
+    .length;
 }
 
 // The files an entry names, by hash: a draft's, and the one being sent.
@@ -562,6 +581,11 @@ export async function sealQueueAgain(
   if (!items) return [LISTING];
   const names = items.map((item) => item.name);
   const listed = new Set(names);
+  // The account's settings waiting, apart from the changes: left under the
+  // earlier key if that fails, for the next unlock.
+  await sealSettingsAgain(store, { from, to }, listed).catch(() => {});
+  // So are the pages opened here lately.
+  await sealRecentAgain(store, { from, to }, listed).catch(() => {});
   type Moving = {
     name: string;
     plaintext: Uint8Array;
@@ -1287,7 +1311,10 @@ export class OfflineQueue {
   // Each page whose change landed and went: the draft that change was based
   // on, and the version that landed, so a save already on its way into it,
   // on that same base, goes on top of what landed.
-  readonly #landedOn = new Map<PageId, { base: RevisionId; landed: RevisionId; at: number }>();
+  readonly #landedOn = new Map<
+    PageId,
+    { base: RevisionId; landed: RevisionId; version: number; at: number }
+  >();
   #closed = false;
   // Aborted as the queue closes, which ends a wait for the rate limit.
   readonly #closing = new AbortController();
@@ -1797,7 +1824,8 @@ export class OfflineQueue {
     // Kept as sent under the caller's ID, as `lost` keeps one.
     if (save.revisionId && entry.sending?.revisionId === save.revisionId) {
       const { spaceId, pageId } = save.page;
-      this.#emit({ kind: 'recorded', spaceId, pageId, revisionId: save.revisionId });
+      const { basedOn } = entry;
+      this.#emit({ kind: 'recorded', spaceId, pageId, revisionId: save.revisionId, basedOn });
     }
     return entry.version;
   }
@@ -1886,11 +1914,18 @@ export class OfflineQueue {
     // leaves it (#1083). Read before anything is written.
     const publish = rebased || !before ? await this.#publish(page.pageId) : undefined;
     // The change the caller saw landed and went just now: this goes on top
-    // of it, if the caller hadn't heard yet and is still on its base.
+    // of it, if the caller hadn't heard yet and is still on its base. One the
+    // caller never saw, as another window's, isn't in its text: on its own
+    // base, this meets it as a conflict (#1235).
     const went = before || asBased ? undefined : this.#landedOn.get(page.pageId);
     if (!asBased) this.#landedOn.delete(page.pageId);
     const landed =
-      went?.base === basedOn && Date.now() - went.at < LANDING_MS ? went.landed : undefined;
+      went?.base === basedOn &&
+      seen !== null &&
+      seen >= went.version &&
+      Date.now() - went.at < LANDING_MS
+        ? went.landed
+        : undefined;
     // The person put theirs on top of the base it stopped on (Merge…, Save mine on top): settled.
     const settled = onTop && before?.failure?.kind === 'conflict' && before.basedOn === basedOn;
     const entry: QueuedPage = before
@@ -2011,7 +2046,7 @@ export class OfflineQueue {
       await this.#undoubt(entry, liveInDoubt);
       return entry;
     });
-    this.#emit({ kind: 'recorded', spaceId: page.spaceId, pageId: page.pageId, revisionId });
+    this.#emit({ kind: 'recorded', ...page, revisionId, basedOn });
     this.#emit({ kind: 'changed', spaceId: page.spaceId, id: page.pageId });
     return entry.version;
   }
@@ -2033,10 +2068,14 @@ export class OfflineQueue {
    * ID with what was typed after. Such a change goes into no session until
    * that try is settled, as one being sent (#1226). While the page's live
    * lock is held, no publish records a try (`#recordPublish`).
+   *
+   * A draft that can't be read for now fails (`QueueReadFailed`), never
+   * counting as none: the join would open on the change's text as if it were
+   * the draft the change is based on (#1233).
    */
   async joinEntry(pageId: PageId): Promise<{ entry: QueuedPage | null; publishTry: boolean }> {
     return this.#store.queueExclusive(async () => {
-      const entry = await orNone(this.#page(pageId));
+      const entry = await this.#page(pageId);
       // One that can't be read for now may hold one: the change waits.
       const publish = await this.#publish(pageId).catch((error: unknown) => {
         if (error instanceof QueueReadFailed) return 'unread' as const;
@@ -3668,7 +3707,8 @@ export class OfflineQueue {
     // Published again meanwhile, of another version: the next round sends that one.
     if (recorded.draft?.version !== draft.version) return;
     const { revisionId } = recorded.sending;
-    this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
+    const { basedOn } = change;
+    this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId, basedOn });
     let asked = false;
     // Whether it may have landed, as for a page's change (`#sendPage`):
     // recorded before this round, then as each of its requests' answers says.
@@ -3971,6 +4011,7 @@ export class OfflineQueue {
       spaceId: entry.spaceId,
       pageId: entry.id,
       revisionId: attempt.revisionId,
+      basedOn: entry.basedOn,
     });
     // Whether it may have landed, as each of its requests' answers says
     // (`requestFailed`): a failure before or between them says nothing.
@@ -4241,7 +4282,10 @@ export class OfflineQueue {
         const at = Date.now();
         // Stopped, and put back should the change's removal fail (#1138).
         await this.#together([...orphan(stopping), { remove: [current] }]);
-        if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at });
+        if (base) {
+          const { revisionId: landed, version } = sent;
+          this.#landedOn.set(entry.id, { base, landed, version, at });
+        }
         return true;
       }
       // What was typed after grows from what landed, not from a session's
@@ -4281,6 +4325,8 @@ export class OfflineQueue {
         spaceId: entry.spaceId,
         pageId: entry.id,
         revisionId: sent.revisionId,
+        version: sent.version,
+        at: entry.at,
       });
     } else {
       this.#emit({ kind: 'sent', spaceId: entry.spaceId });
@@ -4351,7 +4397,8 @@ export class OfflineQueue {
 
   /**
    * The drafts waiting here for pages the server has, as `updateIndex` takes
-   * a saved draft: on the draft they are based on, as typed (decision 9).
+   * a saved draft: on the draft they are based on, as typed (decision 9),
+   * their links as picked, which a query table and Linked from go by (#1301).
    */
   async drafts(): Promise<SavedVersion[]> {
     return (await this.entries()).flatMap((entry) =>
@@ -4362,7 +4409,7 @@ export class OfflineQueue {
               pageId: entry.id,
               basedOn: entry.basedOn,
               revisionId: entry.basedOn,
-              payload: entry.payload,
+              payload: asPicked(entry),
             },
           ]
         : [],
@@ -4403,6 +4450,14 @@ export class OfflineQueue {
     return bases;
   }
 }
+
+/**
+ * A waiting draft's payload with the pages picked for its links in its table:
+ * the save that sends it works them in (`linkChoices`), and until then they
+ * are kept beside it.
+ */
+export const asPicked = (entry: Pick<QueuedPage, 'payload' | 'picks'>): PagePayload =>
+  withLinkPicks(entry.payload, new Map(Object.entries(entry.picks)));
 
 /**
  * The queue as whatever only reads it takes it: what's waiting, the files a

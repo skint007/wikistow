@@ -1,10 +1,21 @@
-import { PageId, SpaceId, type ClientContext, type UnlockedVault } from '@wikistow/client';
+import {
+  InstallationId,
+  PageId,
+  SpaceId,
+  TrustStore,
+  type ClientContext,
+  type UnlockedVault,
+} from '@wikistow/client';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { expect } from 'vite-plus/test';
 import { vaultStore } from '../src/vault/store.ts';
 
 // What a page's views need around them in a test: an open vault, which
 // keeps their properties' open state, and the page they show.
+
+/** A session with nothing behind it but whom it trusts, which what reads the search index goes by. */
+export const bareSession = (): ClientContext =>
+  ({ trust: new TrustStore(InstallationId.parse('test')) }) as unknown as ClientContext;
 
 /** Open the vault, with nothing behind it. */
 export const openVault = (ctx = {} as ClientContext) => vaultStore.unlock(ctx, {} as UnlockedVault);

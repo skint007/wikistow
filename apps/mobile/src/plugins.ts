@@ -519,12 +519,15 @@ export class PhonePlugins {
     this.#operations = pluginOperations;
     const { pluginRoutes } = await contracts();
     const approvals = this.#approvalsIn(pluginOperations)(ctx);
+    // As it was as they were read: the session may be confirmed before this ends.
+    const waits = ctx.trust.byOwnOnly;
     this.#heardRecord ??= this.#goesBy(pluginOperations);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
       const text = await runtime;
       this.#reconcile(this.#approvalsIn(pluginOperations), []);
-      return listingOf({ runtime: text, plugins: [] }, [], true);
+      // Those that wait for the record (`#approvalsIn`) are listed again once it is confirmed.
+      return listingOf({ runtime: text, plugins: [] }, [], !waits);
     }
     // Left out for want of the server: listed again once it answers.
     let complete = true;
@@ -699,7 +702,7 @@ export class PhonePlugins {
     if (!offHere) return [];
     const kept = offHere.get();
     const operations = this.#operations;
-    if (operations) {
+    if (operations && !this.#tools().ctx.trust.byOwnOnly) {
       const still = offStill(kept, operations.listPluginApprovals(this.#tools().ctx));
       if (still.length < kept.length) offHere.set(still);
       return offStill(still, approvals);
@@ -822,10 +825,12 @@ export class PhonePlugins {
   /**
    * The record's plugin approvals as the phone goes by them: the session's,
    * or those of a newer version heard of from the server (`observe`) while
-   * the session holds none as new.
+   * the session holds none as new. None while the record kept here is out
+   * of date (`byOwnOnly`, #1560): one may have been turned off since.
    */
   #approvalsIn(operations: Awaited<ReturnType<typeof client>>['pluginOperations']) {
     return (ctx: ClientContext) => {
+      if (ctx.trust.byOwnOnly) return [];
       const observed = this.#observed;
       const held = ctx.contacts.book.mark?.version ?? 0;
       if (!observed || observed.version <= held) return operations.listPluginApprovals(ctx);

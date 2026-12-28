@@ -139,6 +139,8 @@
   "vaultUnlock": {
     "title": "Lås opp hvelvet ditt",
     "description": "Sidene dine er kryptert med nøkler som bare passordfrasen din åpner.",
+    "passphraseChanged": "Passordfrasen er endret. Lås opp med den nye.",
+    "passphraseUnknown": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Prøv den nye, så den gamle.",
     "substituted": "Serveren viser nøkler for deg som ikke følger av dem denne enheten sist låste opp med. Det kan være et angrep. Si fra til den som drifter serveren din, og sammenlign fingeravtrykket til nøkkelen din med dem du deler med, før du deler noe nytt.",
     "clipsWait_one": "{{count}} utklipp venter på å bli lagret fra nettleseren din.",
     "clipsWait_other": "{{count}} utklipp venter på å bli lagret fra nettleseren din.",
@@ -438,6 +440,8 @@
     "banner": "Banner",
     "done": "Ferdig",
     "doneEditing": "Ferdig med redigering",
+    "expandEditor": "Utvid redigeringen",
+    "shrinkEditor": "Forminsk redigeringen",
     "publish": "Publiser",
     "discardChanges": "Forkast endringer",
     "detach": "Koble fra for å redigere…",

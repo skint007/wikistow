@@ -47,6 +47,14 @@ export const openSearch: Command<typeof NoInput, CommandEnv & { openSearch: () =
   run: async (_input, { openSearch }) => openSearch(),
 };
 
+/** Open today's note, making it first if there is none (`todaysNote`, #1734). */
+export const openTodaysNote: Command<typeof NoInput, CommandEnv & { openToday: () => void }> = {
+  id: 'daily.open',
+  input: NoInput,
+  requires: ['unlocked-vault'],
+  run: async (_input, { openToday }) => openToday(),
+};
+
 export const setTheme: Command<
   z.ZodObject<{ theme: typeof accountRoutes.Theme }>,
   CommandEnv & { setTheme: (theme: Theme) => void }
@@ -89,6 +97,14 @@ export const finishEditing: Command<
     await flushDraft();
     await navigate({ to: '/s/$spaceId/p/$pageId', params: page, search: {} });
   },
+};
+
+/** Expand the draft's editor to fill the window, or shrink it back (#1764). */
+export const expandEditor: Command<typeof PageRef, CommandEnv & { toggleExpanded: () => void }> = {
+  id: 'page.expand-editor',
+  input: PageRef,
+  requires: ['unlocked-vault', 'page-editor'],
+  run: async (_page, { toggleExpanded }) => toggleExpanded(),
 };
 
 /** Publish the draft in view; a page with a public link asks first. */

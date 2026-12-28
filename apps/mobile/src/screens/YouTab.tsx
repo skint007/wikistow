@@ -57,6 +57,7 @@ import {
 } from './settings-parts';
 import { HeldByTab } from './tab-held';
 import { ShowPropertiesCard } from './ShowPropertiesCard';
+import { DailyNotesCard } from './TodaysNote';
 import type { VaultParts } from './VaultPanel';
 import { WaitingChanges } from './WaitingChanges';
 import { WhatsNewRow } from './WhatsNew';
@@ -202,7 +203,7 @@ function YouStack({ tools, pages, you, offline, keep }: YouProps) {
   const titles: Record<SettingsGroup, string> = groupTitles(words);
   const groups: Record<SettingsGroup, ReactNode> = {
     ...you.sections,
-    appearance: <AppearanceGroup words={words}>{you.sections.appearance}</AppearanceGroup>,
+    appearance: <AppearanceGroup tools={pages}>{you.sections.appearance}</AppearanceGroup>,
     offline,
     ai: <AiSettingsSection tools={pages} you={tools} />,
     plugins: <PluginRows words={words} />,
@@ -507,13 +508,14 @@ function YouList({ tools, pages, you, keep }: Omit<YouProps, 'offline'>) {
   );
 }
 
-/** Appearance, with **Show properties**, how pages look too, under its rows. */
-function AppearanceGroup({ words, children }: { words: Words; children: ReactNode }) {
+/** Appearance, with **Daily notes** and **Show properties**, how pages look too, under its rows. */
+function AppearanceGroup({ tools, children }: { tools: PagesTools; children: ReactNode }) {
   return (
     <>
       {children}
+      <DailyNotesCard tools={tools} />
       <Listed>
-        <ShowPropertiesCard words={words} />
+        <ShowPropertiesCard words={tools.words} />
       </Listed>
     </>
   );

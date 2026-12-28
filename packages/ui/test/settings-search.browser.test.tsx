@@ -36,6 +36,7 @@ afterEach(() => {
 
 const ctx = {
   contacts: { book: { payloads: { private: { extensions: {} } } } },
+  trust: { byOwnOnly: false },
 } as unknown as ClientContext;
 let opened = false;
 

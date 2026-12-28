@@ -40,8 +40,11 @@ import {
 } from './fidelity';
 import { languageShown, said } from '../said';
 import { useT } from '../../../i18n';
+import type { EditorPlace } from '../place';
 import { lineBreakFor } from '../surface';
 import { inText, spansOf, type Span } from './sources';
+import { placeInView, showInView } from './view-place';
+import { drawnAs } from './views';
 import { visualFind, visualFindable } from './find';
 import { visualPassages } from './passages';
 import { formatKeys } from './formatting';
@@ -182,6 +185,9 @@ function composingIn(view: EditorView, from: number, to: number): boolean {
   const end = start + $at.node(1).nodeSize;
   return from <= end && to >= start;
 }
+
+// Whether nothing has the focus, so it's free to be taken.
+const nothingFocused = () => !document.activeElement || document.activeElement === document.body;
 
 // How often the person's caret goes out, at most (ADR 0015 decision 7).
 const CURSOR_MS = 100;
@@ -381,8 +387,10 @@ function Surface({
   const reported = useRef(-Infinity);
   // The last document given to `onUnfaithful`, which is told once of each.
   const told = useRef<Node | null>(null);
-  // Focus asked for before the editor was made.
-  const focusing = useRef<{ at: number | undefined } | null>(null);
+  // Focus, and the place to be shown at, asked for before the editor was made.
+  const showing = useRef<{ place: EditorPlace | null; focus: () => boolean } | null>(null);
+  // What scrolls the text.
+  const scroller = useRef<HTMLDivElement | null>(null);
   // Strict Mode makes the editor twice; the last made is the one kept.
   const made = useRef(0);
   // Each text shown, a block at a time or whole, counted, so one checked
@@ -396,6 +404,10 @@ function Surface({
   // Others' bars, and the person's caret going out, while it's bound.
   const [bars] = useState<BarsHost>(() => ({}));
 
+  const viewNow = () => {
+    const view = editor.current?.action((ctx) => ctx.get(editorViewCtx));
+    return view && !view.isDestroyed ? view : null;
+  };
   const docOf = (live: Editor) => live.action((ctx) => ctx.get(editorViewCtx).state.doc);
   // `doc` as the page holds it, ending as the text it was given does, and
   // whether it reads as it shows. Before the page is all read back, the
@@ -436,7 +448,7 @@ function Surface({
       }
       return text.current;
     },
-    /** Where the cursor is in `read`'s text, or null if that can't be told. */
+    /** Where the cursor is in the text its writer gives, or null if that can't be told yet. */
     caret: (): number | null => {
       const live = editor.current;
       const write = writer.current;
@@ -446,6 +458,27 @@ function Surface({
       const { doc, selection } = live.action((ctx) => ctx.get(editorViewCtx).state);
       const at = write.caret(doc, selection.head, endsInLine(given.markdown));
       return at === null ? null : Math.min(at, markdown.length);
+    },
+    /** Its view, places in it and in the text its writer gives, and what scrolls it; null until it's made. */
+    placed: () => {
+      const view = viewNow();
+      const write = writer.current;
+      const given = origin.current;
+      if (!view || !write || !given || !scroller.current) return null;
+      const places = write.places(view.state.doc, endsInLine(given.markdown));
+      return { view, places, scroller: scroller.current };
+    },
+    place: (cursor = true): EditorPlace | null => {
+      const placed = surface.placed();
+      // Still being made, it's where it is to be shown.
+      return placed ? placeInView(placed, cursor) : (showing.current?.place ?? null);
+    },
+    /** Show it where `place` says: once it's made, if it isn't yet. */
+    showAt: (place: EditorPlace, focus: () => boolean) => {
+      const placed = surface.placed();
+      if (!placed) return void (showing.current = { place, focus });
+      showing.current = null;
+      showInView(placed, place, focus, (node) => !!drawnAs(node, host));
     },
     report: () => {
       edited.current = false;
@@ -497,8 +530,6 @@ function Surface({
       }
       changes.current++;
       text.current = markdown;
-      // A cursor asked for before it was made was in other text.
-      focusing.current = null;
       live?.action((ctx) => {
         const view = ctx.get(editorViewCtx);
         const { doc } = view.state;
@@ -568,7 +599,6 @@ function Surface({
           putIn(ctx.get(editorViewCtx), write, markdown, plan.doc, taken),
         );
         text.current = markdown;
-        focusing.current = null;
         origin.current = { markdown, doc };
         surface.later();
         return true;
@@ -593,21 +623,11 @@ function Surface({
       latest.current.onEditing?.();
       surface.later();
     },
-    /**
-     * Focus it, the cursor at the document's end for `at` at the text's,
-     * as after a paste into an empty page; once it's made, if it isn't yet
-     * and nothing else has the focus then.
-     */
-    focus: (at?: number) => {
-      const live = editor.current;
-      if (!live) return void (focusing.current = { at });
-      focusing.current = null;
-      live.action((ctx) => {
-        const view = ctx.get(editorViewCtx);
-        if (at !== undefined && at >= surface.read().length)
-          view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc)));
-        view.focus();
-      });
+    /** Focus it, once it's made, if it isn't yet and nothing else has the focus then. */
+    focus: () => {
+      const view = viewNow();
+      if (view) view.focus();
+      else showing.current = { place: showing.current?.place ?? null, focus: nothingFocused };
     },
     /**
      * Put `code` as inline code in place of the text selected; with a
@@ -712,10 +732,6 @@ function Surface({
   const inSession = () => {
     const live = latest.current.live;
     return !!live && live.active?.() !== false;
-  };
-  const viewNow = () => {
-    const view = editor.current?.action((ctx) => ctx.get(editorViewCtx));
-    return view && !view.isDestroyed ? view : null;
   };
   /**
    * Bind to `live`'s `body`, or to none: the edit not yet in the old one
@@ -926,10 +942,11 @@ function Surface({
         else surface.later();
         // In a live session, `body` is what it shows, caught up with by block.
         bind(latest.current.live ?? null, false, given);
-        // Focus asked for meanwhile, unless the person went elsewhere.
-        const free = !document.activeElement || document.activeElement === document.body;
-        if (focusing.current && free) surface.focus(focusing.current.at);
-        focusing.current = null;
+        // Focus and a place asked for meanwhile.
+        const shows = showing.current;
+        showing.current = null;
+        if (shows?.place) surface.showAt(shows.place, shows.focus);
+        else if (shows?.focus()) surface.focus();
       } else if (status === EditorStatus.OnDestroy && editor.current === next) {
         editor.current = null;
       }
@@ -992,8 +1009,9 @@ function Surface({
         else if (!inSession()) return surface.take(markdown);
         return true;
       },
-      caret: surface.caret,
       focus: surface.focus,
+      place: surface.place,
+      show: surface.showAt,
       insertCode: surface.insertCode,
       selection: surface.selection,
       insert: surface.insert,
@@ -1012,7 +1030,10 @@ function Surface({
         onComment={onComment}
         plugins={toolbar}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto [&_.milkdown]:h-full [&>[data-milkdown-root]]:h-full">
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto [&_.milkdown]:h-full [&>[data-milkdown-root]]:h-full"
+      >
         <Milkdown />
         <CompletionListbox completion={completion} />
         {queryTable &&

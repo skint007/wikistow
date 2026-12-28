@@ -145,6 +145,12 @@
       "words": "contatos verificar",
       "open": "Revisar pessoas que substituíram suas chaves"
     },
+    "daily-notes": {
+      "name": "Notas diárias",
+      "explanation": "Nota de hoje abre a página de hoje nesta pasta, e a cria antes se não houver nenhuma. A escolha acompanha sua conta em todos os dispositivos, e o servidor não consegue lê-la.",
+      "words": "diário agenda",
+      "open": "Mudar onde ficam as notas diárias"
+    },
     "ask-before-moving": {
       "name": "Perguntar antes de mover",
       "explanation": "Soltar uma página ou pasta abre “Mover para…”, para você tocar em “Mover”. Desativado, soltar move na hora, com “Desfazer”.",
@@ -252,6 +258,15 @@
     }
   },
   "pages": {
+    "dailyNotes": {
+      "none": "Não configurado",
+      "choose": "Configurar",
+      "locked": "Desbloqueie seu cofre para ver ou mudar isto",
+      "withTemplate": "{{folder}}, com o modelo {{template}}",
+      "unread": "O nome da pasta não pode ser mostrado agora",
+      "missing": "A pasta não está mais onde estava. Abra a nota de hoje para procurá-la, ou escolha outra",
+      "save": "Salvar"
+    },
     "askBeforeMoving": {
       "on": "Soltar uma página ou pasta abre “Mover para…”, para você tocar em “Mover”",
       "off": "Soltar uma página ou pasta move na hora, com “Desfazer”"
@@ -316,6 +331,8 @@
     "passphrase": {
       "state": "Suas chaves e sua chave de recuperação continuam as mesmas",
       "locked": "Desbloqueie seu cofre primeiro. Se você perdeu sua frase secreta, use sua chave de recuperação.",
+      "lockedChanged": "Sua frase secreta foi alterada. Desbloqueie com a nova.",
+      "lockedUnknown": "O servidor não respondeu, então o WikiStow não sabe se sua frase secreta mudou. Tente a nova e depois a antiga.",
       "note": "Isso faz você sair nos seus outros dispositivos. Um dispositivo offline ainda abre com sua frase secreta antiga até voltar a ficar online.",
       "noteRemembered": "Isso faz você sair nos seus outros dispositivos. Este navegador deixa de lembrar seu desbloqueio. Um dispositivo offline ainda abre com sua frase secreta antiga até voltar a ficar online.",
       "submit": "Alterar frase secreta",

@@ -121,8 +121,6 @@ export type ToEditor =
       yours: PagePayload;
       theirs: PagePayload;
       who: Theirs;
-      /** The most files a version may list (`MAX_ATTACHMENTS`), more than which a merge can't be saved. */
-      maxFiles: number;
     }
   /**
    * Show only a merge, with no editor (#1274): an assistant's approved edit
@@ -139,8 +137,6 @@ export type ToEditor =
       who: Theirs;
       assistant: string;
       attachments: AttachmentRef[];
-      /** The most files a version may list (`MAX_ATTACHMENTS`), more than which a merge can't be saved. */
-      maxFiles: number;
       language: string;
       palette: string;
       theme?: string;
@@ -229,10 +225,9 @@ export type FromEditor =
   | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
   /**
    * **Save merged draft** saved nothing: the editor's text changed beneath
-   * the merge (`changed`), or it keeps more files than a version may list
-   * (`tooMany`). The merge stays as it is, to copy from or cancel.
+   * the merge. The merge stays as it is, to copy from or cancel.
    */
-  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
+  | { type: 'mergeRefused' }
   /**
    * **Comment** in the toolbar, on what the selection quotes (`onComment`):
    * the app saves the draft, so the version the quote names holds its text,

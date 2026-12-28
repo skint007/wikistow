@@ -20,6 +20,7 @@ import {
   type FolderLook,
   type FolderPicture,
 } from '../metadata.ts';
+import { withLinkPicks } from '../link-table.ts';
 import { newPayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, type Region } from '../regions.ts';
 import {
@@ -73,6 +74,7 @@ export type ServerWrites = {
     parentId: FolderId | null;
     title: string;
     markdown?: string;
+    extensions?: PagePayload['extensions'];
     pageId: PageId;
     revisionId: RevisionId;
     /** Hears the region the server made it in. */
@@ -224,6 +226,8 @@ export type PageWriter = {
     parentId: FolderId | null;
     title: string;
     markdown: string;
+    /** Its cover and link table, for one made from a template (#1734). */
+    extensions?: PagePayload['extensions'];
     ids?: { pageId: PageId; revisionId: RevisionId; sent: boolean };
   }): Promise<{
     pageId: PageId;
@@ -329,8 +333,8 @@ export function createPageWriter({
   const writer: PageWriter = {
     newPage: async (input) => (await writer.newPageDraft({ ...input, markdown: '' })).pageId,
 
-    async newPageDraft({ spaceId, parentId, title, markdown, ids }) {
-      const payload = newPayload({ title, markdown });
+    async newPageDraft({ spaceId, parentId, title, markdown, extensions, ids }) {
+      const payload = newPayload({ title, markdown, ...(extensions && { extensions }) });
       // Made on this device already, to be sent or being sent: as the
       // server says of one it has, so it isn't written over.
       if (ids && (await queue?.entry(ids.pageId))) {
@@ -359,6 +363,7 @@ export function createPageWriter({
           parentId,
           title,
           ...(markdown && { markdown }),
+          ...(extensions && { extensions }),
           pageId,
           revisionId,
           madeIn: (made) => void (region = made),
@@ -429,12 +434,16 @@ export function createPageWriter({
       let onTop: RevisionId | null = null;
       let otherWindow = false;
       // A save into the queue, as the draft view takes it: on its base, as
-      // typed, its links worked out once it is sent.
+      // typed, its links worked out once it is sent. What shows the page
+      // meanwhile, as the search index, goes by the picks sent with it
+      // (#1301); the view's next save sends them again (`inUse`).
       const asTyped = (input: DraftSave): Written => ({
         revisionId: input.basedOn,
         repaired: false,
         region: input.basedOnRegion ?? input.tableRegion ?? OWNER_REGION,
-        payload: input.payload,
+        payload: input.linkChoices
+          ? withLinkPicks(input.payload, input.linkChoices)
+          : input.payload,
         inUse: input.payload,
         renamed: [],
         linksKept: true,

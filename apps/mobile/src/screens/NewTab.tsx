@@ -48,6 +48,7 @@ import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } 
 import { loadPlaces, pathText, placeKey } from './places';
 import { onceListed } from '../waiting-reads';
 import { underTabBar } from './tab-bar';
+import { TodaysNoteQuestion, useTodaysNote, type OpenedNote } from './TodaysNote';
 
 type Making = 'page' | 'folder' | 'template';
 
@@ -115,13 +116,48 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
  * the server, as on the web. While an editor is open, nothing is made: it
  * shows, to be left first, as one editor at a time is open.
  */
-export function NewTab({ tools, opened }: { tools: PagesTools; opened: (made: Made) => void }) {
+export function NewTab({
+  tools,
+  opened,
+  openNote,
+}: {
+  tools: PagesTools;
+  opened: (made: Made) => void;
+  /** Open today's note where it was there already (#1734). */
+  openNote: (note: OpenedNote) => void;
+}) {
   const colors = useColors();
   const styles = useStyles();
   const { words, connection } = tools;
+  const headerHeight = useHeaderHeight();
   const [making, setMaking] = useState<Making | null>(null);
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   const reachable = online && tools.confirmed;
+  const openToday = ({ made, day: name, ...note }: OpenedNote) => {
+    if (made) opened({ kind: 'page', ...note, name });
+    else openNote({ ...note, day: name, made });
+  };
+  const today = useTodaysNote(tools, openToday, (error) => failureText(error, tools));
+  if (today.asking) {
+    return (
+      <KeyboardAvoidingView
+        style={styles.grow}
+        behavior="height"
+        enabled={Platform.OS !== 'ios'}
+        keyboardVerticalOffset={headerHeight}
+      >
+        <ScrollView
+          {...underTabBar}
+          automaticallyAdjustKeyboardInsets
+          testID="daily"
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+        >
+          <TodaysNoteQuestion tools={tools} today={today} opened={openToday} />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    );
+  }
   if (making) {
     return (
       <MakeForm
@@ -142,6 +178,24 @@ export function NewTab({ tools, opened }: { tools: PagesTools; opened: (made: Ma
   ];
   return (
     <ScrollView {...underTabBar} testID="new" contentContainerStyle={styles.list}>
+      <View style={styles.group}>
+        <Pressable
+          testID="new-today"
+          accessibilityRole="button"
+          accessibilityState={{ busy: today.busy }}
+          onPress={today.press}
+          style={({ pressed }) => [styles.choice, pressed && styles.pressed]}
+        >
+          <Ionicons name="calendar-outline" size={22} color={colors.primary} />
+          <Text style={[styles.name, styles.grow]}>{words.daily.today}</Text>
+          {today.busy ? (
+            <ActivityIndicator color={colors.primary} />
+          ) : (
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          )}
+        </Pressable>
+      </View>
+      {today.problem && <Problem>{today.problem}</Problem>}
       <View style={styles.group}>
         {choices.map((choice, index) => {
           // From a template copies what the server has, as on the web.

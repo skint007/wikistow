@@ -1,10 +1,4 @@
-import {
-  readProperties,
-  splitFrontmatter,
-  type ClientContext,
-  type PageId,
-  type SpaceId,
-} from '@wikistow/client';
+import { readProperties, splitFrontmatter, type PageId, type SpaceId } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -34,7 +28,8 @@ const { default: VisualSurface } = await import('../src/page/editor/visual/visua
 const { Markdown } = await import('../src/page/markdown.tsx');
 const { TagPill } = await import('../src/page/property-value.tsx');
 // Its properties keep their open state in the vault's account.
-const { openVault } = await import('./page-view.ts');
+const { bareSession, openVault } = await import('./page-view.ts');
+const session = bareSession();
 openVault();
 
 const unmounts: (() => void)[] = [];
@@ -154,7 +149,7 @@ it('shows the hints on a link’s text above it in the reader', async () => {
       <Markdown
         source={`${FRONTMATTER}${MISSING_AND_AMBIGUOUS}\nWith \`=goes_with\` or \`=with\`.\n\n${REFERENCES_IN_LINK}`}
         attachments={{
-          ctx: {} as ClientContext,
+          ctx: session,
           page: { spaceId: 's-home' as SpaceId, pageId: 'p-self' as PageId },
           audience: 'draft',
           attachments: [],

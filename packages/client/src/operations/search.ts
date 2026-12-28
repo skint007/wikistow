@@ -826,6 +826,25 @@ function withoutRefused(ctx: ClientContext, index: PageIndex): PageIndex {
   return index.without(({ signed }) => refused(signed));
 }
 
+// Each index as last read, and what the session trusted then (`TrustStore.narrowed`).
+const lastRead = new WeakMap<PageIndex, { trustAt: number; index: PageIndex }>();
+
+/**
+ * `index`, built earlier and held since, as it may be read now: without the
+ * pages it holds by a key that opens no more since (`withoutRefused`), as
+ * once a decline made on another device came (#1559). The same object for
+ * every reader until whom the session trusts narrows, and `index` itself
+ * while nothing it holds is refused.
+ */
+export function readableIndex(ctx: ClientContext, index: PageIndex): PageIndex {
+  const trustAt = ctx.trust.narrowed;
+  const last = lastRead.get(index);
+  if (last?.trustAt === trustAt) return last.index;
+  const readable = withoutRefused(ctx, index);
+  lastRead.set(index, { trustAt, index: readable });
+  return readable;
+}
+
 /**
  * When the server took a version an index holds, given alone
  * (`PageIndex.with`), as for one held without it: null if it still isn't known.

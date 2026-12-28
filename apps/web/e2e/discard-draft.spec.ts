@@ -64,7 +64,7 @@ test('discarding a draft’s changes puts the published text back', async ({ pag
     await expect(dot).toHaveCount(0);
     const row = page.getByRole('tree').getByRole('treeitem', { name: /^Seed swaps/ });
     await row.hover();
-    await page.getByRole('button', { name: 'Actions for Seed swaps' }).click();
+    await page.getByRole('tree').getByRole('button', { name: 'Actions for Seed swaps' }).click();
     await page.getByRole('menuitem', { name: 'Rename…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Rename “Seed swaps”' });
     await expect(dialog).toContainText('The draft was restored, and this app can’t confirm');

@@ -6,6 +6,7 @@ import { followUnreadChanges, type MayLackChanges } from '@wikistow/client/unrea
 import type { SpaceId } from '@wikistow/contracts';
 import { tick } from './access';
 import { orKept, type PagesLibrary, type Tree } from './pages';
+import { carryAsked } from './space-refusals';
 import { carryChecked } from './trust-checked';
 
 /** What reading a tree needs of the tabs' tools (`PagesTools`). */
@@ -118,6 +119,8 @@ function laidOver(
   const laid = { ...library.withQueued(tree, spaceId, entries), changesUnread: false };
   // Its titles are the ones checked before, so they stay (`recheckOnNarrowing`).
   carryChecked(tree, laid);
+  // And it is from the server still, if it was.
+  carryAsked(tree, laid);
   return laid;
 }
 

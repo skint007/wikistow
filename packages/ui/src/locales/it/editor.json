@@ -406,6 +406,11 @@
     "apply": "Applica",
     "reviewDraft": "Rivedi la bozza unita",
     "save": "Salva la bozza unita",
+    "tooManyFiles": {
+      "cancel": "Insieme, le due versioni hanno {{files, number}} file e una pagina può averne al massimo {{max, number}}, quindi non si possono ancora unire. Annulla, rimuovi dalla tua versione dei file che entrambe le versioni hanno, con i loro link, poi scegli di nuovo «Unisci…».",
+      "back": "Con questa unione la pagina avrebbe {{files, number}} file e una pagina può averne al massimo {{max, number}}. Torna indietro e lascia fuori i link ai file che una delle versioni ha rimosso.",
+      "askAgain": "Con questa unione la pagina avrebbe {{files, number}} file e una pagina può averne al massimo {{max, number}}. Annulla, poi chiedi di nuovo la modifica."
+    },
     "back": "Indietro",
     "overlapUnfit": "Questo non si adattava a dove andava.",
     "livePage": "La pagina dal vivo",

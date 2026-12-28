@@ -37,7 +37,7 @@ import { READ_BUDGET_MS } from './markdown-worker';
 import { copyMessage, FinishUnknown, moveMessage, namedPages, PagesRefused } from './messages';
 import { moveRoute, type Moving } from './move-dialog';
 import { pageReader } from './page-reader';
-import { showNotice, type Notice } from './undo-notice';
+import { showNotice, whileUnderway, type Notice } from './undo-notice';
 import { listedNodes } from './listed-nodes';
 import { Named } from './named';
 
@@ -938,7 +938,9 @@ export function useQuietMove() {
         ?.pages.find((p) => p.id === pageId);
       return listed ? pageTitle(listed.title) : null;
     };
-    void (within ? moveHere() : copyThere()).catch((caught: unknown) => {
+    const work = within ? moveHere() : copyThere();
+    whileUnderway(work);
+    void work.catch((caught: unknown) => {
       if (caught instanceof sharingOperations.UnreadableComment) {
         failed(
           unreadableCommentMessage(caught, commentPage(caught.pageId)),

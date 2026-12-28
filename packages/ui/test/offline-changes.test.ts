@@ -14,6 +14,7 @@ import {
   onSent,
   publishTryOf,
   queueQuery,
+  sentBefore,
 } from '../src/data/offline-changes.ts';
 import { searchIndexKey, trashQuery, treeQuery } from '../src/data/queries.ts';
 
@@ -57,6 +58,21 @@ describe('following the queue', () => {
     followQueue(queryClient, ctx, { kind: 'landed', spaceId, pageId, revisionId });
     // `contentChanged` tells the index (`content-changed.test.ts`), which the table reads.
     expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId, pageId });
+  });
+
+  it('keeps what it heard of a page’s versions for a view that opens after, until the change is discarded (#1235)', () => {
+    const queryClient = new QueryClient();
+    const revisionId = RevisionId.parse('r-sent');
+    const page = { spaceId, pageId: PageId.parse('trip') };
+    const recorded = { kind: 'recorded', ...page, revisionId, basedOn: RevisionId.parse('r0') };
+    const landed = { kind: 'landed', ...page, revisionId, version: 4, at: 1 };
+    followQueue(queryClient, ctx, recorded as never);
+    // Told again as it goes again, its answer lost: kept once.
+    followQueue(queryClient, ctx, recorded as never);
+    followQueue(queryClient, ctx, landed as never);
+    expect(sentBefore(page.pageId)).toEqual([recorded, landed]);
+    followQueue(queryClient, ctx, { kind: 'discarded', ...page });
+    expect(sentBefore(page.pageId)).toEqual([]);
   });
 
   it('keeps what went for offline, and moves no draft session onto it (#1125)', () => {

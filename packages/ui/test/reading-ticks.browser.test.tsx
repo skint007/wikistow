@@ -1,4 +1,4 @@
-import { splitFrontmatter, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
+import { splitFrontmatter, type PageId, type SpaceId } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -20,7 +20,9 @@ import {
   type ReadingChange,
   type ReadingRights,
 } from '../src/page/reading-changes-model.ts';
-import { openVault } from './page-view.ts';
+import { bareSession, openVault } from './page-view.ts';
+
+const session = bareSession();
 
 // A page's task checkboxes in the reader (#212): ticked where the page can
 // change while it's read, each tick queued and shown at once; disabled
@@ -72,7 +74,7 @@ async function render(first: string, rights: ReadingRights | null) {
       <Markdown
         source={markdown}
         attachments={{
-          ctx: {} as ClientContext,
+          ctx: session,
           page: { spaceId: 's-home' as SpaceId, pageId: 'p-self' as PageId },
           audience: 'published',
           attachments: [],

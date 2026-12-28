@@ -16,6 +16,12 @@ export type MeAnswer = z.infer<typeof accountRoutes.me.response>;
 export const KeptVault = vaultRoutes.getVault.response.extend({ keptAt: z.iso.datetime() });
 export type KeptVault = z.infer<typeof KeptVault>;
 
+/** The version of the contacts record kept that is noted as this device's newest (`keepContactsNote`). */
+const ContactsNote = z.strictObject({ version: z.number().int().nonnegative() });
+const CONTACTS = 'contacts';
+/** That this device notes it at all, kept from the first note on. */
+const CONTACTS_NOTED = 'contacts-noted';
+
 const Installation = z.strictObject({ installationId: InstallationId });
 
 /**
@@ -68,4 +74,34 @@ export const keptUnlock = (store: KeptStore) => ({
   sentRotation: () => read(store, 'sent-rotation', SentRotation),
   keepSentRotation: (sent: SentRotation) => write(store, 'sent-rotation', sent),
   forgetSentRotation: () => store.unlock.remove('sent-rotation'),
+  /**
+   * The version of the contacts record this device kept, noted as the newest
+   * it knew (#1560): null once the note was forgotten, as the record kept is
+   * out of date, and undefined where none was ever made, as by an app from
+   * before it.
+   */
+  contactsNote: async (): Promise<number | null | undefined> => {
+    const note = await read(store, CONTACTS, ContactsNote);
+    if (note) return note.version;
+    return (await store.unlock.read(CONTACTS_NOTED).catch(() => null)) ? null : undefined;
+  },
+  keepContactsNote: async (version: number) => {
+    await write(store, CONTACTS_NOTED, true);
+    await write(store, CONTACTS, { version });
+  },
+  /**
+   * The record kept is out of date from now on. Forgotten, rather than
+   * noted, as a device with no room left still deletes.
+   */
+  forgetContactsNote: () => store.unlock.remove(CONTACTS),
+  /**
+   * The record kept is older than `version`: a note of an older one is
+   * forgotten. With `begin`, a device that made none yet does from now on.
+   */
+  outdateContactsNote: async (version: number, { begin }: { begin: boolean }) => {
+    const note = await keptUnlock(store).contactsNote();
+    if (typeof note === 'number' && note >= version) return;
+    await store.unlock.remove(CONTACTS);
+    if (begin && note === undefined) await write(store, CONTACTS_NOTED, true);
+  },
 });

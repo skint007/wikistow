@@ -140,6 +140,8 @@
   "vaultUnlock": {
     "title": "Déverrouiller votre coffre",
     "description": "Vos pages sont chiffrées avec des clés que seule votre phrase secrète ouvre.",
+    "passphraseChanged": "Votre phrase secrète est changée. Déverrouillez avec la nouvelle.",
+    "passphraseUnknown": "Le serveur n’a pas répondu, WikiStow ne peut donc pas savoir si votre phrase secrète a changé. Essayez la nouvelle, puis l’ancienne.",
     "substituted": "Le serveur affiche pour vous des clés qui ne découlent pas de celles avec lesquelles cet appareil a déverrouillé la dernière fois. C’est peut-être une attaque. Prévenez la personne qui gère votre serveur, et comparez l’empreinte de votre clé avec les personnes avec qui vous partagez avant de partager quoi que ce soit de nouveau.",
     "clipsWait_one": "{{count}} capture attend d’être enregistrée depuis votre navigateur.",
     "clipsWait_many": "{{count}} captures attendent d’être enregistrées depuis votre navigateur.",
@@ -446,6 +448,8 @@
     "banner": "Bannière",
     "done": "Terminé",
     "doneEditing": "Terminer la modification",
+    "expandEditor": "Agrandir l’éditeur",
+    "shrinkEditor": "Réduire l’éditeur",
     "publish": "Publier",
     "discardChanges": "Abandonner les modifications",
     "detach": "Détacher pour modifier…",

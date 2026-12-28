@@ -145,6 +145,12 @@
       "words": "kontakter bekreft",
       "open": "Gå gjennom personer som har byttet ut nøklene sine"
     },
+    "daily-notes": {
+      "name": "Daglige notater",
+      "explanation": "Dagens notat åpner siden for i dag i denne mappen, og lager den først hvis den ikke finnes. Valget følger kontoen din til alle enheter, og serveren kan ikke lese det.",
+      "words": "dagbok journal",
+      "open": "Endre hvor de daglige notatene ligger"
+    },
     "ask-before-moving": {
       "name": "Spør før flytting",
       "explanation": "Når du slipper en side eller mappe, åpnes «Flytt til …», og du trykker «Flytt». Av: Slippet flytter den med en gang, med «Angre».",
@@ -252,6 +258,15 @@
     }
   },
   "pages": {
+    "dailyNotes": {
+      "none": "Ikke satt opp",
+      "choose": "Sett opp",
+      "locked": "Lås opp hvelvet for å se eller endre dette",
+      "withTemplate": "{{folder}}, med malen {{template}}",
+      "unread": "Navnet på mappen kan ikke vises akkurat nå",
+      "missing": "Mappen er ikke der den var. Åpne dagens notat for å lete etter den, eller velg en annen",
+      "save": "Lagre"
+    },
     "askBeforeMoving": {
       "on": "Når du slipper en side eller mappe, åpnes «Flytt til …», og du trykker «Flytt»",
       "off": "Når du slipper en side eller mappe, flyttes den med en gang, med «Angre»"
@@ -312,6 +327,8 @@
     "passphrase": {
       "state": "Nøklene dine og gjenopprettingsnøkkelen er de samme",
       "locked": "Lås opp hvelvet først. Har du mistet passordfrasen, bruker du gjenopprettingsnøkkelen.",
+      "lockedChanged": "Passordfrasen er endret. Lås opp med den nye.",
+      "lockedUnknown": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Prøv den nye, så den gamle.",
       "note": "Dette logger deg av på de andre enhetene dine. En enhet som er frakoblet, åpnes fortsatt med den gamle passordfrasen til den er på nett igjen.",
       "noteRemembered": "Dette logger deg av på de andre enhetene dine. Denne nettleseren slutter å huske opplåsingen. En enhet som er frakoblet, åpnes fortsatt med den gamle passordfrasen til den er på nett igjen.",
       "submit": "Endre passordfrase",

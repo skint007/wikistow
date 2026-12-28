@@ -1,7 +1,7 @@
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { EditorView } from '@codemirror/view';
 import { TextSelection } from '@milkdown/kit/prose/state';
-import { act, createRef } from 'react';
+import { act, createRef, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -65,6 +65,7 @@ function mount(
   mode: 'source' | 'split' | 'visual',
   live: LiveSource | null = null,
   onFiles: EditorSurfaceProps['onFiles'] = () => {},
+  expand?: ComponentProps<typeof PageEditor>['expand'],
 ): Mounted {
   window.localStorage.setItem('wikistow.editor', mode);
   const container = document.createElement('div');
@@ -86,6 +87,7 @@ function mount(
         onFiles={onFiles}
         page={PAGE_REF}
         live={live}
+        expand={expand}
       />,
     );
   act(() => draw(live));
@@ -621,6 +623,24 @@ function liveBody(initial: string) {
   return { text, live, theirs, session };
 }
 
+it('expanded, shrinks back as frontmatter pasted into an empty page goes to Properties (#1764)', async () => {
+  const toggle = vi.fn();
+  const m = mount('', 'visual', null, () => {}, { on: true, label: 'Shrink', toggle });
+  await expect.poll(() => shown(m)).toBe('visual');
+  const paste = (text: string) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    act(() => {
+      visual(m)?.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+  };
+  paste('---\ntags: [a]\n---\nBody');
+  expect(toggle).toHaveBeenCalledOnce();
+  await expect.poll(() => m.handle.read()).toBe('---\ntags: [a]\n---\nBody');
+});
+
 describe('in a live session', () => {
   it('in split, both sides show the shared text, each taking the other’s changes', async () => {
     const { text, live, theirs } = liveBody('One.\n\nTwo.\n');
@@ -860,5 +880,36 @@ describe('in a live session', () => {
     const view = viewOf(editor);
     act(() => view.dispatch(view.state.tr.insertText('!', view.state.doc.content.size - 1)));
     await expect.poll(() => text.toJSON()).toBe('One.\n\nTwo.!\n');
+  });
+
+  it('forgets the end of a paste still going in as a session is joined, for later (#1763)', async () => {
+    const pasted = 'First words\n\nLast words';
+    const { text, live, theirs } = liveBody(pasted);
+    const m = mount('', 'split');
+    await expect.poll(() => !!visual(m) && !!sourceView(m)).toBe(true);
+    const editor = visual(m);
+    const code = sourceView(m);
+    if (!editor || !code) throw new Error('No editors');
+    const data = new DataTransfer();
+    data.setData('text/plain', `---\na: 1\n---\n${pasted}`);
+    act(() => {
+      editor.focus();
+      editor.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    // Before the visual side has it.
+    m.rejoin(live);
+    theirs('sam', (body) => body.insert(body.length, '.'));
+    await expect.poll(() => editor.textContent).toContain('Last words.');
+    m.rejoin(null);
+    const view = viewOf(editor);
+    act(() => {
+      editor.focus();
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)));
+    });
+    act(() => code.dispatch({ changes: { from: text.length, insert: ' More' } }));
+    await expect.poll(() => editor.textContent).toContain('Last words. More');
+    expect(view.state.selection.head).toBe(4);
   });
 });

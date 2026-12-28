@@ -20,6 +20,7 @@ async function openMenu(waiting: Waiting, toSort = waiting) {
   const run = (name: string) => () => ran.push(name);
   const actions = folderActions({
     onOpen: run('open'),
+    star: { label: 'Add to favourites', toggle: async () => void run('star')() },
     editing: {
       onNewPage: run('new page'),
       onNewFromTemplate: run('template'),
@@ -68,6 +69,12 @@ it('holds each item as its kind says, for a folder made offline', async () => {
   expect(ran).toEqual([]);
   act(() => item('New page here').click());
   expect(ran).toEqual(['new page']);
+});
+
+it('stars a folder whatever waits, as the star is the person’s own (#1733)', async () => {
+  const { ran, item } = await openMenu('made');
+  act(() => item('Add to favourites').click());
+  expect(ran).toEqual(['star']);
 });
 
 it('holds Sort by name while a change to the folder, such as its order, waits (#1304)', async () => {

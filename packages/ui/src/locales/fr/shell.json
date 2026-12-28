@@ -43,7 +43,9 @@
     "signOutWarning_many": "{{count}} modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime.",
     "signOutUnsaved": "Vos dernières modifications n’ont pas pu être enregistrées à temps. Se déconnecter quand même et les perdre ?",
     "signOutOtherTab": "Un autre onglet contient peut-être des modifications pas encore enregistrées. Se déconnecter quand même et les perdre ?",
-    "signOutUnknown": "Impossible de vérifier si toutes les modifications faites hors ligne sont enregistrées. La déconnexion supprime celles qui ne le sont pas."
+    "signOutUnknown": "Impossible de vérifier si toutes les modifications faites hors ligne sont enregistrées. La déconnexion supprime celles qui ne le sont pas.",
+    "signOutPassphraseChanged": "Votre phrase secrète est changée. Quand vous vous reconnecterez, déverrouillez avec la nouvelle.",
+    "signOutPassphraseUnknown": "Le serveur n’a pas répondu, WikiStow ne peut donc pas savoir si votre phrase secrète a changé. Quand vous vous reconnecterez, essayez la nouvelle, puis l’ancienne."
   },
   "update": {
     "available": "Mise à jour disponible",
@@ -64,6 +66,17 @@
       "installer": "Télécharger le programme d’installation",
       "release": "Ouvrir la version"
     }
+  },
+  "newVersion": {
+    "ready": "Une nouvelle version de WikiStow est prête",
+    "how": "Rechargez pour l’utiliser. Les modifications non enregistrées de vos pages sont d’abord enregistrées.",
+    "endsChat": "Recharger met fin à votre conversation avec l’assistant, qui n’est gardée que dans cet onglet.",
+    "stopsReply": "L’assistant est encore en train d’écrire. Recharger arrête sa réponse.",
+    "reload": "Recharger",
+    "reloadAnyway": "Recharger quand même",
+    "saving": "Enregistrement…",
+    "notNow": "Pas maintenant",
+    "unsaved": "WikiStow n’a pas rechargé, car quelque chose ici n’est pas enregistré : par exemple un fichier en cours d’envoi, un message ou un commentaire que vous n’avez pas envoyé, ou une modification qui n’a pas pu être enregistrée. Terminez ou abandonnez cela, puis réessayez. Recharger quand même le fait perdre."
   },
   "availability": {
     "needsConnection": "Nécessite la connexion",
@@ -89,6 +102,7 @@
     "pageNotFound": "Cette page n’existe pas, ou elle n’a pas été partagée avec vous.",
     "pageNotKeptEveryPage": "Cette page n’est pas conservée sur cet appareil. Pour garder toutes les pages hors ligne, modifiez « {{setting}} » dans les Paramètres.",
     "pageNotKept": "Cette page n’est pas encore conservée sur cet appareil : elle s’ouvrira une fois de retour en ligne.",
+    "contactsOutdated": "Quelqu’un d’autre a écrit cette page, et cet appareil n’a pas pu enregistrer vos derniers contacts pour vérifier qui. Elle s’ouvrira une fois de retour en ligne.",
     "auth": {
       "account-suspended": "Ce compte est suspendu. Demandez de l’aide à un administrateur.",
       "email-unverified": "Confirmez d’abord votre adresse e-mail. Nous vous avons envoyé un lien.",
@@ -237,6 +251,20 @@
     "actionsFor": "Actions pour {{name}}",
     "loading": "Chargement…"
   },
+  "favourites": {
+    "title": "Favoris",
+    "add": "Ajouter aux favoris",
+    "remove": "Retirer des favoris",
+    "moved": "{{name}} est maintenant en position {{place}} sur {{count}} dans les favoris.",
+    "full": "Vous avez déjà {{count}} favoris, le maximum possible. Retirez-en un d’abord."
+  },
+  "recent": {
+    "title": "Récentes",
+    "clear": "Effacer",
+    "clearLabel": "Effacer les pages récentes",
+    "showAll": "Tout afficher ({{count}})",
+    "showFewer": "Afficher moins"
+  },
   "spaceHeader": {
     "exportSpace": "Exporter l’espace…",
     "shareSpace": "Partager l’espace…",
@@ -279,6 +307,7 @@
     "commands_many": "{{count}} commandes",
     "byMeaning": "Par le sens",
     "resultsLabel": "Résultats",
+    "keptLabel": "Favoris et pages récentes",
     "runCommand": "Lancer une commande",
     "searchPages": "Rechercher des pages",
     "updating": "Mise à jour",
@@ -539,6 +568,81 @@
     "newer": "Une version plus récente de WikiStow a enregistré ce modèle. Mettez l’app à jour pour l’utiliser.",
     "titleLabel": "Titre",
     "create": "Créer la page"
+  },
+  "daily": {
+    "today": "Note du jour",
+    "tryAgain": "Réessayer",
+    "filesLeft": "La note du jour a été créée, mais certains fichiers de son modèle n’ont pas pu être ajoutés.",
+    "setUp": {
+      "title": "Où vont les notes quotidiennes ?",
+      "first": "Choisissez un dossier une fois pour toutes : Note du jour y ouvre la page du jour, en la créant d’abord s’il n’y en a pas. Vous pouvez changer cela dans les Paramètres.",
+      "folder-gone": "Le dossier que vous aviez choisi n’existe plus ou n’est plus partagé avec vous. Choisissez-en un autre.",
+      "read-only": "Vous ne pouvez plus ajouter de pages au dossier que vous aviez choisi. Choisissez-en un autre.",
+      "template-gone": "Le modèle que vous aviez choisi n’existe plus ou n’est plus partagé avec vous. Choisissez-en un autre, ou aucun.",
+      "save": "Enregistrer et ouvrir la note du jour"
+    },
+    "form": {
+      "folder": "Dossier",
+      "folders": "Dossiers",
+      "find": "Trouver un dossier",
+      "noMatch": "Aucun dossier ne correspond.",
+      "nowhere": "Il n’y a aucun dossier où vous pouvez ajouter des pages.",
+      "unread": "Certains espaces n’ont pas pu être chargés, leurs dossiers ne sont donc pas listés.",
+      "loading": "Chargement…",
+      "loadFailed": "Impossible de charger vos dossiers.",
+      "template": "Modèle",
+      "noTemplate": "Aucun modèle",
+      "templateElsewhere": "Celui choisi auparavant",
+      "templateNote": "Chaque nouvelle note commence comme une copie de ce modèle, avec ses champs remplis.",
+      "noTemplates": "Toute page d’un dossier nommé Templates dans cet espace peut en être un."
+    },
+    "fill": {
+      "title": "Note du jour, {{day}}",
+      "description": "Le modèle demande ces valeurs.",
+      "create": "Créer la note"
+    },
+    "choose": {
+      "title": "Plusieurs notes pour le {{day}}",
+      "description": "Deux appareils hors ligne peuvent en créer une chacun. Rien n’a été fusionné ni supprimé : ouvrez celle que vous voulez.",
+      "empty": "Rien d’écrit pour le moment",
+      "unread": "Son texte ne peut pas être affiché pour le moment",
+      "published": "Publiée",
+      "draft": "Brouillon",
+      "saved": "enregistrée : {{when}}"
+    },
+    "unsure": {
+      "title": "La note du jour existe peut-être déjà",
+      "unreadable_one": "{{count, number}} page du dossier ne peut pas être ouverte, WikiStow ne peut donc pas savoir si c’est la note du jour.",
+      "unreadable_many": "{{count, number}} pages du dossier ne peuvent pas être ouvertes, WikiStow ne peut donc pas savoir si l’une d’elles est la note du jour.",
+      "unreadable_other": "{{count, number}} pages du dossier ne peuvent pas être ouvertes, WikiStow ne peut donc pas savoir si l’une d’elles est la note du jour.",
+      "notKept_one": "{{count, number}} page du dossier n’est pas conservée sur cet appareil, WikiStow ne peut donc pas savoir si c’est la note du jour tant que vous n’êtes pas de nouveau en ligne.",
+      "notKept_many": "{{count, number}} pages du dossier ne sont pas conservées sur cet appareil, WikiStow ne peut donc pas savoir si l’une d’elles est la note du jour tant que vous n’êtes pas de nouveau en ligne.",
+      "notKept_other": "{{count, number}} pages du dossier ne sont pas conservées sur cet appareil, WikiStow ne peut donc pas savoir si l’une d’elles est la note du jour tant que vous n’êtes pas de nouveau en ligne.",
+      "waiting": "Des modifications faites hors ligne attendent sur cet appareil et ne peuvent pas être lues pour le moment. La note du jour en fait peut-être partie.",
+      "seen": "Cet appareil avait la note du jour il y a un instant et ne la trouve pas tant que vous êtes hors ligne. Si vous l’avez supprimée, créez-en une nouvelle.",
+      "make": "Créer une nouvelle note"
+    },
+    "noTemplate": {
+      "title": "Le modèle ne peut pas être utilisé pour le moment",
+      "offline": "Vous êtes hors ligne, et le modèle ou l’un de ses fichiers n’est pas conservé sur cet appareil.",
+      "unread": "Le modèle, ou l’un de ses fichiers, n’a pas pu être ouvert.",
+      "newer": "Une version plus récente de WikiStow a enregistré ce modèle. Mettez l’app à jour pour l’utiliser.",
+      "empty": "Ce modèle n’a encore rien à copier.",
+      "another": "En choisir un autre",
+      "without": "La créer sans le modèle"
+    },
+    "unread": {
+      "title": "Impossible de chercher la note du jour",
+      "offline": "Vous êtes hors ligne, et le dossier des notes quotidiennes n’est pas conservé sur cet appareil. Rien n’a été créé.",
+      "online": "Le dossier des notes quotidiennes n’a pas pu être chargé. Rien n’a été créé."
+    },
+    "beside": {
+      "label": "Notes quotidiennes",
+      "before": "Jour précédent : {{day}}",
+      "after": "Jour suivant : {{day}}",
+      "same": "Il y a une autre note pour ce jour.",
+      "openOther": "L’ouvrir"
+    }
   },
   "offlineNote": {
     "label": "Modifications faites hors ligne",

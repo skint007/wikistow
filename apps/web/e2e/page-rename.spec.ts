@@ -10,7 +10,10 @@ const row = (page: Page, title: string) =>
 /** Choose Rename… in the sidebar menu of the page titled `title`. */
 async function renameFromSidebar(page: Page, title: string) {
   await row(page, title).hover();
-  await page.getByRole('button', { name: `Actions for ${title}` }).click();
+  await page
+    .getByRole('tree')
+    .getByRole('button', { name: `Actions for ${title}` })
+    .click();
   await page.getByRole('menuitem', { name: 'Rename…' }).click();
   return page.getByRole('dialog', { name: `Rename “${title}”` });
 }
@@ -46,7 +49,10 @@ test('a page renamed from its menu publishes its new title, and links still lead
     await row(page, 'Menu').click();
     await expect(heading('Menu')).toBeVisible();
     // `[[Bread]]` still names the page, and shows it by its title now.
-    await page.getByRole('link', { name: 'Rye bread', exact: true }).click();
+    await page
+      .locator('[data-region="page.content"]')
+      .getByRole('link', { name: 'Rye bread' })
+      .click();
     await expect(heading('Rye bread')).toBeVisible();
     await expect(page.getByText('Published v2')).toBeVisible();
     await expect(page.getByText('Flour and rye.')).toBeVisible();

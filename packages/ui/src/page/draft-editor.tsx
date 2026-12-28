@@ -55,7 +55,10 @@ import { MergeView } from './merge/merge-view';
 import { openOnlineMerge, openWindowMerge, type OpenedMerge } from './merge/open-merge';
 import { useNotKept } from '../data/connection';
 import { pageChange, queueQuery } from '../data/offline-changes';
+import { desktop } from '../desktop';
 import { useAvailability } from '../shell/availability';
+import { OfflinePill } from '../shell/offline-pill';
+import { useCovering } from './covering';
 import type { Passages } from '../comments/passages';
 import { ErrorLine } from '@/components/use-action';
 import type { TFunction } from 'i18next';
@@ -120,6 +123,10 @@ export type DraftEditorHandle = {
   insert(markdown: string): void;
   /** Its text, for comments on passages, while the editor is there. */
   passages(): Passages | null;
+  /** Make `change`, which gives the editor another size at once, keeping the person's place (`keepPlace`). */
+  keepPlace(change: () => void): void;
+  /** Focus its editor, where the cursor is. */
+  focus(): void;
 };
 
 const NONE: readonly string[] = [];
@@ -158,6 +165,7 @@ export function DraftEditor({
   hiddenAttachments = NONE,
   toolbar,
   onComment,
+  expand,
   ref,
 }: {
   ctx: ClientContext;
@@ -188,6 +196,13 @@ export function DraftEditor({
   toolbar?: ReactNode;
   /** Comment on the selection in the visual editor, where the page takes comments on passages. */
   onComment?: ((quote: QuoteText) => Promise<void>) | null | undefined;
+  /**
+   * Whether the editor is expanded to fill the page's card, which then fills
+   * the window (`PageCard`, #1764): the editor and its status, and whatever
+   * needs an answer, without the title or attachments. `notice` is what the
+   * page around it has to say meanwhile, which it covers.
+   */
+  expand?: { on: boolean; label: string; toggle: () => void; notice: ReactNode } | undefined;
   ref?: Ref<DraftEditorHandle>;
 }) {
   const { t } = useT('editor');
@@ -286,6 +301,9 @@ export function DraftEditor({
       selection: () => surface.current?.selection?.() ?? '',
       insert: (text) => surface.current?.insert?.(text),
       passages: () => surface.current?.passages ?? null,
+      keepPlace: (change) =>
+        surface.current?.keepPlace ? surface.current.keepPlace(change) : change(),
+      focus: () => surface.current?.focus(),
     }),
     [session],
   );
@@ -308,8 +326,20 @@ export function DraftEditor({
     if (!conflict) forgetMerge();
   }, [conflict, forgetMerge]);
 
+  const expanded = expand?.on ?? false;
+  const box = useRef<HTMLDivElement>(null);
+  useCovering(box, expanded);
+
   return (
-    <div className="flex flex-1 flex-col gap-4">
+    <div
+      ref={box}
+      className={cn(
+        'flex flex-1 flex-col gap-4',
+        // Over the page's toolbar (z-10), under Find on page (z-20).
+        expanded && 'absolute inset-0 z-[15] overflow-y-auto bg-card p-4 max-[899px]:p-3',
+      )}
+    >
+      {expanded && expand?.notice}
       {merge && (
         <MergeView
           key={merge.over.kind === 'draft' ? merge.over.revisionId : merge.over.version}
@@ -411,7 +441,9 @@ export function DraftEditor({
             )}
           </div>
         )}
-        <TitleField title={snapshot.title} onChange={(title) => session.setTitle(title)} />
+        <div className={cn(expanded && 'hidden')}>
+          <TitleField title={snapshot.title} onChange={(title) => session.setTitle(title)} />
+        </div>
         <PageEditor
           ref={surface}
           initial={snapshot.markdown}
@@ -427,12 +459,17 @@ export function DraftEditor({
           onComment={onComment}
           live={live}
           onFiles={(files, place) => session.attach(files, (made) => place(made.join('\n')))}
+          expand={expand}
           status={
-            <span role="status" aria-live="polite">
-              {snapshot.status === 'saved' && onDevice
-                ? t('draft.status.onDevice')
-                : t(`draft.status.${snapshot.status}`)}
-            </span>
+            <div className="flex items-center gap-2">
+              <span role="status" aria-live="polite">
+                {snapshot.status === 'saved' && onDevice
+                  ? t('draft.status.onDevice')
+                  : t(`draft.status.${snapshot.status}`)}
+              </span>
+              {/* Those it covers: the rail's, and a narrow window's top bar's. A desktop window's own stays in its titlebar. */}
+              {expanded && <OfflinePill className={cn(desktop && 'min-[900px]:hidden')} />}
+            </div>
           }
         />
         <LiveNote ctx={ctx} live={snapshot.live} />
@@ -455,13 +492,21 @@ export function DraftEditor({
         )}
         <ErrorLine error={links.error} />
         <LinkChooser {...links.chooser} />
-        <AttachmentsPanel
-          listed={listed}
-          adding={snapshot.uploading}
-          error={snapshot.uploadError?.() ?? null}
-          onAttach={(files) => void session.attach(files)}
-          onRemove={(id) => session.removeAttachment(id)}
-        />
+        {expanded && snapshot.uploading && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('draft.encrypting')}
+          </p>
+        )}
+        {expanded && <ErrorLine error={snapshot.uploadError?.() ?? null} />}
+        <div className={cn(expanded && 'hidden')}>
+          <AttachmentsPanel
+            listed={listed}
+            adding={snapshot.uploading}
+            error={snapshot.uploadError?.() ?? null}
+            onAttach={(files) => void session.attach(files)}
+            onRemove={(id) => session.removeAttachment(id)}
+          />
+        </div>
       </div>
     </div>
   );

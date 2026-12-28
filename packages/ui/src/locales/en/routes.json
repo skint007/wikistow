@@ -139,6 +139,8 @@
   "vaultUnlock": {
     "title": "Unlock your vault",
     "description": "Your pages are encrypted with keys only your passphrase opens.",
+    "passphraseChanged": "Your passphrase is changed. Unlock with the new one.",
+    "passphraseUnknown": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Try the new one, then the old one.",
     "substituted": "The server shows keys for you that don’t follow from the ones this device last unlocked with. That may be an attack. Tell whoever runs your server, and compare your key’s fingerprint with the people you share with before you share anything new.",
     "clipsWait_one": "1 clip waits to be saved from your browser.",
     "clipsWait_other": "{{count}} clips wait to be saved from your browser.",
@@ -438,6 +440,8 @@
     "banner": "Banner",
     "done": "Done",
     "doneEditing": "Done editing",
+    "expandEditor": "Expand editor",
+    "shrinkEditor": "Shrink editor",
     "publish": "Publish",
     "discardChanges": "Discard changes",
     "detach": "Detach to edit…",

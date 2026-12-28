@@ -1,8 +1,9 @@
-import { QueryObserver, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { openMeaningIndex, refusing, sealMeaningIndex, type ClientContext } from '@wikistow/client';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { desktop } from '../desktop';
-import { builtFromKept, onDraftSaved, searchIndexKey, searchIndexQuery } from '../data/queries';
+import { followSearchIndex } from '../data/checked-index';
+import { onDraftSaved, searchIndexKey } from '../data/queries';
 import { useDeviceSwitch } from '../shell/device-switch';
 import { PLAIN, vaultStore } from '../vault/store';
 import { Embedder, forgetModel } from './embedder';
@@ -68,14 +69,12 @@ export function startMeaningIndex(queryClient: QueryClient, ctx: ClientContext) 
     idle,
   });
   const unsaved = onDraftSaved(queryClient, (save) => indexer.saved(save));
-  const observer = new QueryObserver(queryClient, searchIndexQuery(ctx, queryClient));
-  // Reset as access changed (`refreshAccess`), it has no index until rebuilt.
-  const unfollow = observer.subscribe(({ data }) => {
-    if (data) indexer.indexChanged(data, { partial: builtFromKept(data) });
+  const unfollow = followSearchIndex(ctx, queryClient, (index, { partial, narrowed }) => {
+    if (narrowed) indexer.trustNarrowed();
+    if (index) indexer.indexChanged(index, { partial });
+    // Reset as access changed (`refreshAccess`), it has no index until rebuilt.
     else indexer.indexGone();
   });
-  const shown = observer.getCurrentResult().data;
-  if (shown) indexer.indexChanged(shown, { partial: builtFromKept(shown) });
   // What was made since the last write is kept before a lock this person
   // asks for, while the keys still work, and as the page is left, as far
   // as there is time (#449). A lock without asking, and a stop

@@ -83,6 +83,44 @@ async function answerOf(
   }
 }
 
+type Settling = {
+  goOn?: () => Promise<boolean>;
+  /** Told when a page opened while `goOn` was asked saves first, before it is asked again. */
+  goBack?: () => void;
+  limit?: LockLimit;
+};
+
+/** Run every guard, then `goOn`, as `requestLock` says: whether all agreed, with the vault still open. */
+async function settle(
+  ask: Ask,
+  { goOn = async () => true, goBack = () => {}, limit }: Settling,
+): Promise<boolean> {
+  const started = epoch;
+  const over = () => openedIn > started;
+  // Every guard there is as it begins, then those of pages opened while it
+  // waited and still open, until none is left that never ran (#1621).
+  const ran = new WeakSet<LockGuard>();
+  let due = [...lockGuards.keys()];
+  do {
+    let late = false;
+    for (const guard of due) {
+      ran.add(guard);
+      const answer = await answerOf(guard, ask, limit);
+      if (!answer || over()) return false;
+      late ||= answer === 'late';
+    }
+    // Asked once, when all have had their time: a save that hangs may hold
+    // up more than one, and what is typed meanwhile is asked about too.
+    if (late && !ask(limit!.question())) return false;
+    due = [...lockGuards.keys()].filter((guard) => !ran.has(guard));
+    if (due.length > 0) continue;
+    if (!(await goOn()) || over()) return false;
+    due = [...lockGuards.keys()].filter((guard) => !ran.has(guard));
+    if (due.length > 0) goBack();
+  } while (due.length > 0);
+  return true;
+}
+
 /** Overwrite a vault's secret keys, so they can't be read from memory later. */
 export function zeroVault(vault: UnlockedVault) {
   vault.vaultKey.fill(0);
@@ -189,44 +227,22 @@ export const vaultStore = {
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
-    {
-      forget = true,
-      goOn = async () => true,
-      // Told when a page opened while `goOn` was asked saves first, before it is asked again.
-      goBack = () => {},
-      limit,
-    }: {
-      forget?: boolean;
-      goOn?: () => Promise<boolean>;
-      goBack?: () => void;
-      limit?: LockLimit;
-    } = {},
+    { forget = true, ...settling }: Settling & { forget?: boolean } = {},
   ): Promise<boolean> {
-    const started = epoch;
-    const over = () => openedIn > started;
-    // Every guard there is as it begins, then those of pages opened while it
-    // waited and still open, until none is left that never ran (#1621).
-    const ran = new WeakSet<LockGuard>();
-    let due = [...lockGuards.keys()];
-    do {
-      let late = false;
-      for (const guard of due) {
-        ran.add(guard);
-        const answer = await answerOf(guard, ask, limit);
-        if (!answer || over()) return false;
-        late ||= answer === 'late';
-      }
-      // Asked once, when all have had their time: a save that hangs may hold
-      // up more than one, and what is typed meanwhile is asked about too.
-      if (late && !ask(limit!.question())) return false;
-      due = [...lockGuards.keys()].filter((guard) => !ran.has(guard));
-      if (due.length > 0) continue;
-      if (!(await goOn()) || over()) return false;
-      due = [...lockGuards.keys()].filter((guard) => !ran.has(guard));
-      if (due.length > 0) goBack();
-    } while (due.length > 0);
+    if (!(await settle(ask, settling))) return false;
     vaultStore.lock({ forget });
     return true;
+  },
+  /**
+   * Save what a requested lock would, with the vault left open, for a reload
+   * the person asked for: whether nothing would be lost by it now. Nobody is
+   * asked, so what can't be saved within `ms` of its guard answers false. So
+   * does what a lock lets go without asking, such as an unsent comment, and
+   * keys staged, whose recovery key may be on screen.
+   */
+  async saveAll(ms: number): Promise<boolean> {
+    const saved = await settle(() => false, { limit: { ms, question: () => '' } });
+    return saved && staged === null && !vaultStore.unsaved();
   },
   /**
    * Run `guard` before each requested lock until the returned function is

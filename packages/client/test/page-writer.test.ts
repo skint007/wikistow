@@ -13,6 +13,7 @@ import {
   IdentityId,
   InstallationId,
   keptOperations,
+  linkTableOf,
   memoryKeptStore,
   newFolderMetadata,
   newId,
@@ -123,6 +124,57 @@ const where = ({ connection, waiting }: { connection: Connection; waiting: boole
 };
 
 describe('the page writer', () => {
+  it('reads a waiting change with the pages picked for its links in its table (#1301)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const [before, picked] = [newId(PageId), newId(PageId)];
+    const typed = {
+      ...payload,
+      extensions: {
+        'wikistow.links': {
+          format: 1,
+          links: [
+            { key: 'plan', pageId: before },
+            { key: 'peas', pageId: before },
+          ],
+        },
+      },
+    };
+    const drafts = writer.draft(page, { seen: null });
+    const linkChoices = new Map([['plan', picked]]);
+    const saved = await drafts.save({ basedOn, payload: typed, linkChoices });
+    const asPicked = new Map([
+      ['peas', before],
+      ['plan', picked],
+    ]);
+    // For what shows it, while the view builds its next save on it as typed.
+    expect(linkTableOf(saved.payload)).toEqual(asPicked);
+    expect(saved.inUse).toEqual(typed);
+    // As the index reads it.
+    expect(linkTableOf((await queue.drafts())[0]!.payload)).toEqual(asPicked);
+    // Sent as typed, its picks beside it.
+    expect(await queue.entry(page.pageId)).toMatchObject({
+      payload: typed,
+      picks: { plan: picked },
+    });
+  });
+
+  it('fails to read a waiting change for a live join while it can’t be read, never as none (#1233)', async () => {
+    const { writer, queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const drafts = writer.draft(page, { seen: null });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async () => {
+      throw new Error('Not now');
+    };
+    await expect(drafts.joinEntry()).rejects.toBeInstanceOf(QueueReadFailed);
+    // What only shows it still counts it as none.
+    expect(await drafts.waitingChange()).toBeNull();
+    kept.store.queue.read = read;
+    expect((await drafts.joinEntry()).entry).toMatchObject({ id: page.pageId, payload });
+  });
+
   describe.each(cases)('$connection, with a change waiting: $waiting', (row) => {
     const expected = where(row);
 

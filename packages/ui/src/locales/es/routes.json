@@ -140,6 +140,8 @@
   "vaultUnlock": {
     "title": "Desbloquea tu bóveda",
     "description": "Tus páginas están cifradas con claves que solo abre tu frase de contraseña.",
+    "passphraseChanged": "Tu frase de contraseña ha cambiado. Desbloquea con la nueva.",
+    "passphraseUnknown": "El servidor no respondió, así que WikiStow no puede saber si tu frase de contraseña cambió. Prueba la nueva y luego la anterior.",
     "substituted": "El servidor muestra para ti claves que no se derivan de las que este dispositivo usó la última vez para desbloquear. Puede ser un ataque. Avisa a quien administra tu servidor y compara la huella de tu clave con las personas con quienes compartes antes de compartir nada nuevo.",
     "clipsWait_one": "{{count}} recorte espera a guardarse desde tu navegador.",
     "clipsWait_many": "{{count}} recortes esperan a guardarse desde tu navegador.",
@@ -446,6 +448,8 @@
     "banner": "Portada",
     "done": "Listo",
     "doneEditing": "Terminar de editar",
+    "expandEditor": "Ampliar el editor",
+    "shrinkEditor": "Reducir el editor",
     "publish": "Publicar",
     "discardChanges": "Descartar cambios",
     "detach": "Separar para editar…",

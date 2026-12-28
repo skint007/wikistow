@@ -175,3 +175,47 @@ test('with no answer to the change, it says it can’t tell, and stops rememberi
   await lockAndUnlock(page, NEW_PASSPHRASE);
   await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
 });
+
+// The outcome goes from one screen to another through a lock and a reload,
+// which only the whole app has.
+test('an outcome nobody saw is said on the locked screen (#1323)', async ({ page, admin }) => {
+  await memberWithVault(page, admin);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let asked = () => {};
+  const sent = new Promise<void>((resolve) => (asked = resolve));
+  await page.route('**/api/vault', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await route.fetch();
+    asked();
+    await held;
+    await route.abort('failed');
+  });
+  await openForm(page);
+  await choosePassphrase(page, NEW_PASSPHRASE);
+  await page.getByRole('button', { name: 'Change passphrase', exact: true }).click();
+  await sent;
+  // Gone from Settings before the answer is lost.
+  await page.getByRole('link', { name: 'Personal' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Lock vault' }).click();
+  // The lock waits for the write on its way.
+  answer();
+  const said = page.getByText('Try the new one, then the old one.');
+  await expect(said).toBeVisible();
+  await shot(page, 'locked-unknown');
+  await page.reload();
+  await expect(said).toBeVisible();
+  await page.unroute('**/api/vault');
+  await page.getByLabel('Vault passphrase').fill(NEW_PASSPHRASE);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.getByRole('heading', { name: 'Pick a page' })).toBeVisible();
+
+  await test.step('it is known now, so the next lock says nothing', async () => {
+    await page.getByRole('button', { name: 'Account' }).click();
+    await page.getByRole('menuitem', { name: 'Lock vault' }).click();
+    await expect(page.getByLabel('Vault passphrase')).toBeVisible();
+    await expect(said).toBeHidden();
+  });
+});

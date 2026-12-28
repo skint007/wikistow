@@ -1,6 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vite-plus/test';
-import { AttachmentId, newPayload, pageMerge, type PagePayload } from '../src/index.ts';
+import {
+  AttachmentId,
+  newPayload,
+  pageMerge,
+  type AttachmentRef,
+  type PagePayload,
+} from '../src/index.ts';
 
 const { blocksOf, mergePayloads, resolve, wordMarks } = pageMerge;
 type Choice = pageMerge.Choice;
@@ -924,5 +930,68 @@ describe('resolving', () => {
       { text: '8', change: 'added' },
       { text: '\n', change: 'same' },
     ]);
+  });
+});
+
+describe('fewestFiles (#1291)', () => {
+  const page = (markdown: string, ids: string[], extensions = {}) => ({
+    ...newPayload({ title: 'Plan', markdown, extensions }),
+    attachments: ids.map((id) => ({ id }) as AttachmentRef),
+  });
+  const shows = (id: string) => ({ 'test.shows': { id } });
+
+  it('counts what neither side removed, and what no choice stops naming', () => {
+    const base = page('Top.\n\nOne.', ['file-1', 'file-2', 'file-3']);
+    // `file-1` is named by text that merges on its own, `file-2` only where both changed, `file-3` nowhere.
+    const yours = page('Top: attachment:file-1\n\nOne, attachment:file-2', [
+      'file-1',
+      'file-2',
+      'file-3',
+      'file-mine',
+    ]);
+    const theirs = page('Top.\n\nOne, theirs.', ['file-theirs']);
+    const merge = pageMerge.mergePayloads(base, yours, theirs);
+    expect(merge.overlaps).toHaveLength(1);
+    expect(pageMerge.fewestFiles(merge)).toBe(3);
+    const kept = (choice: 'yours' | 'theirs') => {
+      const resolved = pageMerge.resolve(merge, { [merge.overlaps[0]!.id]: choice });
+      return resolved.ok ? resolved.payload.attachments.map((ref) => ref.id).sort() : null;
+    };
+    expect(kept('theirs')).toEqual(['file-1', 'file-mine', 'file-theirs']);
+    expect(kept('yours')).toEqual(['file-1', 'file-2', 'file-mine', 'file-theirs']);
+  });
+
+  it('counts a file named beside a list item whose nested item keeps what is chosen from fitting', () => {
+    const text = (item: string, last: string) =>
+      `See attachment:file-1.\n\n- ${item}\n  - child\n\n${last}`;
+    const base = page(text('b', 'One.'), ['file-1']);
+    const yours = page(text('b mine', 'One, mine.'), ['file-1']);
+    const merge = pageMerge.mergePayloads(base, yours, page(text('b theirs', 'One.'), []));
+    expect(merge.overlaps.length).toBeGreaterThan(0);
+    expect(pageMerge.fewestFiles(merge)).toBe(1);
+  });
+
+  it('counts a file a property that merges on its own names, not one to choose at', () => {
+    const text = (cover: string, status: string) =>
+      `---\ncover: ${cover}\nstatus: ${status}\n---\nOne.`;
+    const base = page(text('none', 'none'), ['file-1', 'file-2']);
+    const yours = page(text('file-1', 'file-2'), ['file-1', 'file-2']);
+    const merge = pageMerge.mergePayloads(base, yours, page(text('none', 'done'), []));
+    expect(merge.overlaps).toHaveLength(1);
+    expect(pageMerge.fewestFiles(merge)).toBe(1);
+  });
+
+  it('counts a file data that merges on its own names, not data to choose at', () => {
+    const base = page('One.', ['file-1']);
+    const theirs = page('One.', []);
+    const taken = pageMerge.mergePayloads(base, page('One.', ['file-1'], shows('file-1')), theirs);
+    expect(pageMerge.fewestFiles(taken)).toBe(1);
+    const chosen = pageMerge.mergePayloads(
+      base,
+      page('One.', ['file-1'], shows('file-1')),
+      page('One.', [], shows('none')),
+    );
+    expect(chosen.overlaps).toHaveLength(1);
+    expect(pageMerge.fewestFiles(chosen)).toBe(0);
   });
 });

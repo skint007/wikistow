@@ -1,11 +1,4 @@
-import {
-  PageId,
-  RevisionId,
-  searchOperations,
-  SpaceId,
-  type ClientContext,
-  type PropertyData,
-} from '@wikistow/client';
+import { PageId, RevisionId, searchOperations, SpaceId, type PropertyData } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -24,7 +17,9 @@ import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface
 import { Markdown } from '../src/page/markdown.tsx';
 import { otherPages } from '../src/page/other-pages.ts';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
-import { openVault, PAGE_REF, sourceCompletions } from './page-view.ts';
+import { bareSession, openVault, PAGE_REF, sourceCompletions } from './page-view.ts';
+
+const session = bareSession();
 
 // References to other pages' values (`` `=[[Page]].key` ``, ADR 0006
 // decision 5), as the reader and the editors show them: from the viewer's
@@ -119,7 +114,7 @@ async function read(
     <Markdown
       source={source}
       attachments={{
-        ctx: {} as ClientContext,
+        ctx: session,
         page: { spaceId, pageId: PageId.parse('p-self') },
         audience: 'published',
         attachments: [],
