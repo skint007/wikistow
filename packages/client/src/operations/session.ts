@@ -168,6 +168,7 @@ export async function openSession(
       identity: vault.identity,
       installationId,
       retired: vault.retired,
+      ...(content && { store: content }),
     }));
   try {
     return await sessionFrom(api, vault, { installationId, restore, kept, content });
@@ -247,7 +248,9 @@ async function sessionFrom(
  * Open a session with no answer from the server (ADR 0009, decision 5): from
  * the installation ID this device kept in `content`, and the contacts record
  * kept with its mark in `kept`, checked as a served record is
- * (`openKeptContacts`), which stops the session if it fails. Null if the
+ * (`openKeptContacts`), which stops the session if it fails. Where the
+ * device couldn't keep a newer record since, what others wrote stays closed
+ * until the session is confirmed (`TrustStore.goByOwn`). Null if the
  * device kept no installation ID, so it can't open offline. The session reads what's
  * kept; nothing is signed or written until it is back online, where
  * `confirmSession` runs what this skipped. `vaultVersion` is the version of
@@ -270,7 +273,7 @@ export async function openKeptSession(
   // session seals it again (`sealKeptAgain`).
   const who = { identity: vault.identity, installationId };
   if (await keptUnderEarlierKeys(content, { ...who, retired: vault.retired })) return null;
-  const kept = await KeptMarks.open(file, { ...who, retired: vault.retired });
+  const kept = await KeptMarks.open(file, { ...who, retired: vault.retired, store: content });
   const owner = { installationId, identity: vault.identity };
   let book: ReturnType<typeof openKeptContacts>;
   try {
@@ -283,6 +286,10 @@ export async function openKeptSession(
   const trust = new TrustStore(installationId);
   trust.pinSelf(vault.identity);
   trust.load(book.payloads);
+  if (kept.contactsOutOfDate) {
+    const agents = book.payloads.shared.agents.map(({ enrollment }) => enrollment.agent.id);
+    trust.goByOwn([vault.identity.public.id, ...agents]);
+  }
   const keptContent = await KeptContent.open(content, { identity: vault.identity, installationId });
   return {
     api,

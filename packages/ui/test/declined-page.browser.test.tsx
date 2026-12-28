@@ -421,6 +421,22 @@ it('asks no more for a page that is refused', async () => {
   }
 });
 
+it('says a page waits while the contacts kept here are out of date, and opens it once confirmed (#1560)', async () => {
+  trust.goByOwn([self.id]);
+  failing = new CryptoError('contacts-outdated', 'out of date');
+  const { container } = await mount();
+  await expect.poll(() => text(container)).toContain('couldn’t save your latest contacts');
+  expect(text(container)).not.toContain(TEXT);
+  // As the session is confirmed: a newer record, and whoever listens is told (`confirmSession`).
+  failing = null;
+  act(() => {
+    trust.load(newContactsPayloads());
+    trust.narrow();
+  });
+  await expect.poll(() => text(container)).toContain(TEXT);
+  expect(text(container)).not.toContain('couldn’t save your latest contacts');
+});
+
 it('keeps no earlier version up while a newer one is refused, once its key is declined', async () => {
   signedBy.set(V2, sam);
   const { container, queries } = await mount();

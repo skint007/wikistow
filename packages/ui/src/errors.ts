@@ -76,6 +76,9 @@ export function errorMessage(error: unknown): string {
   if (error instanceof ApiError)
     return textOf('server', error.code) ?? textOf('auth', error.code) ?? error.message;
   if (error instanceof keptOperations.NotKept) return shellText('errors.notKept');
+  // Offline, someone else's page, by contacts this device couldn't keep up to date (#1560).
+  if (error instanceof CryptoError && error.code === 'contacts-outdated')
+    return shellText('errors.contactsOutdated');
   if (error instanceof PublishSending) return shellText('errors.publishSending');
   if (error instanceof QueueReadFailed) return shellText('errors.queueUnread');
   if (error instanceof ChangesHeld) return shellText('errors.changesHeld');

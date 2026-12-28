@@ -89,6 +89,7 @@
     "pageNotFound": "Cette page n’existe pas, ou elle n’a pas été partagée avec vous.",
     "pageNotKeptEveryPage": "Cette page n’est pas conservée sur cet appareil. Pour garder toutes les pages hors ligne, modifiez « {{setting}} » dans les Paramètres.",
     "pageNotKept": "Cette page n’est pas encore conservée sur cet appareil : elle s’ouvrira une fois de retour en ligne.",
+    "contactsOutdated": "Quelqu’un d’autre a écrit cette page, et cet appareil n’a pas pu enregistrer vos derniers contacts pour vérifier qui. Elle s’ouvrira une fois de retour en ligne.",
     "auth": {
       "account-suspended": "Ce compte est suspendu. Demandez de l’aide à un administrateur.",
       "email-unverified": "Confirmez d’abord votre adresse e-mail. Nous vous avons envoyé un lien.",

@@ -47,6 +47,11 @@ export type CryptoErrorCode =
   | 'contacts-rollback'
   /** The server served a contacts record that doesn't chain to the one this client has seen. */
   | 'contacts-fork'
+  /**
+   * Offline, the contacts record this device kept is known to be out of date,
+   * so what someone else wrote waits for the server (`TrustStore.goByOwn`).
+   */
+  | 'contacts-outdated'
   /** A pending contacts change disagrees with a newer record; the person decides. */
   | 'contacts-conflict'
   /** A confirmed contacts write isn't in the record the server serves back. */

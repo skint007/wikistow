@@ -191,6 +191,8 @@ export class TrustStore {
   // that ended at their pin, and goes when the pin does.
   readonly #earlier = new Map<IdentityId, ReadonlyMap<number, Readonly<PublicIdentity>>>();
   readonly #removed = new Set<string>();
+  // Whose writing alone opens, while the record loaded is out of date (`goByOwn`).
+  #own: ReadonlySet<IdentityId> | null = null;
   // Each person whose rotation the person declined, and the key hash of the
   // pin it restored (`wikistow.declined`, section 8.4): while it is their
   // pin, it counts for opening only, and nothing of theirs is followed.
@@ -237,6 +239,7 @@ export class TrustStore {
    * person's earlier keys or agents yet.
    */
   opensNoMore(id: IdentityId, keyVersion: number, signer?: string): boolean {
+    if (this.#own && !this.#own.has(id)) return true;
     if (signer !== undefined && this.#removed.has(signer)) return true;
     const pinned = this.#pins.get(id);
     const key = pinned?.keyVersion === keyVersion ? pinned : this.#earlier.get(id)?.get(keyVersion);
@@ -251,7 +254,23 @@ export class TrustStore {
    * record, or one with none: it says nothing against what is held.
    */
   get refusesAny(): boolean {
-    return this.#removed.size > 0 || this.#declined.size > 0;
+    return this.#removed.size > 0 || this.#declined.size > 0 || this.#own !== null;
+  }
+
+  /**
+   * The record loaded is out of date, as the device couldn't keep a newer
+   * one (`KeptMarks.contactsOutOfDate`, #1560): a key it trusts may have been
+   * declined since. So of what is held, only what `own`, the person and
+   * their agents, wrote opens (`opensNoMore`), until a newer one is loaded.
+   */
+  goByOwn(own: readonly IdentityId[]): void {
+    this.#own = new Set(own);
+    this.#narrow();
+  }
+
+  /** Whether only this person's own writing opens (`goByOwn`). */
+  get byOwnOnly(): boolean {
+    return this.#own !== null;
   }
 
   /**
@@ -302,6 +321,7 @@ export class TrustStore {
    * record. An agent, which never sees the private payload, has no labels.
    */
   load(payloads: Pick<OpenedContacts, 'shared' | 'private'>): void {
+    this.#own = null;
     if (this.#take(payloads)) this.#narrow();
   }
 

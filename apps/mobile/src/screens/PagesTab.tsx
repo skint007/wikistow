@@ -568,6 +568,9 @@ function failureOf(error: unknown): Failure | 'signedOut' {
   if (error instanceof ApiError && error.code === 'unauthenticated') return 'signedOut';
   // Offline, with nothing kept for it.
   if (error instanceof Error && error.name === 'NotKept') return 'unreachable';
+  // Offline, someone else's page, by contacts this phone couldn't keep up to date (#1560).
+  if (error instanceof Error && 'code' in error && error.code === 'contacts-outdated')
+    return 'unreachable';
   if (noAnswer(error)) return 'unreachable';
   // A request this app gave up on, past its deadline (`SESSION_WAIT_MS`).
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))

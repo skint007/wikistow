@@ -1,5 +1,6 @@
 import {
   changeVaultPassphrase,
+  closeSession,
   confirmSession,
   createApiClient,
   createRotatedVault,
@@ -104,6 +105,42 @@ describe('a session opened offline', () => {
     expect(await confirmSession(backOnline)).toBe('confirmed');
     expect(backOnline.unconfirmed).toBeUndefined();
     expect(backOnline.trust.check(fernAgain.public).kind).toBe('pinned');
+  });
+
+  it('goes by an older record for this person’s own writing only, until confirmed (#1560)', async () => {
+    const alice = await personWithVault(t);
+    const file = memoryFile();
+    const content = memoryKeptStore();
+    const online = await openSession(alice.api, alice.vault, { kept: file, content });
+    online.trust.use(directoryEntry(fern.public, 'Fern'));
+    await saveContacts(online);
+    await expect.poll(() => keptUnlock(content).contactsNote()).toBe(1);
+    // Fern's key is declined, but the device has no room to keep the record that says so.
+    const { write } = file;
+    file.write = () => Promise.reject(new Error('No room left'));
+    online.trust.declineKey(fern.public);
+    await saveContacts(online);
+    await expect.poll(() => keptUnlock(content).contactsNote()).toBeNull();
+    closeSession(online);
+    file.write = write;
+
+    const open = () =>
+      openKeptSession(noServer, alice.vault, { kept: file, content, vaultVersion: 1 });
+    const opened = await open();
+    if (!opened) throw new Error('Nothing kept to open offline');
+    const { trust } = opened;
+    expect(trust.opensNoMore(fern.public.id, 1, keyHash(fern.public))).toBe(true);
+    expect(trust.opensNoMore(alice.vault.identity.public.id, 1)).toBe(false);
+
+    const backOnline: ClientContext = { ...opened, api: alice.api };
+    expect(await confirmSession(backOnline)).toBe('confirmed');
+    expect(backOnline.trust.byOwnOnly).toBe(false);
+    expect(backOnline.trust.check(fern.public).kind).toBe('removed');
+    // Kept now: the next offline unlock knows of the decline itself.
+    await expect.poll(() => keptUnlock(content).contactsNote()).toBe(2);
+    const later = await open();
+    expect(later?.trust.byOwnOnly).toBe(false);
+    expect(later?.trust.check(fern.public).kind).toBe('removed');
   });
 
   it('is checked against the mark back online, and ends after a passphrase change elsewhere', async () => {

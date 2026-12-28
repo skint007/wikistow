@@ -87,6 +87,7 @@
     "pageNotFound": "此页面不存在，或者没有与你共享。",
     "pageNotKeptEveryPage": "此页面没有保存在此设备上。要离线保留所有页面，请在设置中更改“{{setting}}”。",
     "pageNotKept": "此页面还没有保存在此设备上，恢复在线后即可打开。",
+    "contactsOutdated": "此页面由其他人撰写，而此设备未能保存你最新的联系人，因此无法核实是谁。恢复在线后即可打开。",
     "auth": {
       "account-suspended": "此账户已被停用。请联系管理员寻求帮助。",
       "email-unverified": "请先确认你的电子邮件地址。我们已给你发送了链接。",

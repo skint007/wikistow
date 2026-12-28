@@ -89,6 +89,7 @@
     "pageNotFound": "Esta página não existe ou não foi compartilhada com você.",
     "pageNotKeptEveryPage": "Esta página não está guardada neste dispositivo. Para manter todas as páginas offline, altere “{{setting}}” nas Configurações.",
     "pageNotKept": "Esta página ainda não está guardada neste dispositivo, então ela abre quando você voltar a ficar online.",
+    "contactsOutdated": "Outra pessoa escreveu esta página, e este dispositivo não conseguiu salvar seus contatos mais recentes para conferir quem. Ela abre quando você voltar a ficar online.",
     "auth": {
       "account-suspended": "Esta conta está suspensa. Peça ajuda a um administrador.",
       "email-unverified": "Confirme seu endereço de e-mail primeiro. Enviamos um link para você.",

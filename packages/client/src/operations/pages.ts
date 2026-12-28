@@ -516,11 +516,14 @@ export async function fetchRevisions(
   // is fails as it would from the server, which serves the same signed
   // record: nothing is asked, so offline the others still open.
   const refused = (opened: OpenedRevision) => opensNoMore(ctx, signedBy(opened));
+  // Or, offline, one that may be: it opens once the server answers (#1560).
   const declined = (revisionId: RevisionId) =>
-    new CryptoError(
-      'unknown-identity',
-      `The key that signed revision ${revisionId} is one this person declined`,
-    );
+    ctx.trust.byOwnOnly
+      ? new CryptoError('contacts-outdated', 'The contacts record kept here is out of date')
+      : new CryptoError(
+          'unknown-identity',
+          `The key that signed revision ${revisionId} is one this person declined`,
+        );
   const stillHeld = (opened: OpenedRevision) => {
     if (refused(opened)) throw declined(opened.record.revisionId);
     return opened;

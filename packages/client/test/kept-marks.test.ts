@@ -2,12 +2,13 @@
 // section 6.8, accepted with ADR 0015): pending changes of a share, recorded
 // before they are sent and told to every tab; clears that never come undone;
 // and tabs reading the file again when told.
-import { describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   generateIdentity,
   IdentityId,
   InstallationId,
   KeptMarks,
+  memoryKeptStore,
   ShareId,
   SpaceId,
   type KeptFile,
@@ -16,6 +17,7 @@ import {
 import { z } from 'zod';
 import { openOnDevice } from '../src/device-seal.ts';
 import { canonical } from '../src/encoding.ts';
+import { KEEP_CONTACTS_AGAIN_MS } from '../src/kept-marks.ts';
 import { changePending } from '../src/key-versions.ts';
 
 const identity = generateIdentity({ id: IdentityId.parse('alice'), kind: 'human' });
@@ -517,4 +519,141 @@ it('keeps the marks as they were when the keys are wiped before a write (#1693)'
   wiped.boxSecretKey.fill(0);
   await opening.settle([], [{ spaceId, shareId: other, keyVersion: 2 }]);
   expect((await KeptMarks.open(b.tab(), who)).get(spaceId, shareId)).toBe(7);
+});
+
+describe('a contacts record the device couldn’t keep (#1560)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  const record = (version: number) => ({
+    mark: { version, contactsHash: String(version).repeat(43) },
+    sealed: { kept: version },
+  });
+
+  // A device whose file takes nothing while it is `full`, though it still deletes.
+  function device() {
+    const file = browser().tab();
+    const store = memoryKeptStore();
+    const state = { full: false };
+    const whileRoom =
+      <A extends unknown[]>(write: (...args: A) => Promise<void>) =>
+      async (...args: A) => {
+        if (state.full) throw new Error('No room left');
+        await write(...args);
+      };
+    const kept: KeptFile = { ...file, write: whileRoom(file.write) };
+    Object.assign(store.unlock, { write: whileRoom(store.unlock.write) });
+    const open = () => KeptMarks.open(kept, { ...who, store });
+    // What an offline unlock would go by: the version kept, and whether it is current.
+    const unlock = async () => {
+      const marks = await open();
+      marks.close();
+      return { version: marks.contactsMark?.version, outOfDate: marks.contactsOutOfDate };
+    };
+    return { state, store, file, open, unlock };
+  }
+  const turns = () => vi.advanceTimersByTimeAsync(0);
+
+  it('is noted as out of date, and kept once there is room again', async () => {
+    vi.useFakeTimers();
+    const { state, open, unlock } = device();
+    const marks = await open();
+    marks.keepContacts(record(1));
+    await turns();
+    expect(await unlock()).toEqual({ version: 1, outOfDate: false });
+    state.full = true;
+    marks.keepContacts(record(2));
+    await turns();
+    expect(await unlock()).toEqual({ version: 1, outOfDate: true });
+    await vi.advanceTimersByTimeAsync(KEEP_CONTACTS_AGAIN_MS);
+    expect(await unlock()).toEqual({ version: 1, outOfDate: true });
+    state.full = false;
+    await vi.advanceTimersByTimeAsync(KEEP_CONTACTS_AGAIN_MS);
+    expect(await unlock()).toEqual({ version: 2, outOfDate: false });
+    // Kept: nothing is tried again.
+    expect(vi.getTimerCount()).toBe(0);
+    marks.close();
+  });
+
+  it('stays out of date until a session takes the server’s record again', async () => {
+    vi.useFakeTimers();
+    const { state, open, unlock } = device();
+    const marks = await open();
+    marks.keepContacts(record(1));
+    await turns();
+    state.full = true;
+    marks.keepContacts(record(2));
+    await turns();
+    marks.close();
+    expect(vi.getTimerCount()).toBe(0);
+    state.full = false;
+    // A session opened offline writes a mark of its own, which says nothing of the record.
+    const offline = await open();
+    offline.raise(spaceId, shareId, 3);
+    await turns();
+    offline.close();
+    expect(await unlock()).toEqual({ version: 1, outOfDate: true });
+    // Online, the record it has is the newest after all, as after a restore: noted so.
+    const online = await open();
+    online.keepContacts(record(1));
+    await turns();
+    expect(await unlock()).toEqual({ version: 1, outOfDate: false });
+    online.close();
+  });
+
+  it('is out of date when the session closed before its turn to be written', async () => {
+    const { open, unlock } = device();
+    const marks = await open();
+    marks.keepContacts(record(1));
+    await expect.poll(unlock).toEqual({ version: 1, outOfDate: false });
+    marks.keepContacts(record(2));
+    marks.close();
+    await expect.poll(unlock).toEqual({ version: 1, outOfDate: true });
+    // As when the vault locked before the server answered a write.
+    const later = await open();
+    later.keepContacts(record(1));
+    await expect.poll(unlock).toEqual({ version: 1, outOfDate: false });
+    later.close();
+    later.keepContacts(record(2));
+    await expect.poll(unlock).toEqual({ version: 1, outOfDate: true });
+  });
+
+  it('is current where an app from before the note kept it, or kept a newer one since', async () => {
+    const { file, open, unlock } = device();
+    const before = await KeptMarks.open(file, who);
+    before.keepContacts(record(1));
+    await expect.poll(unlock).toEqual({ version: 1, outOfDate: false });
+    const marks = await open();
+    marks.keepContacts(record(1));
+    marks.close();
+    before.keepContacts(record(2));
+    await expect.poll(unlock).toEqual({ version: 2, outOfDate: false });
+    before.close();
+  });
+
+  it('is tried again where the device can note nothing, then left', async () => {
+    vi.useFakeTimers();
+    const file = browser().tab();
+    const { write } = file;
+    let writes = 0;
+    file.write = async (sealed) => {
+      if (++writes === 1) throw new Error('No room left');
+      await write(sealed);
+    };
+    const marks = await KeptMarks.open(file, who);
+    marks.keepContacts(record(1));
+    await vi.advanceTimersByTimeAsync(KEEP_CONTACTS_AGAIN_MS * 4);
+    expect(writes).toBe(2);
+    expect((await KeptMarks.open(file, who)).contactsMark?.version).toBe(1);
+    marks.close();
+  });
+
+  it('is out of date where the file it was in is damaged', async () => {
+    const { file, open, unlock } = device();
+    const marks = await open();
+    marks.keepContacts(record(1));
+    await expect.poll(unlock).toEqual({ version: 1, outOfDate: false });
+    marks.close();
+    await file.write(new Uint8Array(8));
+    expect(await unlock()).toEqual({ version: undefined, outOfDate: true });
+  });
 });
