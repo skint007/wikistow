@@ -483,6 +483,243 @@ describe('a draft session', () => {
     });
   });
 
+  // What the queue said between reading what the view opens on and its listening.
+  describe('what this device sent as the view opened (#1235)', () => {
+    const R0 = RevisionId.parse('r0');
+    const sent = RevisionId.parse('r-sent');
+    const recorded = (revisionId: RevisionId, basedOn: RevisionId) =>
+      ({ kind: 'recorded', revisionId, basedOn }) as const;
+    const landed = (revisionId: RevisionId, version: number, at = 1) =>
+      ({ kind: 'landed', revisionId, version, at }) as const;
+    const turns = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    /** A view that shows the page's change at `shown`, or, with none, the draft before it. */
+    function opening(shown: number | null, text = 'As it landed.') {
+      const s = session();
+      s.ports.shown = () => shown;
+      s.ports.landedDraft = async () => ({ payload: opened(text), region: OWNER_REGION });
+      return s;
+    }
+
+    it('goes on from its own change that landed before it listened', async () => {
+      const s = opening(5);
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], 1);
+      s.draft.open();
+      s.draft.noticeHead(sent);
+      type(s, 'Start. More.');
+      await s.draft.flush();
+      expect(s.draft.snapshot().status).toBe('saved');
+      expect(s.saves.map((save) => save.basedOn)).toEqual([sent]);
+    });
+
+    it('shows a change that landed after the draft it opened on was read', async () => {
+      const s = opening(null);
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
+      s.draft.open();
+      s.draft.noticeHead(sent);
+      await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
+      expect(s.draft.snapshot()).toMatchObject({ status: 'saved', markdown: 'As it landed.' });
+      type(s, 'As it landed. More.');
+      await s.draft.flush();
+      expect(s.saves.map((save) => save.basedOn)).toEqual([sent]);
+    });
+
+    it('meets it as a conflict once the person typed over the draft before it', async () => {
+      const s = opening(null);
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
+      type(s, 'Mine.');
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      expect(await s.draft.mergeVersions()).toMatchObject({ base: R0, theirs: sent });
+      expect(s.surface.text).toBe('Mine.');
+      expect(s.saves).toEqual([]);
+    });
+
+    it('meets it as a conflict where the person’s text was saved here while it was opened', async () => {
+      const s = opening(null);
+      let open = () => {};
+      const opens = new Promise<void>((resolve) => (open = resolve));
+      s.ports.landedDraft = async () => {
+        await opens;
+        return { payload: opened('As it landed.'), region: OWNER_REGION };
+      };
+      // Into this device's queue: on its base, as typed.
+      const save = s.ports.saveDraft.bind(s.ports);
+      s.ports.saveDraft = async (input) => ({ ...(await save(input)), revisionId: input.basedOn });
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
+      type(s, 'Mine, kept here.');
+      await s.draft.flush();
+      expect(s.draft.snapshot().status).toBe('saved');
+      open();
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      expect(s.surface.text).toBe('Mine, kept here.');
+      expect((await s.draft.mergeVersions())?.yours.markdown).toBe('Mine, kept here.');
+    });
+
+    it('meets it as a conflict where the person’s text was on its way here as it was heard', async () => {
+      const s = opening(null);
+      let store = () => {};
+      const stored = new Promise<void>((resolve) => (store = resolve));
+      const save = s.ports.saveDraft.bind(s.ports);
+      s.ports.saveDraft = async (input) => {
+        await stored;
+        return { ...(await save(input)), revisionId: input.basedOn };
+      };
+      const landing = Promise.withResolvers<void>();
+      s.ports.landedDraft = async () => {
+        await landing.promise;
+        return { payload: opened('As it landed.'), region: OWNER_REGION };
+      };
+      type(s, 'Mine, kept here.');
+      const saving = s.draft.flush();
+      await turns();
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
+      store();
+      await saving;
+      expect(s.draft.snapshot().status).toBe('saved');
+      landing.resolve();
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      expect(s.surface.text).toBe('Mine, kept here.');
+    });
+
+    it('shows it in a view whose cover was changed and saved before', async () => {
+      const s = opening(null);
+      s.draft.revise(() => ({ extensions: { 'wikistow.cover': { format: 1, emoji: '🌱' } } }));
+      await s.draft.flush();
+      const base = RevisionId.parse('r1');
+      s.draft.sentBefore([recorded(sent, base), landed(sent, 5)], null);
+      await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
+      expect(s.draft.snapshot().status).toBe('saved');
+    });
+
+    it('follows a publish’s draft it never heard land to the change that went on top', async () => {
+      const last = RevisionId.parse('r-last');
+      const s = opening(7);
+      s.draft.sentBefore([recorded(sent, R0), recorded(last, sent), landed(last, 7)], 1);
+      s.draft.noticeHead(last);
+      type(s, 'Start. More.');
+      await s.draft.flush();
+      expect(s.saves.map((save) => save.basedOn)).toEqual([last]);
+    });
+
+    it('takes a try heard of before it opened as its own, though its opening missed it', async () => {
+      const s = opening(null);
+      s.ports.queueHolds = async () => true;
+      s.draft.sentBefore([recorded(sent, R0)], null);
+      s.draft.noticeHead(sent);
+      await turns();
+      expect(s.draft.snapshot().status).not.toBe('conflict');
+    });
+
+    it('is still a conflict at another device’s save, on its own base or on top of what landed', async () => {
+      const theirs = RevisionId.parse('r-theirs');
+      // Landed on a draft this view doesn't build on, long before.
+      const s = opening(null);
+      s.draft.sentBefore([recorded(sent, RevisionId.parse('r-older')), landed(sent, 5)], null);
+      s.draft.noticeHead(theirs);
+      expect(s.draft.snapshot().status).toBe('conflict');
+      const on = opening(5);
+      on.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], 1);
+      on.draft.noticeHead(theirs);
+      expect(on.draft.snapshot().status).toBe('conflict');
+      expect(await on.draft.mergeVersions()).toMatchObject({ base: sent, theirs });
+    });
+
+    it('is a conflict where this device’s change landed on another’s save the view never saw', async () => {
+      const s = opening(null);
+      // Nothing waits any more, which the queue takes as held.
+      s.ports.queueHolds = async () => true;
+      let head: RevisionId = sent;
+      s.ports.serverHead = async () => head;
+      s.draft.sentBefore([recorded(sent, RevisionId.parse('r-theirs')), landed(sent, 5)], null);
+      // The page as loaded may be older than what the view opened on.
+      head = RevisionId.parse('r0');
+      s.draft.noticeHead(sent);
+      await turns();
+      expect(s.draft.snapshot().status).not.toBe('conflict');
+      head = sent;
+      s.draft.noticeHead(sent);
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+    });
+
+    it('is a conflict where the change it opened on was made after another landed, without its text', async () => {
+      // As a rename or a tick made on the draft before it, its landing not loaded yet.
+      const s = opening(9);
+      s.ports.queueHolds = async () => true;
+      s.ports.serverHead = async () => sent;
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5, 1)], 2);
+      s.draft.noticeHead(sent);
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      expect(await s.draft.mergeVersions()).toMatchObject({ base: R0, theirs: sent });
+    });
+
+    it('asks the server about a landing another replaced before it was opened', async () => {
+      const s = opening(null);
+      const last = RevisionId.parse('r-last');
+      s.ports.queueHolds = async () => true;
+      s.ports.serverHead = async () => last;
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
+      s.draft.own(last, sent);
+      s.draft.landed(last, 6);
+      // The page as loaded between the two.
+      s.draft.noticeHead(sent);
+      await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
+      expect(s.draft.snapshot().status).toBe('saved');
+    });
+
+    it('takes a change made on top of the one it opened on, both landed before it listened', async () => {
+      const last = RevisionId.parse('r-last');
+      const s = opening(5);
+      s.draft.sentBefore(
+        [recorded(sent, R0), landed(sent, 5, 1), recorded(last, sent), landed(last, 9, 2)],
+        1,
+      );
+      s.draft.noticeHead(last);
+      await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
+      expect(s.draft.snapshot().status).toBe('saved');
+    });
+
+    it('takes a change made on top of another window’s version of the one it opened on', async () => {
+      const last = RevisionId.parse('r-last');
+      const s = opening(5);
+      // Saved into by another window before it landed, so it is still being opened.
+      s.draft.sentBefore(
+        [recorded(sent, R0), landed(sent, 7, 1), recorded(last, sent), landed(last, 9, 2)],
+        1,
+      );
+      s.draft.noticeHead(last);
+      await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
+      type(s, 'As it landed. More.');
+      await s.draft.flush();
+      expect(s.saves.map((save) => save.basedOn)).toEqual([last]);
+    });
+
+    it('cuts the landed draft’s link table to its links, though the one before is still being read', async () => {
+      const reading = Promise.withResolvers<void>();
+      const s = session(
+        opened('[[Plan]]', { plan: 'p-plan' }),
+        undefined,
+        OWNER_REGION,
+        async (markdown) => {
+          if (markdown === '[[Plan]]') await reading.promise;
+          return placedWikilinks(markdown);
+        },
+      );
+      s.ports.shown = () => null;
+      s.ports.landedDraft = async () => ({
+        payload: opened('[[Work]]', { work: 'p-work', old: 'p-home' }),
+        region: OWNER_REGION,
+      });
+      s.draft.open();
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
+      await vi.waitFor(() => expect(s.surface.text).toBe('[[Work]]'));
+      reading.resolve();
+      await turns();
+      type(s, '[[Work]] more');
+      await s.draft.flush();
+      expect([...linkTableOf(s.saves[0]!.payload)]).toEqual([['work', 'p-work']]);
+    });
+  });
+
   describe('a page picked for an ambiguous link', () => {
     it('is shown, and sent with every save', async () => {
       const s = session(opened('[[Notes]]'));

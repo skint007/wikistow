@@ -371,8 +371,23 @@ export type QueueEvent =
   | { kind: 'changed'; spaceId: SpaceId; id: PageId | FolderId | SpaceId; putBack?: true }
   | { kind: 'sent'; spaceId: SpaceId }
   | { kind: 'discarded'; spaceId: SpaceId; pageId: PageId }
-  | { kind: 'recorded'; spaceId: SpaceId; pageId: PageId; revisionId: RevisionId }
-  | { kind: 'landed'; spaceId: SpaceId; pageId: PageId; revisionId: RevisionId };
+  /** A try about to go, told again before each request under its ID, on `basedOn`: null for a new page's. */
+  | {
+      kind: 'recorded';
+      spaceId: SpaceId;
+      pageId: PageId;
+      revisionId: RevisionId;
+      basedOn: RevisionId | null;
+    }
+  /** The page's change landed, as it stood at `version`: the entry made at `at`, whichever versions it had since. */
+  | {
+      kind: 'landed';
+      spaceId: SpaceId;
+      pageId: PageId;
+      revisionId: RevisionId;
+      version: number;
+      at: number;
+    };
 
 // How long after a change landed a save on its base still goes on top of it.
 const LANDING_MS = 10_000;
@@ -1287,7 +1302,10 @@ export class OfflineQueue {
   // Each page whose change landed and went: the draft that change was based
   // on, and the version that landed, so a save already on its way into it,
   // on that same base, goes on top of what landed.
-  readonly #landedOn = new Map<PageId, { base: RevisionId; landed: RevisionId; at: number }>();
+  readonly #landedOn = new Map<
+    PageId,
+    { base: RevisionId; landed: RevisionId; version: number; at: number }
+  >();
   #closed = false;
   // Aborted as the queue closes, which ends a wait for the rate limit.
   readonly #closing = new AbortController();
@@ -1797,7 +1815,8 @@ export class OfflineQueue {
     // Kept as sent under the caller's ID, as `lost` keeps one.
     if (save.revisionId && entry.sending?.revisionId === save.revisionId) {
       const { spaceId, pageId } = save.page;
-      this.#emit({ kind: 'recorded', spaceId, pageId, revisionId: save.revisionId });
+      const { basedOn } = entry;
+      this.#emit({ kind: 'recorded', spaceId, pageId, revisionId: save.revisionId, basedOn });
     }
     return entry.version;
   }
@@ -1886,11 +1905,18 @@ export class OfflineQueue {
     // leaves it (#1083). Read before anything is written.
     const publish = rebased || !before ? await this.#publish(page.pageId) : undefined;
     // The change the caller saw landed and went just now: this goes on top
-    // of it, if the caller hadn't heard yet and is still on its base.
+    // of it, if the caller hadn't heard yet and is still on its base. One the
+    // caller never saw, as another window's, isn't in its text: on its own
+    // base, this meets it as a conflict (#1235).
     const went = before || asBased ? undefined : this.#landedOn.get(page.pageId);
     if (!asBased) this.#landedOn.delete(page.pageId);
     const landed =
-      went?.base === basedOn && Date.now() - went.at < LANDING_MS ? went.landed : undefined;
+      went?.base === basedOn &&
+      seen !== null &&
+      seen >= went.version &&
+      Date.now() - went.at < LANDING_MS
+        ? went.landed
+        : undefined;
     // The person put theirs on top of the base it stopped on (Merge…, Save mine on top): settled.
     const settled = onTop && before?.failure?.kind === 'conflict' && before.basedOn === basedOn;
     const entry: QueuedPage = before
@@ -2011,7 +2037,7 @@ export class OfflineQueue {
       await this.#undoubt(entry, liveInDoubt);
       return entry;
     });
-    this.#emit({ kind: 'recorded', spaceId: page.spaceId, pageId: page.pageId, revisionId });
+    this.#emit({ kind: 'recorded', ...page, revisionId, basedOn });
     this.#emit({ kind: 'changed', spaceId: page.spaceId, id: page.pageId });
     return entry.version;
   }
@@ -3672,7 +3698,8 @@ export class OfflineQueue {
     // Published again meanwhile, of another version: the next round sends that one.
     if (recorded.draft?.version !== draft.version) return;
     const { revisionId } = recorded.sending;
-    this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
+    const { basedOn } = change;
+    this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId, basedOn });
     let asked = false;
     // Whether it may have landed, as for a page's change (`#sendPage`):
     // recorded before this round, then as each of its requests' answers says.
@@ -3975,6 +4002,7 @@ export class OfflineQueue {
       spaceId: entry.spaceId,
       pageId: entry.id,
       revisionId: attempt.revisionId,
+      basedOn: entry.basedOn,
     });
     // Whether it may have landed, as each of its requests' answers says
     // (`requestFailed`): a failure before or between them says nothing.
@@ -4245,7 +4273,10 @@ export class OfflineQueue {
         const at = Date.now();
         // Stopped, and put back should the change's removal fail (#1138).
         await this.#together([...orphan(stopping), { remove: [current] }]);
-        if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at });
+        if (base) {
+          const { revisionId: landed, version } = sent;
+          this.#landedOn.set(entry.id, { base, landed, version, at });
+        }
         return true;
       }
       // What was typed after grows from what landed, not from a session's
@@ -4285,6 +4316,8 @@ export class OfflineQueue {
         spaceId: entry.spaceId,
         pageId: entry.id,
         revisionId: sent.revisionId,
+        version: sent.version,
+        at: entry.at,
       });
     } else {
       this.#emit({ kind: 'sent', spaceId: entry.spaceId });

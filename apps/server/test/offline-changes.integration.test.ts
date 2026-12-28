@@ -6547,6 +6547,47 @@ describe('moves and publishes made offline', () => {
     });
   });
 
+  it('move a save onto a change that just landed only where the caller saw it (#1235)', async () => {
+    for (const saw of [true, false]) {
+      const { ctx, queue, page, head, based, payload } = await device();
+      const told: unknown[] = [];
+      queue.subscribe((event) => told.push(event));
+      const version = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('landed'),
+        seen: null,
+      });
+      expect(await queue.send(ctx)).toBe('sent');
+      const landed = await head();
+      expect(landed).not.toBe(based);
+      // Said with the draft it went on, and the version that landed.
+      expect(told).toContainEqual({
+        kind: 'recorded',
+        ...page,
+        revisionId: landed,
+        basedOn: based,
+      });
+      expect(told).toContainEqual({
+        kind: 'landed',
+        ...page,
+        revisionId: landed,
+        version,
+        at: expect.any(Number) as number,
+      });
+      // Another window, which hasn't heard, saves on the draft before it.
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('typed after'),
+        seen: saw ? version : null,
+      });
+      expect(await queue.entry(page.pageId)).toMatchObject({ basedOn: saw ? landed : based });
+    }
+  });
+
   it('never move a rename made from its base’s own text onto a change that just landed (#816)', async () => {
     const { ctx, queue, page, based, head, draft, payload } = await device();
     await queue.saveDraft({

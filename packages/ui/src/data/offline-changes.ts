@@ -121,9 +121,34 @@ export const pageChange = (
  * another: a version about to be sent, which they count as their own, and
  * one that landed, which they take as their base.
  */
-export type SentVersion = { kind: 'recorded' | 'landed'; pageId: PageId; revisionId: RevisionId };
+export type SentVersion = { pageId: PageId; revisionId: RevisionId } &
+  /** On which draft it goes; not said by an older app's tab. */
+  (
+    | { kind: 'recorded'; basedOn?: RevisionId | null | undefined }
+    /** The version of the page's change that landed, and which change it was (its `at`); not said by an older app's tab. */
+    | { kind: 'landed'; version?: number | undefined; at?: number | undefined }
+  );
 
 const sessions = new Set<(sent: SentVersion) => void>();
+
+// What the queue said of each page's versions while the vault has been open,
+// each once, in order: a draft view opened on what was read before some of it
+// takes it in as it starts to listen (`sentBefore`, #1235). A change
+// discarded takes its page's with it, as what lands for it after is no
+// view's own (#1125).
+const before = new Map<PageId, SentVersion[]>();
+
+/** What the queue said of `pageId`'s versions so far, in this tab or another. */
+export const sentBefore = (pageId: PageId): readonly SentVersion[] => before.get(pageId) ?? [];
+
+function tellSessions(sent: SentVersion) {
+  // The last said of each: an older app's tab, which says less, may have been first.
+  const told = (before.get(sent.pageId) ?? []).filter(
+    (each) => each.kind !== sent.kind || each.revisionId !== sent.revisionId,
+  );
+  before.set(sent.pageId, [...told, sent]);
+  for (const session of sessions) session(sent);
+}
 
 const pageChanges = new Set<(pageId: string) => void>();
 
@@ -152,10 +177,19 @@ const Told = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('sent'), spaceId: SpaceId }),
   z.object({ kind: z.literal('discarded'), spaceId: SpaceId, pageId: PageId }),
   z.object({
-    kind: z.enum(['recorded', 'landed']),
+    kind: z.literal('recorded'),
     spaceId: SpaceId,
     pageId: PageId,
     revisionId: RevisionId,
+    basedOn: RevisionId.nullable().optional(),
+  }),
+  z.object({
+    kind: z.literal('landed'),
+    spaceId: SpaceId,
+    pageId: PageId,
+    revisionId: RevisionId,
+    version: z.number().optional(),
+    at: z.number().optional(),
   }),
 ]);
 type Told = z.output<typeof Told>;
@@ -201,10 +235,7 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   // Even during its first load, which may have listed the queue before this.
   void invalidateAfresh(queryClient, queueQuery(ctx).queryKey);
   if (event.kind === 'saved') return;
-  if (event.kind === 'recorded') {
-    for (const session of sessions) session(event);
-    return;
-  }
+  if (event.kind === 'recorded') return tellSessions(event);
   if (event.kind === 'changed') {
     for (const listener of pageChanges) listener(event.id);
     void treeQueued(queryClient, treeQuery(ctx, event.spaceId).queryKey);
@@ -214,6 +245,7 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
     return;
   }
   if (event.kind === 'discarded') {
+    before.delete(event.pageId);
     // What was typed in it is gone: the index, which held it over the
     // page's version (`WaitingText`), lists the space again. Its tree and
     // the page load again for `changed`, told first.
@@ -232,7 +264,7 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
     return;
   }
   void contentChanged(queryClient, ctx, { spaceId: event.spaceId, pageId: event.pageId });
-  for (const session of sessions) session(event);
+  tellSessions(event);
   // A change made here was opened here: kept from now on with Pages I open.
   pageOpened(ctx, { spaceId: event.spaceId, pageId: event.pageId });
   keepChanged(ctx, { spaces: [event.spaceId] });
@@ -306,6 +338,7 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     return () => {
       stop();
       channel?.close();
+      before.clear();
     };
   }, [ctx, queue, queryClient]);
   useEffect(
