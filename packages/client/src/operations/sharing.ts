@@ -1021,8 +1021,8 @@ export async function planShareRotation(
     removing && removing.id !== self && sealedV && !ctx.trust.isEarlier(removing)
       ? envelopes.filter((e) => e.sealerId !== removing.id)
       : envelopes;
-  // A member at a changed key leaves the share: never for a follow that
-  // got no answer, or was refused for now (#1724).
+  // A member whose key counts as changed leaves the share: never for a
+  // follow that got no answer (#1724).
   const { people: directory } = await lookupDirectory(
     ctx,
     [...share.members.map((m) => m.identityId), ...envelopes.map((e) => e.sealerId)],
