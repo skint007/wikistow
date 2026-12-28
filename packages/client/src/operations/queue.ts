@@ -371,8 +371,22 @@ export type QueueEvent =
   | { kind: 'changed'; spaceId: SpaceId; id: PageId | FolderId | SpaceId; putBack?: true }
   | { kind: 'sent'; spaceId: SpaceId }
   | { kind: 'discarded'; spaceId: SpaceId; pageId: PageId }
-  | { kind: 'recorded'; spaceId: SpaceId; pageId: PageId; revisionId: RevisionId }
-  | { kind: 'landed'; spaceId: SpaceId; pageId: PageId; revisionId: RevisionId };
+  /** A try about to go, told again before each request under its ID, on `basedOn`: null for a new page's. */
+  | {
+      kind: 'recorded';
+      spaceId: SpaceId;
+      pageId: PageId;
+      revisionId: RevisionId;
+      basedOn: RevisionId | null;
+    }
+  /** The page's change landed, as it stood at `version`. */
+  | {
+      kind: 'landed';
+      spaceId: SpaceId;
+      pageId: PageId;
+      revisionId: RevisionId;
+      version: number;
+    };
 
 // How long after a change landed a save on its base still goes on top of it.
 const LANDING_MS = 10_000;
@@ -1797,7 +1811,8 @@ export class OfflineQueue {
     // Kept as sent under the caller's ID, as `lost` keeps one.
     if (save.revisionId && entry.sending?.revisionId === save.revisionId) {
       const { spaceId, pageId } = save.page;
-      this.#emit({ kind: 'recorded', spaceId, pageId, revisionId: save.revisionId });
+      const { basedOn } = entry;
+      this.#emit({ kind: 'recorded', spaceId, pageId, revisionId: save.revisionId, basedOn });
     }
     return entry.version;
   }
@@ -2011,7 +2026,7 @@ export class OfflineQueue {
       await this.#undoubt(entry, liveInDoubt);
       return entry;
     });
-    this.#emit({ kind: 'recorded', spaceId: page.spaceId, pageId: page.pageId, revisionId });
+    this.#emit({ kind: 'recorded', ...page, revisionId, basedOn });
     this.#emit({ kind: 'changed', spaceId: page.spaceId, id: page.pageId });
     return entry.version;
   }
@@ -3668,7 +3683,8 @@ export class OfflineQueue {
     // Published again meanwhile, of another version: the next round sends that one.
     if (recorded.draft?.version !== draft.version) return;
     const { revisionId } = recorded.sending;
-    this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
+    const { basedOn } = change;
+    this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId, basedOn });
     let asked = false;
     // Whether it may have landed, as for a page's change (`#sendPage`):
     // recorded before this round, then as each of its requests' answers says.
@@ -3971,6 +3987,7 @@ export class OfflineQueue {
       spaceId: entry.spaceId,
       pageId: entry.id,
       revisionId: attempt.revisionId,
+      basedOn: entry.basedOn,
     });
     // Whether it may have landed, as each of its requests' answers says
     // (`requestFailed`): a failure before or between them says nothing.
@@ -4281,6 +4298,7 @@ export class OfflineQueue {
         spaceId: entry.spaceId,
         pageId: entry.id,
         revisionId: sent.revisionId,
+        version: sent.version,
       });
     } else {
       this.#emit({ kind: 'sent', spaceId: entry.spaceId });

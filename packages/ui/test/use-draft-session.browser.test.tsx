@@ -1,0 +1,81 @@
+// A draft view hears what this device's queue said of its page before it
+// mounted, as what it opens on was read earlier (#1235): the hook's own
+// wiring. What the session makes of it is `draft-session.test.ts`'s.
+import {
+  newPayload,
+  OWNER_REGION,
+  PageId,
+  RevisionId,
+  SpaceId,
+  type ClientContext,
+} from '@wikistow/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, vi } from 'vite-plus/test';
+import type { DraftSession } from '../src/page/draft-session.ts';
+import { AppPluginsContext, type AppPlugins } from '../src/plugins/app-plugins.ts';
+
+vi.mock(import('@tanstack/react-router'), async (original) => ({
+  ...(await original()),
+  useBlocker: (() => {}) as never,
+}));
+vi.mock(import('../src/page/live/live-ports.ts'), () => ({
+  livePorts: (() => undefined) as never,
+}));
+vi.mock(import('../src/data/content-changed.ts'), () => ({
+  contentChanged: vi.fn(async () => {}),
+}));
+vi.mock(import('../src/data/keeper.ts'), () => ({
+  keepChanged: vi.fn(),
+  pageOpened: vi.fn(),
+}));
+
+const { followQueue } = await import('../src/data/offline-changes.ts');
+const { revisionQuery } = await import('../src/data/queries.ts');
+const { useDraftSession } = await import('../src/page/use-draft-session.ts');
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it('shows a change that landed after the draft it opens on was read, never as a conflict', async () => {
+  const ctx = { trust: { narrowed: 0 } } as unknown as ClientContext;
+  const page = { spaceId: SpaceId.parse('home'), pageId: PageId.parse('plan') };
+  const [base, sent] = [RevisionId.parse('r0'), RevisionId.parse('r-sent')];
+  const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const draft = (markdown: string) => newPayload({ title: 'Plan', markdown });
+  queryClient.setQueryData(revisionQuery(ctx, page, 'draft', sent).queryKey, {
+    opened: { kind: 'current', payload: draft('As it landed.') },
+    region: OWNER_REGION,
+  } as never);
+  // Another tab's change went and landed before this view mounts on the draft before it.
+  followQueue(queryClient, ctx, { kind: 'recorded', ...page, revisionId: sent, basedOn: base });
+  followQueue(queryClient, ctx, { kind: 'landed', ...page, revisionId: sent, version: 3 });
+  let session: DraftSession | null = null;
+  const surface = { current: null };
+  function View() {
+    session = useDraftSession({
+      ctx,
+      page,
+      base,
+      head: sent,
+      payload: draft('Before.'),
+      region: OWNER_REGION,
+      surface,
+    }).session;
+    return null;
+  }
+  const root = createRoot(document.createElement('div'));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <AppPluginsContext value={{ runtime: { editorSaved: () => {} } } as unknown as AppPlugins}>
+          <View />
+        </AppPluginsContext>
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(session!.snapshot()).toMatchObject({ status: 'saved', markdown: 'As it landed.' }),
+  );
+  act(() => root.unmount());
+});

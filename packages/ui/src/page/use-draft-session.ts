@@ -15,7 +15,13 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { contentChanged } from '../data/content-changed';
-import { onQueueChanged, onSent, pageWriter, queueChoices } from '../data/offline-changes';
+import {
+  onQueueChanged,
+  onSent,
+  pageWriter,
+  queueChoices,
+  sentBefore,
+} from '../data/offline-changes';
 import { pageQuery, queueOf, revisionQuery, treeQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { vaultStore } from '../vault/store';
@@ -83,14 +89,16 @@ export function useDraftSession({
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot);
 
   useEffect(() => {
-    session.open();
-    openDrafts.set(page.pageId, session);
-    // What this device's queue sends of the page is this session's own.
+    // What this device's queue sends of the page is this session's own: from
+    // now on, and since what this view opened on was read (#1235).
     const stop = onSent((sent) => {
       if (sent.pageId !== page.pageId) return;
-      if (sent.kind === 'recorded') session.own(sent.revisionId);
-      else session.landed(sent.revisionId);
+      if (sent.kind === 'recorded') session.own(sent.revisionId, sent.basedOn);
+      else session.landed(sent.revisionId, sent.version);
     });
+    session.sentBefore(sentBefore(page.pageId));
+    session.open();
+    openDrafts.set(page.pageId, session);
     const stopChanged = onQueueChanged((id) => {
       if (id === page.pageId) session.queueChanged();
     });
@@ -241,6 +249,7 @@ export function appPorts(
     inDoubt: (entry) => drafts.inDoubt(entry),
     markPutIn: (version, live) => drafts.markPutIn(version, live),
     seen: () => drafts.seen(),
+    shown: () => drafts.shown(),
     withdraw: (version) => drafts.withdraw(version),
     // Straight from the server: never the waiting change's base, nor a kept copy (#1155).
     serverHead: async () => (await pageOperations.loadPage(ctx, page.pageId)).heads.draftHead,

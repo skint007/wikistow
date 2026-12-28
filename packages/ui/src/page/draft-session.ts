@@ -161,6 +161,8 @@ export type DraftPorts = {
   markPutIn?(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's change waiting here this view last saved into or opened, if any. */
   seen?(): number | null;
+  /** The version of that change this view last saved into, opened, or merged with: what it shows holds it. */
+  shown?(): number | null;
   /** Withdraw the change at `version`, which a compared draft of the session holds. */
   withdraw?(version: number): Promise<boolean>;
   /** Drop a publish waiting here for the page (#331): whether there was one. */
@@ -339,6 +341,14 @@ export class DraftSession {
   // only while the queue still holds them (`queueHolds`), as one discarded
   // in flight lands as anyone else's save (#1155).
   readonly #queued = new Set<RevisionId>();
+  // The draft each of them goes on. The server takes one draft on top of
+  // another, so what landed on the draft this view builds on, through its
+  // own tries alone, is its only successor (`#behind`, #1235).
+  readonly #sentOn = new Map<RevisionId, RevisionId>();
+  // How many saves were asked for, so one made while a draft was opened is told from none.
+  #saves = 0;
+  // A draft that landed from here without this view's text in it, being opened to be shown.
+  #taking: RevisionId | null = null;
   // Each head noticed, counted, so a queue's answer about an older one
   // changes nothing, and the last, judged again as the queue changes.
   #noticed = 0;
@@ -668,6 +678,7 @@ export class DraftSession {
   }
 
   async #save(next: PagePayload) {
+    this.#saves++;
     this.#saving = true;
     let answered = () => {};
     this.#inFlight = new Promise((resolve) => (answered = resolve));
@@ -820,7 +831,7 @@ export class DraftSession {
       return;
     }
     // A save in flight may already be the head before its answer arrives.
-    if (!head || this.#known.has(head) || this.#saving) return;
+    if (!head || this.#known.has(head) || this.#saving || head === this.#taking) return;
     if (this.#queued.has(head) && this.#ports.queueHolds) {
       void this.#judgeQueued(head, noticed);
       return;
@@ -889,18 +900,119 @@ export class DraftSession {
   }
 
   /**
-   * `revisionId`, a version of this draft sent from this device's queue, is
-   * this session's own: the page's head naming it isn't a conflict.
+   * `revisionId`, a version of this draft sent from this device's queue on
+   * top of `basedOn`, is this session's own: the page's head naming it isn't
+   * a conflict.
    */
-  own(revisionId: RevisionId) {
+  own(revisionId: RevisionId, basedOn?: RevisionId | null) {
     this.#queued.add(revisionId);
+    if (basedOn) this.#sentOn.set(revisionId, basedOn);
+  }
+
+  /**
+   * What the queue said of the page before this session listened, in order
+   * (#1235): its tries are this session's own, and a landing counts where it
+   * went on top of the draft this view opened on. Any other says nothing of
+   * this view: another draft came between, or the view has it already.
+   */
+  sentBefore(
+    sent: readonly {
+      kind: 'recorded' | 'landed';
+      revisionId: RevisionId;
+      basedOn?: RevisionId | null | undefined;
+      version?: number | undefined;
+    }[],
+  ) {
+    for (const { kind, revisionId, basedOn } of sent) {
+      if (kind === 'recorded') this.own(revisionId, basedOn);
+    }
+    for (const { kind, revisionId, version } of sent) {
+      if (kind === 'landed' && version !== undefined && this.#behind(revisionId)) {
+        this.landed(revisionId, version);
+      }
+    }
+  }
+
+  // Whether `revisionId` went on top of the draft this view builds on, with only this device's tries between.
+  #behind(revisionId: RevisionId): boolean {
+    let at: RevisionId | undefined = revisionId;
+    for (let steps = 0; at !== undefined && steps <= this.#sentOn.size; steps++) {
+      at = this.#sentOn.get(at);
+      if (at === this.#base) return true;
+    }
+    return false;
+  }
+
+  // The page's change landed as `revisionId`, with text this view never
+  // showed: another window's, or one that went as this view opened on the
+  // draft before it. A view the person changed nothing in shows it. One
+  // they typed in meets it as a conflict, as its next save would otherwise
+  // go on top of text it lacks.
+  async #take(revisionId: RevisionId) {
+    // Its landing makes no head this view's own any more.
+    this.#queued.delete(revisionId);
+    if (this.#theirs) return;
+    if (!this.#behind(revisionId)) {
+      if (this.#lastHead === revisionId) this.noticeHead(revisionId);
+      return;
+    }
+    const epoch = this.#ports.epoch();
+    const base = this.#base;
+    // Text saved from here on, or on its way now, isn't in what landed: into
+    // this device's queue it goes on this base, and counts as saved.
+    const saves = this.#saves - Number(this.#saving);
+    this.#taking = revisionId;
+    const landed = await this.#ports.landedDraft?.(revisionId).catch(() => null);
+    // Another landed on top meanwhile, which is taken in its place.
+    if (this.#taking !== revisionId) return;
+    this.#taking = null;
+    if (!this.#live || this.#ports.epoch() !== epoch) return;
+    if (this.#participant || this.#theirs || this.#base !== base) return;
+    this.#pull();
+    // Typed, or saved, since the landing was heard.
+    const touched = this.#saving || this.#saves !== saves || !this.#asSaved();
+    if (!landed || touched || this.#autosave.isStopped()) return this.#conflictAt(revisionId);
+    this.#base = revisionId;
+    this.#known.add(revisionId);
+    this.#payload = landed.payload;
+    this.#tableRegion = landed.region;
+    // Its table is cut to what its links use before the next save, as one opened is.
+    this.#trimming = null;
+    this.#region = null;
+    this.#keptLive = null;
+    this.#putBack = null;
+    const { title, markdown, attachments } = landed.payload;
+    this.#content = { title, markdown, attachments };
+    this.#extensions = {};
+    this.#surface.current?.replace(markdown);
+    this.#set({ ...this.#content, links: this.#table(), status: 'saved' });
+    this.#joinTries = 0;
+    this.#joinSoon();
+  }
+
+  // Whether the view holds nothing its last save, or the draft it opened, lacks: a cover saved since counts as saved.
+  #asSaved(): boolean {
+    const text = ({ title, markdown, attachments, extensions }: PagePayload) =>
+      JSON.stringify([title, markdown, attachments, held(extensions)]);
+    return (
+      this.#autosave.unsaved() === null &&
+      !this.#unreported &&
+      text(this.#current()) === text(this.#payload)
+    );
   }
 
   /**
    * `revisionId`, sent from this device's queue, landed: the next save goes
-   * on top of it, as after one of this session's own, its region opened afresh.
+   * on top of it, as after one of this session's own, its region opened
+   * afresh. `version` is the page's change's as it went: one this view never
+   * showed isn't in its text (`#take`, #1235).
    */
-  landed(revisionId: RevisionId) {
+  landed(revisionId: RevisionId, version?: number) {
+    const shown = version === undefined ? undefined : this.#ports.shown?.();
+    const lacks = shown !== undefined && (shown === null || shown < version!);
+    if (lacks && revisionId !== this.#base && !this.#participant && !this.#settling) {
+      return void this.#take(revisionId);
+    }
     this.#known.add(revisionId);
     this.#base = revisionId;
     // What comes next grows from what landed, not from a session's base; a
@@ -1433,6 +1545,8 @@ export class DraftSession {
     if (this.#retiring && this.#picks.size > 0) {
       return void this.#retiring.then(() => this.#joinSoon());
     }
+    // Nor while a draft that landed from here is opened, to join from (`#take`).
+    if (this.#taking) return;
     if (!live.allowed() || this.#theirs || this.#autosave.isStopped()) return;
     if (this.#autosave.isSaving() || this.#uploads.size > 0) return;
     this.#joining = true;
