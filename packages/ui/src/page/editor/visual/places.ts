@@ -168,7 +168,8 @@ function* piecesOf(
   // The entity at `at`, which stands for one character.
   const entityAt = (at: number) => {
     ENTITY.lastIndex = at;
-    return isVerbatim(at) ? undefined : ENTITY.exec(shown)?.[0];
+    const entity = ENTITY.exec(shown)?.[0];
+    return entity && !isVerbatim(at) ? entity : undefined;
   };
   function* placeSpaces(until: number): Generator<Piece> {
     for (const { breaks, ...space } of spaces) {
