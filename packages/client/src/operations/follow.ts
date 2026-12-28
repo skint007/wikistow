@@ -18,8 +18,8 @@ const drop = (ctx: ClientContext, change: ContactsChange) => {
   ctx.contacts.pending = ctx.contacts.pending.filter((pending) => pending !== change);
 };
 
-// Whether a failure means only that the chain doesn't check out (or can't
-// be fetched), which leaves the key a key change.
+// Whether a failure is the chain's, which doesn't check out, or a request's:
+// the key stays a key change, unless the request got no answer (`followOne`).
 const notFollowed = (error: unknown) => error instanceof CryptoError || error instanceof ApiError;
 
 /**
