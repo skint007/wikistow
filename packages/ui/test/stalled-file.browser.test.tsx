@@ -1,7 +1,7 @@
 // A file on its way that stops moving, or whose vault locks, is given up, so
 // the tab's turn at keeping pages or sending changes goes back (#1700).
 import { ApiError } from '@wikistow/client/api';
-import { pageRoutes } from '@wikistow/contracts';
+import { pageRoutes, publicLinkRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
@@ -51,10 +51,16 @@ function uploads() {
     response: ArrayBuffer | null = null;
     responseType = '';
     aborted = false;
-    open() {}
-    setRequestHeader() {}
+    asked = '';
+    headers = new Headers();
+    open(method: string, url: string) {
+      this.asked = `${method} ${url}`;
+    }
+    setRequestHeader(name: string, value: string) {
+      this.headers.set(name, value);
+    }
     getAllResponseHeaders() {
-      return 'content-type: application/json\r\n';
+      return 'content-type: application/json\r\nretry-after: 40\r\n';
     }
     send() {
       sent.push(this);
@@ -148,13 +154,41 @@ it('answers an upload as fetch does: its result, a refusal, or no answer', async
   const refused = upload().catch((e: unknown) => e);
   await vi.waitFor(() => expect(sent).toHaveLength(1));
   sent[0]!.answers(413, { error: { code: 'payload-too-large', message: 'Too large' } });
-  expect(await refused).toMatchObject({ status: 413, code: 'payload-too-large' });
+  expect(await refused).toMatchObject({
+    status: 413,
+    code: 'payload-too-large',
+    retryAfterSeconds: 40,
+  });
+  expect(sent[0]!.asked).toBe('PUT /api/pages/seed/blobs');
+  expect(sent[0]!.headers.get('content-type')).toBe('application/octet-stream');
   expect(connection.get().online).toBe(true);
   const failed = upload().catch((e: unknown) => e);
   await vi.waitFor(() => expect(sent).toHaveLength(2));
   sent[1]!.fails();
   expect(await failed).toMatchObject(given);
   expect(connection.get().online).toBe(false);
+});
+
+it('takes an answer no Response can hold, as a proxy’s status of 999, for none', async () => {
+  const sent = uploads();
+  const file = upload().catch((e: unknown) => e);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  sent[0]!.answers(999, {});
+  expect(await file).toMatchObject(given);
+});
+
+it('lets a public copy’s files go on as the vault locks', async () => {
+  const sent = uploads();
+  const path = publicLinkRoutes.FILE_UPLOAD_PATH.replace(':copyId', 'copy').replace(
+    ':attachmentId',
+    'file',
+  );
+  const file = api.upload(path, new Uint8Array(3), publicLinkRoutes.FileUploadResult);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  vaultStore.lock();
+  expect(sent[0]!.aborted).toBe(false);
+  sent[0]!.answers(200, { ok: true });
+  expect(await file).toEqual({ ok: true });
 });
 
 it('gives up an upload once the app goes offline, as any write', async () => {

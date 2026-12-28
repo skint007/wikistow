@@ -212,6 +212,8 @@ export function sendWatched(url: string, init: RequestInit, moved: () => void): 
     });
     request.addEventListener('load', () => {
       over();
+      // One `Response` won't take, as a proxy's status of 999, is no answer.
+      if (request.status > 599) return reject(new TypeError('Failed to fetch'));
       const headers = new Headers();
       for (const line of request.getAllResponseHeaders().split('\r\n')) {
         const colon = line.indexOf(':');

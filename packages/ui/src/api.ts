@@ -44,6 +44,7 @@ const BEFORE_VAULT = new Set<string>([
 // The keys check before an unlock (section 4.6), by prefix: its path names the person.
 const BEFORE_VAULT_PREFIX = '/api/identities/';
 const BLOBS = pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', '');
+const PAGE_BLOBS = new RegExp(`^${pageRoutes.BLOB_UPLOAD_PATH.replace(':pageId', '[^/]+')}$`);
 // Reads a person asks for as they act, sent as POST so that what they carry
 // (an invitation's token, an email) stays out of the address: they wait as
 // reads do, but while offline ask the server first, as a write does.
@@ -71,8 +72,9 @@ connection.subscribe(() => {
   writes.clear();
 });
 
-// Files on their way, given up as the vault locks: nobody is left to open or
-// send them, and the browser's other tabs wait for the turn (#1700).
+// Pages' files on their way, given up as the vault locks: nobody is left to
+// open or send them, and the browser's other tabs wait for the turn (#1700).
+// Not a public copy's, which are ready before the first goes, and finish.
 let files = new AbortController();
 vaultStore.subscribe(() => {
   if (vaultStore.get().status !== 'locked') return;
@@ -82,7 +84,7 @@ vaultStore.subscribe(() => {
 
 /**
  * `fetch`, giving up on a read with no answer in time, on a write once
- * offline, and on a file that stops moving or whose vault locks. `told`
+ * offline, and on a file that stops moving or a page's as the vault locks. `told`
  * hears whether the server answered (`fetchWithin`).
  */
 async function withDeadline(
@@ -95,6 +97,7 @@ async function withDeadline(
   // Bytes, as only a file's upload sends (`ApiClient.upload`).
   const uploading = init.body instanceof Uint8Array;
   const file = uploading || path.startsWith(BLOBS);
+  const locks = path.startsWith(BLOBS) || (uploading && PAGE_BLOBS.test(path));
   // The desktop app takes an upload whole and sends it on itself, so its page
   // can't tell whether one moves.
   const watching = uploading && !desktop;
@@ -110,7 +113,7 @@ async function withDeadline(
   // The desktop app sends the request on itself, and isn't told when a page
   // gives one up: this says how long the page waits.
   let sent = init;
-  if (file) {
+  if (locks) {
     const { signal } = files;
     sent = { ...init, signal: init.signal ? AbortSignal.any([init.signal, signal]) : signal };
   }

@@ -1,6 +1,7 @@
 // The web's keeper (`data/keeper.ts`): which spaces and pages each run is
 // asked to keep. What a run keeps is `packages/client/test/kept.test.ts`'s.
 import { keptOperations, type ClientContext, type PageId, type SpaceId } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { keepChanged, pageOpened } from '../src/data/keeper';
 import { TurnLost } from '../src/data/kept-store';
@@ -71,4 +72,40 @@ it('keeps a page opened that couldn’t be marked so for now with the next run (
   pageOpened(ctx, ref);
   await vi.advanceTimersByTimeAsync(GATHERED);
   expect(runs).toEqual([{ spaces: [], opened: [ref] }]);
+});
+
+it('asks for no more files in a run once three got no answer, and again in the next (#1700)', async () => {
+  const asked: string[] = [];
+  const kept: string[][] = [];
+  const wanted = ['a', 'gone', 'b', 'c', 'd', 'e'];
+  // As the keeper does: each image once, a page kept without one that fails.
+  vi.spyOn(keptOperations, 'keep').mockImplementation(async (_ctx, { source }) => {
+    const got: string[] = [];
+    for (const hash of wanted) {
+      await source!.blob(hash).then(
+        () => got.push(hash),
+        () => {},
+      );
+    }
+    kept.push(got);
+  });
+  let stalled = true;
+  const download = async (path: string) => {
+    const hash = path.split('/').at(-1)!;
+    asked.push(hash);
+    if (hash === 'gone') throw new ApiError(404, 'not-found', 'Not found');
+    if (stalled) throw new ApiError(0, 'network', 'No answer');
+    return new Uint8Array(1);
+  };
+  const ctx = { api: { download }, keptContent: { closed: false } } as unknown as ClientContext;
+  keepChanged(ctx);
+  await vi.advanceTimersByTimeAsync(GATHERED);
+  // One the server says is gone is an answer.
+  expect(asked).toEqual(['a', 'gone', 'b', 'c']);
+  asked.length = 0;
+  stalled = false;
+  keepChanged(ctx);
+  await vi.advanceTimersByTimeAsync(GATHERED);
+  expect(asked).toEqual(wanted);
+  expect(kept).toEqual([[], ['a', 'b', 'c', 'd', 'e']]);
 });
