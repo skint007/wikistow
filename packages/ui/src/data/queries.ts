@@ -311,13 +311,18 @@ const dialogsFirst = (query: Query) =>
   query.queryKey[3] === DIALOG && query.state.data === undefined;
 
 /**
- * Start a dialog's first load of its links again as the tab is back in
- * view: it heard of no change while hidden (`useTreeChanges`), and the load
- * on focus, which refreshes every other query, joins a first one (#1587).
+ * Start a dialog's load of its links again, if one is under way, as the tab
+ * is back in view: it heard of no change while hidden (`useTreeChanges`),
+ * and the load on focus, which refreshes the rest, joins it (#1587).
  */
 export async function dialogLinksAfresh(queryClient: QueryClient) {
-  const loading = { queryKey: [PLAIN, 'public-links'], predicate: dialogsFirst };
-  await queryClient.cancelQueries(loading);
+  const loading = {
+    queryKey: [PLAIN, 'public-links'],
+    predicate: (query: Query) =>
+      dialogsFirst(query) ||
+      (query.queryKey[3] === DIALOG && query.state.fetchStatus === 'fetching'),
+  };
+  await queryClient.cancelQueries({ ...loading, predicate: dialogsFirst });
   await queryClient.invalidateQueries(loading);
 }
 

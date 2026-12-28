@@ -154,26 +154,47 @@ it('offers no link from its first list when the link changed before that came', 
   await pollActing(() => !!button('Turn on public link')).toBe(true);
 });
 
-it('offers no link from its first list when the tab was out of view before that came (#1587)', async () => {
-  function Listening() {
-    useTreeChanges(ctx);
-    return null;
-  }
-  await open(undefined, <Listening />);
-  await pollActing(() => fake.asked.length).toBe(1);
-  // Turned off elsewhere while the change stream is stopped.
-  const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
-  seen.mockReturnValue('visible');
-  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
-  seen.mockRestore();
-  await pollActing(() => fake.asked.length).toBe(2);
-  await act(async () => fake.asked[0]!.answer(ON));
-  expect(address()).toBeUndefined();
-  expect(said()).toContain('Checking for a public link…');
-  await reply(1, (request) => request.answer([]));
-  await pollActing(() => !!button('Turn on public link')).toBe(true);
-});
+it.each([
+  ['its first list', false],
+  // Asked for as the tab was back in view once already.
+  ['a list still loading', true],
+])(
+  'offers no link from %s when the tab was out of view before that came (#1587)',
+  async (_what, shown) => {
+    function Listening() {
+      useTreeChanges(ctx);
+      return null;
+    }
+    const away = async () => {
+      const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      const change = () =>
+        void document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      await act(async () => change());
+      // Turned off elsewhere while the change stream is stopped.
+      seen.mockReturnValue('visible');
+      await act(async () => change());
+      seen.mockRestore();
+    };
+    await open(undefined, <Listening />);
+    if (shown) {
+      await reply(0, (request) => request.answer(ON));
+      await pollActing(address).toBe('https://wiki.test/p/abc');
+      await act(() => {
+        void queryClient.refetchQueries({ queryKey: LINKS });
+        return Promise.resolve();
+      });
+    }
+    const old = shown ? 1 : 0;
+    await pollActing(() => fake.asked.length).toBe(old + 1);
+    await away();
+    await pollActing(() => fake.asked.length).toBe(old + 2);
+    await act(async () => fake.asked[old]!.answer(ON));
+    expect(address()).toBeUndefined();
+    expect(said()).toContain('Checking for a public link…');
+    await reply(old + 1, (request) => request.answer([]));
+    await pollActing(() => !!button('Turn on public link')).toBe(true);
+  },
+);
 
 it('asks whether the server is back before it tries again', async () => {
   await open([]);
