@@ -316,6 +316,8 @@
     "passphrase": {
       "state": "Suas chaves e sua chave de recuperação continuam as mesmas",
       "locked": "Desbloqueie seu cofre primeiro. Se você perdeu sua frase secreta, use sua chave de recuperação.",
+      "lockedChanged": "Sua frase secreta foi alterada. Desbloqueie com a nova.",
+      "lockedUnknown": "O servidor não respondeu, então o WikiStow não sabe se sua frase secreta mudou. Tente a nova e depois a antiga.",
       "note": "Isso faz você sair nos seus outros dispositivos. Um dispositivo offline ainda abre com sua frase secreta antiga até voltar a ficar online.",
       "noteRemembered": "Isso faz você sair nos seus outros dispositivos. Este navegador deixa de lembrar seu desbloqueio. Um dispositivo offline ainda abre com sua frase secreta antiga até voltar a ficar online.",
       "submit": "Alterar frase secreta",

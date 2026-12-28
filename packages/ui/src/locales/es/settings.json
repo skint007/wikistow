@@ -316,6 +316,8 @@
     "passphrase": {
       "state": "Tus claves y tu clave de recuperación no cambian",
       "locked": "Desbloquea primero tu bóveda. Si perdiste tu frase de contraseña, usa tu clave de recuperación.",
+      "lockedChanged": "Tu frase de contraseña ha cambiado. Desbloquea con la nueva.",
+      "lockedUnknown": "El servidor no respondió, así que WikiStow no puede saber si tu frase de contraseña cambió. Prueba la nueva y luego la anterior.",
       "note": "Esto cierra tu sesión en tus otros dispositivos. Un dispositivo sin conexión se sigue abriendo con tu frase de contraseña anterior hasta que vuelva a estar en línea.",
       "noteRemembered": "Esto cierra tu sesión en tus otros dispositivos. Este navegador deja de recordar tu desbloqueo. Un dispositivo sin conexión se sigue abriendo con tu frase de contraseña anterior hasta que vuelva a estar en línea.",
       "submit": "Cambiar la frase de contraseña",

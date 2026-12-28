@@ -41,7 +41,7 @@ export function idleTooLong(): boolean {
 
 // Someone using the app: a hidden tab or minimized window gets none of these,
 // so it counts as idle.
-const ACTIVITY = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'];
+export const ACTIVITY = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart', 'scroll'];
 
 /**
  * Lock the vault once the chosen delay has passed with no activity in any of

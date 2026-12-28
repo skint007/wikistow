@@ -42,7 +42,9 @@
     "signOutWarning_other": "{{count}} changes you made offline haven’t been saved yet. Signing out deletes them.",
     "signOutUnsaved": "Your latest changes couldn’t be saved in time. Sign out anyway and lose them?",
     "signOutOtherTab": "Another tab may have changes that aren’t saved yet. Sign out anyway and lose them?",
-    "signOutUnknown": "Couldn’t check whether all the changes you made offline have been saved. Signing out deletes any that haven’t."
+    "signOutUnknown": "Couldn’t check whether all the changes you made offline have been saved. Signing out deletes any that haven’t.",
+    "signOutPassphraseChanged": "Your passphrase is changed. Once you’ve signed in again, unlock with the new one.",
+    "signOutPassphraseUnknown": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Once you’ve signed in again, try the new one, then the old one."
   },
   "update": {
     "available": "Update available",

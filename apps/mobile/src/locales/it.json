@@ -33,6 +33,8 @@
     "retry": "Riprova",
     "signOut": "Esci",
     "notSentWarning": "Le modifiche fatte offline non sono ancora state salvate. Uscire le elimina.",
+    "signOutPassphraseChanged": "La passphrase è cambiata. Quando accedi di nuovo, sblocca con quella nuova.",
+    "signOutPassphraseUnknown": "Il server non ha risposto, quindi WikiStow non sa se la passphrase è cambiata. Quando accedi di nuovo, prova quella nuova, poi quella vecchia.",
     "signingOut": "Uscita in corso…",
     "offlineKept": "Impossibile raggiungere {{server}}. Puoi sbloccare con ciò che questo telefono ha conservato.",
     "notReady": "Questo telefono non è riuscito a preparare la memoria per il tuo account. Libera un po’ di spazio, poi riprova.",

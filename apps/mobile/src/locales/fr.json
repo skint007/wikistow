@@ -33,6 +33,8 @@
     "retry": "Réessayer",
     "signOut": "Se déconnecter",
     "notSentWarning": "Des modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime.",
+    "signOutPassphraseChanged": "Votre phrase secrète est changée. Quand vous vous reconnecterez, déverrouillez avec la nouvelle.",
+    "signOutPassphraseUnknown": "Le serveur n’a pas répondu, WikiStow ne peut donc pas savoir si votre phrase secrète a changé. Quand vous vous reconnecterez, essayez la nouvelle, puis l’ancienne.",
     "signingOut": "Déconnexion…",
     "offlineKept": "Impossible de joindre {{server}}. Vous pouvez déverrouiller avec ce que ce téléphone a conservé.",
     "notReady": "Ce téléphone n’a pas pu préparer son stockage pour votre compte. Libérez de l’espace, puis réessayez.",

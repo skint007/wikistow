@@ -33,6 +33,8 @@
     "retry": "Intentar de nuevo",
     "signOut": "Cerrar sesión",
     "notSentWarning": "Los cambios que hiciste sin conexión aún no se han guardado. Cerrar sesión los borra.",
+    "signOutPassphraseChanged": "Tu frase de contraseña ha cambiado. Cuando vuelvas a iniciar sesión, desbloquea con la nueva.",
+    "signOutPassphraseUnknown": "El servidor no respondió, así que WikiStow no puede saber si tu frase de contraseña cambió. Cuando vuelvas a iniciar sesión, prueba la nueva y luego la anterior.",
     "signingOut": "Cerrando sesión…",
     "offlineKept": "No se pudo conectar con {{server}}. Puedes desbloquear con lo que guardó este teléfono.",
     "notReady": "Este teléfono no pudo preparar su almacenamiento para tu cuenta. Libera algo de espacio y vuelve a intentarlo.",

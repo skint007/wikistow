@@ -16,6 +16,7 @@ import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { forgetKept } from '../src/data/kept-store.ts';
 import { useSignOut } from '../src/shell/rail.tsx';
 import { lockedForSignOut, signedOutElsewhere, whileOpening } from '../src/vault/other-tabs.ts';
+import { passphraseOutcome } from '../src/vault/passphrase-outcome.ts';
 import { vaultStore } from '../src/vault/store.ts';
 
 // A stand-in session holds nothing to close.
@@ -181,6 +182,27 @@ it.each([
   await expect.poll(() => container.textContent).toContain('Signed out');
   expect(ask).toHaveBeenCalledTimes(2);
   expect(sent).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['unknown', 'can’t tell whether your passphrase changed'],
+  ['changed', 'unlock with the new one'],
+] as const)('says a passphrase change nobody saw end: %s (#1323)', async (outcome, words) => {
+  const { container, press, sent } = await mount();
+  open();
+  passphraseOutcome.landed('sam', outcome);
+  const answers = [false, true];
+  const ask = vi.spyOn(window, 'confirm').mockImplementation(() => answers.shift()!);
+  await press();
+  await expect.poll(() => ask.mock.calls.length).toBe(1);
+  expect(ask.mock.calls[0]![0]).toContain(words);
+  expect(sent).not.toHaveBeenCalled();
+  // Kept for the lock, or the next try.
+  expect(passphraseOutcome.get('sam')).toBe(outcome);
+  await press();
+  await expect.poll(() => container.textContent).toContain('Signed out');
+  // Told, and gone with the session.
+  expect(passphraseOutcome.get('sam')).toBeNull();
 });
 
 it('asks nothing about a tab that closed before it answered', async () => {

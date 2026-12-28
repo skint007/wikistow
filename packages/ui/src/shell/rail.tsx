@@ -64,6 +64,7 @@ import { isApple } from './search-model';
 import { SpaceIcon } from './space-look';
 import { RowMenu } from './tree-menus';
 import { lockOtherTabs, otherTabsOpen } from '../vault/other-tabs';
+import { passphraseOutcome } from '../vault/passphrase-outcome';
 import { useVault, vaultStore, type LockLimit, type VaultState } from '../vault/store';
 import { takeHeldSearch } from './search-link';
 import { ErrorLine } from '@/components/use-action';
@@ -600,7 +601,8 @@ const SAVE_AT_MOST_MS = 5_000;
  * `whileSigningOut`'s.
  *
  * The browser's other tabs save and lock before that, as what they haven't
- * saved goes too (#1672), and it asks about one that doesn't. A no there
+ * saved goes too (#1672), and it asks about one that doesn't. A passphrase
+ * change whose outcome nobody has seen is said in the last question (#1323). A no there
  * leaves those that did locked. They go first, with the mark standing for as
  * long as they may take, so what is typed here meanwhile is saved after.
  */
@@ -628,7 +630,18 @@ async function lockToSignOut(mark: SigningOutMark, limit?: LockLimit): Promise<b
           return false;
         }
         const waiting = await changesNotSent();
-        return !waiting || window.confirm(signOutWarning(waiting.count));
+        const now = vaultStore.get();
+        const changed = now.status === 'unlocked' && passphraseOutcome.get(now.vault.accountId);
+        const said = [
+          waiting && signOutWarning(waiting.count),
+          changed &&
+            shellText(
+              changed === 'changed'
+                ? 'account.signOutPassphraseChanged'
+                : 'account.signOutPassphraseUnknown',
+            ),
+        ].filter(Boolean);
+        return said.length === 0 || window.confirm(said.join('\n\n'));
       },
     });
     if (!again) return locked;
@@ -679,6 +692,7 @@ export function useSignOut() {
       await desktop?.signedOut();
       // Everything kept for offline goes with the session (ADR 0009, decision 10).
       await forgetKept();
+      passphraseOutcome.settled();
       await leave();
     });
   }, [leave]);
@@ -690,6 +704,7 @@ export function useSignOut() {
       if (!(await lockToSignOut(mark, { ms: SAVE_AT_MOST_MS, question }))) return;
       await desktop?.signOutHere();
       await forgetKept();
+      passphraseOutcome.settled();
       setFailed(null);
       // Sign-in asks for a server again, not the one forgotten.
       queryClient.setQueryData(desktopServerQuery.queryKey, null);

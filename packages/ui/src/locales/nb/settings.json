@@ -312,6 +312,8 @@
     "passphrase": {
       "state": "Nøklene dine og gjenopprettingsnøkkelen er de samme",
       "locked": "Lås opp hvelvet først. Har du mistet passordfrasen, bruker du gjenopprettingsnøkkelen.",
+      "lockedChanged": "Passordfrasen er endret. Lås opp med den nye.",
+      "lockedUnknown": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Prøv den nye, så den gamle.",
       "note": "Dette logger deg av på de andre enhetene dine. En enhet som er frakoblet, åpnes fortsatt med den gamle passordfrasen til den er på nett igjen.",
       "noteRemembered": "Dette logger deg av på de andre enhetene dine. Denne nettleseren slutter å huske opplåsingen. En enhet som er frakoblet, åpnes fortsatt med den gamle passordfrasen til den er på nett igjen.",
       "submit": "Endre passordfrase",

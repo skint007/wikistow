@@ -316,6 +316,8 @@
     "passphrase": {
       "state": "Vos clés et votre clé de récupération restent les mêmes",
       "locked": "Déverrouillez d’abord votre coffre. Si vous avez perdu votre phrase secrète, utilisez votre clé de récupération.",
+      "lockedChanged": "Votre phrase secrète est changée. Déverrouillez avec la nouvelle.",
+      "lockedUnknown": "Le serveur n’a pas répondu, WikiStow ne peut donc pas savoir si votre phrase secrète a changé. Essayez la nouvelle, puis l’ancienne.",
       "note": "Cela vous déconnecte sur vos autres appareils. Un appareil hors ligne s’ouvre encore avec votre ancienne phrase secrète jusqu’à ce qu’il soit de nouveau en ligne.",
       "noteRemembered": "Cela vous déconnecte sur vos autres appareils. Ce navigateur cesse de mémoriser votre déverrouillage. Un appareil hors ligne s’ouvre encore avec votre ancienne phrase secrète jusqu’à ce qu’il soit de nouveau en ligne.",
       "submit": "Modifier la phrase secrète",

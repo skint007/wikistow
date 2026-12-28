@@ -33,6 +33,8 @@
     "retry": "Tentar de novo",
     "signOut": "Sair",
     "notSentWarning": "Alterações feitas offline ainda não foram salvas. Sair vai apagá-las.",
+    "signOutPassphraseChanged": "Sua frase secreta foi alterada. Quando entrar de novo, desbloqueie com a nova.",
+    "signOutPassphraseUnknown": "O servidor não respondeu, então o WikiStow não sabe se sua frase secreta mudou. Quando entrar de novo, tente a nova e depois a antiga.",
     "signingOut": "Saindo…",
     "offlineKept": "Não foi possível conectar a {{server}}. Você pode desbloquear com o que este telefone guardou.",
     "notReady": "Este telefone não conseguiu preparar o armazenamento para sua conta. Libere espaço e tente de novo.",

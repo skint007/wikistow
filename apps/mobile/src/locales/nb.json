@@ -33,6 +33,8 @@
     "retry": "Prøv igjen",
     "signOut": "Logg av",
     "notSentWarning": "Endringer du gjorde frakoblet er ikke lagret ennå. Hvis du logger av, slettes de.",
+    "signOutPassphraseChanged": "Passordfrasen er endret. Når du har logget på igjen, låser du opp med den nye.",
+    "signOutPassphraseUnknown": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Når du har logget på igjen, prøver du den nye, så den gamle.",
     "signingOut": "Logger av…",
     "offlineKept": "Fikk ikke kontakt med {{server}}. Du kan låse opp med det denne telefonen har lagret.",
     "notReady": "Denne telefonen fikk ikke gjort lagringen klar for kontoen din. Frigjør litt plass, og prøv igjen.",

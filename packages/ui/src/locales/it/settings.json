@@ -316,6 +316,8 @@
     "passphrase": {
       "state": "Le tue chiavi e la chiave di recupero restano le stesse",
       "locked": "Prima sblocca la cassaforte. Se hai perso la passphrase, usa la chiave di recupero.",
+      "lockedChanged": "La passphrase è cambiata. Sblocca con quella nuova.",
+      "lockedUnknown": "Il server non ha risposto, quindi WikiStow non sa se la passphrase è cambiata. Prova quella nuova, poi quella vecchia.",
       "note": "Questo ti disconnette sugli altri dispositivi. Un dispositivo offline si apre ancora con la vecchia passphrase finché non torna online.",
       "noteRemembered": "Questo ti disconnette sugli altri dispositivi. Questo browser smette di ricordare lo sblocco. Un dispositivo offline si apre ancora con la vecchia passphrase finché non torna online.",
       "submit": "Cambia passphrase",

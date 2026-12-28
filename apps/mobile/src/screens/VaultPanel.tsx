@@ -6,6 +6,7 @@ import type {
   replaceKeysOperations,
   UnlockedVault,
 } from '@wikistow/client';
+import { useIsFocused } from '@react-navigation/native';
 import { ApiError } from '@wikistow/client/api';
 import { groupsTyped, pickGroups, recoveryGroups } from '@wikistow/client/recovery-groups';
 import { vaultRoutes } from '@wikistow/contracts';
@@ -79,7 +80,7 @@ import { askToDrop } from './ask-to-drop';
 import { keepEditsBeforeLock, settleEdits, type Wanted } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
 import { Hint, Notice as NoticeLine, SwitchRow } from './settings-parts';
-import { onActivity } from '../activity';
+import { noteActivity, onActivity } from '../activity';
 import { finishLanded, HeldRotation, sameKeyring, type RotationOutcome } from '../replace-keys';
 
 type PreparedRotation = replaceKeysOperations.PreparedRotation;
@@ -1121,6 +1122,7 @@ export function VaultPanel({
       // Said on the open card, as the settings' change says it: with the
       // remembered key forgotten, that this phone no longer unlocks with it.
       setState({ kind: 'open', remembered: false, busy: false, said: outcome });
+      changes.current?.keep(outcome, 'seen');
       return null;
     }
     // It may have landed: still on this vault's new passphrase, to send again.
@@ -1138,6 +1140,8 @@ export function VaultPanel({
     const { open, outcome } = result;
     if (unlocked.current === open) {
       setState((now) => (now.kind === 'open' ? { ...now, said: outcome } : now));
+      const known = outcome === 'changed' || outcome === 'changedForgot';
+      changes.current?.keep(outcome, known ? 'seen' : 'later');
       setLanded((count) => count + 1);
     }
     return null;
@@ -1303,6 +1307,8 @@ export function VaultPanel({
       // changes: that one locks.
       const wanted = () => !gone.current && changes.current === owner;
       const go = await settle(wanted).catch(() => false);
+      // Or one that ended before, which the person may not have seen (#1323).
+      const came = outcome ?? owner.unseen();
       if (!wanted()) {
         held.release();
         return unlocked.current === null;
@@ -1312,13 +1318,13 @@ export function VaultPanel({
         return false;
       }
       const notice: Notice | undefined =
-        outcome === 'changed' || outcome === 'changedForgot'
+        came === 'changed' || came === 'changedForgot'
           ? 'lockedChanged'
-          : outcome === 'unknown' || outcome === 'unknownForgot'
+          : came === 'unknown' || came === 'unknownForgot'
             ? 'lockedUnknown'
-            : outcome === 'replaced'
+            : came === 'replaced'
               ? 'lockedReplaced'
-              : outcome === 'replaceUnknown'
+              : came === 'replaceUnknown'
                 ? 'lockedReplaceUnknown'
                 : undefined;
       await lockNow(notice ? { notice } : {});
@@ -1499,11 +1505,14 @@ export function VaultPanel({
             },
           });
           result.outcome = outcome;
-          return outcome.kind === 'done'
-            ? 'replaced'
-            : outcome.kind === 'again' && held.sent
-              ? 'replaceUnknown'
-              : 'nothing';
+          const came =
+            outcome.kind === 'done'
+              ? 'replaced'
+              : outcome.kind === 'again' && held.sent
+                ? 'replaceUnknown'
+                : 'nothing';
+          if (came !== 'nothing') owner.forget();
+          return came;
         });
       } catch (error) {
         // Refused before it began, as while a lock or Sign out holds the changes.
@@ -1587,7 +1596,7 @@ export function VaultPanel({
     const listening = AppState.addEventListener('change', (now) => auto.appState(now));
     // Opened while the app went to the background, as an unlock that ended there.
     if (AppState.currentState !== 'active') auto.appState('background');
-    // Typing makes no touch: what is typed says so (`noteActivity`).
+    // The open app's touches, and what is typed, which makes none (`noteActivity`).
     const typing = onActivity(() => auto.active());
     return () => {
       typing();
@@ -1842,12 +1851,15 @@ export function VaultPanel({
           state.notice || said ? (
             <>
               {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
-              {said &&
-                (said.tone === 'problem' ? (
-                  <Problem>{said.text}</Problem>
-                ) : (
-                  <NoticeLine testID="vault-change-outcome">{said.text}</NoticeLine>
-                ))}
+              {said && (
+                <SeenOnceUsed seen={() => changes.current?.seen()}>
+                  {said.tone === 'problem' ? (
+                    <Problem>{said.text}</Problem>
+                  ) : (
+                    <NoticeLine testID="vault-change-outcome">{said.text}</NoticeLine>
+                  )}
+                </SeenOnceUsed>
+              )}
             </>
           ) : null,
         remember: check && (
@@ -1879,7 +1891,7 @@ export function VaultPanel({
       <View
         style={styles.fill}
         onStartShouldSetResponderCapture={() => {
-          autoLock.current?.active();
+          noteActivity();
           return false;
         }}
       >
@@ -1966,6 +1978,15 @@ export function VaultPanel({
       )}
     </View>,
   );
+}
+
+/** What `children` says is seen (`seen`) once someone uses the app with it on the screen in front. */
+function SeenOnceUsed({ seen, children }: { seen: () => void; children: ReactNode }) {
+  const focused = useIsFocused();
+  const latest = useRef(seen);
+  latest.current = seen;
+  useEffect(() => (focused ? onActivity(() => latest.current()) : undefined), [focused]);
+  return children;
 }
 
 /** A change's outcome once the key is remembered again: nothing forgotten to say. */

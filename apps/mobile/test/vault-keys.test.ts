@@ -388,6 +388,36 @@ describe('a key change and the locks', () => {
     expect(changes.waited()).toBeNull();
   });
 
+  it('keeps what a write came to for a later lock until it is seen, or a later write says (#1323)', async () => {
+    const changes = new KeyChanges<string>();
+    const open = new OpenKeyChanges();
+    open.use(changes as KeyChanges<unknown>);
+    const write = (outcome: string) => changes.send(async (writing) => (writing(), outcome));
+    changes.keep(await write('changed'), 'seen');
+    expect(changes.unseen()).toBe('changed');
+    expect(open.unseen()).toBe('changed');
+    changes.seen();
+    expect(changes.unseen()).toBeNull();
+
+    // Nobody can tell which passphrase works: seeing that settles nothing.
+    changes.keep(await write('unknown'), 'later');
+    changes.seen();
+    expect(changes.unseen()).toBe('unknown');
+    // Nor does a try refused before or as it writes.
+    await expect(
+      changes.send(async (writing) => {
+        writing();
+        throw new Error('Refused');
+      }),
+    ).rejects.toThrow('Refused');
+    expect(changes.unseen()).toBe('unknown');
+    // Replaced keys, as another write, say what opens the vault themselves.
+    changes.forget();
+    expect(changes.unseen()).toBeNull();
+    open.use(null);
+    expect(open.unseen()).toBeNull();
+  });
+
   it('keeps signing out from meeting a change: busy while one runs, holding them once pressed', async () => {
     const open = new OpenKeyChanges();
     // No vault open: nothing to hold.

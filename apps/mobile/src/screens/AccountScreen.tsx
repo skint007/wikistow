@@ -369,12 +369,28 @@ export function AccountScreen({
         wanted,
         () => askToDrop(words, words.edit.leaveUnsaved),
         // Changes waiting on this phone go with what's kept: asked first,
-        // as the web asks, and before the editor lets go of its text.
+        // as the web asks, and before the editor lets go of its text. So is a
+        // passphrase change whose outcome the person may not know (#1323).
         async () => {
           const waiting = await kept.changesNotSent();
           if (!wanted()) return false;
+          const changed = openChanges.unseen();
+          const said = [
+            ...(waiting === 0 ? [] : [words.account.notSentWarning]),
+            ...(changed === 'changed' || changed === 'changedForgot'
+              ? [words.account.signOutPassphraseChanged]
+              : changed === 'unknown' || changed === 'unknownForgot'
+                ? [words.account.signOutPassphraseUnknown]
+                : []),
+          ];
           return (
-            waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
+            said.length === 0 ||
+            askToDrop(
+              words,
+              said.join('\n\n'),
+              words.account.signOut,
+              waiting === 0 ? words.account.signOut : undefined,
+            )
           );
         },
       ).then(
