@@ -59,6 +59,70 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - If you leave Settings, or You on the phone, before a passphrase change ends, the locked screen and Sign out tell you what came of it, also when WikiStow can't tell whether it changed. (#1323)
 - If the connection drops while you change your vault passphrase, or set a new one after recovery, WikiStow no longer says it didn't change when it did, as Android could send the change twice. (#1774)
 
+## 0.45.0 - 2026-12-28
+
+### Highlights
+
+#### Features
+
+- You can stay out of the list of people others on your server pick from: turn off Show me in the list of people in Settings → Account. Others then find you only by typing your full name or email.
+
+#### Fixes
+
+- Someone who replaced their keys no longer loses a shared folder when the server is busy as its keys change.
+- A key you declined with **Not them?** no longer becomes trusted again because another of your devices saw it for the first time.
+- A file that gets stuck on its way no longer keeps your other tabs from sending changes or keeping pages for offline.
+- On the phone, a change made offline that needs you to choose now shows on the You tab, in the page list and on the page itself.
+
+#### UI polish
+
+- When you add someone, Enter on part of a name asks you to pick from the list, rather than pick the one person it matches. Their full name works too, not only their email.
+
+### Changes
+
+#### App
+
+##### Sharing
+
+- **Show me in the list of people**, in Settings → Account and when setting up an account, leaves someone out of the list of people for everyone. People they share a space or folder with, and administrators, still see them. (#1735)
+- Adding someone takes their full name as well as their email, listed or not. Someone found by name is shown first in the list, to be picked there. (#1735)
+- Enter on a name picks only a person or group shown with exactly that name, never one it is part of. (#1735)
+
+##### Keys
+
+- Rotating a shared folder's keys, or removing someone from it, no longer leaves out a member who replaced theirs when the server is busy or fails for a moment: the app says so and you try again. (#1762)
+- A member is no longer offered the wrong role, or left out with nothing to tick, when a co-owner's earlier key can't be read as a folder's keys are rotated. (#1762)
+- **Finish replacing your keys** no longer says no folder is left when it couldn't work some out. (#1762)
+- A key you declined on one device stays declined when another of your devices sees it for the first time: only confirming it takes that back. (#1770)
+- A contact's key you confirmed on another device is no longer refused on this one until the vault locks. (#1770)
+- A change made offline no longer stops as refused when the connection drops while the app takes up someone's new keys: it goes once you're connected. (#1755)
+- Rotating a shared folder's keys no longer leaves out someone who replaced theirs when the connection drops for a moment. (#1755)
+
+##### Offline changes
+
+- Locking the vault while a folder made offline is deleted no longer loses the delete of a page moved into it. (#1745)
+- Locking the vault while ticks or a draft are saved offline no longer leaves them without their publish, or a publish stopped for nothing. (#1745)
+- After you replace your keys, a change made offline is no longer given up as unreadable after a session that may have read it. (#1752)
+- A change made offline that couldn't be sent because the device's storage failed for a moment is tried again after 30 seconds, not only at the next change or reconnect. (#1743)
+- A file being sent from the offline queue, or kept for offline, is given up once it stops moving: a download after a minute, an upload in a browser after five, however large the file. Locking the vault gives up both. (#1748)
+- A folder made as the connection dropped no longer takes its old name back when it was renamed elsewhere since: the app asks which name stays. (#1758)
+- A page moved on another device while a space's page list was still loading no longer stays in its old place when you come back to that space. (#1744)
+
+##### Unlocking and setup
+
+- Keys opened by an unlock, vault setup or recovery that doesn't finish are wiped from memory at once, and an unlock overtaken by a lock no longer makes the next one fail. (#1738)
+- A slow unlock no longer keeps its vault for offline use over that of someone who signed in meanwhile in another tab. (#1738)
+
+##### Phone
+
+- **Show me in the list of people** under You → Account, and the same way of finding people. (#1735)
+- A change made offline that stopped is marked outside **You** too, with a badge on the tab, a mark on its row, and why on its page, with a way to the choice. **Changes made offline** opens the draft of a page someone else saved first. (#1754)
+- After a password change, **Lock vault** and **Sign out** no longer do nothing while an editor whose save was refused is open. (#1751)
+
+#### Server
+
+- `GET /api/people` leaves out accounts that chose not to be listed, with a vault or without, and `POST /api/people/lookup` takes an exact name as well as an email. (#1735)
+
 ## 0.45.0-beta.3 - 2026-12-28
 
 ### Highlights
