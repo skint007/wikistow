@@ -1455,8 +1455,17 @@ describe('after replacing keys (section 4.6)', () => {
       const note = noteOf(store, second);
       expect(await opens(0)).toBe(false);
       note.hold();
+      expect(await opens(1)).toBe(false);
+      // Marked void by now, and that is held as well.
+      const voided = keptSealer({ identity: second, installationId }).name('unread changes void');
+      const { write, remove } = { ...store.items };
+      const failing = async () => {
+        throw new Error('Held by another program');
+      };
+      store.items.write = (item, sealed) => (item === voided ? failing() : write(item, sealed));
+      store.items.remove = (names) => (names.includes(voided) ? failing() : remove(names));
       held.clear();
-      expect(await opens(1)).toBe(true);
+      expect(await opens(2)).toBe(true);
       const after = await session(second, store);
       expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
     });

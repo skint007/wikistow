@@ -273,8 +273,8 @@ const UNREAD_VOID = 'unread changes void';
  * have read one, whatever happens to it (#1717). A note that can't be
  * removed, as while another program holds it, is marked void beside it, for
  * as long as it stays, and counts for nothing, as one that can't be read or
- * is damaged does. Where that can't be written either, the run fails before
- * it read anything, and counts neither way: no page could be sealed again.
+ * is damaged does. Where it can't be marked either, the run fails before it
+ * read the queue, and counts neither way.
  */
 async function takeUnread(
   store: KeptStore,
@@ -288,7 +288,7 @@ async function takeUnread(
     try {
       await store.items.remove([noted]);
     } catch {
-      await store.items.write(voided, to.seal(voided, utf8('{}')));
+      if (!listed.has(voided)) await store.items.write(voided, to.seal(voided, utf8('{}')));
       return {};
     }
     opened = sealed && to.open(noted, sealed);
