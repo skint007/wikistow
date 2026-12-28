@@ -463,13 +463,16 @@ export class DraftSession {
   #trim(): Promise<void> | null {
     if (this.#trimming === 'done') return null;
     const trimmed = this.#payload;
-    this.#trimming ??= linksInUse(trimmed, this.#ports.readLinks).then((inUse) => {
+    if (this.#trimming) return this.#trimming;
+    const trimming = linksInUse(trimmed, this.#ports.readLinks).then((inUse) => {
+      // Another draft shown meanwhile (`#take`) is trimmed in its turn.
+      if (this.#trimming !== trimming) return;
       this.#trimming = 'done';
       // A merge saved meanwhile replaced the payload whole.
       if (this.#payload === trimmed) this.#payload = inUse;
       this.#set({ links: this.#table() });
     });
-    return this.#trimming;
+    return (this.#trimming = trimming);
   }
 
   subscribe = (listener: () => void) => {
@@ -942,8 +945,9 @@ export class DraftSession {
     const opened = this.#base;
     for (const { kind, revisionId, version, at } of sent) {
       if (kind !== 'landed' || revisionId === this.#base) continue;
-      // Once that change's landing is taken, one made after it went on top of it.
-      const own = openedAt === null || openedAt === at || this.#base !== opened;
+      // Once that change's landing is taken, or being opened, one made after it went on top of it.
+      const taken = this.#base !== opened || this.#taking !== null;
+      const own = openedAt === null || openedAt === at || taken;
       if (own && version !== undefined && this.#behind(revisionId)) {
         if (this.#lacks(version)) void this.#take(revisionId);
         else this.landed(revisionId, version);

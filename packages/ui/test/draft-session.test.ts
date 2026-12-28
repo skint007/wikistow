@@ -1,10 +1,10 @@
 import {
   LINKS_NAMESPACE,
   linksInUse,
+  linkTableOf,
   newPayload,
   OWNER_REGION,
   PageId,
-  pageMerge,
   placedWikilinks,
   RevisionId,
   SpaceId,
@@ -675,6 +675,47 @@ describe('a draft session', () => {
       s.draft.noticeHead(last);
       await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
       expect(s.draft.snapshot().status).toBe('saved');
+    });
+
+    it('takes a change made on top of another window’s version of the one it opened on', async () => {
+      const last = RevisionId.parse('r-last');
+      const s = opening(5);
+      // Saved into by another window before it landed, so it is still being opened.
+      s.draft.sentBefore(
+        [recorded(sent, R0), landed(sent, 7, 1), recorded(last, sent), landed(last, 9, 2)],
+        1,
+      );
+      s.draft.noticeHead(last);
+      await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
+      type(s, 'As it landed. More.');
+      await s.draft.flush();
+      expect(s.saves.map((save) => save.basedOn)).toEqual([last]);
+    });
+
+    it('cuts the landed draft’s link table to its links, though the one before is still being read', async () => {
+      const reading = Promise.withResolvers<void>();
+      const s = session(
+        opened('[[Plan]]', { plan: 'p-plan' }),
+        undefined,
+        OWNER_REGION,
+        async (markdown) => {
+          if (markdown === '[[Plan]]') await reading.promise;
+          return placedWikilinks(markdown);
+        },
+      );
+      s.ports.shown = () => null;
+      s.ports.landedDraft = async () => ({
+        payload: opened('[[Work]]', { work: 'p-work', old: 'p-home' }),
+        region: OWNER_REGION,
+      });
+      s.draft.open();
+      s.draft.sentBefore([recorded(sent, R0), landed(sent, 5)], null);
+      await vi.waitFor(() => expect(s.surface.text).toBe('[[Work]]'));
+      reading.resolve();
+      await turns();
+      type(s, '[[Work]] more');
+      await s.draft.flush();
+      expect([...linkTableOf(s.saves[0]!.payload)]).toEqual([['work', 'p-work']]);
     });
   });
 
