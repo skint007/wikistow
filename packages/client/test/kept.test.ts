@@ -1401,52 +1401,77 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await opens(48)).toBe(true);
     });
 
-    /** The note of the failures: whether it can be written over, or removed, and whether it is there. */
+    /** The note of the failures, and ways another program or the disk fails it. */
     function noteOf(store: KeptStore, second: PrivateIdentity) {
-      const note = keptSealer({ identity: second, installationId }).name('unread changes');
-      const { write, remove } = { ...store.items };
+      const name = keptSealer({ identity: second, installationId }).name('unread changes');
+      const { read, write, remove } = { ...store.items };
       const failing = async () => {
         throw new Error('Held by another program');
       };
       return {
-        there: async () => (await store.items.read(note)) !== null,
-        hold: ({ writes }: { writes: boolean }) => {
-          store.items.remove = (names) => (names.includes(note) ? failing() : remove(names));
-          store.items.write = (name, sealed) =>
-            name === note && !writes ? failing() : write(name, sealed);
+        name,
+        there: async () => (await read(name)) !== null,
+        /** Not to be removed or written over; what else is kept can be. */
+        hold: () => {
+          store.items.remove = (names) => (names.includes(name) ? failing() : remove(names));
+          store.items.write = (item, sealed) => (item === name ? failing() : write(item, sealed));
         },
-        release: () => Object.assign(store.items, { write, remove }),
+        failReads: () => {
+          store.items.read = (item) => (item === name ? failing() : read(item));
+        },
+        release: () => void Object.assign(store.items, { read, write, remove }),
       };
     }
 
-    for (const writes of [false, true]) {
-      it(`never takes a failure for the third after a run that may have read it, though the note is held then${writes ? ' but can be written over' : ''} (#1717)`, async () => {
-        const { store, first, second, held, change, opens } = await replaced();
+    it('starts the count again after a run that may have read it, though the note is held then (#1717)', async () => {
+      const { store, second, held, change, opens } = await replaced();
+      const note = noteOf(store, second);
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      // It can be read this time, but there is no room to move it, and the note is held.
+      held.clear();
+      note.hold();
+      const write = store.queue.write.bind(store.queue);
+      let tried = false;
+      store.queue.write = async () => {
+        tried = true;
+        throw new Error('No room');
+      };
+      expect(await opens(2)).toBe(false);
+      expect(tried).toBe(true);
+      store.queue.write = write;
+      held.add(change.name);
+      // Not the third, held still or not: the count is from here.
+      expect(await opens(24)).toBe(false);
+      note.release();
+      expect(await opens(25)).toBe(false);
+      expect(await opens(26)).toBe(false);
+      expect(await opens(27)).toBe(false);
+      expect(await opens(50)).toBe(true);
+    });
+
+    it('goes on though the note alone is held, once every change can be read', async () => {
+      const { store, second, held, pageId, opens } = await replaced();
+      const note = noteOf(store, second);
+      expect(await opens(0)).toBe(false);
+      note.hold();
+      held.clear();
+      expect(await opens(1)).toBe(true);
+      const after = await session(second, store);
+      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+
+    for (const how of ['damaged', 'unread'] as const) {
+      it(`counts from the start again where the note is ${how}`, async () => {
+        const { store, second, opens } = await replaced();
         const note = noteOf(store, second);
         expect(await opens(0)).toBe(false);
         expect(await opens(1)).toBe(false);
-        // It can be read this time, but there is no room to move it, and
-        // another program holds the note.
-        held.clear();
-        note.hold({ writes });
-        const { read, write } = { ...store.queue };
-        let reads = 0;
-        store.queue.read = async (name) => {
-          reads += name === change.name ? 1 : 0;
-          return read(name);
-        };
-        store.queue.write = async () => {
-          throw new Error('No room');
-        };
-        const who = { identity: second, installationId, retired: [first] };
-        await expect(
-          keptOperations.sealKeptAgain(store, { ...who, now: START + 2 * HOUR }),
-        ).rejects.toThrow();
+        if (how === 'damaged') await store.items.write(note.name, new Uint8Array(40));
+        else note.failReads();
+        expect(await opens(24)).toBe(false);
         note.release();
-        Object.assign(store.queue, { read, write });
-        held.add(change.name);
-        // The third only where the run between never read it.
-        expect(await opens(24)).toBe(reads === 0);
+        expect(await opens(25)).toBe(false);
       });
     }
 

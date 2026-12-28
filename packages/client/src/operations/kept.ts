@@ -263,28 +263,41 @@ const UNREADABLE_MS = 24 * 60 * 60 * 1000;
 
 type Unread = z.output<typeof UnreadJson>;
 
+// Says the note there is from before a run that couldn't take it away.
+const UNREAD_VOID = 'unread changes void';
+
 /**
  * The note of earlier runs' failures, taken away before the queue is read:
  * the count goes on in memory, and is kept again only by a run that couldn't
  * read a change once more (`stillHeld`). So none outlasts a run that may
- * have read one, whatever happens to it (#1717). A note that can be neither
- * removed nor written over fails, before anything was read: that run then
- * counts neither way, and the next session tries again. Where this device's
- * storage can't be written at all, no page could be sealed again either. A
- * note that can't be read, or is damaged, counts for nothing.
+ * have read one, whatever happens to it (#1717). A note that can't be
+ * removed, as while another program holds it, is marked void beside it, for
+ * as long as it stays, and counts for nothing, as one that can't be read or
+ * is damaged does. Where that can't be written either, the run fails before
+ * it read anything, and counts neither way: no page could be sealed again.
  */
 async function takeUnread(
   store: KeptStore,
   to: KeptSealer,
   listed: ReadonlySet<string>,
 ): Promise<Unread> {
-  const noted = to.name(UNREAD);
-  if (!listed.has(noted)) return {};
-  const sealed = await store.items.read(noted).catch(() => null);
-  await store.items
-    .remove([noted])
-    .catch(() => store.items.write(noted, to.seal(noted, utf8(JSON.stringify({})))));
-  const opened = sealed && to.open(noted, sealed);
+  const [noted, voided] = [to.name(UNREAD), to.name(UNREAD_VOID)];
+  let opened: Uint8Array | null = null;
+  if (listed.has(noted)) {
+    const sealed = await store.items.read(noted).catch(() => null);
+    try {
+      await store.items.remove([noted]);
+    } catch {
+      await store.items.write(voided, to.seal(voided, utf8('{}')));
+      return {};
+    }
+    opened = sealed && to.open(noted, sealed);
+  }
+  if (listed.has(voided)) {
+    // One left only voids the next count too.
+    await store.items.remove([voided]).catch(() => {});
+    return {};
+  }
   try {
     return opened ? UnreadJson.parse(JSON.parse(decodeUtf8(opened, 'unread changes'))) : {};
   } catch {
