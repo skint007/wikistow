@@ -32,9 +32,9 @@ const notFollowed = (error: unknown) => error instanceof CryptoError || error in
  * followed. An agent follows nobody: its person's record does (section 9.3).
  *
  * A follow that got no answer (`noAnswer`) leaves the key a key change too,
- * for people only looked up, whose answer is there to show. With `answered`
- * it fails, as nothing is known yet: for what the next step accepts or
- * refuses by these keys, such as a space's owners, or whom a share keeps (#1724).
+ * for a lookup, whose people are there to show. With `answered` it fails, as
+ * nothing is known yet: for a load that goes by these keys at once, as for a
+ * space's owners, or whom a share keeps (#1724).
  */
 export async function followRotations(
   ctx: ClientContext,

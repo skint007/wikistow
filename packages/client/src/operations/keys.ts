@@ -272,7 +272,7 @@ export async function lookupDirectory(
  * enrollment its person signed, once that person is pinned (section 9.5).
  * An author the directory can't give, or whose key changed, stays unpinned,
  * and their records fail to open on their own. A lookup or follow that
- * gets no answer fails, never taken for a key that changed (#1724).
+ * gets no answer fails: that says nothing of a key (#1724).
  */
 export async function pinAuthors(
   ctx: ClientContext,
