@@ -4,6 +4,36 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.45.0-beta.1 - 2026-12-28
+
+### Highlights
+
+#### Features
+
+- You can stay out of the list of people others on your server pick from: turn off Show me in the list of people in Settings → Account. Others then find you only by typing your full name or email.
+
+#### UI polish
+
+- When you add someone, Enter on part of a name asks you to pick from the list, rather than pick the one person it matches. Their full name works too, not only their email.
+
+### Changes
+
+#### App
+
+##### Sharing
+
+- **Show me in the list of people**, in Settings → Account and when setting up an account, leaves someone out of the list of people for everyone. People they share a space or folder with, and administrators, still see them. (#1735)
+- Adding someone takes their full name as well as their email, listed or not. Someone found by name is shown first in the list, to be picked there. (#1735)
+- Enter on a name picks only a person or group shown with exactly that name, never one it is part of. (#1735)
+
+##### Phone
+
+- **Show me in the list of people** under You → Account, and the same way of finding people. (#1735)
+
+#### Server
+
+- `GET /api/people` leaves out accounts that chose not to be listed, with a vault or without, and `POST /api/people/lookup` takes an exact name as well as an email. (#1735)
+
 ## 0.44.0 - 2026-12-28
 
 ### Highlights
