@@ -4,7 +4,7 @@ import {
   type ClientContext,
   type Lookup,
 } from '@wikistow/client';
-import type { GroupId } from '@wikistow/contracts';
+import { accountRoutes, type GroupId } from '@wikistow/contracts';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { ShieldAlert, Users } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -85,9 +85,10 @@ const holds = (text: string | null, typed: string) =>
 /**
  * Pick someone from the people on the server, or find them by the exact
  * name or email of their account (protocol section 7.3), as for someone who
- * chose not to be listed. The field filters the list by name or email. Pinned people show by their label, with Key changed
- * where it applies; anyone else by the directory's name and email, marked
- * new. The email a person was listed or found by travels with them, so a
+ * chose not to be listed. The field filters the list by name or email, and
+ * someone found by name joins it, to be picked there. Pinned people show by
+ * their label, with Key changed where it applies; anyone else by the
+ * directory's name and email, marked new. The email a person was listed or found by travels with them, so a
  * key that differs from the pin or from that email's label is a key change,
  * which `review` must clear first. People `exclude` turns away, and
  * accounts without a vault yet, are listed with the reason and can't be
@@ -121,6 +122,8 @@ export function PersonFinder({
   const [query, setQuery] = useState('');
   const [error, setError] = useState<ReactNode>(null);
   const [busy, setBusy] = useState(false);
+  // Whom the server found by the whole name typed, while that is still what is typed.
+  const [named, setNamed] = useState<{ typed: string; lookup: Lookup } | null>(null);
   // One pick at a time, even for a second click before `busy` renders.
   const looking = useRef(false);
 
@@ -134,8 +137,11 @@ export function PersonFinder({
   };
 
   const typed = plainName(query);
+  const describe = (lookup: Lookup) =>
+    describePerson(ctx, lookup.identity.id, lookup, lookup.foundBy);
+  const revealed = named?.typed === typed ? describe(named.lookup) : null;
   const people = (listing.data?.people ?? [])
-    .map((lookup) => describePerson(ctx, lookup.identity.id, lookup, lookup.foundBy))
+    .map(describe)
     .filter((person) => holds(person.name, typed) || holds(person.email, typed))
     .sort((a, b) => a.name.localeCompare(b.name, formatLocale()));
   const withoutVault = (listing.data?.withoutVault ?? []).filter(
@@ -144,11 +150,17 @@ export function PersonFinder({
   const offered = onGroup
     ? groups.filter((group) => group.name.toLocaleLowerCase().includes(typed))
     : [];
+  // The list as drawn: not one that failed to load again, but whoever was found all the same.
+  const listedPeople = listing.isError ? [] : people;
+  const shownPeople = revealed
+    ? [revealed, ...listedPeople.filter((person) => person.id !== revealed.id)]
+    : listedPeople;
+  const shownWithoutVault = listing.isError ? [] : withoutVault;
 
   // Seal-ready `lookup`, once its person may be picked and any key change is
   // confirmed. `foundBy` is the email they were listed or found by.
   async function choose(lookup: Lookup) {
-    const seen = () => describePerson(ctx, lookup.identity.id, lookup, lookup.foundBy);
+    const seen = () => describe(lookup);
     let person = seen();
     const why = refusal(person);
     if (why) {
@@ -191,53 +203,64 @@ export function PersonFinder({
   // A plain submit handler, not a form action: React resets a form after
   // its action, which would clear the field after every failed lookup.
   // A whole email picks the listed person with it, or is looked up, for
-  // someone the list missed. Other text picks the person or group with
-  // exactly that name, or else whoever the server knows by it: "Ann Lee",
-  // who isn't listed, must not come out as the listed Ann Leeson. Then it
-  // picks the one person or group it matches.
+  // someone the list missed. Other text picks only a person or group shown
+  // here with exactly that name, never one it is part of: "Ann Lee" may be
+  // someone who isn't listed, and not the Ann Leeson shown. The server is
+  // asked who has that name, and they are shown, to be picked in turn. What
+  // matches a group isn't sent: group names are sealed.
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = query.trim();
     if (!text) return;
-    const [group] = offered;
-    const isNamed = ({ name }: { name: string }) => plainName(name) === typed;
-    const oneGroup = group && offered.length === 1 && people.length === 0 ? group : null;
-    if (!text.includes('@') && oneGroup && isNamed(oneGroup)) {
-      onGroup?.(oneGroup.groupId, access);
+    if (revealed?.entry) {
+      const { entry } = revealed;
+      void pick(async () => entry);
       return;
     }
-    void pick(async () => {
-      if (text.includes('@')) {
+    if (accountRoutes.Email.safeParse(text).success) {
+      void pick(async () => {
         const email = normalizeEmail(text);
         const listed = listing.data?.people.find((p) => normalizeEmail(p.email) === email);
         if (listed) return listed;
         const lookup = await sharingOperations.findPerson(ctx, text);
-        if (!lookup) {
-          setError(t('finder.noEmail'));
-        }
+        if (!lookup) setError(t('finder.noEmail'));
         return lookup;
-      }
-      const named = people.filter(isNamed);
-      if (named.length === 1 && named[0]?.entry && !offered.some(isNamed)) return named[0].entry;
-      if (named.length === 0) {
-        const lookup = await sharingOperations.findPersonNamed(ctx, text);
-        if (lookup) return lookup;
-        if (oneGroup) {
-          onGroup?.(oneGroup.groupId, access);
-          return null;
-        }
-      }
-      const [only, ...more] = people;
-      if (only?.entry && more.length === 0 && offered.length === 0) return only.entry;
-      setError(
-        only || group
-          ? t('finder.pickOne')
-          : withoutVault.length > 0
-            ? t('finder.noVault')
-            : listing.data
-              ? t('finder.noMatch')
-              : t('finder.typeEmail'),
-      );
+      });
+      return;
+    }
+    const isNamed = ({ name }: { name: string }) => plainName(name) === typed;
+    const [group, ...otherGroups] = offered.filter(isNamed);
+    const [person, ...others] = people.filter(isNamed);
+    if (group && !person && otherGroups.length === 0) {
+      onGroup?.(group.groupId, access);
+      return;
+    }
+    if (person?.entry && !group && others.length === 0) {
+      const { entry } = person;
+      void pick(async () => entry);
+      return;
+    }
+    if (!person && !group && withoutVault.some(isNamed)) {
+      setError(t('finder.noVault'));
+      return;
+    }
+    if (person || offered.length > 0) {
+      setError(t('finder.pickOne'));
+      return;
+    }
+    void pick(async () => {
+      const lookup = await sharingOperations.findPersonNamed(ctx, text);
+      if (lookup) setNamed({ typed, lookup });
+      else
+        setError(
+          people.length > 0
+            ? t('finder.pickOne')
+            : withoutVault.length > 0
+              ? t('finder.noVault')
+              : listing.data
+                ? t('finder.noMatch')
+                : t('finder.typeEmail'),
+        );
       return null;
     });
   }
@@ -281,48 +304,48 @@ export function PersonFinder({
           ))}
         </ul>
       )}
-      {listing.isError ? (
-        <p className="text-xs text-muted-foreground">{t('finder.listFailed')}</p>
-      ) : (
-        (people.length > 0 || withoutVault.length > 0) && (
-          <ul aria-label={t('finder.peopleList')} className="grid max-h-64 gap-0.5 overflow-y-auto">
-            {people.map((person) => {
-              const why = refusal(person);
-              const entry = person.entry;
-              return (
-                <li key={person.id}>
-                  <PersonChoice
-                    name={person.name}
-                    email={person.email}
-                    disabled={busy || why !== null}
-                    onPick={entry ? () => void pick(async () => entry) : undefined}
-                    marks={
-                      needsKeyReview(person) ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-destructive">
-                          <ShieldAlert strokeWidth={1.75} className="size-3.5" />{' '}
-                          {t('finder.keyChanged')}
-                        </span>
-                      ) : person.status === 'new' ? (
-                        <NewMark />
-                      ) : null
-                    }
-                    reason={why}
-                  />
-                </li>
-              );
-            })}
-            {withoutVault.map((account) => (
-              <li key={account.email}>
+      {listing.isError && <p className="text-xs text-muted-foreground">{t('finder.listFailed')}</p>}
+      <p role="status" className="text-xs text-muted-foreground empty:hidden">
+        {revealed && t('finder.pickOne')}
+      </p>
+      {(shownPeople.length > 0 || shownWithoutVault.length > 0) && (
+        <ul aria-label={t('finder.peopleList')} className="grid max-h-64 gap-0.5 overflow-y-auto">
+          {shownPeople.map((person) => {
+            const why = refusal(person);
+            const entry = person.entry;
+            return (
+              <li key={person.id}>
                 <PersonChoice
-                  name={account.name}
-                  email={account.email}
-                  disabled
-                  reason={t('finder.noVaultYet')}
+                  name={person.name}
+                  email={person.email}
+                  disabled={busy || why !== null}
+                  onPick={entry ? () => void pick(async () => entry) : undefined}
+                  marks={
+                    needsKeyReview(person) ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-destructive">
+                        <ShieldAlert strokeWidth={1.75} className="size-3.5" />{' '}
+                        {t('finder.keyChanged')}
+                      </span>
+                    ) : person.status === 'new' ? (
+                      <NewMark />
+                    ) : null
+                  }
+                  reason={why}
                 />
               </li>
-            ))}
-          </ul>
-        )
+            );
+          })}
+          {shownWithoutVault.map((account) => (
+            <li key={account.email}>
+              <PersonChoice
+                name={account.name}
+                email={account.email}
+                disabled
+                reason={t('finder.noVaultYet')}
+              />
+            </li>
+          ))}
+        </ul>
       )}
       <ErrorLine error={error} />
     </form>

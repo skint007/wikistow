@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AgentEnrollment } from '../records/agent.ts';
 import { PublicIdentity } from '../records/identity.ts';
 import { IdentityId } from '../records/ids.ts';
+import { isPlainText } from '../records/text.ts';
 import type { RouteDef } from '../route.ts';
 import { AvatarId } from './accounts.ts';
 
@@ -79,7 +80,7 @@ export const lookupPerson = {
   path: '/api/people/lookup',
   body: z.union([
     z.object({ email: z.string().max(320) }),
-    z.object({ name: z.string().max(320) }),
+    z.object({ name: z.string().max(320).refine(isPlainText) }),
   ]),
   response: z.strictObject({ person: DirectoryPerson.nullable() }),
 } as const satisfies RouteDef;

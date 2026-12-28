@@ -86,6 +86,8 @@ describe('finding someone hidden', () => {
         `“${name}”`,
       ).toEqual(nobody);
     expect(await sharing.findPerson(asker.ctx, hidden.email.slice(1))).toBeNull();
+    // No name holds a control character, so none is looked up.
+    expect(await sharing.findPersonNamed(asker.ctx, 'Ann\0Lee')).toBeNull();
   });
 
   it('says nothing of one without a vault, one suspended, or the asker', async () => {

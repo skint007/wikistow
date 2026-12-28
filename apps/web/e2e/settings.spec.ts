@@ -8,7 +8,11 @@ import { memberWithVault } from './vault';
 
 /** Every section a browser on a computer shows, with its rows, in order. */
 const SECTIONS = [
-  { link: 'Account', path: '/settings/account', rows: ['Name', 'Avatar', 'Email'] },
+  {
+    link: 'Account',
+    path: '/settings/account',
+    rows: ['Name', 'Avatar', 'Email', 'Show me in the list of people'],
+  },
   {
     link: 'Sign-in',
     path: '/settings/sign-in',

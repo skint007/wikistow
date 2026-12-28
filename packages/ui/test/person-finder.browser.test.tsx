@@ -18,17 +18,23 @@ const person = (id: string, name: string) => {
 const LEESON = person('i-leeson', 'Ann Leeson');
 const LEE = person('i-lee', 'Ann Lee');
 
-const fake = vi.hoisted(() => ({ asked: [] as string[], hidden: [] as { name: string }[] }));
+const fake = vi.hoisted(() => ({
+  asked: [] as string[],
+  hidden: [] as { name: string }[],
+  withoutVault: [] as { name: string; email: string }[],
+}));
 vi.mock('@wikistow/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@wikistow/client')>();
   return {
     ...actual,
     sharingOperations: {
       ...actual.sharingOperations,
-      listPeople: async () => ({ people: [LEESON], withoutVault: [] }),
+      listPeople: async () => ({ people: [LEESON], withoutVault: fake.withoutVault }),
       findPersonNamed: async (_ctx: unknown, name: string) => {
         fake.asked.push(name);
-        return fake.hidden.find((one) => one.name.toLowerCase() === name.toLowerCase()) ?? null;
+        // As the server compares names.
+        const plain = name.replace(/\s+/g, ' ').toLowerCase();
+        return fake.hidden.find((one) => one.name.toLowerCase() === plain) ?? null;
       },
     },
   };
@@ -45,11 +51,14 @@ let cleanup = () => {};
 beforeEach(() => {
   fake.asked = [];
   fake.hidden = [LEE];
+  fake.withoutVault = [];
 });
 afterEach(() => cleanup());
 
-/** Draw the finder, type `text` and press Enter; what was picked, and what it said. */
+/** Draw the finder, type `text` and press Enter; what was picked, and what it shows. */
 async function enter(text: string, groups: GroupChoice[] = []) {
+  cleanup();
+  fake.asked = [];
   const picked: string[] = [];
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement('div');
@@ -72,15 +81,43 @@ async function enter(text: string, groups: GroupChoice[] = []) {
     act(() => root.unmount());
     container.remove();
     queryClient.clear();
+    cleanup = () => {};
   };
   await expect.poll(() => container.textContent).toContain('Ann Leeson');
   await userEvent.fill(container.querySelector('input[name="query"]')!, text);
   await userEvent.keyboard('{Enter}');
-  return { picked, said: () => container.textContent };
+  return {
+    picked,
+    said: () => container.querySelector('[role="alert"]')?.textContent ?? '',
+    rows: () =>
+      [...container.querySelectorAll('ul[aria-label="People"] li')].map((row) => row.textContent),
+    row: (name: string) =>
+      [...container.querySelectorAll<HTMLElement>('ul[aria-label="People"] button')].find((one) =>
+        one.textContent.includes(name),
+      )!,
+  };
 }
+const group = (name: string) =>
+  ({ groupId: `g-${name}`, name, people: 2 }) as unknown as GroupChoice;
 
-it('finds someone hidden by their whole name, not the listed person it is part of', async () => {
-  const { picked } = await enter('ann lee');
+it('shows someone hidden found by their whole name, and picks nobody until they are chosen', async () => {
+  const { picked, rows, row } = await enter('ann  lee');
+  // First, before the listed person whose name theirs is part of.
+  await expect.poll(rows).toHaveLength(2);
+  expect(rows()[0]).toContain('i-lee@example.test');
+  expect(picked).toEqual([]);
+  await userEvent.click(row('i-lee@example.test'));
+  await expect.poll(() => picked).toEqual(['Ann Lee']);
+});
+
+it('picks whom it shows on a second Enter, and forgets them once something else is typed', async () => {
+  const { picked, rows } = await enter('Ann Lee');
+  await expect.poll(rows).toHaveLength(2);
+  await userEvent.keyboard('s');
+  await expect.poll(rows).toHaveLength(1);
+  await userEvent.keyboard('{Backspace}');
+  await expect.poll(rows).toHaveLength(2);
+  await userEvent.keyboard('{Enter}');
   await expect.poll(() => picked).toEqual(['Ann Lee']);
 });
 
@@ -90,33 +127,45 @@ it('takes a listed person by their whole name without asking the server', async 
   expect(fake.asked).toEqual([]);
 });
 
-it('takes the one person part of a name matches, once nobody has it whole', async () => {
-  const { picked } = await enter('leeso');
-  await expect.poll(() => picked).toEqual(['Ann Leeson']);
-  expect(fake.asked).toEqual(['leeso']);
+it('never picks someone the text is only part of', async () => {
+  fake.hidden = [];
+  for (const text of ['leeso', 'Ann Lee']) {
+    const { picked, said } = await enter(text);
+    await expect.poll(said).toBe('Pick one from the list.');
+    expect(picked).toEqual([]);
+  }
+  // Listed without a vault: their own reason, not someone else.
+  fake.withoutVault = [{ name: 'Ann Lee', email: 'lee@example.test' }];
+  const { picked, said } = await enter('Ann Lee');
+  await expect.poll(said).toMatch(/haven’t set up their vault yet/);
+  expect(picked).toEqual([]);
 });
 
 it('says the same for part of a hidden name as for nobody', async () => {
-  for (const text of ['Ann Lex', 'Zed']) {
-    const { picked, said } = await enter(text);
-    await expect.poll(said).toContain('No one here matches that.');
+  fake.hidden = [person('i-quinn', 'Quiet Quinn')];
+  for (const text of ['Quiet Quin', 'Zed']) {
+    const { picked, said, rows } = await enter(text);
+    await expect.poll(said).toMatch(/^No one here matches that\./);
+    expect(rows()).toEqual([]);
     expect(picked).toEqual([]);
-    cleanup();
-    cleanup = () => {};
   }
 });
 
-it('takes a group by its name, and asks about a person before part of one', async () => {
-  const groups = [{ groupId: 'g-family', name: 'Family', people: 2 }] as unknown as GroupChoice[];
+it('finds a name with an @ in it, which is no email', async () => {
+  fake.hidden = [person('i-work', 'Ann @ Work')];
+  const { rows } = await enter('Ann @ Work');
+  await expect.poll(rows).toHaveLength(1);
+  expect(fake.asked).toEqual(['Ann @ Work']);
+});
+
+it('takes a group by its exact name, and never sends what matches one', async () => {
+  fake.hidden = [person('i-fam', 'Fam'), person('i-family', 'Family')];
+  const groups = [group('Family'), group('Family friends')];
   const whole = await enter('family', groups);
-  await expect.poll(() => whole.picked).toEqual(['g-family']);
+  await expect.poll(() => whole.picked).toEqual(['g-Family']);
   expect(fake.asked).toEqual([]);
-  cleanup();
-  fake.hidden = [person('i-fam', 'Fam')];
-  const hidden = await enter('Fam', groups);
-  await expect.poll(() => hidden.picked).toEqual(['Fam']);
-  cleanup();
-  fake.hidden = [];
   const part = await enter('Fam', groups);
-  await expect.poll(() => part.picked).toEqual(['g-family']);
+  await expect.poll(part.said).toBe('Pick one from the list.');
+  expect(part.picked).toEqual([]);
+  expect(fake.asked).toEqual([]);
 });

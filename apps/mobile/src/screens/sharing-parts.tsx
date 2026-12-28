@@ -64,6 +64,7 @@ import {
   shareNameById,
   submitted,
   type GroupChoice,
+  type Named,
 } from '../sharing';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
@@ -940,6 +941,8 @@ export function PersonFinder({
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Whom the server found by a whole name typed.
+  const [namedOne, setNamedOne] = useState<Named | null>(null);
   // One pick at a time, even for a second press before `busy` draws.
   const looking = useRef(false);
   const mounted = useRef(true);
@@ -957,7 +960,13 @@ export function PersonFinder({
     (lookup) => describe(lookup.identity.id, lookup),
     excluded,
     onGroup ? groups : [],
+    namedOne,
   );
+  const rows = [
+    ...(found.revealed ? [found.revealed] : []),
+    ...(listing.isError ? [] : found.people),
+  ];
+  const shownWithoutVault = listing.isError ? [] : found.withoutVault;
 
   // `lookup`, once its person may be picked and any key change is confirmed.
   async function choose(lookup: Lookup) {
@@ -1028,13 +1037,8 @@ export function PersonFinder({
       case 'named':
         void pick(async () => {
           const lookup = await library.sharing.findPersonNamed(tools.ctx, outcome.name);
-          if (lookup) return lookup;
-          const { otherwise } = outcome;
-          if (otherwise.kind === 'pick') return otherwise.lookup;
-          // Left meanwhile, as by Cancel: no group is picked either.
-          if (otherwise.kind === 'group' && mounted.current)
-            onGroup?.(otherwise.group.groupId, access);
-          if (otherwise.kind === 'say') setError(otherwise.message);
+          if (lookup) setNamedOne({ query: outcome.name, lookup });
+          else setError(outcome.nobody);
           return null;
         });
     }
@@ -1091,11 +1095,11 @@ export function PersonFinder({
           ))}
         </View>
       )}
-      {listing.isError ? (
-        <Line muted>{w.finderListFailed}</Line>
-      ) : (
+      {listing.isError && <Line muted>{w.finderListFailed}</Line>}
+      {found.revealed && <Line muted>{w.finderPickOne}</Line>}
+      {(rows.length > 0 || shownWithoutVault.length > 0) && (
         <View accessibilityLabel={w.peopleList}>
-          {found.people.map((person) => {
+          {rows.map((person) => {
             const entry = person.entry;
             const off = busy || person.refusal !== null;
             return (
@@ -1127,7 +1131,7 @@ export function PersonFinder({
               </Pressable>
             );
           })}
-          {found.withoutVault.map((account) => (
+          {shownWithoutVault.map((account) => (
             <View key={account.email} style={styles.pick}>
               <Text style={styles.muted} numberOfLines={1}>
                 {named(account.name)}

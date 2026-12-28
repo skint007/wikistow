@@ -124,17 +124,16 @@ it('says what a drop does as Ask before moving switches', async () => {
 });
 
 it('hides someone from the list of people, and says so only once it is saved', async () => {
-  const account = { name: 'Ada Lovelace', email: 'ada@example.test', avatar: null, listed: true };
   let refuse = true;
   const sent: unknown[] = [];
   vi.spyOn(api, 'call').mockImplementation((async (
     route: { path: string },
     input?: { body: { listed: boolean } },
   ) => {
-    if (route.path !== '/api/me/listed') return { account };
+    // Who this is can't be read again: the switch still shows what was saved.
+    if (route.path !== '/api/me/listed') throw new Error('No answer');
     sent.push(input?.body);
     if (refuse) throw new Error('No answer');
-    account.listed = input!.body.listed;
     return input!.body;
   }) as never);
   const container = await draw(<ListedToOthers />);

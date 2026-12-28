@@ -167,7 +167,7 @@ export function AccountSettings({
           state={account.listed ? w.listedOn : w.listedOff}
           testID="row-listed"
         >
-          <ListedChoice tools={tools} listed={account.listed} />
+          <ListedChoice tools={tools} account={account} listed={account.listed} />
         </SettingRow>
       )}
       {prompt}
@@ -309,15 +309,23 @@ function EmailForm({
 }
 
 /** Whether the list of people others pick from shows this account, as the web's row. */
-function ListedChoice({ tools, listed }: { tools: SecurityTools; listed: boolean }) {
+function ListedChoice({
+  tools,
+  account,
+  listed,
+}: {
+  tools: SecurityTools;
+  account: ShownAccount;
+  listed: boolean;
+}) {
   const { words } = tools;
   const w = words.you;
-  // The choice made here, until the server's next answer says the same.
+  // The choice made here, until the server next says who this is.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const alive = useAlive();
-  useEffect(() => setChosen(null), [listed]);
+  useEffect(() => setChosen(null), [account]);
 
   const save = async (next: boolean) => {
     if (busy || !tools.online) return;

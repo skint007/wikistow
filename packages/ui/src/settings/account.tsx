@@ -181,7 +181,12 @@ export function ListedToOthers() {
     setSaving(next);
     setError(null);
     try {
-      await api.call(accountRoutes.setListed, { body: { listed: next } });
+      const saved = await api.call(accountRoutes.setListed, { body: { listed: next } });
+      // At once, for when the account can't be read again now.
+      queryClient.setQueryData(
+        meQuery.queryKey,
+        (now) => now && { ...now, account: { ...now.account, ...saved } },
+      );
       await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
     } catch (caught) {
       setError(errorMessage(caught));

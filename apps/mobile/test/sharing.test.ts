@@ -197,30 +197,32 @@ describe('finder', () => {
     expect(typed.withoutVault).toEqual([]);
   });
 
-  it('picks as the web’s Next does', () => {
-    const at = (query: string) =>
-      submitted(
-        words,
-        query,
-        finder(words, listing, query, describe_, () => null, groups),
-        listing,
-        (email) => email.trim().toLowerCase(),
-      );
+  const at = (query: string, named: Parameters<typeof finder>[6] = null, list = listing) =>
+    submitted(
+      words,
+      query,
+      finder(words, list, query, describe_, () => null, groups, named),
+      list,
+      (email) => email.trim().toLowerCase(),
+    );
+
+  it('picks a whole email, or someone or a group shown with exactly that name', () => {
     expect(at('  ')).toEqual({ kind: 'none' });
     // A whole email picks the listed person with it, or is looked up.
     expect(at('FERN@example.org')).toEqual({ kind: 'pick', lookup: fern });
     expect(at('new@example.org')).toEqual({ kind: 'lookup', email: 'new@example.org' });
-    // Someone's or a group's whole name picks them without asking the server.
     expect(at(' sAM ')).toEqual({ kind: 'pick', lookup: sam });
     expect(at('Family')).toEqual({ kind: 'group', group: groups[0] });
-    // Anything else may be the whole name of someone who isn't listed (#1732):
-    // the server is asked first, so they never come out as whoever it matches in part.
-    const asks = (name: string, otherwise: object) => ({ kind: 'named', name, otherwise });
-    expect(at('Sa')).toEqual(asks('Sa', { kind: 'pick', lookup: sam }));
-    expect(at('fam')).toEqual(asks('fam', { kind: 'group', group: groups[0] }));
-    expect(at('e')).toEqual(asks('e', { kind: 'say', message: words.finderPickOne }));
-    expect(at('ash')).toEqual(asks('ash', { kind: 'say', message: words.finderNoVault }));
-    expect(at('zzz')).toEqual(asks('zzz', { kind: 'say', message: words.finderNoMatch }));
+    expect(at('ash')).toEqual({ kind: 'say', message: words.finderNoVault });
+  });
+
+  it('asks the server for any other name, and never picks one it is part of (#1732)', () => {
+    const asks = (name: string, nobody: string) => ({ kind: 'named', name, nobody });
+    expect(at('Sa')).toEqual(asks('Sa', words.finderPickOne));
+    expect(at('zzz')).toEqual(asks('zzz', words.finderNoMatch));
+    expect(at('Sam @ Work')).toEqual(asks('Sam @ Work', words.finderNoMatch));
+    // What matches a group isn't sent: group names are sealed.
+    expect(at('fam')).toEqual({ kind: 'say', message: words.finderPickOne });
     expect(
       submitted(
         words,
@@ -229,7 +231,24 @@ describe('finder', () => {
         undefined,
         (e) => e,
       ),
-    ).toEqual(asks('zzz', { kind: 'say', message: words.finderTypeEmail }));
+    ).toEqual(asks('zzz', words.finderTypeEmail));
+  });
+
+  it('takes a group by its exact name beside others, unless a person has it too', () => {
+    const list = { people: [lookup('f2', 'Family Doctor', 'f2@x.org')], withoutVault: [] };
+    expect(at('family', null, list)).toEqual({ kind: 'group', group: groups[0] });
+    const both = { people: [lookup('f1', 'Family', 'f1@x.org')], withoutVault: [] };
+    expect(at('family', null, both)).toEqual({ kind: 'say', message: words.finderPickOne });
+  });
+
+  it('shows whom the server found first, while their name is typed, and picks them next', () => {
+    const hidden = lookup('sa', 'Sa', 'sa@example.org');
+    const named = { query: 'Sa', lookup: hidden };
+    const shown = finder(words, listing, ' sa ', describe_, () => null, groups, named);
+    expect(shown.revealed?.name).toBe('Sa');
+    expect(shown.people.map((p) => p.name)).toEqual(['Sam']);
+    expect(at('sa', named)).toEqual({ kind: 'pick', lookup: hidden });
+    expect(finder(words, listing, 'sam', describe_, () => null, groups, named).revealed).toBeNull();
   });
 });
 
