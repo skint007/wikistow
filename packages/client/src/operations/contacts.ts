@@ -184,7 +184,8 @@ const ATTEMPTS = 5;
  * write is **confirmed**: the record is read back, and must be this version
  * or a later one chained to it, still satisfying `holds`; otherwise it
  * throws `contacts-unconfirmed`, and the caller must not take the step that
- * depended on it. A read that gets no answer (`noAnswer`) throws that
+ * depended on it; what the read-back failed with, if it did, is its
+ * `cause`. A read that gets no answer (`noAnswer`) throws that
  * instead, as the write itself would, so what waits for the connection does
  * (#1718). Returns the book after the write.
  */
@@ -223,15 +224,20 @@ export async function writeContacts(
     };
     if (!holds) return written;
     // Confirmed: read it back. A later version must chain to this one.
+    const unconfirmed = (options?: ErrorOptions) =>
+      new CryptoError(
+        'contacts-unconfirmed',
+        'The contacts change could not be confirmed',
+        options,
+      );
     const reread = await readContacts(owner, written.mark).catch((error: unknown) => {
       // No answer says nothing of the record: it fails as a write that got none.
       if (noAnswer(error)) throw error;
-      if (error instanceof CryptoError || error instanceof ApiError) return null;
+      if (error instanceof CryptoError || error instanceof ApiError)
+        throw unconfirmed({ cause: error });
       throw error;
     });
-    if (!reread || !holds(reread.payloads)) {
-      throw new CryptoError('contacts-unconfirmed', 'The contacts change could not be confirmed');
-    }
+    if (!holds(reread.payloads)) throw unconfirmed();
     return reread;
   }
   throw new CryptoError('contacts-unconfirmed', 'Contacts kept changing on another device');

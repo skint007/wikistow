@@ -28,6 +28,7 @@ import {
   namedBack,
   ownerKeys,
   planShareRotation,
+  rotationKeys,
   sealPlanned,
   sealVersion,
   versionsToGive,
@@ -209,7 +210,8 @@ export async function planOwnerRemoval(
     tick?: ReadonlyMap<ShareId, readonly { identityId: IdentityId; role: 'reader' | 'editor' }[]>;
   },
 ): Promise<PlannedOwnerRemoval> {
-  const keys = await ownerKeys(ctx, spaceId);
+  const shares = await listShares(ctx, spaceId);
+  const keys = await (shares.length > 0 ? rotationKeys : ownerKeys)(ctx, spaceId);
   const listed = keys.listed.find((owner) => owner.identity.id === ownerId);
   if (!listed) throw new CryptoError('unaccepted-owner', `The server lists no owner ${ownerId}`);
   // An owner who replaced their keys and whom nobody added again is removed
@@ -222,7 +224,7 @@ export async function planOwnerRemoval(
         .filter((key) => keys.owners.opens(key))
         .at(-1) ?? listed.identity);
   const rotations: PlannedRotation[] = [];
-  for (const share of await listShares(ctx, spaceId)) {
+  for (const share of shares) {
     rotations.push(
       await planShareRotation(ctx, {
         spaceId,
@@ -346,15 +348,20 @@ export async function planTransferRenewal(
   ctx: ClientContext,
   { spaceId, previousOwner }: { spaceId: SpaceId; previousOwner: IdentityId },
 ): Promise<PlannedTransferRenewal> {
-  const keys = await ownerKeys(ctx, spaceId);
+  // Opens the versions held, which say what is left to renew.
+  await ownerKeys(ctx, spaceId);
   const self = ctx.identity.public.id;
+  const left = (await listShares(ctx, spaceId)).filter(
+    (share) =>
+      !ctx.keyring
+        .versions(spaceId, share.shareId)
+        .some((held) => held.keyVersion === share.currentKeyVersion && held.sealer.id === self),
+  );
   const rotations: PlannedRotation[] = [];
-  for (const share of await listShares(ctx, spaceId)) {
-    const sealedByMe = ctx.keyring
-      .versions(spaceId, share.shareId)
-      .some((held) => held.keyVersion === share.currentKeyVersion && held.sealer.id === self);
-    if (!sealedByMe) {
-      rotations.push(await planShareRotation(ctx, { spaceId, shareId: share.shareId, keys }));
+  if (left.length > 0) {
+    const keys = await rotationKeys(ctx, spaceId);
+    for (const { shareId } of left) {
+      rotations.push(await planShareRotation(ctx, { spaceId, shareId, keys }));
     }
   }
   return { spaceId, previousOwner, rotations };

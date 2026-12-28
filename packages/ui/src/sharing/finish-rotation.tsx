@@ -168,7 +168,8 @@ export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose
                 title={t('common.whoKeeps')}
                 intro={<p className="text-sm">{t('finish.intro')}</p>}
                 confirmLabel={t('common.rotateKeys')}
-                none={t('finish.none')}
+                // Where some couldn't be worked out, some are left.
+                none={({ failed }) => (failed.length > 0 ? null : t('finish.none'))}
                 make={make}
                 plansOf={(made) => made.plans}
                 summary={({ failed }) =>

@@ -20,7 +20,7 @@ import { markOpened } from '../key-versions.ts';
 import { opensFor, type OpensOwner } from '../owner-predicates.ts';
 import { acceptOwners, agentOwners, type AcceptedOwners } from '../owners.ts';
 import type { DirectoryEntry } from '../trust.ts';
-import { followRotations, takeEarlierKeys } from './follow.ts';
+import { followRotations, takeEarlierKeys, type KeysNeeded } from './follow.ts';
 import { saveContacts, type ClientContext } from './session.ts';
 
 /** One space as this app sees it. */
@@ -42,25 +42,41 @@ export type SpaceKeys = {
  * The space as this app sees it, worked out once per session and again
  * after anything that could change it: an owner action, a contacts write,
  * or `refresh`. Pass `confirmedAdder` once the person confirms the co-owner
- * dialog for `owners.adderToConfirm` (section 6.5, step 2).
+ * dialog for `owners.adderToConfirm` (section 6.5, step 2). With `settled`,
+ * for working out a rotation, it is worked out again, and fails where the
+ * server refused for now to say what key someone has (`KeysNeeded`).
  */
 export function spaceKeys(
   ctx: ClientContext,
   spaceId: SpaceId,
-  { refresh = false, confirmedAdder }: { refresh?: boolean; confirmedAdder?: PublicIdentity } = {},
+  {
+    refresh = false,
+    confirmedAdder,
+    settled = false,
+  }: { refresh?: boolean; confirmedAdder?: PublicIdentity; settled?: boolean } = {},
 ): Promise<SpaceKeys> {
   const cached = ctx.spaces.get(spaceId);
   // Changes left pending that a fetch may settle make the app fetch again,
   // at most once per grace period.
-  if (cached && !refresh && !confirmedAdder && !fetchToSettle(ctx, spaceId)) return cached;
+  if (cached && !refresh && !confirmedAdder && !settled && !fetchToSettle(ctx, spaceId)) {
+    return cached;
+  }
   const loading = ctx.agent
     ? loadAgentSpaceKeys(ctx, spaceId, ctx.agent.person)
-    : loadSpaceKeys(ctx, spaceId, confirmedAdder).then(async (keys) => {
+    : loadSpaceKeys(ctx, spaceId, confirmedAdder, { settled }).then(async (keys) => {
         // Changes left pending by a lost answer settle once the shares
         // are fetched again with this app's envelopes opened (section 6.8).
         await settleShareChanges(ctx, spaceId).catch(() => {});
         return keys;
       });
+  if (settled) {
+    // Nobody else waits on this load, as it fails where theirs would go on.
+    // Loaded, it takes the place of what was there, unless that was dropped.
+    return loading.then((keys) => {
+      if (cached && ctx.spaces.get(spaceId) === cached) ctx.spaces.set(spaceId, loading);
+      return keys;
+    });
+  }
   ctx.spaces.set(spaceId, loading);
   loading.catch(() => {
     if (ctx.spaces.get(spaceId) === loading) ctx.spaces.delete(spaceId);
@@ -90,6 +106,7 @@ async function loadSpaceKeys(
   ctx: ClientContext,
   spaceId: SpaceId,
   confirmedAdder: PublicIdentity | undefined,
+  { settled }: { settled: boolean },
 ): Promise<SpaceKeys> {
   const [served, { statements }, { envelopes }] = await Promise.all([
     ctx.api.call(ownerRoutes.owners, { params: { spaceId } }),
@@ -106,14 +123,19 @@ async function loadSpaceKeys(
   for (const owner of listed) named.delete(owner.identity.id);
   // Owners the server lists who replaced their keys are followed first, as
   // the people looked up are (`lookupDirectory`).
-  await followRotations(ctx, listed, { answered: true });
-  const others = await lookupDirectory(ctx, [...named], { answered: true });
+  const needs = { answered: true, settled };
+  await followRotations(ctx, listed, needs);
+  const others = await lookupDirectory(ctx, [...named], needs);
   const directory = [...listed, ...others.people];
   // What owners signed and sealed with keys they have since replaced.
-  await takeEarlierKeys(ctx, [
-    ...statements.map((s) => ({ id: s.signerId, keyVersion: s.signerKeyVersion })),
-    ...envelopes.map((e) => ({ id: e.sealerId, keyVersion: e.sealerKeyVersion })),
-  ]);
+  await takeEarlierKeys(
+    ctx,
+    [
+      ...statements.map((s) => ({ id: s.signerId, keyVersion: s.signerKeyVersion })),
+      ...envelopes.map((e) => ({ id: e.sealerId, keyVersion: e.sealerKeyVersion })),
+    ],
+    needs,
+  );
   const owners = acceptOwners({
     installationId: ctx.installationId,
     spaceId,
@@ -243,12 +265,12 @@ export async function lookupPeople(
  * The directory's people for these identities, and its agents among them,
  * each with the enrollment its person signed (section 9.5). People who
  * replaced their keys are followed along their chain first
- * (`followRotations`, which `answered` is for).
+ * (`followRotations`, which goes by what the caller `needs`).
  */
 export async function lookupDirectory(
   ctx: ClientContext,
   ids: readonly string[],
-  { answered = false }: { answered?: boolean } = {},
+  needs: KeysNeeded = {},
 ): Promise<{ people: DirectoryEntry[]; agents: peopleRoutes.DirectoryAgent[] }> {
   const unique = [...new Set(ids)];
   const people: DirectoryEntry[] = [];
@@ -260,7 +282,7 @@ export async function lookupDirectory(
     people.push(...found.people);
     agents.push(...found.agents);
   }
-  await followRotations(ctx, people, { answered });
+  await followRotations(ctx, people, needs);
   return { people, agents };
 }
 

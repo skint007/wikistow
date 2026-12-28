@@ -16,6 +16,7 @@ import {
   listShares,
   ownerKeys,
   planShareRotation,
+  rotationKeys,
   type PlannedRotation,
 } from './sharing.ts';
 import { loadSpaces } from './spaces.ts';
@@ -101,11 +102,18 @@ export async function planFinishing(ctx: ClientContext): Promise<Finishing[]> {
       out.push({ ...finishing, failed: [{ shareId: null, code: error.code }] });
       continue;
     }
-    for (const share of shares) {
-      if (writesUnderCurrent(ctx, keys, share)) continue;
+    // Asked for once a share is left to rotate, for them all.
+    let forRotating: Promise<SpaceKeys> | undefined;
+    const left = shares.filter((share) => !writesUnderCurrent(ctx, keys, share));
+    for (const share of left) {
       try {
+        forRotating ??= rotationKeys(ctx, space.id);
         finishing.rotations.push(
-          await planShareRotation(ctx, { spaceId: space.id, shareId: share.shareId, keys }),
+          await planShareRotation(ctx, {
+            spaceId: space.id,
+            shareId: share.shareId,
+            keys: await forRotating,
+          }),
         );
       } catch (error) {
         if (!(error instanceof CryptoError || error instanceof ApiError)) throw error;
@@ -260,11 +268,13 @@ export async function planRekey(
     tick?: ReadonlyMap<ShareId, readonly Tick[]>;
   },
 ): Promise<PlannedRotation[]> {
-  const keys = await ownerKeys(ctx, spaceId);
-  const plans: PlannedRotation[] = [];
-  for (const share of await listShares(ctx, spaceId)) {
+  const owed = (await listShares(ctx, spaceId)).flatMap((share) => {
     const row = share.members.find((m) => m.identityId === person.identity.id);
-    if (!row || row.keyVersion >= person.identity.keyVersion) continue;
+    return row && row.keyVersion < person.identity.keyVersion ? [{ share, row }] : [];
+  });
+  const keys = await (owed.length > 0 ? rotationKeys : ownerKeys)(ctx, spaceId);
+  const plans: PlannedRotation[] = [];
+  for (const { share, row } of owed) {
     let planned: PlannedRotation;
     try {
       // Ticked as their row's role where an owner this app accepts vouched

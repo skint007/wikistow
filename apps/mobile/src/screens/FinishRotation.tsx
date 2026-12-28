@@ -114,7 +114,8 @@ export function FinishRotationScreen({ navigation, tools }: Props) {
             title={words.sharing.whoKeeps}
             intro={w.finishIntro}
             confirmLabel={w.rotateKeys}
-            none={w.finishNone}
+            // Where some couldn't be worked out, some are left.
+            none={({ failed }) => (failed.length > 0 ? null : w.finishNone)}
             make={make}
             plansOf={(made) => made.plans}
             summary={({ failed }) =>

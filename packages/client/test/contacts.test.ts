@@ -624,7 +624,10 @@ describe('confirming a write (section 8.6)', () => {
 
   it('is unconfirmed when the server answers with a refusal, or a record that doesn’t match', async () => {
     const refused = new ApiError(500, 'internal', 'Failed');
-    await expect(write(fails(refused))).rejects.toEqual(code('contacts-unconfirmed'));
+    const unconfirmed = write(fails(refused));
+    await expect(unconfirmed).rejects.toEqual(code('contacts-unconfirmed'));
+    // What refused it is kept, for a rotation to stop on (#1757).
+    await expect(unconfirmed).rejects.toHaveProperty('cause', refused);
     // Another record at the same version, and one without the change.
     const other = sealContacts({
       owner,
