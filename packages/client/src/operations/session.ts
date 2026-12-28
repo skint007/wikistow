@@ -653,7 +653,8 @@ export function takeWritten(
     if (book !== from) return false;
     ctx.contacts.book = written;
     ctx.kept?.keepContacts(written);
-    ctx.trust.load(written.payloads);
+    // Declines this session has still to write stay (#1461).
+    ctx.trust.load(written.payloads, ctx.contacts.pending);
     tellContacts(ctx, book.mark);
     return true;
   };

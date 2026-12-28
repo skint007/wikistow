@@ -647,6 +647,26 @@ describe('sending account settings', () => {
     expect(settings.get()).toMatchObject({ favourites: [page('a')], ready: true });
   });
 
+  it('leaves a key declined whose decline is still to be written', async () => {
+    const { state, api } = server();
+    const session = await device(api, person()).open();
+    await saveContacts(session, [accept()]);
+    const fern = generateIdentity({ kind: 'human', id: newId(IdentityId) }).public;
+    session.trust.declineKey(fern);
+    state.cut = 'before';
+    await expect(saveContacts(session)).rejects.toThrow();
+    expect(session.contacts.pending).toHaveLength(1);
+    state.cut = null;
+    await accountSettings(session).change(add('a'));
+    expect(await accountSettings(session).send()).toBe('sent');
+    // The record written holds the favourite, and not the decline yet.
+    expect(session.contacts.book.payloads.shared.removed).toEqual([]);
+    expect(session.trust.check(fern).kind).toBe('removed');
+    await saveContacts(session);
+    expect(session.contacts.book.payloads.shared.removed).toHaveLength(1);
+    expect(session.trust.check(fern).kind).toBe('removed');
+  });
+
   it('sends what another tab made and closed on', async () => {
     const { state, api } = server();
     const browser = device(api, person());
