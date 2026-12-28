@@ -12,9 +12,6 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser/context';
 import type { LinkAssist } from '../src/page/editor/surface.ts';
-import { bareSession } from './page-view.ts';
-
-const session = bareSession();
 
 // A link's hint in the desktop app, placed in Chromium: above the link,
 // where the pointer resting on its line of text doesn't cover it. So is a
@@ -31,7 +28,8 @@ const { default: VisualSurface } = await import('../src/page/editor/visual/visua
 const { Markdown } = await import('../src/page/markdown.tsx');
 const { TagPill } = await import('../src/page/property-value.tsx');
 // Its properties keep their open state in the vault's account.
-const { openVault } = await import('./page-view.ts');
+const { bareSession, openVault } = await import('./page-view.ts');
+const session = bareSession();
 openVault();
 
 const unmounts: (() => void)[] = [];
