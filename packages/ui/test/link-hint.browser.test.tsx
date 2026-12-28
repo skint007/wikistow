@@ -1,10 +1,4 @@
-import {
-  readProperties,
-  splitFrontmatter,
-  type ClientContext,
-  type PageId,
-  type SpaceId,
-} from '@wikistow/client';
+import { readProperties, splitFrontmatter, type PageId, type SpaceId } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -18,6 +12,9 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser/context';
 import type { LinkAssist } from '../src/page/editor/surface.ts';
+import { bareSession } from './page-view.ts';
+
+const session = bareSession();
 
 // A link's hint in the desktop app, placed in Chromium: above the link,
 // where the pointer resting on its line of text doesn't cover it. So is a
@@ -154,7 +151,7 @@ it('shows the hints on a link’s text above it in the reader', async () => {
       <Markdown
         source={`${FRONTMATTER}${MISSING_AND_AMBIGUOUS}\nWith \`=goes_with\` or \`=with\`.\n\n${REFERENCES_IN_LINK}`}
         attachments={{
-          ctx: {} as ClientContext,
+          ctx: session,
           page: { spaceId: 's-home' as SpaceId, pageId: 'p-self' as PageId },
           audience: 'draft',
           attachments: [],

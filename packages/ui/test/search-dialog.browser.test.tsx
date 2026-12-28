@@ -1,4 +1,5 @@
 import {
+  applyContactsChange,
   FolderId,
   PageId,
   quantizeVector,
@@ -7,6 +8,12 @@ import {
   SpaceId,
   type ClientContext,
   type UnlockedVault,
+  generateIdentity,
+  IdentityId,
+  indexedContent,
+  keyHash,
+  newContactsPayloads,
+  type PublicIdentity,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -48,11 +55,13 @@ import { MEANING_PAUSE_MS, MeaningReader } from '../src/meaning/search.ts';
 import { PluginsContext } from '../src/plugins/runtime.ts';
 import { vaultStore } from '../src/vault/store.ts';
 import { noPages, testRuntime } from './plugin-runtime.ts';
+import { bareSession } from './page-view.ts';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 // Nothing here reaches a server: the index is in the cache already.
 const ctx = {
+  ...bareSession(),
   api: {
     call: async () => {
       throw new ApiError(0, 'network', 'No answer');
@@ -64,14 +73,15 @@ vaultStore.unlock(ctx, {} as UnlockedVault);
 const SPACE = SpaceId.parse('home');
 const RECIPES = FolderId.parse('recipes');
 
-/** An index of pages by title, each with its Markdown. */
-function indexOf(pages: Record<string, string>) {
+/** An index of pages by title, each with its Markdown, and the key that signed it, if given. */
+function indexOf(pages: Record<string, string>, signers: Record<string, PublicIdentity> = {}) {
   const index = new searchOperations.PageIndex();
   const folder = { id: RECIPES, parentId: null, permissionVersion: 1, position: null };
   index.addTree(SPACE, { space: null, shares: [], folders: [{ ...folder, metadata: null }] });
   for (const [title, markdown] of Object.entries(pages)) {
     const id = title.toLowerCase().replace(/\W+/g, '-');
-    index.add(
+    const by = signers[title];
+    index.addText(
       {
         spaceId: SPACE,
         pageId: PageId.parse(id),
@@ -82,7 +92,11 @@ function indexOf(pages: Record<string, string>) {
         draft: false,
         unpublished: false,
       },
-      { title, markdown },
+      {
+        title,
+        ...indexedContent(markdown),
+        signed: by ? { authorId: by.id, keyVersion: by.keyVersion, signer: keyHash(by) } : null,
+      },
     );
   }
   return index;
@@ -253,6 +267,30 @@ it('opens with a link’s query, and keeps the hit chosen while the index rebuil
   await type('tag:soup stock');
   await expect.poll(titles).toEqual(['Bean soup', 'Pea soup']);
   expect(active()).toBe('Bean soup');
+});
+
+it('finds nothing a key signed once another device’s decline of it comes, whatever puts the index back (#1559)', async () => {
+  const sam = generateIdentity({ kind: 'human', id: IdentityId.parse('sam') }).public;
+  await mount('tag:soup');
+  const key = searchIndexQuery(ctx, queryClient).queryKey;
+  const built = indexOf(PAGES, { 'Pea soup': sam });
+  await act(async () => queryClient.setQueryData(key, built));
+  await expect.poll(titles).toEqual(['Bean soup', 'Pea soup']);
+  // As a contacts write merges it (`TrustStore.load`): at once, with nothing built again.
+  const declined = applyContactsChange(newContactsPayloads(), {
+    kind: 'decline-key',
+    id: sam.id,
+    keyHash: keyHash(sam),
+    removedAt: '2026-12-28T09:00:00.000Z',
+  });
+  act(() => ctx.trust.load(declined));
+  expect(titles()).toEqual(['Bean soup']);
+  // An update given up puts back the index it began with.
+  await act(async () => {
+    queryClient.setQueryData(key, indexOf({}));
+    queryClient.setQueryData(key, built);
+  });
+  await expect.poll(titles).toEqual(['Bean soup']);
 });
 
 it('links to a search, opening it where the page is without leaving', async () => {

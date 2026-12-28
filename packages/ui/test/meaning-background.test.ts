@@ -2,12 +2,14 @@ import {
   generateIdentity,
   IdentityId,
   InstallationId,
+  keyHash,
   openMeaningIndex,
   PageId,
   RevisionId,
   searchOperations,
   SpaceId,
   type ClientContext,
+  type SignedBy,
   TrustStore,
 } from '@wikistow/client';
 import { QueryClient } from '@tanstack/react-query';
@@ -50,20 +52,20 @@ const { MEANING_MODEL } = await import('../src/meaning/model');
 
 const home = SpaceId.parse('home');
 
-function wordIndex() {
+function wordIndex(signed: SignedBy | null = null, revisionId = 'beach-1') {
   const index = new searchOperations.PageIndex();
   index.addText(
     {
       spaceId: home,
       pageId: PageId.parse('beach'),
-      revisionId: RevisionId.parse('beach-1'),
+      revisionId: RevisionId.parse(revisionId),
       parentId: null,
       folderIds: [],
       path: ['Home'],
-      draft: false,
+      draft: revisionId !== 'beach-1',
       unpublished: false,
     },
-    { title: 'Summer holiday', text: 'A week at the beach.', headings: [] },
+    { title: 'Summer holiday', text: 'A week at the beach.', headings: [], signed },
   );
   return index;
 }
@@ -125,6 +127,45 @@ describe('the queue in the app', () => {
       ),
     ).toEqual([]);
     expect(started.indexer.status()).toBeNull();
+    started.stop();
+  });
+
+  it('finds nothing a key declined on another device signed, with no index built again (#1559)', async () => {
+    const { ctx, queryClient } = session();
+    const sam = generateIdentity({ id: IdentityId.parse('sam'), kind: 'human' }).public;
+    const signed = { authorId: sam.id, keyVersion: sam.keyVersion, signer: keyHash(sam) };
+    queryClient.setQueryData(searchIndexKey, wordIndex(signed));
+    const started = startMeaningIndex(queryClient, ctx);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const near = () =>
+      started.indexer.nearest(
+        Float32Array.from({ length: 384 }, () => 1),
+        5,
+      );
+    expect(near()).toHaveLength(1);
+    ctx.trust.declineKey(sam);
+    expect(near()).toEqual([]);
+    expect(started.indexer.status()).toEqual({ pages: 0, total: 0 });
+    started.stop();
+    // Stopped, it hears of none.
+    expect(() =>
+      ctx.trust.declineKey(generateIdentity({ id: IdentityId.parse('gus'), kind: 'human' }).public),
+    ).not.toThrow();
+  });
+
+  it('lets a version declined on another device stand in for no newer draft (#1559)', async () => {
+    const { ctx, queryClient } = session();
+    const sam = generateIdentity({ id: IdentityId.parse('sam'), kind: 'human' }).public;
+    const signed = { authorId: sam.id, keyVersion: sam.keyVersion, signer: keyHash(sam) };
+    queryClient.setQueryData(searchIndexKey, wordIndex(signed));
+    const started = startMeaningIndex(queryClient, ctx);
+    await vi.advanceTimersByTimeAsync(1_000);
+    // Someone still trusted saved a draft over it, which waits out its pause.
+    queryClient.setQueryData(searchIndexKey, wordIndex(null, 'beach-d1'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started.indexer.status()).toEqual({ pages: 1, total: 1 });
+    ctx.trust.declineKey(sam);
+    expect(started.indexer.status()).toEqual({ pages: 0, total: 1 });
     started.stop();
   });
 

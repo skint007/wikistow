@@ -984,6 +984,22 @@ describe('once a contact’s key is declined (#1345)', () => {
     expect(found(await indexSpaces(later, { from: 'kept', kept: taken }))).toEqual([own.pageId]);
   });
 
+  it('an index held since is read without it, though it still holds it (#1559)', async () => {
+    const { sam, own, theirs, ctx } = await keptFromSam();
+    const { indexSpaces, readableIndex } = searchOperations;
+    const built = await indexSpaces(ctx, { from: 'kept' });
+    const pages = (index: typeof built) => new Set(index.pages().map(({ doc }) => doc.pageId));
+    // Nothing refused: the index itself, for whoever compares it with the last.
+    expect(readableIndex(ctx, built)).toBe(built);
+    ctx.trust.declineKey(person().public);
+    expect(readableIndex(ctx, built)).toBe(built);
+    ctx.trust.declineKey(sam.public);
+    const readable = readableIndex(ctx, built);
+    expect(pages(readable)).toEqual(new Set([own.pageId]));
+    expect(readableIndex(ctx, built)).toBe(readable);
+    expect(pages(built)).toEqual(new Set([own.pageId, theirs.pageId]));
+  });
+
   it('search by meaning finds none of it, from the vectors it had', async () => {
     const { sam, own, theirs, ctx } = await keptFromSam();
     const { indexSpaces, keptPages } = searchOperations;

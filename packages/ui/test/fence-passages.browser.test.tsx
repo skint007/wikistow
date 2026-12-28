@@ -1,4 +1,4 @@
-import { PageId, SpaceId, type ClientContext } from '@wikistow/client';
+import { PageId, SpaceId } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -14,6 +14,7 @@ import { readOwnText } from '../src/comments/passages.ts';
 import { Markdown } from '../src/page/markdown.tsx';
 import { PluginsContext, type PluginRuntime } from '../src/plugins/runtime.ts';
 import { testRuntime } from './plugin-runtime.ts';
+import { bareSession } from './page-view.ts';
 
 // A fence of a bare language a plugin draws (#401) reads, for a passage
 // quoted over it, as the code it is without the plugin: as another viewer
@@ -22,7 +23,7 @@ import { testRuntime } from './plugin-runtime.ts';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const spaceId = SpaceId.parse('s-home');
-const ctx = {} as ClientContext;
+const ctx = bareSession();
 const SOURCE = 'Before\n\n```dataview\nLIST FROM #soup\n```\n\nAfter\n';
 
 const unmounts: (() => void)[] = [];

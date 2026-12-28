@@ -1,4 +1,4 @@
-import { findQuote, PageId, quoteAt, SpaceId, type ClientContext } from '@wikistow/client';
+import { findQuote, PageId, quoteAt, SpaceId } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -14,6 +14,7 @@ import { offsetsOf, rangeOf, readOwnText } from '../src/comments/passages.ts';
 import { transformer } from '../src/page/editor/visual/config.ts';
 import { ownTextOf } from '../src/page/editor/visual/passages.ts';
 import { Markdown } from '../src/page/markdown.tsx';
+import { bareSession } from './page-view.ts';
 
 // A passage over a hard break in a paragraph (#908) reads the same in the
 // reader whether or not the page holds raw HTML, which the reader parses
@@ -24,7 +25,7 @@ import { Markdown } from '../src/page/markdown.tsx';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const spaceId = SpaceId.parse('s-home');
-const ctx = {} as ClientContext;
+const ctx = bareSession();
 const BREAK = 'Before\n\nOne\\\nTwo\n\nAfter\n';
 const DETAILS = '<details>\n<summary>More</summary>\n\nHidden\n\n</details>\n\n';
 
