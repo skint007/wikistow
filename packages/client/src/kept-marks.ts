@@ -112,10 +112,11 @@ export class KeptMarks implements KeyVersionMarks {
   readonly #store: KeptStore | undefined;
   /** The record kept as the session opened wasn't noted as the device's newest. */
   readonly #outOfDate: boolean;
-  /** The contacts mark this session accepted (`keepContacts`): nothing is noted before it has one. */
-  #accepted: { mark: ContactsMark | null } | null = null;
-  /** The version the file holds, and is noted to. */
+  /** The version of the record this session accepted last (`keepContacts`), 0 for none kept yet; null before it did. */
+  #accepted: { version: number } | null = null;
+  /** The version this session knows the file holds, and is noted to. */
   #noted: number | null;
+  #outdating: Promise<void> = Promise.resolve();
   #again: ReturnType<typeof setTimeout> | undefined;
   // The marks as this tab's listeners last heard of them.
   #announced = '';
@@ -256,6 +257,12 @@ export class KeptMarks implements KeyVersionMarks {
    * mark and the No going back marks, which describe the server before it.
    */
   startOver(restoredAt: string): void {
+    // Whatever version it noted was the server's before.
+    if (this.#store) {
+      const unlock = keptUnlock(this.#store);
+      this.#noted = null;
+      this.#outdating = this.#outdating.then(() => unlock.forgetContactsNote().catch(() => {}));
+    }
     // Changes still being sent stay pending: their answers are the server's now.
     void this.#change({ ...NONE, marks: ownChanges(this.#contents.marks), restoredAt });
   }
@@ -284,70 +291,76 @@ export class KeptMarks implements KeyVersionMarks {
     return this.#outOfDate;
   }
 
-  /** Keep the contacts mark the session accepted, with its record, for the next one. */
+  /**
+   * Keep the contacts mark the session accepted, with its record, for the
+   * next one. After the session closed, as when the vault locked before the
+   * server answered, only that what's kept is older is noted.
+   */
   keepContacts({ mark, sealed }: { mark: ContactsMark | null; sealed: unknown }): void {
-    this.#accepted = { mark };
+    this.#accepted = { version: versionOf(mark) };
     const before = this.#contents.contactsMark;
-    if (mark === null || sealed === null) {
-      if (this.#noted !== versionOf(before)) void this.#change(this.#contents);
-      return;
-    }
-    const record = JSON.stringify(sealed);
-    if (
-      before?.version === mark.version &&
-      before.contactsHash === mark.contactsHash &&
-      this.#contents.contactsRecord === record
-    ) {
-      if (this.#noted !== mark.version) void this.#change(this.#contents);
+    const record = sealed === null ? null : JSON.stringify(sealed);
+    const same =
+      before?.version === mark?.version &&
+      before?.contactsHash === mark?.contactsHash &&
+      this.#contents.contactsRecord === record;
+    if (mark === null || record === null || same) {
+      if (this.#contactsWait()) void this.#change(this.#contents);
       return;
     }
     // At once, not in turn: a session that closes before its turn writes nothing.
-    void this.#forgetNote();
+    this.#outdate();
     void this.#change({ ...this.#contents, contactsMark: mark, contactsRecord: record });
   }
 
-  // The record the file holds is out of date, or about to be replaced.
-  async #forgetNote(): Promise<void> {
-    if (!this.#store) return;
+  // What the file holds is older than what this session accepted: no note
+  // says it is the newest, till it is. `#outdating` ends once that is so.
+  #outdate(): void {
+    const store = this.#store;
     this.#noted = null;
-    await keptUnlock(this.#store)
-      .forgetContactsNote()
-      .catch(() => {});
+    if (!store) return;
+    const { version } = this.#accepted ?? { version: 0 };
+    // Nothing is begun afresh in a store a sign-out may have cleared.
+    const begin = !this.#closed;
+    this.#outdating = this.#outdating.then(() =>
+      keptUnlock(store)
+        .outdateContactsNote(version, { begin })
+        .catch(() => {}),
+    );
   }
 
   #keepContents(): Promise<void> {
     return this.#contactsWait() ? this.#keepNoted() : this.#file.write(this.#seal(this.#contents));
   }
 
-  // Keep a record not noted yet as the device's newest: the one the session
-  // accepted, or a newer one another tab did. Then note it, unless another
-  // came since. A note that can't be made leaves it out of date (`#keepAgain`).
+  // Keep the record this session accepted, and note it as the device's
+  // newest, unless it accepted another since. A note that can't be made
+  // leaves it out of date (`#keepAgain`).
   async #keepNoted(): Promise<void> {
     const version = versionOf(this.#contents.contactsMark);
-    await this.#forgetNote();
+    await this.#outdating;
     await this.#file.write(this.#seal(this.#contents));
-    if (this.#closed || version < versionOf(this.#accepted?.mark ?? null)) return;
     if (!this.#store) {
       this.#noted = version;
       return;
     }
-    const noted = await keptUnlock(this.#store)
-      .keepContactsNote(version)
-      .then(
-        () => true,
-        () => false,
-      );
-    if (versionOf(this.#contents.contactsMark) !== version) await this.#forgetNote();
+    const unlock = keptUnlock(this.#store);
+    // Closed meanwhile, and cleared, as at a sign-out: nothing is put back.
+    if (this.#closed && (await unlock.contactsNote()) === undefined) return;
+    const noted = await unlock.keepContactsNote(version).then(
+      () => true,
+      () => false,
+    );
+    if (this.#accepted?.version !== version) this.#outdate();
     else if (noted) this.#noted = version;
   }
 
-  // Whether what this session accepted is still to be kept, or noted.
+  // Whether the record this session accepted is still to be kept, or noted.
+  // One another tab kept since, newer than it, is that tab's to note: it
+  // may know of a newer one still.
   #contactsWait(): boolean {
-    return (
-      this.#accepted !== null &&
-      !this.#closed &&
-      this.#noted !== versionOf(this.#contents.contactsMark)
-    );
+    const version = versionOf(this.#contents.contactsMark);
+    return !this.#closed && this.#accepted?.version === version && this.#noted !== version;
   }
 
   // Try again later to keep a record the device couldn't, unless a write does first.

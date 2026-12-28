@@ -516,22 +516,24 @@ export async function fetchRevisions(
   // is fails as it would from the server, which serves the same signed
   // record: nothing is asked, so offline the others still open.
   const refused = (opened: OpenedRevision) => opensNoMore(ctx, signedBy(opened));
-  // Or, offline, one that may be: it opens once the server answers (#1560).
-  const declined = (revisionId: RevisionId) =>
-    ctx.trust.byOwnOnly
+  // Offline, one whose key may be declined waits for the server (#1560).
+  const refusal = (opened: OpenedRevision) =>
+    ctx.trust.waitsForContacts(signedBy(opened))
       ? new CryptoError('contacts-outdated', 'The contacts record kept here is out of date')
       : new CryptoError(
           'unknown-identity',
-          `The key that signed revision ${revisionId} is one this person declined`,
+          `The key that signed revision ${opened.record.revisionId} is one this person declined`,
         );
   const stillHeld = (opened: OpenedRevision) => {
-    if (refused(opened)) throw declined(opened.record.revisionId);
+    if (refused(opened)) throw refusal(opened);
     return opened;
   };
-  const refuse = (revisionId: RevisionId) =>
-    fetched.set(revisionId, () => {
-      throw declined(revisionId);
+  const refuse = (opened: OpenedRevision) => {
+    const error = refusal(opened);
+    fetched.set(opened.record.revisionId, () => {
+      throw error;
     });
+  };
   const held = (opened: OpenedRevision) => {
     if (untimedFor(timed, opened)) untimed.set(opened.record.revisionId, opened);
     else fetched.set(opened.record.revisionId, () => stillHeld(opened));
@@ -539,7 +541,7 @@ export async function fetchRevisions(
   const generation = ctx.revisions.generation;
   for (const [revisionId, expected] of wanted) {
     const cached = fresh ? undefined : ctx.revisions.get({ spaceId, revisionId, ...expected });
-    if (cached && refused(cached)) refuse(revisionId);
+    if (cached && refused(cached)) refuse(cached);
     else if (cached) held(cached);
   }
   // Then from the device, where it keeps them (ADR 0009), into memory too.
@@ -556,7 +558,7 @@ export async function fetchRevisions(
     for (const opened of found) {
       if (!opened) continue;
       if (refused(opened)) {
-        refuse(opened.record.revisionId);
+        refuse(opened);
         continue;
       }
       ctx.revisions.put(opened, generation);

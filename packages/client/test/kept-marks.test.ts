@@ -8,6 +8,7 @@ import {
   IdentityId,
   InstallationId,
   KeptMarks,
+  keptUnlock,
   memoryKeptStore,
   ShareId,
   SpaceId,
@@ -530,8 +531,8 @@ describe('a contacts record the device couldn’t keep (#1560)', () => {
   });
 
   // A device whose file takes nothing while it is `full`, though it still deletes.
-  function device() {
-    const file = browser().tab();
+  function device(shared = browser()) {
+    const file = shared.tab();
     const store = memoryKeptStore();
     const state = { full: false };
     const whileRoom =
@@ -543,13 +544,15 @@ describe('a contacts record the device couldn’t keep (#1560)', () => {
     const kept: KeptFile = { ...file, write: whileRoom(file.write) };
     Object.assign(store.unlock, { write: whileRoom(store.unlock.write) });
     const open = () => KeptMarks.open(kept, { ...who, store });
+    // Another tab of the same browser, which hears of the first's writes.
+    const tab = () => KeptMarks.open(shared.tab(), { ...who, store });
     // What an offline unlock would go by: the version kept, and whether it is current.
     const unlock = async () => {
       const marks = await open();
       marks.close();
       return { version: marks.contactsMark?.version, outOfDate: marks.contactsOutOfDate };
     };
-    return { state, store, file, open, unlock };
+    return { state, store, file, open, tab, unlock };
   }
   const turns = () => vi.advanceTimersByTimeAsync(0);
 
@@ -615,6 +618,104 @@ describe('a contacts record the device couldn’t keep (#1560)', () => {
     later.close();
     later.keepContacts(record(2));
     await expect.poll(unlock).toEqual({ version: 1, outOfDate: true });
+  });
+
+  it('is never noted as current by another tab, which doesn’t know of the newer one', async () => {
+    vi.useFakeTimers();
+    const { state, open, tab, unlock } = device();
+    const one = await open();
+    one.keepContacts(record(1));
+    await turns();
+    const two = await tab();
+    two.keepContacts(record(1));
+    one.keepContacts(record(2));
+    await turns();
+    // The other tab took it in from the file, and leaves its note be.
+    two.raise(spaceId, shareId, 2);
+    await turns();
+    expect(await unlock()).toEqual({ version: 2, outOfDate: false });
+    state.full = true;
+    one.keepContacts(record(3));
+    await turns();
+    one.close();
+    state.full = false;
+    two.raise(spaceId, shareId, 3);
+    await vi.advanceTimersByTimeAsync(KEEP_CONTACTS_AGAIN_MS);
+    expect(await unlock()).toEqual({ version: 2, outOfDate: true });
+    two.close();
+  });
+
+  it('keeps its note through a mark an older tab writes after the server was restored', async () => {
+    vi.useFakeTimers();
+    const { open, tab, unlock } = device();
+    const old = await tab();
+    old.keepContacts(record(5));
+    await turns();
+    const restored = await open();
+    restored.startOver('2026-12-28T00:00:00.000Z');
+    restored.keepContacts(record(3));
+    await turns();
+    expect(await unlock()).toEqual({ version: 3, outOfDate: false });
+    old.raise(spaceId, shareId, 2);
+    await turns();
+    expect(await unlock()).toEqual({ version: 3, outOfDate: false });
+    expect(vi.getTimerCount()).toBe(0);
+    old.close();
+    restored.close();
+  });
+
+  it('keeps its note when an answer to a session since closed comes late, and none after a sign-out', async () => {
+    vi.useFakeTimers();
+    const { store, open, unlock } = device();
+    const locked = await open();
+    locked.keepContacts(record(1));
+    await turns();
+    locked.close();
+    const next = await open();
+    next.keepContacts(record(2));
+    await turns();
+    locked.keepContacts(record(2));
+    await turns();
+    expect(await unlock()).toEqual({ version: 2, outOfDate: false });
+    next.close();
+    await store.clear();
+    next.keepContacts(record(3));
+    await turns();
+    expect(await keptUnlock(store).contactsNote()).toBeUndefined();
+  });
+
+  it('is noted though the session closed as it was written, but not once signed out', async () => {
+    vi.useFakeTimers();
+    const { store, file, open, unlock } = device();
+    const first = await open();
+    first.keepContacts(record(1));
+    await turns();
+    first.close();
+    // The next write is held until the session closed.
+    let release = () => {};
+    const { write } = file;
+    const held: KeptFile = {
+      ...file,
+      write: async (sealed) => {
+        await new Promise<void>((resolve) => (release = resolve));
+        await write(sealed);
+      },
+    };
+    const closing = await KeptMarks.open(held, { ...who, store });
+    closing.keepContacts(record(2));
+    await turns();
+    closing.close();
+    release();
+    await turns();
+    expect(await unlock()).toEqual({ version: 2, outOfDate: false });
+    const leaving = await KeptMarks.open(held, { ...who, store });
+    leaving.keepContacts(record(3));
+    await turns();
+    leaving.close();
+    await store.clear();
+    release();
+    await turns();
+    expect(await keptUnlock(store).contactsNote()).toBeUndefined();
   });
 
   it('is current where an app from before the note kept it, or kept a newer one since', async () => {

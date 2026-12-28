@@ -22,6 +22,7 @@ const work = SpaceId.parse('work');
 const client = vi.hoisted(() => ({
   server: new Map<string, { doc: unknown; content: unknown }>(),
   updates: [] as unknown[],
+  built: [] as string[],
   failNext: false,
   // The next update waits until it is given up.
   slowNext: false,
@@ -36,7 +37,8 @@ vi.mock('@wikistow/client', async (actual) => {
     ...real,
     searchOperations: {
       ...ops,
-      indexSpaces: async () => {
+      indexSpaces: async (_ctx: unknown, { from }: { from: 'server' | 'kept' }) => {
+        client.built.push(from);
         const index = new ops.PageIndex();
         for (const { doc, content } of listed()) index.addText(doc, content);
         return index;
@@ -77,7 +79,8 @@ vi.mock('../src/data/index-file', () => ({
   searchIndexFile: async () => ({ read: async () => null, write: client.keepSearchIndex }),
 }));
 
-const { searchIndexChanged, searchIndexQuery } = await import('../src/data/queries.ts');
+const { builtFromKept, searchIndexChanged, searchIndexQuery } =
+  await import('../src/data/queries.ts');
 
 vi.stubGlobal('__APP_VERSION__', 'test');
 
@@ -172,16 +175,19 @@ function put(spaceId: SpaceId, id: string, revisionId: string) {
  * The index's own query, shown, for a session whose cache is at
  * `revisions.generation`, with `drafts` waiting in its queue.
  */
-async function shownIndex(drafts: searchOperations.SavedVersion[] = []) {
+async function shownIndex(
+  drafts: searchOperations.SavedVersion[] = [],
+  given: Partial<ClientContext> = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const revisions = { generation: 0 };
   // What sealing checks of a session: its cache, cleared at a lock or access change.
   const keptContent = drafts.length > 0 ? { queue: { drafts: async () => drafts } } : undefined;
-  const ctx = { revisions, keptContent } as unknown as ClientContext;
+  const ctx = { revisions, keptContent, ...given } as unknown as ClientContext;
   const options = searchIndexQuery(ctx, queryClient);
   const stop = new QueryObserver(queryClient, options).subscribe(() => {});
   await settled();
-  return { queryClient, options, stop, revisions };
+  return { queryClient, options, stop, revisions, ctx };
 }
 
 // How the index's query function uses what changed: what it puts back,
@@ -190,6 +196,7 @@ describe('the index’s query', () => {
   beforeEach(() => {
     client.server.clear();
     client.updates = [];
+    client.built = [];
     client.failNext = false;
     client.slowNext = false;
     client.keepSearchIndex.mockReset().mockResolvedValue(undefined);
@@ -207,6 +214,25 @@ describe('the index’s query', () => {
     };
     const { stop } = await shownIndex([waiting]);
     expect(client.updates).toEqual([{ spaces: [], saved: [waiting] }]);
+    stop();
+  });
+
+  it('goes by what’s kept, and keeps nothing, till a session opened offline is confirmed (#1560)', async () => {
+    const { queryClient, options, stop, ctx } = await shownIndex([], {
+      unconfirmed: { vaultVersion: 1 },
+    });
+    expect(client.built).toEqual(['kept']);
+    const index = queryClient.getQueryData<searchOperations.PageIndex>(options.queryKey)!;
+    expect(builtFromKept(index)).toBe(true);
+    // Updated meanwhile, as when the connection is back: still by what's kept.
+    await queryClient.refetchQueries({ queryKey: options.queryKey });
+    expect(client.updates).toEqual([]);
+    expect(builtFromKept(index)).toBe(true);
+    delete ctx.unconfirmed;
+    searchIndexChanged(queryClient);
+    await gathered();
+    expect(client.updates).toHaveLength(1);
+    expect(builtFromKept(queryClient.getQueryData(options.queryKey)!)).toBe(false);
     stop();
   });
 

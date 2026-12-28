@@ -1110,14 +1110,28 @@ describe('opened offline from a contacts record out of date (#1560)', () => {
     marks.keepContacts({ mark: { version: 2, contactsHash: 'B'.repeat(43) }, sealed: { next: 1 } });
     await expect.poll(() => keptUnlock(store).contactsNote()).toBeNull();
     marks.close();
+    const { sealKept, keptPages, openKept, indexSpaces } = searchOperations;
+    const sealedIndex = sealKept(
+      current,
+      keptPages(await indexSpaces(current, { from: 'kept' })),
+      '1',
+    );
     const outdated = await offline();
     expect(await opens(outdated, own)).toBe(own.pageId);
     expect(await opens(outdated, byAgent)).toBe(byAgent.pageId);
     await expect(opens(outdated, theirs)).rejects.toMatchObject({ code: 'contacts-outdated' });
     expect(await found(outdated)).toEqual(new Set([own.pageId, byAgent.pageId]));
+    // Nor from the index the device kept before.
+    const kept = openKept(outdated, sealedIndex, '1');
+    const again = await indexSpaces(outdated, { from: 'kept', kept });
+    expect(again.pages().map(({ doc }) => doc.pageId)).not.toContain(theirs.pageId);
     // The tree still lists it, without its title.
     const listed = await keptOperations.keptTree(outdated, spaceId);
     expect(listed.pages.find(({ id }) => id === theirs.pageId)).toMatchObject({ title: null });
+    // One known to be declined doesn't open once back online, so it isn't said to.
+    const declining = await offline();
+    declining.trust.declineKey(sam.public);
+    await expect(opens(declining, theirs)).rejects.toMatchObject({ code: 'unknown-identity' });
     // Loaded afresh, the record is gone by again.
     outdated.trust.load(first);
     expect(await opens(outdated, theirs)).toBe(theirs.pageId);

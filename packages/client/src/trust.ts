@@ -239,7 +239,24 @@ export class TrustStore {
    * person's earlier keys or agents yet.
    */
   opensNoMore(id: IdentityId, keyVersion: number, signer?: string): boolean {
-    if (this.#own && !this.#own.has(id)) return true;
+    return (
+      this.#refuses(id, keyVersion, signer) ||
+      this.waitsForContacts({ authorId: id, keyVersion, signer })
+    );
+  }
+
+  /**
+   * Whether what is held of `authorId`'s opens no more only until a newer
+   * contacts record is loaded (`goByOwn`), by no key known to be declined.
+   */
+  waitsForContacts({ authorId, keyVersion, signer }: SignedBy): boolean {
+    return (
+      this.#own !== null && !this.#own.has(authorId) && !this.#refuses(authorId, keyVersion, signer)
+    );
+  }
+
+  // `opensNoMore`, as the record loaded says of a key it knows.
+  #refuses(id: IdentityId, keyVersion: number, signer?: string): boolean {
     if (signer !== undefined && this.#removed.has(signer)) return true;
     const pinned = this.#pins.get(id);
     const key = pinned?.keyVersion === keyVersion ? pinned : this.#earlier.get(id)?.get(keyVersion);
@@ -265,7 +282,6 @@ export class TrustStore {
    */
   goByOwn(own: readonly IdentityId[]): void {
     this.#own = new Set(own);
-    this.#narrow();
   }
 
   /** Whether only this person's own writing opens (`goByOwn`). */

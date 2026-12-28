@@ -93,8 +93,15 @@ export const keptUnlock = (store: KeptStore) => ({
    * The record kept is out of date from now on. Forgotten, rather than
    * noted, as a device with no room left still deletes.
    */
-  forgetContactsNote: async () => {
+  forgetContactsNote: () => store.unlock.remove(CONTACTS),
+  /**
+   * The record kept is older than `version`: a note of an older one is
+   * forgotten. With `begin`, a device that made none yet does from now on.
+   */
+  outdateContactsNote: async (version: number, { begin }: { begin: boolean }) => {
+    const note = await keptUnlock(store).contactsNote();
+    if (typeof note === 'number' && note >= version) return;
     await store.unlock.remove(CONTACTS);
-    await write(store, CONTACTS_NOTED, true);
+    if (begin && note === undefined) await write(store, CONTACTS_NOTED, true);
   },
 });
