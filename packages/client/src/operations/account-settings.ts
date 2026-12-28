@@ -21,6 +21,7 @@ import { newId } from '../ids.ts';
 import { dropSettings, keepSetting, waitingSettings } from '../kept-settings.ts';
 import { inTurn, keptSealer, type KeptStore } from '../kept-store.ts';
 import { sendLaterDeadline } from '../send-later.ts';
+import { READ_AGAIN_MS } from '../unread-changes.ts';
 import { writeContacts, type ContactsBook } from './contacts.ts';
 import {
   onSessionClosed,
@@ -108,6 +109,7 @@ export class SessionSettings {
   #unconfirmed: boolean;
   #closed = false;
   readonly #requests = new Set<AbortController>();
+  #readAgain: ReturnType<typeof setTimeout> | undefined;
 
   constructor(ctx: ClientContext) {
     this.#ctx = ctx;
@@ -129,6 +131,7 @@ export class SessionSettings {
       this.#listeners.clear();
       this.#keptListeners.clear();
       this.#wakes.clear();
+      clearTimeout(this.#readAgain);
       for (const request of this.#requests) request.abort();
     });
     void this.heard();
@@ -199,9 +202,18 @@ export class SessionSettings {
     return () => void this.#keptListeners.delete(own);
   }
 
-  /** Another tab changed what waits on this device, or sent it: read it again. */
+  /**
+   * Another tab changed what waits on this device, or sent it: read it
+   * again, and after a while where that fails, offline too.
+   */
   async heard(): Promise<void> {
-    await this.#read().catch(() => {});
+    clearTimeout(this.#readAgain);
+    try {
+      await this.#read();
+    } catch {
+      if (this.#closed) return;
+      this.#readAgain = setTimeout(() => void this.heard(), READ_AGAIN_MS);
+    }
     if (this.#landed.length > 0) await this.#refresh().catch(() => {});
   }
 

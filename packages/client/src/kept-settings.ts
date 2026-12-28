@@ -69,13 +69,20 @@ function readable(stored: Stored): NumberedChange[] {
 export const waitingSettings = async (store: Queue, sealer: KeptSealer) =>
   readable(await read(store, sealer));
 
-/** Add `change` to those waiting. All those waiting then. */
+/**
+ * Add `change` to those waiting. All those waiting then. Refused behind one
+ * this app can't read, as it would neither show nor be sent from here.
+ */
 export async function keepSetting(
   store: Queue,
   sealer: KeptSealer,
   change: NumberedChange,
 ): Promise<NumberedChange[]> {
-  const changes = [...(await read(store, sealer)), change];
+  const stored = await read(store, sealer);
+  if (readable(stored).length < stored.length) {
+    throw new Error('A newer version of the app left a change waiting on this device');
+  }
+  const changes = [...stored, change];
   await write(store, sealer, changes);
   return readable(changes);
 }
@@ -98,6 +105,21 @@ export async function dropSettings(
   return readable(left);
 }
 
+// Each session's changes in the order it made them, in the places they have:
+// one still under the earlier key may have made some after others were moved,
+// and an earlier one that comes after counts as held (`holdsChange`).
+function inOrder(changes: Stored): Stored {
+  const seqOf = (change: unknown) => Number((change as Partial<NumberedChange>).seq) || 0;
+  const senderOf = (change: unknown) => (change as Partial<NumberedChange>).sender;
+  const sorted = new Map(
+    [...Map.groupBy(changes, senderOf)].map(([sender, own]) => [
+      sender,
+      own.toSorted((a, b) => seqOf(a) - seqOf(b)).values(),
+    ]),
+  );
+  return changes.map((change) => sorted.get(senderOf(change))?.next().value ?? change);
+}
+
 /**
  * Seal the changes waiting under `from`, one of the person's earlier keys,
  * again under `to`, their current key, before any made since (section 4.6).
@@ -118,6 +140,6 @@ export async function sealSettingsAgain(
   if (!earlier || earlier.length === 0) return;
   const held = new Set(earlier.map(keyOf));
   const since = (await read(store, to)).filter((change) => !held.has(keyOf(change)));
-  await write(store, to, [...earlier, ...since]);
+  await write(store, to, inOrder([...earlier, ...since]));
   await store.queue.remove([old]);
 }

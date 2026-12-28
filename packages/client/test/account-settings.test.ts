@@ -28,6 +28,7 @@ import {
   queueOperations,
   saveContacts,
   SpaceId,
+  utf8,
   withAccountSettings,
   type AccountSettingsChange,
   type ContactsPayloads,
@@ -39,7 +40,7 @@ import {
   type UnlockedVault,
 } from '../src/index.ts';
 import { ApiError, type ApiClient } from '../src/api/client.ts';
-import { sealSettingsAgain } from '../src/kept-settings.ts';
+import { keepSetting, sealSettingsAgain, waitingSettings } from '../src/kept-settings.ts';
 import { keptSealer } from '../src/kept-store.ts';
 import { prepareRotation } from '../src/operations/replace-keys.ts';
 import { directoryEntry } from './support/testing.ts';
@@ -552,6 +553,39 @@ describe('account settings in a session', () => {
     expect(old.filter(([name]) => names.has(name))).toEqual([]);
   });
 
+  it('keeps a session’s changes in order as they move to a new key in two goes', async () => {
+    const { queue } = memoryKeptStore();
+    const [from, to] = [person(), person()].map((identity) =>
+      keptSealer({ identity, installationId }),
+    );
+    const move = async () => {
+      const listed = new Set((await queue.list()).map((item) => item.name));
+      await sealSettingsAgain({ queue }, { from: from!, to: to! }, listed);
+    };
+    const [one, two] = ['a', 'b'].map((id, i) => ({ sender: 's', seq: i + 1, change: add(id) }));
+    await keepSetting({ queue }, from!, one!);
+    await move();
+    // The session was still open under the earlier key.
+    await keepSetting({ queue }, from!, two!);
+    await move();
+    expect(await waitingSettings({ queue }, to!)).toEqual([one, two]);
+  });
+
+  it('refuses a change behind one of a kind it doesn’t know, which stays', async () => {
+    const { api } = server();
+    const identity = person();
+    const phone = device(api, identity);
+    const settings = accountSettings(await phone.open());
+    await settings.change(add('a'));
+    const sealer = keptSealer({ identity, installationId });
+    const { name } = (await phone.content.queue.list())[0]!;
+    const newer = { sender: 'newer', seq: 1, change: { kind: 'view' } };
+    const sealed = sealer.seal(name, utf8(JSON.stringify({ changes: [newer] })));
+    await phone.content.queue.write(name, sealed);
+    await expect(settings.change(add('b'))).rejects.toThrow('newer version');
+    expect(await phone.content.queue.read(name)).toEqual(sealed);
+  });
+
   it('follows a newer record read for the plugins, without the session taking it', async () => {
     const { api } = server();
     const identity = person();
@@ -593,6 +627,25 @@ describe('account settings in a session', () => {
 describe('sending account settings', () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+
+  it('reads what waits again after a read that failed, offline too', async () => {
+    const { state, api } = server();
+    const phone = device(api, person());
+    const first = await phone.open();
+    await saveContacts(first, [accept()]);
+    await accountSettings(first).change(add('a'));
+    closeSession(first);
+    state.cut = 'before';
+    const { read } = phone.content.queue;
+    const opened = await phone.openOffline();
+    phone.content.queue.read = async () => null;
+    const settings = accountSettings(opened);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(settings.get()).toMatchObject({ favourites: [], ready: false });
+    phone.content.queue.read = read;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settings.get()).toMatchObject({ favourites: [page('a')], ready: true });
+  });
 
   it('sends what another tab made and closed on', async () => {
     const { state, api } = server();
