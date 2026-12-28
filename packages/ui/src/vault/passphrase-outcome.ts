@@ -1,60 +1,55 @@
-import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
-import { ACTIVITY } from './idle-lock';
+import { keptValue } from '../shell/kept-value';
+import { ACTIVITY, idleTooLong } from './idle-lock';
 import { vaultStore } from './store';
 
 /**
- * What a passphrase change sent from this tab came to, for as long as the
- * person may not know which passphrase opens their vault (#1323). `changed`
- * is kept until someone has seen it. `unknown`, its answer lost, is kept
- * until the vault is unlocked with a passphrase, or a later change says.
+ * What a passphrase change sent from this browser came to, for as long as
+ * the person may not know which passphrase opens their vault (#1323).
+ * `changed` is kept until someone has seen it. `unknown`, its answer lost,
+ * is kept until a passphrase opens the vault as the server holds it, or a
+ * later change says: seeing it settles nothing.
  *
- * It outlives the vault it was sent on, so the locked screen says it: in
- * `sessionStorage`, as the tab's unlock is, so a reload doesn't lose it, for
- * the account it was about. Neither passphrase is in it.
+ * It outlives the vault it was sent on, so the locked screen says it. Kept
+ * on the device, so a reload doesn't lose it and every tab knows, for the
+ * account it was about. Neither passphrase is in it.
  */
 export type PassphraseOutcome = 'changed' | 'unknown';
-const KEY = 'wikistow.passphraseOutcome';
-const Kept = z.object({ accountId: z.string(), outcome: z.enum(['changed', 'unknown']) });
-type Kept = z.infer<typeof Kept>;
+const Kept = z.object({
+  accountId: z.string(),
+  outcome: z.enum(['changed', 'unknown']),
+  /** When, so a later one is told apart. */
+  at: z.number(),
+});
+const kept = keptValue('wikistow.passphraseOutcome', Kept.nullable(), null);
+const of = (value: z.infer<typeof Kept> | null, accountId: string | undefined) =>
+  value && value.accountId === accountId ? value.outcome : null;
 
-function read(): Kept | null {
-  try {
-    return Kept.parse(JSON.parse(sessionStorage.getItem(KEY) ?? 'null'));
-  } catch {
-    return null;
-  }
-}
-
-let kept = typeof sessionStorage === 'undefined' ? null : read();
-const listeners = new Set<() => void>();
-function keep(next: Kept | null) {
-  kept = next;
-  try {
-    if (next) sessionStorage.setItem(KEY, JSON.stringify(next));
-    else sessionStorage.removeItem(KEY);
-  } catch {
-    // No storage: it is kept until a reload.
-  }
-  for (const listener of listeners) listener();
-}
+/** How long a lock waits for a write's answer. One that comes later is said on the locked screen then. */
+const WRITE_AT_MOST_MS = 10_000;
 
 // Writes on their way, and whether a lock waited for one: then the lock says
 // what it came to, even where the form showed it for a moment first.
 const writes = new Set<Promise<void>>();
 let waited = false;
 vaultStore.guardLock(async () => {
-  while (writes.size > 0) {
-    waited = true;
-    await Promise.all(writes);
-  }
+  if (writes.size === 0) return true;
+  waited = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(writes),
+    new Promise<void>((resolve) => (timer = setTimeout(resolve, WRITE_AT_MOST_MS))),
+  ]);
+  clearTimeout(timer);
   return true;
 });
 
 export const passphraseOutcome = {
   /** What is still to be said to `accountId`. */
-  get: (accountId: string | undefined): PassphraseOutcome | null =>
-    kept && kept.accountId === accountId ? kept.outcome : null,
+  get: (accountId: string | undefined): PassphraseOutcome | null => of(kept.fresh(), accountId),
+  /** As `get`, where a write still on its way can't be told either. */
+  leaving: (accountId: string | undefined): PassphraseOutcome | null =>
+    writes.size > 0 ? 'unknown' : passphraseOutcome.get(accountId),
   /** A change's write goes now: a lock waits until the function returned is called. */
   writing(): () => void {
     waited = false;
@@ -67,34 +62,40 @@ export const passphraseOutcome = {
     };
   },
   /** What it came to. */
-  landed: (accountId: string, outcome: PassphraseOutcome) => keep({ accountId, outcome }),
+  landed: (accountId: string, outcome: PassphraseOutcome) =>
+    kept.set({ accountId, outcome, at: Date.now() }),
   /** The person used the app with it on screen. */
   seen() {
-    if (kept?.outcome === 'changed' && !waited) keep(null);
+    if (kept.fresh()?.outcome === 'changed' && !waited) kept.set(null);
   },
-  /** They know which passphrase opens the vault: it just did, or they were told as they signed out. */
+  /** What opens the vault is known, or the person was told as they signed out. */
   settled() {
     waited = false;
-    if (kept) keep(null);
+    if (kept.fresh()) kept.set(null);
   },
-  subscribe: (listener: () => void) => {
-    listeners.add(listener);
+  /** For an unlock about to begin: `settled` once it opened, unless a change landed meanwhile. */
+  settling(): () => void {
+    const before = kept.fresh()?.at;
     return () => {
-      listeners.delete(listener);
+      if (kept.fresh()?.at === before) passphraseOutcome.settled();
     };
   },
 };
 
-export const usePassphraseOutcome = (accountId: string | undefined) =>
-  useSyncExternalStore(passphraseOutcome.subscribe, () => passphraseOutcome.get(accountId));
+export const usePassphraseOutcome = (accountId: string | undefined) => of(kept.use(), accountId);
 
-/** Run `seen` at the first sign of someone using the app; answers how to stop. */
+/**
+ * Run `seen` at the first sign of someone using the app; answers how to
+ * stop. Not one that comes after the idle lock's delay, which locks instead:
+ * they were away until then.
+ */
 export function onceUsed(seen: () => void): () => void {
   const stop = new AbortController();
   for (const type of ACTIVITY) {
     window.addEventListener(
       type,
       () => {
+        if (idleTooLong()) return;
         stop.abort();
         seen();
       },

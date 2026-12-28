@@ -91,6 +91,9 @@ export class AutoLock {
     this.#lastActive = this.#tools.now();
   }
 
+  /** Whether the delay passed with nobody using the app: what they do next locks it. */
+  overdue = (): boolean => !this.#stopped && this.#due();
+
   /** The app went to the background, or came back to the front: React Native's `AppState`. */
   appState(state: string) {
     if (this.#stopped) return;

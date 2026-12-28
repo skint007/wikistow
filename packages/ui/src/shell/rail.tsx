@@ -606,7 +606,11 @@ const SAVE_AT_MOST_MS = 5_000;
  * leaves those that did locked. They go first, with the mark standing for as
  * long as they may take, so what is typed here meanwhile is saved after.
  */
-async function lockToSignOut(mark: SigningOutMark, limit?: LockLimit): Promise<boolean> {
+async function lockToSignOut(
+  mark: SigningOutMark,
+  accountId: string | undefined,
+  limit?: LockLimit,
+): Promise<boolean> {
   // The tabs the person chose to go on without. One that opens its vault since is asked.
   const without = new Set<string>();
   for (;;) {
@@ -630,8 +634,7 @@ async function lockToSignOut(mark: SigningOutMark, limit?: LockLimit): Promise<b
           return false;
         }
         const waiting = await changesNotSent();
-        const now = vaultStore.get();
-        const changed = now.status === 'unlocked' && passphraseOutcome.get(now.vault.accountId);
+        const changed = passphraseOutcome.leaving(accountId);
         const said = [
           waiting && signOutWarning(waiting.count),
           changed &&
@@ -669,6 +672,10 @@ export function useSignOut() {
     await navigate({ to: '/sign-in' });
     queryClient.clear();
   }, [navigate, queryClient]);
+  const signedIn = useCallback(
+    () => queryClient.getQueryData(meQuery.queryKey)?.account.id,
+    [queryClient],
+  );
   // A failed sign-out leaves the session alive, so say so rather than
   // showing the sign-in page over it.
   const signOut = useCallback(async () => {
@@ -682,7 +689,7 @@ export function useSignOut() {
       return;
     }
     await whileSigningOut(async (mark) => {
-      if (!(await lockToSignOut(mark))) return;
+      if (!(await lockToSignOut(mark, signedIn()))) return;
       const outcome = await authClient.signOut().then(
         ({ error }) => (error ? (notWikiStow(error) ? 'gone' : 'refused') : null),
         () => 'gone' as const,
@@ -695,13 +702,13 @@ export function useSignOut() {
       passphraseOutcome.settled();
       await leave();
     });
-  }, [leave]);
+  }, [leave, signedIn]);
   const signOutHere = useCallback(async () => {
     // With the server gone, what is typed is saved on this device, and counted.
     // One that takes requests and never answers them can't hold this up.
     const question = () => shellText('account.signOutUnsaved');
     await whileSigningOut(async (mark) => {
-      if (!(await lockToSignOut(mark, { ms: SAVE_AT_MOST_MS, question }))) return;
+      if (!(await lockToSignOut(mark, signedIn(), { ms: SAVE_AT_MOST_MS, question }))) return;
       await desktop?.signOutHere();
       await forgetKept();
       passphraseOutcome.settled();
@@ -710,7 +717,7 @@ export function useSignOut() {
       queryClient.setQueryData(desktopServerQuery.queryKey, null);
       await leave();
     });
-  }, [leave, queryClient]);
+  }, [leave, queryClient, signedIn]);
   return { signOut, signOutHere: desktop ? signOutHere : null, failed };
 }
 

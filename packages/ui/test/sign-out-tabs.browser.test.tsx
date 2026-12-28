@@ -13,6 +13,7 @@ import {
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { meQuery } from '../src/api.ts';
 import { forgetKept } from '../src/data/kept-store.ts';
 import { useSignOut } from '../src/shell/rail.tsx';
 import { lockedForSignOut, signedOutElsewhere, whileOpening } from '../src/vault/other-tabs.ts';
@@ -107,12 +108,14 @@ async function mount() {
     ]),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   });
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(meQuery.queryKey, { account: { id: 'sam' } } as never);
   const container = document.createElement('div');
   document.body.append(container);
   const drawn = createRoot(container);
   await act(async () =>
     drawn.render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <RouterProvider router={router as never} />
       </QueryClientProvider>,
     ),
@@ -189,7 +192,8 @@ it.each([
   ['changed', 'unlock with the new one'],
 ] as const)('says a passphrase change nobody saw end: %s (#1323)', async (outcome, words) => {
   const { container, press, sent } = await mount();
-  open();
+  // Locked already, on a page that doesn't say it, as Settings.
+  if (outcome === 'unknown') open();
   passphraseOutcome.landed('sam', outcome);
   const answers = [false, true];
   const ask = vi.spyOn(window, 'confirm').mockImplementation(() => answers.shift()!);

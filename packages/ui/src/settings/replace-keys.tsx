@@ -33,6 +33,7 @@ import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { vaultMessage } from '../vault/messages';
 import { tellKeysReplaced } from '../data/kept-store';
 import { keepAnchor, keepChangedWrapper, keepSentRotation, startSession } from '../vault/open';
+import { passphraseOutcome } from '../vault/passphrase-outcome';
 import { forgetKeptUnlock, PLAIN, useVault, vaultStore, zeroVault } from '../vault/store';
 import { workerVaultCrypto } from '../vault/worker-crypto';
 import {
@@ -576,6 +577,8 @@ async function sendAndFinish(
         await keepChangedWrapper(served);
       }
     }
+    // An earlier passphrase change says nothing of the new vault (#1323).
+    passphraseOutcome.settled();
     // The browser's other tabs hold the old keys: they lock, now the anchor moved.
     tellKeysReplaced();
     if (vaultStore.epoch() !== epoch) throw new LockedMeanwhile();
@@ -592,6 +595,7 @@ async function sendAndFinish(
     // Only now, so a panel opened again meanwhile waited for this send.
     if (pending === held) pending = null;
   } catch {
+    passphraseOutcome.settled();
     // The browser's other tabs hold the old keys whatever failed here.
     tellKeysReplaced();
     // The old keys open nothing the server takes now: this tab locks too.

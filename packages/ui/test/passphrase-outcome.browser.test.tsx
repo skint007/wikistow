@@ -3,6 +3,7 @@
 // apps/web/e2e/passphrase-change.spec.ts.
 import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
+import { idleLockDelay } from '../src/vault/idle-lock.ts';
 import { onceUsed, passphraseOutcome } from '../src/vault/passphrase-outcome.ts';
 import { vaultStore } from '../src/vault/store.ts';
 
@@ -66,13 +67,53 @@ it('has a lock wait for a write on its way, and say what it came to, seen or not
   expect(said()).toBe('changed');
 });
 
-it('survives a reload', async () => {
+it('goes on without a write the server doesn’t answer, which leaving can’t tell either', async () => {
+  vi.useFakeTimers();
+  const over = passphraseOutcome.writing();
+  const locking = vaultStore.requestLock();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await locking).toBe(true);
+  vi.useRealTimers();
+  expect(passphraseOutcome.leaving('sam')).toBe('unknown');
+  // Answered at last: the locked screen says it.
+  passphraseOutcome.landed('sam', 'changed');
+  over();
+  expect(said()).toBe('changed');
+});
+
+it('is every tab’s to know, and to settle', () => {
   passphraseOutcome.landed('sam', 'unknown');
-  const path = '../src/vault/passphrase-outcome.ts?reloaded';
-  const again = (await import(
-    /* @vite-ignore */ path
-  )) as typeof import('../src/vault/passphrase-outcome.ts');
-  expect(again.passphraseOutcome.get('sam')).toBe('unknown');
+  const stored = localStorage.getItem('wikistow.passphraseOutcome')!;
+  passphraseOutcome.settled();
+  // As another tab keeps one, then unlocks.
+  localStorage.setItem('wikistow.passphraseOutcome', stored);
+  expect(said()).toBe('unknown');
+  localStorage.removeItem('wikistow.passphraseOutcome');
+  expect(said()).toBeNull();
+});
+
+it('keeps a change that landed while an unlock with the old passphrase was under way', () => {
+  const settle = passphraseOutcome.settling();
+  passphraseOutcome.landed('sam', 'changed');
+  settle();
+  expect(said()).toBe('changed');
+  passphraseOutcome.settling()();
+  expect(said()).toBeNull();
+});
+
+it('isn’t seen by what wakes a tab left past the idle lock’s delay', () => {
+  idleLockDelay.set(5);
+  localStorage.setItem('wikistow.lastActive', String(Date.now() - 6 * 60_000));
+  const seen = vi.fn();
+  const stop = onceUsed(seen);
+  window.dispatchEvent(new Event('pointermove'));
+  expect(seen).not.toHaveBeenCalled();
+  localStorage.setItem('wikistow.lastActive', String(Date.now()));
+  window.dispatchEvent(new Event('pointermove'));
+  expect(seen).toHaveBeenCalledOnce();
+  stop();
+  idleLockDelay.set(null);
+  localStorage.removeItem('wikistow.lastActive');
 });
 
 it('counts the first sign of someone there, once', () => {

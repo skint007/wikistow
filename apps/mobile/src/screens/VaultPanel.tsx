@@ -430,6 +430,9 @@ export function VaultPanel({
   // The open vault whose remembered key a passphrase change forgot, until
   // the switch keeps one again: a later change on it still says so (#1324).
   const forgottenOn = useRef<Unlocked | null>(null);
+  // The vault locked with nobody able to tell which passphrase opens it
+  // (#1323): the locked screen says so past a wrong try, until one opens it.
+  const cantTell = useRef(false);
 
   // Whether the app is in front, for a pick that lands while it isn't (#1378).
   useEffect(() => {
@@ -471,6 +474,9 @@ export function VaultPanel({
     picks.opened(pickAccount.current);
     changes.current = new KeyChanges();
     openChangesNow.current?.use(changes.current as KeyChanges<unknown>);
+    // Opened with the face or finger, or offline by the wrapper the phone kept:
+    // which passphrase the server takes is still not known.
+    if (cantTell.current) changes.current.keep('unknown', 'later');
     // The locks watch from here, before what follows the unlock (a key
     // remembered, which may wait for a finger): a departure meanwhile counts.
     setKeysOpen(opened);
@@ -654,6 +660,7 @@ export function VaultPanel({
         );
       return;
     }
+    if (!result.unlocked.ctx.unconfirmed) cantTell.current = false;
     if (!took(mine, result.unlocked, lib)) return;
     let keptKey = false;
     let notice: Notice | undefined;
@@ -1089,6 +1096,7 @@ export function VaultPanel({
       return;
     }
     if (result.ok) {
+      cantTell.current = false;
       if (took(mine, result.unlocked, lib)) setState({ kind: 'newPassphrase' });
       return;
     }
@@ -1299,6 +1307,8 @@ export function VaultPanel({
       const owner = changes.current;
       if (!open || !owner) return false;
       const held = owner.hold();
+      // As it stood when the lock began, whatever is touched while it saves.
+      const before = owner.unseen();
       // A write that an earlier try waited for, whose lock didn't happen, is still said.
       const outcome = (await held.settled) ?? owner.waited();
       // Locked meanwhile some other way, or gone: nothing more is this lock's,
@@ -1308,7 +1318,7 @@ export function VaultPanel({
       const wanted = () => !gone.current && changes.current === owner;
       const go = await settle(wanted).catch(() => false);
       // Or one that ended before, which the person may not have seen (#1323).
-      const came = outcome ?? owner.unseen();
+      const came = outcome ?? owner.unseen() ?? before;
       if (!wanted()) {
         held.release();
         return unlocked.current === null;
@@ -1327,6 +1337,7 @@ export function VaultPanel({
               : came === 'replaceUnknown'
                 ? 'lockedReplaceUnknown'
                 : undefined;
+      cantTell.current = notice === 'lockedUnknown';
       await lockNow(notice ? { notice } : {});
       return true;
     },
@@ -1511,7 +1522,10 @@ export function VaultPanel({
               : outcome.kind === 'again' && held.sent
                 ? 'replaceUnknown'
                 : 'nothing';
-          if (came !== 'nothing') owner.forget();
+          if (came !== 'nothing') {
+            owner.forget();
+            cantTell.current = false;
+          }
           return came;
         });
       } catch (error) {
@@ -1852,7 +1866,10 @@ export function VaultPanel({
             <>
               {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
               {said && (
-                <SeenOnceUsed seen={() => changes.current?.seen()}>
+                <SeenOnceUsed
+                  // Not by the touch that locks an app left past the delay: they were away.
+                  seen={() => autoLock.current?.overdue() || changes.current?.seen()}
+                >
                   {said.tone === 'problem' ? (
                     <Problem>{said.text}</Problem>
                   ) : (
@@ -1910,6 +1927,9 @@ export function VaultPanel({
         <Text testID="pick-kept" style={styles.hint}>
           {words.picks.kept}
         </Text>
+      )}
+      {cantTell.current && state.notice !== 'lockedUnknown' && (
+        <Problem>{words.vaultKeys.lockedUnknown}</Problem>
       )}
       {state.notice && <Problem>{noticeText(state.notice, state.keptAt)}</Problem>}
       {state.remembered && check && (
@@ -1981,7 +2001,7 @@ export function VaultPanel({
 }
 
 /** What `children` says is seen (`seen`) once someone uses the app with it on the screen in front. */
-function SeenOnceUsed({ seen, children }: { seen: () => void; children: ReactNode }) {
+function SeenOnceUsed({ seen, children }: { seen: () => unknown; children: ReactNode }) {
   const focused = useIsFocused();
   const latest = useRef(seen);
   latest.current = seen;
