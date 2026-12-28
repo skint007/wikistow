@@ -57,7 +57,13 @@ import {
 import type { SavedVersion } from './search.ts';
 import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
-import { createFolderAs, loadStructure, updateMetadata, type loadTree } from './spaces.ts';
+import {
+  createFolderAs,
+  loadFolderName,
+  loadStructure,
+  updateMetadata,
+  type loadTree,
+} from './spaces.ts';
 
 /**
  * Why an entry stopped, and waits for the person: someone saved the page
@@ -3107,6 +3113,10 @@ export class OfflineQueue {
           continue;
         }
         if (parent) continue;
+        // Nor one that took a folder's place while its entry is there still,
+        // as an app killed between the two leaves it (`#madeBefore`): that
+        // entry may hold a newer name, and goes into this first (#1726).
+        if (entry.kind === 'rename' && folders.has(entry.id)) continue;
         // A delete waits while a change to the same item waits for the
         // person, as its draft goes first, and a publish while the page's draft does.
         const held = entries.some((other) => other.id === entry.id && other.failure);
@@ -3248,30 +3258,23 @@ export class OfflineQueue {
       return current;
     });
     if (!current) return;
-    let { metadata } = current;
+    const { metadata } = current;
     try {
       await createFolderAs(ctx, { spaceId, parentId, folderId, metadata });
     } catch (error) {
-      if (!(error instanceof ApiError && error.code === 'duplicate')) {
-        const failure = failureOf(error);
-        if (!failure) return 'offline';
-        // An empty folder made offline whose parent is gone just goes.
-        const holds = entries.some(
-          (other) => other.id !== entry.id && madeOffline(other) && parentOf(other) === entry.id,
-        );
-        if (failure.kind === 'gone' && !holds)
-          return void (await this.#discard(entry, {}, { sending: true }));
-        return this.#stop(entry, failure);
+      // Made by an earlier request whose answer was lost.
+      if (error instanceof ApiError && error.code === 'duplicate') {
+        return this.#madeBefore(ctx, entry);
       }
-      // Made by an earlier request whose answer was lost: renamed since,
-      // the name and look it holds now go too.
-      const now = await this.#entry(folderId);
-      if (now?.kind === 'folder') {
-        const owed = await this.#renameMade(ctx, now);
-        if (owed === 'offline') return 'offline';
-        if (owed === 'stopped') return;
-        ({ metadata } = now);
-      }
+      const failure = failureOf(error);
+      if (!failure) return 'offline';
+      // An empty folder made offline whose parent is gone just goes.
+      const holds = entries.some(
+        (other) => other.id !== entry.id && madeOffline(other) && parentOf(other) === entry.id,
+      );
+      if (failure.kind === 'gone' && !holds)
+        return void (await this.#discard(entry, {}, { sending: true }));
+      return this.#stop(entry, failure);
     }
     // It goes, unless renamed while this went: then the next round sends that.
     await this.#sendTurn(async () => {
@@ -3283,37 +3286,36 @@ export class OfflineQueue {
     this.#emit({ kind: 'changed', spaceId, id: folderId });
   }
 
-  // A folder made offline, on the server already: the name and look its
-  // entry holds now, sent if the server's differ.
-  async #renameMade(
-    ctx: ClientContext,
-    entry: QueuedFolder,
-  ): Promise<'sent' | 'offline' | 'stopped'> {
-    const { spaceId, id: folderId, metadata } = entry;
+  // A folder made offline, on the server already: its entry goes. Where its
+  // name or look here isn't the server's, a rename of a folder the server
+  // has takes its place, on top of the server's version, for a later round
+  // to send. It records its try (`#recordRename`), so one whose answer is
+  // lost is known as the person's own. Where the server's isn't the version
+  // the folder was made with, someone renamed it since, or this person
+  // elsewhere, and nothing says which name is the newer: the rename waits
+  // for the person's choice, as one made on both sides does (#1726), unless
+  // the folder goes to the trash next, whatever it is called.
+  async #madeBefore(ctx: ClientContext, entry: QueuedFolder): Promise<'offline' | void> {
+    const { spaceId, id: folderId } = entry;
+    let served: Awaited<ReturnType<typeof loadFolderName>>;
     try {
-      const { folders } = await loadStructure(ctx, spaceId);
-      const now = folders.find((folder) => folder.id === folderId)?.metadata;
-      if (!now || now.opened.kind !== 'current') return 'sent';
-      const changes = {
-        name: metadata.name,
-        emoji: metadata.emoji ?? null,
-        ...(metadata.tint !== undefined && { tint: metadata.tint }),
-        extensions: metadata.extensions,
-      };
-      if (reads(now.opened.metadata, changes)) return 'sent';
-      await updateMetadata(ctx, {
-        spaceId,
-        subject: { kind: 'folder', folderId },
-        current: now,
-        changes,
-      });
-      return 'sent';
+      served = await loadFolderName(ctx, spaceId, folderId);
     } catch (error) {
       const failure = failureOf(error);
-      if (!failure) return 'offline';
-      await this.#stop(entry, failure);
-      return 'stopped';
+      return failure ? this.#stop(entry, failure) : 'offline';
     }
+    await this.#sendTurn(async () => {
+      // As it is now, renamed or not since it was sent.
+      const now = await this.#entry(folderId);
+      if (now?.kind !== 'folder') return;
+      const rename = await this.#rename(folderId);
+      const deleted = await this.#keyed({ kind: 'delete', id: folderId });
+      // One that stopped may be discarded, and the folder stay.
+      const goes = deleted !== null && deleted.failure === null;
+      const owed = served && renameOwed({ served, now, rename, goes });
+      await this.#together([...(owed ? [{ write: owed, was: rename }] : []), { remove: [now] }]);
+    });
+    this.#emit({ kind: 'changed', spaceId, id: folderId });
   }
 
   async #sendRename(ctx: ClientContext, entry: QueuedRename): Promise<'offline' | void> {
@@ -4604,7 +4606,7 @@ const broughtBack = (entry: QueueEntry): QueueFailure => ({
         : entry.kind === 'delete'
           ? 'It was deleted on this device some time ago, but that never went through. Discard keeps it, with what it holds now. Try again moves it to the trash.'
           : entry.kind === 'folder' && entry.tried
-            ? 'This folder was made on this device some time ago, and may be saved already. Try again gives it the name and look it had here, whatever it has now. Discard leaves it as it is now.'
+            ? 'This folder was made on this device some time ago, and may be saved already. If its name or look was changed since, Try again asks you which to keep. Discard leaves it as it is now.'
             : 'This change was made on this device some time ago, and was held up until now. Look at what is there now before you try it again.',
 });
 const isRegionMismatch = (error: unknown) =>
@@ -4766,6 +4768,60 @@ function reads(metadata: NodeMetadata, changes: FolderChanges): boolean {
       same(metadata.extensions[key], value),
     )
   );
+}
+
+/** `changes` without what `metadata` reads as already. */
+function differing(metadata: NodeMetadata, changes: FolderChanges): FolderChanges {
+  const { name, emoji, tint } = changes;
+  const extensions = Object.fromEntries(
+    Object.entries(changes.extensions ?? {}).filter(
+      ([key, value]) => !reads(metadata, { extensions: { [key]: value } }),
+    ),
+  );
+  return {
+    ...(name !== undefined && !reads(metadata, { name }) && { name }),
+    ...(emoji !== undefined && !reads(metadata, { emoji }) && { emoji }),
+    ...(tint !== undefined && !reads(metadata, { tint }) && { tint }),
+    ...(Object.keys(extensions).length > 0 && { extensions }),
+  };
+}
+
+/**
+ * The rename that takes the place of `now`, a folder made offline that is
+ * on the server already as `served` (`#madeBefore`), or null if nothing is
+ * left to send. `rename` is one waiting for it already, as an app killed
+ * between the two writes leaves it: `now` is as new or newer, and goes on it.
+ */
+function renameOwed({
+  served: { current, made },
+  now,
+  rename,
+  goes,
+}: {
+  served: { current: LoadedMetadata; made: boolean };
+  now: QueuedFolder;
+  rename: QueuedRename | null;
+  /** Whether the folder goes to the trash next. */
+  goes: boolean;
+}): QueuedRename | null {
+  const { name, emoji = null, tint, extensions } = now.metadata;
+  const here: FolderChanges = { name, emoji, ...(tint !== undefined && { tint }), extensions };
+  if (rename) return { ...rename, changes: mergeChanges(rename.changes, here) };
+  if (current.opened.kind !== 'current') return null;
+  const { metadata } = current.opened;
+  const changes = differing(metadata, here);
+  if (Object.keys(changes).length === 0 || (!made && goes)) return null;
+  return {
+    kind: 'rename',
+    id: now.id,
+    spaceId: now.spaceId,
+    base: { head: current.head, metadata, region: current.region },
+    changes,
+    sending: null,
+    failure: made ? null : { kind: 'conflict' },
+    // Where the folder was in the queue: before what was done to it since.
+    at: now.at,
+  };
 }
 
 /** What a folder renamed offline is called and looks like now, on this device. */
