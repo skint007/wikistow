@@ -34,6 +34,7 @@ import {
   type KeptStore,
   type Sender,
 } from '../kept-store.ts';
+import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -516,11 +517,13 @@ const LATER_MAX_MS = 24 * 60 * 60 * 1000;
  * How many changes `store` holds that haven't been sent, read before any
  * vault opens, for the warnings before signing out or in as someone else
  * (ADR 0009, decision 10). Fails where the queue can't be listed for now,
- * never counting none (#1599).
+ * never counting none (#1599). Changes to the account's settings
+ * (`kept-settings.ts`) count as one, however many wait.
  */
 export async function queuedChanges(store: Pick<KeptStore, 'queue'>): Promise<number> {
   const items = await listOrFail(store.queue);
-  return items.filter((item) => item.name.startsWith(ENTRY)).length;
+  return items.filter(({ name }) => name.startsWith(ENTRY) || name.startsWith(WAITING_SETTINGS))
+    .length;
 }
 
 // The files an entry names, by hash: a draft's, and the one being sent.
@@ -577,6 +580,9 @@ export async function sealQueueAgain(
   if (!items) return [LISTING];
   const names = items.map((item) => item.name);
   const listed = new Set(names);
+  // The account's settings waiting, apart from the changes: left under the
+  // earlier key if that fails, for the next unlock.
+  await sealSettingsAgain(store, { from, to }, listed).catch(() => {});
   type Moving = {
     name: string;
     plaintext: Uint8Array;

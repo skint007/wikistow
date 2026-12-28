@@ -23,6 +23,7 @@ import { stoppedCount } from '../offline-changes';
 import { waitingQuery } from '../waiting-reads';
 import { filled } from '../words';
 import { firstRoutes } from '../current-place';
+import { useSendSyncedSettings } from '../synced-settings';
 import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
 import { followRefusals } from '../own-refusals';
@@ -253,7 +254,9 @@ function useFollowing(
     const reads = new RecordReads(
       async () => {
         const book = await library.readNewerContacts(ctx);
-        if (book) current.current.plugins?.observe(book);
+        if (!book) return;
+        current.current.plugins?.observe(book);
+        library.accountSettings(ctx).observe(book);
       },
       {
         failed: (error) => error instanceof library.CryptoError,
@@ -725,6 +728,7 @@ export function SignedInTabs({
   useEffect(() => followTrees(queries.getQueryCache(), given.ctx), [queries, given.ctx]);
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
+  useSendSyncedSettings(pages, following.confirmed);
   // What another app shared (#1046): taken once the vault is open, when the
   // app comes back to the front, and when one comes while it runs, one at a
   // time, the next once the sheet is done (`shares-in.ts`), then saved from

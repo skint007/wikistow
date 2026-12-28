@@ -203,7 +203,7 @@ let persisting = false;
  * The first change made offline in a browser asks it to keep the site's
  * storage (decision 1): unlike pages, a change it cleared can't come back.
  */
-function persist() {
+export function persist() {
   if (persisting || desktop || typeof navigator === 'undefined') return;
   persisting = true;
   void navigator.storage?.persist?.().catch(() => {});
