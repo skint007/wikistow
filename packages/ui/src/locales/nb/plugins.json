@@ -213,6 +213,7 @@
     "none": "Ingen programtillegg er installert.",
     "lockedLibrary": "Lås opp hvelvet for å se programtilleggene du installerte fra biblioteket. Hvilke du installerte, er kryptert.",
     "locked": "Lås opp hvelvet for å se programtilleggene dine. Hvilke du installerte, er kryptert.",
+    "waiting": "Programtillegg fra biblioteket venter til du er tilkoblet igjen. Denne enheten kunne ikke lagre de siste valgene dine for dem.",
     "safeModeDesktop": "Hvis et programtillegg ødelegger appen, starter Ctrl+Shift+Alt+P den på nytt uten programtillegg.",
     "safeModeBrowser": "Hvis et programtillegg ødelegger appen, åpner Ctrl+Shift+Alt+P, eller ?safe-mode i adressen, denne fanen uten programtillegg.",
     "enabled": "{{name}} på"

@@ -177,7 +177,7 @@ function session(
 ) {
   const asked: string[] = [];
   const ctx = {
-    trust: { narrowed: 0 },
+    trust: { narrowed: 0, byOwnOnly: false },
     contacts: { book: { mark: { version: 1, contactsHash: 'h1' } } },
     api: {
       call: async (route: unknown) => {
@@ -508,6 +508,44 @@ describe('the phone’s plugins', () => {
     plugins.observe(newer(1, true));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs none by a record out of date, though the server answers, till the session is confirmed (#1560)', async () => {
+    const approval = { hash: HASH, enabled: true, access: [], ownParts: [], settings: {} };
+    state.approvals = [
+      { id: 'on', ...approval },
+      { id: 'tally', ...approval },
+    ];
+    // Off here, and installed since the record kept here, which doesn't name it.
+    let kept: readonly string[] = ['shelf'];
+    const offHere = { get: () => kept, set: (ids: readonly string[]) => void (kept = ids) };
+    const version = (id: string) => ({ id, versions: [{ hash: HASH, manifest: manifest(id) }] });
+    const { plugins, asked, ctx } = session(
+      ['on', 'tally', 'shelf'].map(version),
+      undefined,
+      undefined,
+      offHere,
+    );
+    ctx.trust = { ...ctx.trust, byOwnOnly: true };
+    // Online already, but not confirmed.
+    expect((await plugins.set()).plugins).toEqual([]);
+    expect(
+      await refusal(plugins.answer({ pluginId: 'on', version: HASH }, 'pages.read', [], place)),
+    ).toBe('unloaded');
+    expect(asked).toEqual([]);
+    // Confirmed, by a record that turned one off elsewhere.
+    ctx.trust = { ...ctx.trust, byOwnOnly: false };
+    state.approvals = [
+      { id: 'on', ...approval },
+      { id: 'tally', ...approval, enabled: false },
+      { id: 'shelf', ...approval },
+    ];
+    const told = vi.fn();
+    plugins.subscribe(told);
+    plugins.reachable(true);
+    await vi.waitFor(() => expect(told).toHaveBeenCalled());
+    expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['on']);
+    expect(kept).toEqual(['shelf']);
   });
 
   it('keeps a choice off on this phone while its removal is seen only in a newer record', async () => {
