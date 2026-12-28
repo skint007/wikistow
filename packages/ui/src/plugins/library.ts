@@ -173,6 +173,8 @@ export async function uploadAndInstall(
   { files, manifest, hash }: PluginUpload,
   visibility?: pluginRoutes.PluginVisibility,
 ) {
+  // Before it is shared, as it couldn't be installed (`approve`).
+  openToInstall();
   let version: Awaited<ReturnType<typeof uploadVersion>>;
   try {
     version = await uploadVersion(api, { files, hash }, visibility);
@@ -191,6 +193,13 @@ const openCtx = () => {
   const vault = vaultStore.get();
   if (vault.status !== 'unlocked') throw new Error(said('locked'));
   return vault.ctx;
+};
+
+/** `openCtx`, to install into: not by a record out of date, which may not say it is installed already. */
+const openToInstall = () => {
+  const ctx = openCtx();
+  if (ctx.trust.byOwnOnly) throw new Error(i18n.t('installed.waiting', { ns: 'plugins' }));
+  return ctx;
 };
 
 /**
@@ -279,11 +288,8 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
     },
     // A new install is turned on with no page access; for an ID already
     // approved, the new hash replaces the old, keeping access and on/off.
-    // Not by a record out of date, which may not say it is installed already.
     async approve(version) {
-      const ctx = openCtx();
-      if (ctx.trust.byOwnOnly) throw new Error(i18n.t('installed.waiting', { ns: 'plugins' }));
-      await pluginOperations.installLibraryPlugin(ctx, version);
+      await pluginOperations.installLibraryPlugin(openToInstall(), version);
     },
     async enable({ id }, on) {
       await pluginOperations.setPluginEnabled(openCtx(), id, on);

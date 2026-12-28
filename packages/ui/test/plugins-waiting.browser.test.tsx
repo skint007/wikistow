@@ -49,7 +49,7 @@ window.wikistowDesktop = {
 const { generateIdentity, IdentityId, InstallationId, newContactsPayloads, TrustStore } =
   await import('@wikistow/client');
 const { startAppPlugins } = await import('../src/plugins/app-plugins.ts');
-const { browserStore } = await import('../src/plugins/library.ts');
+const { browserStore, uploadAndInstall } = await import('../src/plugins/library.ts');
 const { vaultStore } = await import('../src/vault/store.ts');
 
 const vault = {
@@ -113,6 +113,12 @@ it('runs none on the desktop, and lets go of nothing, till the session is confir
   await expect(
     store.approve({ id: 'tally', hash: hashOf('d'), manifest: manifestOf('tally') } as never),
   ).rejects.toThrow('Plugins from the library wait');
+  // Nor is one shared first, only to say then that it can't be installed.
+  const sent = vi.fn(async () => Response.json({}));
+  vi.stubGlobal('fetch', sent);
+  const upload = { files: [], manifest: manifestOf('tally'), hash: hashOf('d') };
+  await expect(uploadAndInstall(store, upload)).rejects.toThrow('Plugins from the library wait');
+  expect(sent).not.toHaveBeenCalled();
 
   // Turned off elsewhere since: `tally`. Installed since, and off here: `shelf`.
   confirm([approvalOf('tally', 'a', false), approvalOf('dusk', 'b'), approvalOf('shelf', 'c')]);
