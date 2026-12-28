@@ -133,6 +133,8 @@ it('has a lock wait for the read, and says the change that landed is made', asyn
 
 it('keeps that nobody can tell when the vault can’t be read', async () => {
   const { container, tell } = await refused();
+  // Already, so a tab closed now leaves it said.
+  expect(said()).toBe('unknown');
   await act(async () => tell.fails(new ApiError(0, 'network', 'No answer')));
   await expect.poll(() => container.textContent).toContain('can’t tell whether');
   expect(said()).toBe('unknown');
