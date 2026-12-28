@@ -50,7 +50,7 @@ import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-p
 import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
-import { editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
+import { beingKept, editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, useShownLanguage } from '../words';
 import { Button, Problem } from './parts';
@@ -583,11 +583,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             (now, error) => {
               setStatus(now);
               setOnDevice(session.current?.onDevice ?? false);
-              // The session ended by the server: signed out, as anywhere.
-              if (error instanceof ApiError && error.code === 'unauthenticated') {
-                expiredNow.current = true;
-                setExpired(true);
-              }
+              // The session ended by the server: signed out, as anywhere. At
+              // once, so a lock or sign-out waiting for this save finds its
+              // text being kept, if that is what comes of it (#1707).
+              if (error instanceof ApiError && error.code === 'unauthenticated')
+                current.current.signedOut();
               // Refused, as after a move or a share changed: saving stops
               // and the text stays, to copy or take to the browser. Only
               // what the server then says of the page, asked as the page's
@@ -598,12 +598,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
                 if (!stoppedByRefusal.current) {
                   void pageInfo(current.current, spaceId, pageId).catch((asked: unknown) => {
                     // The session ended meanwhile: signed out, as anywhere.
-                    if (asked instanceof ApiError && asked.code === 'unauthenticated') {
-                      // At once, not by the screen's effect: it may be gone,
-                      // as after leaving meanwhile.
-                      expiredNow.current = true;
+                    if (asked instanceof ApiError && asked.code === 'unauthenticated')
                       current.current.signedOut();
-                    }
                   });
                 }
                 stoppedByRefusal.current = true;
@@ -665,13 +661,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const [released, setReleased] = useState(false);
   // Free to go: nothing kept back, or what was is copied or discarded.
   const [free, setFree] = useState(false);
-  // The server ended the session: the phone signs out (`signedOut`), as
-  // every screen does, which offers what wasn't saved to copy first.
-  const [expired, setExpired] = useState(false);
-  const expiredNow = useRef(false);
-  useEffect(() => {
-    if (expired) current.current.signedOut();
-  }, [expired]);
   useEffect(() => {
     if (free && withdrawn) navigation.goBack();
   }, [free, withdrawn, navigation]);
@@ -1079,7 +1068,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             !answered.current || !(session.current?.done ?? true) || mergePhase.current === 'open',
           close: () => session.current?.close(),
           resume,
-          expired: () => expiredNow.current,
           capture: async () => {
             post({ type: 'hold', on: true });
             const editing = session.current;
@@ -1118,7 +1106,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     if (withdrawn) return;
     void settle().then((spoke) => {
       // Taken away, or signed out, meanwhile: the recovery decides.
-      if (latched.current || expiredNow.current) return;
+      if (latched.current || (registered.current && beingKept(registered.current))) return;
       const leave = () => navigation.dispatch(data.action);
       // A merge open is the person's choices, not saved anywhere yet.
       if (spoke && (session.current?.done ?? true) && mergePhase.current !== 'open') return leave();
@@ -1741,7 +1729,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } catch (error) {
       // The session ended: signed out, as a save's would.
       if (error instanceof ApiError && error.code === 'unauthenticated') {
-        expiredNow.current = true;
         // Through the account's own guard: so even after this screen is gone.
         current.current.signedOut();
       }

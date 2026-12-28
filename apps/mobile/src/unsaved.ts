@@ -4,8 +4,6 @@ export type OpenEditor = {
   settle(): Promise<void>;
   /** Whether it still holds text that isn't saved. */
   unsaved(): boolean;
-  /** Whether the server ended the session while it saved: its sign-out takes over. */
-  expired(): boolean;
   /** Drop what isn't saved and stop saving, as it is about to go. */
   close(): void;
   /** Take edits again, as when the person stays after all. */
@@ -85,8 +83,7 @@ export async function saveEditorsOf(pageId: string): Promise<boolean> {
   // holds it now, which decides for itself whether it stays, or its text is
   // being kept for the person to copy, and it closes.
   if (![...leaving].some((wanted) => wanted()))
-    for (const editor of editors)
-      if (open.includes(editor) && !rescues.has(editor)) editor.resume();
+    for (const editor of editors) if (open.includes(editor) && !beingKept(editor)) editor.resume();
   return unsaved;
 }
 
@@ -144,9 +141,10 @@ async function settleEditsNow(
     return go && wanted() && (await andThen()) && wanted();
   }
   await Promise.all(editors.map((editor) => editor.settle()));
-  // Ended meanwhile, or its text already being kept: the server's sign-out decides.
-  const taken = () =>
-    !wanted() || editors.some((editor) => editor.expired() || rescues.has(editor));
+  // Its text already being kept, as by the server's sign-out: that decides.
+  // Not a save refused for want of a session alone: the session may turn out
+  // to be good, as after its cookie was replaced, and no sign-out follow (#1707).
+  const taken = () => !wanted() || editors.some(beingKept);
   if (taken()) return false;
   const unsaved = editors.filter((editor) => editor.unsaved());
   const drop = unsaved.length > 0 || workUnsaved ? await ask() : true;
@@ -175,7 +173,7 @@ async function keepEditsNow(wanted: Wanted): Promise<void> {
   await Promise.all(
     open.map(async (editor) => {
       await editor.settle();
-      if (!wanted() || editor.expired() || rescues.has(editor)) return;
+      if (!wanted() || beingKept(editor)) return;
       if (editor.unsaved()) await rescueEdits(editor);
       else editor.close();
     }),
@@ -280,3 +278,6 @@ function rescueOne(editor: OpenEditor): Promise<void> {
 
 /** The editors whose text is being kept, or was (`rescueEdits`). */
 const rescues = new WeakMap<OpenEditor, Promise<void>>();
+
+/** Whether `editor`'s text is being kept to copy, or was: what took it away decides, not who asks now. */
+export const beingKept = (editor: OpenEditor): boolean => rescues.has(editor);
