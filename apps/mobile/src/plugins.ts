@@ -519,13 +519,15 @@ export class PhonePlugins {
     this.#operations = pluginOperations;
     const { pluginRoutes } = await contracts();
     const approvals = this.#approvalsIn(pluginOperations)(ctx);
+    // As it was as they were read: the session may be confirmed before this ends.
+    const waits = ctx.trust.byOwnOnly;
     this.#heardRecord ??= this.#goesBy(pluginOperations);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
       const text = await runtime;
       this.#reconcile(this.#approvalsIn(pluginOperations), []);
       // Those that wait for the record (`#approvalsIn`) are listed again once it is confirmed.
-      return listingOf({ runtime: text, plugins: [] }, [], !ctx.trust.byOwnOnly);
+      return listingOf({ runtime: text, plugins: [] }, [], !waits);
     }
     // Left out for want of the server: listed again once it answers.
     let complete = true;

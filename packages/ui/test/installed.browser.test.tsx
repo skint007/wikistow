@@ -94,7 +94,7 @@ it('says a browser’s plugins need the vault open', async () => {
 });
 
 it('says library plugins wait while the contacts kept here are out of date (#1560)', async () => {
-  const waits = 'Plugins from the library wait until you’re back online.';
+  const waits = 'Plugins from the library wait until this app has reached the server again.';
   Object.assign(CTX.trust, { byOwnOnly: true });
   try {
     // As the store gives them then: this computer's own, and no approvals. The library hasn't answered.
@@ -107,6 +107,13 @@ it('says library plugins wait while the contacts kept here are out of date (#156
     const pane = await draw({ at: '/settings/installed/tally' });
     expect(heading(pane.container)).toBe('tally');
     expect(said(pane.container)).toContain(waits);
+    // Nor is one offered to install, as it may be already.
+    const server = await draw({
+      at: '/settings/this-server',
+      library: [inLibrary('tally', [versionOf('tally', 'a')])],
+    });
+    expect(said(server.container)).toContain(waits);
+    expect(said(server.container)).not.toContain('tally');
   } finally {
     Object.assign(CTX.trust, { byOwnOnly: false });
   }

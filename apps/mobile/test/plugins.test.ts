@@ -174,6 +174,8 @@ function session(
   offHere?: { get(): readonly string[]; set(ids: readonly string[]): void },
   /** What each file waits for before it is served, by its address. */
   filed: (url: string) => Promise<unknown> = async () => {},
+  /** The frame's runtime, which a listing reads after the approvals. */
+  runtime: () => Promise<string> = async () => 'runtime',
 ) {
   const asked: string[] = [];
   const ctx = {
@@ -213,7 +215,7 @@ function session(
       pages,
       ...(offHere && { offHere }),
     }),
-    async () => 'runtime',
+    runtime,
   );
   return { plugins, asked, ctx };
 }
@@ -546,6 +548,35 @@ describe('the phone’s plugins', () => {
     await vi.waitFor(() => expect(told).toHaveBeenCalled());
     expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['on']);
     expect(kept).toEqual(['shelf']);
+  });
+
+  it('lists them again though the session was confirmed as the first listing ran, by the same record (#1560)', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    // Confirmed once the listing read the approvals, as it waits for the frame's runtime.
+    const { plugins, ctx } = session(
+      [{ id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] }],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => {
+        ctx.trust = { ...ctx.trust, byOwnOnly: false };
+        plugins.reachable(true);
+        return 'runtime';
+      },
+    );
+    ctx.trust = { ...ctx.trust, byOwnOnly: true };
+    vi.useFakeTimers();
+    try {
+      expect((await plugins.set()).plugins).toEqual([]);
+      // Nothing else asks, well within the minute a listing stands.
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect((await plugins.set()).plugins).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps a choice off on this phone while its removal is seen only in a newer record', async () => {

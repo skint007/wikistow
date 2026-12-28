@@ -219,7 +219,7 @@
     "none": "Nenhum plugin está instalado.",
     "lockedLibrary": "Desbloqueie seu cofre para ver os plugins que você instalou da biblioteca. Quais você instalou é criptografado.",
     "locked": "Desbloqueie seu cofre para ver seus plugins. Quais você instalou é criptografado.",
-    "waiting": "Os plugins da biblioteca esperam até você voltar a ficar online. Este dispositivo não conseguiu salvar suas últimas escolhas para eles.",
+    "waiting": "Os plugins da biblioteca esperam até este app alcançar o servidor de novo. O que este dispositivo sabe deles pode estar desatualizado.",
     "safeModeDesktop": "Se um plugin quebrar o app, Ctrl+Shift+Alt+P o reinicia sem plugins.",
     "safeModeBrowser": "Se um plugin quebrar o app, Ctrl+Shift+Alt+P, ou ?safe-mode no endereço, abre esta aba sem plugins.",
     "enabled": "{{name}} ligado"
