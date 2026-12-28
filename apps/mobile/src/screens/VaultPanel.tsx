@@ -1096,7 +1096,6 @@ export function VaultPanel({
       return;
     }
     if (result.ok) {
-      cantTell.current = false;
       if (took(mine, result.unlocked, lib)) setState({ kind: 'newPassphrase' });
       return;
     }
@@ -1130,6 +1129,7 @@ export function VaultPanel({
       // Said on the open card, as the settings' change says it: with the
       // remembered key forgotten, that this phone no longer unlocks with it.
       setState({ kind: 'open', remembered: false, busy: false, said: outcome });
+      cantTell.current = false;
       changes.current?.keep(outcome, 'seen');
       return null;
     }

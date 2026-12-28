@@ -25,8 +25,12 @@ const kept = keptValue('wikistow.passphraseOutcome', Kept.nullable(), null);
 const of = (value: z.infer<typeof Kept> | null, accountId: string | undefined) =>
   value && value.accountId === accountId ? value.outcome : null;
 
-/** How long a lock waits for a write's answer. One that comes later is said on the locked screen then. */
-const WRITE_AT_MOST_MS = 10_000;
+/**
+ * How long a lock waits for a write's answer: less than a sign-out gives
+ * each guard before it asks about lost edits (`SAVE_AT_MOST_MS`), as none
+ * are. One that comes later is said on the locked screen then.
+ */
+const WRITE_AT_MOST_MS = 4_000;
 
 // Writes on their way, and whether a lock waited for one: then the lock says
 // what it came to, even where the form showed it for a moment first.
@@ -47,18 +51,31 @@ vaultStore.guardLock(async () => {
 export const passphraseOutcome = {
   /** What is still to be said to `accountId`. */
   get: (accountId: string | undefined): PassphraseOutcome | null => of(kept.fresh(), accountId),
-  /** As `get`, where a write still on its way can't be told either. */
-  leaving: (accountId: string | undefined): PassphraseOutcome | null =>
-    writes.size > 0 ? 'unknown' : passphraseOutcome.get(accountId),
-  /** A change's write goes now: a lock waits until the function returned is called. */
-  writing(): () => void {
+  /**
+   * A change's write for `accountId` goes now, and a lock waits until it is
+   * `over`. It is kept as one nobody can tell from here, so a tab closed, or
+   * a lock that waited long enough, leaves that said; `refused` puts back
+   * what was kept before, as it changed nothing.
+   */
+  writing(accountId: string): { over: () => void; refused: () => void } {
     waited = false;
+    const before = kept.fresh();
+    const mine = { accountId, outcome: 'unknown' as const, at: Date.now() };
+    kept.set(mine);
     let end = () => {};
     const write = new Promise<void>((resolve) => (end = resolve));
     writes.add(write);
-    return () => {
+    const over = () => {
       writes.delete(write);
       end();
+    };
+    return {
+      over,
+      refused() {
+        const now = kept.fresh();
+        if (writes.has(write) && now?.at === mine.at && now.outcome === 'unknown') kept.set(before);
+        over();
+      },
     };
   },
   /** What it came to. */
@@ -68,16 +85,16 @@ export const passphraseOutcome = {
   seen() {
     if (kept.fresh()?.outcome === 'changed' && !waited) kept.set(null);
   },
-  /** What opens the vault is known, or the person was told as they signed out. */
-  settled() {
+  /** What opens `accountId`'s vault is known, or the person was told as they signed out. */
+  settled(accountId: string | undefined) {
     waited = false;
-    if (kept.fresh()) kept.set(null);
+    if (passphraseOutcome.get(accountId)) kept.set(null);
   },
   /** For an unlock about to begin: `settled` once it opened, unless a change landed meanwhile. */
-  settling(): () => void {
+  settling(): (accountId: string) => void {
     const before = kept.fresh()?.at;
-    return () => {
-      if (kept.fresh()?.at === before) passphraseOutcome.settled();
+    return (accountId) => {
+      if (kept.fresh()?.at === before) passphraseOutcome.settled(accountId);
     };
   },
 };

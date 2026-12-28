@@ -634,7 +634,7 @@ async function lockToSignOut(
           return false;
         }
         const waiting = await changesNotSent();
-        const changed = passphraseOutcome.leaving(accountId);
+        const changed = passphraseOutcome.get(accountId);
         const said = [
           waiting && signOutWarning(waiting.count),
           changed &&
@@ -699,7 +699,7 @@ export function useSignOut() {
       await desktop?.signedOut();
       // Everything kept for offline goes with the session (ADR 0009, decision 10).
       await forgetKept();
-      passphraseOutcome.settled();
+      passphraseOutcome.settled(signedIn());
       await leave();
     });
   }, [leave, signedIn]);
@@ -711,7 +711,7 @@ export function useSignOut() {
       if (!(await lockToSignOut(mark, signedIn(), { ms: SAVE_AT_MOST_MS, question }))) return;
       await desktop?.signOutHere();
       await forgetKept();
-      passphraseOutcome.settled();
+      passphraseOutcome.settled(signedIn());
       setFailed(null);
       // Sign-in asks for a server again, not the one forgotten.
       queryClient.setQueryData(desktopServerQuery.queryKey, null);

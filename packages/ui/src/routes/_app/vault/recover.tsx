@@ -169,7 +169,7 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
         if (wiped()) return closeSession(ctx);
         vaultStore.unlock(ctx, vault);
         opened = true;
-        passphraseOutcome.settled();
+        passphraseOutcome.settled(vault.accountId);
         await whileKeptBy(vault.accountId, () => keepAnchor(vault.identity.public)).catch(() => {});
       });
       if (opened) await navigate({ to: '/' });

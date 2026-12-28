@@ -107,6 +107,19 @@ describe('locking by itself', () => {
     expect(c.asked).toEqual([6 * MINUTE]);
   });
 
+  // The touch that locks an app left past the delay isn't someone who saw it (#1323).
+  it('knows when the delay passed with nobody there', async () => {
+    const c = clock();
+    expect(c.auto.overdue()).toBe(false);
+    c.auto.choose({ idle: 5, background: false });
+    c.away(4 * MINUTE);
+    expect(c.auto.overdue()).toBe(false);
+    c.away(1 * MINUTE);
+    expect(c.auto.overdue()).toBe(true);
+    c.auto.stop();
+    expect(c.auto.overdue()).toBe(false);
+  });
+
   it('locks on leaving the app when chosen, and only then', async () => {
     const c = clock();
     c.auto.choose({ idle: null, background: true });

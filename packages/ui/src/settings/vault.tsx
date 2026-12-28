@@ -147,7 +147,8 @@ function PassphraseForm() {
     } as const);
   const shown = outcome ?? (busy ? null : leftText);
   useEffect(() => {
-    if (!left || busy || vault.status !== 'unlocked') return;
+    // Not while a refusal shows in its place: another tab may have sent it.
+    if (!left || busy || outcome?.tone === 'error' || vault.status !== 'unlocked') return;
     return onceUsed(() => {
       // It stays on screen for as long as Settings does.
       if (!outcome) setOutcome(leftText);
@@ -160,7 +161,7 @@ function PassphraseForm() {
     unlocked: UnlockedVault,
     ctx: ClientContext,
     /** Told as the write goes, with what says it is over. */
-    writing: (over: () => void) => void,
+    written: (over: () => void) => void,
   ) {
     const { accountId } = unlocked;
     const passphrase = await readPassphrase(form);
@@ -172,11 +173,11 @@ function PassphraseForm() {
       call: ((route, input) => {
         if ((route as unknown) !== vaultRoutes.replaceVault) return api.call(route, input as never);
         sent = true;
-        const over = passphraseOutcome.writing();
-        writing(over);
+        const write = passphraseOutcome.writing(accountId);
+        written(write.over);
         return api.call(route, input as never).catch((caught: unknown) => {
           // Refused, it changed nothing: a lock needn't wait on, as for a recent sign-in asked for now.
-          if (!outcomeUnknown(caught)) over();
+          if (!outcomeUnknown(caught)) write.refused();
           throw caught;
         });
       }) as ApiClient['call'],

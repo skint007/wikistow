@@ -134,7 +134,7 @@ function Unlock() {
       // They know now which passphrase opens it. Not offline, where it was
       // the one this device kept, which a change since may have replaced.
       const now = vaultStore.get();
-      if (now.status === 'unlocked' && !now.ctx.unconfirmed) settle();
+      if (now.status === 'unlocked' && !now.ctx.unconfirmed) settle(vault.accountId);
       // The switch says what happens at the next launch or visit, whatever was kept before.
       if (desktop) {
         if (remember) await desktop.rememberVault(vault.accountId, vault.vaultKey);

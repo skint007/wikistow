@@ -578,7 +578,7 @@ async function sendAndFinish(
       }
     }
     // An earlier passphrase change says nothing of the new vault (#1323).
-    passphraseOutcome.settled();
+    passphraseOutcome.settled(prepared.vault.accountId);
     // The browser's other tabs hold the old keys: they lock, now the anchor moved.
     tellKeysReplaced();
     if (vaultStore.epoch() !== epoch) throw new LockedMeanwhile();
@@ -595,7 +595,7 @@ async function sendAndFinish(
     // Only now, so a panel opened again meanwhile waited for this send.
     if (pending === held) pending = null;
   } catch {
-    passphraseOutcome.settled();
+    passphraseOutcome.settled(prepared.vault.accountId);
     // The browser's other tabs hold the old keys whatever failed here.
     tellKeysReplaced();
     // The old keys open nothing the server takes now: this tab locks too.

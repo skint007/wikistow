@@ -25,7 +25,7 @@ const open = () =>
   );
 beforeEach(open);
 afterEach(() => {
-  passphraseOutcome.settled();
+  passphraseOutcome.settled('sam');
   vaultStore.lock();
 });
 const said = () => passphraseOutcome.get('sam');
@@ -35,7 +35,7 @@ it('keeps a change nobody saw through the lock, for its own account', async () =
   expect(await vaultStore.requestLock()).toBe(true);
   expect(said()).toBe('changed');
   expect(passphraseOutcome.get('kim')).toBeNull();
-  passphraseOutcome.settled();
+  passphraseOutcome.settled('sam');
   expect(said()).toBeNull();
 });
 
@@ -53,7 +53,7 @@ it('drops a change once seen, but not one nobody can tell', () => {
 });
 
 it('has a lock wait for a write on its way, and say what it came to, seen or not', async () => {
-  const over = passphraseOutcome.writing();
+  const { over } = passphraseOutcome.writing('sam');
   let locked = false;
   const locking = vaultStore.requestLock().then((done) => (locked = done));
   await new Promise((resolve) => setTimeout(resolve));
@@ -67,24 +67,48 @@ it('has a lock wait for a write on its way, and say what it came to, seen or not
   expect(said()).toBe('changed');
 });
 
-it('goes on without a write the server doesn’t answer, which leaving can’t tell either', async () => {
+it('goes on without a write the server doesn’t answer, which nobody can tell until it is', async () => {
   vi.useFakeTimers();
-  const over = passphraseOutcome.writing();
+  const { over } = passphraseOutcome.writing('sam');
   const locking = vaultStore.requestLock();
-  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.advanceTimersByTimeAsync(4_000);
   expect(await locking).toBe(true);
   vi.useRealTimers();
-  expect(passphraseOutcome.leaving('sam')).toBe('unknown');
+  // Said from the start, so a tab closed now leaves it too.
+  expect(said()).toBe('unknown');
   // Answered at last: the locked screen says it.
   passphraseOutcome.landed('sam', 'changed');
   over();
   expect(said()).toBe('changed');
 });
 
+it('puts back what was kept when a write is refused, as it changed nothing', () => {
+  const first = passphraseOutcome.writing('sam');
+  expect(said()).toBe('unknown');
+  first.refused();
+  expect(said()).toBeNull();
+  passphraseOutcome.landed('sam', 'changed');
+  passphraseOutcome.writing('sam').refused();
+  expect(said()).toBe('changed');
+  // Over already, as what landed is kept: nothing is put back.
+  const landed = passphraseOutcome.writing('sam');
+  passphraseOutcome.landed('sam', 'unknown');
+  landed.over();
+  landed.refused();
+  expect(said()).toBe('unknown');
+});
+
+it('leaves another account’s alone', () => {
+  passphraseOutcome.landed('sam', 'unknown');
+  passphraseOutcome.settled('kim');
+  passphraseOutcome.settling()('kim');
+  expect(said()).toBe('unknown');
+});
+
 it('is every tab’s to know, and to settle', () => {
   passphraseOutcome.landed('sam', 'unknown');
   const stored = localStorage.getItem('wikistow.passphraseOutcome')!;
-  passphraseOutcome.settled();
+  passphraseOutcome.settled('sam');
   // As another tab keeps one, then unlocks.
   localStorage.setItem('wikistow.passphraseOutcome', stored);
   expect(said()).toBe('unknown');
@@ -95,9 +119,9 @@ it('is every tab’s to know, and to settle', () => {
 it('keeps a change that landed while an unlock with the old passphrase was under way', () => {
   const settle = passphraseOutcome.settling();
   passphraseOutcome.landed('sam', 'changed');
-  settle();
+  settle('sam');
   expect(said()).toBe('changed');
-  passphraseOutcome.settling()();
+  passphraseOutcome.settling()('sam');
   expect(said()).toBeNull();
 });
 
