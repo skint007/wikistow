@@ -1,11 +1,36 @@
-import { dayTitle, type ClientContext, type TodaysNoteAsked } from '@wikistow/client';
+import {
+  dayTitle,
+  type ClientContext,
+  type TodaysNote as Answer,
+  type TodaysNoteAsked,
+} from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { act, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { page } from 'vite-plus/test/browser/context';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { Dialog, DialogContent } from '../src/components/ui/dialog.tsx';
-import { Ask } from '../src/daily/todays-note.tsx';
+import { Ask, TodaysNote, useTodaysNote } from '../src/daily/todays-note.tsx';
+import { nothingUnderway } from '../src/page/undo-notice.tsx';
+import { vaultStore } from '../src/vault/store.ts';
+import { testSession } from './session.ts';
+
+// How the note being made ends, for the test that waits for it.
+const making = vi.hoisted(() => ({ note: null as Promise<unknown> | null }));
+vi.mock('@wikistow/client', async (original) => {
+  const client = await original<typeof import('@wikistow/client')>();
+  return {
+    ...client,
+    todaysNote: (...given: Parameters<typeof client.todaysNote>) =>
+      making.note ?? client.todaysNote(...given),
+  };
+});
 
 // What today's note asks where it can't go on by itself (#1734), and what
 // each answer asks for. The first use and the choice of two notes are in
@@ -88,4 +113,49 @@ it('fills in the template’s fields, each starting with its default', async () 
   await act(() => page.getByLabelText('Weather').fill('Snow'));
   await press('Create note');
   expect(run).toHaveBeenCalledWith({ ...asked, asked: { mood: 'good', weather: 'Snow' } });
+});
+
+it('is waited for by a reload while it is made, with its template’s files', async () => {
+  const { ctx, vault } = await testSession();
+  vaultStore.unlock(ctx, vault);
+  const note = Promise.withResolvers<Answer>();
+  making.note = note.promise;
+  function Press() {
+    const { openToday } = useTodaysNote();
+    return <button onClick={openToday}>Open today</button>;
+  }
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <TodaysNote onOpen={() => {}}>
+          <Press />
+        </TodaysNote>
+      ),
+    }),
+    history: createMemoryHistory(),
+  });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    ),
+  );
+  unmounts.push(() => {
+    making.note = null;
+    act(() => root.unmount());
+    container.remove();
+    vaultStore.lock();
+  });
+  await act(() => page.getByRole('button', { name: 'Open today' }).click());
+  const ended = vi.fn<() => void>();
+  const quiet = nothingUnderway().then(ended);
+  await act(async () => {});
+  expect(ended).not.toHaveBeenCalled();
+  await act(async () => note.resolve({ kind: 'unread' }));
+  await quiet;
+  expect(ended).toHaveBeenCalled();
 });

@@ -47,7 +47,7 @@ import { pageChange, pageWriter, queueQuery } from '../data/offline-changes';
 import { useRevisionQuery } from '../data/trust-now';
 import { errorMessage } from '../errors';
 import { useT } from '../i18n';
-import { showNotice } from '../page/undo-notice';
+import { showNotice, whileUnderway } from '../page/undo-notice';
 import { shellText } from '../lib/shell-text';
 import { useVault, vaultStore } from '../vault/store';
 import { DailyNotesForm } from './form';
@@ -108,7 +108,7 @@ export function TodaysNote({ onOpen, children }: { onOpen: () => void; children:
         return later.status === 'unlocked' && later.ctx === session;
       };
       try {
-        const found = await todaysNote(
+        const looking = todaysNote(
           dailyNotesSource(session, {
             writer: pageWriter(session),
             isOnline: () => connection.get().online,
@@ -117,6 +117,9 @@ export function TodaysNote({ onOpen, children }: { onOpen: () => void; children:
           }),
           asked,
         );
+        // Made first, then given its template's files: a reload waits for both.
+        whileUnderway(looking);
+        const found = await looking;
         if (!current()) return;
         if (found.kind !== 'open') return setAsking({ ctx: session, asked, question: found });
         const { spaceId, pageId, made, filesLeft } = found;
