@@ -4,7 +4,7 @@
 import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { userEvent } from 'vite-plus/test/browser/context';
+import { page, userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { chatStore, type AgentChat } from '../src/ai/chat.ts';
 import { ChatComposer } from '../src/ai/chat-composer.tsx';
@@ -295,6 +295,38 @@ it('stays when a move failed as it saved, and shows why beside its own notice', 
   );
   expect(container.textContent).toContain('It couldn’t move there.');
   expect(mine!.bottom).toBeLessThanOrEqual(theirs!.top);
+});
+
+it('keeps a notice’s buttons on a narrow window, whatever the title', async () => {
+  await page.viewport(360, 700);
+  cleanups.push(() => page.viewport(414, 896));
+  const now = vaultStore.get();
+  const ctx = now.status === 'unlocked' ? now.ctx : null;
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<CornerNotices ctx={ctx} />));
+  cleanups.push(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+  await act(async () => {
+    showNotice({
+      ctx: ctx!,
+      message: <b className="break-words">{'https'.repeat(25)}</b>,
+      undo: async () => {},
+    });
+  });
+  const undo = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo')!;
+  expect(undo.getBoundingClientRect().right).toBeLessThanOrEqual(360);
+});
+
+it('takes back why it didn’t reload once the vault locks', async () => {
+  guard(async () => false);
+  await reloadForNewVersion(vi.fn());
+  expect(newVersionStore.get().step).toBe('unsaved');
+  vaultStore.lock();
+  expect(newVersionStore.get()).toMatchObject({ ready: true, step: 'idle' });
 });
 
 it('stays when a message it waited for didn’t go', async () => {

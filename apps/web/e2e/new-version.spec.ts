@@ -70,10 +70,16 @@ test.describe('a new version', () => {
       // The app has long looked at the worker by now.
       await expect(notice).toBeHidden();
       site.deploy(folder);
-      // As the app asks every so often, and as the tab is looked at again.
-      await page.evaluate(async () => (await navigator.serviceWorker.getRegistration())!.update());
-      // Once the worker has fetched every file of the new build.
-      await expect(notice).toBeVisible({ timeout: 30_000 });
+      // As the app asks every so often, and as the tab is looked at again. More
+      // than once, as it does: the browser checks by itself as a tab loads, and
+      // one that asks meanwhile gets that check's answer, from before the deploy.
+      // It shows once the worker has fetched every file of the new build.
+      await expect(async () => {
+        await page.evaluate(async () =>
+          (await navigator.serviceWorker.getRegistration())!.update(),
+        );
+        await expect(notice).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
       await shot(page, 'notice');
       await fillSource(page, 'Typed just before the reload.');
 

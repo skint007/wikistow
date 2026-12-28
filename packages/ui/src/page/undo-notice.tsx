@@ -132,7 +132,7 @@ export function UndoNotice({ ctx }: { ctx: ClientContext }) {
   return (
     <div
       role={notice.failed || error ? 'alert' : 'status'}
-      className="flex w-fit max-w-full items-center gap-3 rounded-card bg-card py-2 pr-2 pl-4 text-sm shadow-card"
+      className="flex w-fit max-w-full min-w-0 items-center gap-3 rounded-card bg-card py-2 pr-2 pl-4 text-sm shadow-card"
     >
       <div className="grid min-w-0 gap-0.5">
         <span className={notice.failed || error ? 'text-destructive' : undefined}>

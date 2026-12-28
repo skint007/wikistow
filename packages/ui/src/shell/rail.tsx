@@ -17,7 +17,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { use, useCallback, useEffect, useId, useState, type DragEvent } from 'react';
+import { use, useCallback, useId, useState, type DragEvent } from 'react';
 import { Trans } from 'react-i18next';
 import { Avatar } from '@/components/avatar';
 import { submitData } from '@/components/form/submit';
@@ -54,6 +54,7 @@ import { connection } from '../data/connection';
 import { useNeedsConnection } from './availability';
 import { NewVersionText, reloadForNewVersion, useNewVersion } from './new-version';
 import { useStartMove } from '../page/move-dialog';
+import { showNotice, whileUnderway } from '../page/undo-notice';
 import { copying, NODE_DRAG_TYPE, nodeDrag, type DraggedNode } from './node-drag';
 import { DropMoveOpener } from './space-moves';
 import { nameOf } from '../sharing/names';
@@ -279,18 +280,12 @@ function SpaceTiles({
   const needs = useNeedsConnection();
   // The tile being dragged, and the place it would land: before the tile at that index.
   const [dragging, setDragging] = useState<{ from: number; to: number | null } | null>(null);
-  const [failed, setFailed] = useState(false);
   // The tile a page or folder from the sidebar is over, and why it can't go there now, if not.
   const [nodeOver, setNodeOver] = useState<{
     spaceId: SpaceId;
     hint: { text: string; top: number; left: number } | null;
   } | null>(null);
   const startMove = useStartMove(use(DropMoveOpener));
-  useEffect(() => {
-    if (!failed) return;
-    const timer = setTimeout(() => setFailed(false), 6000);
-    return () => clearTimeout(timer);
-  }, [failed]);
   // Nothing goes above the home space.
   const first = order && spaces[0]?.id === order.homeId ? 1 : 0;
 
@@ -298,16 +293,17 @@ function SpaceTiles({
     const before = queryClient.getQueryData(query.queryKey);
     if (!before) return;
     const after = moved(before, from, to);
-    setFailed(false);
     queryClient.setQueryData(query.queryKey, after);
     try {
-      await spaceOperations.saveSpaceOrder(
+      const saving = spaceOperations.saveSpaceOrder(
         vault.ctx,
         after.map((space) => space.id),
       );
+      whileUnderway(saving);
+      await saving;
     } catch {
       queryClient.setQueryData(query.queryKey, before);
-      setFailed(true);
+      showNotice({ ctx: vault.ctx, message: t('rail.orderFailed'), failed: true });
       void queryClient.invalidateQueries({ queryKey: query.queryKey });
     }
   }
@@ -511,14 +507,6 @@ function SpaceTiles({
         >
           {nodeOver.hint.text}
         </span>
-      )}
-      {failed && (
-        <p
-          role="alert"
-          className="fixed bottom-4 left-4 z-50 rounded-card bg-card px-4 py-2 text-sm text-destructive shadow-card min-[900px]:left-20"
-        >
-          {t('rail.orderFailed')}
-        </p>
       )}
     </>
   );

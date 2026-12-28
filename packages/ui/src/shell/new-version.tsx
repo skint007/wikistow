@@ -1,5 +1,5 @@
 import type { ClientContext } from '@wikistow/client';
-import { useCallback, useId, useSyncExternalStore } from 'react';
+import { useCallback, useId, useSyncExternalStore, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { chatStore, useChatStore } from '../ai/chat';
@@ -30,6 +30,11 @@ function set(next: Partial<State>) {
   state = { ...state, ...next };
   for (const listener of listeners) listener();
 }
+
+// What wasn't saved went with the vault: the refusal no longer says anything true.
+vaultStore.subscribe(() => {
+  if (vaultStore.get().status === 'locked' && state.step === 'unsaved') set({ step: 'idle' });
+});
 
 export const newVersionStore = {
   get: () => state,
@@ -234,23 +239,32 @@ export function NewVersionText() {
 }
 
 /**
- * The bottom left corner: that a newer build is ready, above what the last
- * move or delete came to (`UndoNotice`), so neither covers the other. It
- * sits below the notices of other corners, which meet it on a phone, but
- * while Reload saves or says why it didn't: that answers what was just pressed.
+ * The bottom left corner, one notice above the next, so none covers another:
+ * that a newer build is ready, what the last move or delete came to
+ * (`UndoNotice`), and `children`, such as why Sign out failed. Menus open
+ * over it. It sits below the notices of other corners, which meet it on a
+ * phone, but while Reload saves or says why it didn't, or one of the others
+ * shows: that answers what was just pressed.
  */
-export function CornerNotices({ ctx }: { ctx: ClientContext | null }) {
+export function CornerNotices({
+  ctx,
+  children,
+}: {
+  ctx: ClientContext | null;
+  children?: ReactNode;
+}) {
   const { step } = useNewVersion();
   const undo = useNoticeShown();
   return (
     <div
       className={cn(
         'pointer-events-none fixed bottom-4 left-4 grid max-w-[calc(100vw-2rem)] gap-2 *:pointer-events-auto min-[900px]:left-20',
-        step !== 'idle' ? 'z-60' : undo ? 'z-50' : 'z-30',
+        step !== 'idle' || undo || children ? 'z-50' : 'z-30',
       )}
     >
       <NewVersionNotice />
       {ctx && <UndoNotice ctx={ctx} />}
+      {children}
     </div>
   );
 }
@@ -263,7 +277,7 @@ export function NewVersionNotice() {
   const saving = step === 'saving';
   return (
     // Always there, so what appears in it is announced.
-    <div aria-live="polite">
+    <div aria-live="polite" className="w-fit">
       {ready && !putOff && (
         <section
           aria-label={t('newVersion.ready')}

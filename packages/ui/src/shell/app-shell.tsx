@@ -350,8 +350,24 @@ export function AppShell({ children }: { children: ReactNode }) {
             {vault.status === 'unlocked' && <PluginTrashPrompt />}
             <RestoreNotice />
             {vault.status === 'unlocked' && <FollowNotice ctx={vault.ctx} />}
-            <CornerNotices ctx={ctx} />
             {vault.status === 'unlocked' && <OfflineChangesNote ctx={vault.ctx} />}
+            <CornerNotices ctx={ctx}>
+              {signOutFailed && (
+                <div
+                  role="alert"
+                  className="grid w-fit max-w-sm min-w-0 gap-3 rounded-card bg-card px-4 py-2 text-sm shadow-card"
+                >
+                  <p className="text-destructive">
+                    {signOutFailed === 'refused'
+                      ? t('appShell.signOutRefused')
+                      : t('appShell.signOutGone')}
+                  </p>
+                  {signOutFailed === 'gone' && signOutHere && (
+                    <SignOutHere signOutHere={signOutHere} />
+                  )}
+                </div>
+              )}
+            </CornerNotices>
           </SpaceMoves>
           <Dialog open={typingLost} onOpenChange={(open) => !open && typingLostSeen()}>
             <DialogContent showCloseButton={false}>
@@ -364,19 +380,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               </DialogFooter>
             </DialogContent>
           </Dialog>
-          {signOutFailed && (
-            <div
-              role="alert"
-              className="fixed bottom-4 left-4 z-50 grid max-w-sm gap-3 rounded-card bg-card px-4 py-2 text-sm shadow-card min-[900px]:left-20"
-            >
-              <p className="text-destructive">
-                {signOutFailed === 'refused'
-                  ? t('appShell.signOutRefused')
-                  : t('appShell.signOutGone')}
-              </p>
-              {signOutFailed === 'gone' && signOutHere && <SignOutHere signOutHere={signOutHere} />}
-            </div>
-          )}
         </SearchOpener>
       </PaletteOffersProvider>
     </SlotContext>

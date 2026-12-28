@@ -415,8 +415,12 @@ export class WorkshopChat {
   async keepNow(): Promise<boolean> {
     // A message sent while the kept conversation was read joins it first.
     await this.#restored;
-    if (!this.#done) this.#keep();
-    await this.#saving;
+    // Twice, for a message sent while the first was on its way. Not until nothing
+    // changes: a reply being written goes on changing it.
+    for (let time = 0; time < 2; time++) {
+      if (!this.#done) this.#keep();
+      await this.#saving;
+    }
     return this.#keeping.status !== 'kept' || this.#unsure.length === 0;
   }
 

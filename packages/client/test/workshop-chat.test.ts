@@ -130,6 +130,13 @@ describe('WorkshopChat', () => {
     expect(asked).not.toContain('put');
     expect(await chat.keepNow()).toBe(true);
     expect(asked.filter((each) => each === 'put')).toHaveLength(1);
+    // One changed while the first is on its way goes too.
+    sample('More');
+    const keeping = chat.keepNow();
+    await Promise.resolve();
+    sample('Late');
+    expect(await keeping).toBe(true);
+    expect(asked.filter((each) => each === 'put')).toHaveLength(3);
     lose(true);
     sample('Two');
     expect(await chat.keepNow()).toBe(false);
