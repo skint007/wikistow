@@ -1,5 +1,6 @@
 import {
   changeVaultPassphrase,
+  closeSession,
   confirmSession,
   createApiClient,
   createRotatedVault,
@@ -14,23 +15,37 @@ import {
   newId,
   openKeptSession,
   openSession,
+  pageOperations,
   saveContacts,
   SpaceId,
   type ClientContext,
   type ContactsChange,
   type KeptFile,
+  type PageId,
+  type RevisionId,
 } from '@wikistow/client';
 import { directoryEntry, FAST_KDF } from '@wikistow/client/testing';
 import { AccountId, contactsRoutes, vaultRoutes } from '@wikistow/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
+import { invite, library, shareFolder } from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
   t = await createTestApp();
 });
 afterAll(() => t.drop());
+
+/** Open the page's draft as the server has it. */
+const draftNow = (
+  ctx: ClientContext,
+  page: { spaceId: SpaceId; pageId: PageId },
+  revisionId: RevisionId | null,
+) => {
+  if (!revisionId) throw new Error('no draft');
+  return pageOperations.openRevisionOf(ctx, page, 'draft', revisionId, { fresh: true });
+};
 
 const acceptIn = (spaceId: SpaceId): ContactsChange => {
   const owner = generateIdentity({ kind: 'human', id: newId(IdentityId) }).public;
@@ -120,6 +135,58 @@ describe('a session opened offline', () => {
     await saveContacts(backOnline);
     expect(backOnline.contacts.book.payloads.shared.removed).toHaveLength(2);
     expect(backOnline.trust.check(fernAgain.public).kind).toBe('removed');
+  });
+
+  it('goes by an older record for this person’s own writing only, until confirmed (#1560)', async () => {
+    const [alice, ed] = await Promise.all([personWithVault(t), personWithVault(t)]);
+    const lib = await library(alice);
+    await shareFolder(alice.ctx, {
+      spaceId: lib.spaceId,
+      rootId: lib.shared,
+      people: [await invite(alice, ed, 'editor')],
+    });
+    const file = memoryFile();
+    const content = memoryKeptStore();
+    const online = await openSession(alice.api, alice.vault, { kept: file, content });
+    online.trust.use(directoryEntry(fern.public, 'Fern'));
+    await saveContacts(online);
+    const version = online.contacts.book.mark?.version ?? 0;
+    await expect.poll(() => keptUnlock(content).contactsNote()).toBe(version);
+    // Fern's key is declined, but the device has no room to keep the record that says so.
+    const { write } = file;
+    file.write = () => Promise.reject(new Error('No room left'));
+    online.trust.declineKey(fern.public);
+    await saveContacts(online);
+    await expect.poll(() => keptUnlock(content).contactsNote()).toBeNull();
+    closeSession(online);
+    file.write = write;
+
+    const open = () =>
+      openKeptSession(noServer, alice.vault, { kept: file, content, vaultVersion: 1 });
+    const opened = await open();
+    if (!opened) throw new Error('Nothing kept to open offline');
+    const { trust } = opened;
+    expect(trust.opensNoMore(fern.public.id, 1, keyHash(fern.public))).toBe(true);
+    expect(trust.opensNoMore(alice.vault.identity.public.id, 1)).toBe(false);
+
+    const backOnline: ClientContext = { ...opened, api: alice.api };
+    // Till it is confirmed, what the server gives of others' waits too, and of hers opens.
+    const reads = async () => {
+      const { heads } = await pageOperations.loadPage(backOnline, lib.page.pageId);
+      return rejection(draftNow(backOnline, lib.page, heads.draftHead));
+    };
+    expect(await reads()).toBe('no error');
+    await pageOperations.editDraft(ed.ctx, lib.page, { markdown: 'by ed' });
+    expect(await reads()).toBe('contacts-outdated');
+    expect(await confirmSession(backOnline)).toBe('confirmed');
+    expect(await reads()).toBe('no error');
+    expect(backOnline.trust.byOwnOnly).toBe(false);
+    expect(backOnline.trust.check(fern.public).kind).toBe('removed');
+    // Kept now: the next offline unlock knows of the decline itself.
+    await expect.poll(() => keptUnlock(content).contactsNote()).toBe(version + 1);
+    const later = await open();
+    expect(later?.trust.byOwnOnly).toBe(false);
+    expect(later?.trust.check(fern.public).kind).toBe('removed');
   });
 
   it('is checked against the mark back online, and ends after a passphrase change elsewhere', async () => {

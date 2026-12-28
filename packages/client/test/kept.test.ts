@@ -3,13 +3,18 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   AccountId,
+  applyContactsChange,
   AttachmentId,
+  contactsHash,
   createApiClient,
+  enrollAgent,
+  enrollmentFingerprint,
   FolderKeyring,
   generateIdentity,
   hash,
   IdentityId,
   InstallationId,
+  KeptMarks,
   keptOperations,
   keptSealer,
   keptUnlock,
@@ -27,17 +32,20 @@ import {
   refusing,
   RevisionCache,
   RevisionId,
+  sealContacts,
   SpaceId,
   TrustStore,
   utf8,
   type Audience,
   type ClientContext,
+  type KeptFile,
   type KeptStore,
   type PrivateIdentity,
   type UnlockedVault,
 } from '../src/index.ts';
 import { DRAFT_PAUSE_MS, MeaningIndexer } from '../src/meaning-search/index.ts';
 import { JoinId, LiveSessionId } from '@wikistow/contracts';
+import { directoryEntry } from './support/testing.ts';
 
 type KeptTree = keptOperations.KeptTree;
 type OpenedRevision = pageOperations.OpenedRevision;
@@ -1013,6 +1021,120 @@ describe('once a contact’s key is declined (#1345)', () => {
       indexer.stop();
       vi.useRealTimers();
     }
+  });
+});
+
+describe('opened offline from a contacts record out of date (#1560)', () => {
+  it('opens what the person and their agents wrote, and nothing of others’, till a newer one is loaded', async () => {
+    const identity = person();
+    const sam = person();
+    const agent = generateIdentity({ kind: 'agent', installationId, ownerId: identity.public.id });
+    const store = memoryKeptStore();
+    await keptUnlock(store).keepInstallationId(installationId);
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const own = server.addPage(spaceId, 'Notes');
+    const byAgent = server.addPage(spaceId, 'Report', agent);
+    const theirs = server.addPage(spaceId, 'Recipes', sam);
+    const online = await session(identity, store);
+    await keptOperations.keep(online, { scope: 'every', source: server.source });
+
+    // The record that pins Sam, kept; then the one that declines his key, which wasn't.
+    const enrollment = enrollAgent({
+      installationId,
+      owner: identity,
+      agent: agent.public,
+      comparedFingerprint: enrollmentFingerprint({
+        installationId,
+        owner: identity.public,
+        agent: agent.public,
+      }),
+    });
+    const trust = new TrustStore(installationId);
+    trust.use(directoryEntry(sam.public, 'Sam'));
+    const label = { name: 'Laptop', enrolledAt: '2026-11-13T09:00:00.000Z' };
+    const first = [
+      ...trust.takeChanges(),
+      { kind: 'enroll' as const, agent: { enrollment, label, shares: [] } },
+    ].reduce(applyContactsChange, newContactsPayloads());
+    const sealed = sealContacts({ owner: identity, installationId, previous: null, ...first });
+    let bytes: Uint8Array | null = null;
+    const file: KeptFile = {
+      read: async () => bytes,
+      write: async (next) => {
+        bytes = next;
+      },
+    };
+    const marks = await KeptMarks.open(file, { identity, installationId, store });
+    marks.keepContacts({
+      mark: { version: 1, contactsHash: contactsHash(sealed.record) },
+      sealed,
+    });
+    const vault: UnlockedVault = {
+      accountId: AccountId.parse('kept-account'),
+      identity,
+      retired: [],
+      vaultKey: new Uint8Array(32),
+    };
+    const noServer = createApiClient({ fetch: () => Promise.reject(new TypeError('Offline')) });
+    const offline = async () => {
+      const ctx = await openKeptSession(noServer, vault, {
+        kept: file,
+        content: store,
+        vaultVersion: 1,
+      });
+      if (!ctx) throw new Error('Nothing kept to open offline');
+      return ctx;
+    };
+    const opens = async (ctx: ClientContext, page: typeof own) => {
+      const wanted = { pageId: page.pageId, audience: 'draft' as const };
+      const { revisionId } = page.draft;
+      const read = await pageOperations.fetchRevisions(
+        ctx,
+        spaceId,
+        new Map([[revisionId, wanted]]),
+      );
+      return read.get(revisionId)?.().record.pageId;
+    };
+    const found = async (ctx: ClientContext) => {
+      const index = await searchOperations.indexSpaces(ctx, { from: 'kept' });
+      return new Set(index.search(SECRET).map(({ doc }) => doc.pageId));
+    };
+
+    await expect.poll(() => keptUnlock(store).contactsNote()).toBe(1);
+    const current = await offline();
+    expect(await opens(current, theirs)).toBe(theirs.pageId);
+    expect(await found(current)).toEqual(new Set([own.pageId, byAgent.pageId, theirs.pageId]));
+
+    file.write = () => Promise.reject(new Error('No room left'));
+    marks.keepContacts({ mark: { version: 2, contactsHash: 'B'.repeat(43) }, sealed: { next: 1 } });
+    await expect.poll(() => keptUnlock(store).contactsNote()).toBeNull();
+    marks.close();
+    const { sealKept, keptPages, openKept, indexSpaces } = searchOperations;
+    const sealedIndex = sealKept(
+      current,
+      keptPages(await indexSpaces(current, { from: 'kept' })),
+      '1',
+    );
+    const outdated = await offline();
+    expect(await opens(outdated, own)).toBe(own.pageId);
+    expect(await opens(outdated, byAgent)).toBe(byAgent.pageId);
+    await expect(opens(outdated, theirs)).rejects.toMatchObject({ code: 'contacts-outdated' });
+    expect(await found(outdated)).toEqual(new Set([own.pageId, byAgent.pageId]));
+    // Nor from the index the device kept before.
+    const kept = openKept(outdated, sealedIndex, '1');
+    const again = await indexSpaces(outdated, { from: 'kept', kept });
+    expect(again.pages().map(({ doc }) => doc.pageId)).not.toContain(theirs.pageId);
+    // The tree still lists it, without its title.
+    const listed = await keptOperations.keptTree(outdated, spaceId);
+    expect(listed.pages.find(({ id }) => id === theirs.pageId)).toMatchObject({ title: null });
+    // One known to be declined doesn't open once back online, so it isn't said to.
+    const declining = await offline();
+    declining.trust.declineKey(sam.public);
+    await expect(opens(declining, theirs)).rejects.toMatchObject({ code: 'unknown-identity' });
+    // Loaded afresh, the record is gone by again.
+    outdated.trust.load(first);
+    expect(await opens(outdated, theirs)).toBe(theirs.pageId);
   });
 });
 

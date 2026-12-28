@@ -502,11 +502,14 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
   queryOptions({
     queryKey: searchIndexKey,
     queryFn: async ({ signal }) => {
+      // One by a contacts record out of date leaves others' pages out: it goes
+      // by what's kept, as offline, until the session is confirmed (#1560).
+      const live = () => connection.get().online && !ctx.trust.byOwnOnly;
       const shown = queryClient.getQueryData<searchOperations.PageIndex>(searchIndexKey);
       // Offline, one built from what's kept stays as it is until the server
       // answers, but for drafts saved on this device, which go in as written
       // (ADR 0009, decision 7): they need nothing from the server.
-      if (shown && !connection.get().online && fromKept.has(shown)) {
+      if (shown && !live() && fromKept.has(shown)) {
         const changes = trackerOf(queryClient).take();
         const saved = changes.saved ?? [];
         const held = saved.filter(
@@ -537,7 +540,7 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
       // Built from what's kept alone, as offline: not kept again.
       let partial = false;
       try {
-        if (shown && connection.get().online) {
+        if (shown && live()) {
           index = await searchOperations.updateIndex(ctx, shown, changes, {
             signal,
             onProgress,
@@ -563,7 +566,7 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
               onProgress,
               readLinks: readIndexLinks,
             });
-          partial = !connection.get().online;
+          partial = !live();
           try {
             index = await build(partial ? 'kept' : 'server');
           } catch (error) {

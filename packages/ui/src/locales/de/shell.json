@@ -88,6 +88,7 @@
     "pageNotFound": "Diese Seite gibt es nicht, oder sie wurde nicht mit dir geteilt.",
     "pageNotKeptEveryPage": "Diese Seite ist nicht auf diesem Gerät gespeichert. Um jede Seite offline zu behalten, ändere in den Einstellungen „{{setting}}“.",
     "pageNotKept": "Diese Seite ist noch nicht auf diesem Gerät gespeichert. Sie öffnet sich, sobald du wieder online bist.",
+    "contactsOutdated": "Diese Seite hat jemand anderes geschrieben, und dieses Gerät konnte deine neuesten Kontakte nicht speichern, um das zu prüfen. Sie öffnet sich, sobald du wieder online bist.",
     "auth": {
       "account-suspended": "Dieses Konto ist gesperrt. Bitte eine Person aus der Verwaltung um Hilfe.",
       "email-unverified": "Bestätige zuerst deine E-Mail-Adresse. Wir haben dir einen Link geschickt.",
