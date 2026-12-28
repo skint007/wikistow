@@ -4,7 +4,7 @@
 // and opens a clipped draft when the extension asks. A clip that comes
 // while the vault is locked waits here and in main, which keeps it until
 // the page says how saving it went, so a reload loses nothing.
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   ApiError,
@@ -33,7 +33,7 @@ import { Input } from '@/components/ui/input';
 import { contentChanged } from '../data/content-changed';
 import { useConnection } from '../data/connection';
 import { pageWriter } from '../data/offline-changes';
-import { sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
+import { loadPlaces } from '../data/places';
 import { desktop } from '../desktop';
 import { i18n, useT } from '../i18n';
 import { showNotice } from '../page/undo-notice';
@@ -41,18 +41,9 @@ import { createStore } from '../lib/store';
 import { keptValue, type KeptValue } from '../shell/kept-value';
 import { useVault, vaultStore } from '../vault/store';
 import { clipTitle, localDay } from './clip-page';
-import {
-  clipFolder,
-  clipPlaces,
-  rememberedPlaces,
-  searchPlaces,
-  type ClipPlace,
-} from './clip-places';
-import { hiddenByTrash, saveClip, type ChooseWhy, type Places, type Saved } from './save-clip';
+import { clipFolder, rememberedPlaces, searchPlaces, type ClipPlace } from './clip-places';
+import { hiddenByTrash, saveClip, type ChooseWhy, type Saved } from './save-clip';
 import { MarkdownWorker, READ_BUDGET_MS } from '../page/markdown-worker';
-
-/** How long a space's tree loaded for clipping is taken as current. */
-const TREES_FRESH_MS = 30_000;
 
 // ---- The clips waiting here ----
 
@@ -98,35 +89,6 @@ function keepRecentPlace(ctx: ClientContext, accountId: string, place: ClipPlace
   recentIn(ctx, accountId).update((recent) =>
     rememberedPlaces(recent, { spaceId: place.spaceId, folderId: place.folderId }),
   );
-}
-
-/**
- * Every place the person can make pages, from the trees of the spaces they
- * can write in, and those whose trees couldn't be read, as offline.
- */
-async function loadPlaces(queryClient: QueryClient, ctx: ClientContext): Promise<Places> {
-  const fresh = { staleTime: TREES_FRESH_MS };
-  const [spaces, shared] = await Promise.all([
-    queryClient.fetchQuery({ ...spacesQuery(ctx), ...fresh }),
-    queryClient.fetchQuery({ ...sharedWithMeQuery(ctx), ...fresh }).catch(() => []),
-  ]);
-  const ids = new Set<SpaceId>([
-    ...spaces.filter((space) => space.role !== 'reader').map((space) => space.id),
-    ...shared.filter((item) => item.role !== 'reader').map((item) => item.share.spaceId),
-  ]);
-  const unread = new Set<string>();
-  const trees = await Promise.all(
-    [...ids].map((spaceId) =>
-      queryClient
-        .fetchQuery({ ...treeQuery(ctx, spaceId), ...fresh })
-        .then((tree) => ({ spaceId, tree }))
-        .catch(() => {
-          unread.add(spaceId);
-          return null;
-        }),
-    ),
-  );
-  return { places: clipPlaces(trees.filter((tree) => tree !== null)), unread };
 }
 
 /** Links read in the app's Markdown worker, which no text can hold up for long (#47). */

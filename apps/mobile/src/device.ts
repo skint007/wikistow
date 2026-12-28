@@ -492,6 +492,11 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     watchContacts: client.watchContacts,
     accountSettings: client.accountSettings,
     recentPages: client.recentPages,
+    daily: {
+      todaysNote: client.todaysNote,
+      source: client.dailyNotesSource,
+      turn: client.inTurn(),
+    },
     CryptoError: client.CryptoError,
     comments: {
       rules: client.commentRules,

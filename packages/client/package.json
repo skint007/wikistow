@@ -21,6 +21,7 @@
     "./api": "./src/api/client.ts",
     "./app-sign-in": "./src/app-sign-in.ts",
     "./copy-places": "./src/copy-places.ts",
+    "./daily-notes": "./src/daily-notes.ts",
     "./emoji": "./src/emoji/index.ts",
     "./language-choice": "./src/language-choice.ts",
     "./listed-nodes": "./src/listed-nodes.ts",

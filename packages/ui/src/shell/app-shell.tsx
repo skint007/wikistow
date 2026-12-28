@@ -25,6 +25,7 @@ import {
 import { meQuery } from '../api';
 import { onSignedOutElsewhere } from '../data/kept-store';
 import { OfflinePill, useShellShown } from './offline-pill';
+import { TodaysNote, useTodaysNote } from '../daily/todays-note';
 import { useSendAccountSettings } from '../data/account-settings';
 import { useFollowRecentPages } from '../data/recent-pages';
 import { useOfflineChanges } from '../data/offline-changes';
@@ -45,7 +46,13 @@ import {
   PaletteOffersProvider,
   usePaletteEntries,
 } from '../commands/palette-entries';
-import { lockVault, openSearch, requirementsHere, setTheme } from '../commands/ui-commands';
+import {
+  lockVault,
+  openSearch,
+  openTodaysNote,
+  requirementsHere,
+  setTheme,
+} from '../commands/ui-commands';
 import { Rail, UpdateDot, useSignOut } from './rail';
 import { useConfirmSession, useSessionConfirmed } from '../vault/confirm';
 import { signedInAs, typingLostSeen, useTypingLost } from '../vault/account-switch';
@@ -264,7 +271,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [offers] = useState(() => new PaletteOffers());
   return (
     <SlotContext value={slot}>
-      <PaletteOffersProvider value={offers}>
+      <Commands offers={offers} onOpenToday={closeDrawer}>
         <AppCommands />
         <SearchOpener value={search}>
           <SpaceMoves unlocked={vault.status === 'unlocked'} onOpen={closeDrawer}>
@@ -380,22 +387,47 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           )}
         </SearchOpener>
-      </PaletteOffersProvider>
+      </Commands>
     </SlotContext>
   );
 }
 
+/** Around the shell: where commands are offered to the palette, and what opens today's note (#1734). */
+function Commands({
+  offers,
+  onOpenToday,
+  children,
+}: {
+  offers: PaletteOffers;
+  onOpenToday: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <PaletteOffersProvider value={offers}>
+      <TodaysNote onOpen={onOpenToday}>{children}</TodaysNote>
+    </PaletteOffersProvider>
+  );
+}
+
 /**
- * What the palette offers anywhere: locking, the theme, which Settings
- * changes, and each plugin's settings.
+ * What the palette offers anywhere: today's note, locking, the theme, which
+ * Settings changes, and each plugin's settings.
  */
 function AppCommands() {
   const { t } = useT('shell');
   const navigate = useNavigate();
   const satisfies = requirementsHere();
   const pluginSettings = usePluginSettingsEntries();
+  const { openToday } = useTodaysNote();
   usePaletteEntries([
     ...pluginSettings,
+    {
+      command: openTodaysNote,
+      satisfies,
+      title: t('daily.today'),
+      english: shellEnglish('daily.today'),
+      run: () => void runCommand(openTodaysNote, {}, { satisfies, openToday }),
+    },
     {
       command: lockVault,
       satisfies,

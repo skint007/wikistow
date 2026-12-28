@@ -73,6 +73,7 @@ import {
   publishedCopiesQuery,
   treeQuery,
 } from '../../../../../../data/queries';
+import { BesideNote } from '../../../../../../daily/beside';
 import { contentChanged } from '../../../../../../data/content-changed';
 import { useOpenPageFollows } from '../../../../../../data/tree-changes';
 import { useNotKept } from '../../../../../../data/connection';
@@ -1605,6 +1606,7 @@ function PageBody({
             </span>
           )}
         </Pills>
+        <BesideNote page={page} pages={tree?.pages} />
         <ReadingNotices state={queued} />
         {movedTo !== null && (
           <p role="note" className="text-sm text-muted-foreground">

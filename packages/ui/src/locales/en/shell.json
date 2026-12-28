@@ -533,6 +533,79 @@
     "titleLabel": "Title",
     "create": "Create page"
   },
+  "daily": {
+    "today": "Today’s note",
+    "tryAgain": "Try again",
+    "filesLeft": "Today’s note was made, but not all of its template’s files could be added.",
+    "setUp": {
+      "title": "Where do daily notes go?",
+      "first": "Choose a folder once, and Today’s note opens the page for today in it, making it first if there is none. You can change this in Settings.",
+      "folder-gone": "The folder you chose is gone, or no longer shared with you. Choose another.",
+      "read-only": "You can no longer add pages to the folder you chose. Choose another.",
+      "template-gone": "The template you chose is gone, or no longer shared with you. Choose another, or none.",
+      "save": "Save and open today’s note"
+    },
+    "form": {
+      "folder": "Folder",
+      "folders": "Folders",
+      "find": "Find a folder",
+      "noMatch": "No folder matches.",
+      "nowhere": "There is no folder you can add pages to.",
+      "unread": "Some spaces couldn’t be loaded, so their folders aren’t listed.",
+      "loading": "Loading…",
+      "loadFailed": "Couldn’t load your folders.",
+      "template": "Template",
+      "noTemplate": "No template",
+      "templateElsewhere": "The one chosen before",
+      "templateNote": "Each new note starts as a copy of it, with its fields filled in.",
+      "noTemplates": "Any page in a folder named Templates in this space can be one."
+    },
+    "fill": {
+      "title": "Today’s note, {{day}}",
+      "description": "The template asks for these.",
+      "create": "Create note"
+    },
+    "choose": {
+      "title": "More than one note for {{day}}",
+      "description": "Two devices that were both offline can each make one. Nothing was merged or deleted: open the one you want.",
+      "empty": "Nothing written yet",
+      "unread": "Its text can’t be shown right now",
+      "published": "Published",
+      "draft": "Draft",
+      "saved": "saved {{when}}"
+    },
+    "unsure": {
+      "title": "Today’s note may already be there",
+      "unreadable_one": "{{count, number}} page in the folder can’t be opened, so WikiStow can’t tell whether it’s today’s note.",
+      "unreadable_other": "{{count, number}} pages in the folder can’t be opened, so WikiStow can’t tell whether one of them is today’s note.",
+      "notKept_one": "{{count, number}} page in the folder isn’t kept on this device, so WikiStow can’t tell whether it’s today’s note until you’re back online.",
+      "notKept_other": "{{count, number}} pages in the folder aren’t kept on this device, so WikiStow can’t tell whether one of them is today’s note until you’re back online.",
+      "waiting": "Changes made offline are waiting on this device and can’t be read right now, and today’s note may be among them.",
+      "seen": "This device had today’s note a moment ago, and can’t find it while you’re offline. If you deleted it, make a new one.",
+      "make": "Make a new note"
+    },
+    "noTemplate": {
+      "title": "The template can’t be used right now",
+      "offline": "You’re offline, and the template or one of its files isn’t kept on this device.",
+      "unread": "The template, or one of its files, couldn’t be opened.",
+      "newer": "A newer version of WikiStow saved the template. Update the app to use it.",
+      "empty": "The template has nothing to copy yet.",
+      "another": "Choose another",
+      "without": "Make it without the template"
+    },
+    "unread": {
+      "title": "Couldn’t look for today’s note",
+      "offline": "You’re offline, and the daily notes folder isn’t kept on this device. Nothing was made.",
+      "online": "The daily notes folder couldn’t be loaded. Nothing was made."
+    },
+    "beside": {
+      "label": "Daily notes",
+      "before": "Day before: {{day}}",
+      "after": "Day after: {{day}}",
+      "same": "There is another note for this day.",
+      "openOther": "Open it"
+    }
+  },
   "offlineNote": {
     "label": "Changes made offline",
     "held": "Changes made offline are waiting on this device, but can’t be read right now.",

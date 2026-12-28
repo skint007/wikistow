@@ -145,6 +145,12 @@
       "words": "contatti verificare",
       "open": "Controlla le persone che hanno sostituito le chiavi"
     },
+    "daily-notes": {
+      "name": "Note giornaliere",
+      "explanation": "Nota di oggi apre la pagina di oggi in questa cartella, e la crea prima se non c’è. La scelta segue il tuo account su ogni dispositivo, e il server non può leggerla.",
+      "words": "diario agenda",
+      "open": "Cambia dove vanno le note giornaliere"
+    },
     "ask-before-moving": {
       "name": "Chiedi prima di spostare",
       "explanation": "Rilasciare una pagina o una cartella apre «Sposta in…», così premi «Sposta». Se disattivato, il rilascio la sposta subito, con «Annulla».",
@@ -252,6 +258,15 @@
     }
   },
   "pages": {
+    "dailyNotes": {
+      "none": "Non configurato",
+      "choose": "Configura",
+      "locked": "Sblocca la cassaforte per vederlo o cambiarlo",
+      "withTemplate": "{{folder}}, con il modello {{template}}",
+      "unread": "Al momento il nome della cartella non si può mostrare",
+      "missing": "La cartella non è più dov’era. Apri la nota di oggi per cercarla, o scegline un’altra",
+      "save": "Salva"
+    },
     "askBeforeMoving": {
       "on": "Rilasciare una pagina o una cartella apre «Sposta in…», così premi «Sposta»",
       "off": "Rilasciare una pagina o una cartella la sposta subito, con «Annulla»"

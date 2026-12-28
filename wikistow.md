@@ -313,6 +313,18 @@ A template is any page in a folder named Templates, in any case, at any depth, s
 - **The title.** A template title with variables, such as `Meeting {{date}}`, is the suggested title, filled in as the fields are. One without is left empty, since two pages of one title make their wikilinks ambiguous.
 - **What it copies.** The template's draft, or the published version for someone who can only read it: its Markdown with the properties, its cover, its attachments, encrypted again for the new page's draft, and its link table, so a link to a page renamed since the template was saved still names that page. As for any draft, the table keeps only entries for pages the person sees that everyone who can open the new page can open. Its other extensions, such as where a published copy came from, stay behind. The app does it all, so the server sees only a new page and its uploads. A page with attachments is made first without them, then saved again with them, since uploads need the page.
 
+### Daily notes
+
+**Today's note** opens the page for today, and makes it first if there is none, on the web, the desktop and the phone (#1734). Each person has one daily notes folder, sealed in their account's settings (protocol section 8.6), so it follows them to every device and the server can't tell which it is.
+
+- **Setting it up.** The first use asks for a folder, among those the person can add pages to, and optionally a template. Settings changes both.
+- **The page.** Titled by the day where the person is, as `2026-12-27`, a draft like any new page. The template is filled in as above, the day as `{{title}}`; one that asks for values shows its form first. Unlike **New page from template…**, it works offline where the device keeps the template and its files.
+- **Finding it.** A page right in the folder with exactly that title. One moved out, or renamed, no longer counts.
+- **Never two by accident.** One rule decides for every app (`todaysNote`, `packages/client/src/operations/daily-notes.ts`). It looks at the space as the server has it now, with what waits on the device, one press at a time across the browser's tabs, and looks again after each question. A request whose answer was lost goes again under the same IDs. Where it can't tell, as with a page in the folder that doesn't open, or one the device doesn't keep while offline, it says so and makes one only if the person says to.
+- **Two all the same.** Two devices that were both offline can each make one. Both are kept and offered, told apart by their first words, and each says there is another.
+- **A folder or template that changed.** Moved to another space, it is followed there, and the choice with it. Gone, no longer shared, or a folder that can't be added to any more, it is asked for again. One that only couldn't be loaded is never taken for gone.
+- **Getting around.** A daily note links to the notes of the day before and after, where there are any.
+
 ### Export
 
 Status: built (2026-10-08). Export writes what a person or agent can read as Markdown files that open as an Obsidian vault. In the web app, the space menu and each folder's menu have **Export…**, which downloads a zip, for everyone who can read there. The phone app has the same, from the **…** at the top of a space's or folder's tree and a folder's sheet, and **Export…** in a page's **…** menu, which exports that page alone, at the top of the zip with its attachments; it hands the zip to the phone's share sheet (#1273). The CLI has `wikistow export --out DIR [--space ID] [--folder ID] [--links wiki|markdown]`.

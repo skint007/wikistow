@@ -145,6 +145,12 @@
       "name": "Plugin themes",
       "explanation": "Themes your plugins add. Preview one before you use it."
     },
+    "daily-notes": {
+      "name": "Daily notes",
+      "explanation": "Today’s note opens the page for today in this folder, and makes it first if there is none. The choice follows your account to every device, and the server can’t read it.",
+      "words": "journal diary template",
+      "open": "Change where daily notes go"
+    },
     "ask-before-moving": {
       "name": "Ask before moving",
       "explanation": "Dropping a page or folder opens Move to…, for you to press Move. Off, a drop moves it at once, with Undo.",
@@ -252,6 +258,15 @@
     }
   },
   "pages": {
+    "dailyNotes": {
+      "none": "Not set up",
+      "choose": "Set up",
+      "locked": "Unlock your vault to see or change it",
+      "withTemplate": "{{folder}}, from the template {{template}}",
+      "unread": "The folder’s name can’t be shown right now",
+      "missing": "The folder isn’t where it was. Open today’s note to look for it, or choose another",
+      "save": "Save"
+    },
     "askBeforeMoving": {
       "on": "Dropping a page or folder opens Move to…, for you to press Move",
       "off": "Dropping a page or folder moves it at once, with Undo"

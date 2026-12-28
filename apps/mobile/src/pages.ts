@@ -85,6 +85,12 @@ export interface PagesLibrary {
   accountSettings: typeof import('@wikistow/client').accountSettings;
   /** The pages opened lately on this phone, for a session (`favourites.ts`). */
   recentPages: typeof import('@wikistow/client').recentPages;
+  /** Today's note, found or made (#1734, `todaysNote`), one press at a time in the app (`turn`). */
+  daily: {
+    todaysNote: typeof import('@wikistow/client').todaysNote;
+    source: typeof import('@wikistow/client').dailyNotesSource;
+    turn: import('@wikistow/client').DailyNotesSource['turn'];
+  };
   /** Hear each time the session takes a newer record (`watchContacts`). */
   watchContacts: typeof import('@wikistow/client').watchContacts;
   /** What a record that fails its checks throws, on which the session must stop. */

@@ -115,7 +115,8 @@ function memoryItems(): KeptItems & { clear(): void } {
 export function inTurn() {
   let queue: Promise<unknown> = Promise.resolve();
   return <T>(work: () => Promise<T>): Promise<T> => {
-    const done = queue.then(work);
+    // Given nothing: not what the work before it came to.
+    const done = queue.then(() => work());
     queue = done.catch(() => {});
     return done;
   };

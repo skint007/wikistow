@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { AvatarSettings } from '../account/avatar-settings';
 import { AiSettings } from '../ai/ai-settings';
+import { DailyNotesRow } from '../daily/settings-row';
 import { desktop } from '../desktop';
 import { LanguageRow } from '../i18n/language-row';
 import { ReplacedKeysRow } from '../sharing/follow-notice';
@@ -34,6 +35,7 @@ const ROWS: Record<SettingId, ComponentType> = {
   language: LanguageRow,
   palette: PaletteRow,
   'plugin-themes': PluginThemesRow,
+  'daily-notes': DailyNotesRow,
   'ask-before-moving': AskBeforeMoves,
   'show-properties': ShowProperties,
   'browser-clipping': () => desktop && <BrowserClipping desktop={desktop} />,

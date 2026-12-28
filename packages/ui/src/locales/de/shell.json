@@ -533,6 +533,79 @@
     "titleLabel": "Titel",
     "create": "Seite erstellen"
   },
+  "daily": {
+    "today": "Heutige Notiz",
+    "tryAgain": "Noch einmal versuchen",
+    "filesLeft": "Die heutige Notiz wurde erstellt, aber nicht alle Dateien ihrer Vorlage konnten hinzugefügt werden.",
+    "setUp": {
+      "title": "Wohin gehören die Tagesnotizen?",
+      "first": "Wähle einmal einen Ordner, dann öffnet „Heutige Notiz“ darin die Seite für heute und erstellt sie vorher, falls es keine gibt. Du kannst das in den Einstellungen ändern.",
+      "folder-gone": "Den gewählten Ordner gibt es nicht mehr, oder er ist nicht mehr mit dir geteilt. Wähle einen anderen.",
+      "read-only": "Du kannst dem gewählten Ordner keine Seiten mehr hinzufügen. Wähle einen anderen.",
+      "template-gone": "Die gewählte Vorlage gibt es nicht mehr, oder sie ist nicht mehr mit dir geteilt. Wähle eine andere oder keine.",
+      "save": "Speichern und heutige Notiz öffnen"
+    },
+    "form": {
+      "folder": "Ordner",
+      "folders": "Ordner",
+      "find": "Ordner suchen",
+      "noMatch": "Kein Ordner passt.",
+      "nowhere": "Es gibt keinen Ordner, dem du Seiten hinzufügen kannst.",
+      "unread": "Einige Bereiche konnten nicht geladen werden, ihre Ordner fehlen deshalb in der Liste.",
+      "loading": "Wird geladen…",
+      "loadFailed": "Deine Ordner konnten nicht geladen werden.",
+      "template": "Vorlage",
+      "noTemplate": "Keine Vorlage",
+      "templateElsewhere": "Die zuvor gewählte",
+      "templateNote": "Jede neue Notiz beginnt als Kopie davon, mit ausgefüllten Feldern.",
+      "noTemplates": "Jede Seite in einem Ordner namens „Templates“ in diesem Bereich kann eine sein."
+    },
+    "fill": {
+      "title": "Heutige Notiz, {{day}}",
+      "description": "Die Vorlage fragt nach diesen Angaben.",
+      "create": "Notiz erstellen"
+    },
+    "choose": {
+      "title": "Mehr als eine Notiz für den {{day}}",
+      "description": "Zwei Geräte, die beide offline waren, können je eine erstellen. Nichts wurde zusammengeführt oder gelöscht: Öffne die gewünschte.",
+      "empty": "Noch nichts geschrieben",
+      "unread": "Der Text kann gerade nicht angezeigt werden",
+      "published": "Veröffentlicht",
+      "draft": "Entwurf",
+      "saved": "gespeichert: {{when}}"
+    },
+    "unsure": {
+      "title": "Die heutige Notiz gibt es vielleicht schon",
+      "unreadable_one": "{{count, number}} Seite im Ordner kann nicht geöffnet werden, deshalb kann WikiStow nicht erkennen, ob sie die heutige Notiz ist.",
+      "unreadable_other": "{{count, number}} Seiten im Ordner können nicht geöffnet werden, deshalb kann WikiStow nicht erkennen, ob eine davon die heutige Notiz ist.",
+      "notKept_one": "{{count, number}} Seite im Ordner ist nicht auf diesem Gerät gespeichert. WikiStow kann erst erkennen, ob sie die heutige Notiz ist, wenn du wieder online bist.",
+      "notKept_other": "{{count, number}} Seiten im Ordner sind nicht auf diesem Gerät gespeichert. WikiStow kann erst erkennen, ob eine davon die heutige Notiz ist, wenn du wieder online bist.",
+      "waiting": "Offline gemachte Änderungen warten auf diesem Gerät und können gerade nicht gelesen werden. Die heutige Notiz ist vielleicht darunter.",
+      "seen": "Dieses Gerät hatte die heutige Notiz gerade noch und findet sie nicht, solange du offline bist. Wenn du sie gelöscht hast, erstelle eine neue.",
+      "make": "Neue Notiz erstellen"
+    },
+    "noTemplate": {
+      "title": "Die Vorlage kann gerade nicht verwendet werden",
+      "offline": "Du bist offline, und die Vorlage oder eine ihrer Dateien ist nicht auf diesem Gerät gespeichert.",
+      "unread": "Die Vorlage oder eine ihrer Dateien konnte nicht geöffnet werden.",
+      "newer": "Eine neuere Version von WikiStow hat diese Vorlage gespeichert. Aktualisiere die App, um sie zu verwenden.",
+      "empty": "Diese Vorlage hat noch nichts zum Kopieren.",
+      "another": "Andere wählen",
+      "without": "Ohne Vorlage erstellen"
+    },
+    "unread": {
+      "title": "Die heutige Notiz konnte nicht gesucht werden",
+      "offline": "Du bist offline, und der Ordner für Tagesnotizen ist nicht auf diesem Gerät gespeichert. Es wurde nichts erstellt.",
+      "online": "Der Ordner für Tagesnotizen konnte nicht geladen werden. Es wurde nichts erstellt."
+    },
+    "beside": {
+      "label": "Tagesnotizen",
+      "before": "Tag davor: {{day}}",
+      "after": "Tag danach: {{day}}",
+      "same": "Für diesen Tag gibt es noch eine Notiz.",
+      "openOther": "Öffnen"
+    }
+  },
   "offlineNote": {
     "label": "Offline gemachte Änderungen",
     "held": "Offline gemachte Änderungen warten auf diesem Gerät, können aber gerade nicht gelesen werden.",

@@ -89,6 +89,7 @@ export const SETTINGS_SECTIONS = [
     to: '/settings/pages',
     icon: FileText,
     rows: [
+      { id: 'daily-notes' },
       { id: 'ask-before-moving', here: true },
       { id: 'show-properties', here: true },
       { id: 'browser-clipping', here: true },

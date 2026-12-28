@@ -56,6 +56,7 @@ import { pageTabBar } from './page-tab-bar';
 import { stackTitle } from './stack-header';
 import { SearchTab } from './SearchTab';
 import { NewTab, openMade } from './NewTab';
+import { openNote } from './TodaysNote';
 import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
@@ -829,6 +830,7 @@ export function SignedInTabs({
           <NewTab
             tools={pages}
             opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
+            openNote={(note) => openNote(navigation as never, note)}
           />
         )}
       </Tab.Screen>
