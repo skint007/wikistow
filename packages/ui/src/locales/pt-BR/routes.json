@@ -448,6 +448,8 @@
     "banner": "Capa",
     "done": "Concluído",
     "doneEditing": "Concluir edição",
+    "expandEditor": "Expandir o editor",
+    "shrinkEditor": "Reduzir o editor",
     "publish": "Publicar",
     "discardChanges": "Descartar alterações",
     "detach": "Desvincular para editar…",

@@ -22,6 +22,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router';
 import { Check, Globe, Image, MoreHorizontal, Pencil, Share, Undo2, Unlink } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { Trans } from 'react-i18next';
 import { z } from 'zod';
 import { Name } from '@/components/name';
@@ -38,6 +39,7 @@ import { runCommand } from '../../../../../../commands/command';
 import {
   changeBanner,
   changeEmoji,
+  expandEditor,
   editPage,
   findOnPage,
   finishEditing,
@@ -56,7 +58,12 @@ import type { PaletteEntry } from '../../../../../../commands/palette';
 import { usePaletteEntries } from '../../../../../../commands/palette-entries';
 import { usePluginPaletteEntries } from '../../../../../../commands/plugin-palette';
 import { AgentName, agentPersonName } from '../../../../../../agents/agent-name';
-import { AssistantButton, useChatPage } from '../../../../../../ai/chat-column';
+import {
+  AssistantButton,
+  useChatColumn,
+  useChatPage,
+  useWide,
+} from '../../../../../../ai/chat-column';
 import { CommentsButton, useCommentsPage } from '../../../../../../comments/button';
 import {
   PassageButton,
@@ -64,6 +71,7 @@ import {
   usePassages,
 } from '../../../../../../comments/passage-button';
 import { QUOTE_ROOT, readerPassages, type Passages } from '../../../../../../comments/passages';
+import { useCommentsColumn } from '../../../../../../comments/panel';
 import { commentsStore, unsentKey } from '../../../../../../comments/store';
 import { ago } from '../../../../../../agents/model';
 import {
@@ -554,6 +562,35 @@ function PageBody({
   const headings = useHeadings(shownBody);
   // The page's card, whose scrolling says which heading is being read.
   const [card, setCard] = useState<HTMLElement | null>(null);
+  // The draft's editor expanded to fill the window (#1764), until the person
+  // leaves the page or the draft view.
+  const [expandedHere, setExpandedHere] = useState(false);
+  const expanded = expandedHere && model.view === 'draft' && draftFrom !== null;
+  if (expandedHere && model.view !== 'draft') setExpandedHere(false);
+  // How far the page, or a narrow window, was scrolled as it was expanded.
+  const scrolledTo = useRef({ window: 0, card: 0 });
+  const setExpandedTo = (next: boolean) => {
+    if (next === expanded) return;
+    if (next) scrolledTo.current = { window: window.scrollY, card: card?.scrollTop ?? 0 };
+    const change = () => flushSync(() => setExpandedHere(next));
+    if (editor.current) editor.current.keepPlace(change);
+    else change();
+    const back = next ? { window: 0, card: 0 } : scrolledTo.current;
+    window.scrollTo(0, back.window);
+    if (card) card.scrollTop = back.card;
+  };
+  // Comments and the Assistant show beside the page where there's room, so
+  // under an expanded editor, which gives way; else they open over it.
+  const wide = useWide();
+  const besideEditor = () => {
+    if (wide) setExpandedTo(false);
+  };
+  const beside = useChatColumn() || useCommentsColumn();
+  const [wasBeside, setWasBeside] = useState(beside);
+  if (beside !== wasBeside) {
+    setWasBeside(beside);
+    if (beside) setExpandedHere(false);
+  }
   // Find on page (#276): the page as read is searched in its title and
   // body (`data-find-root`); the draft view's editor gives itself.
   const [find] = useState(() => new PageFind());
@@ -749,6 +786,8 @@ function PageBody({
     navigate,
     flushDraft: async () => editor.current?.flush(),
   };
+  const expandEnv = { ...commandEnv, toggleExpanded: () => setExpandedTo(!expanded) };
+  const expandLabel = t(expanded ? 'page.shrinkEditor' : 'page.expandEditor');
   const publish = () =>
     act(() => runCommand(publishPage, page, { ...commandEnv, publish: publishOrAsk }));
   const done = () => act(() => runCommand(finishEditing, page, commandEnv));
@@ -888,7 +927,9 @@ function PageBody({
       return;
     }
     const saved = editor.current?.saved();
-    if (saved) commentsStore.comment(key, { revisionId: saved, ...quote });
+    if (!saved) return;
+    besideEditor();
+    commentsStore.comment(key, { revisionId: saved, ...quote });
   };
   // New comments opens the page with its thread, once: the address lets it go.
   const showThread = Route.useSearch({ select: (search) => search.thread });
@@ -1076,6 +1117,8 @@ function PageBody({
     return now.allowed ? null : now.hint;
   };
   const coverFromPalette = (command: typeof changeBanner | typeof changeEmoji) => {
+    // Where it's picked is what an expanded editor covers.
+    setExpandedTo(false);
     // Where the focus went back to, inside the source editor's shadow root too.
     let focused = document.activeElement;
     while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
@@ -1110,8 +1153,17 @@ function PageBody({
       command: openComments,
       title: t('page.comments'),
       waiting: needs.offline ? needsConnection() : null,
-      run: () => commentsStore.open(),
+      run: () => {
+        besideEditor();
+        commentsStore.open();
+      },
     },
+    model.view === 'draft' &&
+      draftFrom !== null && {
+        command: expandEditor,
+        title: expandLabel,
+        run: () => void runCommand(expandEditor, page, expandEnv),
+      },
     editingCover && {
       command: changeBanner,
       title: t('page.changeBanner'),
@@ -1169,7 +1221,7 @@ function PageBody({
   ]);
 
   return (
-    <PageCard ref={setCard} find={find}>
+    <PageCard ref={setCard} find={find} expanded={expanded}>
       <CoverBand
         banner={shown?.cover.banner ?? { kind: 'theme' }}
         attachments={{ ctx, page, audience: model.view, attachments: shown?.attachments ?? [] }}
@@ -1443,7 +1495,7 @@ function PageBody({
         contents={contents ? { headings, card } : null}
         className={bodyTop(emoji !== null || icon !== null || symbol !== null)}
       >
-        <ErrorLine error={actionError} />
+        {!expanded && <ErrorLine error={actionError} />}
         {model.view === 'published' && (
           <h1 data-find-root className="text-[32px] leading-tight font-extrabold">
             <Name>{pageTitle(payload?.title ?? null)}</Name>
@@ -1679,6 +1731,12 @@ function PageBody({
             hiddenAttachments={coverParts}
             toolbar={<Place name="editor.toolbar" shown={pluginShown} />}
             onComment={commentable && !needs.offline ? commentOn : null}
+            expand={{
+              on: expanded,
+              label: expandLabel,
+              toggle: () => void runCommand(expandEditor, page, expandEnv),
+              notice: <ErrorLine error={actionError} />,
+            }}
           />
         )}
         {revision && payload && model.view === 'published' && (

@@ -448,6 +448,8 @@
     "banner": "Portada",
     "done": "Listo",
     "doneEditing": "Terminar de editar",
+    "expandEditor": "Ampliar el editor",
+    "shrinkEditor": "Reducir el editor",
     "publish": "Publicar",
     "discardChanges": "Descartar cambios",
     "detach": "Separar para editar…",

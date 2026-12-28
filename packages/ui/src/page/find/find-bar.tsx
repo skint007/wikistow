@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { OVER_EDITOR } from '../covering';
 import { desktop } from '../../desktop';
 import { usePhoneLayout } from '../../shell/phone-layout';
 import { isApple } from '../../shell/search-model';
@@ -309,5 +310,9 @@ export function FindBar({ find }: { find: PageFind }) {
   if (narrow) return createPortal(shown, document.body);
   // Elsewhere as tall as nothing, at the top of the card, so it stays
   // over the page as the card scrolls.
-  return <div className="sticky top-0 z-20 h-0">{shown}</div>;
+  return (
+    <div className="sticky top-0 z-20 h-0" {...OVER_EDITOR}>
+      {shown}
+    </div>
+  );
 }

@@ -6,7 +6,7 @@ import {
   type pageOperations,
   type PropertyValue,
 } from '@wikistow/client';
-import { Plus } from 'lucide-react';
+import { Maximize2, Minimize2, Plus } from 'lucide-react';
 import {
   useEffect,
   useImperativeHandle,
@@ -176,6 +176,7 @@ export function PageEditor({
   onChange,
   status,
   propertyKeys,
+  expand,
   ref,
   ...assist
 }: EditorSurfaceProps & {
@@ -184,6 +185,13 @@ export function PageEditor({
   status: ReactNode;
   /** The keys pages in this page's folder use, which Add property suggests. */
   propertyKeys?: PropertyKeys | undefined;
+  /**
+   * Whether it's expanded to fill the window (#1764), its frontmatter then
+   * left out of sight, and its button to turn that on and off, by what it
+   * does next (`label`). None where it can't be, as on the phone, whose
+   * screen it fills.
+   */
+  expand?: { on: boolean; label: string; toggle: () => void } | undefined;
 }) {
   const { t } = useT('editor');
   const [first] = useState(() => splitFrontmatter(initial));
@@ -891,6 +899,14 @@ export function PageEditor({
       focus: () => surface.current?.focus(),
       // Either editor's, split mode's two included. The page's own checks of
       // text given aren't counted: the page holds that text already (`bodyNow`).
+      keepPlace(change) {
+        const kept = (['source', 'visual'] as const).flatMap((side) => {
+          const place = editorOn(side)?.place?.(entered.current);
+          return place ? [{ side, place: { ...place, selection: null } }] : [];
+        });
+        change();
+        for (const { side, place } of kept) editorOn(side)?.show?.(place, () => false);
+      },
       pending: () => work.pending(),
       settled: () => work.settled(),
       // Either editor shown, split mode's two included.
@@ -1005,8 +1021,8 @@ export function PageEditor({
     <div className="flex flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {status}
-        <div className="flex items-center gap-2">
-          {properties === null && (
+        <div className={cn('flex items-center gap-2', expand && 'ml-auto')}>
+          {properties === null && !expand?.on && (
             <Button
               size="sm"
               variant="ghost"
@@ -1044,6 +1060,17 @@ export function PageEditor({
               </button>
             ))}
           </div>
+          {expand && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={expand.label}
+              data-hint={expand.label}
+              onClick={expand.toggle}
+            >
+              {expand.on ? <Minimize2 strokeWidth={1.75} /> : <Maximize2 strokeWidth={1.75} />}
+            </Button>
+          )}
         </div>
       </div>
       <div role="status">
@@ -1051,41 +1078,49 @@ export function PageEditor({
       </div>
       <span ref={busyStatus} role="status" className="sr-only" />
       {properties !== null && (
-        <PropertiesEditor
-          frontmatter={properties}
-          adding={propertiesAdded}
-          page={assist.page}
-          scope={{
-            spaceId: assist.page.spaceId,
-            selfId: assist.links.selfId,
-            pages: assist.links.pages,
-            links: assist.links.table,
-            editor: true,
-            moved: assist.links.moved,
-          }}
-          onChange={(block) => {
-            setFrontmatter(block);
-            changed();
-          }}
-          onRemove={() => {
-            setFrontmatter(null);
-            setPropertiesAdded(false);
-            changed();
-          }}
-          onInsert={insertCode}
-          propertyKeys={propertyKeys}
-        />
+        <div className={cn(expand?.on && 'hidden')}>
+          <PropertiesEditor
+            frontmatter={properties}
+            adding={propertiesAdded}
+            page={assist.page}
+            scope={{
+              spaceId: assist.page.spaceId,
+              selfId: assist.links.selfId,
+              pages: assist.links.pages,
+              links: assist.links.table,
+              editor: true,
+              moved: assist.links.moved,
+            }}
+            onChange={(block) => {
+              setFrontmatter(block);
+              changed();
+            }}
+            onRemove={() => {
+              setFrontmatter(null);
+              setPropertiesAdded(false);
+              changed();
+            }}
+            onInsert={insertCode}
+            propertyKeys={propertyKeys}
+          />
+        </div>
       )}
       {/* The editor fills the space the page leaves it, at least two fifths of
           the window (all of it, less the top bar, on phones), and scrolls
           within it, so a long page doesn't stretch the page around it. In
           split, the source is on the left and the visual editor on the
-          right, or where the card is narrow, above it, each half as tall. */}
+          right, or where the card is narrow, above it, each half as tall.
+          Expanded, it has what the window leaves it, however little. */}
       <div
         onPasteCapture={pasteIntoEmpty}
         className={cn(
-          'relative min-h-[max(16rem,40svh)] flex-1 max-[899px]:min-h-[calc(100svh-5rem-var(--titlebar-height))]',
-          chosen === 'split' && '@max-[799px]:min-h-[calc(100svh-5rem-var(--titlebar-height))]',
+          'relative flex-1',
+          expand?.on
+            ? 'min-h-48'
+            : 'min-h-[max(16rem,40svh)] max-[899px]:min-h-[calc(100svh-5rem-var(--titlebar-height))]',
+          chosen === 'split' &&
+            !expand?.on &&
+            '@max-[799px]:min-h-[calc(100svh-5rem-var(--titlebar-height))]',
         )}
       >
         <div

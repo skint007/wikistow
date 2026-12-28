@@ -21,12 +21,15 @@ export function PageCard({
   children,
   find,
   label,
+  expanded = false,
   ref,
 }: {
   children: ReactNode;
   /** Find on page for what it shows, with its bar over the page (#276). */
   find?: PageFind;
   label?: string;
+  /** It fills the window, for its draft's editor to fill it (#1764): over the app, under the desktop's titlebar. */
+  expanded?: boolean;
   ref?: Ref<HTMLElement>;
 }) {
   return (
@@ -34,7 +37,12 @@ export function PageCard({
       ref={ref}
       data-region="page"
       aria-label={label}
-      className="@container relative flex h-full min-h-0 flex-col overflow-y-auto rounded-card bg-card shadow-card"
+      className={cn(
+        '@container flex min-h-0 flex-col bg-card',
+        expanded
+          ? 'fixed inset-x-0 top-(--titlebar-height) bottom-0 z-20 overflow-hidden'
+          : 'relative h-full overflow-y-auto rounded-card shadow-card',
+      )}
     >
       {find ? (
         <PageFindContext value={find}>

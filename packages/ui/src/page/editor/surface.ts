@@ -223,6 +223,12 @@ export type EditorSurfaceHandle = {
    * in, or files being added before their links go in.
    */
   pending?(): boolean;
+  /**
+   * The page editor's: make `change`, which gives it another size at once,
+   * each editor showing what it did after: its cursor's line, or the first
+   * in sight, at the height it was.
+   */
+  keepPlace?(change: () => void): void;
   /** The page editor's: settles once no such work is under way, what starts meanwhile included. */
   settled?(): Promise<void>;
   /** Focus it. */

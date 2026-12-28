@@ -432,6 +432,8 @@
     "banner": "横幅",
     "done": "完成",
     "doneEditing": "完成编辑",
+    "expandEditor": "展开编辑器",
+    "shrinkEditor": "收起编辑器",
     "publish": "发布",
     "discardChanges": "放弃更改",
     "detach": "分离以编辑…",
