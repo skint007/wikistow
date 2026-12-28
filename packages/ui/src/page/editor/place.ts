@@ -54,6 +54,9 @@ export function placeIn(place: EditorPlace, text: string): EditorPlace {
   };
 }
 
+// Room left under a line, whose height as measured is its text's, not its row's.
+const ROOM = 8;
+
 /**
  * How far to scroll what `box` is the frame of, so a line whose top is at
  * `line` in the window is `top` below its own top, or as near as leaves
@@ -65,5 +68,5 @@ export function scrollFor(
   height: number,
   top: number,
 ): number {
-  return line - box.top - Math.max(0, Math.min(top, box.height - height));
+  return line - box.top - Math.max(0, Math.min(top, box.height - height - ROOM));
 }

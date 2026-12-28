@@ -63,8 +63,8 @@ describe('how far to scroll to a line', () => {
     expect(scrollFor(box, 120, 20, 50)).toBe(-30);
   });
   it('keeps it in sight in a lower box', () => {
-    // Was 500 below the top: at the bottom of the 300 there are.
-    expect(scrollFor(box, 900, 20, 500)).toBe(520);
+    // Was 500 below the top: at the bottom of the 300 there are, its row whole.
+    expect(scrollFor(box, 900, 20, 500)).toBe(528);
     // Taller than the box: from its top.
     expect(scrollFor(box, 900, 400, 50)).toBe(800);
   });
