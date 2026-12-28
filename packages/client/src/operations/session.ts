@@ -347,6 +347,8 @@ export async function confirmSession(
   // another device confirmed meanwhile replaces the one kept.
   const trust = new TrustStore(installationId);
   trust.pinSelf(ctx.identity);
+  // What the store it replaces has still to write stays to be written.
+  ctx.contacts.pending.push(...ctx.trust.takeChanges());
   trust.load(book.payloads, ctx.contacts.pending);
   // What was checked under the kept pins is checked again under these
   // (`TrustStore.narrowed`, #1348), by whoever listened to them.

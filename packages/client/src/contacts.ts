@@ -717,6 +717,13 @@ export function applyContactsChange(
         if (sameKeys(existing.identity, identity)) return base;
         throw conflict(`${identity.id} is pinned to other keys`);
       }
+      // Declined or unpinned since, on another device: only confirming it takes that back.
+      if (
+        change.pin.method === 'first-seen' &&
+        shared.removed.some((entry) => entry.keyHash === pinHash)
+      ) {
+        throw conflict(`The key of ${identity.id} was declined`);
+      }
       if (own.labels.some((label) => label.email === change.label.email)) {
         throw conflict('Another contact has this email');
       }
