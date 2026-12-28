@@ -80,6 +80,21 @@ export async function invalidateAfresh(queryClient: QueryClient, queryKey: Query
 }
 
 /**
+ * Once `running` ends, a load of the queries under `queryKey` that may have
+ * read before a change, mark them out of date again: its answer cleared the
+ * mark the change made. Shown by then, they load again, once for all the
+ * changes that follow the same load; else as they are next shown.
+ */
+export async function followLoad(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  running: Promise<unknown>,
+) {
+  await running.catch(() => {});
+  await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+}
+
+/**
  * `online`'s answer, or when the server doesn't answer, `kept`'s, read from
  * what this device keeps (ADR 0009, decision 4). Offline, the server isn't
  * tried, and with nothing kept, `kept` throws `NotKept`; when it was tried
