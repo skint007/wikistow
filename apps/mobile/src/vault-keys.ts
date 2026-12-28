@@ -91,6 +91,9 @@ export class AutoLock {
     this.#lastActive = this.#tools.now();
   }
 
+  /** Whether the delay passed with nobody using the app: what they do next locks it. */
+  overdue = (): boolean => !this.#stopped && this.#due();
+
   /** The app went to the background, or came back to the front: React Native's `AppState`. */
   appState(state: string) {
     if (this.#stopped) return;
@@ -231,6 +234,8 @@ export class KeyChanges<Outcome> {
    * lock until a later write ends, whose outcome the person sees instead.
    */
   #waited: Outcome | null = null;
+  /** What the last write came to, for as long as the person may not know it (`keep`). */
+  #unseen: { outcome: Outcome; until: 'seen' | 'later' } | null = null;
   #listeners = new Set<() => void>();
 
   /**
@@ -318,6 +323,29 @@ export class KeyChanges<Outcome> {
    */
   waited = (): Outcome | null => this.#waited;
 
+  /**
+   * Keep what a write came to for a later lock or Sign out to say (#1323),
+   * as it is said only under You, where the person may never go: until
+   * they have used the app with it on screen (`seen`), or, for one that
+   * can't be told, until a later change says.
+   */
+  keep(outcome: Outcome, until: 'seen' | 'later') {
+    this.#unseen = { outcome, until };
+  }
+
+  /** The person used the app with what the last write came to on screen. */
+  seen() {
+    if (this.#unseen?.until === 'seen') this.#unseen = null;
+  }
+
+  /** A later change says what opens the vault, or that nobody can tell: what was kept no longer does. */
+  forget() {
+    this.#unseen = null;
+  }
+
+  /** What `keep` kept, if it is still to be said; null for nothing. */
+  unseen = (): Outcome | null => this.#unseen?.outcome ?? null;
+
   /** The vault locked: nothing is sent from now on. */
   close() {
     this.#closed = true;
@@ -346,6 +374,9 @@ export class OpenKeyChanges {
     this.#stop = changes?.subscribe(() => this.#tell()) ?? null;
     this.#tell();
   }
+
+  /** What the last change came to, if Sign out must still say it (`KeyChanges.keep`). */
+  unseen = (): unknown => this.#changes?.unseen() ?? null;
 
   /** Whether a change is under way: Sign out waits, busy. */
   busy = (): boolean => this.#changes?.running() ?? false;

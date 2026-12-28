@@ -27,6 +27,7 @@ import {
   startSession,
 } from '../../../vault/open';
 import { whileOpening } from '../../../vault/other-tabs';
+import { passphraseOutcome } from '../../../vault/passphrase-outcome';
 import { vaultStore } from '../../../vault/store';
 import { forgetInBrowser } from '../../../vault/tab-unlock';
 import { workerVaultCrypto } from '../../../vault/worker-crypto';
@@ -168,6 +169,7 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
         if (wiped()) return closeSession(ctx);
         vaultStore.unlock(ctx, vault);
         opened = true;
+        passphraseOutcome.settled(vault.accountId);
         await whileKeptBy(vault.accountId, () => keepAnchor(vault.identity.public)).catch(() => {});
       });
       if (opened) await navigate({ to: '/' });

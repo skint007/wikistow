@@ -33,6 +33,8 @@
     "retry": "Try again",
     "signOut": "Sign out",
     "notSentWarning": "Changes you made offline haven’t been saved yet. Signing out deletes them.",
+    "signOutPassphraseChanged": "Your passphrase is changed. Once you’ve signed in again, unlock with the new one.",
+    "signOutPassphraseUnknown": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Once you’ve signed in again, try the new one, then the old one.",
     "signingOut": "Signing out…",
     "offlineKept": "Couldn’t reach {{server}}. You can unlock with what this phone kept.",
     "notReady": "This phone couldn’t get its storage ready for your account. Free some space on it, then try again.",

@@ -43,7 +43,9 @@
     "signOutWarning_many": "{{count}} alterações feitas offline ainda não foram salvas. Sair vai apagá-las.",
     "signOutUnsaved": "Suas últimas alterações não puderam ser salvas a tempo. Sair mesmo assim e perdê-las?",
     "signOutOtherTab": "Outra aba pode ter alterações que ainda não foram salvas. Sair mesmo assim e perdê-las?",
-    "signOutUnknown": "Não foi possível verificar se todas as alterações feitas offline foram salvas. Sair vai apagar as que não foram."
+    "signOutUnknown": "Não foi possível verificar se todas as alterações feitas offline foram salvas. Sair vai apagar as que não foram.",
+    "signOutPassphraseChanged": "Sua frase secreta foi alterada. Quando entrar de novo, desbloqueie com a nova.",
+    "signOutPassphraseUnknown": "O servidor não respondeu, então o WikiStow não sabe se sua frase secreta mudou. Quando entrar de novo, tente a nova e depois a antiga."
   },
   "update": {
     "available": "Atualização disponível",

@@ -1,6 +1,7 @@
 import { changeVaultPassphrase, type ClientContext, type UnlockedVault } from '@wikistow/client';
 import { ApiError, outcomeUnknown, type ApiClient } from '@wikistow/client/api';
 import { vaultRoutes } from '@wikistow/contracts';
+import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useEffect, useRef, useState } from 'react';
 import { submitData } from '@/components/form/submit';
@@ -8,7 +9,7 @@ import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
-import { api } from '../api';
+import { api, meQuery } from '../api';
 import { useReauth } from '../auth/reauth';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
@@ -17,6 +18,7 @@ import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { IDLE_DELAYS, idleLockDelay, useIdleLockDelay } from '../vault/idle-lock';
 import { vaultMessage } from '../vault/messages';
 import { keepChangedWrapper, rememberOpenVault } from '../vault/open';
+import { onceUsed, passphraseOutcome, usePassphraseOutcome } from '../vault/passphrase-outcome';
 import { useVault } from '../vault/store';
 import { forgetInBrowser, useRememberedInBrowser } from '../vault/tab-unlock';
 import { workerVaultCrypto } from '../vault/worker-crypto';
@@ -94,6 +96,8 @@ export function RememberUnlock() {
  * A change being sent, kept outside the form, so closing and opening it
  * again joins the same one rather than sending another. What came of it is
  * kept with Settings (`useKeptInSettings`), so the form opened again says it.
+ * One that landed, or may have, is kept past Settings and the lock too, for as
+ * long as the person may not know it (`passphraseOutcome`, #1323).
  */
 let sending: Promise<void> | null = null;
 
@@ -132,8 +136,34 @@ function PassphraseForm() {
   const [outcome, setOutcome] = useKeptInSettings<Outcome | null>('change-passphrase', null);
   const [busy, setBusy] = useState(sending !== null);
   const formRef = useRef<HTMLFormElement>(null);
+  const { data: me } = useQuery(meQuery);
+  // Said here while no answer of this visit's is, as after Settings was left mid-send.
+  const left = usePassphraseOutcome(me?.account.id);
+  const leftText =
+    left &&
+    ({
+      tone: left === 'changed' ? 'notice' : 'error',
+      text: t(`vault.passphrase.${left}`),
+    } as const);
+  const shown = outcome ?? (busy ? null : leftText);
+  useEffect(() => {
+    // Not while a refusal shows in its place: another tab may have sent it.
+    if (!left || busy || outcome?.tone === 'error' || vault.status !== 'unlocked') return;
+    return onceUsed(() => {
+      // It stays on screen for as long as Settings does.
+      if (!outcome) setOutcome(leftText);
+      passphraseOutcome.seen();
+    });
+  });
 
-  async function send(form: FormData, unlocked: UnlockedVault, ctx: ClientContext) {
+  async function send(
+    form: FormData,
+    unlocked: UnlockedVault,
+    ctx: ClientContext,
+    /** Told as the write goes, with what says it is over. */
+    written: (over: () => void) => void,
+  ) {
+    const { accountId } = unlocked;
     const passphrase = await readPassphrase(form);
     if ('error' in passphrase) throw new Refused(passphrase.error);
     // Whether the change itself went out, rather than only the read before it.
@@ -141,8 +171,15 @@ function PassphraseForm() {
     const tracked: ApiClient = {
       ...api,
       call: ((route, input) => {
-        if ((route as unknown) === vaultRoutes.replaceVault) sent = true;
-        return api.call(route, input as never);
+        if ((route as unknown) !== vaultRoutes.replaceVault) return api.call(route, input as never);
+        sent = true;
+        const write = passphraseOutcome.writing(accountId);
+        written(write.over);
+        return api.call(route, input as never).catch((caught: unknown) => {
+          // Refused, it changed nothing: a lock needn't wait on, as for a recent sign-in asked for now.
+          if (!outcomeUnknown(caught)) write.refused();
+          throw caught;
+        });
       }) as ApiClient['call'],
     };
     const changed = await withReauth(() => {
@@ -161,6 +198,7 @@ function PassphraseForm() {
       // so locking to find out could lock the person out: sending it again
       // once back online is safe, whichever way it went.
       if (!sent || !outcomeUnknown(caught)) throw caught;
+      passphraseOutcome.landed(accountId, 'unknown');
       const forgot =
         !desktop &&
         remembered &&
@@ -173,6 +211,7 @@ function PassphraseForm() {
       );
     });
     // From here the passphrase is changed, whatever this device manages next.
+    passphraseOutcome.landed(accountId, 'changed');
     // A session opened offline compares the vault's version once the server
     // answers: this change is this device's own.
     if (ctx.unconfirmed) ctx.unconfirmed.vaultVersion = changed.version;
@@ -195,7 +234,8 @@ function PassphraseForm() {
     if (vault.status !== 'unlocked' || sending) return;
     setBusy(true);
     setOutcome(null);
-    const run = send(form, vault.vault, vault.ctx).then(
+    let over = () => {};
+    const run = send(form, vault.vault, vault.ctx, (end) => (over = end)).then(
       (text) => {
         setOutcome({ tone: 'notice', text });
         // Nothing typed stays in the page once it's sent.
@@ -205,6 +245,7 @@ function PassphraseForm() {
     );
     sending = run;
     void run.finally(() => {
+      over();
       if (sending === run) sending = null;
       setBusy(false);
     });
@@ -222,7 +263,16 @@ function PassphraseForm() {
   }, []);
 
   if (vault.status !== 'unlocked') {
-    return <p className="text-sm">{t('vault.passphrase.locked')}</p>;
+    return (
+      <div className="grid gap-2">
+        {left && (
+          <FormMessage tone={left === 'changed' ? 'notice' : 'error'}>
+            {t(`vault.passphrase.${left === 'changed' ? 'lockedChanged' : 'lockedUnknown'}`)}
+          </FormMessage>
+        )}
+        <p className="text-sm">{t('vault.passphrase.locked')}</p>
+      </div>
+    );
   }
   return (
     <form ref={formRef} onSubmit={submitData(submit)} className="grid max-w-sm gap-4">
@@ -231,7 +281,7 @@ function PassphraseForm() {
         {!desktop && remembered ? t('vault.passphrase.noteRemembered') : t('vault.passphrase.note')}
       </p>
       <PassphraseFields idPrefix="change-" />
-      {outcome && <FormMessage tone={outcome.tone}>{outcome.text}</FormMessage>}
+      {shown && <FormMessage tone={shown.tone}>{shown.text}</FormMessage>}
       <Button type="submit" disabled={busy} className="justify-self-start">
         {busy ? t('vault.passphrase.changing') : t('vault.passphrase.submit')}
       </Button>

@@ -327,6 +327,8 @@
     "passphrase": {
       "state": "Deine Schlüssel und dein Wiederherstellungsschlüssel bleiben gleich",
       "locked": "Entsperre zuerst deinen Tresor. Wenn du deine Passphrase verloren hast, verwende deinen Wiederherstellungsschlüssel.",
+      "lockedChanged": "Deine Passphrase ist geändert. Entsperre mit der neuen.",
+      "lockedUnknown": "Der Server hat nicht geantwortet, daher kann WikiStow nicht sagen, ob deine Passphrase geändert wurde. Versuche die neue, dann die alte.",
       "note": "Das meldet dich auf deinen anderen Geräten ab. Ein Gerät, das offline ist, öffnet sich weiter mit deiner alten Passphrase, bis es wieder online ist.",
       "noteRemembered": "Das meldet dich auf deinen anderen Geräten ab. Dieser Browser merkt sich deine Entsperrung nicht mehr. Ein Gerät, das offline ist, öffnet sich weiter mit deiner alten Passphrase, bis es wieder online ist.",
       "submit": "Passphrase ändern",

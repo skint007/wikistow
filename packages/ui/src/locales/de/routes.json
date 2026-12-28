@@ -139,6 +139,8 @@
   "vaultUnlock": {
     "title": "Tresor entsperren",
     "description": "Deine Seiten sind mit Schlüsseln verschlüsselt, die nur deine Passphrase öffnet.",
+    "passphraseChanged": "Deine Passphrase ist geändert. Entsperre mit der neuen.",
+    "passphraseUnknown": "Der Server hat nicht geantwortet, daher kann WikiStow nicht sagen, ob deine Passphrase geändert wurde. Versuche die neue, dann die alte.",
     "substituted": "Der Server zeigt für dich Schlüssel, die nicht aus denen folgen, mit denen dieses Gerät zuletzt entsperrt hat. Das kann ein Angriff sein. Sag es der Person, die deinen Server betreibt, und vergleiche den Fingerabdruck deines Schlüssels mit den Leuten, mit denen du teilst, bevor du etwas Neues teilst.",
     "clipsWait_one": "1 Clip wartet darauf, aus deinem Browser gespeichert zu werden.",
     "clipsWait_other": "{{count}} Clips warten darauf, aus deinem Browser gespeichert zu werden.",

@@ -42,7 +42,9 @@
     "signOutWarning_other": "{{count}} Änderungen, die du offline gemacht hast, sind noch nicht gespeichert. Abmelden löscht sie.",
     "signOutUnsaved": "Deine letzten Änderungen konnten nicht rechtzeitig gespeichert werden. Trotzdem abmelden und sie verlieren?",
     "signOutOtherTab": "Ein anderer Tab enthält möglicherweise noch nicht gespeicherte Änderungen. Trotzdem abmelden und sie verlieren?",
-    "signOutUnknown": "Es konnte nicht geprüft werden, ob alle Änderungen gespeichert sind, die du offline gemacht hast. Abmelden löscht alle, die es nicht sind."
+    "signOutUnknown": "Es konnte nicht geprüft werden, ob alle Änderungen gespeichert sind, die du offline gemacht hast. Abmelden löscht alle, die es nicht sind.",
+    "signOutPassphraseChanged": "Deine Passphrase ist geändert. Entsperre nach dem nächsten Anmelden mit der neuen.",
+    "signOutPassphraseUnknown": "Der Server hat nicht geantwortet, daher kann WikiStow nicht sagen, ob deine Passphrase geändert wurde. Versuche nach dem nächsten Anmelden die neue, dann die alte."
   },
   "update": {
     "available": "Update verfügbar",

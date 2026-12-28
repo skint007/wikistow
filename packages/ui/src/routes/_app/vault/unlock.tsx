@@ -24,6 +24,7 @@ import {
   rememberOpenVault,
   unlockWith,
 } from '../../../vault/open';
+import { passphraseOutcome, usePassphraseOutcome } from '../../../vault/passphrase-outcome';
 import { vaultStore } from '../../../vault/store';
 import { forgetInBrowser } from '../../../vault/tab-unlock';
 
@@ -55,6 +56,8 @@ function Unlock() {
     queryFn: () => desktop?.secureStorage() ?? true,
   });
   const accountId = me?.account.id;
+  // What a passphrase change sent before the lock came to, if nobody has seen it (#1323).
+  const changed = usePassphraseOutcome(accountId);
   const [checkedRemembered, setCheckedRemembered] = useState(!desktop);
   // Once per page: React may run the effect twice, and two unlocks at once
   // would trip over each other's staged keys.
@@ -126,7 +129,12 @@ function Unlock() {
     setBusy(true);
     setError(null);
     try {
+      const settle = passphraseOutcome.settling();
       const vault = await unlockWith({ kind: 'passphrase', passphrase }, started);
+      // They know now which passphrase opens it. Not offline, where it was
+      // the one this device kept, which a change since may have replaced.
+      const now = vaultStore.get();
+      if (now.status === 'unlocked' && !now.ctx.unconfirmed) settle(vault.accountId);
       // The switch says what happens at the next launch or visit, whatever was kept before.
       if (desktop) {
         if (remember) await desktop.rememberVault(vault.accountId, vault.vaultKey);
@@ -155,6 +163,15 @@ function Unlock() {
   return (
     <AuthCard title={t('vaultUnlock.title')} description={t('vaultUnlock.description')}>
       <form onSubmit={submitData(submit)} className="grid gap-4">
+        {changed && (
+          <FormMessage tone={changed === 'changed' ? 'notice' : 'error'}>
+            {t(
+              changed === 'changed'
+                ? 'vaultUnlock.passphraseChanged'
+                : 'vaultUnlock.passphraseUnknown',
+            )}
+          </FormMessage>
+        )}
         {keys?.kind === 'substituted' && <FormMessage>{t('vaultUnlock.substituted')}</FormMessage>}
         <Field
           id="passphrase"

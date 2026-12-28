@@ -140,6 +140,8 @@
   "vaultUnlock": {
     "title": "Desbloqueie seu cofre",
     "description": "Suas páginas são criptografadas com chaves que só sua frase secreta abre.",
+    "passphraseChanged": "Sua frase secreta foi alterada. Desbloqueie com a nova.",
+    "passphraseUnknown": "O servidor não respondeu, então o WikiStow não sabe se sua frase secreta mudou. Tente a nova e depois a antiga.",
     "substituted": "O servidor mostra para você chaves que não seguem das que este dispositivo usou da última vez para desbloquear. Isso pode ser um ataque. Avise quem administra seu servidor e compare a impressão digital da sua chave com as pessoas com quem você compartilha antes de compartilhar algo novo.",
     "clipsWait_one": "{{count}} recorte espera para ser salvo do seu navegador.",
     "clipsWait_many": "{{count}} recortes esperam para ser salvos do seu navegador.",

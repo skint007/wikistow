@@ -33,6 +33,8 @@
     "retry": "Noch einmal versuchen",
     "signOut": "Abmelden",
     "notSentWarning": "Änderungen, die du offline gemacht hast, sind noch nicht gespeichert. Abmelden löscht sie.",
+    "signOutPassphraseChanged": "Deine Passphrase ist geändert. Entsperre nach dem nächsten Anmelden mit der neuen.",
+    "signOutPassphraseUnknown": "Der Server hat nicht geantwortet, daher kann WikiStow nicht sagen, ob deine Passphrase geändert wurde. Versuche nach dem nächsten Anmelden die neue, dann die alte.",
     "signingOut": "Wird abgemeldet…",
     "offlineKept": "{{server}} ist nicht erreichbar. Du kannst mit dem entsperren, was dieses Telefon gespeichert hat.",
     "notReady": "Dieses Telefon konnte seinen Speicher nicht für dein Konto vorbereiten. Gib etwas Speicherplatz frei und versuche es dann erneut.",
