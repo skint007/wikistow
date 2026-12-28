@@ -533,6 +533,10 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
       const tracker = trackerOf(queryClient);
       const changes = tracker.take();
       const { generation } = ctx.revisions;
+      keepWithoutRefused(queryClient, ctx);
+      // One built from what's kept wasn't kept itself, and the file may hold
+      // what it left out: the first whole one after it always is (#1559).
+      const wasPartial = shown !== undefined && fromKept.has(shown);
       let index: searchOperations.PageIndex;
       // Built from what's kept alone, as offline: not kept again.
       let partial = false;
@@ -590,10 +594,10 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
         }
         throw error;
       }
-      if (file && !partial && index !== shown) {
+      if (file && !partial && (index !== shown || wasPartial)) {
         // What the file held of a version let go goes at once, as from
         // memory, but for this person's own drafts saved over.
-        const now = !shown || searchOperations.letGo(shown, index, changes.saved);
+        const now = !shown || wasPartial || searchOperations.letGo(shown, index, changes.saved);
         keepLater(queryClient, ctx, now);
       }
       return index;
@@ -725,10 +729,27 @@ function keepLater(queryClient: QueryClient, ctx: ClientContext, now: boolean) {
     // Throws if the vault locked meanwhile: nothing to keep.
     const sealed = searchOperations.sealKept(
       ctx,
-      searchOperations.keptPages(index),
+      searchOperations.keptPages(searchOperations.readableIndex(ctx, index)),
       __APP_VERSION__,
     );
     await file.write(sealed);
+  });
+}
+
+const keptWithoutRefused = new WeakSet<ClientContext>();
+
+/**
+ * Once whom `ctx` trusts narrows, keep the index again at once without the
+ * pages it refuses now, as once another device's **Not them?** came (#1559).
+ * One built from what's kept alone waits until it is whole.
+ */
+function keepWithoutRefused(queryClient: QueryClient, ctx: ClientContext) {
+  if (keptWithoutRefused.has(ctx)) return;
+  keptWithoutRefused.add(ctx);
+  ctx.trust.subscribe(() => {
+    const index = queryClient.getQueryData<searchOperations.PageIndex>(searchIndexKey);
+    if (!index || fromKept.has(index)) return;
+    if (searchOperations.readableIndex(ctx, index) !== index) keepLater(queryClient, ctx, true);
   });
 }
 

@@ -754,6 +754,29 @@ describe('MeaningIndexer', () => {
     });
   }
 
+  it('nor does one declined since it began to stand in, the word index unchanged (#1559)', async () => {
+    const fake = fakeWork();
+    const indexer = new MeaningIndexer(fake.work);
+    const signed = { ...beach, signer: 'sam-k2' };
+    indexer.indexChanged(wordIndex([signed, boiler]));
+    await settle();
+    // Someone still trusted saved over it: until the draft pauses, Sam's version stands in.
+    const draft = { ...beach, revisionId: 'beach-d1', text: 'Soup.', title: 'Soup', draft: true };
+    const index = wordIndex([draft, boiler]);
+    indexer.indexChanged(index);
+    const near = () => indexer.nearest([1, 0, 0, 0], 1)[0]?.pageId;
+    expect(near()).toBe(beach.pageId);
+    indexer.trustNarrowed();
+    expect(near()).toBe(beach.pageId);
+    // Declined on another device: the word index shows the same pages.
+    fake.state.declined.add('sam-k2');
+    indexer.trustNarrowed();
+    indexer.indexChanged(index);
+    expect(near()).not.toBe(beach.pageId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([...fake.writes.at(-1)!.keys()]).toEqual([rev('boiler-1')]);
+  });
+
   it('nor does one first seen this session under a change waiting on this device (#1345)', async () => {
     const fake = fakeWork();
     const signed = { ...beach, signer: 'sam-k2' };

@@ -23,7 +23,7 @@ import { afterEach, expect, it } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { searchIndexQuery } from '../src/data/queries.ts';
 import { PropertiesBox, PropertiesEditor } from '../src/page/properties-box.tsx';
-import { openProperties } from './page-view.ts';
+import { bareSession, openProperties } from './page-view.ts';
 import type { LinkScope } from '../src/page/property-value.tsx';
 import { SearchDialog } from '../src/shell/search-dialog.tsx';
 import { linkedSearch, SearchOpener } from '../src/shell/search-link.tsx';
@@ -37,6 +37,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 // Nothing here reaches a server: the index is in the cache already.
 const ctx = {
+  ...bareSession(),
   api: {
     call: async () => {
       throw new ApiError(0, 'network', 'No answer');
