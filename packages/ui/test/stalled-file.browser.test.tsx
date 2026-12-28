@@ -1,5 +1,6 @@
 // A file on its way that stops moving, or whose vault locks, is given up, so
 // the tab's turn at keeping pages or sending changes goes back (#1700).
+import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { pageRoutes, publicLinkRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
@@ -23,6 +24,12 @@ const upload = () =>
     pageRoutes.BlobUploadResult,
   );
 const MINUTE = 60_000;
+
+/** An answer that never comes, until the request is given up. */
+const silent = (init?: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+  });
 
 /** A server that sends a file's headers, then a part each time `more` is called. */
 function slowServer() {
@@ -111,6 +118,74 @@ it('waits for a download as long as it keeps coming', async () => {
   end();
   await vi.advanceTimersByTimeAsync(0);
   expect((await file).length).toBe(20);
+});
+
+it('waits for a download the browser holds back while others use its connections', async () => {
+  vi.useFakeTimers();
+  // One connection, as a browser has six over HTTP/1.1: the second is sent once the first has ended.
+  let first!: ReadableStreamDefaultController<Uint8Array>;
+  const freed = Promise.withResolvers<void>();
+  let asked = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    asked += 1;
+    if (asked === 1) {
+      return new Response(
+        new ReadableStream<Uint8Array>({ start: (controller) => void (first = controller) }),
+      );
+    }
+    await Promise.race([freed.promise, silent(init)]);
+    return new Response(new Uint8Array(3));
+  });
+  const files = [download(), download()].map((file) =>
+    file.then(
+      (bytes) => bytes.length,
+      () => 'given up',
+    ),
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  for (let part = 0; part < 5; part += 1) {
+    await vi.advanceTimersByTimeAsync(MINUTE / 2);
+    first.enqueue(new Uint8Array(1));
+  }
+  await vi.advanceTimersByTimeAsync(MINUTE / 2);
+  first.close();
+  freed.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await Promise.all(files)).toEqual([5, 3]);
+});
+
+it('gives up every download once none of them moves', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => silent(init));
+  const files = [download(), download()].map((file) => file.catch((e: unknown) => e));
+  await vi.advanceTimersByTimeAsync(MINUTE);
+  expect(await Promise.all(files)).toMatchObject([given, given]);
+});
+
+it('gives up files on their way as another session takes the open one’s place', async () => {
+  const session = () => {
+    const key = () => new Uint8Array(32);
+    const vault = {
+      accountId: 'sam',
+      vaultKey: key(),
+      identity: { boxSecretKey: key(), signSecretKey: key() },
+      retired: [],
+    };
+    const ctx = {
+      keyring: { wipe: () => {} },
+      revisions: { close: () => {} },
+      spaces: new Map(),
+    };
+    vaultStore.unlock(ctx as unknown as ClientContext, vault as unknown as UnlockedVault);
+  };
+  session();
+  const sent = uploads();
+  const file = upload().catch((e: unknown) => e);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  // As replacing the person's keys does, with no lock between.
+  session();
+  expect(await file).toMatchObject(given);
+  vaultStore.lock();
 });
 
 it('gives up an upload that stops moving, and stays online', async () => {

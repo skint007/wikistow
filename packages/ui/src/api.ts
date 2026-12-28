@@ -72,20 +72,28 @@ connection.subscribe(() => {
   writes.clear();
 });
 
-// Pages' files on their way, given up as the vault locks: nobody is left to
-// open or send them, and the browser's other tabs wait for the turn (#1700).
-// Not a public copy's, which are ready before the first goes, and finish.
+// Pages' files on their way, given up as the vault locks, or another session
+// takes the open one's place, as when the person's keys are replaced: nobody
+// is left to open or send them, and the browser's other tabs wait for the
+// turn (#1700). Not a public copy's, which are ready before the first goes.
 let files = new AbortController();
+let session: unknown = null;
 vaultStore.subscribe(() => {
-  if (vaultStore.get().status !== 'locked') return;
+  const vault = vaultStore.get();
+  const before = session;
+  session = vault.status === 'unlocked' ? vault.ctx : null;
+  if (session !== null && session === before) return;
   files.abort(new DOMException('The vault locked', 'AbortError'));
   files = new AbortController();
 });
 
+// Every file waiting for its answer: as one moves, those the browser holds back wait anew.
+const waitingFiles = new Set<() => void>();
+
 /**
  * `fetch`, giving up on a read with no answer in time, on a write once
- * offline, and on a file that stops moving or a page's as the vault locks. `told`
- * hears whether the server answered (`fetchWithin`).
+ * offline, and on a file that stops moving, or a page's as the vault locks.
+ * `told` hears whether the server answered (`fetchWithin`).
  */
 async function withDeadline(
   url: string,
@@ -130,6 +138,7 @@ async function withDeadline(
     stop,
     // Other requests may well be answered: a file alone doesn't take the app offline.
     quiet: file,
+    ...(file && { together: waitingFiles }),
     ...(watching && { send: sendWatched }),
     ...told,
     settled: () => writes.delete(stop),
