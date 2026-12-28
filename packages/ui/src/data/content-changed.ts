@@ -8,7 +8,7 @@ import {
   type SpaceId,
 } from '@wikistow/client';
 import type { QueryClient } from '@tanstack/react-query';
-import { historyQuery, pageQuery, searchIndexChanged, treeQuery } from './queries';
+import { followLoad, historyQuery, pageQuery, searchIndexChanged, treeQuery } from './queries';
 
 /** A change to what a space holds, made by this person or told of by the server. */
 export type ContentChange =
@@ -84,13 +84,20 @@ export async function contentChanged(
 // A load already running may have started before the change, so another
 // follows it. Changes heard meanwhile share that one, rather than each
 // cancelling the load before it, which a steady stream of changes would do
-// forever on a large tree.
+// forever on a large tree. A load of a tree off screen, as of a space left
+// meanwhile, is followed too, but not waited for, as nothing shows it: the
+// invalidation alone only marks the tree, and that load clears the mark as
+// it ends (#1697).
 async function reloadTree(
   queryClient: QueryClient,
   queryKey: ReturnType<typeof treeQuery>['queryKey'],
   refetchType: 'all' | 'active',
 ) {
   const running = queryClient.isFetching({ queryKey }) > 0;
+  const tree = queryClient.getQueryCache().find({ queryKey, exact: true });
+  if (running && tree?.promise && refetchType === 'active' && !tree.isActive()) {
+    void followLoad(queryClient, queryKey, tree.promise);
+  }
   await queryClient.invalidateQueries({ queryKey, refetchType }, { cancelRefetch: false });
   if (running) {
     await queryClient.invalidateQueries({ queryKey, refetchType }, { cancelRefetch: false });

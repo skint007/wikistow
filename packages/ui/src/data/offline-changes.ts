@@ -23,6 +23,7 @@ import { connection, useConnection } from './connection';
 import { contentChanged } from './content-changed';
 import { keepChanged, pageOpened } from './keeper';
 import {
+  followLoad,
   invalidateAfresh,
   pageQuery,
   queued,
@@ -181,7 +182,7 @@ function persist() {
  * does (`fetchQuery`). It may have read the queue before the change, and its
  * answer clears the mark that the tree is out of date. So once it ends, the
  * tree is marked again: on screen by then, it loads again, once for all the
- * changes heard meanwhile, else as it is next shown.
+ * changes heard meanwhile, else as it is next shown (`followLoad`).
  */
 async function treeQueued(
   queryClient: QueryClient,
@@ -191,9 +192,7 @@ async function treeQueued(
   const startsOver = tree?.state.data !== undefined && tree.isActive();
   const running = startsOver ? undefined : tree?.promise;
   void queryClient.invalidateQueries({ queryKey });
-  if (!running) return;
-  await running.catch(() => {});
-  await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  if (running) await followLoad(queryClient, queryKey, running);
 }
 
 /** What the app does as it hears of `event` in the queue, from this tab or another. */
