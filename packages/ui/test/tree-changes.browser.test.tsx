@@ -165,8 +165,12 @@ it('marks the trees nothing shows out of date once it is back online, as they ar
   await listening(ctx, queryClient);
   act(() => connection.lost());
   // Read offline, by a list closed since.
-  queryClient.setQueryData(queryKey, { pages: [] } as never);
+  const read = vi.fn(async () => ({ pages: [] }));
+  await queryClient.fetchQuery({ queryKey, queryFn: read } as never);
   expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
   act(() => connection.heard());
   await expect.poll(() => queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+  // Only marked: what shows it next reads it.
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(queryClient.isFetching({ queryKey })).toBe(0);
 });
