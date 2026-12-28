@@ -16,6 +16,7 @@ import {
   PageId,
   RevisionId,
   SpaceId,
+  type ClientContext,
   type KeptStore,
   type PrivateIdentity,
   type queueOperations,
@@ -206,12 +207,86 @@ function folderWithMovedPages(): Case {
   };
 }
 
+/** What waits after each write or removal `change` makes, as an app killed right after it leaves. */
+async function afterEachWrite({ before, change }: Case) {
+  const identity = generateIdentity({ kind: 'human', id: newId(IdentityId) });
+  const store = memoryKeptStore();
+  await before(await openQueue(store, identity));
+  const queue = await openQueue(store, identity);
+  const left: KeptStore[] = [];
+  for (const call of ['write', 'remove'] as const) {
+    const real = store.queue[call].bind(store.queue) as (...args: unknown[]) => Promise<void>;
+    Object.assign(store.queue, {
+      [call]: async (...args: unknown[]) => {
+        await real(...args);
+        left.push(await copyOf(store));
+      },
+    });
+  }
+  await change(queue);
+  return Promise.all(left.map(async (at) => (await openQueue(at, identity)).entries()));
+}
+
 describe('a lock part way through a change to the offline queue', () => {
   it('keeps the delete of a page moved into a folder made offline as that is deleted (#1715)', () =>
     lockedAtEachStep(folderWithMovedPages()));
 
   it('leaves a folder made offline as it was where its delete can’t be written', () =>
     failingAtEachWrite(folderWithMovedPages()));
+
+  it('never leaves a page moved into it with neither its move nor its delete, killed part way (#1715)', async () => {
+    const states = await afterEachWrite(folderWithMovedPages());
+    expect(states.length).toBeGreaterThan(2);
+    for (const entries of states) {
+      const ids = entries.flatMap((entry) =>
+        entry.kind === 'move' || entry.kind === 'delete' ? [entry.id] : [],
+      );
+      expect(new Set(ids).size).toBe(2);
+    }
+    expect(states.at(-1)?.map((entry) => entry.kind)).toEqual(['delete', 'delete']);
+  });
+
+  it('never leaves a page deleted here with its publish gone and no delete, killed part way', async () => {
+    const { page: at, before } = published();
+    const states = await afterEachWrite({
+      before,
+      change: (queue) =>
+        queue.delete({ spaceId: at.spaceId, id: at.pageId, node: 'page', name: 'Plan' }),
+    });
+    for (const entries of states) {
+      expect(entries.map((entry) => entry.kind)).toContain('delete');
+    }
+  });
+
+  it('says a change was saved as a new page though the vault locks before the change goes', async () => {
+    const { page: at, before } = published();
+    const identity = generateIdentity({ kind: 'human', id: newId(IdentityId) });
+    const start = memoryKeptStore();
+    await before(await openQueue(start, identity));
+    const save = async (lockAt: number) => {
+      const store = await copyOf(start);
+      const keys = { ...identity, boxSecretKey: identity.boxSecretKey.slice() };
+      const queue = await openQueue(store, keys);
+      const steps = stepping(store, (now, when) => {
+        if (now !== lockAt || when !== 'before') return;
+        queue.close();
+        keys.boxSecretKey.fill(0);
+      });
+      const ctx = { installationId } as ClientContext;
+      const told = await queue.saveAsNewPage(ctx, at.pageId, at.spaceId).then(
+        () => true,
+        () => false,
+      );
+      const entries = await (await openQueue(store, identity)).entries();
+      const made = entries.some((entry) => entry.kind === 'page' && entry.newPage);
+      return { told, made, ran: steps() };
+    };
+    const { ran } = await save(Infinity);
+    for (let step = 1; step <= ran; step += 1) {
+      const { told, made } = await save(step);
+      expect(told, `locked at step ${step}`).toBe(made);
+    }
+  });
 
   it('keeps ticks saved while reading with their publish, or neither (#1716)', async () => {
     const at = page();

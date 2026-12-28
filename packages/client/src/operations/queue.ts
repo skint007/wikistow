@@ -1310,7 +1310,8 @@ export class OfflineQueue {
   }
 
   /**
-   * The session ended: nothing more is sent or written. What's queued
+   * The session ended: nothing more is sent, and no write begins, though a
+   * change of several under way is finished (`#together`). What's queued
    * stays, sealed. A write asked for after this throws `QueueClosed`.
    */
   close(): void {
@@ -1320,8 +1321,10 @@ export class OfflineQueue {
   }
 
   // The store's queue items, to write into: none once closed, so a change
-  // after a lock is never said kept (#670). What is removed is gone either
-  // way, so removing still works, as a session's last clean-up does.
+  // after a lock is never said kept (#670). A removal alone still works
+  // (`#remove`), as a session's last clean-up does: what it removes is gone
+  // either way. One the person asked for doesn't (`#together`), as with the
+  // keys wiped it would find nothing by its name, and say it is gone.
   #writable() {
     if (this.#closed) throw new QueueClosed();
     return this.#store.queue;
@@ -2959,9 +2962,10 @@ export class OfflineQueue {
     // Made: the change for the page that's gone goes, if it can be read
     // now, else stays, as one that couldn't be read did before (#1069).
     // Only as it was copied: one saved into meanwhile, as by a merge or a
-    // keep in another tab, holds what the new page lacks, and stays.
+    // keep in another tab, holds what the new page lacks, and stays. So
+    // does one the vault locked before: the new page is kept all the same.
     await this.discard(entry, { version: entry.version }).catch((error: unknown) => {
-      if (error instanceof QueueReadFailed) return;
+      if (error instanceof QueueReadFailed || error instanceof QueueClosed) return;
       if (error instanceof ApiError && error.code === 'stale-head') return;
       throw error;
     });
