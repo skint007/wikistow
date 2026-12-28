@@ -279,8 +279,11 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
     },
     // A new install is turned on with no page access; for an ID already
     // approved, the new hash replaces the old, keeping access and on/off.
+    // Not by a record out of date, which may not say it is installed already.
     async approve(version) {
-      await pluginOperations.installLibraryPlugin(openCtx(), version);
+      const ctx = openCtx();
+      if (ctx.trust.byOwnOnly) throw new Error(i18n.t('installed.waiting', { ns: 'plugins' }));
+      await pluginOperations.installLibraryPlugin(ctx, version);
     },
     async enable({ id }, on) {
       await pluginOperations.setPluginEnabled(openCtx(), id, on);

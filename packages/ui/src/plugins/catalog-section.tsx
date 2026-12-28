@@ -56,10 +56,15 @@ const NOTE = 'text-sm text-muted-foreground';
 export function CatalogSection() {
   const { t } = useT('plugins');
   const vault = useVault();
+  // Drawn again as the plugins that waited are listed.
+  usePlugins();
   return (
     <SettingsPage id="catalog" wide>
       <p className={`-mt-2 px-1.5 ${NOTE}`}>{t('catalog.signed')}</p>
-      {vault.status === 'unlocked' ? (
+      {vault.status === 'unlocked' && vault.ctx.trust.byOwnOnly ? (
+        // Which are installed isn't known, so none is offered (#1560).
+        <p className={`px-1.5 ${NOTE}`}>{t('installed.waiting')}</p>
+      ) : vault.status === 'unlocked' ? (
         <Catalog ctx={vault.ctx} />
       ) : (
         <p className={`px-1.5 ${NOTE}`}>{t('catalog.locked')}</p>

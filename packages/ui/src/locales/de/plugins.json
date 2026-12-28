@@ -213,7 +213,7 @@
     "none": "Es sind keine Plugins installiert.",
     "lockedLibrary": "Entsperre deinen Tresor, um die Plugins zu sehen, die du aus der Bibliothek installiert hast. Welche du installiert hast, ist verschlüsselt.",
     "locked": "Entsperre deinen Tresor, um deine Plugins zu sehen. Welche du installiert hast, ist verschlüsselt.",
-    "waiting": "Plugins aus der Bibliothek warten, bis du wieder online bist. Dieses Gerät konnte deine neuesten Einstellungen dafür nicht speichern.",
+    "waiting": "Plugins aus der Bibliothek warten, bis diese App den Server wieder erreicht hat. Was dieses Gerät über sie weiß, ist vielleicht veraltet.",
     "safeModeDesktop": "Wenn ein Plugin die App kaputt macht, startet Strg+Umschalt+Alt+P sie ohne Plugins neu.",
     "safeModeBrowser": "Wenn ein Plugin die App kaputt macht, öffnet Strg+Umschalt+Alt+P oder ?safe-mode in der Adresse diesen Tab ohne Plugins.",
     "enabled": "{{name}} aktiviert"

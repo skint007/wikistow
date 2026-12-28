@@ -95,7 +95,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('runs none on the desktop, and lets go of nothing, till the session is confirmed', async () => {
   const { ctx, confirm } = outdated();
-  const { runtime } = startAppPlugins(new QueryClient());
+  const { runtime, store } = startAppPlugins(new QueryClient());
   const running = () =>
     runtime
       .get()
@@ -108,10 +108,16 @@ it('runs none on the desktop, and lets go of nothing, till the session is confir
   expect(running()).toEqual(['mine']);
   expect(main.synced).toEqual([]);
   expect(main.offHere).toEqual(['shelf']);
+  // Nor does it say what is installed, or install one, which may be already.
+  expect(store.approvals()).toEqual([]);
+  await expect(
+    store.approve({ id: 'tally', hash: hashOf('d'), manifest: manifestOf('tally') } as never),
+  ).rejects.toThrow('Plugins from the library wait');
 
   // Turned off elsewhere since: `tally`. Installed since, and off here: `shelf`.
   confirm([approvalOf('tally', 'a', false), approvalOf('dusk', 'b'), approvalOf('shelf', 'c')]);
   await expect.poll(running).toEqual(['mine', 'dusk']);
+  expect(store.approvals()).toHaveLength(3);
   expect(main.synced).toEqual([
     [
       { id: 'tally', hash: hashOf('a'), enabled: false },

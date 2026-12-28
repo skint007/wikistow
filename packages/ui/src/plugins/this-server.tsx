@@ -71,10 +71,14 @@ const NONE_PLACED: ReadonlySet<string> = new Set();
 export function ThisServerSection() {
   const { t } = useT('plugins');
   const vault = useVault();
-  if (vault.status === 'unlocked') return <ThisServer ctx={vault.ctx} />;
+  // Drawn again as the plugins that waited are listed.
+  usePlugins();
+  // Which are installed isn't known while they wait, so none is offered (#1560).
+  const waiting = vault.status === 'unlocked' && vault.ctx.trust.byOwnOnly;
+  if (vault.status === 'unlocked' && !waiting) return <ThisServer ctx={vault.ctx} />;
   return (
     <SettingsPage id="this-server">
-      <p className={NOTE}>{t('server.locked')}</p>
+      <p className={NOTE}>{waiting ? t('installed.waiting') : t('server.locked')}</p>
     </SettingsPage>
   );
 }
