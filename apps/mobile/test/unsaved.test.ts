@@ -135,6 +135,26 @@ describe('what lock and sign-out do with an open editor', () => {
     closing();
   });
 
+  it('has a lock nobody asked for wait while the server’s sign-out reads the text', async () => {
+    let said = () => {};
+    const reading = new Promise<void>((resolve) => (said = resolve));
+    const { calls, closing } = editor({
+      text: '# Typed',
+      reading,
+      refused: () => void rescueEdits(),
+    });
+    let locked = false;
+    const locking = keepEditsBeforeLock(still).then(() => (locked = true));
+    await vi.waitFor(() => expect(calls).toContain('capture'));
+    await new Promise<void>((resolve) => setImmediate(() => resolve()));
+    expect(locked).toBe(false);
+    said();
+    await locking;
+    expect(rescuedTexts()).toEqual([kept('# Typed')]);
+    dismissRescued();
+    closing();
+  });
+
   describe('a save refused as the session was replaced, and no sign-out after it (#1707)', () => {
     /** The account screen asks the server again, and hears nothing. */
     const refused = () => {};
@@ -154,26 +174,6 @@ describe('what lock and sign-out do with an open editor', () => {
       expect(await settleEdits(still, ask)).toBe(false);
       expect(ask).toHaveBeenCalledOnce();
       expect(calls).toEqual(['settle', 'resume']);
-      closing();
-    });
-
-    it('has a lock nobody asked for wait while the server’s sign-out reads the text', async () => {
-      let said = () => {};
-      const reading = new Promise<void>((resolve) => (said = resolve));
-      const { calls, closing } = editor({
-        text: '# Typed',
-        reading,
-        refused: () => void rescueEdits(),
-      });
-      let locked = false;
-      const locking = keepEditsBeforeLock(still).then(() => (locked = true));
-      await vi.waitFor(() => expect(calls).toContain('capture'));
-      await new Promise<void>((resolve) => setImmediate(() => resolve()));
-      expect(locked).toBe(false);
-      said();
-      await locking;
-      expect(rescuedTexts()).toEqual([kept('# Typed')]);
-      dismissRescued();
       closing();
     });
 
