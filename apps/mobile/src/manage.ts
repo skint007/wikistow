@@ -50,7 +50,7 @@ export function nodeName(
 export type Waiting = 'none' | 'changed' | 'made';
 
 /** The fields of a queue entry this reads, as `queueOperations.QueueEntry` has them. */
-export type Entry = { kind: string; id: string; newPage?: unknown };
+export type Entry = { kind: string; id: string; newPage?: unknown; failure?: unknown };
 
 /** What waits for `id` among `entries`, as the web's `waitingOf` says. */
 export function waitingFor(entries: readonly Entry[], id: string | null): Waiting {
@@ -61,6 +61,10 @@ export function waitingFor(entries: readonly Entry[], id: string | null): Waitin
   }
   return mine.length > 0 ? 'changed' : 'none';
 }
+
+/** Whether a change to `id` stopped, and waits for the person to choose (#1728). */
+export const stoppedFor = (entries: readonly Entry[], id: string): boolean =>
+  entries.some((entry) => entry.id === id && !!entry.failure);
 
 /** `folderId` and the folders above it, nearest first; a loop in a lying tree ends the walk. */
 function upFrom(tree: Pick<Tree, 'folders'>, folderId: string | null): string[] {

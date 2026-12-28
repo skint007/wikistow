@@ -109,6 +109,7 @@ import { placePath } from '../page-place';
 import { useConfirm } from './WaitingChanges';
 import { letGoMessage } from '../publishing';
 import { useQueuedPublish } from './queued-publish';
+import { changeRows } from '../offline-changes';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { linksKey } from './PublicLinkSheet';
@@ -2456,6 +2457,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             publishWaiting: publishes.waiting !== null,
             tickedWaiting: tickedWaits,
             publishFailed: publishes.stopped?.failure ?? null,
+            stopped: publishes.needsChoice
+              ? changeRows(library.offlineChanges, words, [publishes.needsChoice])[0]!.said
+              : null,
             moved: moved
               ? { space: (tree.data?.space && openedName(tree.data.space.metadata)) || null }
               : null,
@@ -2464,6 +2468,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : null,
     [notesOf, publishes, tickedWaits, tools.ctx, library, words, moved, tree.data],
   );
+
+  // Where a stopped change's choice is made (#1728): its text's in the
+  // editor, which has them all, Merge… too; any other's under You.
+  const choose = () => {
+    if (publishes.needsChoice?.kind === 'page' && openedState?.editable) {
+      navigation.setParams({ view: 'draft' });
+      navigation.push('Edit', { spaceId: pageSpace, pageId });
+    } else navigation.getParent()?.navigate('You', { screen: 'Home', pop: true } as never);
+  };
 
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     read: opened?.kind === 'page' ? opened.read.mark : null,
@@ -2671,6 +2684,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               }
               discard={words.edit.discard}
               publicLink={publicMarker}
+              choose={{ label: words.edit.choose, onPress: choose }}
               onDiscardFailed={
                 publishes.stopped && !ticks.savingFirst ? () => letGo(publishes.stopped) : null
               }
@@ -2711,7 +2725,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     ))}
                   </View>
                 )}
-                {page.kind === 'page' && page.onDevice && (
+                {page.kind === 'page' && page.onDevice && !notes?.needsChoice && (
                   <Text testID="page-on-device" style={styles.onDevice}>
                     {words.edit.notSentYet}
                   </Text>

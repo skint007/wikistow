@@ -6,7 +6,7 @@ import { space, themed, useColors } from '../theme';
 /**
  * What the page says above its body (`pageNotes`), as the web's pills and
  * notes: who edited the draft, when an agent did; its public link; that the
- * page moved; that a change, or a Publish, waits on this phone. The
+ * page moved; that a change, or a Publish, waits on this phone, or stopped. The
  * version's own pill is under its title, and the Published / Draft switch
  * in its "…" menu (#1502).
  */
@@ -18,6 +18,7 @@ export function PageNotices({
   onDiscardFailed = null,
   discard = '',
   publicLink = null,
+  choose = null,
 }: {
   notes: PageNotes;
   /** When something was, as the phone writes a day and time. */
@@ -34,6 +35,8 @@ export function PageNotices({
   onDiscardFailed?: (() => void) | null;
   /** The words of Discard. */
   discard?: string;
+  /** The way to the choice a stopped change waits for (#1728), and its words. */
+  choose?: { label: string; onPress: () => void } | null;
   /**
    * The page has a public link (#1356), as the web's page says to everyone
    * who sees it: its words and hint, and for someone who can publish the
@@ -43,8 +46,16 @@ export function PageNotices({
 }) {
   const styles = useStyles();
   const colors = useColors();
-  const { agent, moved, changedHere, publishWaits, publishFailed } = notes;
-  if (!agent && !publicLink && !moved && !changedHere && !publishWaits && !publishFailed)
+  const { agent, moved, changedHere, publishWaits, publishFailed, needsChoice } = notes;
+  if (
+    !agent &&
+    !publicLink &&
+    !moved &&
+    !changedHere &&
+    !publishWaits &&
+    !publishFailed &&
+    !needsChoice
+  )
     return null;
   return (
     // However large the text: the page and its bar stay in reach below.
@@ -98,6 +109,24 @@ export function PageNotices({
         <Text testID="page-moved" style={styles.note} accessibilityRole="text">
           {moved}
         </Text>
+      )}
+      {needsChoice && (
+        <Box style={styles.failed} testID="page-needs-choice">
+          <Text style={[styles.problem, styles.strong]} accessibilityRole="alert">
+            {needsChoice.said}
+          </Text>
+          <Text style={styles.why}>{needsChoice.why}</Text>
+          {choose && (
+            <Pressable
+              testID="page-choose"
+              accessibilityRole="button"
+              onPress={choose.onPress}
+              hitSlop={8}
+            >
+              <Text style={[styles.pillLabel, styles.link]}>{choose.label}</Text>
+            </Pressable>
+          )}
+        </Box>
       )}
       {publishFailed && (
         <Box style={styles.failed} testID="page-publish-failed">
@@ -153,4 +182,6 @@ const useStyles = themed((colors) => ({
   link: { color: colors.primary, textDecorationLine: 'underline' },
   failed: { gap: 4 },
   problem: { fontSize: 14, color: colors.problem },
+  strong: { fontWeight: '600' },
+  why: { fontSize: 14, color: colors.foreground },
 }));

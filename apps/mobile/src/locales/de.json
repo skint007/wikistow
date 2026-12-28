@@ -87,6 +87,7 @@
   "pages": {
     "tab": "Seiten",
     "you": "Du",
+    "youNeedsChoice": "{{tab}}, Änderungen, die eine Entscheidung brauchen: {{count}}",
     "spaces": "Bereiche",
     "noSpaces": "Noch keine Bereiche.",
     "shared": "Mit mir geteilt",
@@ -138,6 +139,8 @@
     "notSent": "Konnte nicht gespeichert werden.",
     "tryAgain": "Noch einmal versuchen",
     "notSentYet": "Auf diesem Gerät gespeichert, noch nicht gesendet",
+    "needsChoice": "Auf diesem Gerät gespeichert, braucht eine Entscheidung",
+    "choose": "Entscheiden, was damit geschieht",
     "changesHere": "Offline gemachte Änderungen",
     "saveAsNew": "Als neue Seite in meinem Bereich speichern",
     "saveAsNewNote": "„<1/>“ kommt ganz oben in deinen eigenen Bereich, mit seinem Text und den Dateien, die dieses Gerät hat.",

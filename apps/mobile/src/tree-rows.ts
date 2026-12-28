@@ -8,7 +8,7 @@
 // show what is in them under them, indented, and each folder says how many
 // pages are under it. Kept apart from the screens, so it runs in Node's tests.
 import type { FolderId } from '@wikistow/contracts';
-import { editsAt, waitingFor, type Entry } from './manage';
+import { editsAt, stoppedFor, waitingFor, type Entry } from './manage';
 import { nodeRows, type NodeRow, type PagesLibrary, type Tree, type Unnamed } from './pages';
 
 /** A row of the tree, with where it is and its marks. */
@@ -19,6 +19,8 @@ export type TreeRow = NodeRow & {
   level: number;
   /** A change to it is saved on this phone and not sent yet (the web's `OnDeviceMarker`). */
   onDevice: boolean;
+  /** That change stopped: it isn't sent until the person chooses (#1728). */
+  stopped: boolean;
   /** A page with changes readers don't see, marked for those who can edit it; never a folder. */
   unpublished: boolean;
   /** Of those, a page with no published version at all, which a Draft pill marks (#1501). */
@@ -103,6 +105,7 @@ export function treeRows(
         parentId,
         level,
         onDevice: waitingFor(entries, row.id) !== 'none',
+        stopped: stoppedFor(entries, row.id),
       };
       if (row.kind === 'folder') {
         const folder = { ...row, ...marks, unpublished: false, draft: false };

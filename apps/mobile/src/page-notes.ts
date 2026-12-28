@@ -33,6 +33,11 @@ export type PageNotes = {
    * the publication offers no Cancel for (#1251, #1385).
    */
   publishWaits: string | null;
+  /**
+   * That a change of this phone's to the page stopped and waits for the
+   * person to choose, and why, with the way to the choice (#1728).
+   */
+  needsChoice: { said: string; why: string } | null;
   /** Why a Publish of this phone's stopped, with Discard, until the person dismisses it. */
   publishFailed: string | null;
 };
@@ -63,6 +68,7 @@ export function pageNotes({
   publishWaiting = false,
   tickedWaiting = false,
   publishFailed = null,
+  stopped = null,
   moved,
   name,
 }: {
@@ -86,6 +92,8 @@ export function pageNotes({
   tickedWaiting?: boolean;
   /** Why a Publish of this person's on this phone stopped, if one did. */
   publishFailed?: queueOperations.QueueFailure | null;
+  /** Why another change of this person's to the page stopped (`changeRows`), if one did. */
+  stopped?: string | null;
   /** Opened where a move took it (`moved`), in the space named so, or null if it has no name to say. */
   moved: { space: string | null } | null;
   /** A name as the page shows it: control characters shown, and isolated in the sentence. */
@@ -122,7 +130,7 @@ export function pageNotes({
         : words.pageView.movedToOther
       : null,
     changedHere:
-      editor && waiting && model.found && model.view === 'published'
+      editor && waiting && stopped === null && model.found && model.view === 'published'
         ? words.pageView.changedHere
         : null,
     publishWaits:
@@ -131,6 +139,7 @@ export function pageNotes({
           ? words.reading.tickedWaits
           : words.pagePublish.publishWaits
         : null,
+    needsChoice: editor && stopped !== null ? { said: words.edit.needsChoice, why: stopped } : null,
     publishFailed: editor && publishFailed ? publishFailedText(words, publishFailed) : null,
   };
 }

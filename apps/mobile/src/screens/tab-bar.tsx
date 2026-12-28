@@ -17,7 +17,7 @@ import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { themed, useColors, type Colors } from '../theme';
 import { Icon, type LucideIcon } from './icons';
-import type { TabName } from './tab-names';
+import type { TabBadge, TabName } from './tab-names';
 
 export const createTabs = createBottomTabNavigator;
 
@@ -36,9 +36,18 @@ const TAB_ICONS = { Pages: FileText, Search, You: CircleUser } satisfies Record<
   LucideIcon
 >;
 
-/** One tab's options, by its screen's name; `label` says it, shown or spoken. */
-export const tabOptions = (tab: TabName, label: string): BottomTabNavigationOptions => ({
+/**
+ * One tab's options, by its screen's name; `label` says it, shown or
+ * spoken. `badge`, a count of what waits there (#1728), shows as the
+ * system's red badge, and is spoken in its words.
+ */
+export const tabOptions = (
+  tab: TabName,
+  label: string,
+  badge: TabBadge | null = null,
+): BottomTabNavigationOptions => ({
   title: label,
+  ...(badge && { tabBarBadge: badge.count, tabBarAccessibilityLabel: badge.spoken }),
   tabBarButtonTestID: `tab-${tab.toLowerCase()}`,
   ...(tab === 'New'
     ? // Its label for a screen reader: the navigator gives a tab none of its

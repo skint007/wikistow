@@ -1,3 +1,4 @@
+import { useNavigation, type NavigationProp, type ParamListBase } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import type { queueOperations, spaceOperations } from '@wikistow/client';
 import {
@@ -15,6 +16,7 @@ import { DEFAULT_LOOK, storedImage, storedSymbol } from '../looks';
 import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
+import { editorOpen } from '../unsaved';
 import { filled, type Words } from '../words';
 import { FolderTile } from './LookScreens';
 import { Button } from './parts';
@@ -306,8 +308,8 @@ function HeldChanges({
  * move, an order and a publish, each with its name, what it is, and why it
  * stopped if it did, with the web's choices (`changeRows`): **Try again**
  * and **Discard**, or **OK** where nothing is left to save; for a page,
- * **Copy text**, and **Save as a new page in my space** where its page is
- * gone; for a rename someone else changed meanwhile, which stays. One still
+ * **Copy text**, **Save as a new page in my space** where its page is
+ * gone, and **Open the draft** where someone else saved it first; for a rename someone else changed meanwhile, which stays. One still
  * waiting may be on its way, so it isn't dropped; one waiting behind a
  * folder made here that stopped says so. Reached whatever became of the
  * page, as when it was deleted or this person lost access to it while
@@ -317,6 +319,7 @@ function HeldChanges({
 export function WaitingChanges({ tools }: { tools: PagesTools }) {
   const styles = useStyles();
   const { ctx, words, library } = tools;
+  const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const queue = ctx.keptContent?.queue ?? null;
   const [entries, setEntries] = useState<QueueEntry[]>([]);
   const [confirm, ask] = useConfirm(words);
@@ -395,6 +398,23 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
         return entry.kind === 'page'
           ? void Share.share({ message: library.changeText(entry.payload) }).catch(() => {})
           : undefined;
+      case 'openDraft':
+        // One editor at a time, as from Search: one open stays where it is, and is left first.
+        if (editorOpen()) {
+          navigation.navigate('Pages');
+          return Alert.alert(words.search.leaveEditor);
+        }
+        return navigation.navigate('Pages', {
+          screen: 'Page',
+          params: {
+            spaceId: entry.spaceId,
+            pageId: entry.id,
+            title: row.name,
+            emoji: null,
+            view: 'draft',
+          },
+          initial: false,
+        });
       case 'discard':
         return void discard(entry);
       case 'ok':
@@ -453,6 +473,8 @@ function choiceLabel(words: Words, choice: Choice): string {
       return words.edit.saveAsNew;
     case 'copyText':
       return words.edit.copyText;
+    case 'openDraft':
+      return words.folderTable.openDraft;
     case 'discard':
       return words.edit.discard;
     case 'ok':
