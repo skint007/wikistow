@@ -79,6 +79,8 @@ export function wordsFor(language: string): Words {
     keep: { ...en.keep, ...catalog.keep },
     share: { ...en.share, ...catalog.share },
     searchHints: { ...en.searchHints, ...catalog.searchHints },
+    favourites: { ...en.favourites, ...catalog.favourites },
+    recent: { ...en.recent, ...catalog.recent },
     searchChips: { ...en.searchChips, ...catalog.searchChips },
     treeExtras: { ...en.treeExtras, ...catalog.treeExtras },
     folderTable: { ...en.folderTable, ...catalog.folderTable },

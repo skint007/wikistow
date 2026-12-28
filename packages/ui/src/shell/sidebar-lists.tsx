@@ -406,7 +406,8 @@ function Row({
         {...drag}
         className={cn(
           'group relative flex items-center rounded-row pr-1 text-subtle-foreground hover:tint',
-          current && 'bg-primary-soft font-bold text-primary-ink hover:bg-none',
+          // Its row in the tree has the fill.
+          current && 'font-bold text-primary-ink',
           dragged && 'opacity-50',
         )}
       >

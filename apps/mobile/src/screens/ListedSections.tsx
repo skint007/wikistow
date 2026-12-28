@@ -280,6 +280,7 @@ function Section({
         <Pressable
           testID={`list-${list}-heading`}
           accessibilityRole={foldable ? 'button' : 'header'}
+          accessibilityLabel={title}
           {...(foldable && { accessibilityState: { expanded: unfolded } })}
           disabled={!foldable}
           onPress={() =>
