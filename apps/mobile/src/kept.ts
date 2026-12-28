@@ -143,8 +143,11 @@ export type KeptAccount = { id: string; name: string };
  * answer is about the account signed out of. Pass `signOuts()` from before
  * the read as `since`.
  */
-/** The prefix of a queued change's name, beside its files' (`queuedChanges`). */
-const QUEUED_ENTRY = 'e';
+/**
+ * The prefixes of a queued change's name, and of the account's settings
+ * waiting, beside the queue's other items (`queuedChanges`).
+ */
+const NOT_SENT = ['e', 's'];
 
 export function phoneKept(
   folders: PhoneFolders,
@@ -254,7 +257,7 @@ export function phoneKept(
       // Android's plain listing answers none for a folder it can't list (#1599).
       const { queue } = forSession().content;
       const listed = await (queue.listOrFail?.() ?? queue.list());
-      return listed.filter((item) => item.name.startsWith(QUEUED_ENTRY)).length;
+      return listed.filter(({ name }) => NOT_SENT.some((prefix) => name.startsWith(prefix))).length;
     } catch {
       return null;
     }

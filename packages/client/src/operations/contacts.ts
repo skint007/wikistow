@@ -187,17 +187,23 @@ const ATTEMPTS = 5;
  * depended on it; what the read-back failed with, if it did, is its
  * `cause`. A read that gets no answer (`noAnswer`) throws that
  * instead, as the write itself would, so what waits for the connection does
- * (#1718). Returns the book after the write.
+ * (#1718). With `unlessHeld`, a record that holds `changes` already, as after
+ * a write whose answer was lost, isn't written again. Returns the book after
+ * the write.
  */
 export async function writeContacts(
   owner: Owner,
   book: ContactsBook,
   changes: readonly ContactsChange[],
-  { holds }: { holds?: (payloads: ContactsPayloads) => boolean } = {},
+  {
+    holds,
+    unlessHeld = false,
+  }: { holds?: (payloads: ContactsPayloads) => boolean; unlessHeld?: boolean } = {},
 ): Promise<ContactsBook> {
   let base = book;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const next = changes.reduce(applyContactsChange, base.payloads);
+    if (unlessHeld && next === base.payloads) return base;
     const sealed = sealContacts({
       owner: owner.identity,
       installationId: owner.installationId,

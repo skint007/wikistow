@@ -81,6 +81,8 @@ export interface PagesLibrary {
   watchContactsChanges: typeof import('@wikistow/client').watchContactsChanges;
   /** The record as the server holds it, if newer than the session's, not taken (`readNewerContacts`). */
   readNewerContacts: typeof import('@wikistow/client').readNewerContacts;
+  /** The settings that follow the account, for a session (`synced-settings.ts`). */
+  accountSettings: typeof import('@wikistow/client').accountSettings;
   /** Hear each time the session takes a newer record (`watchContacts`). */
   watchContacts: typeof import('@wikistow/client').watchContacts;
   /** What a record that fails its checks throws, on which the session must stop. */

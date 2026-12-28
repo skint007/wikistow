@@ -14,6 +14,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./account-settings": "./src/account-settings.ts",
     "./agent-model": "./src/agent-model.ts",
     "./ai-models": "./src/ai-models.ts",
     "./assistant": "./src/assistant.ts",

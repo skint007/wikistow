@@ -15,6 +15,7 @@ import {
   Timestamp,
 } from '@wikistow/contracts';
 import { z } from 'zod';
+import { withAccountSettings, type AccountSettingsWrite } from './account-settings.ts';
 import { withAppAgentSecret, type AppAgentSecret } from './app-agents.ts';
 import {
   aeadDecrypt,
@@ -690,7 +691,13 @@ export type ContactsChange =
    * the entry is still there, so a plugin removed on another device stays
    * removed; a removal drops it.
    */
-  | PluginChange;
+  | PluginChange
+  /**
+   * The account's settings (`ACCOUNT_SETTINGS_NAMESPACE`): each change once,
+   * however often it is sent. Written on its own, never with changes about
+   * keys (`operations/account-settings.ts`).
+   */
+  | AccountSettingsWrite;
 
 export type ContactsPayloads = { shared: SharedContacts; private: PrivateContacts };
 
@@ -934,6 +941,10 @@ export function applyContactsChange(
     case 'plugin-change':
     case 'plugin-remove': {
       const own = withPluginChange(base.private, change);
+      return own === base.private ? base : { shared, private: own };
+    }
+    case 'account-settings': {
+      const own = withAccountSettings(base.private, change);
       return own === base.private ? base : { shared, private: own };
     }
     default: {

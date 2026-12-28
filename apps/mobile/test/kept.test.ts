@@ -132,6 +132,10 @@ describe('what the phone keeps', () => {
     await content.queue.write('bCCCC', bytes('file'));
     expect(await kept.changesNotSent()).toBe(2);
     expect(await queueOperations.queuedChanges(content)).toBe(2);
+    // And the account's settings waiting, as one.
+    await content.queue.write('sDDDD', bytes('settings'));
+    expect(await kept.changesNotSent()).toBe(3);
+    expect(await queueOperations.queuedChanges(content)).toBe(3);
   });
 
   it('takes only names that stay inside their folder, and lists no file half written', async () => {

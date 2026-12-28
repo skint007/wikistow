@@ -480,11 +480,22 @@ export function agentContactsMark(ctx: ClientContext): ContactsMark | null {
  * The context can't be used after this; unlocking opens a new session.
  */
 export function closeSession(ctx: ClientContext): void {
+  for (const close of closers.get(ctx.contacts) ?? []) close();
+  closers.delete(ctx.contacts);
   ctx.kept?.close();
   ctx.keptContent?.close();
   ctx.revisions.close();
   ctx.keyring.wipe();
   ctx.spaces.clear();
+}
+
+// What ends with each session (`onSessionClosed`).
+const closers = new WeakMap<ClientContext['contacts'], Set<() => void>>();
+
+/** Run `close` once the session closes, before its keys are wiped. */
+export function onSessionClosed(ctx: ClientContext, close: () => void): void {
+  const own = closers.get(ctx.contacts) ?? new Set();
+  closers.set(ctx.contacts, own.add(close));
 }
 
 // Each session writes its contacts record one change set at a time, each
@@ -530,13 +541,7 @@ export function saveContacts(
     }
     return keepAgentPins(ctx, ctx.agent.pins);
   }
-  const write = () => writeQueued(ctx, changes, options);
-  const run = (writing.get(ctx.contacts) ?? Promise.resolve()).then(write, write);
-  writing.set(
-    ctx.contacts,
-    run.catch(() => {}),
-  );
-  return run.then(() => {
+  return inTurn(ctx, () => writeQueued(ctx, changes, options)).then(() => {
     for (const identity of sealTo) {
       if (ctx.trust.check(identity).kind !== 'pinned') {
         throw new CryptoError(
@@ -619,6 +624,46 @@ export async function readNewerContacts(ctx: ClientContext): Promise<ContactsBoo
   const now = ctx.contacts.book.mark;
   if (!book.mark || (now && book.mark.version <= now.version)) return null;
   return book;
+}
+
+/**
+ * Take `written`, a version of the record this session wrote on its own,
+ * apart from `saveContacts`, on top of `from`, or read as it did: as the
+ * session's own once no write of its is under way, so it waits for the
+ * server no longer than that one does. Only if it follows on from the record
+ * the session holds then: never one older, or that another version came
+ * before unseen. Whether the session holds `written` now.
+ */
+export function takeWritten(
+  ctx: ClientContext,
+  from: ContactsBook,
+  written: ContactsBook,
+): Promise<boolean> {
+  const take = async () => {
+    const { book } = ctx.contacts;
+    if (book.mark?.contactsHash === written.mark?.contactsHash) return true;
+    const onTop =
+      written.record !== null &&
+      written.record.prevHash === (book.mark?.contactsHash ?? null) &&
+      written.record.version === (book.mark?.version ?? 0) + 1;
+    if (book !== from && !onTop) return false;
+    ctx.contacts.book = written;
+    ctx.kept?.keepContacts(written);
+    ctx.trust.load(written.payloads);
+    tellContacts(ctx, book.mark);
+    return true;
+  };
+  return inTurn(ctx, take);
+}
+
+// `work` once every write of the record before it is done.
+function inTurn<T>(ctx: ClientContext, work: () => Promise<T>): Promise<T> {
+  const run = (writing.get(ctx.contacts) ?? Promise.resolve()).then(work, work);
+  writing.set(
+    ctx.contacts,
+    run.catch(() => {}),
+  );
+  return run;
 }
 
 async function writeQueued(
