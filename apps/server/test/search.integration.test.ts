@@ -6,6 +6,7 @@ import {
   openSession,
   pageOperations as pages,
   type queueOperations,
+  readWikilinksHere,
   searchOperations as search,
   sharingOperations as sharing,
   spaceOperations,
@@ -616,6 +617,35 @@ describe('a search index', () => {
     expect(found(discarded, 'serverwords')).toEqual([pageId]);
     expect(discarded.waiting(spaceId, pageId)).toBe(false);
     expect(held(discarded)).toEqual(held(await search.indexSpaces(ctx)));
+  });
+
+  it('links a change waiting on this device to the page picked for its link (#1301)', async () => {
+    const person = await personWithVault(t);
+    const ctx = await openSession(person.api, person.vault, { content: memoryKeptStore() });
+    const queue = ctx.keptContent?.queue;
+    if (!queue) throw new Error('The session keeps nothing');
+    const spaceId = await spaceOperations.createSpace(ctx, { name: 'Notes' });
+    const make = (title: string) => pages.createPage(ctx, { spaceId, parentId: null, title });
+    await make('Plan');
+    const second = await make('Plan');
+    const pageId = await make('Trip');
+    const readLinks = readWikilinksHere;
+    const index = await search.indexSpaces(ctx, { readLinks });
+    const { heads } = await pages.loadPage(ctx, pageId);
+    await queue.saveDraft({
+      page: { spaceId, pageId },
+      basedOn: heads.draftHead!,
+      region: null,
+      payload: newPayload({ title: 'Trip', markdown: '[[Plan]]' }),
+      seen: null,
+      linkChoices: new Map([['plan', second]]),
+    });
+    const saved = await queue.drafts();
+    const given = await search.updateIndex(ctx, index, { spaces: [], saved }, { readLinks });
+    const listed = await search.updateIndex(ctx, index, { spaces: [spaceId] }, { readLinks });
+    for (const found of [given, listed]) {
+      expect(found.linksTo(spaceId, second).map((page) => page.pageId)).toEqual([pageId]);
+    }
   });
 
   it('gives way to another version than the one a change waiting on this device was typed over', async () => {

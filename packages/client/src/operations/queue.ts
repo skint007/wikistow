@@ -38,7 +38,7 @@ import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
-import type { ReadWikilinks } from '../link-table.ts';
+import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
 import { pause } from './patience.ts';
@@ -4351,7 +4351,8 @@ export class OfflineQueue {
 
   /**
    * The drafts waiting here for pages the server has, as `updateIndex` takes
-   * a saved draft: on the draft they are based on, as typed (decision 9).
+   * a saved draft: on the draft they are based on, as typed (decision 9),
+   * their links as picked, which a query table and Linked from go by (#1301).
    */
   async drafts(): Promise<SavedVersion[]> {
     return (await this.entries()).flatMap((entry) =>
@@ -4362,7 +4363,7 @@ export class OfflineQueue {
               pageId: entry.id,
               basedOn: entry.basedOn,
               revisionId: entry.basedOn,
-              payload: entry.payload,
+              payload: asPicked(entry),
             },
           ]
         : [],
@@ -4403,6 +4404,14 @@ export class OfflineQueue {
     return bases;
   }
 }
+
+/**
+ * A waiting draft's payload with the pages picked for its links in its table:
+ * the save that sends it works them in (`linkChoices`), and until then they
+ * are kept beside it.
+ */
+export const asPicked = (entry: Pick<QueuedPage, 'payload' | 'picks'>): PagePayload =>
+  withLinkPicks(entry.payload, new Map(Object.entries(entry.picks)));
 
 /**
  * The queue as whatever only reads it takes it: what's waiting, the files a

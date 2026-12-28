@@ -52,6 +52,7 @@ export {
 } from './body.ts';
 export { mergeFrontmatter, writeFrontmatter, type FrontmatterMerge } from './frontmatter.ts';
 export {
+  linksChosen,
   mergePayloads,
   narrowMerge,
   resolve,

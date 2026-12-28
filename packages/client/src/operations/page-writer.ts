@@ -20,6 +20,7 @@ import {
   type FolderLook,
   type FolderPicture,
 } from '../metadata.ts';
+import { withLinkPicks } from '../link-table.ts';
 import { newPayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, type Region } from '../regions.ts';
 import {
@@ -429,12 +430,16 @@ export function createPageWriter({
       let onTop: RevisionId | null = null;
       let otherWindow = false;
       // A save into the queue, as the draft view takes it: on its base, as
-      // typed, its links worked out once it is sent.
+      // typed, its links worked out once it is sent. What shows the page
+      // meanwhile, as the search index, goes by the picks sent with it
+      // (#1301); the view's next save sends them again (`inUse`).
       const asTyped = (input: DraftSave): Written => ({
         revisionId: input.basedOn,
         repaired: false,
         region: input.basedOnRegion ?? input.tableRegion ?? OWNER_REGION,
-        payload: input.payload,
+        payload: input.linkChoices
+          ? withLinkPicks(input.payload, input.linkChoices)
+          : input.payload,
         inUse: input.payload,
         renamed: [],
         linksKept: true,

@@ -49,6 +49,28 @@ export function linkTableOf(payload: Pick<PagePayload, 'extensions'>): ReadonlyM
 }
 
 /**
+ * `payload` with the pages picked for its links (`picks`, by key) in its
+ * table, over its own entries: how a change waiting on this device, whose
+ * picks are kept beside it until the save that sends them (`linkChoices`),
+ * is read meanwhile. A table in a shape this app doesn't know is left as it
+ * is.
+ */
+export function withLinkPicks(
+  payload: PagePayload,
+  picks: ReadonlyMap<string, PageId>,
+): PagePayload {
+  if (picks.size === 0) return payload;
+  const present = payload.extensions[LINKS_NAMESPACE];
+  const parsed = LinkTable.safeParse(present ?? { format: 1, links: [] });
+  if (!parsed.success) return payload;
+  const links = parsed.data.links.filter((link) => !picks.has(link.key));
+  for (const [key, pageId] of picks) links.push({ key, pageId });
+  // Read from JSON, as the rest of the table is: it goes back as it came.
+  const table = { ...parsed.data, links } as PagePayload['extensions'][string];
+  return { ...payload, extensions: { ...payload.extensions, [LINKS_NAMESPACE]: table } };
+}
+
+/**
  * `payload` without its link table: what a save can measure before
  * `writeLinks` works the table out afresh, which may be much smaller.
  */

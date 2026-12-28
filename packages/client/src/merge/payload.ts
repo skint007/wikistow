@@ -3,7 +3,7 @@
 // ID, the link table by entry, the banner and icon by field, and other
 // data by namespace. Then resolved with the person's choices.
 import { COVER_NAMESPACE } from '../cover.ts';
-import { LINKS_NAMESPACE } from '../link-table.ts';
+import { LINKS_NAMESPACE, linkTableOf } from '../link-table.ts';
 import { splitFrontmatter } from '../markdown/index.ts';
 import type { AttachmentRef, PagePayload } from '../payload.ts';
 import { blocksOf, linesOf, type Block } from './blocks.ts';
@@ -500,6 +500,19 @@ function mergedLinks(plan: Plan): Json | null {
     ...theirs.table,
     links: [...theirs.links, ...yours.links.filter((entry) => !keys.has(entry['key']))],
   };
+}
+
+/**
+ * The links, by key, `theirs` chose a page for since `base`: what the merge
+ * keeps for them, over a pick of the person's own that no save has taken in
+ * yet (#1296). An entry theirs only carries on from `base` is no choice, so
+ * a pick made over it stays.
+ */
+export function linksChosen(base: PagePayload, theirs: PagePayload): ReadonlySet<string> {
+  const before = linkTableOf(base);
+  return new Set(
+    [...linkTableOf(theirs)].filter(([key, page]) => before.get(key) !== page).map(([key]) => key),
+  );
 }
 
 // Theirs' cover with the banner and icon as merged.

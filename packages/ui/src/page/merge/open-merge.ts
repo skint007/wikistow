@@ -62,7 +62,12 @@ export async function openOnlineMerge(
   return {
     merge: kept ? pageMerge.addsOverlap(merged) : merged(),
     theirs: await whoseIs(ctx, queryClient, theirs.record.authorId),
-    over: { kind: 'draft', revisionId: versions.theirs, region: theirs.region },
+    over: {
+      kind: 'draft',
+      revisionId: versions.theirs,
+      region: theirs.region,
+      links: pageMerge.linksChosen(basePayload, theirsPayload),
+    },
     attachments: [...versions.yours.attachments, ...theirs.opened.payload.attachments],
   };
 }

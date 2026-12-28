@@ -31,6 +31,8 @@ export interface EditLibrary {
   parsePayload(json: unknown): OpenedPayload;
   /** A payload's link table, key → page (`linkTableOf`). */
   linkTableOf(payload: Pick<PagePayload, 'extensions'>): ReadonlyMap<string, PageId>;
+  /** The links theirs chose a page for since a merge's base (`pageMerge.linksChosen`). */
+  linksChosen: typeof import('@wikistow/client').pageMerge.linksChosen;
   /** A version's cover as shown (`coverOf`), and one changed (`reviseCover`), as the cover's pickers change it (#1244). */
   coverOf: typeof import('@wikistow/client').coverOf;
   reviseCover: typeof import('@wikistow/client').reviseCover;
@@ -316,10 +318,14 @@ export class EditSession {
    * `saveMerged`: the whole payload, so theirs' banner or data isn't put
    * back to the base's. Its text is what the editor holds from now on. If
    * someone saved again meanwhile, it stops at the conflict as usual, with
-   * theirs the base. Resolves once it is saved, or saving failed.
+   * theirs the base. The `links` theirs chose a page for since the merge's
+   * base (`pageMerge.linksChosen`) keep theirs, as the merge's table has
+   * them, over a pick here that no save took in (#1296). Resolves once it is
+   * saved, or saving failed.
    */
-  saveMerged(over: EditBase, merged: PagePayload): Promise<void> {
+  saveMerged(over: EditBase, merged: PagePayload, links: ReadonlySet<string>): Promise<void> {
     if (this.#closed) return Promise.resolve();
+    for (const key of links) this.#picks.delete(key);
     this.#base = over;
     this.#tableRegion = over.region;
     this.#merged = merged;
@@ -349,7 +355,7 @@ export class EditSession {
   revise(changes: PayloadChanges): Promise<void> {
     if (this.#closed) return Promise.resolve();
     const { base } = this.mergeVersions();
-    return this.saveMerged(base, this.fits(changes));
+    return this.saveMerged(base, this.fits(changes), new Set());
   }
 
   /** The draft `revise` would save with `changes`; refused (`PageTooLarge`) if it can't be saved. */

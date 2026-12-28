@@ -13,6 +13,7 @@ import {
   IdentityId,
   InstallationId,
   keptOperations,
+  linkTableOf,
   memoryKeptStore,
   newFolderMetadata,
   newId,
@@ -123,6 +124,41 @@ const where = ({ connection, waiting }: { connection: Connection; waiting: boole
 };
 
 describe('the page writer', () => {
+  it('reads a waiting change with the pages picked for its links in its table (#1301)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const [before, picked] = [newId(PageId), newId(PageId)];
+    const typed = {
+      ...payload,
+      extensions: {
+        'wikistow.links': {
+          format: 1,
+          links: [
+            { key: 'plan', pageId: before },
+            { key: 'peas', pageId: before },
+          ],
+        },
+      },
+    };
+    const drafts = writer.draft(page, { seen: null });
+    const linkChoices = new Map([['plan', picked]]);
+    const saved = await drafts.save({ basedOn, payload: typed, linkChoices });
+    const asPicked = new Map([
+      ['peas', before],
+      ['plan', picked],
+    ]);
+    // For what shows it, while the view builds its next save on it as typed.
+    expect(linkTableOf(saved.payload)).toEqual(asPicked);
+    expect(saved.inUse).toEqual(typed);
+    // As the index reads it.
+    expect(linkTableOf((await queue.drafts())[0]!.payload)).toEqual(asPicked);
+    // Sent as typed, its picks beside it.
+    expect(await queue.entry(page.pageId)).toMatchObject({
+      payload: typed,
+      picks: { plan: picked },
+    });
+  });
+
   describe.each(cases)('$connection, with a change waiting: $waiting', (row) => {
     const expected = where(row);
 
