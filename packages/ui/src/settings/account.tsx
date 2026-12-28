@@ -8,11 +8,13 @@ import { z } from 'zod';
 import { Field } from '@/components/form/field';
 import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { api, meQuery } from '../api';
 import { useReauth } from '../auth/reauth';
 import { errorMessage } from '../errors';
 import { useT } from '../i18n';
-import { Explanation, FormRow } from './rows';
+import { useNeedsConnection } from '../shell/availability';
+import { Explanation, FormRow, SettingRow } from './rows';
 
 const NewName = z.object({ name: accountRoutes.DisplayName });
 
@@ -158,5 +160,56 @@ function EmailForm({ current }: { current: string | undefined }) {
         {t('account.email.submit')}
       </Button>
     </form>
+  );
+}
+
+/**
+ * Whether the list of people others pick from shows this account. The
+ * server leaves it out, so the switch shows what the server last said, and
+ * the choice being saved while it is on its way.
+ */
+export function ListedToOthers() {
+  const { t } = useT('settings');
+  const queryClient = useQueryClient();
+  const { data: me } = useQuery(meQuery);
+  const { offline } = useNeedsConnection();
+  const [saving, setSaving] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const listed = saving ?? me?.account.listed ?? true;
+
+  async function save(next: boolean) {
+    setSaving(next);
+    setError(null);
+    try {
+      const saved = await api.call(accountRoutes.setListed, { body: { listed: next } });
+      // At once, for when the account can't be read again now.
+      queryClient.setQueryData(
+        meQuery.queryKey,
+        (now) => now && { ...now, account: { ...now.account, ...saved } },
+      );
+      await queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <SettingRow
+      id="listed"
+      state={listed ? t('account.listed.on') : t('account.listed.off')}
+      info={t('rows.listed.explanation')}
+      action={
+        <Switch
+          aria-label={t('rows.listed.name')}
+          checked={listed}
+          disabled={offline || saving !== null}
+          onCheckedChange={(on) => void save(on)}
+        />
+      }
+    >
+      {error && <FormMessage>{error}</FormMessage>}
+    </SettingRow>
   );
 }

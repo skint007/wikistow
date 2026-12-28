@@ -92,6 +92,11 @@
       "explanation": "La usi per accedere, e lì arrivano i messaggi sul tuo account. Un nuovo indirizzo vale quando apri il link che gli inviamo.",
       "open": "Cambia email"
     },
+    "listed": {
+      "name": "Mostrami nell’elenco delle persone",
+      "explanation": "Se è disattivato, le persone con cui condividi uno spazio o una cartella ti vedono ancora lì, e chi ti ha tra i contatti ti conserva. Un plugin che condividi con tutti mostra il tuo nome. Gli amministratori di questo server vedono ogni account.",
+      "words": "privacy nascondere nascosto privato rubrica contatti"
+    },
     "password": {
       "name": "Password",
       "explanation": "Cambiarla ti disconnette ovunque altrove. La passphrase della cassaforte resta la stessa.",
@@ -240,6 +245,10 @@
       "invalid": "Inserisci un indirizzo email",
       "same": "È già la tua email",
       "sent": "Abbiamo inviato un link a <email/>. La tua email cambia quando lo apri. Fino ad allora continua a usare <current/>."
+    },
+    "listed": {
+      "on": "Chiunque su questo server vede il tuo nome e la tua email quando sceglie con chi condividere",
+      "off": "Gli altri ti trovano solo scrivendo il tuo nome completo o la tua email completa"
     }
   },
   "pages": {

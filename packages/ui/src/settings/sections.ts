@@ -54,7 +54,7 @@ export const SETTINGS_SECTIONS = [
     group: 'you',
     to: '/settings/account',
     icon: User,
-    rows: [{ id: 'name' }, { id: 'avatar' }, { id: 'email' }],
+    rows: [{ id: 'name' }, { id: 'avatar' }, { id: 'email' }, { id: 'listed' }],
   },
   {
     id: 'sign-in',

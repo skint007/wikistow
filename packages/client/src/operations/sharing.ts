@@ -111,6 +111,23 @@ export async function findPerson(ctx: ClientContext, email: string): Promise<Loo
 }
 
 /**
+ * The person whose whole name on the server is `name`, case and spacing
+ * ignored, if they have a vault (section 7.3), as a lookup by the email the
+ * server gives them, as `listPeople` answers. It finds people who chose not
+ * to be listed. Nobody on a server from before lookups by name.
+ */
+export async function findPersonNamed(ctx: ClientContext, name: string): Promise<Lookup | null> {
+  const { person } = await ctx.api
+    .call(peopleRoutes.lookupPerson, { body: { name } })
+    .catch((error: unknown) => {
+      if (error instanceof ApiError && error.code === 'invalid-request') return { person: null };
+      throw error;
+    });
+  if (person) await followRotations(ctx, [person]);
+  return person && { ...person, foundBy: person.email };
+}
+
+/**
  * Everyone on the server who could be shared with (section 7.3), each as a
  * lookup by the email the directory lists them with, as if that email were
  * typed: picking one checks and labels their key as `findPerson` does. Also

@@ -92,6 +92,11 @@
       "explanation": "Você entra com ele, e as mensagens sobre sua conta vão para lá. Um novo endereço passa a valer quando você abre o link que enviamos para ele.",
       "open": "Alterar e-mail"
     },
+    "listed": {
+      "name": "Mostrar-me na lista de pessoas",
+      "explanation": "Se estiver desativado, as pessoas com quem você compartilha um espaço ou uma pasta ainda veem você ali, e quem já tem você como contato continua com ele. Um plugin que você compartilha com todos mostra seu nome. Os administradores deste servidor veem todas as contas.",
+      "words": "privacidade ocultar oculto privado diretório contatos"
+    },
     "password": {
       "name": "Senha",
       "explanation": "Alterá-la faz você sair em todos os outros lugares. A frase secreta do seu cofre continua a mesma.",
@@ -240,6 +245,10 @@
       "invalid": "Digite um endereço de e-mail",
       "same": "Esse já é o seu e-mail",
       "sent": "Enviamos um link para <email/>. Seu e-mail muda quando você abrir o link. Até lá, continue usando <current/>."
+    },
+    "listed": {
+      "on": "Todos neste servidor veem seu nome e seu e-mail ao escolher com quem compartilhar",
+      "off": "Só é possível encontrar você digitando seu nome completo ou seu e-mail completo"
     }
   },
   "pages": {

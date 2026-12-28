@@ -64,6 +64,7 @@ import {
   shareNameById,
   submitted,
   type GroupChoice,
+  type Named,
 } from '../sharing';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
@@ -884,7 +885,7 @@ function KeyChangePanel({
 }
 
 // Everyone on the server who could be shared with. A minute old is fresh
-// enough: someone missing can still be found by their whole email.
+// enough: someone missing can still be found by their whole name or email.
 function useServerPeople(tools: PagesTools) {
   const online = useLive(tools);
   return useSharingQuery(tools, {
@@ -895,12 +896,12 @@ function useServerPeople(tools: PagesTools) {
   });
 }
 
-/** A person picked from the list or found by exact email, whose key may be sealed to. */
+/** A person picked from the list or found by exact name or email, whose key may be sealed to. */
 export type Found = { person: Person & { entry: Lookup }; access: Access };
 
 /**
  * Pick someone from the people on the server, or find them by the exact
- * email of their account (protocol section 7.3), as the web's
+ * name or email of their account (protocol section 7.3), as the web's
  * `PersonFinder`: the field filters the list by name or email. Pinned
  * people show by their label, with Key changed where it applies; anyone
  * else by the directory's name and email, marked new. A key that differs
@@ -940,6 +941,8 @@ export function PersonFinder({
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Whom the server found by a whole name typed.
+  const [namedOne, setNamedOne] = useState<Named | null>(null);
   // One pick at a time, even for a second press before `busy` draws.
   const looking = useRef(false);
   const mounted = useRef(true);
@@ -950,14 +953,18 @@ export function PersonFinder({
     };
   }, []);
   const excluded = (person: Person) => exclude?.(person) ?? null;
+  // Not a list that failed to load again: it isn't drawn.
+  const drawn = listing.isError ? undefined : listing.data;
   const found = finder(
     w,
-    listing.data,
+    drawn,
     query,
     (lookup) => describe(lookup.identity.id, lookup),
     excluded,
     onGroup ? groups : [],
+    namedOne,
   );
+  const rows = [...(found.revealed ? [found.revealed] : []), ...found.people];
 
   // `lookup`, once its person may be picked and any key change is confirmed.
   async function choose(lookup: Lookup) {
@@ -1005,7 +1012,7 @@ export function PersonFinder({
   }
 
   const submit = () => {
-    const outcome = submitted(w, query, found, listing.data, library.sharing.normalizeEmail);
+    const outcome = submitted(w, query, found, drawn, library.sharing.normalizeEmail);
     switch (outcome.kind) {
       case 'none':
         return;
@@ -1024,6 +1031,14 @@ export function PersonFinder({
           if (!lookup) setError(w.finderNoEmail);
           return lookup;
         });
+        return;
+      case 'named':
+        void pick(async () => {
+          const lookup = await library.sharing.findPersonNamed(tools.ctx, outcome.name);
+          if (lookup) setNamedOne({ query: outcome.name, lookup });
+          else setError(outcome.nobody);
+          return null;
+        });
     }
   };
 
@@ -1031,7 +1046,7 @@ export function PersonFinder({
     <View style={styles.stack}>
       <LabelledField
         testID="finder-query"
-        label={onGroup && groups.length > 0 ? w.finderLabelGroups : w.finderLabel}
+        label={onGroup && groups.some((group) => !group.has) ? w.finderLabelGroups : w.finderLabel}
         placeholder={w.finderPlaceholder}
         value={query}
         onChangeText={setQuery}
@@ -1078,11 +1093,15 @@ export function PersonFinder({
           ))}
         </View>
       )}
-      {listing.isError ? (
-        <Line muted>{w.finderListFailed}</Line>
-      ) : (
+      {listing.isError && <Line muted>{w.finderListFailed}</Line>}
+      {found.revealed?.refusal === null && (
+        <View accessibilityLiveRegion="polite">
+          <Line muted>{w.finderPickOne}</Line>
+        </View>
+      )}
+      {(rows.length > 0 || found.withoutVault.length > 0) && (
         <View accessibilityLabel={w.peopleList}>
-          {found.people.map((person) => {
+          {rows.map((person) => {
             const entry = person.entry;
             const off = busy || person.refusal !== null;
             return (

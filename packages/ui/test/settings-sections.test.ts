@@ -58,7 +58,7 @@ describe('the sections of Settings', () => {
       'This server',
       'Build and test',
     ]);
-    expect(names('account')).toEqual(['Name', 'Avatar', 'Email']);
+    expect(names('account')).toEqual(['Name', 'Avatar', 'Email', 'Show me in the list of people']);
     expect(names('sign-in')).toEqual([
       'Password',
       'Two-factor sign-in',

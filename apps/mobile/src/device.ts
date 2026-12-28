@@ -653,6 +653,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       lookupPeople: client.lookupPeople,
       listPeople: sharingOperations.listPeople,
       findPerson: sharingOperations.findPerson,
+      findPersonNamed: sharingOperations.findPersonNamed,
       listShares: sharingOperations.listShares,
       previewShare: sharingOperations.previewShare,
       shareFolder: sharingOperations.shareFolder,

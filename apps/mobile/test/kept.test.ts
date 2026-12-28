@@ -17,6 +17,7 @@ const me = (account: { id: string; name: string }): MeAnswer => ({
     language: 'system',
     languageChosenAt: null,
     avatar: null,
+    listed: true,
   },
   session: { createdAt: '2026-12-10T08:00:00.000Z' },
   identity: null,

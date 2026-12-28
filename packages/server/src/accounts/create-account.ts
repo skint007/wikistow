@@ -21,8 +21,8 @@ import {
  * open), inserts the user and its password credential, and marks the
  * invitation accepted. Two concurrent attempts with one invitation produce
  * exactly one account. Only an email-bound link went to the address's owner,
- * so only it chooses a name and password here. Otherwise the account gets
- * neither until the mailbox owner finishes it from an emailed link. A name
+ * so only it chooses a name and password here, and whether the list of people
+ * shows the account (`listed`). Otherwise the account gets none of them until the mailbox owner finishes it from an emailed link. A name
  * another account uses is refused with `name-taken`.
  */
 export async function createAccount(
@@ -32,6 +32,7 @@ export async function createAccount(
     email: string;
     name?: string | undefined;
     password?: string | undefined;
+    listed?: boolean | undefined;
   },
 ) {
   const email = normalizeEmail(input.email);
@@ -62,9 +63,11 @@ export async function createAccount(
       throw new AccountError('details-required');
     }
 
+    const listed = !emailBound || (input.listed ?? true);
+
     const [user] = await tx
       .insert(users)
-      .values({ name: emailBound ? (name ?? '') : '', email, role })
+      .values({ name: emailBound ? (name ?? '') : '', email, role, listed })
       .onConflictDoNothing({ target: users.email })
       .returning({ id: users.id });
     if (!user) {
@@ -89,7 +92,7 @@ export async function createAccount(
       if (finished) throw new AccountError('email-taken');
       await tx
         .update(users)
-        .set({ name, role, emailVerified: false })
+        .set({ name, role, listed, emailVerified: false })
         .where(eq(users.id, existing.id));
       await setCredential(tx, existing.id, passwordHash);
       if (invitationId) await markInvitationAccepted(tx, invitationId, existing.id);

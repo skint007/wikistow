@@ -7,6 +7,7 @@ import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { agentProfiles, shares } from '../db/schema/index.ts';
 import { agentGrantsOf, personAccess, subtreeOf } from './access.ts';
+import { normalizeName } from '../accounts/profile.ts';
 import { requireCaller, type Actor, type Caller } from './identities.ts';
 import { requireIdentity } from './structure.ts';
 
@@ -284,40 +285,52 @@ export async function peopleById(db: Database, ids: readonly string[]) {
 
 /**
  * The person whose account has exactly this email, once normalized
- * (section 3.2), if they have a vault (section 7.3): nothing for any other
- * match, a suspended or deleted account, or the caller themself.
+ * (section 3.2), or exactly this name, compared as unique names are, if
+ * they have a vault (section 7.3): nothing for any other match, a suspended
+ * or deleted account, or the caller themself. It finds people the list
+ * leaves out (`users.listed`), and answers a near miss for one of them as
+ * it does for nobody.
  */
-export async function lookupPerson(db: Database, accountId: string, email: string) {
+export async function lookupPerson(
+  db: Database,
+  accountId: string,
+  by: { email: string } | { name: string },
+) {
   const me = await requireIdentity(db, accountId);
-  const normalized = normalizeEmail(email);
+  const matches =
+    'email' in by
+      ? sql`u.email = ${normalizeEmail(by.email)}`
+      : sql`u.name <> '' and lower(u.name) = lower(${normalizeName(by.name)})`;
   const rows = await db.execute<PersonRow>(sql`
     select i.id, i.kind, i.key_version, i.box_public_key, i.sign_public_key, u.name, u.email
     from users u join identities i on i.account_id = u.id
-    where u.email = ${normalized} and u.suspended_at is null
+    where ${matches} and u.suspended_at is null
       and i.kind = 'human' and i.revoked_at is null and i.id <> ${me.id}`);
   const [person] = [...rows].map(toPerson);
   return person ?? null;
 }
 
 /**
- * Everyone `lookupPerson` could find, by name, for a person to pick from
+ * Everyone listed whom `lookupPerson` could find, by name, for a person to pick from
  * (section 7.3), and the set-up accounts that could be found once they
  * make a vault, by name and email only. Accounts still being set up from
  * an invitation or a sign-up are left out: nobody can sign in to them yet.
+ * So is anyone who chose not to be listed (`users.listed`), with a vault or
+ * without, whoever asks: only `lookupPerson` finds them.
  * Listing them is a deliberate trade-off for servers where people know
- * each other: everyone with a vault sees who else is on the server.
+ * each other: everyone with a vault sees who else is listed on the server.
  */
 export async function listPeople(db: Database, accountId: string) {
   const me = await requireIdentity(db, accountId);
   const rows = await db.execute<PersonRow>(sql`
     select i.id, i.kind, i.key_version, i.box_public_key, i.sign_public_key, u.name, u.email
     from users u join identities i on i.account_id = u.id
-    where u.suspended_at is null
+    where u.suspended_at is null and u.listed
       and i.kind = 'human' and i.revoked_at is null and i.id <> ${me.id}
     order by u.name, u.email`);
   const without = await db.execute<{ name: string; email: string }>(sql`
     select u.name, u.email from users u
-    where u.suspended_at is null and u.email_verified
+    where u.suspended_at is null and u.email_verified and u.listed
       and not exists (select 1 from identities i
                       where i.account_id = u.id and i.kind = 'human' and i.revoked_at is null)
     order by u.name, u.email`);

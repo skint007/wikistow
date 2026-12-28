@@ -92,6 +92,11 @@
       "explanation": "Vous vous connectez avec, et les messages sur votre compte y arrivent. Une nouvelle adresse fonctionne dès que vous ouvrez le lien que nous y envoyons.",
       "open": "Modifier l’e-mail"
     },
+    "listed": {
+      "name": "Me montrer dans la liste des personnes",
+      "explanation": "Si c’est désactivé, les personnes avec qui vous partagez un espace ou un dossier vous y voient toujours, et celles qui vous ont comme contact vous gardent. Un plugin que vous partagez avec tout le monde montre votre nom. Les administrateurs de ce serveur voient tous les comptes.",
+      "words": "confidentialité masquer caché privé annuaire contacts"
+    },
     "password": {
       "name": "Mot de passe",
       "explanation": "Le modifier vous déconnecte partout ailleurs. La phrase secrète de votre coffre reste la même.",
@@ -240,6 +245,10 @@
       "invalid": "Saisissez une adresse e-mail",
       "same": "C’est déjà votre e-mail",
       "sent": "Nous avons envoyé un lien à <email/>. Votre e-mail change quand vous l’ouvrez. D’ici là, continuez d’utiliser <current/>."
+    },
+    "listed": {
+      "on": "Tout le monde sur ce serveur voit votre nom et votre e-mail en choisissant avec qui partager",
+      "off": "On ne peut vous trouver qu’en saisissant votre nom complet ou votre e-mail complet"
     }
   },
   "pages": {

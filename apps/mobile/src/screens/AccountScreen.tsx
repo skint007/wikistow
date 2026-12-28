@@ -254,6 +254,7 @@ export function AccountScreen({
           name: me.account.name,
           email: me.account.email,
           avatar: me.account.avatar,
+          listed: me.account.listed,
         },
       };
       // A check made on coming back that didn't get through leaves what is

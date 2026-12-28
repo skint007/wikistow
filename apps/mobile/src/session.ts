@@ -459,6 +459,8 @@ export interface Account {
   email: string;
   /** Null when the account shows its initials. */
   avatar: string | null;
+  /** Whether the list of people shows the account; null from a server without the setting. */
+  listed: boolean | null;
 }
 
 /** What asking the server who a session is came to. */
@@ -499,6 +501,7 @@ export async function whoAmI(
         name: account.name,
         email: account.email,
         avatar: account.avatar,
+        listed: account.listed,
       },
       me,
     };

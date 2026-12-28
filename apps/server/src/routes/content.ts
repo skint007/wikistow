@@ -779,7 +779,7 @@ export function mountContentRoutes(
   routes.account(
     peopleRoutes.lookupPerson,
     async ({ body }, { principal }) => ({
-      person: await lookupPerson(db, principal.accountId, body.email).catch(toApiError),
+      person: await lookupPerson(db, principal.accountId, body).catch(toApiError),
     }),
     { rateLimit: LOOKUP_LIMIT },
   );

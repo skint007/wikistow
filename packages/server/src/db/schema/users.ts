@@ -14,7 +14,7 @@ export const USERS_NAME_UNIQUE = 'users_name_unique';
 
 /**
  * Accounts. Better Auth reads and writes the core columns; `role`,
- * `suspendedAt`, `theme` and `language` are app fields Better Auth exposes as read-only.
+ * `suspendedAt`, `theme`, `language` and `listed` are app fields Better Auth exposes as read-only.
  * Emails are stored lowercased.
  */
 export const users = pgTable(
@@ -43,6 +43,11 @@ export const users = pgTable(
      * changes nothing (`setLanguage`).
      */
     languageChosenAt: timestamptz(),
+    /**
+     * Whether the list of people shows the account to everyone else on the
+     * server (`listPeople`). Off, only its whole name or email finds it.
+     */
+    listed: boolean().notNull().default(true),
     /**
      * Space IDs in the order the person put their spaces, home space aside.
      * Listing spaces sorts by it (`listSpaces`); IDs aren't secret.

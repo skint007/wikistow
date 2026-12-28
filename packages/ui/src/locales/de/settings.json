@@ -92,6 +92,11 @@
       "explanation": "Damit meldest du dich an, und Nachrichten zu deinem Konto gehen dorthin. Eine neue Adresse gilt, sobald du den Link öffnest, den wir an sie senden.",
       "open": "E-Mail ändern"
     },
+    "listed": {
+      "name": "Mich in der Personenliste zeigen",
+      "explanation": "Wenn das aus ist, sehen dich Personen, mit denen du einen Bereich oder Ordner teilst, dort weiterhin, und wer dich als Kontakt hat, behält dich. Ein Plugin, das du mit allen teilst, zeigt deinen Namen. Die Administratoren dieses Servers sehen jedes Konto.",
+      "words": "datenschutz privat verbergen versteckt verzeichnis kontakte"
+    },
     "password": {
       "name": "Passwort",
       "explanation": "Eine Änderung meldet dich überall sonst ab. Deine Tresor-Passphrase bleibt gleich.",
@@ -240,6 +245,10 @@
       "invalid": "Gib eine E-Mail-Adresse ein",
       "same": "Das ist bereits deine E-Mail",
       "sent": "Wir haben einen Link an <email/> gesendet. Deine E-Mail ändert sich, wenn du ihn öffnest. Bis dahin verwende weiter <current/>."
+    },
+    "listed": {
+      "on": "Alle auf diesem Server sehen deinen Namen und deine E-Mail, wenn sie jemanden zum Teilen auswählen",
+      "off": "Andere finden dich nur, wenn sie deinen vollständigen Namen oder deine ganze E-Mail eingeben"
     }
   },
   "pages": {

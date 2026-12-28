@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { api } from '../../api';
 import { errorMessage } from '../../errors';
 import { Field } from './field';
+import { ListedChoice } from './listed-choice';
 import { Trans } from 'react-i18next';
 import { useT } from '../../i18n';
 import { shellText } from '../../lib/shell-text';
@@ -119,16 +120,16 @@ function DetailsForm({ token, email }: { token: string | undefined; email: strin
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const form = useForm({
-    resolver: zodResolver(AccountDetails),
-    defaultValues: { name: '', email, password: '', confirm: '' },
+    resolver: zodResolver(AccountDetails.and(z.object({ listed: z.boolean() }))),
+    defaultValues: { name: '', email, password: '', confirm: '', listed: true },
   });
   const { errors, isSubmitting } = form.formState;
 
-  const submit = form.handleSubmit(async ({ name, email: address, password }) => {
+  const submit = form.handleSubmit(async ({ name, email: address, password, listed }) => {
     setError(null);
     try {
       await api.call(accountRoutes.createAccount, {
-        body: { name, email: address, password, ...(token ? { token } : {}) },
+        body: { name, email: address, password, listed, ...(token ? { token } : {}) },
       });
       setSentTo(address);
     } catch (caught) {
@@ -181,6 +182,7 @@ function DetailsForm({ token, email }: { token: string | undefined; email: strin
         error={errors.confirm?.message}
         {...form.register('confirm')}
       />
+      <ListedChoice {...form.register('listed')} />
       {error && <FormMessage>{error}</FormMessage>}
       <Button type="submit" disabled={isSubmitting}>
         {t('accountForm.create')}

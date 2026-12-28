@@ -658,6 +658,8 @@
     "name": "Dein Name",
     "password": "Passwort",
     "repeat": "Passwort wiederholen",
+    "listed": "Mich in der Personenliste zeigen",
+    "listedNote": "Andere können dich dann zum Teilen auswählen. Wenn nicht, müssen sie deinen vollständigen Namen oder deine ganze E-Mail eingeben. Du kannst das in den Einstellungen ändern.",
     "create": "Konto erstellen",
     "passwordLong": "Verwende höchstens 256 Zeichen"
   },

@@ -92,6 +92,11 @@
       "explanation": "Du logger på med den, og e-post om kontoen din går dit. En ny adresse virker når du åpner lenken vi sender til den.",
       "open": "Endre e-post"
     },
+    "listed": {
+      "name": "Vis meg i listen over personer",
+      "explanation": "Når dette er av, ser de du deler et område eller en mappe med deg fortsatt der, og de som har deg som kontakt, beholder deg. Et programtillegg du deler med alle, viser navnet ditt. Administratorene på denne serveren ser alle kontoer.",
+      "words": "personvern skjul skjult privat katalog kontakter"
+    },
     "password": {
       "name": "Passord",
       "explanation": "Når du endrer det, blir du logget av alle andre steder. Passordfrasen til hvelvet ditt er den samme.",
@@ -240,6 +245,10 @@
       "invalid": "Skriv inn en e-postadresse",
       "same": "Det er allerede e-posten din",
       "sent": "Vi sendte en lenke til <email/>. E-posten din endres når du åpner den. Til da bruker du fortsatt <current/>."
+    },
+    "listed": {
+      "on": "Alle på denne serveren ser navnet og e-postadressen din når de velger noen å dele med",
+      "off": "Andre finner deg bare ved å skrive hele navnet eller hele e-postadressen din"
     }
   },
   "pages": {

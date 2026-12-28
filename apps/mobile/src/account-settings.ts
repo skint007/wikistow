@@ -54,6 +54,10 @@ export function accountMessage(words: Words, error: unknown): string {
 export const saveName = (api: AccountApi, name: string) =>
   api.call(accountRoutes.setName, { body: { name } }).then((saved) => saved.name);
 
+/** Shows the account in the list of people others pick from, or leaves it out. */
+export const saveListed = (api: AccountApi, listed: boolean) =>
+  api.call(accountRoutes.setListed, { body: { listed } });
+
 /** Asks for the account's address to move to `email`; nothing changes until its link is opened. */
 export const requestEmail = (api: AccountApi, email: string) =>
   api.call(accountRoutes.requestEmailChange, { body: { email: email.trim() } });

@@ -21,7 +21,7 @@ import type {
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { accessOf, type Access } from '@wikistow/client/sharing-model';
-import type { FolderId, SpaceId } from '@wikistow/contracts';
+import { accountRoutes, type FolderId, type SpaceId } from '@wikistow/contracts';
 import { isolated, shown, type Tree } from './pages';
 import { filled, type Words } from './words';
 
@@ -37,6 +37,7 @@ export type SharingLibrary = {
   lookupPeople: typeof import('@wikistow/client').lookupPeople;
   listPeople: typeof sharingOperations.listPeople;
   findPerson: typeof sharingOperations.findPerson;
+  findPersonNamed: typeof sharingOperations.findPersonNamed;
   listShares: typeof sharingOperations.listShares;
   previewShare: typeof sharingOperations.previewShare;
   shareFolder: typeof sharingOperations.shareFolder;
@@ -301,22 +302,37 @@ export function previewRows(
 /** Someone the finder lists, or the reason they can't be picked. */
 export type FinderPerson = Person & { refusal: string | null };
 
+/** Someone the server found by the whole name in `query`. */
+export type Named = { query: string; lookup: Lookup };
+
 /** What the finder offers for the text typed, as the web's `PersonFinder` lists it. */
 export type Finder = {
+  /** Whom the server found by the whole name typed, shown first. */
+  revealed: FinderPerson | null;
   people: FinderPerson[];
   withoutVault: { name: string; email: string }[];
   groups: GroupChoice[];
+  /** Groups the text matches that have this access already, so aren't offered. */
+  had: GroupChoice[];
 };
 
-/** A group of the space that can be chosen instead of a person. */
+/**
+ * A group of the space that can be chosen instead of a person. One that
+ * `has` this access already isn't offered; it is given so that its name,
+ * which is sealed, isn't sent to the server as a person's.
+ */
 export type GroupChoice = {
+  has?: boolean;
   groupId: groupOperations.Group['groupId'];
   name: string;
   people: number;
 };
 
+// As the server compares unique names: case ignored, each run of spaces one.
+const plainName = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
 const holds = (text: string | null, typed: string) =>
-  text !== null && text.toLocaleLowerCase().includes(typed);
+  text !== null && plainName(text).includes(typed);
 
 /**
  * Why `person` can't be picked here, or null if they can: never this
@@ -335,7 +351,8 @@ export function refusalOf(
 /**
  * The people and groups the finder shows for `query`: by name or email,
  * sorted by name, each with why they can't be picked, if so, and the
- * accounts without a vault, which never can be.
+ * accounts without a vault, which never can be. `named` is whom the server
+ * found by the whole name typed, shown while that is still what is typed.
  */
 export function finder(
   words: SharingWords,
@@ -344,36 +361,48 @@ export function finder(
   describe: (lookup: Lookup) => Person,
   exclude: (person: Person) => string | null,
   groups: readonly GroupChoice[],
+  named: Named | null = null,
 ): Finder {
-  const typed = query.trim().toLocaleLowerCase();
+  const typed = plainName(query);
+  const judged = (person: Person) => ({ ...person, refusal: refusalOf(words, person, exclude) });
+  const revealed = named && plainName(named.query) === typed ? describe(named.lookup) : null;
   const people = (listing?.people ?? [])
     .map(describe)
     .filter((person) => holds(person.name, typed) || holds(person.email, typed))
+    .filter((person) => person.id !== revealed?.id)
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((person) => ({ ...person, refusal: refusalOf(words, person, exclude) }));
+    .map(judged);
   const withoutVault = (listing?.withoutVault ?? []).filter(
     (account) => holds(account.name, typed) || holds(account.email, typed),
   );
+  const matching = groups.filter((group) => holds(group.name, typed));
   return {
+    revealed: revealed && judged(revealed),
     people,
     withoutVault,
-    groups: groups.filter((group) => group.name.toLocaleLowerCase().includes(typed)),
+    groups: matching.filter((group) => !group.has),
+    had: matching.filter((group) => group.has),
   };
 }
 
-/** What a submitted finder does: pick the group, look someone up, take one listed, or say why not. */
+/** What a submitted finder does: pick the group, look someone up, take one shown, or say why not. */
 export type Submitted =
   | { kind: 'none' }
   | { kind: 'group'; group: GroupChoice }
   | { kind: 'lookup'; email: string }
+  /** Ask the server who has exactly this name, to show them; `nobody` says why not. */
+  | { kind: 'named'; name: string; nobody: string }
   | { kind: 'pick'; lookup: Lookup }
   | { kind: 'say'; message: string };
 
 /**
  * What the finder's Next does with the text typed, as the web's submit: a
  * whole email picks the listed person with it, or is looked up, for
- * someone the list missed; other text picks the one person or group it
- * matches, or says why not.
+ * someone the list missed. Other text picks only a person or group shown
+ * with exactly that name, never one it is part of: "Ann Lee" may be someone
+ * who isn't listed, and not the Ann Leeson shown. The server is asked who
+ * has that name, and they are shown, to be picked in turn. What matches a
+ * group isn't sent: group names are sealed.
  */
 export function submitted(
   words: SharingWords,
@@ -384,28 +413,35 @@ export function submitted(
 ): Submitted {
   const text = query.trim();
   if (!text) return { kind: 'none' };
-  const [group] = found.groups;
-  if (!text.includes('@') && group && found.groups.length === 1 && found.people.length === 0)
-    return { kind: 'group', group };
-  if (text.includes('@')) {
+  // Shown, and picked only in the list: a second press may come before they were seen.
+  if (found.revealed) return { kind: 'none' };
+  if (accountRoutes.Email.safeParse(text).success) {
     const email = normalizeEmail(text);
     const listedOne = listing?.people.find((p) => normalizeEmail(p.email) === email);
     return listedOne ? { kind: 'pick', lookup: listedOne } : { kind: 'lookup', email: text };
   }
-  const [only, ...more] = found.people;
-  if (only?.entry && more.length === 0 && found.groups.length === 0)
-    return { kind: 'pick', lookup: only.entry };
-  return {
-    kind: 'say',
-    message:
-      only || group
-        ? words.finderPickOne
-        : found.withoutVault.length > 0
-          ? words.finderNoVault
-          : listing
-            ? words.finderNoMatch
-            : words.finderTypeEmail,
-  };
+  const typed = plainName(text);
+  const isNamed = ({ name }: { name: string }) => plainName(name) === typed;
+  const [group, ...otherGroups] = found.groups.filter(isNamed);
+  const [person, ...others] = found.people.filter(isNamed);
+  if (group && !person && otherGroups.length === 0) return { kind: 'group', group };
+  if (person?.entry && !group && others.length === 0) return { kind: 'pick', lookup: person.entry };
+  const had = found.had.find(isNamed);
+  if (had && !person && !group)
+    return { kind: 'say', message: filled(words.hasAlready, { name: named(had.name) }) };
+  if (!person && !group && found.withoutVault.some(isNamed))
+    return { kind: 'say', message: words.finderNoVault };
+  const nobody =
+    found.people.length > 0 || found.groups.length > 0
+      ? words.finderPickOne
+      : found.withoutVault.length > 0
+        ? words.finderNoVault
+        : listing
+          ? words.finderNoMatch
+          : words.finderTypeEmail;
+  if (person || found.groups.length > 0 || found.had.length > 0)
+    return { kind: 'say', message: nobody };
+  return { kind: 'named', name: text, nobody };
 }
 
 /**

@@ -1158,8 +1158,11 @@ function AccessPanel({
         review={reviewKey}
         groups={
           state?.groups
-            .filter((g) => g.name && !g.shares.some((s) => s.shareId === shareId))
-            .map((g) => groupChoice(w, g, peopleIn(g).length)) ?? []
+            .filter((g) => g.name)
+            .map((g) => ({
+              ...groupChoice(w, g, peopleIn(g).length),
+              has: g.shares.some((s) => s.shareId === shareId),
+            })) ?? []
         }
         onGroup={shareWithGroup}
         exclude={(found) =>
