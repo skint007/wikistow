@@ -61,7 +61,7 @@ export function useTreeChanges(ctx: ClientContext | null) {
     // the index is told it may have missed changes anywhere.
     searchIndexChanged(queryClient);
     keepChanged(ctx);
-    // But for a public link dialog still waiting for its first answer, which may be from before.
+    // But for a public link dialog still waiting for an answer, which may be from before.
     void dialogLinksAfresh(queryClient);
     const stop = new AbortController();
     const reloadLists = () => {
