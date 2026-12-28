@@ -666,22 +666,52 @@ describe('a draft session', () => {
     });
 
     it('saves a merge with another window’s change on top of it, landed while the person merged', async () => {
-      for (const [merged, on] of [
-        [5, sent],
+      const merges = [
+        { version: 5, at: 1, on: sent },
         // Saved into again before it went: the merge lacks some of what landed.
-        [4, R0],
-      ] as const) {
+        { version: 4, at: 1, on: R0 },
+        // Another change, made since on the draft before it.
+        { version: 9, at: 2, on: R0 },
+      ];
+      for (const { on, ...change } of merges) {
         const s = opening(null);
         type(s, 'Mine.');
         s.draft.own(sent, R0);
-        s.draft.landed(sent, 5);
+        s.draft.landed(sent, 5, 1);
         await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
         await s.draft.saveMerged(
-          { kind: 'window', version: merged, head: R0, payload: opened('Theirs.') },
+          { kind: 'window', ...change, head: R0, payload: opened('Theirs.') },
           opened('Theirs. Mine.'),
         );
         expect(s.saves.at(-1)?.basedOn).toBe(on);
       }
+    });
+
+    it('saves a later merge on its own base, not on what it took before', async () => {
+      const s = opening(null);
+      s.draft.own(sent, R0);
+      s.draft.landed(sent, 5, 1);
+      await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
+      type(s, 'Mine, saved.');
+      await s.draft.flush();
+      const mine = RevisionId.parse('r1');
+      await s.draft.saveMerged(
+        { kind: 'window', version: 9, at: 1, head: mine, payload: opened('Theirs.') },
+        opened('Theirs. Mine.'),
+      );
+      expect(s.saves.map((save) => save.basedOn)).toEqual([sent, mine]);
+    });
+
+    it('takes a change made on top of the one it opened on, both landed before it listened', async () => {
+      const last = RevisionId.parse('r-last');
+      const s = opening(5);
+      s.draft.sentBefore(
+        [recorded(sent, R0), landed(sent, 5, 1), recorded(last, sent), landed(last, 9, 2)],
+        1,
+      );
+      s.draft.noticeHead(last);
+      await vi.waitFor(() => expect(s.surface.text).toBe('As it landed.'));
+      expect(s.draft.snapshot().status).toBe('saved');
     });
 
     it('never saves over another window’s change that lands while it is open', async () => {

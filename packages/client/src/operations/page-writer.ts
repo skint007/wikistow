@@ -186,6 +186,8 @@ export type DraftWriter = {
 /** A page's draft change waiting on this device, as `DraftWriter.waitingChange` reads it. */
 export type WaitingChange = {
   version: number;
+  /** Which change it is, the same through every save into it (`QueuedPage.at`). */
+  at: number;
   head: RevisionId | null;
   payload: PagePayload;
   /** Made from a live session's document: what is kept beside it. */
@@ -598,7 +600,13 @@ export function createPageWriter({
           const entry = await queue?.entry(page.pageId);
           if (entry?.kind !== 'page') return null;
           const head = entry.basedOn ?? entry.newPage?.revisionId ?? null;
-          return { version: entry.version, head, payload: entry.payload, live: entry.live ?? null };
+          return {
+            version: entry.version,
+            at: entry.at,
+            head,
+            payload: entry.payload,
+            live: entry.live ?? null,
+          };
         },
         mergedWith(version) {
           shown = seen = version;

@@ -350,9 +350,9 @@ export class DraftSession {
   readonly #passed = new Set<RevisionId>();
   // How many saves were asked for, so one made while a draft was opened is told from none.
   #saves = 0;
-  // The last version of the page's change that landed without this view having
-  // shown it, and as which draft: a merge that took it in goes on top of that.
-  #unseen: { version: number; revisionId: RevisionId } | null = null;
+  // What landed as the draft being taken, or in conflict: which change, at
+  // which version. Read only while it is one of those (`saveMerged`).
+  #unseen: { revisionId: RevisionId; version: number; at: number | undefined } | null = null;
   // A draft that landed from here without this view's text in it, being opened to be shown.
   #taking: RevisionId | null = null;
   // Each head noticed, counted, so a queue's answer about an older one
@@ -942,11 +942,14 @@ export class DraftSession {
     for (const { kind, revisionId, basedOn } of sent) {
       if (kind === 'recorded') this.own(revisionId, basedOn);
     }
+    const opened = this.#base;
     for (const { kind, revisionId, version, at } of sent) {
       if (kind !== 'landed' || revisionId === this.#base) continue;
-      const own = version !== undefined && (openedAt === null || openedAt === at);
-      if (own && this.#behind(revisionId)) this.landed(revisionId, version);
-      else this.#passed.add(revisionId);
+      // Once that change's landing is taken, one made after it went on top of it.
+      const own = openedAt === null || openedAt === at || this.#base !== opened;
+      if (own && version !== undefined && this.#behind(revisionId)) {
+        this.landed(revisionId, version, at);
+      } else this.#passed.add(revisionId);
     }
   }
 
@@ -965,10 +968,9 @@ export class DraftSession {
   // draft before it. A view the person changed nothing in shows it. One
   // they typed in meets it as a conflict, as its next save would otherwise
   // go on top of text it lacks.
-  async #take(revisionId: RevisionId, version: number) {
+  async #take(revisionId: RevisionId, version: number, at: number | undefined) {
     // Its landing makes no head this view's own any more.
     this.#queued.delete(revisionId);
-    this.#unseen = { version, revisionId };
     if (this.#theirs) return;
     if (!this.#behind(revisionId)) {
       if (this.#lastHead === revisionId) this.noticeHead(revisionId);
@@ -980,6 +982,7 @@ export class DraftSession {
     // this device's queue it goes on this base, and counts as saved.
     const saves = this.#saves - Number(this.#saving);
     this.#taking = revisionId;
+    this.#unseen = { revisionId, version, at };
     const landed = await this.#ports.landedDraft?.(revisionId).catch(() => null);
     // Another landed on top meanwhile, which is taken in its place.
     if (this.#taking !== revisionId) return;
@@ -1023,13 +1026,13 @@ export class DraftSession {
    * `revisionId`, sent from this device's queue, landed: the next save goes
    * on top of it, as after one of this session's own, its region opened
    * afresh. `version` is the page's change's as it went: one this view never
-   * showed isn't in its text (`#take`, #1235).
+   * showed isn't in its text (`#take`, #1235). `at` says which change it was.
    */
-  landed(revisionId: RevisionId, version?: number) {
+  landed(revisionId: RevisionId, version?: number, at?: number) {
     const shown = version === undefined ? undefined : this.#ports.shown?.();
     const lacks = shown !== undefined && (shown === null || shown < version!);
     if (lacks && revisionId !== this.#base && !this.#participant && !this.#settling) {
-      return void this.#take(revisionId, version!);
+      return void this.#take(revisionId, version!, at);
     }
     this.#known.add(revisionId);
     this.#base = revisionId;
@@ -1215,9 +1218,15 @@ export class DraftSession {
       // Into that change, at the version read. Its base stays its own, and
       // the draft it stands for is this session's too.
       if (over.head) this.#known.add(over.head);
-      // It landed while the person merged: on top of that draft, which the merge holds.
+      // It landed while the person merged, and is what the conflict on screen
+      // is with: on top of that draft, which the merge holds.
       const landed = this.#unseen;
-      if (landed && landed.version <= over.version) {
+      if (
+        landed &&
+        (landed.revisionId === this.#theirs || landed.revisionId === this.#taking) &&
+        landed.at === over.at &&
+        landed.version <= over.version
+      ) {
         this.#known.add(landed.revisionId);
         this.#base = landed.revisionId;
       }
