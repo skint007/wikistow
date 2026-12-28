@@ -1401,6 +1401,90 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await opens(48)).toBe(true);
     });
 
+    /** The note of the failures: whether it can be written over, or removed, and whether it is there. */
+    function noteOf(store: KeptStore, second: PrivateIdentity) {
+      const note = keptSealer({ identity: second, installationId }).name('unread changes');
+      const { write, remove } = { ...store.items };
+      const failing = async () => {
+        throw new Error('Held by another program');
+      };
+      return {
+        there: async () => (await store.items.read(note)) !== null,
+        hold: ({ writes }: { writes: boolean }) => {
+          store.items.remove = (names) => (names.includes(note) ? failing() : remove(names));
+          store.items.write = (name, sealed) =>
+            name === note && !writes ? failing() : write(name, sealed);
+        },
+        release: () => Object.assign(store.items, { write, remove }),
+      };
+    }
+
+    for (const writes of [false, true]) {
+      it(`never takes a failure for the third after a run that may have read it, though the note is held then${writes ? ' but can be written over' : ''} (#1717)`, async () => {
+        const { store, first, second, held, change, opens } = await replaced();
+        const note = noteOf(store, second);
+        expect(await opens(0)).toBe(false);
+        expect(await opens(1)).toBe(false);
+        // It can be read this time, but there is no room to move it, and
+        // another program holds the note.
+        held.clear();
+        note.hold({ writes });
+        const { read, write } = { ...store.queue };
+        let reads = 0;
+        store.queue.read = async (name) => {
+          reads += name === change.name ? 1 : 0;
+          return read(name);
+        };
+        store.queue.write = async () => {
+          throw new Error('No room');
+        };
+        const who = { identity: second, installationId, retired: [first] };
+        await expect(
+          keptOperations.sealKeptAgain(store, { ...who, now: START + 2 * HOUR }),
+        ).rejects.toThrow();
+        note.release();
+        Object.assign(store.queue, { read, write });
+        held.add(change.name);
+        // The third only where the run between never read it.
+        expect(await opens(24)).toBe(reads === 0);
+      });
+    }
+
+    it('goes on once this device’s storage can be written again', async () => {
+      const { store, second, held, pageId, opens } = await replaced();
+      expect(await opens(0)).toBe(false);
+      expect(await opens(1)).toBe(false);
+      const items = { ...store.items };
+      const failing = async () => {
+        throw new Error('Read only');
+      };
+      Object.assign(store.items, { write: failing, remove: failing });
+      expect(await opens(24)).toBe(false);
+      held.clear();
+      expect(await opens(25)).toBe(false);
+      Object.assign(store.items, items);
+      expect(await opens(26)).toBe(true);
+      const after = await session(second, store);
+      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+
+    it('takes the note away before it reads the queue, so a run cut short leaves no count', async () => {
+      const { store, second, change, opens } = await replaced();
+      const note = noteOf(store, second);
+      expect(await opens(0)).toBe(false);
+      expect(await note.there()).toBe(true);
+      const read = store.queue.read.bind(store.queue);
+      const there: boolean[] = [];
+      store.queue.read = async (name) => {
+        if (name === change.name) there.push(await note.there());
+        return read(name);
+      };
+      expect(await opens(1)).toBe(false);
+      expect(there[0]).toBe(false);
+      // Kept again, with this run's failure.
+      expect(await note.there()).toBe(true);
+    });
+
     it('counts from the start again once a pass for either of two earlier keys read it', async () => {
       const { store, held, change, opens } = await replaced(person());
       expect(await opens(0)).toBe(false);
