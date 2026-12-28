@@ -4,6 +4,59 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.44.0 - 2026-12-28
+
+### Highlights
+
+#### Fixes
+
+- Leaving the unlock page, or locking, just after you replaced your keys on another device no longer loses changes made offline.
+- Changes made offline that went missing after you replaced your keys come back the next time you unlock online on that device. Nothing of them is sent until you choose.
+- Signing out in one tab saves what you were typing in the others first, and asks if one of them can't.
+- Signing in as someone else in one tab moves the browser's other tabs over to them too, with nothing of the first person's left on show.
+- On a server reached over plain HTTP, two open tabs no longer delete pages the other kept for offline use, or send the same changes at once.
+- Leaving the unlock page while the vault opens no longer opens a vault nothing in it can be read from.
+- If signing out fails while you set up or recover your vault, you can finish it.
+- The vault locks when idle after you replace your keys, even if an earlier save never got an answer.
+- Undo of a copy dropped between two pages can be finished by pressing it again when the first try fails halfway.
+
+### Changes
+
+#### App
+
+##### Offline changes
+
+- Tabs without Web Locks, as over plain HTTP, take turns keeping pages for offline use, so one no longer deletes what another just kept. They send changes made offline from one tab at a time, and another takes over soon after that tab closes. (#1711)
+- A space's tree shows a change queued in another tab while the tree was still loading and you had left the space. (#1698)
+- Nothing is sealed on the device with keys that were wiped meanwhile, so changes made offline, kept pages and kept marks stay as they were until the next unlock. (#1712)
+- Changes made offline that an earlier version sealed with wiped keys come back as you unlock online, stopped until you try them again or discard them. (#1725)
+- Deleting a folder made offline no longer trashes a page whose move into it had stopped. (#1725)
+- After you replace your keys, a list of kept pages that can't be read for a moment is no longer replaced by an older one, which could lose the version a change made offline was based on. (#1721)
+- A change made offline no longer stops as refused when the connection drops while your contacts are saved: it goes once you're connected. (#1722)
+
+##### Signing out, unlocking and setup
+
+- Signing out has the browser's other tabs save and lock before it counts what waits on the device. It asks about a tab that can't save or doesn't answer. (#1699)
+- An unlock whose keys were wiped meanwhile, as by choosing **Use your recovery key**, opens nothing, and a remembered unlock isn't forgotten for it. (#1692)
+- After a failed sign-out, vault setup registers the vault and asks for its passphrase, and recovery asks for the recovery key again, rather than go on with wiped keys. (#1705)
+- The idle lock starts afresh once keys are replaced, rather than wait for a save of the session before. (#1696)
+- A tab whose account changed in another tab locks and starts over as the new person's, vault setup lets go of its recovery key as another tab signs out, and the app says so if something typed wasn't saved. (#1713)
+- Vault setup is never offered again once the vault was registered, even if the server can't be reached next or the vault doesn't open. (#1714)
+
+##### Pages, copies and comments
+
+- **Undo** of a copy dropped between two pages goes on from the step that failed when it is pressed again, and works when a neighbour has moved since. (#1704)
+
+##### Phone
+
+- A request that keeps failing while the server answers others no longer takes the app offline and back many times a second. It is tried again after 30 seconds, then less often. (#1701)
+- Search, the New tab, Share and the marks for changes not sent yet no longer forget those changes when they can't be read for a moment. (#1703)
+- A lock that was still waiting when its session ended no longer stops the next session's editor from taking typing. (#1702)
+
+#### Development
+
+- A poll in an integration test waits up to 30 seconds, as in the browser tests, not 1. (#1719)
+
 ## 0.44.0-beta.1 - 2026-12-28
 
 ### Highlights
