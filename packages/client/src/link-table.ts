@@ -329,7 +329,7 @@ export async function writeLinks(payload: PagePayload, write: LinkWrite): Promis
 }
 
 // The table, in format 1, holding `pairs` of key and page ID.
-const tableOf = (pairs: Iterable<readonly [string, PageId]>) =>
+export const tableOf = (pairs: Iterable<readonly [string, PageId]>) =>
   ({
     format: 1,
     links: [...pairs].map(([key, pageId]) => ({ key, pageId })),

@@ -78,14 +78,15 @@ export function notesBeside<P extends Listed & { id: string }>(
 /**
  * What to ask again with once the person answered a question that didn't
  * name its day, pressed at `now`: `answer` on top of what was asked, or, on
- * another day by then, that day's note, asked for afresh.
+ * another day by then, that day's note, asked for afresh. Values filled in
+ * keep their day, which the form they were typed in named.
  */
 export const goOn = (
   asked: TodaysNoteAsked,
   now: Date,
   answer: TodaysNoteAsked['anyway'] = {},
 ): TodaysNoteAsked =>
-  dayTitle(now) === dayTitle(asked.now)
+  asked.asked || dayTitle(now) === dayTitle(asked.now)
     ? { ...asked, anyway: { ...asked.anyway, ...answer } }
     : { now };
 

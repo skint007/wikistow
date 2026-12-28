@@ -10,8 +10,9 @@ import { COVER_NAMESPACE, coverLeftBehind, reviseCover } from '../cover.ts';
 import { canAddPages, dayTitle, notesFor } from '../daily-notes.ts';
 import { CryptoError } from '../errors.ts';
 import { newId, PageId as PageIdSchema, RevisionId as RevisionIdSchema } from '../ids.ts';
-import { LINKS_NAMESPACE } from '../link-table.ts';
+import { LINKS_NAMESPACE, linkTableOf, tableOf } from '../link-table.ts';
 import { newPayload, type AttachmentRef, type PagePayload } from '../payload.ts';
+import { OWNER_REGION, type Region } from '../regions.ts';
 import { openAttachment } from '../revision.ts';
 import { fillTemplate, templateFields, type TemplateField } from '../templates.ts';
 import { accountSettings } from './account-settings.ts';
@@ -91,7 +92,13 @@ export type Looked =
 
 /** The template as read, its files with it, so nothing is made that can't be finished for want of them. */
 export type TemplateRead =
-  | { kind: 'read'; payload: PagePayload; files: () => Promise<Map<string, Uint8Array> | null> }
+  | {
+      kind: 'read';
+      payload: PagePayload;
+      /** The region its link table was worked out for. */
+      region: Region;
+      files: () => Promise<Map<string, Uint8Array> | null>;
+    }
   | { kind: 'gone' }
   | { kind: 'no-template'; why: 'unread' | 'newer' | 'empty' };
 
@@ -120,8 +127,16 @@ export type NewNote = {
   folderId: FolderId | null;
   day: string;
   markdown: string;
-  /** The template's extensions and files, for one made from a template. */
-  from: { payload: PagePayload; files: ReadonlyMap<string, Uint8Array> } | null;
+  /**
+   * The template's extensions and files, for one made from a template, and
+   * the pages the space was seen to list, the only ones its links may name.
+   */
+  from: {
+    payload: PagePayload;
+    region: Region;
+    files: ReadonlyMap<string, Uint8Array>;
+    pages: ReadonlySet<string>;
+  } | null;
 };
 
 export type TodaysNoteAsked = {
@@ -208,14 +223,14 @@ export function todaysNote(
           continue;
         }
         if (template.kind === 'no-template') return { ...template, day };
-        const { payload } = template;
+        const { payload, region } = template;
         const fields = templateFields(payload.markdown);
         if (fields.length > 0 && !asked) return { kind: 'fill', day, fields };
         const files = await template.files();
         if (!files) return { kind: 'no-template', day, why: 'unread' };
         const values = { title: day, me: source.me, now, asked: asked ?? {} };
         markdown = fillTemplate(payload.markdown, values);
-        from = { payload, files };
+        from = { payload, region, files, pages: new Set(tree.pages.map((page) => page.id)) };
       }
       // Stalled meanwhile, as in a frozen tab: another may have made it since.
       if (still && !(await still())) return { kind: 'unread' };
@@ -372,9 +387,15 @@ export function dailyNotesSource(
       // refused as `duplicate` if it was made after all.
       const before = unanswered.get(key);
       const ids = before ?? { pageId: newId(PageIdSchema), revisionId: newId(RevisionIdSchema) };
-      const { [COVER_NAMESPACE]: cover, [LINKS_NAMESPACE]: links } = from?.payload.extensions ?? {};
+      const cover = from?.payload.extensions[COVER_NAMESPACE];
       const covered = cover === undefined ? {} : { [COVER_NAMESPACE]: cover };
-      const linked = links === undefined ? {} : { [LINKS_NAMESPACE]: links };
+      // The template's link table, so a link still names a page renamed since,
+      // but only pages seen here: a save keeps an entry for one that isn't
+      // where it takes the table for the page's own (`writeLinks`). Each save
+      // then lets go of what the note's readers can't open.
+      const table = from ? [...linkTableOf(from.payload)] : [];
+      const seenHere = table.filter(([, id]) => from?.pages.has(id));
+      const linked = seenHere.length === 0 ? {} : { [LINKS_NAMESPACE]: tableOf(seenHere) };
       const files = from?.payload.attachments ?? [];
       // Its files need the page, so it is made without them first.
       const bare =
@@ -419,24 +440,15 @@ export function dailyNotesSource(
           text = text.replaceAll(id, ref.id);
         }
         const own = JSON.parse(text) as { markdown: string; covered: PagePayload['extensions'] };
-        // The template's link table went into the first draft, which kept only
-        // what everyone who opens this page can open: its table goes on, never
-        // the template's again, which this save would take for the page's own.
-        // Waiting on this device it isn't worked out yet, and is as it is sent.
-        const first =
-          version === null
-            ? await openRevisionOf(ctx, page, 'draft', revisionId).catch(() => null)
-            : null;
-        const table =
-          first?.opened.kind === 'current' && first.opened.payload.extensions[LINKS_NAMESPACE];
         const payload = newPayload({
           title: day,
           markdown: own.markdown,
-          extensions: { ...(table && { [LINKS_NAMESPACE]: table }), ...own.covered },
+          extensions: { ...linked, ...own.covered },
         });
         await writer.draft(page, { seen: version }).save({
           basedOn: revisionId,
           payload: { ...payload, attachments: attached },
+          tableRegion: from.region,
           asBased: true,
         });
         return { pageId, filesLeft: false };
@@ -506,7 +518,7 @@ async function readTemplate(
       const blob = (await queue?.blob(ref.blobHash)) ?? (await downloadBlob(ctx, ref.blobHash));
       return openAttachment({ target, ref, blob });
     });
-    return { kind: 'read', payload, files };
+    return { kind: 'read', payload, region: change.region ?? OWNER_REGION, files };
   }
   try {
     let info: Awaited<ReturnType<typeof loadPage>> | null = null;
@@ -522,11 +534,11 @@ async function readTemplate(
     const head = heads.draftHead ?? heads.publishedHead;
     if (!head) return { kind: 'no-template', why: 'empty' };
     const audience = heads.draftHead ? 'draft' : 'published';
-    const { opened } = await openRevisionOf(ctx, page, audience, head);
+    const { opened, region } = await openRevisionOf(ctx, page, audience, head);
     if (opened.kind !== 'current') return { kind: 'no-template', why: 'newer' };
     const { payload } = opened;
     const files = readAll(payload, (ref) => readAttachment(ctx, page, audience, ref));
-    return { kind: 'read', payload, files };
+    return { kind: 'read', payload, region, files };
   } catch (error) {
     if (cantRead(error)) return { kind: 'no-template', why: 'unread' };
     throw error;

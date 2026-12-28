@@ -286,15 +286,24 @@ describe('today’s note offline', () => {
     expect(opened(await opens.press({ anyway: { unsure: true } })).made).toBe(true);
   });
 
-  it('is copied from a template this device keeps, with its files', async () => {
-    const { who, device, choose, page, spaceId } = await person();
+  it('is copied from a template this device keeps, with its files and links', async () => {
+    const { who, device, choose, page, folderId, spaceId } = await person();
+    // In the folder, so whoever opens the note can open it.
+    const plan = await page('Plan', '', folderId);
+    const gone = await page('Diary');
     const template = await page('{{date}}');
     const file = { name: 'sun.png', mediaType: 'image/png', bytes: utf8('sun') };
     const ref = await pages.uploadAttachment(who.ctx, template, file);
     await pages.editDraft(who.ctx, template, {
-      markdown: `{{Mood}} ![sun](attachment:${ref.id})`,
+      markdown: `{{Mood}} ![sun](attachment:${ref.id}) [[Plan]] [[Diary]]`,
       attachments: [ref],
     });
+    // Renamed since, so only the template's table says which page it is.
+    await pages.editDraft(who.ctx, plan, { title: 'Roadmap' });
+    await pages.deleteNode(who.ctx, { spaceId, nodeId: gone.pageId });
+    const friend = await personWithVault(t);
+    const people = [await invite(who, friend, 'reader')];
+    await shareFolder(who.ctx, { spaceId, rootId: folderId, people });
     const { ctx, net, press, keep } = await device();
     await choose(ctx, template);
     await keep();
@@ -308,7 +317,9 @@ describe('today’s note offline', () => {
     const { payload } = await draftOf(who.ctx, at);
     const [copied] = payload.attachments;
     if (!copied) throw new Error('No file');
-    expect(payload.markdown).toBe(`Good ![sun](attachment:${copied.id})`);
+    expect(payload.markdown).toMatch(`Good ![sun](attachment:${copied.id}) `);
+    expect([...linkTableOf(payload).values()]).toContain(plan.pageId);
+    expect(JSON.stringify(payload.extensions)).not.toContain(gone.pageId);
     expect(await pages.readAttachment(who.ctx, at, 'draft', copied)).toEqual(file.bytes);
   });
 

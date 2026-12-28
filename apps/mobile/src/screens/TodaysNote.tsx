@@ -186,6 +186,8 @@ export function TodaysNoteQuestion({
       {today.problem && <Problem>{today.problem}</Problem>}
       {question.kind === 'set-up' && (
         <DailyNotesForm
+          // Afresh for each reason: one may follow another, its choice gone too.
+          key={question.why}
           tools={tools}
           templateGone={question.why === 'template-gone'}
           submit={words.daily.saveAndOpen}

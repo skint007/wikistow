@@ -12,6 +12,7 @@ import {
   inTurn,
   newPayload,
   notesBeside,
+  OWNER_REGION,
   PageId,
   SpaceId,
   todaysNote,
@@ -81,7 +82,12 @@ function space(pages: DailyPage[] = [], over: Partial<DailyNotesSource> = {}) {
 
 const reads = (markdown: string): DailyNotesSource['template'] => {
   const payload = newPayload({ title: '{{date}}', markdown });
-  return async () => ({ kind: 'read', payload, files: async () => new Map() });
+  return async () => ({
+    kind: 'read',
+    payload,
+    region: OWNER_REGION,
+    files: async () => new Map(),
+  });
 };
 
 describe('the day of a note', () => {
@@ -219,7 +225,7 @@ describe('where it can’t be told whether today’s note is there', () => {
 });
 
 describe('an answer', () => {
-  const asked = { now, asked: { mood: 'good' }, anyway: { unsure: true } };
+  const asked = { now, anyway: { unsure: true } };
 
   it('goes on with what was asked, and on another day by then asks for that day’s afresh', () => {
     const later = new Date(2026, 11, 27, 23, 59);
@@ -229,6 +235,9 @@ describe('an answer', () => {
     });
     const next = new Date(2026, 11, 28, 0, 1);
     expect(goOn(asked, next, { empty: true })).toEqual({ now: next });
+    // Values typed into a form that named its day aren't lost, nor given to another day.
+    const typed = { ...asked, asked: { mood: 'good' } };
+    expect(goOn(typed, next)).toEqual(typed);
   });
 });
 
@@ -329,7 +338,12 @@ describe('a template', () => {
   it('whose files can’t be read makes nothing until told to go without it', async () => {
     const payload = newPayload({ title: 'T', markdown: 'Hi' });
     const { source, state } = space([], {
-      template: async () => ({ kind: 'read', payload, files: async () => null }),
+      template: async () => ({
+        kind: 'read',
+        payload,
+        region: OWNER_REGION,
+        files: async () => null,
+      }),
     });
     state.choice = { spaceId, folderId, template };
     expect(await todaysNote(source, { now })).toMatchObject({ kind: 'no-template', why: 'unread' });

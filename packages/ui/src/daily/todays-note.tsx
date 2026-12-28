@@ -226,6 +226,8 @@ export function Ask({
             }
           />
           <DailyNotesForm
+            // Afresh for each reason: one may follow another, its choice gone too.
+            key={question.why}
             ctx={ctx}
             templateGone={question.why === 'template-gone'}
             submit={t('daily.setUp.save')}
