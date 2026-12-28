@@ -37,7 +37,8 @@ export function useConfirmSession() {
     void confirmSession(ctx)
       .then(async (outcome) => {
         if (outcome === 'confirmed' && byOwnOnly)
-          void queryClient.invalidateQueries({ queryKey: [PLAIN, 'tree'] });
+          for (const kind of ['tree', 'trash'])
+            void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
         // As an idle lock: nobody is asked, and an edit that can't be saved keeps it open.
         if (outcome !== 'confirmed') {
           // Keys replaced elsewhere keep a remembered unlock: the unlock page

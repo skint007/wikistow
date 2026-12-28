@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 for (const outdated of [true, false]) {
-  it(`loads the trees again if others’ pages waited for it (${outdated}) (#1560)`, async () => {
+  it(`loads the trees and Trash again if others’ pages waited for it (${outdated}) (#1560)`, async () => {
     const trust = new TrustStore(InstallationId.parse('test'));
     if (outdated) trust.goByOwn([]);
     const ctx = {
@@ -50,34 +50,36 @@ for (const outdated of [true, false]) {
       confirmed = true;
       return 'confirmed';
     };
-    const loads: boolean[] = [];
-    function Tree() {
+    const loads: string[] = [];
+    const titled = (kind: string) => ({
+      queryKey: [PLAIN, kind],
+      queryFn: () => {
+        loads.push(`${kind} ${ctx.trust.byOwnOnly ? 'waiting' : 'confirmed'}`);
+        return 'Recipes';
+      },
+      staleTime: Infinity,
+    });
+    function Shown() {
       useConfirmSession();
-      useQuery({
-        queryKey: [PLAIN, 'tree', 'home'],
-        queryFn: () => {
-          loads.push(ctx.trust.byOwnOnly);
-          return ctx.trust.byOwnOnly ? 'Untitled' : 'Recipes';
-        },
-        staleTime: Infinity,
-      });
+      useQuery(titled('tree'));
+      useQuery(titled('trash'));
       return null;
     }
     const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     // Loaded before the connection was back.
-    queries.setQueryData([PLAIN, 'tree', 'home'], 'Untitled');
+    for (const kind of ['tree', 'trash']) queries.setQueryData([PLAIN, kind], 'Untitled');
     vaultStore.unlock(ctx, vault);
     const root = createRoot(document.createElement('div'));
     unmount = () => act(() => root.unmount());
     await act(async () =>
       root.render(
         <QueryClientProvider client={queries}>
-          <Tree />
+          <Shown />
         </QueryClientProvider>,
       ),
     );
     await expect.poll(() => confirmed).toBe(true);
     await act(async () => {});
-    expect(loads).toEqual(outdated ? [false] : []);
+    expect(loads).toEqual(outdated ? ['tree confirmed', 'trash confirmed'] : []);
   });
 }
