@@ -2035,6 +2035,21 @@
     "tags": "Tags",
     "searchTag": "{{query}} suchen"
   },
+  "favourites": {
+    "title": "Favoriten",
+    "add": "Zu Favoriten hinzufügen",
+    "remove": "Aus Favoriten entfernen",
+    "moved": "{{name}} ist jetzt {{place}} von {{count}} in den Favoriten.",
+    "full": "Du hast schon {{count}} Favoriten, mehr gehen nicht. Entferne zuerst einen.",
+    "shared": "Mit dir geteilt"
+  },
+  "recent": {
+    "title": "Zuletzt geöffnet",
+    "clear": "Leeren",
+    "clearLabel": "Zuletzt geöffnete Seiten leeren",
+    "showAll": "Alle {{count}} anzeigen",
+    "showFewer": "Weniger anzeigen"
+  },
   "searchChips": {
     "filters": "Filter",
     "allSpaces": "Alle Bereiche",

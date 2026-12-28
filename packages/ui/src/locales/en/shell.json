@@ -235,6 +235,20 @@
     "actionsFor": "Actions for {{name}}",
     "loading": "Loading…"
   },
+  "favourites": {
+    "title": "Favourites",
+    "add": "Add to favourites",
+    "remove": "Remove from favourites",
+    "moved": "{{name}} is now {{place}} of {{count}} in Favourites.",
+    "full": "You have {{count}} favourites already, the most there can be. Remove one first."
+  },
+  "recent": {
+    "title": "Recent",
+    "clear": "Clear",
+    "clearLabel": "Clear recent pages",
+    "showAll": "Show all {{count}}",
+    "showFewer": "Show fewer"
+  },
   "spaceHeader": {
     "exportSpace": "Export space…",
     "shareSpace": "Share space…",
@@ -272,6 +286,7 @@
     "commands_other": "{{count}} commands",
     "byMeaning": "By meaning",
     "resultsLabel": "Results",
+    "keptLabel": "Favourites and recent pages",
     "runCommand": "Run a command",
     "searchPages": "Search pages",
     "updating": "Updating",

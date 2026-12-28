@@ -38,7 +38,9 @@ export type Glyph =
   | 'list'
   | 'search'
   | 'puzzle'
-  | 'panel-right';
+  | 'panel-right'
+  | 'star'
+  | 'star-off';
 
 export type PageAction = {
   /** Unique on the page; its testID is `page-<id>`. */
@@ -96,6 +98,8 @@ export const ORDER = {
   assistant: 95,
   contents: 100,
   find: 105,
+  // Add to or Remove from favourites, after Find, as the web's menu has it (#1733).
+  star: 107,
   discard: 110,
   rename: 120,
   move: 130,

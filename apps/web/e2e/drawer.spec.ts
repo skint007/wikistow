@@ -145,7 +145,7 @@ test('on a phone, a plugin’s rail opening a space keeps the drawer open for it
   await page.goForward();
   await expect(page).toHaveURL(new RegExp(`/s/${garden}/?$`));
   await page.getByRole('button', { name: 'Open navigation' }).click();
-  await drawer.getByRole('button', { name: 'Soup' }).click();
+  await drawer.getByRole('button', { name: 'Soup', exact: true }).click();
   await expect(drawer).toBeHidden();
   await expect(page.locator('#page-title')).toHaveValue('Bean soup');
 });

@@ -20,6 +20,7 @@ import {
   spaceTree,
   type SpaceTree,
 } from '../src/space-tree.ts';
+import { carryAsked, noteAsked, servedTree } from '../src/space-refusals.ts';
 import { recheckOnNarrowing, titled, untitledTree } from '../src/trust-checked.ts';
 
 const SPACE = SpaceId.parse('garden-space');
@@ -78,9 +79,24 @@ async function tabs() {
   // What the phone trusts, which nothing narrows here.
   const trust = () => ({ narrowed: 3, subscribe: () => () => {} });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Noted with when the server gave it, as the Pages tab's tree is (`treeOptions`).
+  const options = titled(
+    trust,
+    async () => {
+      const loaded = await spaceTree(tools, SPACE, true);
+      noteAsked(loaded, 1);
+      return loaded;
+    },
+    untitledTree,
+  );
   const tree = new QueryObserver(queries, {
     queryKey: ['tree', SPACE],
-    ...titled(trust, () => spaceTree(tools, SPACE, true), untitledTree),
+    ...options,
+    structuralSharing: (before: unknown, next: unknown) => {
+      const kept = options.structuralSharing(before, next);
+      carryAsked(next, kept);
+      return kept as SpaceTree;
+    },
   });
   cleanups.push(
     tree.subscribe(() => {}),
@@ -104,11 +120,12 @@ async function tabs() {
         parentId: FOLDER,
       }),
     page: () => tree.getCurrentResult().data?.pages[0],
+    served: () => servedTree(tree.getCurrentResult().data!),
   };
 }
 
 it('shows a page moved offline where it went, once the queue reads again', async () => {
-  const { queue, server, settled, reload, move, page } = await tabs();
+  const { queue, server, settled, reload, move, page, served } = await tabs();
   await move();
   queue.fails = true;
   reload();
@@ -125,6 +142,8 @@ it('shows a page moved offline where it went, once the queue reads again', async
   expect(page()?.title).toBe('Title of beans');
   await vi.advanceTimersByTimeAsync(60_000);
   expect(server.loads).toBe(loads);
+  // With the changes laid over it, it is the server's still (#1733).
+  expect(served()).toBe(true);
 });
 
 it('lays them over the tree the editor read for its links, unless it asks for another meanwhile', async () => {

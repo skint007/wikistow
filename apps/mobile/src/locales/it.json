@@ -2035,6 +2035,21 @@
     "tags": "Tag",
     "searchTag": "Cerca {{query}}"
   },
+  "favourites": {
+    "title": "Preferiti",
+    "add": "Aggiungi ai preferiti",
+    "remove": "Rimuovi dai preferiti",
+    "moved": "{{name}} è ora in posizione {{place}} di {{count}} nei preferiti.",
+    "full": "Hai già {{count}} preferiti, il massimo possibile. Prima rimuovine uno.",
+    "shared": "Condivisi con te"
+  },
+  "recent": {
+    "title": "Recenti",
+    "clear": "Cancella",
+    "clearLabel": "Cancella le pagine recenti",
+    "showAll": "Mostra tutte e {{count}}",
+    "showFewer": "Mostra meno"
+  },
   "searchChips": {
     "filters": "Filtri",
     "allSpaces": "Tutti gli spazi",

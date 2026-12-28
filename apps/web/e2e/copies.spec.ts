@@ -79,7 +79,10 @@ test('copying and moving pages and folders between spaces', async ({ page: owner
     await openFolder(owner, 'Garden');
     await owner.getByRole('treeitem', { name: 'Plan' }).click();
     await expect(owner.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
-    await owner.getByRole('link', { name: 'Seeds' }).click();
+    await owner
+      .locator('[data-region="page.content"]')
+      .getByRole('link', { name: 'Seeds' })
+      .click();
     await expect(owner.getByRole('heading', { name: 'Seeds', level: 1 })).toBeVisible();
     await expect(owner.getByText('Sow thinly, and water well.')).toBeVisible();
     await expect(owner).toHaveURL(new RegExp(`/s/${work}/p/`));
@@ -159,7 +162,10 @@ test('copying and moving pages and folders between spaces', async ({ page: owner
     await openSpace(owner, 'Family');
     await openFolder(owner, 'Errands');
     await owner.getByRole('treeitem', { name: 'List' }).click();
-    await owner.getByRole('link', { name: 'Shopping' }).click();
+    await owner
+      .locator('[data-region="page.content"]')
+      .getByRole('link', { name: 'Shopping' })
+      .click();
     await expect(owner).toHaveURL(new RegExp(`${newAddress}$`));
     await expect(owner.getByText('Buy more beans.')).toBeVisible();
     // Opened by a link to where it is now, it doesn't say it moved.

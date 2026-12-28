@@ -235,6 +235,20 @@
     "actionsFor": "Aktionen für {{name}}",
     "loading": "Wird geladen…"
   },
+  "favourites": {
+    "title": "Favoriten",
+    "add": "Zu Favoriten hinzufügen",
+    "remove": "Aus Favoriten entfernen",
+    "moved": "{{name}} ist jetzt {{place}} von {{count}} in den Favoriten.",
+    "full": "Du hast schon {{count}} Favoriten, mehr gehen nicht. Entferne zuerst einen."
+  },
+  "recent": {
+    "title": "Zuletzt geöffnet",
+    "clear": "Leeren",
+    "clearLabel": "Zuletzt geöffnete Seiten leeren",
+    "showAll": "Alle {{count}} anzeigen",
+    "showFewer": "Weniger anzeigen"
+  },
   "spaceHeader": {
     "exportSpace": "Bereich exportieren…",
     "shareSpace": "Bereich teilen…",
@@ -272,6 +286,7 @@
     "commands_other": "{{count}} Befehle",
     "byMeaning": "Nach Bedeutung",
     "resultsLabel": "Ergebnisse",
+    "keptLabel": "Favoriten und zuletzt geöffnete Seiten",
     "runCommand": "Befehl ausführen",
     "searchPages": "Seiten durchsuchen",
     "updating": "Wird aktualisiert",

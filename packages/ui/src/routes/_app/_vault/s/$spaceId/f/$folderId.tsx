@@ -2,9 +2,11 @@ import { FolderId } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { usePaletteEntries } from '../../../../../../commands/palette-entries';
 import { treeQuery } from '../../../../../../data/queries';
 import { FolderCard, FolderView } from '../../../../../../folder/folder-view';
 import { Replaceable } from '../../../../../../plugins/places';
+import { starEntry, useFavourites } from '../../../../../../shell/favourites';
 import { useArrivedMoved, useOldAddress } from '../../../../../../shell/old-address';
 import { useClient } from '../../../../../../vault/store';
 
@@ -30,6 +32,10 @@ function FolderRoute() {
     : error instanceof ApiError && error.code === 'not-found';
   const following = useOldAddress({ spaceId, nodeId: folderId }, gone);
   const movedHere = useArrivedMoved();
+  const { action } = useFavourites();
+  usePaletteEntries(
+    tree && !gone ? [starEntry(action({ kind: 'folder', id: folderId, spaceId }))] : [],
+  );
   if (following) return <FolderCard>{null}</FolderCard>;
   return (
     <Replaceable name="folder.view" inputs={{ spaceId, folderId }} stamp={dataUpdatedAt}>

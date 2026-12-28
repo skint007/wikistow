@@ -15,6 +15,8 @@ const EXTRA_SYMBOLS: Readonly<Record<string, SymbolName>> = {
   members: 'person.2',
   trash: 'trash',
   'open-folder': 'folder',
+  star: 'star',
+  unstar: 'star.slash',
   look: 'paintpalette',
   moveInto: 'arrow.right.square',
   copyInto: 'plus.square.on.square',

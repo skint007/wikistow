@@ -407,7 +407,7 @@ test('a page renamed offline waits on this device and publishes once back online
 
   await test.step('rename it from the sidebar', async () => {
     await tree.getByRole('treeitem', { name: /^Bread/ }).hover();
-    await page.getByRole('button', { name: 'Actions for Bread' }).click();
+    await page.getByRole('tree').getByRole('button', { name: 'Actions for Bread' }).click();
     await page.getByRole('menuitem', { name: 'Rename…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Rename “Bread”' });
     await expect(dialog).toContainText('Renaming publishes the page');

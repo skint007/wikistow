@@ -235,6 +235,20 @@
     "actionsFor": "Handlinger for {{name}}",
     "loading": "Laster inn…"
   },
+  "favourites": {
+    "title": "Favoritter",
+    "add": "Legg til i favoritter",
+    "remove": "Fjern fra favoritter",
+    "moved": "{{name}} er nå nummer {{place}} av {{count}} i favorittene.",
+    "full": "Du har allerede {{count}} favoritter, som er det meste du kan ha. Fjern en først."
+  },
+  "recent": {
+    "title": "Nylige",
+    "clear": "Tøm",
+    "clearLabel": "Tøm nylige sider",
+    "showAll": "Vis alle {{count}}",
+    "showFewer": "Vis færre"
+  },
   "spaceHeader": {
     "exportSpace": "Eksporter område…",
     "shareSpace": "Del område…",
@@ -272,6 +286,7 @@
     "commands_other": "{{count}} kommandoer",
     "byMeaning": "Etter betydning",
     "resultsLabel": "Resultater",
+    "keptLabel": "Favoritter og nylige sider",
     "runCommand": "Kjør en kommando",
     "searchPages": "Søk i sider",
     "updating": "Oppdaterer",

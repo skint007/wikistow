@@ -60,17 +60,23 @@ const orderingActions = (ordering: Ordering | null) => [
   action(shellText('treeMenu.moveDown'), 'reorder', ordering?.onMoveDown),
 ];
 
+/** Add to favourites, or Remove from favourites (`useFavourites`): anyone's to do, offline too (#1733). */
+type Star = { label: string; toggle: () => Promise<void> };
+const starAction = ({ label, toggle }: Star) => action(label, 'open', () => void toggle());
+
 /**
- * A folder's actions: for everyone, Open and Export; for editors, what they
+ * A folder's actions: for everyone, Open, its star and Export; for editors, what they
  * can do there; Import for those who can publish there too.
  */
 export function folderActions({
   onOpen,
+  star,
   editing,
   onExport,
   onImport,
 }: {
   onOpen: () => void;
+  star: Star;
   editing: {
     onNewPage: () => void;
     onNewFromTemplate: () => void;
@@ -94,6 +100,7 @@ export function folderActions({
   const sort = action(shellText('treeMenu.sortByName'), 'sort', editing?.onSortByName);
   return [
     action(shellText('treeMenu.open'), 'open', onOpen),
+    starAction(star),
     action(shellText('treeMenu.newPage'), 'new-page', editing?.onNewPage),
     action(shellText('treeMenu.newFromTemplate'), 'server', editing?.onNewFromTemplate),
     action(shellText('treeMenu.newFolder'), 'new-folder', editing?.onNewFolder),
@@ -275,6 +282,7 @@ export function FolderMenuItems({
 
 type PageMenuProps = {
   pageId: PageId;
+  star: Star;
   deleter: boolean;
   /** Move up and Move down where its person can put it in order (#400). */
   ordering: Ordering | null;
@@ -285,10 +293,11 @@ type PageMenuProps = {
 /**
  * A page's actions in either kind of menu. The tree doesn't say what the
  * person can do with a page, so opening the menu loads the page's info
- * first, and offers only Open until it has.
+ * first, and offers only Open and its star until it has.
  */
 function PageItems({
   pageId,
+  star,
   deleter,
   ordering,
   onOpen,
@@ -303,6 +312,7 @@ function PageItems({
   return (
     <>
       <Item onSelect={onOpen}>{t('treeMenu.open')}</Item>
+      <Item onSelect={() => void star.toggle()}>{star.label}</Item>
       {info ? (
         <Items
           actions={pageActions(info, deleter, ordering, onAction)}

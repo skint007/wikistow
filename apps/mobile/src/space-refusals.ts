@@ -87,6 +87,9 @@ export function noteAsked(answer: unknown, asked: number): void {
   if (typeof answer === 'object' && answer !== null) askedOf.set(answer, asked);
 }
 
+/** Whether the server gave `tree`, or one the same: not what's kept, which lacks pages. */
+export const servedTree = (tree: object): boolean => askedOf.has(tree);
+
 /** `kept`, what React Query keeps for a tree it was given as `next`, came from `next`'s read. */
 export function carryAsked(next: unknown, kept: unknown): void {
   if (typeof next !== 'object' || next === null) return;

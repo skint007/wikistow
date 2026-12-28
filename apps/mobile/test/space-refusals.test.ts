@@ -11,6 +11,7 @@ import {
   noteSpaceRefused,
   noteSpaceServed,
   onSpaceRefusals,
+  servedTree,
   spaceDrops,
   spaceRefused,
   spaceRefusalCount,
@@ -160,4 +161,11 @@ describe('the space’s tree query', () => {
     expect(spaceRefused(ctx, 's')).toBe(true);
     stop();
   });
+});
+
+it('tells a tree the server gave from what is kept, through what React Query keeps of it', () => {
+  const [served, kept, stored] = [{ pages: [1] }, { pages: [] }, { pages: [1] }];
+  noteAsked(served, tick());
+  carryAsked(served, stored);
+  expect([served, stored, kept].map(servedTree)).toEqual([true, true, false]);
 });
