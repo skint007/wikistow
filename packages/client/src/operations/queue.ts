@@ -3113,6 +3113,10 @@ export class OfflineQueue {
           continue;
         }
         if (parent) continue;
+        // Nor one that took a folder's place while its entry is there still,
+        // as an app killed between the two leaves it (`#madeBefore`): that
+        // entry may hold a newer name, and goes into this first (#1726).
+        if (entry.kind === 'rename' && folders.has(entry.id)) continue;
         // A delete waits while a change to the same item waits for the
         // person, as its draft goes first, and a publish while the page's draft does.
         const held = entries.some((other) => other.id === entry.id && other.failure);
