@@ -19,6 +19,9 @@ let state: VaultState = { status: 'locked' };
 // Keys opened or made on this device but not (yet) the open vault: setup
 // before the recovery key is confirmed, recovery before the new passphrase.
 let staged: UnlockedVault | null = null;
+// Counts what keys still on their way are no longer wanted after: a lock, a
+// vault opened, or the page that asked for them left (`stageLater`).
+let dropped = 0;
 const listeners = new Set<() => void>();
 // Each URL made for decrypted bytes, and its bytes, so they can be copied without fetching it.
 const blobUrls = new Map<string, Blob>();
@@ -148,6 +151,20 @@ export const vaultStore = {
     staged = vault;
     return vault;
   },
+  /**
+   * For a page about to open or make keys, which takes a while: what stages
+   * them as they come, and answers whether it did. Where the vault locked or
+   * opened meanwhile, or the page was left, they are zeroed instead, and
+   * what another page staged since stays (#1708).
+   */
+  stageLater(): (vault: UnlockedVault) => boolean {
+    const started = dropped;
+    return (vault) => {
+      if (dropped === started) vaultStore.stage(vault);
+      else zeroVault(vault);
+      return dropped === started;
+    };
+  },
   /** Whether `vault` is still the one staged: once dropped or replaced, its keys are zeroed. */
   isStaged: (vault: UnlockedVault) => staged === vault,
   /**
@@ -156,6 +173,7 @@ export const vaultStore = {
    */
   dropStaged(only?: UnlockedVault) {
     if (only && staged !== only) return;
+    if (!only) dropped += 1;
     if (staged) zeroVault(staged);
     staged = null;
   },

@@ -43,12 +43,19 @@ const pages = vi.hoisted(() => ({
   keep: vi.fn(async () => {}),
   /** Before an unlock's session starts, as while the server answers. */
   beforeSession: async () => {},
+  /** The wrapper an unlock opens: by default the one kept, as offline. */
+  served: async (): Promise<object> => ({ wrapper: { format: 1 }, version: 1, keptAt: 1 }),
+  /** Before keys come back, opened or made. */
+  beforeKeys: vi.fn(async () => {}),
+  /** The keys that came back, in that order. */
+  keys: [] as UnlockedVault[],
 }));
 // The person's vault, opened with any key, and a session that asks no server.
 vi.mock('@wikistow/client', async (original) => {
   const client = await original<typeof import('@wikistow/client')>();
-  const vault = (accountId = SAM) =>
-    ({
+  const vault = async (accountId = SAM) => {
+    await pages.beforeKeys();
+    const keys = {
       accountId,
       vaultKey: new Uint8Array(32).fill(1),
       identity: {
@@ -63,10 +70,13 @@ vi.mock('@wikistow/client', async (original) => {
         signSecretKey: new Uint8Array(32),
       },
       retired: [],
-    }) as unknown as UnlockedVault;
+    } as unknown as UnlockedVault;
+    pages.keys.push(keys);
+    return keys;
+  };
   return {
     ...client,
-    vaultWrapper: async () => ({ wrapper: { format: 1 }, version: 1, keptAt: 1 }),
+    vaultWrapper: () => pages.served(),
     inlineVaultCrypto: { ...client.inlineVaultCrypto, unlock: async () => vault() },
     openSession: async () => {
       await pages.beforeSession();
@@ -78,7 +88,7 @@ vi.mock('@wikistow/client', async (original) => {
     // The pages' steps, whatever is typed in them.
     confirmNewPassphrase: async () => ({ value: 'a passphrase' }),
     prepareVault: async ({ accountId }: { accountId: string }) => ({
-      vault: vault(accountId),
+      vault: await vault(accountId),
       recoveryKey: 'AAAA',
     }),
     recoveryGroups: () => ['AAAA'],
@@ -97,11 +107,12 @@ vi.mock('@wikistow/client', async (original) => {
     },
   };
 });
+const client = await import('@wikistow/client');
 const { meQuery } = await import('../src/api.ts');
 const { ReauthProvider } = await import('../src/auth/reauth.tsx');
 const { connection } = await import('../src/data/connection.ts');
 const { openUnlessSigningOut } = await import('../src/auth/signing-out.ts');
-const { forgetKept, keptMe, meKeeper } = await import('../src/data/kept-store.ts');
+const { forgetKept, keptMe, keptStore, meKeeper } = await import('../src/data/kept-store.ts');
 const { signedInAs } = await import('../src/vault/account-switch.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
@@ -119,6 +130,9 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
   vaultStore.lock();
   pages.beforeSession = async () => {};
+  pages.served = async () => ({ wrapper: { format: 1 }, version: 1, keptAt: 1 });
+  pages.beforeKeys.mockReset();
+  pages.keys = [];
   pages.register.mockClear();
   pages.keep.mockClear();
   pages.rewrapped = [];
@@ -335,6 +349,84 @@ it('keeps a remembered unlock whose keys were wiped as its session started (#167
   expect(noLongerOpens(refused)).toBe(false);
 });
 
+const wiped = ({ vaultKey }: UnlockedVault) => vaultKey.every((byte) => byte === 0);
+
+it('leaves the keys of the next unlock alone when a lock overtook it (#1694)', async () => {
+  const opens: (() => void)[] = [];
+  const opening = () => new Promise<void>((resolve) => opens.push(resolve));
+  pages.beforeKeys.mockImplementation(opening);
+  const first = unlock().catch(vaultMessage);
+  await expect.poll(() => opens.length).toBe(1);
+  vaultStore.lock();
+  let start: () => void = () => {};
+  const waiting = vi.fn(() => new Promise<void>((resolve) => (start = resolve)));
+  pages.beforeSession = waiting;
+  const second = unlock();
+  await expect.poll(() => opens.length).toBe(2);
+  // The second has staged its keys as the first's come.
+  opens[1]!();
+  await expect.poll(() => waiting.mock.calls.length).toBe(1);
+  opens[0]!();
+  expect(await first).toContain('locked');
+  start();
+  const opened = await second;
+  expect(vaultStore.get()).toMatchObject({ status: 'unlocked', vault: opened });
+  expect(wiped(opened)).toBe(false);
+  // The first's own keys, which came last.
+  expect(wiped(pages.keys[1]!)).toBe(true);
+});
+
+it('leaves no keys in memory when the session doesn’t start (#1695)', async () => {
+  pages.beforeSession = async () => {
+    throw new Error('No session');
+  };
+  expect(await unlock().catch(vaultMessage)).toContain('No session');
+  expect(vaultStore.get().status).toBe('locked');
+  expect(pages.keys.map(wiped)).toEqual([true]);
+});
+
+/** Sam's vault as the server serves it, so an unlock keeps it. */
+const SERVED = { wrapper: { format: 1, accountId: SAM }, version: 1, keptAt: null };
+const signedInElsewhere = async () => {
+  const keep = await meKeeper();
+  await keep({ ...ME, account: { ...ME.account, id: ALEX, name: 'Alex' } });
+};
+const anchorKept = async () =>
+  (await client.keptUnlock((await keptStore()).store).anchor())?.anchor.id ?? null;
+
+it.each(['the wrapper', 'the keys', 'the session'])(
+  'keeps nothing over the next person’s when they sign in before it has %s (#1723)',
+  async (late) => {
+    await mount();
+    // In another tab, which this one hasn't heard.
+    const comes = (what: string) => (late === what ? signedInElsewhere() : Promise.resolve());
+    pages.served = async () => {
+      await comes('the wrapper');
+      return SERVED;
+    };
+    // What the unlock kept before then went with the rest of what was Sam's.
+    pages.beforeKeys.mockImplementation(async () => {
+      await comes('the keys');
+      if (late === 'the keys') pages.keep.mockClear();
+    });
+    pages.beforeSession = async () => {
+      await comes('the session');
+      if (late === 'the session') pages.keep.mockClear();
+    };
+    await unlock();
+    expect(pages.keep).not.toHaveBeenCalled();
+    expect(await anchorKept()).toBeNull();
+  },
+);
+
+it('keeps the wrapper and the keys’ anchor for the account that unlocked', async () => {
+  await mount();
+  pages.served = async () => SERVED;
+  await unlock();
+  expect(pages.keep).toHaveBeenCalled();
+  expect(await anchorKept()).toBe(pages.keys[0]!.identity.public.id);
+});
+
 /** Press the page's own button, its form filled in however the browser asks. */
 async function submit(container: HTMLElement) {
   const form = container.querySelector('form')!;
@@ -463,6 +555,40 @@ it.each([
     await expect.poll(() => container.textContent).toContain('Unlock page');
     expect(opened).not.toHaveBeenCalled();
     expect(pages.keep).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ['setup', Setup],
+  ['recovery', Recover],
+])(
+  'zeroes the keys of %s that come once it was left or the vault locked (#1708)',
+  async (_, Page) => {
+    const { container } = await mount(Page.options.component as ComponentType);
+    for (const leave of [
+      () => vaultStore.lock(),
+      // As the router calls it.
+      () => (Page.options.onLeave as unknown as () => void)(),
+    ]) {
+      let come: () => void = () => {};
+      const waiting = vi.fn(() => new Promise<void>((resolve) => (come = resolve)));
+      pages.beforeKeys.mockImplementationOnce(waiting);
+      await submit(container);
+      await expect.poll(() => waiting.mock.calls.length).toBe(1);
+      await act(async () => leave());
+      // Another page's, opened since.
+      const theirs = vaultStore.stage(otherKeys());
+      await act(async () => come());
+      await expect.poll(() => container.textContent).toContain('locked');
+      expect(wiped(pages.keys.at(-1)!)).toBe(true);
+      expect(vaultStore.isStaged(theirs)).toBe(true);
+      expect(wiped(theirs)).toBe(false);
+      vaultStore.dropStaged();
+    }
+    // Tried again, it goes on.
+    await submit(container);
+    await expect.poll(() => container.textContent).not.toContain('locked');
+    expect(vaultStore.isStaged(pages.keys.at(-1)!)).toBe(true);
   },
 );
 
