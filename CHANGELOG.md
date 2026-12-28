@@ -11,6 +11,8 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 - Daily notes: **Today's note** opens the page for today in a folder you choose, and makes it first if there is none, on the web, desktop and phone, offline too.
 - Favourites and recent pages: star the pages and folders you use most, and get back to the ones you opened lately, from the sidebar, the phone's Spaces screen, or search. Favourites follow you to every device.
 - The web app says when a new version is ready and offers to reload. It saves your changes first, and never reloads by itself.
+- Switching between the source and visual editors keeps your place: the cursor or selection, and the line you were looking at.
+- Expand the editor to fill the window, without the banner, title and sidebar.
 
 #### Fixes
 
@@ -31,6 +33,11 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 ##### Updates
 
 - A browser tab left open over an update shows "A new version of WikiStow is ready" with **Reload**, also in the account menu. If something can't be saved, it says so and doesn't reload. (#1753)
+
+##### Editor
+
+- **Source**, **Split** and **Visual** open where you were in the page, with the same text selected and the editor ready to type in, on the web, desktop and phone. (#1763)
+- **Expand** at the top right of a draft's editor, or **Expand editor** in the command palette, makes it fill the window. **Shrink** puts it back. (#1764)
 
 ##### Drafts and merges
 
