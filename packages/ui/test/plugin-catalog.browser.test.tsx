@@ -307,6 +307,7 @@ async function draw({
   await expect.poll(() => container.querySelector('h2')?.textContent).toBe('Catalog');
   return {
     container,
+    runtime,
     router,
     calls,
     approving,
@@ -459,6 +460,22 @@ it('asks for the vault before it lists anything', async () => {
   const { container } = await draw({ catalog: HUNDRED, unlock: false });
   expect(said(container)).toContain('Unlock your vault to see the catalog.');
   expect(cards(container)).toEqual([]);
+});
+
+it('lists none while the contacts kept here are out of date, then all once confirmed (#1560)', async () => {
+  Object.assign(ctx.trust, { byOwnOnly: true });
+  try {
+    const { container, runtime } = await draw({ catalog: [{ id: 'tally' }] });
+    expect(said(container)).toContain('Plugins from the library wait');
+    expect(cards(container)).toEqual([]);
+    // Confirmed: the runtime lists the plugins again, and the section draws with it.
+    Object.assign(ctx.trust, { byOwnOnly: false });
+    await act(() => runtime.refresh());
+    expect(cards(container)).toHaveLength(1);
+    expect(said(container)).not.toContain('Plugins from the library wait');
+  } finally {
+    Object.assign(ctx.trust, { byOwnOnly: false });
+  }
 });
 
 it('lists a hundred and more catalog plugins, and none that people here uploaded', async () => {
