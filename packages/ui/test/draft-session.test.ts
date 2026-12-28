@@ -1,9 +1,11 @@
 import {
   LINKS_NAMESPACE,
   linksInUse,
+  linkTableOf,
   newPayload,
   OWNER_REGION,
   PageId,
+  pageMerge,
   placedWikilinks,
   RevisionId,
   SpaceId,
@@ -493,6 +495,45 @@ describe('a draft session', () => {
         new Map([['notes', 'p-home']]),
         new Map([['notes', 'p-home']]),
       ]);
+    });
+
+    it('gives way to the page theirs chose in a merge, and stays over one they only carried on (#1296)', async () => {
+      const linked = (links: Record<string, string>) => ({
+        ...opened('[[Notes]] and [[Plan]]'),
+        extensions: {
+          'wikistow.links': {
+            format: 1,
+            links: Object.entries(links).map(([key, pageId]) => ({ key, pageId })),
+          },
+        },
+      });
+      const base = linked({ plan: 'p-plan' });
+      const theirs = linked({ plan: 'p-plan', notes: 'p-work' });
+      let taken = false;
+      const s = session(base, (input) => {
+        if (!taken) throw new ApiError(409, 'stale-head', 'Saved elsewhere');
+        return input.payload;
+      });
+      s.draft.chooseLink('notes', PageId.parse('p-home'));
+      s.draft.chooseLink('plan', PageId.parse('p-home'));
+      await s.draft.flush();
+      expect(s.draft.snapshot().status).toBe('conflict');
+      const yours = (await s.draft.mergeVersions())!.yours;
+      const merged = pageMerge.resolve(pageMerge.mergePayloads(base, yours, theirs), {});
+      if (!merged.ok) throw new Error('Overlaps');
+      taken = true;
+      await s.draft.saveMerged(
+        {
+          kind: 'draft',
+          revisionId: RevisionId.parse('r-theirs'),
+          region: OWNER_REGION,
+          links: pageMerge.linksChosen(base, theirs),
+        },
+        merged.payload,
+      );
+      expect(s.saves.at(-1)?.linkChoices).toEqual(new Map([['plan', 'p-home']]));
+      expect(linkTableOf(s.saves.at(-1)!.payload).get('notes')).toBe('p-work');
+      expect(s.draft.snapshot().links.get('notes')).toBe('p-work');
     });
   });
 

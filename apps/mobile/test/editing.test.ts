@@ -5,6 +5,7 @@ import {
   reviseCover,
   linkTableOf,
   newPayload,
+  pageMerge,
   parsePayload,
   PageTooLarge,
   revisePayload,
@@ -24,6 +25,7 @@ const library = {
   withoutLinkTable,
   maxAttachments: 2,
   linkTableOf,
+  linksChosen: pageMerge.linksChosen,
   parsePayload,
   coverOf,
   reviseCover,
@@ -79,11 +81,9 @@ const reopen = async (revisionId: EditBase['revisionId']) => {
   return found;
 };
 
-function session(save: SaveDraft) {
+function session(save: SaveDraft, from: EditBase = base('draft-0', '# Beds')) {
   const statuses: SaveStatus[] = [];
-  const editing = new EditSession(library, base('draft-0', '# Beds'), save, reopen, (status) =>
-    statuses.push(status),
-  );
+  const editing = new EditSession(library, from, save, reopen, (status) => statuses.push(status));
   return { editing, statuses };
 }
 
@@ -563,7 +563,11 @@ describe('editing a page on the phone', () => {
       editing.setTitle('Mine');
       await editing.flush();
       const over = base('draft-t', '# Theirs');
-      await editing.saveMerged(over, { ...over.payload, title: 'Both', attachments: [dot] });
+      await editing.saveMerged(
+        over,
+        { ...over.payload, title: 'Both', attachments: [dot] },
+        new Set(),
+      );
       expect(editing.title).toBe('Both');
       expect(sent[1]!.payload).toMatchObject({ title: 'Both' });
       expect(sent[1]!.payload.attachments.map((ref) => ref.id)).toEqual(['file-1']);
@@ -674,7 +678,7 @@ describe('editing a page on the phone', () => {
         title: 'Beds merged',
         markdown: '# Beds\n\nMine and theirs',
       };
-      await editing.saveMerged(over, merged);
+      await editing.saveMerged(over, merged, new Set());
       expect(editing.status).toBe('saved');
       expect(sent).toHaveLength(2);
       expect(sent[1]!.basedOn).toBe('draft-t');
@@ -697,7 +701,7 @@ describe('editing a page on the phone', () => {
       await editing.flush();
       const over = theirs();
       // The person kept theirs everywhere but the title.
-      await editing.saveMerged(over, { ...over.payload, title: 'Beds again' });
+      await editing.saveMerged(over, { ...over.payload, title: 'Beds again' }, new Set());
       expect(sent).toHaveLength(2);
       expect(sent[1]!.payload.title).toBe('Beds again');
       expect(editing.done).toBe(true);
@@ -735,7 +739,7 @@ describe('editing a page on the phone', () => {
       editing.edit('# Mine');
       await editing.flush();
       const over = theirs();
-      await editing.saveMerged(over, { ...over.payload, markdown: '# Both' });
+      await editing.saveMerged(over, { ...over.payload, markdown: '# Both' }, new Set());
       expect(editing.status).toBe('error');
       await editing.retry();
       expect(editing.status).toBe('saved');
@@ -752,13 +756,56 @@ describe('editing a page on the phone', () => {
       expect(sent[3]!.payload.title).toBe('As the server keeps it');
     });
 
+    it('keeps theirs at a link they chose a page for, and a pick of its own elsewhere (#1296)', async () => {
+      const page = (id: string) => id as never;
+      const linked = (payload: EditBase['payload'], links: Record<string, string>) => ({
+        ...payload,
+        extensions: {
+          ...payload.extensions,
+          'wikistow.links': {
+            format: 1,
+            links: Object.entries(links).map(([key, pageId]) => ({ key, pageId })),
+          },
+        },
+      });
+      const { sent, save } = server((call) =>
+        call === 1 ? new ApiError(409, 'stale-head', 'Saved elsewhere') : null,
+      );
+      const from = base('draft-0', '[[Plan]] and [[Peas]]');
+      const { editing } = session(save, {
+        ...from,
+        payload: linked(from.payload, { peas: 'page-old' }),
+      });
+      editing.chooseLink('plan', page('page-mine'));
+      editing.chooseLink('peas', page('page-mine'));
+      await editing.flush();
+      expect(editing.status).toBe('conflict');
+      // They chose a page for Plan, and carried Peas' on as it was.
+      const over = base('draft-t', '[[Plan]] and [[Peas]]');
+      over.payload = linked(over.payload, { peas: 'page-old', plan: 'page-theirs' });
+      const { base: read, yours } = editing.mergeVersions();
+      const merged = pageMerge.resolve(
+        pageMerge.mergePayloads(read.payload, yours, over.payload),
+        {},
+      );
+      if (!merged.ok) throw new Error('Overlaps');
+      await editing.saveMerged(
+        over,
+        merged.payload,
+        library.linksChosen(read.payload, over.payload),
+      );
+      expect(editing.status).toBe('saved');
+      expect(sent[1]!.linkChoices).toEqual(new Map([['peas', 'page-mine']]));
+      expect(linkTableOf(sent[1]!.payload).get('plan')).toBe('page-theirs');
+    });
+
     it('merges again from the merge when someone saved meanwhile', async () => {
       const { sent, save } = server(() => new ApiError(409, 'stale-head', 'Saved elsewhere'));
       const { editing } = session(save);
       editing.edit('# Mine');
       await editing.flush();
       const over = theirs();
-      await editing.saveMerged(over, { ...over.payload, markdown: '# Both' });
+      await editing.saveMerged(over, { ...over.payload, markdown: '# Both' }, new Set());
       expect(editing.status).toBe('conflict');
       expect(sent.map((input) => input.basedOn)).toEqual(['draft-0', 'draft-t']);
       const again = editing.mergeVersions();

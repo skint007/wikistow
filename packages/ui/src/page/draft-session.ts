@@ -1,8 +1,6 @@
 import {
   byteSize,
   checkPayloadSize,
-  LINKS_NAMESPACE,
-  LinkTable,
   linksInUse,
   linkTableOf,
   PageTooLarge,
@@ -22,6 +20,7 @@ import {
   type Region,
   type RevisionId,
   type WaitingChange,
+  withLinkPicks,
   withoutLinkTable,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
@@ -45,24 +44,6 @@ import { said, type Words } from './editor/said';
 
 // Extensions a save works out or drops, which a live session's document never holds.
 const UNHELD = new Set(['wikistow.live', 'wikistow.links', 'wikistow.change', 'wikistow.overlaps']);
-
-/**
- * `payload` with its link table holding `entries` too, or null when its
- * table is in a shape this app doesn't know.
- */
-function withEntries(
-  payload: PagePayload,
-  entries: ReadonlyMap<string, PageId>,
-): PagePayload | null {
-  const present = payload.extensions[LINKS_NAMESPACE];
-  const parsed = LinkTable.safeParse(present ?? { format: 1, links: [] });
-  if (!parsed.success) return null;
-  const links = parsed.data.links.filter((link) => !entries.has(link.key));
-  for (const [key, pageId] of entries) links.push({ key, pageId });
-  // Read from JSON, as the rest of the table is: it goes back as it came.
-  const table = { ...parsed.data, links } as PagePayload['extensions'][string];
-  return { ...payload, extensions: { ...payload.extensions, [LINKS_NAMESPACE]: table } };
-}
 
 /** `extensions` without those the document never holds, as edits made outside a session keep them. */
 const held = (extensions: PagePayload['extensions']): PagePayload['extensions'] =>
@@ -287,7 +268,17 @@ export type LiveShown =
  * window's change waiting on this device, as `windowMergeVersions` read it.
  */
 export type MergedOver =
-  | { kind: 'draft'; revisionId: RevisionId; region: Region }
+  | {
+      kind: 'draft';
+      revisionId: RevisionId;
+      region: Region;
+      /**
+       * The links it chose a page for since the merge's base
+       * (`pageMerge.linksChosen`). None for another window's change that
+       * landed: which picks were whose isn't known between windows.
+       */
+      links?: ReadonlySet<string>;
+    }
   | ({ kind: 'window' } & WaitingChange);
 
 /** What the draft view shows. A new object whenever any of it changes. */
@@ -957,8 +948,7 @@ export class DraftSession {
       this.#base === revisionId &&
       sameRegion(landed.region, this.#tableRegion)
     ) {
-      const payload = withEntries(this.#payload, held);
-      if (payload) this.#payload = payload;
+      this.#payload = withLinkPicks(this.#payload, held);
     }
     const participant = this.#participant;
     this.#retireSaved(held, linkTableOf(participant?.headPayload ?? this.#payload));
@@ -1060,8 +1050,10 @@ export class DraftSession {
    * read as theirs (ADR 0013, decision 7): a draft, which was opened in its
    * region, or another window's change waiting on this device. The whole
    * payload is taken, not only its text, so theirs' banner or data isn't
-   * put back to the base's. If someone saved again meanwhile, it stops at
-   * the conflict as usual, with theirs as read the base.
+   * put back to the base's. A link another draft chose a page for since the
+   * base keeps that page, as the merge's table has it, over a pick here that
+   * no save took in (#1296). If someone saved again meanwhile, it stops at the
+   * conflict as usual, with theirs as read the base.
    */
   async saveMerged(over: MergedOver, merged: PagePayload) {
     // The merged text grows from theirs, not from a live session's base.
@@ -1074,6 +1066,7 @@ export class DraftSession {
     this.#unreported = false;
     if (this.#live) this.#surface.current?.replace(markdown);
     if (over.kind === 'draft') {
+      for (const key of over.links ?? []) this.#picks.delete(key);
       this.#tableRegion = over.region;
       this.#base = over.revisionId;
       this.#known.add(over.revisionId);

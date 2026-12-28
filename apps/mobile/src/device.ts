@@ -626,6 +626,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       withoutLinkTable: client.withoutLinkTable,
       maxAttachments: pageRoutes.MAX_ATTACHMENTS,
       linkTableOf: client.linkTableOf,
+      linksChosen: client.pageMerge.linksChosen,
       parsePayload: client.parsePayload,
       coverOf: client.coverOf,
       reviseCover: client.reviseCover,
