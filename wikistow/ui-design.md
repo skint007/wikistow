@@ -86,7 +86,7 @@ Editors who can publish a page rename it with **Rename…** in its sidebar menu 
 
 ### Favourites and recent pages
 
-Two lists above the tree, in every space's sidebar and the phone drawer's (#1733). An empty one takes no room, with no hint: the menus' **Add to favourites** is how the feature is found.
+Two lists above the tree, in every space's sidebar and the phone drawer's (#1733). One with nothing to show takes no room, with no hint: the menus' **Add to favourites** is how the feature is found.
 
 - **Heading**: **Favourites**, then **Recent**, small, uppercase and `muted-foreground` as **On this page** is, with the tree's chevron. Pressing it folds the list away, which the device remembers per server and account, for every space. **Clear** sits at the end of Recent's, on hover and focus, and always on touch.
 - **Rows** are links, 32px, with the page's or folder's look and name as the tree shows them. One from another space has that space's name after it, 12px and muted. The page open now is bold in `primary-ink`, without the tree's fill, so the tree still says where it is. A row's place is held while its space's tree loads.

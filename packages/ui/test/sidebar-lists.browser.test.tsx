@@ -9,8 +9,13 @@ import {
   type Favourite,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { copyRoutes } from '@wikistow/contracts';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { copyRoutes, structureRoutes } from '@wikistow/contracts';
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -65,6 +70,8 @@ const page = (id: PageId, spaceId: SpaceId): Favourite => ({ kind: 'page', id, s
 // Where the server says a page moved, by its old ID; and what it was asked.
 let moved: Record<string, { spaceId: SpaceId; nodeId: PageId }> = {};
 let asked: string[] = [];
+// The spaces whose tree the server was asked for.
+let trees: string[] = [];
 let ctx: Awaited<ReturnType<typeof testSession>>['ctx'];
 let queryClient: QueryClient;
 let cleanup = () => {};
@@ -72,7 +79,9 @@ let cleanup = () => {};
 beforeEach(async () => {
   moved = {};
   asked = [];
+  trees = [];
   const session = await testSession(async (route, { params }) => {
+    if (route === structureRoutes.tree) trees.push(params!['spaceId']!);
     if (route !== copyRoutes.moved) throw new ApiError(0, 'network', 'No answer');
     asked.push(params!['nodeId']!);
     const place = moved[params!['nodeId']!];
@@ -296,4 +305,39 @@ it('shows five recent pages, then all of them', async () => {
   await expect.poll(rows('Recent')).toEqual([6, 5, 4, 3, 2].map((i) => `Page ${i}`));
   button('Show all 7').click();
   await expect.poll(() => rows('Recent')().length).toBe(7);
+});
+
+it('reads another space’s tree again back online, and back in view, however fresh what it has is', async () => {
+  // Read just now from what the device keeps, without the page.
+  seed(WORK, treeOf('Work', {}));
+  await star(page(PLAN, WORK));
+  await mount();
+  await expect.poll(() => asked).toEqual([PLAN]);
+  const read = () => trees.filter((id) => id === WORK).length;
+  expect(read()).toBe(0);
+  onlineManager.setOnline(false);
+  onlineManager.setOnline(true);
+  await expect.poll(read).toBe(1);
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  await expect.poll(read).toBe(2);
+  focusManager.setFocused(undefined);
+});
+
+it('takes no room once everything in a list is gone, and holds no place for a space that failed before', async () => {
+  seed(HOME, treeOf('Home', {}));
+  await star(page(BREAD, HOME));
+  await mount();
+  await expect.poll(() => section('Favourites')).toBeUndefined();
+  // Never loaded: its first read fails, and so does each after it.
+  await star(page(PLAN, WORK));
+  await expect.poll(() => trees.length).toBe(1);
+  await expect.poll(() => section('Favourites')).toBeUndefined();
+  let held = false;
+  const watch = new MutationObserver(() => (held ||= section('Favourites') !== undefined));
+  watch.observe(document.body, { childList: true, subtree: true });
+  await queryClient.refetchQueries({ queryKey: treeQuery(ctx, WORK).queryKey }).catch(() => {});
+  await expect.poll(() => trees.length).toBeGreaterThan(1);
+  expect(held).toBe(false);
+  watch.disconnect();
 });

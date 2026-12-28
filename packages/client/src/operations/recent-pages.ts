@@ -90,7 +90,7 @@ export class SessionRecentPages {
     return this.#change((pages) => withMoved(pages, pageId, to));
   }
 
-  /** Forget them all. Fails, with none shown for this session, if they couldn't be deleted. */
+  /** Forget them all. Fails if they couldn't be deleted: they are back once the list is next read. */
   async clear(): Promise<void> {
     await this.#change(() => [], { strict: true });
   }

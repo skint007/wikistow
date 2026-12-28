@@ -106,7 +106,7 @@ const DRAG_TYPE = 'application/x-wikistow-favourite';
 
 /**
  * Favourites, then Recent, each folding away, which this device remembers.
- * With nothing in one, it isn't there. Together they take up to 45% of the
+ * With nothing to show in one, it isn't there. Together they take up to 45% of the
  * sidebar, and scroll past that, so the tree keeps its room.
  */
 export function SidebarLists({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
@@ -209,6 +209,8 @@ function Favourites({ here, onNavigate, folded }: RowsProps) {
         ? 'bottom'
         : null;
 
+  // All of them deleted, say: folded, that isn't known.
+  if (!folded && nodes.length === 0) return null;
   return (
     <Section title={t('favourites.title')} list="favourites" folded={folded}>
       {(label) => (
@@ -260,6 +262,7 @@ function Recent({ here, onNavigate, folded }: RowsProps) {
     void recentPages(ctx)
       .clear()
       .catch((error: unknown) => showNotice({ ctx, message: errorMessage(error), failed: true }));
+  if (!folded && nodes.length === 0) return null;
   return (
     <Section
       title={t('recent.title')}

@@ -82,7 +82,8 @@ export function starEntry({
   };
 }
 
-/** A favourite follows its page or folder to the space it moved to. One that can't for now is tried again. */
+/** A favourite follows its page or folder to the space it moved to. One that can't for now is tried
+ * again as the lists are next read. */
 export const followFavourite =
   (ctx: ClientContext) =>
   (from: Favourite, to: Favourite): void =>

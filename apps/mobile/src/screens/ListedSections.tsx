@@ -55,10 +55,11 @@ type Trees = (ListedTree<SpaceTree> & { trust: ReturnType<typeof titleTrust> })[
 const treesOf = (results: UseQueryResult<SpaceTree>[]): Trees =>
   results.map((query) => {
     const tree = shownData(query);
-    const { error, isFetching } = query;
+    const { error, isFetching, errorUpdateCount } = query;
     return {
       tree,
-      loading: query.isPending,
+      // Only the first time: one that failed, as a space this person lost, is read again unseen.
+      loading: query.isPending && errorUpdateCount === 0,
       sure:
         !isFetching && (refusal(error) || (!error && tree !== undefined && !tree.changesUnread)),
       trust: titleTrust(tree),
@@ -101,14 +102,16 @@ function useListed(
   );
   const places = useQueries({
     queries: missing.map(({ spaceId, id }) => ({
-      queryKey: ['moves', spaceId, id, 'listed'],
+      // Not under `moves`, which every change asks again: one that went
+      // nowhere, as deleted, may stay listed for good.
+      queryKey: ['listed-moves', spaceId, id],
       queryFn: hearsSignOut(tools.signedOut, async (): Promise<Place> => {
         const to = await library.movedTo(ctx, { spaceId, nodeId: id });
         return to && ({ kind: to.kind, id: to.nodeId, spaceId: to.spaceId } as Favourite);
       }),
       enabled: online,
       retry: false,
-      staleTime: 30_000,
+      staleTime: 5 * 60_000,
     })),
     combine: placesOf,
   });
@@ -237,8 +240,10 @@ function Section({
   const { favourites, change, starOf } = useFavourites(tools);
   const [all, setAll] = useState(false);
   // The row whose menu is open, on Android.
-  const [held, setHeld] = useState<ListedRow | null>(null);
+  const [heldId, setHeldId] = useState<string | null>(null);
   const rows = listed.filter((each) => 'row' in each);
+  // As the row is now: named no longer than the row is.
+  const held = rows.find(({ row }) => row.id === heldId);
   const ids = rows.map(({ row }) => ({ id: row.id }));
   const title = words[list].title;
 
@@ -274,6 +279,8 @@ function Section({
   };
 
   const few = all ? listed : listed.slice(0, FEW[list]);
+  // All of them deleted, say: folded, that isn't known.
+  if (unfolded && listed.length === 0) return null;
   return (
     <View testID={`list-${list}`}>
       <View style={styles.heading}>
@@ -322,7 +329,7 @@ function Section({
               list={list}
               open={() => open(each)}
               items={() => itemsOf(each)}
-              hold={() => setHeld(each)}
+              hold={() => setHeldId(each.row.id)}
             />
           ),
         )}
@@ -346,7 +353,7 @@ function Section({
           tools={tools}
           title={held.row.name}
           items={itemsOf(held)}
-          close={() => setHeld(null)}
+          close={() => setHeldId(null)}
         />
       )}
     </View>

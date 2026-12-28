@@ -17,12 +17,13 @@ export type ListedNode = ListedIn<SpaceTree>;
 
 type Trees = ListedTree<SpaceTree>[];
 const treesOf = (results: UseQueryResult<SpaceTree>[]): Trees =>
-  results.map(({ data, error, isFetching }) => {
+  results.map(({ data, error, isFetching, errorUpdateCount }) => {
     const gone = refused(error);
     return {
       // One this person lost has what it had from before.
       tree: gone ? undefined : data,
-      loading: !data && !error,
+      // Only the first time: one that failed, as a space this person lost, is read again unseen.
+      loading: !data && errorUpdateCount === 0,
       sure: !isFetching && (gone || (!error && data !== undefined && !data.changesUnread)),
     };
   });
@@ -35,11 +36,13 @@ const movesOf = (results: UseQueryResult<movedOperations.MovedPlace | null>[]): 
 const refused = (error: Error | null) =>
   error instanceof ApiError && (error.code === 'not-found' || error.code === 'forbidden');
 
-// Trees change under what lists them, which hears of it (`useTreeChanges`);
-// one of another space is otherwise read again as the search index is.
+// Trees change under what lists them, which hears of it (`useTreeChanges`).
+// Mounting, as the sidebar does for each space, reads one again once it is a
+// minute old, as the search index is. Back online or in view it always is:
+// changes meanwhile weren't heard, and what's kept lacks pages.
 const STALE_MS = 60_000;
-// Where something went is asked once for the few places that list it.
-const ASKED_MS = 30_000;
+// Moves are rare, and one that went nowhere, as deleted, may stay listed for good.
+const ASKED_MS = 5 * 60_000;
 
 /**
  * `entries` as their spaces' trees have them now, in order. One its tree
@@ -63,6 +66,8 @@ export function useListedNodes(
       ...treeQuery(ctx, spaceId),
       enabled,
       staleTime: STALE_MS,
+      refetchOnReconnect: 'always' as const,
+      refetchOnWindowFocus: 'always' as const,
     })),
     combine: treesOf,
   });
