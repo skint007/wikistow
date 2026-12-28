@@ -111,8 +111,9 @@ async function browserStorage(page: Page) {
  * The pages opened here are kept for offline in IndexedDB (ADR 0009), each
  * item sealed and named by a tag, with the account they belong to beside
  * them, open or locked, what unlocking offline reads (the last `/api/me`
- * answer, the vault wrapper and the installation ID, unsealed), and the
- * trust marks with the contacts record, sealed. Signing out deletes them.
+ * answer, the vault wrapper, the installation ID and which version of the
+ * contacts record is this device's newest, unsealed), and the trust marks
+ * with the contacts record, sealed. Signing out deletes them.
  */
 async function expectNothingStored(
   page: Page,
@@ -157,10 +158,18 @@ async function expectNothingStored(
     'account',
     'trust-marks',
     'unlock anchor',
+    'unlock contacts',
+    'unlock contacts-noted',
     'unlock installation',
     'unlock me',
     'unlock vault',
   ]);
+  // The contacts record's version alone (#1560), and that the device notes it.
+  expect(stored.kept?.meta).toContainEqual([
+    'unlock contacts',
+    expect.stringMatching(/^\{"version":\d+\}$/),
+  ]);
+  expect(stored.kept?.meta).toContainEqual(['unlock contacts-noted', 'true']);
   expect(stored.wrappingKey).toEqual(
     open ? { algorithm: 'AES-GCM', extractable: false } : undefined,
   );
