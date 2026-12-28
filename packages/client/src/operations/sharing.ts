@@ -1039,7 +1039,8 @@ export async function planShareRotation(
       : envelopes;
   // A member whose key counts as changed leaves the share: never for a
   // follow that got no answer (#1724), or was refused for now (#1757). One
-  // left out anyway needs no key, so theirs can't stop their removal.
+  // left out anyway needs no key, so theirs isn't asked for here. The space's
+  // own keys may still ask for it, as for someone who was an owner.
   const { people: directory } = await lookupDirectory(
     ctx,
     [
