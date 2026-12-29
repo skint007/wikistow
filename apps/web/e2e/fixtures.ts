@@ -178,6 +178,24 @@ export async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${dir}/${spec}/${name}.png`, animations: 'disabled' });
 }
 
+/** `shot` in light and dark, wide and at a phone's size. */
+export async function shots(page: Page, name: string) {
+  if (!process.env['E2E_SHOTS']) return;
+  const size = page.viewportSize();
+  for (const [on, width, height] of [
+    ['wide', 1280, 800],
+    ['phone', 390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await shot(page, `${name}-${on}-${colorScheme}`);
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  if (size) await page.setViewportSize(size);
+}
+
 /** Pick `option` with `picker`, one of the app's themed pickers (packages/ui's `Picker`). */
 export async function pick(picker: Locator, option: string) {
   await picker.click();
