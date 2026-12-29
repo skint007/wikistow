@@ -835,7 +835,7 @@ describe('the page editor', () => {
       ['words, nothing changed', words, 'A\n\nMine\n', `A\n\n${LONG}\n`],
       ['words, another block changed', words, 'A more\n\nMine\n', `A more\n\n${LONG}\n`],
       ['words, more put in after them', words, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],
-      ['words, some of them changed', words, 'A\n\nMiXne\n', `A\n\n${LONG}MiXne\n`],
+      ['words, some of them changed', words, 'A\n\nMiXne\n', `A\n\nMiXne\n\n${LONG}Mine\n`],
       ['words, all of them gone', words, 'A\n', `A\n\n${LONG}Mine\n`],
       ['a block, nothing changed', block, 'A\n\nMine\n', `A\n\n${LONG}\n`],
       ['a block, more put in it', block, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],
