@@ -440,6 +440,14 @@ describe('text given, and what is written meanwhile', () => {
     expect(text.placeOf('Another\n', 2)).toBe(null);
   });
 
+  it('says so on a page whose line breaks are of both kinds', () => {
+    const shown = 'First\n\nOpen the app.\r\n\r\nEnd\r\n';
+    const text = new GivenText(`${shown}\r\nMore\r\n`, shown);
+    const written = shown.replace('the app', 'the approved app');
+    text.write(written);
+    expect(text.placeOf(written, written.indexOf('app.'))).toBe(text.text.indexOf('app.'));
+  });
+
   it('writes nothing while the editor is being made', () => {
     const text = new GivenText('One\n', null);
     expect(text.unshown).toBe(true);

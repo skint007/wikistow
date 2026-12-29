@@ -442,7 +442,7 @@ export function PageEditor({
     if (!now || written === undefined) return;
     const ends = surface.current?.editedAt?.();
     if (!now.write(written)) return;
-    tellSource(now.text, () => (ends?.() ?? []).flatMap((end) => now.placeOf(end) ?? []));
+    tellSource(now.text, () => (ends?.() ?? []).flatMap((end) => now.placeOf(written, end) ?? []));
     // They're there already, writing: their place is where they left it.
     const on = moving.current;
     if (on?.to.delete('visual') && on.to.size === 0) moving.current = null;
