@@ -249,6 +249,7 @@
     "noAttachments": "Nenhum. Os arquivos são criptografados antes de sair deste dispositivo.",
     "remove": "Remover {{name}}",
     "conflictError": "Outra pessoa alterou este rascunho. Escolha primeiro qual manter.",
+    "notShownYet": "Você alterou esta página em outra janela. Quando a alteração aparecer aqui, tente novamente.",
     "uploading": "Ainda há arquivos sendo enviados. Publique quando terminarem.",
     "notSaved": "Não foi possível salvar o rascunho",
     "tooLargeFirst": "{{why}} Deixe-a mais curta primeiro.",

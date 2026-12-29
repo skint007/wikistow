@@ -364,7 +364,9 @@ export class DraftSession {
   #taking: RevisionId | null = null;
   // One that couldn't be opened for now, tried again later (#1825): a window
   // may hear of the landing before it knows that it is back online.
-  #toTake: RevisionId | null = null;
+  #toTake: { revisionId: RevisionId } | null = null;
+  // The latest opening, settled once it is over.
+  #opening: Promise<void> | null = null;
   // Those that landed so, in order: which of them the text still lacks, its
   // base says (`#lacking`), as a merge or a live session may take them in (#1784).
   // `saves` is how many of this session's were answered as it was heard, and
@@ -843,13 +845,11 @@ export class DraftSession {
       );
     }
     // What landed isn't on screen yet: the draft as the server has it isn't
-    // what the person acts on, as with Publish. They choose, now.
-    const lacking = this.#lacking();
-    if (lacking && this.#theirs === null) {
-      this.#theirs = lacking;
-      this.#autosave.conflict();
-    }
+    // what the person acts on, as with Publish. Shown in a moment, it is;
+    // else this is refused, and the wait to show it goes on.
+    while (this.#taking) await this.#opening;
     if (this.#autosave.status === 'conflict') throw new DraftConflict();
+    if (this.#lacking()) throw new Error(said('draft.notShownYet'));
     const { status, tooLarge } = this.#snapshot;
     if (this.#autosave.unsaved() !== null)
       throw new Error(
@@ -876,7 +876,7 @@ export class DraftSession {
     // A save in flight may already be the head before its answer arrives.
     if (!head || this.#known.has(head) || this.#saving) return;
     // Being opened, or to be once it can: `#take` says what it is.
-    if (head === this.#taking || (head === this.#toTake && this.#waitsToTake())) return;
+    if (head === this.#taking || (head === this.#toTake?.revisionId && this.#waitsToTake())) return;
     if (this.#queued.has(head) && this.#ports.queueHolds) {
       void this.#judgeQueued(head, noticed);
       return;
@@ -1021,7 +1021,7 @@ export class DraftSession {
 
   // Whether what couldn't be opened for now is still to be shown: no merge took it in since.
   #waitsToTake(): boolean {
-    return this.#toTake !== null && this.#toTake === this.#lacking();
+    return this.#toTake !== null && this.#toTake.revisionId === this.#lacking();
   }
 
   /** Whether the conflict on screen is with what another window of this device wrote, which landed. */
@@ -1042,7 +1042,11 @@ export class DraftSession {
   // view listened (#1235). A view the person changed nothing in shows it.
   // One they typed in meets it as a conflict, as its next save would
   // otherwise go on top of text it lacks.
-  async #take(revisionId: RevisionId) {
+  #take(revisionId: RevisionId): Promise<void> {
+    return (this.#opening = this.#open(revisionId));
+  }
+
+  async #open(revisionId: RevisionId) {
     // The queue holds it no more: only the server says whether it is the head (`#judgeQueued`).
     this.#passed.add(revisionId);
     // A live session's text comes from its document, which takes the draft
@@ -1080,9 +1084,9 @@ export class DraftSession {
     if (landed && 'again' in landed && !touched && !apart && !this.#autosave.isStopped()) {
       // Nothing here to choose between: shown once it opens. Typed in
       // meanwhile, it is a conflict then (`#lookAtLandings`).
-      this.#toTake = revisionId;
+      const wait = (this.#toTake = { revisionId });
       void landed.again.then(() => {
-        if (this.#live && this.#waitsToTake()) this.#lookAtLandings();
+        if (this.#live && this.#toTake === wait) this.#lookAtLandings();
       });
       return;
     }

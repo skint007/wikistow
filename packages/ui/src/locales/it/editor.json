@@ -249,6 +249,7 @@
     "noAttachments": "Nessuno. I file vengono cifrati prima di lasciare questo dispositivo.",
     "remove": "Rimuovi {{name}}",
     "conflictError": "Qualcun altro ha modificato questa bozza. Scegli prima quale tenere.",
+    "notShownYet": "Hai modificato questa pagina in un’altra finestra. Quando la modifica appare qui, riprova.",
     "uploading": "Alcuni file sono ancora in caricamento. Pubblica quando sono arrivati.",
     "notSaved": "Non è stato possibile salvare la bozza",
     "tooLargeFirst": "{{why}} Prima accorciala.",

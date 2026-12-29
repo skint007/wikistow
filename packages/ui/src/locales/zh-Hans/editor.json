@@ -243,6 +243,7 @@
     "noAttachments": "无。文件在离开此设备前会先加密。",
     "remove": "移除 {{name}}",
     "conflictError": "其他人更改了此草稿。请先选择保留哪一个。",
+    "notShownYet": "你在另一个窗口更改了此页面。等更改在这里显示后，请重试。",
     "uploading": "文件仍在上传。上传完成后再发布。",
     "notSaved": "草稿无法保存",
     "tooLargeFirst": "{{why}} 请先缩短内容。",

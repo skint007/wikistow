@@ -246,6 +246,7 @@
     "noAttachments": "Ingen. Filer krypteres før de forlater denne enheten.",
     "remove": "Fjern {{name}}",
     "conflictError": "Noen andre endret dette utkastet. Velg først hvilket du vil beholde.",
+    "notShownYet": "Du endret denne siden i et annet vindu. Prøv igjen når endringen vises her.",
     "uploading": "Filer lastes fortsatt opp. Publiser når de er på plass.",
     "notSaved": "Utkastet kunne ikke lagres",
     "tooLargeFirst": "{{why}} Gjør den kortere først.",

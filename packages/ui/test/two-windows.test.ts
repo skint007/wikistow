@@ -420,7 +420,7 @@ describe('two windows on one draft (#1784)', () => {
     expect(d.text()).toBe('Start.\n\nFrom A.\n\nMore from A.\n\nFrom B.');
   });
 
-  it('publishes nothing it hasn’t shown: acted on before it can, the person chooses (#1825)', async () => {
+  it('refuses to publish, or be read, before it shows what landed, and shows it all the same (#1825)', async () => {
     const d = device();
     const [a, b] = [d.window(), d.window()];
     d.state.online = false;
@@ -430,10 +430,13 @@ describe('two windows on one draft (#1784)', () => {
     d.state.online = true;
     d.send();
     await turns();
-    // As Publish does first.
-    await expect(b.session.saveOrThrow()).rejects.toThrow('Choose which to keep first.');
-    expect(b.status()).toBe('conflict');
+    // As Publish does first, and a plugin that reads the page.
+    await expect(b.session.saveOrThrow()).rejects.toThrow('Once that shows here, try again.');
+    expect(b.status()).toBe('saved');
     await a.session.saveOrThrow();
+    await b.back();
+    expect(b.text()).toBe('Start.\n\nFrom A.');
+    await b.session.saveOrThrow();
   });
 
   it('meets another device’s save while it waits to show what landed, and then follows heads as ever (#1825)', async () => {
