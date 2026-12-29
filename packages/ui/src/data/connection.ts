@@ -111,8 +111,8 @@ function startProbing(): () => void {
 /**
  * Settles once a read that got no answer, or was refused for now, is worth
  * asking again: at once if the app came back online since it was asked
- * (`returns` then was `since`), as the app comes back, or, refused though
- * online, after a while.
+ * (`returns` then was `since`), else as the app comes back, or after a
+ * while, as where it was refused though online.
  */
 export function worthAsking(since: number): Promise<void> {
   if (state.online && returns !== since) return Promise.resolve();

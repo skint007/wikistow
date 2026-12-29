@@ -1083,7 +1083,10 @@ export class DraftSession {
       // meanwhile, it is a conflict then (`#lookAtLandings`).
       const wait = (this.#toTake = { revisionId });
       void landed.again.then(() => {
-        if (this.#live && this.#toTake === wait) this.#lookAtLandings();
+        if (!this.#live || this.#toTake !== wait) return;
+        // Over, also where a live session joined meanwhile leaves it be.
+        this.#toTake = null;
+        this.#lookAtLandings();
       });
       return;
     }

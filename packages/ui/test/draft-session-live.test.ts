@@ -380,6 +380,8 @@ function session(
   let queued: Parameters<DraftPorts['saveDraft']>[0] | null = null;
   const landedDrafts = new Map<RevisionId, PagePayload>();
   let looking: Promise<void> | null = null;
+  // A join waits for this, once under way.
+  let joiningHeld: Promise<void> | null = null;
   // While landed drafts can't be opened, as offline.
   let unopened: Promise<void> | null = null;
   let lookups = 0;
@@ -510,6 +512,7 @@ function session(
       async join(opening, caughtUp) {
         openings.push(opening);
         duringJoin?.();
+        await joiningHeld;
         if (catchUp) {
           const { revisionId, payload: caught } = catchUp;
           catchUp = undefined;
@@ -572,6 +575,12 @@ function session(
       landedDrafts.set(revisionId, landed);
       draft.own(revisionId, R0);
       draft.landed(revisionId, 5, 1);
+    },
+    /** Joins wait until the function this returns lets them go. */
+    holdJoin: () => {
+      const held = Promise.withResolvers<void>();
+      joiningHeld = held.promise;
+      return held.resolve;
     },
     /** Landed drafts can't be opened until the function this returns is called. */
     cantOpen: () => {
@@ -695,6 +704,34 @@ describe('a draft session in a live session', () => {
     await draft.saveOrThrow();
     expect(surface.text).toBe(text);
     expect(draft.savedRevision()).toBe('r-landed');
+  });
+
+  it('opens what landed for a restore, though its wait was over while in a session (#1825)', async () => {
+    const { draft, surface, joins, landOther, cantOpen, holdJoin } = session();
+    const text = 'Start.\n\nFrom the other window.';
+    const back = cantOpen();
+    // Heard as the session is being joined, which goes on.
+    const joined = holdJoin();
+    const joining = draft.joinLive();
+    landOther(RevisionId.parse('r-landed'), newPayload({ title: 'Notes', markdown: text }));
+    await pass(10);
+    joined();
+    await joining;
+    const live = joins[0]!;
+    await pass(10);
+    back();
+    await pass(10);
+    live.settled = {
+      base: null,
+      payload: null,
+      saved: true,
+      mine: false,
+      provisional: false,
+      atHead: false,
+    };
+    await draft.leaveLive();
+    await draft.saveOrThrow();
+    expect(surface.text).toBe(text);
   });
 
   it('joins no session until it shows what landed, or a merge or save is past it (#1825)', async () => {
