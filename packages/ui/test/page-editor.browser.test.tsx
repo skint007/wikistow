@@ -783,7 +783,7 @@ describe('the page editor', () => {
       await userEvent.keyboard('Z');
       go();
       await expect.poll(() => isBusy(editor)).toBe(false);
-      expect(m.handle.read()).toBe(`${theirs}\n\n${LONG}\n\nZ\n`);
+      expect(m.handle.read()).toBe(`${theirs}\n\nZ\n\n${LONG}\n`);
     });
 
     it('in split, keeps a long paste just in as a key is typed in the source (#1308)', async () => {
@@ -863,25 +863,65 @@ describe('the page editor', () => {
       });
       return CellSelection.create(doc, at[0] ?? 0, at[1]);
     };
+    // Each as the paste is checked before the source's text goes in, and after.
     it.each([
-      ['words, nothing changed', words, 'A\n\nMine\n', `A\n\n${LONG}\n`],
-      ['words, another block changed', words, 'A more\n\nMine\n', `A more\n\n${LONG}\n`],
-      ['words, more put in after them', words, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],
-      ['words, some of them changed', words, 'A\n\nMiXne\n', `A\n\nMiXne\n\n${LONG}Mine\n`],
-      ['words, all of them gone', words, 'A\n', `A\n\n${LONG}Mine\n`],
-      ['a block, nothing changed', block, 'A\n\nMine\n', `A\n\n${LONG}\n`],
-      ['a block, more put in it', block, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],
-    ])('in split, a long paste over %s (#1308)', async (_what, select, typed, now) => {
+      ['words, another block changed', words, 'A more\n\nMine\n', `A more\n\n${LONG}\n`, null],
+      [
+        'words, more put in after them',
+        words,
+        'A\n\nMine more\n',
+        `A\n\n${LONG}Mine more\n`,
+        `A\n\n${LONG} more\n`,
+      ],
+      [
+        'words, some of them changed',
+        words,
+        'A\n\nMiXne\n',
+        `A\n\nMiXne\n\n${LONG}Mine\n`,
+        `A\n\n${LONG}MiXne\n`,
+      ],
+      ['words, all of them gone', words, 'A\n', `A\n\n${LONG}Mine\n`, `A${LONG}\n`],
+      ['a block, more put in it', block, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`, null],
+    ])('in split, a long paste over %s (#1308)', async (_what, select, typed, first, after) => {
+      for (const pasteFirst of [true, false]) {
+        const { m, editor, code, view } = await inSplit('A', 'A\n\nMine\n');
+        act(() => view.dispatch(view.state.tr.setSelection(select(view.state.doc))));
+        if (pasteFirst) {
+          // The source's text waits for its timer.
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+          try {
+            pasteIn(editor, LONG);
+            rewrite(code, typed);
+            await m.handle.settled?.();
+            vi.advanceTimersByTime(1_000);
+          } finally {
+            vi.useRealTimers();
+          }
+        } else {
+          const go = holdChecks();
+          pasteIn(editor, LONG);
+          rewrite(code, typed);
+          await expect.poll(() => editor.textContent).toBe(typed.replace(/\n/g, ''));
+          go();
+          await m.handle.settled?.();
+        }
+        const now = pasteFirst ? first : (after ?? first);
+        await expect.poll(() => code.state.doc.toString()).toBe(now);
+        expect(m.handle.read()).toBe(now);
+        await expect.poll(() => editor.textContent).toBe(now.replace(/\n/g, ''));
+      }
+    });
+
+    it.each([
+      ['words', words],
+      ['a block', block],
+    ])('in split, a long paste goes over %s, nothing changed (#1308)', async (_what, select) => {
       const { m, editor, code, view } = await inSplit('A', 'A\n\nMine\n');
       act(() => view.dispatch(view.state.tr.setSelection(select(view.state.doc))));
-      const go = holdChecks(1);
       pasteIn(editor, LONG);
-      if (typed !== 'A\n\nMine\n') rewrite(code, typed);
       await m.handle.settled?.();
-      go();
-      await expect.poll(() => editor.textContent).toContain(LONG);
-      expect(m.handle.read()).toBe(now);
-      await expect.poll(() => code.state.doc.toString()).toBe(now);
+      expect(m.handle.read()).toBe(`A\n\n${LONG}\n`);
+      await expect.poll(() => code.state.doc.toString()).toBe(`A\n\n${LONG}\n`);
     });
 
     it.each([

@@ -1,15 +1,18 @@
 import { pageMerge } from '@wikistow/client';
+import { diffArrays } from 'diff';
 
 /**
  * Text the visual editor is to be given, which its check still holds back,
  * and what the person writes in the editor meanwhile, merged into it by
  * block (`mergeBlocks`), as a change made outside a live session is folded
  * into one: a block only they changed is as they have it, and one both did
- * is there both ways, unless what they wrote plainly goes in the one given
- * (`within`). So nothing they wrote is lost, and nothing newer than what
- * the editor showed goes, or is cut (#1602).
+ * is there both ways, side by side (`combined`), unless what they wrote
+ * plainly goes in the one given (`within`). So nothing they wrote is lost,
+ * and nothing newer than what the editor showed goes, or is cut (#1602).
  */
 export class GivenText {
+  /** Where each of the top-level blocks of `#base` starts, as the editor has them. */
+  #starts: readonly number[];
   readonly #given: string;
   /** The editor's text as this was given, whose edits it has; null until the editor is there. */
   #base: string | null;
@@ -20,12 +23,23 @@ export class GivenText {
   #lines: Matched | null = null;
   readonly #lineBreak: string;
 
-  /** `text`, for an editor that shows `shown`, or null while it's being made. */
-  constructor(text: string, shown: string | null) {
+  /**
+   * `text`, for an editor that shows `shown`, or null while it's being made,
+   * its top-level blocks starting at `starts`: without those, more is merged
+   * at once.
+   */
+  constructor(text: string, shown: string | null, starts: readonly number[] = []) {
     this.#given = text;
     this.#merged = text;
     this.#lineBreak = text.includes('\r\n') ? '\r\n' : '\n';
     this.#base = this.#written = shown === null ? null : this.#broken(shown);
+    this.#starts = this.#placed(shown ?? '', starts);
+  }
+
+  /** `starts`, places in `shown`, once it has the line breaks of the text given. */
+  #placed(shown: string, starts: readonly number[]): readonly number[] {
+    if (this.#base === shown) return starts;
+    return starts.map((at) => this.#broken(shown.slice(0, at)).length);
   }
 
   /** The editor's text, with the line breaks of the text given. */
@@ -38,15 +52,24 @@ export class GivenText {
     return this.#merged;
   }
 
-  /** `text`, given in its place before the editor had this one, by someone who saw what was written so far. */
-  replaced(text: string): GivenText {
-    return new GivenText(text, this.#written);
+  /**
+   * `text`, given in its place before the editor had this one, by someone who
+   * saw what was written so far; `starts`, as the editor's blocks start now.
+   */
+  replaced(text: string, starts: readonly number[] = []): GivenText {
+    return new GivenText(text, this.#written, starts);
   }
 
   /** The editor shows `written`, whose edits, if it has any, the text given has. */
-  shows(written: string): void {
+  shows(written: string, starts: readonly number[] = []): void {
     this.#base = this.#written = this.#broken(written);
+    this.#starts = this.#placed(written, starts);
     this.#lines = null;
+  }
+
+  /** The editor's text as last told, as far as it's known. */
+  get written(): string | null {
+    return this.#written;
   }
 
   /** Whether anything was written there since this was given. */
@@ -79,16 +102,19 @@ export class GivenText {
     const end = old.length - tail;
     const part = (all: readonly string[], start: number, end: number) =>
       all.slice(start, end).join('');
-    // The lines written in, with one either side, are just so there: written there too.
-    let same = head > 0 && tail > 0;
-    for (let i = head; same && i <= end; i++) same = lines.together(i);
+    // The lines written over are there still, side by side, or those written
+    // between are: written there too, whatever was given beside them.
+    let same = head < end ? lines.at(head) >= 0 : head > 0 && tail > 0 && lines.together(head);
+    for (let i = head + 1; same && i < end; i++) same = lines.together(i);
     if (same) {
-      const start = lines.at(head - 1) + 1;
+      const start = lines.at(head);
       const put = part(next, head, next.length - tail);
       return part(given, 0, start) + put + part(given, start + end - head, given.length);
     }
+    const flat = this.#byLine(old, next, given, lines, head, tail);
+    if (flat !== null) return flat;
     // Else whole blocks, one unchanged either side among them.
-    const cuts = cutsIn(old).filter((at) => lines.together(at));
+    const cuts = cutsIn(old, this.#starts).filter((at) => lines.together(at));
     const from = cuts.findLast((at) => at < head) ?? 0;
     const to = cuts.find((at) => at > end) ?? old.length;
     const [first, last] = [
@@ -97,8 +123,73 @@ export class GivenText {
     ];
     const [was, theirs] = [part(old, from, to), part(given, first, last)];
     const yours = part(next, from, next.length - (old.length - to));
-    const merged = was === theirs ? yours : mergeIn(was, yours, theirs);
+    const large = Math.max(was.length, yours.length, theirs.length) > MOST_MERGED;
+    const merged =
+      (large ? null : mergeIn(was, yours, theirs, this.#lineBreak)) ??
+      this.#beside(old, next, theirs, head, tail);
     return part(given, 0, first) + merged + part(given, last, given.length);
+  }
+
+  // One row of a table, or one-line item of a list, changed among others in
+  // both texts, or some put in at one place in both, without reading the
+  // rest of it. Null if it isn't that.
+  #byLine(
+    old: readonly string[],
+    next: readonly string[],
+    given: readonly string[],
+    lines: Matched,
+    head: number,
+    tail: number,
+  ): string | null {
+    const [before, after] = [head - 1, old.length - tail];
+    const [first, last] = [lines.at(before) + 1, lines.at(after)];
+    if (head === 0 || tail === 0 || first === 0 || last < first || after - head > 1) return null;
+    const own = next.slice(head, next.length - tail);
+    const theirs = given.slice(first, last);
+    const all = [...old.slice(before, after + 1), ...own, ...theirs];
+    if (!FLAT.some((kind) => all.every((line) => kind.test(line)))) return null;
+    const put = (put: readonly string[]) =>
+      [...given.slice(0, first), ...put, ...given.slice(last)].join('');
+    const was = old.slice(head, after)[0];
+    if (was === undefined) return put([...own, ...theirs]);
+    // Only one side changed it: that side's, among what the other put in.
+    const [ownIs, theirsIs] = [own.indexOf(was), theirs.indexOf(was)];
+    if (theirsIs >= 0)
+      return put([...theirs.slice(0, theirsIs), ...own, ...theirs.slice(theirsIs + 1)]);
+    if (ownIs >= 0) return put([...own.slice(0, ownIs), ...theirs, ...own.slice(ownIs + 1)]);
+    const [mine, now] = [own[0], theirs[0]];
+    if (own.length === 1 && theirs.length === 1 && mine && now && !was.startsWith('|')) {
+      const text = wordsIn(was, mine, now);
+      if (text !== null) return put([text]);
+    }
+    return put([...theirs, ...own]);
+  }
+
+  // For a stretch too long to read as someone types, or whose blocks don't
+  // go together: `theirs`, then the blocks written in, whole, if anything was.
+  #beside(
+    old: readonly string[],
+    next: readonly string[],
+    theirs: string,
+    head: number,
+    tail: number,
+  ): string {
+    const starts = startLines(old, this.#starts);
+    const from = starts.findLast((at) => at <= head) ?? 0;
+    const to = starts.find((at) => at >= old.length - tail && at > from) ?? old.length;
+    const own = next.slice(from, next.length - (old.length - to));
+    const left = old.slice(from, to);
+    const wrote = own.some((line) => {
+      const at = left.indexOf(line);
+      if (at >= 0) left.splice(at, 1);
+      return at < 0 && line.trim() !== '';
+    });
+    if (!wrote) return theirs;
+    const ending = (text: string, breaks: number) =>
+      text.replace(/[\r\n]*$/, '') + this.#lineBreak.repeat(breaks);
+    // At the page's end, as the text given ends.
+    const breaks = to < old.length ? 2 : /\n$/.test(this.#given) ? 1 : 0;
+    return (theirs.trim() === '' ? '' : ending(theirs, 2)) + ending(own.join(''), breaks);
   }
 
   /**
@@ -116,6 +207,16 @@ export class GivenText {
     return true;
   }
 }
+
+// The most of a page, in characters, read again as someone types in it.
+const MOST_MERGED = 20_000;
+
+// Lines each a block of their own among others like them: a table's rows, not
+// the one under its header, and a list's items.
+const FLAT = [
+  /^\|(?![ \t]*:?-+:?[ \t]*\|).*\|[ \t]*\r?\n?$/,
+  /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?!```|~~~|\$\$|[-*+>#|]|\d+[.)])\S.*\r?\n?$/,
+];
 
 const linesOf = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
@@ -193,52 +294,61 @@ function inOrder<T extends { j: number }>(pairs: readonly T[]): T[] {
   return out.toReversed();
 }
 
-/**
- * The lines of `lines` that surely start a block no other goes on into,
- * outside a code or math block: a paragraph or heading after a blank line,
- * or a list's item, not in another. What's either side of one reads the
- * same without the other, but for which list an item is in.
- */
-function cutsIn(lines: readonly string[]): number[] {
-  const cuts: number[] = [];
-  let fence: string | null = null;
-  for (const [i, line] of lines.entries()) {
-    const [, mark = ''] = /^[ \t>]*(`{3,}|~{3,}|\${2,})/.exec(line) ?? [];
-    if (fence !== null) {
-      if (mark.startsWith(fence) && line.trim() === mark) fence = null;
-    } else if (mark) fence = mark;
-    else if (i === 0) continue;
-    else if (/^(?:[-*+]|\d{1,9}[.)]) +\S/.test(line)) cuts.push(i);
-    else if (/^\s*$/.test(lines[i - 1] ?? '') && /^(?:[\p{L}(“"]|#{1,6} )/u.test(line))
-      cuts.push(i);
-  }
-  return cuts;
+/** The lines of `lines` that places in their text, `starts`, are the start of. */
+function startLines(lines: readonly string[], starts: readonly number[]): number[] {
+  const wanted = new Set(starts);
+  let at = 0;
+  return lines.flatMap((line, i) => {
+    const here = wanted.has(at);
+    at += line.length;
+    return here ? [i] : [];
+  });
 }
 
-/** `yours` and `theirs`, both changed from `base`, as one, each block reading as it did. */
-function mergeIn(base: string, yours: string, theirs: string): string {
+/**
+ * The lines of `lines` a stretch may start or end at: a top-level block's
+ * start, and in a list, each of its own items'. What's either side reads the
+ * same without the other, but for which list an item is in.
+ */
+function cutsIn(lines: readonly string[], starts: readonly number[]): number[] {
+  const ITEM = /^(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
+  const tops = new Set(startLines(lines, starts));
+  let list = false;
+  return lines.flatMap((line, i) => {
+    const top = tops.has(i);
+    const item = ITEM.test(line);
+    if (top) list = item;
+    return i > 0 && (top || (list && item)) ? [i] : [];
+  });
+}
+
+/**
+ * `yours` and `theirs`, both changed from `base`, as one; null if a block
+ * would read otherwise there than it did, as a row apart from its table.
+ */
+function mergeIn(base: string, yours: string, theirs: string, lineBreak: string): string | null {
   const found = pageMerge.mergeBlocks(base, yours, theirs);
   // What both put in at one place starts with what was written, at the
   // cursor; into an empty page, that goes on after what was given.
   const segments = base.trim() === '' ? found.segments : found.segments.map(ownFirst);
-  const merge = { ...found, segments };
-  type Pick = { choice: pageMerge.Choice; fit: boolean };
-  const picks = new Map<number, Pick>();
-  for (const [i, segment] of merge.segments.entries())
-    if (segment.from === 'overlap') picks.set(i, { choice: choose(segment), fit: true });
-  for (;;) {
-    const { body, unfit } = pageMerge.writeBody(merge, picks);
-    // Each read as it is there, once: then none is checked again.
-    const left = unfit.filter((i) => picks.get(i)?.fit !== false);
-    if (left.length === 0) return body;
-    for (const i of left) {
-      const from = merge.segments[i]?.from;
-      const choice =
-        picks.get(i)?.choice ??
-        (from === 'yours' || from === 'theirs' ? from : from === 'union' ? 'both' : 'theirs');
-      picks.set(i, { choice, fit: false });
-    }
+  const picks = new Map<number, { choice: pageMerge.Choice; fit: boolean }>();
+  // How many blocks have the words of both in them.
+  let mixed = 0;
+  for (const [i, segment] of segments.entries()) {
+    if (segment.from !== 'overlap') continue;
+    const both = combined(segment, lineBreak);
+    mixed += both.mixed;
+    picks.set(i, { choice: { edit: both.text }, fit: true });
   }
+  const { body, unfit } = pageMerge.writeBody({ ...found, segments }, picks);
+  if (unfit.length > 0) return null;
+  const known = new Set(
+    [...pageMerge.blocksOf(base), ...found.sides.yours, ...found.sides.theirs].map(
+      ({ key }) => key,
+    ),
+  );
+  const others = pageMerge.blocksOf(body).filter(({ key }) => !known.has(key));
+  return others.length > mixed ? null : body;
 }
 
 const TIGHT = new Set<pageMerge.BlockKind>(['item', 'row']);
@@ -256,33 +366,115 @@ function ownFirst(segment: pageMerge.Segment): pageMerge.Segment {
   return { ...segment, taken: [...yours, ...blank, ...theirs] };
 }
 
-/** What to take where both changed the same blocks. */
-function choose({ base, yours, theirs }: pageMerge.Segment): pageMerge.Choice {
-  const solid = (blocks: readonly pageMerge.Block[]) =>
-    blocks.filter(({ kind }) => kind !== 'blank');
-  const [old, own, given] = [solid(base), solid(yours), solid(theirs)];
-  const known = new Set(old.map(({ key }) => key));
-  // Only taken out: what's newer there stays.
-  if (own.every(({ key }) => known.has(key))) return 'theirs';
-  const [was, mine] = [old[0], own[0]];
-  if (was && mine && old.length === 1 && own.length === 1) {
-    // The one of those given that it is now, others put in beside it or not.
-    const found = given.flatMap((now) => {
-      const text = within(was, mine, now);
-      return text === null ? [] : [{ now, text }];
-    });
-    const [one] = found;
-    if (one && found.length === 1) {
-      if (one.text === one.now.text) return 'theirs';
-      const from = theirs.findIndex(({ kind }) => kind !== 'blank');
-      const to = theirs.findLastIndex(({ kind }) => kind !== 'blank') + 1;
-      const blocks = theirs
-        .slice(from, to)
-        .map((block) => (block === one.now ? one.text : block.text));
-      return { edit: blocks.join('') };
+/** Which of `base`'s blocks each of `side`'s is, just so or changed, if any. */
+function counterparts(base: readonly pageMerge.Block[], side: readonly pageMerge.Block[]) {
+  type Found = { block: pageMerge.Block; was: number | null; same: boolean };
+  const found: Found[] = [];
+  const parts = diffArrays([...base], [...side], { comparator: (a, b) => a.key === b.key });
+  let [i, j] = [0, 0];
+  // Blocks taken out, that those put in for them may be.
+  let gone: number[] = [];
+  for (const { removed, added, count } of parts) {
+    if (removed) {
+      gone = Array.from({ length: count }, (_, k) => i + k);
+      i += count;
+    } else if (added) {
+      for (const block of side.slice(j, j + count)) {
+        const at = gone.findIndex((k) => alike(base[k], block));
+        found.push({ block, was: at < 0 ? null : (gone[at] ?? null), same: false });
+        if (at >= 0) gone = gone.slice(at + 1);
+      }
+      j += count;
+      gone = [];
+    } else {
+      for (let k = 0; k < count; k++)
+        found.push({ block: side[j + k] as pageMerge.Block, was: i + k, same: true });
+      [i, j, gone] = [i + count, j + count, []];
     }
   }
-  return 'both';
+  return found;
+}
+
+/** Whether `a` and `b` are blocks of a kind, in the same lists and quotes. */
+const alike = (a: pageMerge.Block | undefined, b: pageMerge.Block) =>
+  a?.kind === b.kind && JSON.stringify(a.place) === JSON.stringify(b.place);
+
+/**
+ * A stretch both changed: the blocks given, and each block written that the
+ * editor hadn't, in place of the one it was if that's still just so, else
+ * in it (`within`), or right after it, or after what's before it there. One
+ * only taken out goes if it's still just so; anything newer stays.
+ */
+function combined(
+  { base, yours, theirs }: pageMerge.Segment,
+  lineBreak: string,
+): { text: string; mixed: number } {
+  let mixed = 0;
+  const solid = (blocks: readonly pageMerge.Block[]) =>
+    blocks.filter(({ kind }) => kind !== 'blank');
+  const old = solid(base);
+  const own = counterparts(old, solid(yours));
+  const now = new Map<number, { block: pageMerge.Block; same: boolean }>();
+  for (const { block, was, same } of counterparts(old, solid(theirs)))
+    if (was !== null) now.set(was, { block, same });
+  type Put = { kind: pageMerge.BlockKind; text: string; place: pageMerge.Block['place'] };
+  const from = theirs.findIndex(({ kind }) => kind !== 'blank');
+  const to = theirs.findLastIndex(({ kind }) => kind !== 'blank') + 1;
+  const out: Put[] = from < 0 ? [] : theirs.slice(from, to);
+  const lead = (text: string) => /^(?:[ \t]*>[ \t]?)*/.exec(text)?.[0].match(/>/g)?.length ?? 0;
+  const apart = (a: Put | undefined, b: Put | undefined): Put[] => {
+    if (!a || !b || a.kind === 'blank' || b.kind === 'blank') return [];
+    if (b.kind === 'row' && (a.kind === 'row' || a.kind === 'table')) return [];
+    if (a.kind === 'item' && b.kind === 'item') return [];
+    const quote = Array.from({ length: Math.min(lead(a.text), lead(b.text)) }, () => '>').join(' ');
+    return [{ kind: 'blank', text: quote + lineBreak, place: [] }];
+  };
+  // The header of the table the block at hand is in, as the editor has it.
+  let header: Put | null = null;
+  const putAfter = (at: number, block: Put) => {
+    const before = out[at];
+    // A row of a table that's gone, under its header again.
+    const alone = block.kind === 'row' && before?.kind !== 'row' && before?.kind !== 'table';
+    const all = alone && header ? [{ ...header }, block] : [block];
+    out.splice(at + 1, 0, ...apart(before, all[0]), ...all, ...apart(block, out[at + 1]));
+  };
+  // The block last written or passed, which the next goes after.
+  let last: Put | null = null;
+  for (const { block, was, same } of own) {
+    if (block.kind === 'table') header = block;
+    const there = was === null ? undefined : now.get(was);
+    if (same) {
+      if (there) last = there.block;
+      continue;
+    }
+    if (there?.same) out[out.indexOf(there.block)] = block;
+    else {
+      const text = there && was !== null ? within(old[was], block, there.block) : null;
+      if (there && text !== null) {
+        const words = { ...there.block, text };
+        out[out.indexOf(there.block)] = words;
+        last = words;
+        mixed++;
+        continue;
+      }
+      putAfter(out.indexOf((there?.block ?? last) as Put), block);
+    }
+    last = block;
+  }
+  const kept = new Set(own.flatMap(({ was }) => (was === null ? [] : [was])));
+  // From the last, so a table's header goes only once all its rows have.
+  for (const [was, { block, same }] of [...now].toReversed()) {
+    const at = out.indexOf(block);
+    if (!same || kept.has(was) || at < 0) continue;
+    if (block.kind === 'table' && out[at + 1]?.kind === 'row') continue;
+    out.splice(at, 1);
+    // The blank lines either side of it are one now, or none at an end.
+    const [before, after] = [out[at - 1], out[at]];
+    if (after?.kind === 'blank' && (!before || before.kind === 'blank')) out.splice(at, 1);
+    else if (before?.kind === 'blank' && !after) out.splice(at - 1, 1);
+  }
+  const text = out.map((each) => each.text.replace(/\n?$/, (end) => end || lineBreak)).join('');
+  return { text, mixed };
 }
 
 const isParagraph = ({ key }: pageMerge.Block) =>
@@ -296,9 +488,20 @@ const TICK = /^(\s*(?:[-*+]|\d+[.)])\s+\[)[ xX](?=\]\s)/;
  * given, `now`: a tick, or words put in after or before all the same ones;
  * or nothing, if words were only taken out. Null if it can't be told where.
  */
-function within(was: pageMerge.Block, mine: pageMerge.Block, now: pageMerge.Block): string | null {
-  if (was.kind !== now.kind || was.kind !== mine.kind || was.kind === 'table') return null;
-  const [old, next, given] = [was.text, mine.text, now.text];
+function within(
+  was: pageMerge.Block | undefined,
+  mine: pageMerge.Block,
+  now: pageMerge.Block,
+): string | null {
+  if (!was || !alike(was, mine) || !alike(was, now)) return null;
+  const paragraphs = [was, mine, now].every(isParagraph);
+  // Not in code, a table or a rule, where one text run on in another is neither.
+  if (was.kind !== 'item' && was.kind !== 'heading' && !paragraphs) return null;
+  return wordsIn(was.text, mine.text, now.text, paragraphs);
+}
+
+/** `within`, of the blocks' text. */
+function wordsIn(old: string, next: string, given: string, start = false): string | null {
   const tick = TICK.exec(next)?.[0].at(-1);
   if (tick && TICK.test(old) && old.replace(TICK, `$1${tick}`) === next && TICK.test(given))
     return given.replace(TICK, `$1${tick}`);
@@ -317,7 +520,6 @@ function within(was: pageMerge.Block, mine: pageMerge.Block, now: pageMerge.Bloc
   const fits = (at: number) =>
     wordBefore(given, at) === wordBefore(old, head) &&
     wordAfter(given, at) === wordAfter(old, head);
-  const start = isParagraph(was) && isParagraph(now);
   if ((before.trim() !== '' || start) && given.startsWith(before) && fits(head)) return put(head);
   // Or all of it, where it only had more put before it.
   const end = given.length - after.length;

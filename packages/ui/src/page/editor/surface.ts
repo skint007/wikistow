@@ -197,6 +197,8 @@ export type EditorSurfaceHandle = {
   read(): string;
   /** The visual editor's: the text of what it shows, which in a live session may be behind what `read` gives. */
   written?(): string;
+  /** The visual editor's: where in `written` each block, or blocks read together, starts. */
+  starts?(): readonly number[];
   /**
    * The page editor's: its frontmatter, as Properties holds it, and its
    * body, as the editor holds it, apart. A live session's document keeps

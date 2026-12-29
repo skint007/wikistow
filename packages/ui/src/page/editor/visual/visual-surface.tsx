@@ -469,6 +469,14 @@ function Surface({
       const places = write.places(view.state.doc, endsInLine(given.markdown));
       return { view, places, scroller: scroller.current };
     },
+    /** Where in what `read` gives each block, or blocks read together, starts. */
+    starts: (): readonly number[] => {
+      const [view, write, given] = [viewNow(), writer.current, origin.current];
+      if (!view || !write || !given) return [];
+      const holds = surface.read();
+      const { page, runs } = write.layout(view.state.doc, endsInLine(given.markdown));
+      return page === holds ? runs.map(({ from }) => from) : [];
+    },
     /** Whether the lines from `from` to `to` in the document are just so in the text it's to be given too (`Hold.keeps`). */
     kept: (from: number, to: number): boolean => {
       const hold = latest.current.hold;
@@ -1052,6 +1060,7 @@ function Surface({
       // and the binding takes text from it, never from what it's given.
       read: () => bound.current?.binding.write() ?? surface.read(),
       written: surface.read,
+      starts: surface.starts,
       behind: () => bound.current?.binding.behind ?? false,
       // Text given in a session that has been left is the page's from now
       // on, whatever `body` holds: the binding goes first.

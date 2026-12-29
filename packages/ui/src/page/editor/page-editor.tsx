@@ -302,7 +302,8 @@ export function PageEditor({
       release();
       // An edit the last surface reported as it went, after this one was drawn.
       if (handle.read() !== body.current) handle.replace(body.current);
-    } else if (given.current.unshown) given.current.shows(handle.written?.() ?? '');
+    } else if (given.current.unshown)
+      given.current.shows(handle.written?.() ?? '', handle.starts?.());
     arrive();
   });
   const [attachMirror] = useState(() => (handle: EditorSurfaceHandle | null) => {
@@ -402,13 +403,17 @@ export function PageEditor({
   const holdFor = (text: string) => {
     const now = given.current;
     // What's written there from now on is carried onto it.
-    if (!now) given.current = new GivenText(text, visualText() ?? null);
-    else if (now.text !== text) given.current = now.replaced(text);
+    const shown = visualText() ?? null;
+    if (!now) given.current = new GivenText(text, shown, startsIn(shown));
+    else if (now.text !== text) given.current = now.replaced(text, startsIn(now.written));
     stuck.current = false;
     hold.changed();
   };
   const visualText = () =>
     mainOf(modeNow.current) === 'visual' ? surface.current?.written?.() : undefined;
+  /** Where the visual editor's blocks start, if its text is `shown`. */
+  const startsIn = (shown: string | null) =>
+    shown !== null && shown === visualText() ? (surface.current?.starts?.() ?? []) : [];
   /**
    * What the person wrote in the visual editor since text was given to it,
    * put in that text, which the page holds, and in split the source shows
@@ -660,7 +665,7 @@ export function PageEditor({
       const taken = (mine: number) => {
         tookTake.current = performance.now() - trying;
         lastShown.current = mine;
-        if (given.current !== held) return given.current?.shows(text);
+        if (given.current !== held) return given.current?.shows(text, startsIn(text));
         release();
         settle();
       };
@@ -735,7 +740,7 @@ export function PageEditor({
             // Not over what was written there since, which only the newest has.
             if (visualText() === shown && surface.current?.land?.(text) !== false) {
               lastShown.current = mine;
-              given.current?.shows(text);
+              given.current?.shows(text, startsIn(text));
             }
           } else if (newest) {
             sayNow();
@@ -1137,7 +1142,7 @@ export function PageEditor({
       // What the visual side has that the source hasn't, not reported yet, as
       // a long paste just in, is carried onto it (#1308).
       if (was !== null && given.current === null && modeNow.current === 'split' && surface.current)
-        given.current = new GivenText(text, was);
+        given.current = new GivenText(text, was, startsIn(was));
       changed(text);
       // In a live session the shared text carries it across, but not once
       // the session takes no more of the person's changes, just before
