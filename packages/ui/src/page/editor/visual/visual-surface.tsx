@@ -191,10 +191,6 @@ function composingIn(view: EditorView, from: number, to: number): boolean {
 // Whether nothing has the focus, so it's free to be taken.
 const nothingFocused = () => !document.activeElement || document.activeElement === document.body;
 
-// Text for an empty paragraph while text goes in around it (`standIn`): two
-// characters of Unicode's private use, which no page has together.
-const STAND_IN = '\uE0F7\uE0F8';
-
 // How often the person's caret goes out, at most (ADR 0015 decision 7).
 const CURSOR_MS = 100;
 
@@ -516,38 +512,11 @@ function Surface({
       return true;
     },
     /**
-     * Put `STAND_IN` in the empty paragraph the person is in, if they're in
-     * one, so it's text as any other while text goes in around it, and the
-     * same paragraph after, for undo too. No edit of theirs, to report or
-     * undo. Whether it did.
+     * Whether text may go in now, the person writing here: not while they're
+     * in a paragraph just begun, which would go, until they write in it or
+     * leave the editor.
      */
-    standIn: (): boolean => {
-      const view = viewNow();
-      if (!view || !surface.begun()) return false;
-      const { tr, doc } = view.state;
-      if (doc.textContent.includes(STAND_IN)) return false;
-      tr.insertText(STAND_IN).setMeta(EXTERNAL, true).setMeta('addToHistory', false);
-      view.dispatch(tr);
-      return true;
-    },
-    /** Take `STAND_IN` out again; with `markdown`, what it shows then is that. */
-    standOut: (markdown?: string) => {
-      const view = viewNow();
-      if (!view) return;
-      const { tr, doc } = view.state;
-      tr.setMeta(EXTERNAL, true).setMeta('addToHistory', false);
-      const found: number[] = [];
-      doc.descendants((node, pos) => {
-        const at = node.isText ? (node.text ?? '').indexOf(STAND_IN) : -1;
-        if (at >= 0) found.push(pos + at);
-      });
-      for (const at of found.toReversed()) tr.delete(at, at + STAND_IN.length);
-      if (found.length > 0) view.dispatch(tr);
-      if (markdown === undefined) return;
-      // The writer keeps each block's source as it was read with it.
-      text.current = markdown;
-      origin.current = { markdown, doc: view.state.doc };
-    },
+    ready: (): boolean => !surface.begun() || !viewNow()?.hasFocus(),
     /** Show it where `place` says: once it's made, if it isn't yet. */
     showAt: (place: EditorPlace, focus: () => boolean) => {
       const placed = surface.placed();
@@ -638,7 +607,7 @@ function Surface({
     },
     /** `replace`, or false, showing nothing, if that would break into a word being composed. */
     land: (markdown: string, stays = false): boolean => {
-      if (stays && surface.begun()) return false;
+      if (stays && !surface.ready()) return false;
       const took = surface.takeIn(markdown, true, true, stays);
       return took === true || (took === false && surface.show(markdown, true, stays) === true);
     },
@@ -655,7 +624,7 @@ function Surface({
       const live = editor.current;
       const write = writer.current;
       const given = origin.current;
-      // An empty paragraph goes as text goes in, unless it's stood in for (`land`).
+      // A paragraph just begun would go: `land` waits for what's written in it.
       const begun = () => !!stays && surface.begun();
       if (!live || !write || !given || begun()) return false;
       const holds = surface.read();
@@ -1093,8 +1062,6 @@ function Surface({
       read: () => bound.current?.binding.write() ?? surface.read(),
       written: surface.read,
       starts: surface.starts,
-      standIn: surface.standIn,
-      standOut: surface.standOut,
       edits: () => {
         const view = viewNow();
         return view ? editsIn(view.state) : 0;

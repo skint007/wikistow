@@ -441,7 +441,7 @@ export function PageEditor({
     mirror.current?.replace(text);
     agreed.current = text;
   };
-  // What waits for a word being composed in the visual editor to be done.
+  // What waits for a word being composed in the visual editor to be done, or one begun.
   const composed = useRef<{ timer: ReturnType<typeof setTimeout>; go: () => void } | null>(null);
   const onceComposed = (go: () => void) => {
     if (composed.current) clearTimeout(composed.current.timer);
@@ -454,30 +454,21 @@ export function PageEditor({
   /**
    * Show the text given, checked, in the visual editor, with what was
    * written there meanwhile, which isn't checked again, as in a live
-   * session. False if that has to wait for a word being composed.
+   * session. False if that has to wait for a word being composed, or for
+   * the first in a paragraph just begun.
    */
   const land = (): boolean => {
     carry();
     const now = given.current;
     if (!now) return true;
-    const { text } = now;
-    // Told to nobody, as it's gone again by the end of this.
-    const stood = writing() && (surface.current?.standIn?.() ?? false);
-    if (stood) now.write(visualText() ?? '');
     // Not given any more as it goes in: what the editor shows is the page's.
     given.current = null;
-    let landed = false;
-    try {
-      landed = surface.current?.land?.(now.text, writing()) !== false;
-    } finally {
-      if (stood) surface.current?.standOut?.(landed ? text : undefined);
-      if (!landed) {
-        given.current = now;
-        if (stood) now.write(visualText() ?? '');
-      }
+    if (surface.current?.land?.(now.text, writing()) === false) {
+      given.current = now;
+      return false;
     }
-    if (landed) release();
-    return landed;
+    release();
+    return true;
   };
   /** The visual editor has the text given. */
   const release = () => {

@@ -554,20 +554,6 @@ describe('the page editor', () => {
     });
 
     it.each([
-      ['a paragraph begun', 'hi{Enter}', `Start\n\nhi\n\nthere\n\n${LONG}\n`],
-      ['only Enter pressed', '', `Start\n\nthere\n\n${LONG}\n`],
-    ])('goes on in a new paragraph, %s', async (_how, more, page) => {
-      const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
-      const go = holdChecks();
-      act(() => m.handle.replace(`Start\n\n${LONG}\n`));
-      await userEvent.keyboard(`{Enter}${more}`);
-      go();
-      await expect.poll(() => isBusy(editor)).toBe(false);
-      await userEvent.keyboard('there');
-      await expect.poll(() => m.handle.read()).toBe(page);
-    });
-
-    it.each([
       [
         'other blocks given after it',
         'Start\n\nEnd\n',
@@ -587,7 +573,7 @@ describe('the page editor', () => {
         `> Start\n>\n> there\n\n${LONG}\n\nEnd\n`,
       ],
     ])(
-      'keeps an empty paragraph, %s, and undo takes out only that',
+      'waits for the first letter of a paragraph just begun, %s, and undo takes out only that',
       async (_how, shown, given, page) => {
         const { m, editor } = await typingAfter('Start', shown, 'visual');
         const view = viewOf(editor);
@@ -599,28 +585,44 @@ describe('the page editor', () => {
           });
           view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
         });
+        const was = editor.textContent;
         const go = holdChecks();
         act(() => m.handle.replace(given));
         await userEvent.keyboard('{Enter}');
         go();
-        await expect.poll(() => isBusy(editor)).toBe(false);
+        // Asked for after it, so that's checked too.
+        await checkFidelity(LONG);
+        expect(isBusy(editor)).toBe(true);
+        expect(editor.textContent).toBe(was);
+        // The page has it all the while.
         expect(m.handle.read()).toBe(given);
-        // Nobody is told of what stood in for it.
-        expect(m.changes.join('')).not.toMatch(/[\uE000-\uF8FF]/);
-        expect(editor.textContent).not.toMatch(/[\uE000-\uF8FF]/);
         await userEvent.keyboard('there');
+        await expect.poll(() => isBusy(editor)).toBe(false);
         await expect.poll(() => m.handle.read()).toBe(page);
         act(() => {
           while (undo(view.state, view.dispatch));
         });
         expect(m.handle.read()).toBe(given);
-        await expect.poll(() => m.changes.at(-1)).toBe(given);
         act(() => {
           while (redo(view.state, view.dispatch));
         });
         expect(m.handle.read()).toBe(page);
       },
     );
+
+    it('goes in once the person leaves a paragraph just begun', async () => {
+      const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
+      const go = holdChecks();
+      act(() => m.handle.replace(`Start\n\n${LONG}\n\nEnd\n`));
+      await userEvent.keyboard('{Enter}');
+      go();
+      await checkFidelity(LONG);
+      expect(isBusy(editor)).toBe(true);
+      act(() => editor.blur());
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(editor.textContent).toBe(`Start${LONG}End`);
+      expect(m.handle.read()).toBe(`Start\n\n${LONG}\n\nEnd\n`);
+    });
 
     it('in split, leaves blank lines typed in the source, the visual side in an empty paragraph', async () => {
       const { m, editor, code } = await inSplit('', '');
