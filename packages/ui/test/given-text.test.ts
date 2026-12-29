@@ -332,7 +332,7 @@ describe('text given, and what is written meanwhile', () => {
       'One\n\nTwo\n\nThree\n\nEnd\n',
       'One mine\n\nTwo\n\nThree mine\n\nEnd\n',
       'Une\n\nTwo\n\nnew\n\nTrois\n\nEnd\n',
-      'Une\n\nOne mine\n\nTwo\n\nnew\n\nThree mine\n\nTrois\n\nEnd\n',
+      'Une\n\nOne mine\n\nTwo\n\nnew\n\nTrois\n\nThree mine\n\nEnd\n',
     ],
   ])('keeps %s, what is beside it given anew', (_what, shown, written, given, page) => {
     expect(merged(shown, written, given)).toBe(page);

@@ -143,14 +143,16 @@ function misplaced(text: string, sides: readonly Map<string, Place>[]): string |
   return wrong;
 }
 
-function random(from: number) {
+/** Pages from the seed `from`; if `much` is so, whose blocks say much the same, and none goes. */
+function random(from: number, much: boolean) {
   let seed = from;
   const next = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
   const WORDS = ['the', 'cat', 'then', 'at', 'a', 'mat', 'he', 'ate', 'tea', 'ten'];
   let last = 0;
   const id = () => ++last;
   /** Words no other block has, `letter` saying who wrote them. */
-  const words = (letter: string) => `${WORDS[next(10)]} ${letter}${id()}${letter}`;
+  const words = (letter: string) =>
+    `${much ? `Step ${1 + next(4)} of the ` : ''}${WORDS[next(10)]} ${letter}${id()}${letter}`;
   const textOf = (letter: string): Leaf => ({ id: id(), kind: 'text', lines: [words(letter)] });
   const itemOf = (letter: string, deep: number): Item => {
     const children: Node[] = [textOf(letter)];
@@ -216,6 +218,13 @@ function random(from: number) {
               ? textOf(letter)
               : node(letter, deep);
       const what = next(9);
+      // Of those much alike, which is which can't be told once one is gone.
+      if (much && (what === 2 || what === 5 || what === 8)) continue;
+      if (what === 6 && letter === 'W' && here.kind === 'text' && !head) {
+        here.kind = 'heading';
+        here.lines = [here.lines.join(' ')];
+        continue;
+      }
       if (what === 8 && head && 'lines' in here) {
         here.lines = [''];
         continue;
@@ -268,9 +277,13 @@ function random(from: number) {
   return { page, changed };
 }
 
-/** What's wrong with the merge of a page made from `seed`, if anything; `twice` is told if some of it is there twice. */
-function wrongAt(seed: number, twice?: () => void): { wrong: string; said: string } | null {
-  const { page, changed } = random(seed);
+/**
+ * What's wrong with the merge of a page made from `seed`, if anything. `odd`
+ * is told if some of it is there twice, or a block written isn't between the
+ * two it was written between.
+ */
+function wrongAt(seed: number, much = false, odd?: (how: 'twice' | 'apart') => void) {
+  const { page, changed } = random(seed, much);
   const shown = page();
   const [mine, theirs] = [changed(shown, 'W'), changed(shown, 'G')];
   const [old, written, given] = [shown, mine, theirs].map(({ children }) => write(children)) as [
@@ -296,7 +309,23 @@ function wrongAt(seed: number, twice?: () => void): { wrong: string; said: strin
   for (const mark of [...inGiven.keys(), ...inMine.keys()])
     if (!all.has(mark) && (!mark.startsWith('b') || (inGiven.has(mark) && inMine.has(mark))))
       return { wrong: `${mark} is gone`, said };
-  if (all.size < (text.text.match(MARK)?.length ?? 0)) twice?.();
+  const [order, typed] = [text.text, written].map((page): string[] => page.match(MARK) ?? []) as [
+    string[],
+    string[],
+  ];
+  if (all.size < order.length) odd?.('twice');
+  else if (
+    typed.some((mark, k) => {
+      const [before, after] = [
+        typed.slice(0, k).findLast((each) => each.startsWith('b') && all.has(each)),
+        typed.slice(k).find((each) => each.startsWith('b') && all.has(each)),
+      ];
+      const [from, at] = [before ? order.indexOf(before) : -1, order.indexOf(mark)];
+      const to = after ? order.indexOf(after) : Infinity;
+      return mark.startsWith('W') && from < to && (at < from || at > to);
+    })
+  )
+    odd?.('apart');
   const wrong = misplaced(text.text, sides);
   return wrong ? { wrong, said } : null;
 }
@@ -442,13 +471,122 @@ describe('each block of a page both changed', () => {
     expect(merged(shown, written, given)).toBe(page);
   });
 
-  it('stays in the item, quote, footnote or table it was in', () => {
-    // Both versions of what can't go together are kept, but that's seldom.
-    let twice = 0;
+  // Which block is which, where more than one could be.
+  it.each([
+    [
+      'under the item it was, one like it given above',
+      '- Email Ann about it\n',
+      '- Email Ann about it\n  - mine\n',
+      '- Email Bob\n- Email Ann today about it\n',
+      '- Email Bob\n- Email Ann today about it\n  - mine\n',
+    ],
+    [
+      'under the step it was, now of another number',
+      '- Step 2 paint\n- Step 3 dry\n',
+      '- Step 2 paint\n  - mine\n- Step 3 dry\n',
+      '- Step 2 dig\n- Step 3 paint\n- Step 4 dry\n',
+      '- Step 2 dig\n- Step 3 paint\n  - mine\n- Step 4 dry\n',
+    ],
+    [
+      'after the paragraph it was, one like it given above',
+      'The plan for May is set\n',
+      'The plan for May is set\n\nmine\n',
+      'The plan for June\n\nThe plan for May is now set\n',
+      'The plan for June\n\nThe plan for May is now set\n\nmine\n',
+    ],
+    [
+      'in the item it was, one like it given above',
+      '- Email Ann about it\n',
+      '- Urgent: Email Ann about it\n',
+      '- Email Bob\n- Email Ann about it today\n',
+      '- Email Bob\n- Urgent: Email Ann about it today\n',
+    ],
+    ...['## Milk', '- Milk', '> Milk'].map((milk): [string, string, string, string, string] => [
+      `where it was, made ${milk}, with others given above`,
+      'Milk\n\nis white\n',
+      `${milk}\n\nis white\n`,
+      'One\n\nTwo\n\nMilk\n\nis white\n',
+      `One\n\nTwo\n\n${milk}\n\nis white\n`,
+    ]),
+    [
+      'where what it’s put in for was',
+      'Milk\n\nis white\n',
+      '```\ncode\n```\n\nis white\n',
+      'One\n\nMilk\n\nis white\n',
+      'One\n\n```\ncode\n```\n\nis white\n',
+    ],
+    [
+      'on the task it was, one like it given above',
+      '- [ ] Step 2 paint wall\n',
+      '- [x] Step 2 paint wall\n',
+      '- [ ] Step 1\n- [ ] Step 2 paint the wall\n',
+      '- [ ] Step 1\n- [x] Step 2 paint the wall\n',
+    ],
+    [
+      'on no other task',
+      '- [ ] Buy milk\n',
+      '- [x] Buy milk\n',
+      '- [ ] Pay rent\n',
+      '- [ ] Pay rent\n- [x] Buy milk\n',
+    ],
+    [
+      'after the paragraph a footnote had, one given before that',
+      '[^1]: See the report\n',
+      '[^1]: See the report\n\n    mine\n',
+      '[^1]: First, read this\n\n    See the report\n',
+      '[^1]: First, read this\n\n    See the report\n\n    mine\n',
+    ],
+    [
+      'either side of an item, others given in its place',
+      '- Buy milk\n',
+      '- Pay rent\n- Buy milk\n- Call Ann\n',
+      '- Get oat drink\n- Post letter\n',
+      '- Pay rent\n- Get oat drink\n- Call Ann\n- Post letter\n',
+    ],
+    [
+      'on in the word it was, much given after it',
+      'Start\n\nEnd\n',
+      `Start${'x'.repeat(2_000)}\n\nEnd\n`,
+      `Start\n\n${'z'.repeat(20_000)}\n\nEnd\n`,
+      `Start${'x'.repeat(2_000)}\n\n${'z'.repeat(20_000)}\n\nEnd\n`,
+    ],
+    [
+      'after its paragraph, many given before it',
+      'Milk is white\n',
+      'Milk is white\n\nmine\n',
+      `${'other\n\n'.repeat(60)}Milk is so white\n`,
+      `${'other\n\n'.repeat(60)}Milk is so white\n\nmine\n`,
+    ],
+    [
+      'in a line that had no line break after it',
+      '## a b',
+      '## a b w\n\nmine',
+      '## a b g\r\n',
+      '## a b w g\r\n\r\nmine\r\n',
+    ],
+    [
+      'beside what was given in an empty item',
+      '- a\n-\n',
+      '- a\n- mine\n',
+      '- a\n- given\n',
+      '- a\n- given\n- mine\n',
+    ],
+  ])('keeps what is written %s', (_where, shown, written, given, page) => {
+    expect(merged(shown, written, given)).toBe(page);
+  });
+
+  it.each([
+    ['', false],
+    [', whose blocks say much the same', true],
+  ])('stays in the item, quote, footnote or table it was in%s', (_what, much) => {
+    const odd = { twice: 0, apart: 0 };
     for (let seed = 1; seed <= 1_500; seed++) {
-      const found = wrongAt(seed, () => twice++);
+      const found = wrongAt(seed, much, (how) => odd[how]++);
       expect(found?.wrong, `seed ${seed}${found?.said}`).toBeUndefined();
     }
-    expect(twice).toBeLessThan(1_500 * 0.08);
+    // Both versions of what can't go together are kept, and what it's in goes
+    // before what it's between, but that's seldom.
+    expect(odd.twice).toBeLessThan(1_500 * 0.08);
+    expect(odd.apart).toBeLessThan(1_500 * 0.01);
   });
 });

@@ -3,7 +3,7 @@ import { parseMarkdown } from '@wikistow/client/markdown';
 import { diffArrays } from 'diff';
 import {
   akin,
-  has,
+  likeness,
   Parents,
   sameAs,
   SPLIT,
@@ -464,16 +464,17 @@ function mergeIn(base: string, yours: string, theirs: string, lineBreak: string)
   ];
   for (const way of ways) {
     const picks = new Map<number, { choice: pageMerge.Choice; fit: boolean }>();
-    // How many blocks have the words of both in them.
-    let mixed = 0;
+    // The blocks that have the words of both in them.
+    const mixed: pageMerge.Block[] = [];
     let before: pageMerge.Block | undefined;
     const taken = way.segments.map((segment, i): pageMerge.Segment => {
       const last = before;
       before = solid(segment.theirs).at(-1) ?? before;
       if (segment.from !== 'overlap') return segment;
       const both = combined(segment, last, parents, lineBreak);
-      mixed += both.mixed;
-      if (way.fit && both.mixed === 0) return { ...segment, taken: both.blocks, from: 'union' };
+      mixed.push(...both.mixed);
+      if (way.fit && both.mixed.length === 0)
+        return { ...segment, taken: both.blocks, from: 'union' };
       const edit = both.blocks
         .map((each) => each.text.replace(/\n?$/, (end) => end || lineBreak))
         .join('');
@@ -484,96 +485,153 @@ function mergeIn(base: string, yours: string, theirs: string, lineBreak: string)
     const { body, unfit } = pageMerge.writeBody({ ...found, segments: taken }, picks);
     if (unfit.length > 0) continue;
     const blocks = pageMerge.blocksOf(body);
-    const others = blocks.filter(({ key, kind }) => kind !== 'blank' && !known.has(key));
-    if (others.length <= mixed && parents.kept(blocks)) return body;
+    // Any that reads as none did is one of those, as what it was in the text given.
+    const fits = blocks.every(
+      (block) =>
+        block.kind === 'blank' ||
+        known.has(block.key) ||
+        mixed.some((each) => each.text.trimEnd() === block.text.trimEnd() && alike(each, block)),
+    );
+    if (fits && parents.kept(blocks)) return body;
   }
   return null;
 }
 
 /**
- * `segments`, with those both sides changed to be combined: where both put
- * blocks in, unless some are the same, and where one put more in after what
- * it changed, and the other's change is next, as which goes first is for
- * what they're in, or were written after, to say.
+ * `segments`, with each run of changes that both sides had a part in as one,
+ * to be combined: with nothing but blank lines between, which block is which,
+ * and goes first, is for what they say and are in to tell. Not where both put
+ * in the same.
  */
 function folded(segments: readonly pageMerge.Segment[]): pageMerge.Segment[] {
   const out: pageMerge.Segment[] = [];
-  const one = (from?: pageMerge.Segment['from']) => from === 'yours' || from === 'theirs';
+  let run: pageMerge.Segment[] = [];
+  const end = () => {
+    // A blank line neither changed after the last isn't in it.
+    const after = run.at(-1)?.from === 'none' ? run.splice(-1) : [];
+    const from = new Set(run.map((each) => each.from));
+    const both =
+      from.has('overlap') || from.has('union') || (from.has('yours') && from.has('theirs'));
+    if (both)
+      out.push({
+        base: run.flatMap((each) => each.base),
+        yours: run.flatMap((each) => each.yours),
+        theirs: run.flatMap((each) => each.theirs),
+        taken: null,
+        from: 'overlap',
+      });
+    else out.push(...run);
+    out.push(...after);
+    run = [];
+  };
   for (const segment of segments) {
     const { from, yours, theirs, taken } = segment;
-    if (from === 'union' && taken && taken.length >= yours.length + theirs.length) {
-      out.push({ ...segment, taken: null, from: 'overlap' });
-      continue;
-    }
-    // Side by side, or with a blank line neither changed between.
-    const last = out.at(-1);
-    const blank = last?.from === 'none' && !solid(last.theirs).length;
-    const before = blank ? out.at(-2) : last;
-    const adds =
-      !!before &&
-      Math.max(solid(before.yours).length, solid(before.theirs).length) > solid(before.base).length;
-    const both = before?.from === 'overlap' || (one(before?.from) && before?.from !== from);
-    if (!before || !one(from) || !adds || !both) {
+    const blank = from === 'none' && run.length > 0 && solid(theirs).length === 0;
+    const same = from === 'union' && !!taken && taken.length < yours.length + theirs.length;
+    if (blank || !(from === 'none' || from === 'both' || same)) run.push(segment);
+    else {
+      end();
       out.push(segment);
-      continue;
     }
-    const all = [...out.splice(blank ? -2 : -1), segment];
-    out.push({
-      base: all.flatMap((each) => each.base),
-      yours: all.flatMap((each) => each.yours),
-      theirs: all.flatMap((each) => each.theirs),
-      taken: null,
-      from: 'overlap',
-    });
   }
+  end();
   return out;
 }
 
 /** Which of `base`'s blocks each of `side`'s is, just so or changed, if any. */
 function counterparts(base: readonly pageMerge.Block[], side: readonly pageMerge.Block[]) {
-  type Found = { block: pageMerge.Block; was: number | null; same: boolean };
+  type Found = {
+    block: pageMerge.Block;
+    was: number | null;
+    same: boolean;
+    /** Else one taken out where it was put in, if there is. */
+    by: number | null;
+  };
   const found: Found[] = [];
   const parts = diffArrays([...base], [...side], { comparator: (a, b) => a.key === b.key });
   let [i, j] = [0, 0];
-  // Blocks taken out, that those put in for them may be.
-  let gone: number[] = [];
+  // Where blocks were taken out, that those put in for them may be.
+  let gone = 0;
   for (const { removed, added, count } of parts) {
     if (removed) {
-      gone = Array.from({ length: count }, (_, k) => i + k);
+      gone = count;
       i += count;
     } else if (added) {
-      const put = side.slice(j, j + count);
-      const [olds, news] = [gone.map((k) => base[k]), put].map((blocks) =>
-        blocks.map((block) => wordsOf(block?.text ?? '')),
-      ) as [string[], string[]];
-      // Those that have all its words still, then most of them, then any of
-      // its kind, each between those found before.
-      const was: (number | undefined)[] = put.map(() => undefined);
-      for (const fits of [has, akin, () => true]) {
-        const ends: number[] = [];
-        for (let at = put.length - 1, to = gone.length; at >= 0; at--) {
-          ends[at] = to;
-          to = was[at] ?? to;
-        }
-        let from = 0;
-        for (const [at, block] of put.entries()) {
-          for (let n = from; was[at] === undefined && n < (ends[at] ?? 0); n++)
-            if (alike(base[gone[n] ?? -1], block) && fits(news[at] ?? '', olds[n] ?? ''))
-              was[at] = n;
-          from = (was[at] ?? from - 1) + 1;
-        }
+      const [from, put] = [i - gone, side.slice(j, j + count)];
+      const was = paired(base.slice(from, i), put);
+      // The first taken out that no other is, for one that's none.
+      let free = 0;
+      for (const [at, block] of put.entries()) {
+        const one = was[at];
+        const next = was.slice(at).find((each) => each !== undefined) ?? gone;
+        const by = one === undefined && free < next ? from + free : null;
+        found.push({ block, was: one === undefined ? null : from + one, same: false, by });
+        // The next goes after this one.
+        free = one === undefined ? next : one + 1;
       }
-      for (const [at, block] of put.entries())
-        found.push({ block, was: gone[was[at] ?? -1] ?? null, same: false });
       j += count;
-      gone = [];
+      gone = 0;
     } else {
       for (let k = 0; k < count; k++)
-        found.push({ block: side[j + k] as pageMerge.Block, was: i + k, same: true });
-      [i, j, gone] = [i + count, j + count, []];
+        found.push({ block: side[j + k] as pageMerge.Block, was: i + k, same: true, by: null });
+      [i, j, gone] = [i + count, j + count, 0];
     }
   }
   return found;
+}
+
+// How far from where it was a block changed among many is looked for.
+const NEARBY = 30;
+const MANY = 10_000;
+
+/**
+ * Which of `gone`, blocks taken out, each of `put`, in their place, is, in
+ * order: so that all together are the most alike they can be. One of another
+ * kind, or in another list or quote, only if it says much the same, as a
+ * paragraph made a heading; one of its kind also if it says something else.
+ */
+function paired(
+  gone: readonly pageMerge.Block[],
+  put: readonly pageMerge.Block[],
+): (number | undefined)[] {
+  const [olds, news] = [gone, put].map((all) => all.map(({ text }) => wordsOf(text))) as [
+    string[],
+    string[],
+  ];
+  const many = gone.length * put.length > MANY;
+  const score = (i: number, j: number) => {
+    const [was, now] = [gone[i], put[j]];
+    // Of many, only those near where it'd be: all with all takes the square.
+    if (!was || !now) return 0;
+    if (many && Math.abs((i * put.length) / gone.length - j) > NEARBY) return 0;
+    const same = alike(was, now);
+    if (!same && [was, now].some(({ kind }) => kind === 'row' || kind === 'table')) return 0;
+    const [one, two] = [olds[i] ?? '', news[j] ?? ''];
+    const much = likeness(one, two);
+    if (akin(one, two) && (one !== '' || two !== '')) return (same ? 10 : 5) * (1 + much);
+    return same ? 1 + much : 0;
+  };
+  // The best from each on, back from the last, so that of two as good the first is.
+  const [rows, width] = [gone.length, put.length + 1];
+  const scores = new Float64Array(rows * width);
+  const best = new Float64Array((rows + 1) * width);
+  for (let i = rows - 1; i >= 0; i--)
+    for (let j = width - 2; j >= 0; j--) {
+      const both = (scores[i * width + j] = score(i, j));
+      best[i * width + j] = Math.max(
+        best[(i + 1) * width + j] ?? 0,
+        best[i * width + j + 1] ?? 0,
+        both > 0 ? both + (best[(i + 1) * width + j + 1] ?? 0) : 0,
+      );
+    }
+  const was: (number | undefined)[] = put.map(() => undefined);
+  for (let [i, j] = [0, 0]; i < rows && j < width - 1;) {
+    const [here, both] = [best[i * width + j] ?? 0, scores[i * width + j] ?? 0];
+    if (both > 0 && here === both + (best[(i + 1) * width + j + 1] ?? 0)) was[j++] = i++;
+    else if (here === best[(i + 1) * width + j]) i++;
+    else j++;
+  }
+  return was;
 }
 
 /** Whether `a` and `b` are blocks of a kind, in the same lists and quotes. */
@@ -595,9 +653,9 @@ function combined(
   before: pageMerge.Block | undefined,
   parents: Parents,
   lineBreak: string,
-): { blocks: pageMerge.Block[]; mixed: number } {
+): { blocks: pageMerge.Block[]; mixed: pageMerge.Block[] } {
   type Block = pageMerge.Block;
-  let mixed = 0;
+  const mixed: Block[] = [];
   const [old, given, written] = [solid(base), solid(theirs), solid(yours)];
   const own = counterparts(old, written);
   const now = new Map<number, { block: Block; same: boolean }>();
@@ -655,7 +713,7 @@ function combined(
   const replaced = new Set<number>();
   // The block last written or passed, which the next goes after.
   let last: Block | null = null;
-  for (const { block, was, same } of own) {
+  for (const { block, was, same, by } of own) {
     const there = was === null ? undefined : now.get(was);
     const from = was === null ? undefined : old[was];
     if (same) {
@@ -682,10 +740,11 @@ function combined(
         both(words, block, there.block, from);
         parents.reads(words, there.block);
         last = words;
-        mixed++;
+        mixed.push(words);
         continue;
       }
-      putAfter(out.indexOf((there?.block ?? last) as Block), block);
+      const near = by === null ? undefined : now.get(by);
+      putAfter(out.indexOf((there?.block ?? near?.block ?? last) as Block), block);
       last = block;
     }
   }
@@ -789,7 +848,10 @@ function combined(
     const quotes = a?.in.filter(({ kind }, i) => kind === 'quote' && b?.in[i] === a.in[i]) ?? [];
     const inQuotes = [a, b].map((each) => each?.in.filter(({ kind }) => kind === 'quote').length);
     const alone = inQuotes.some((many) => many !== quotes.length);
-    const under = first.kind === 'item' && /^[ \t>]*(?:[-*+]|1[.)])/.test(next.text);
+    const under =
+      first.kind === 'item' &&
+      /^[ \t>]*(?:[-*+]|1[.)])/.test(next.text) &&
+      wordsOf(next.text) !== '';
     if (next.kind === 'item' && !alone && (under || lists(first) >= lists(next))) return [];
     // In the quotes both are in, as far in as the next is.
     const quoted = new RegExp(`^(?:[ \\t]*>){${quotes.length}}`).exec(next.text)?.[0];
@@ -825,23 +887,33 @@ function within(
   return wordsIn(was.text, mine.text, now.text, paragraphs);
 }
 
-/** `within`, of the blocks' text. */
-function wordsIn(old: string, next: string, given: string, start = false): string | null {
+/** `within`, of the blocks' text: only in one that says much the same still. */
+function wordsIn(was: string, mine: string, now: string, start = false): string | null {
+  // Without how each ends its line, which only one may.
+  const [old, next, given] = [was, mine, now].map((text) => text.replace(/[\r\n]+$/, '')) as [
+    string,
+    string,
+    string,
+  ];
+  const ending = now.slice(given.length);
+  const same = akin(wordsOf(old), wordsOf(given));
   const tick = TICK.exec(next)?.[0].at(-1);
-  if (tick && TICK.test(old) && old.replace(TICK, `$1${tick}`) === next && TICK.test(given))
-    return given.replace(TICK, `$1${tick}`);
+  if (tick && TICK.test(old) && old.replace(TICK, `$1${tick}`) === next)
+    return same && TICK.test(given) ? given.replace(TICK, `$1${tick}`) + ending : null;
   const shorter = Math.min(old.length, next.length);
   let head = 0;
   while (head < shorter && old[head] === next[head]) head++;
   let tail = 0;
   while (tail < shorter - head && old[old.length - 1 - tail] === next[next.length - 1 - tail])
     tail++;
-  if (next.length === head + tail) return given;
-  if (old.length !== head + tail || !akin(wordsOf(old), wordsOf(given))) return null;
+  if (next.length === head + tail) return now;
+  // Nor where both wrote in what was empty.
+  if (old.length !== head + tail || !same || (wordsOf(old) === '' && wordsOf(given) !== ''))
+    return null;
   const words = next.slice(head, next.length - tail);
   // But not where they'd make something of what's after them, as `!` an image of a link.
   const joins = (at: number) => /[!\\\]]$/.test(words) && /^[[(]/.test(given.slice(at));
-  const put = (at: number) => given.slice(0, at) + words + given.slice(at);
+  const put = (at: number) => given.slice(0, at) + words + given.slice(at) + ending;
   const [before, after] = [old.slice(0, head), old.slice(head)];
   // Beside the same words as it was, or none: never in another, or run on with it.
   const fits = (at: number) =>

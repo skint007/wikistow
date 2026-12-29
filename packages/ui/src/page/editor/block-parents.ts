@@ -42,24 +42,52 @@ export const wordsOf = (text: string) =>
     .replace(/[-|:`~$#>\s]+/g, ' ')
     .trim();
 
-/** Whether `words` have all of `others`, side by side. */
-export const has = (words: string, others: string) =>
-  others !== '' && ` ${words} `.includes(` ${others} `);
+// The words of a text, kept while it's compared with others.
+let split = new Map<string, readonly string[]>();
+function splitOf(text: string): readonly string[] {
+  if (split.size > 2_000) split = new Map();
+  const words = split.get(text) ?? text.split(' ');
+  split.set(text, words);
+  return words;
+}
+
+/** How alike `two`, the words of a block, is to `one`, what it may have been, up to 1. */
+export function likeness(one: string, two: string): number {
+  if (one === two) return 1;
+  const [longer, shorter] = one.length > two.length ? [one, two] : [two, one];
+  if (shorter === '') return 0;
+  // The words in both, of all there are.
+  const [all, some] = [splitOf(longer), splitOf(shorter)];
+  const left = [...all];
+  let both = 0;
+  for (const word of some) {
+    const at = left.indexOf(word);
+    if (at < 0) continue;
+    left[at] = '';
+    both++;
+  }
+  // Or the letters both start and end with, as where one is put right.
+  let head = 0;
+  while (head < shorter.length && one[head] === two[head]) head++;
+  let tail = 0;
+  while (tail < shorter.length - head && one.at(-1 - tail) === two.at(-1 - tail)) tail++;
+  const words = (2 * both) / (all.length + some.length);
+  // All of `one`, with more put before or after it, is more alike than most of it.
+  const whole = ` ${longer} `.includes(` ${shorter} `);
+  if (whole && shorter === one) return 0.9 + words / 10;
+  // Or the other way, or typed on in its first or last word.
+  const on = whole || longer.startsWith(shorter) || longer.endsWith(shorter);
+  return Math.max(words, (head + tail) / longer.length, on ? AKIN : 0);
+}
+
+const AKIN = 0.75;
 
 /**
- * Whether the words of two blocks say much the same: one has the other's, or
- * most of the shorter are in the other, at its start and end. Else one was put
- * in for the other, and what was in that isn't in this.
+ * Whether the words of two blocks say much the same. Else one was put in for
+ * the other, and what was in that isn't in this. An item emptied is the same.
  */
-export function akin(one: string, two: string): boolean {
-  if (has(one, two) || has(two, one)) return true;
-  const shorter = Math.min(one.length, two.length);
-  let head = 0;
-  while (head < shorter && one[head] === two[head]) head++;
-  let tail = 0;
-  while (tail < shorter - head && one.at(-1 - tail) === two.at(-1 - tail)) tail++;
-  return head + tail >= (shorter * 2) / 3;
-}
+export const akin = (one: string, two: string) =>
+  one === '' || two === '' || likeness(one, two) >= AKIN;
 
 // The texts last read: as someone types, only one of the versions changes.
 const read = new Map<string, Root>();
@@ -163,6 +191,8 @@ export class Parents {
       const [one, two] = [sameAs(holder), sameAs(other)];
       const same =
         ((first || SPLIT.has(holder.kind)) && akin(wordsOf(block.text), wordsOf(now.text))) ||
+        // Which list an item is in is only for where it goes.
+        holder.kind === 'list' ||
         (holder.kind === 'footnote' && holder.label === other.label) ||
         (holder.kind === 'table' && block.key === now.key);
       if (same && one !== two) two.as = one;
