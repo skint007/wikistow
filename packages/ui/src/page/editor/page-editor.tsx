@@ -34,6 +34,7 @@ import { said } from './said';
 import { preloadSourceEditor, SourceEditor } from './source-editor';
 import {
   lineBreakOf,
+  type EditEnds,
   type EditorSurfaceHandle,
   type EditorSurfaceProps,
   type Stays,
@@ -438,15 +439,17 @@ export function PageEditor({
   const carry = () => {
     const now = given.current;
     const written = visualText();
-    if (!now || written === undefined || !now.write(written)) return;
-    tellSource(now.text);
+    if (!now || written === undefined) return;
+    const ends = surface.current?.editedAt?.();
+    if (!now.write(written)) return;
+    tellSource(now.text, () => (ends?.() ?? []).flatMap((end) => now.placeOf(end) ?? []));
     // They're there already, writing: their place is where they left it.
     const on = moving.current;
     if (on?.to.delete('visual') && on.to.size === 0) moving.current = null;
   };
-  /** Show `text` in split's source. */
-  const tellSource = (text: string) => {
-    mirror.current?.replace(text);
+  /** Show `text` in split's source: what the person edited in the visual side, if `ends` says where. */
+  const tellSource = (text: string, ends?: EditEnds) => {
+    mirror.current?.replace(text, ends);
     agreed.current = text;
   };
   // What waits for a word being composed in the visual editor to be done, or one begun.
@@ -809,7 +812,7 @@ export function PageEditor({
     // The page may have it already and the source not, as once a property is
     // set. A live session's source has the shared text, never behind it.
     else if (liveNow.current) return;
-    tellSource(text);
+    tellSource(text, surface.current?.editedAt?.());
   };
 
   /**
@@ -1136,7 +1139,7 @@ export function PageEditor({
       // While text it's to be given is checked, that has what it reports too.
       if (given.current !== null) return sayNow();
       changed(text);
-      tellSource(text);
+      tellSource(text, surface.current?.editedAt?.());
     },
     onFiles: (files, place) => onFiles(files, (markdown) => !hold.refuses() && place(markdown)),
     onWork,

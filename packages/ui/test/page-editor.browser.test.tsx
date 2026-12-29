@@ -130,12 +130,13 @@ const note = (m: Mounted) => m.container.querySelector('[role=status]')?.textCon
 
 // Files pasted in split's source side, and typing in its visual side as they finish uploading.
 const LINK = '[photo.png](wikistow:photo)';
-/** Mount `initial` in `mode`, and paste a file in its source at the end of `after`. */
+/** Mount `initial` in `mode`, and paste a file in its source at the end of `after`, over the last `selected` characters. */
 const addingAfter = async (
   after: string,
   initial: string,
   mode: 'source' | 'split',
   live: LiveSource | null = null,
+  selected = 0,
 ) => {
   let place = (_markdown: string) => false;
   const m = mount(initial, mode, live, (_files, given) => {
@@ -149,7 +150,8 @@ const addingAfter = async (
   data.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
   act(() => {
     code.focus();
-    code.dispatch({ selection: { anchor: initial.indexOf(after) + after.length } });
+    const head = initial.indexOf(after) + after.length;
+    code.dispatch({ selection: { anchor: head - selected, head } });
     code.contentDOM.dispatchEvent(
       new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
     );
@@ -1597,6 +1599,134 @@ describe('the page editor', () => {
       await expect.poll(() => editor.textContent).toContain('photo.png');
       expect(m.handle.parts?.().body).toBe(page);
       expect(m.changes.at(-1)).toContain('StartNEW');
+    });
+
+    describe('an edit around where it was added (#1607)', () => {
+      /** Edit split's visual side as `edit` does, and once the source has that, end the upload. */
+      const editing = async (
+        { m, code, place }: Awaited<ReturnType<typeof addingAfter>>,
+        edit: (view: ReturnType<typeof viewOf>) => void,
+      ) => {
+        const editor = visual(m);
+        if (!editor) throw new Error('No visual editor');
+        const was = code.state.doc.toString();
+        act(() => {
+          editor.focus();
+          edit(viewOf(editor));
+        });
+        await expect.poll(() => code.state.doc.toString()).not.toBe(was);
+        act(() => expect(place(LINK)).toBe(true));
+        await expect.poll(() => editor.textContent).toContain('photo.png');
+        expect(code.state.doc.toString()).toBe(m.handle.read());
+        return m.handle.read();
+      };
+
+      it.each([
+        ['before', 'approved ', 9, 'Open the approved LINK.\n'],
+        ['after', ' app', 12, 'Open the LINK app.\n'],
+        ['both ends of', 'app', 9, 'Open the appLINK.\n'],
+      ])(
+        'goes over what was selected, words that start alike typed %s it',
+        async (_where, words, at, page) => {
+          const added = await addingAfter('Open the app', 'Open the app.\n', 'split', null, 3);
+          const now = await editing(added, (view) =>
+            view.dispatch(view.state.tr.insertText(words, at + 1)),
+          );
+          expect(now).toBe(page.replace('LINK', LINK));
+        },
+      );
+
+      it('goes over it though typed a letter at a time', async () => {
+        const added = await addingAfter('Open the app', 'Open the app.\n', 'split', null, 3);
+        const { m, code } = added;
+        const editor = visual(m);
+        if (!editor) throw new Error('No visual editor');
+        const view = viewOf(editor);
+        for (const [i, letter] of [...'approved'].entries()) {
+          act(() => view.dispatch(view.state.tr.insertText(letter, 10 + i)));
+          await expect.poll(() => code.state.doc.toString()).toBe(m.handle.read());
+        }
+        const now = await editing(added, (view) =>
+          view.dispatch(view.state.tr.insertText(' ', 18)),
+        );
+        expect(now).toBe(`Open the approved ${LINK}.\n`);
+      });
+
+      it.each([
+        ['words', 10, 13, 'happy place', `Open the ${LINK}happy place.\n`],
+        ['its paragraph', 1, 14, 'What happened.', `What happened${LINK}.\n`],
+      ])('goes beside %s written anew, never into them', async (_what, from, to, words, page) => {
+        const added = await addingAfter('Open the app', 'Open the app.\n', 'split', null, 3);
+        const now = await editing(added, (view) =>
+          view.dispatch(view.state.tr.insertText(words, from, to)),
+        );
+        expect(now).toBe(page);
+      });
+
+      it('goes over what was selected, the visual side typed in while text is checked', async () => {
+        const { m, code, place } = await addingAfter(
+          'Open the app',
+          'Open the app.\n',
+          'split',
+          null,
+          3,
+        );
+        const editor = visual(m);
+        if (!editor) throw new Error('No visual editor');
+        const go = holdChecks();
+        act(() => {
+          code.dispatch({ changes: { from: code.state.doc.length, insert: `\n${LONG}\n` } });
+          editor.focus();
+          viewOf(editor).dispatch(viewOf(editor).state.tr.insertText('approved ', 10));
+        });
+        await expect.poll(() => code.state.doc.toString()).toContain('approved app');
+        act(() => expect(place(LINK)).toBe(true));
+        go();
+        await expect.poll(() => isBusy(editor)).toBe(false);
+        expect(m.handle.read()).toBe(`Open the approved ${LINK}.\n\n${LONG}\n`);
+      });
+
+      it('stays at the end of a bold line as a bold paragraph is written after it', async () => {
+        const added = await addingAfter('**First point**', '**First point**\n\nEnd\n', 'split');
+        const editor = visual(added.m);
+        if (!editor) throw new Error('No visual editor');
+        act(() => {
+          editor.focus();
+          const { state, dispatch } = viewOf(editor);
+          dispatch(state.tr.setSelection(TextSelection.create(state.doc, 12)));
+        });
+        await userEvent.keyboard('{Enter}{Control>}b{/Control}Second');
+        await expect.poll(() => added.code.state.doc.toString()).toContain('Second');
+        const now = await editing(added, (view) =>
+          view.dispatch(view.state.tr.insertText('!', view.state.selection.head)),
+        );
+        expect(now).toContain(`**First point**${LINK}\n\n`);
+        expect(now).toContain('Second');
+      });
+
+      it('goes over what was selected, words before it in its line written anew', async () => {
+        const added = await addingAfter('See the old app', 'See the old app.\n', 'split', null, 3);
+        const now = await editing(added, (view) =>
+          view.dispatch(view.state.tr.insertText('Open our new', 1, 12)),
+        );
+        expect(now).toBe(`Open our new ${LINK}.\n`);
+      });
+
+      it('stays in its words as their paragraph is made bold', async () => {
+        const added = await addingAfter('Start', 'Start here.\n', 'split');
+        const now = await editing(added, (view) => {
+          const strong = view.state.schema.marks['strong'];
+          if (!strong) throw new Error('No bold');
+          view.dispatch(view.state.tr.addMark(1, 12, strong.create()));
+        });
+        expect(now).toBe(`**Start${LINK} here.**\n`);
+      });
+
+      it('stays after its word as one like it is taken out before', async () => {
+        const added = await addingAfter('go go', 'go go go\n', 'split');
+        const now = await editing(added, (view) => view.dispatch(view.state.tr.delete(1, 4)));
+        expect(now).toBe(`go${LINK} go\n`);
+      });
     });
 
     it('keeps it for a file added before the page was turned to split', async () => {

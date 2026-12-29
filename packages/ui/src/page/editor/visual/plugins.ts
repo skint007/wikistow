@@ -203,28 +203,45 @@ export function undoesOver(state: EditorState): (at: number) => boolean {
   };
 }
 
-const edits = new PluginKey<number>('wikistow-edits');
+/** How many edits the person made, and where the last of them end, each with its number. */
+type Edits = { count: number; ends: readonly { at: number; edit: number }[] };
+
+const edits = new PluginKey<Edits>('wikistow-edits');
+
+// The edits reported together are few: typing is reported within moments.
+const ENDS_KEPT = 32;
+
+/** Where each edit after the first `since` ends in `state`'s document, and how many there are. */
+export function editsSince(state: EditorState, since: number): { count: number; ends: number[] } {
+  const { count, ends } = edits.getState(state) ?? { count: 0, ends: [] };
+  return { count, ends: ends.filter(({ edit }) => edit > since).map(({ at }) => at) };
+}
 
 /** How many changes the person made in `state`, not the session. */
-export const editsIn = (state: EditorState) => edits.getState(state) ?? 0;
+export const editsIn = (state: EditorState) => edits.getState(state)?.count ?? 0;
 
 /** `edited` runs after each change the person made, not the session. */
 export const reportEdits = (edited: () => void) =>
   $prose(() => {
     let seen = 0;
-    return new Plugin<number>({
+    return new Plugin<Edits>({
       key: edits,
       state: {
-        init: () => 0,
+        init: () => ({ count: 0, ends: [] }),
         // Changes plugins add to one the session made aren't the person's either.
-        apply: (tr, count) => {
+        apply: (tr, { count, ends }) => {
+          if (!tr.docChanged) return { count, ends };
           const made: Transaction = tr.getMeta('appendedTransaction') ?? tr;
-          return tr.docChanged && !made.getMeta(EXTERNAL) ? count + 1 : count;
+          const kept = ends.map(({ at, edit }) => ({ at: tr.mapping.map(at, -1), edit }));
+          if (made.getMeta(EXTERNAL)) return { count, ends: kept };
+          const edit = count + 1;
+          const own = changedRanges([tr]).map(({ to }) => ({ at: to, edit }));
+          return { count: edit, ends: [...kept, ...own].slice(-ENDS_KEPT) };
         },
       },
       view: () => ({
         update(view) {
-          const count = edits.getState(view.state) ?? 0;
+          const count = edits.getState(view.state)?.count ?? 0;
           if (count === seen) return;
           seen = count;
           edited();

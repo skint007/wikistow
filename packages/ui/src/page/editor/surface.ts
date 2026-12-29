@@ -198,6 +198,9 @@ export type EditorSurfaceProps = {
  */
 export type Stays = false | ((written: string, place: number) => number | null);
 
+/** Where in a text the person's edits end, worked out only if asked: it takes reading their blocks. */
+export type EditEnds = () => readonly number[];
+
 export type EditorSurfaceHandle = {
   /** The text as the surface holds it now, read afresh. */
   read(): string;
@@ -212,8 +215,17 @@ export type EditorSurfaceHandle = {
   parts?(): MarkdownParts;
   /** The page editor's: show these parts, as `replace` shows the whole text. */
   replaceParts?(parts: MarkdownParts): void;
-  /** Show `markdown` instead, keeping the cursor where it can. `onChange` isn't called. */
-  replace(markdown: string): void;
+  /**
+   * Show `markdown` instead, keeping the cursor where it can. `onChange` isn't
+   * called. In split, for the source, `ends` says it's what the person edited
+   * in the visual side, and where in it each edit ends (`editedAt`).
+   */
+  replace(markdown: string, ends?: EditEnds): void;
+  /**
+   * The visual editor's: where in its text each edit the person made since
+   * this was last asked ends, for the source beside it.
+   */
+  editedAt?(): EditEnds;
   /**
    * Show `markdown` instead, as `replace` does, if it can read it a block at
    * a time, checked as it goes, as the visual editor can; false, showing

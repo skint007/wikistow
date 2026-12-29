@@ -20,8 +20,9 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } fro
 import { useT } from '../../../i18n';
 import type { Found } from '../../find/match';
 import { textEdits } from '../../link-renames';
+import { editsAt } from '../edits-at';
 import { placeIn, scrollFor, type EditorPlace } from '../place';
-import { lineBreakFor, type EditorSurfaceProps } from '../surface';
+import { lineBreakFor, type EditorSurfaceProps, type EditEnds } from '../surface';
 import { referenceCompletions, wikilinkCompletions } from './completion';
 import { multipleCursors } from './cursors';
 import { sourceFind, sourceFindable } from './find';
@@ -145,10 +146,10 @@ export default function CodeMirrorSurface({
     () => ({
       findable,
       read: () => view.current?.state.sliceDoc() ?? text.current,
-      replace(markdown) {
+      replace(markdown, ends) {
         text.current = markdown;
         const editor = view.current;
-        if (editor) replaceText(editor, markdown);
+        if (editor) replaceText(editor, markdown, ends);
       },
       focus: () => view.current?.focus(),
       place: (cursor = true) => view.current && placeOf(view.current, cursor),
@@ -460,9 +461,10 @@ function showAt(editor: EditorView, place: EditorPlace, focus: () => boolean) {
 /**
  * Show `markdown` in `editor` by changing only what differs, one change per
  * link a save renamed (`textEdits`), so the cursor, and the person's undo
- * history, stay where they were. It isn't an edit of theirs to undo.
+ * history, stay where they were; or what they edited in the visual side,
+ * where they did (`ends`, `editsAt`). It isn't an edit of theirs to undo.
  */
-function replaceText(editor: EditorView, markdown: string) {
+function replaceText(editor: EditorView, markdown: string, ends?: EditEnds) {
   const { state } = editor;
   const { lineBreak } = state;
   const now = state.sliceDoc();
@@ -470,7 +472,8 @@ function replaceText(editor: EditorView, markdown: string) {
   // Whether `offset` is inside a CRLF line break, which no edit may start or end in.
   const splits = (offset: number) =>
     lineBreak === '\r\n' && offset > 0 && now.slice(offset - 1, offset + 1) === lineBreak;
-  const changes = textEdits(now, markdown).map(({ from, to, insert }) => {
+  const edits = ends ? editsAt(now, markdown, ends) : textEdits(now, markdown);
+  const changes = edits.map(({ from, to, insert }) => {
     if (splits(from)) {
       from--;
       insert = `\r${insert}`;
