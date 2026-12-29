@@ -263,6 +263,7 @@ export function appPorts(
     inDoubt: (entry) => drafts.inDoubt(entry),
     markPutIn: (version, live) => drafts.markPutIn(version, live),
     seen: () => drafts.seen(),
+    shown: () => drafts.shown(),
     showed: (change) => drafts.showed(change),
     withdraw: (version) => drafts.withdraw(version),
     // Straight from the server: never the waiting change's base, nor a kept copy (#1155).

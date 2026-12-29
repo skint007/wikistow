@@ -143,6 +143,8 @@ export type DraftPorts = {
   markPutIn?(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's change waiting here this view last saved into or opened, if any. */
   seen?(): number | null;
+  /** The version of that change this view last saved into, opened, or merged with. */
+  shown?(): number | null;
   /** How much of the page's change at `version`, made at `at`, this view showed (`DraftWriter.showed`). */
   showed?(change: { version: number; at?: number | undefined }): ReturnType<DraftWriter['showed']>;
   /** Withdraw the change at `version`, which a compared draft of the session holds. */
@@ -1264,19 +1266,17 @@ export class DraftSession {
   // What this view last saved into a change here or merged with, where
   // `theirs` grew from it: another window typed on in that change, which
   // landed. Merged from the draft before it instead, what both windows have
-  // would count as added by each. Null where it isn't so, or can't be told.
+  // would count as added by each. Null where it isn't so, as once this view
+  // saved into a change made since, or can't be told.
   async #sharedWith(theirs: RevisionId): Promise<PagePayload | null> {
-    const landed = this.#unshown.findLast(
-      (landing) => this.#ports.showed?.(landing) === 'older',
-    )?.revisionId;
-    if (!landed) return null;
-    const change = await this.#ports.waitingChange?.().catch(() => null);
-    // Saved into a change of its own since: that is on the draft before it.
-    if (change && this.#shows(change)) return null;
+    const landed = this.#unshown.findLast((each) => this.#ports.showed?.(each) === 'older');
+    const shown = this.#ports.shown?.() ?? null;
+    if (!landed || shown === null || shown > landed.version) return null;
+    const from = landed.revisionId;
     const grew =
-      theirs === landed ||
-      this.#goesOn(theirs, landed) ||
-      (await this.#ports.descends?.(theirs, landed).catch(() => false));
+      theirs === from ||
+      this.#goesOn(theirs, from) ||
+      (await this.#ports.descends?.(theirs, from).catch(() => false));
     return grew ? (this.#windowBase ?? this.#payload) : null;
   }
 
@@ -1285,8 +1285,13 @@ export class DraftSession {
    * landed (`lacksLanded`), or waiting here unshown, which comes before a
    * draft from elsewhere. Merged with that draft instead, the save could only
    * be refused, or go into that change over text the merge never read.
+   * `refused` says such a conflict stopped the last save, or shows. Typing
+   * put back from a live session comes first of all, whoever's draft it
+   * meets: only the base kept beside it tells it from others' (#1100).
    */
-  async mergesWithWindow(): Promise<boolean> {
+  async mergesWithWindow(refused: boolean): Promise<boolean> {
+    if (this.#keptLive && this.#theirs !== null) return false;
+    if (refused) return true;
     const change = await this.#ports.waitingChange?.();
     return (!!change && !this.#shows(change)) || this.lacksLanded();
   }

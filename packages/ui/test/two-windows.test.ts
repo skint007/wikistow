@@ -210,6 +210,7 @@ function device(text = 'Start.', { made = false } = {}) {
         uploadAttachment: () => Promise.reject(new Error('No files here')),
         onTopOf: (revisionId) => saves.onTopOf(revisionId),
         waitingChange: () => saves.waitingChange(),
+        shown: () => saves.shown(),
         showed: (change) => saves.showed(change),
         mergedWith: (version, at) => saves.mergedWith(version, at),
         openDraft: async (revisionId) => drafts.get(revisionId)?.payload ?? null,
@@ -290,7 +291,9 @@ function device(text = 'Start.', { made = false } = {}) {
         asked: false,
         /** Merge…, as `open-merge.ts` opens it: the save, once the person chose. */
         async merge() {
-          const withWindow = saves.conflictWithDevice() || (await session.mergesWithWindow());
+          const withWindow = await session.mergesWithWindow(
+            saves.conflictWithDevice() || session.lacksLanded(),
+          );
           let over: MergedOver;
           let merge: pageMerge.Merge;
           if (withWindow) {
@@ -549,6 +552,38 @@ describe('two windows on one draft (#1784)', () => {
     await b.mergeNow();
     expect(b.status()).toBe('saved');
     expect(d.text()).toBe('Top, restored.\n\nMiddle.\n\nEnd, by B.');
+  });
+
+  it('counts nothing it saved here as shared with theirs once the draft it is on moved past that', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const a = d.window();
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    const b = d.window();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    a.type((text) => text.replace('Top, by A.', 'Top, by A twice.'));
+    await a.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    // B settles with another device's save on top of what landed.
+    d.elsewhere('Top, by A twice.\n\nMiddle.\n\nEnd.\n\nFrom elsewhere.');
+    await b.load();
+    await b.mergeNow();
+    // B's next line is saved here alone, and discarded in another window.
+    d.state.online = false;
+    b.type(add('Kept on screen.'));
+    await b.save();
+    d.state.entry = null;
+    d.state.online = true;
+    d.elsewhere(`${d.text()}\n\nFrom elsewhere again.`);
+    await b.load();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(d.text()).toContain('Kept on screen.');
+    expect(d.text()).toContain('From elsewhere again.');
+    expect(d.text()).toBe(b.text());
   });
 
   it('follows a publish’s draft to the change that lands on top of it', async () => {

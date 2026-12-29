@@ -43,7 +43,7 @@ export const openMerge = async (
   queryClient: QueryClient,
   withWindow: boolean,
 ): Promise<OpenedMerge> =>
-  withWindow || (await session.mergesWithWindow())
+  (await session.mergesWithWindow(withWindow))
     ? openWindowMerge(ctx, page, session, queryClient)
     : openOnlineMerge(ctx, page, session, queryClient);
 

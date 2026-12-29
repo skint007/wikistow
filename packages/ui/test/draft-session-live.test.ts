@@ -1581,6 +1581,36 @@ describe('putting typing back from a live session', () => {
     expect(versions?.yours.markdown).toBe('A\n\nB\n\nTheirs\n\nMine');
   });
 
+  it('settles typing put back from a session from its kept base, where the head is another window’s change (#1784)', async () => {
+    const opened = page('A\n\nB');
+    const { draft, joins, type, landOther } = session(opened);
+    await draft.joinLive();
+    const live = joins[0]!;
+    type('A\n\nB, mine');
+    const landed = RevisionId.parse('r-landed');
+    const theirs = page('A\n\nB, theirs\n\nOnly in the other window');
+    landOther(landed, theirs);
+    // It stops before that is folded in.
+    live.outside = opened;
+    live.head = { revisionId: landed, payload: theirs };
+    live.settled = {
+      base: { revisionId: R0, payload: opened },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: false,
+      atHead: false,
+    };
+    live.end({ kind: 'stopped', why: 'it can’t catch up', saveOver: null, rejoin: false });
+    await pass(10);
+    expect(draft.snapshot().status).toBe('conflict');
+    // Never from the head's own text, as if the person had taken theirs out.
+    for (const refused of [false, true]) expect(await draft.mergesWithWindow(refused)).toBe(false);
+    const versions = await draft.mergeVersions();
+    expect(versions?.theirs).toBe(landed);
+    expect(versions?.basePayload?.markdown).toBe('A\n\nB');
+  });
+
   for (const why of ['certain', 'uncertain', 'covered'] as const) {
     const uncertain = why === 'uncertain';
     it(`joins again with typing kept for it, ${
