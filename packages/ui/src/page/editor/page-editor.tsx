@@ -961,8 +961,10 @@ export function PageEditor({
   // binding: the source's text waiting for it is the binding's to take. Out
   // of one, the split takes the source's text as it did.
   useEffect(() => {
-    // Told of each change there by the shared text, not here.
-    agreed.current = null;
+    // Told of each change there by the shared text, not here. Once it's
+    // left, what both sides show, if that's the same.
+    const shows = !assist.live && given.current === null ? visualText() : undefined;
+    agreed.current = shows !== undefined && shows === mirror.current?.read() ? shows : null;
     holdLive(false);
     const shown = modeNow.current;
     if (!assist.live || (shown !== 'split' && shown !== 'visual')) return;

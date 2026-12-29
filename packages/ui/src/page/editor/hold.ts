@@ -10,9 +10,9 @@ export type Hold = {
   /** Whether the editor takes no edit. */
   refuses(): boolean;
   /**
-   * Whether that text, if there is any, still has what the editor's own has
-   * between two places, `written` being all of it, with nothing put in it:
-   * what's put in its place goes over nothing newer.
+   * Whether that text, if there is any, still has the lines the editor's
+   * own, `written`, has from one place to another, just so: what's put in
+   * their place goes over nothing newer.
    */
   keeps(written: string, from: number, to: number): boolean;
   /** `markdown`, pasted or dropped, can't go in here any more: the page takes it, at its end. */

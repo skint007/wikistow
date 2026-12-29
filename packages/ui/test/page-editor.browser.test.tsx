@@ -751,7 +751,7 @@ describe('the page editor', () => {
       await userEvent.keyboard('Z');
       go();
       await expect.poll(() => isBusy(editor)).toBe(false);
-      expect(m.handle.read()).toBe(`Z\n\n${theirs}\n\n${LONG}\n`);
+      expect(m.handle.read()).toBe(`${theirs}\n\n${LONG}\n\nZ\n`);
     });
 
     it('in split, keeps a long paste just in as a key is typed in the source (#1308)', async () => {
@@ -773,6 +773,33 @@ describe('the page editor', () => {
       await expect.poll(() => code.state.doc.toString()).toBe(both);
       expect(m.handle.read()).toBe(both);
       await expect.poll(() => editor.textContent).toBe(`One${LONG}Two!`);
+      expect(m.handle.read()).toBe(both);
+    });
+
+    it('in split, keeps a long paste just in as a key is typed, a live session just left (#1308)', async () => {
+      const page = 'One\n\nTwo\n';
+      const { live, session } = liveBody(page);
+      const { m, editor } = await typingAfter('One', page, 'split', live);
+      const code = sourceView(m);
+      if (!code) throw new Error('No source editor');
+      const go = holdChecks();
+      pasteIn(editor, LONG);
+      code.focus();
+      session.active = false;
+      m.rejoin(null);
+      const typed = new Promise<void>((resolve) => {
+        const seen = new MutationObserver(() => {
+          if (!editor.textContent.includes(LONG)) return;
+          seen.disconnect();
+          code.dispatch({ changes: { from: code.state.doc.length - 1, insert: '!' } });
+          resolve();
+        });
+        seen.observe(editor, { childList: true, subtree: true, characterData: true });
+      });
+      go();
+      await typed;
+      const both = `One${LONG}\n\nTwo!\n`;
+      await expect.poll(() => code.state.doc.toString()).toBe(both);
       expect(m.handle.read()).toBe(both);
     });
 
@@ -807,9 +834,9 @@ describe('the page editor', () => {
     it.each([
       ['words, nothing changed', words, 'A\n\nMine\n', `A\n\n${LONG}\n`],
       ['words, another block changed', words, 'A more\n\nMine\n', `A more\n\n${LONG}\n`],
-      ['words, more put in after them', words, 'A\n\nMine more\n', `A\n\n${LONG} more\n`],
-      ['words, some of them changed', words, 'A\n\nMiXne\n', `A\n\n${LONG}\n\nMiXne\n`],
-      ['words, all of them gone', words, 'A\n', `A\n\n${LONG}\n`],
+      ['words, more put in after them', words, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],
+      ['words, some of them changed', words, 'A\n\nMiXne\n', `A\n\n${LONG}MiXne\n`],
+      ['words, all of them gone', words, 'A\n', `A\n\n${LONG}Mine\n`],
       ['a block, nothing changed', block, 'A\n\nMine\n', `A\n\n${LONG}\n`],
       ['a block, more put in it', block, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],
     ])('in split, a long paste over %s (#1308)', async (_what, select, typed, now) => {

@@ -1,10 +1,19 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { GivenText } from '../src/page/editor/given-text.ts';
 
 // What the person writes in the visual editor while text it's to be given
-// is checked, carried onto that text (#1602).
+// is checked, merged into that text by block (#1602).
 
 const LONG = 'From the session, long';
+/** `written` in an editor that showed `shown`, merged into `given`. */
+const merged = (shown: string, written: string, given: string) => {
+  const text = new GivenText(given, shown);
+  expect(text.text).toBe(given);
+  text.write(written);
+  // Said again, it isn't written twice.
+  expect(text.write(written)).toBe(false);
+  return text.text;
+};
 
 describe('text given, and what is written meanwhile', () => {
   it.each([
@@ -16,18 +25,18 @@ describe('text given, and what is written meanwhile', () => {
       `Start!\n\n${LONG}\n\nEnd\n`,
     ],
     [
+      'at both ends',
+      'Start\n\nEnd\n',
+      'XStart\n\nEndY\n',
+      `Start\n\n${LONG}\n\nEnd\n`,
+      `XStart\n\n${LONG}\n\nEndY\n`,
+    ],
+    [
       'at the end of a page with no last line break',
       'Start',
       'Start!',
       `Start\n\n${LONG}`,
       `Start!\n\n${LONG}`,
-    ],
-    [
-      'in CRLF, with no last line break',
-      'Start',
-      'Start!',
-      `Start\r\n\r\n${LONG}`,
-      `Start!\r\n\r\n${LONG}`,
     ],
     [
       'beside a code block given at the end',
@@ -37,165 +46,145 @@ describe('text given, and what is written meanwhile', () => {
       'Start!\n\n```\ncode\n```',
     ],
     [
-      'in a line that was changed',
-      'One two\n',
-      'One mid two\n',
-      'One two three\n',
-      'One mid two three\n',
-    ],
-    ['over what was added to since', 'Mine\n', 'Z\n', 'Mine more\n', 'Z more\n'],
-    [
-      'at a line’s end, with more given on it',
+      'in a paragraph with more given after',
       'Start\n\nEnd\n',
       'Start!\n\nEnd\n',
-      `Start of it\n\n${LONG}\n\nEnd\n`,
-      `Start! of it\n\n${LONG}\n\nEnd\n`,
+      'Start of it\n\nEnd\n',
+      'Start! of it\n\nEnd\n',
     ],
     [
-      'as a new paragraph, after all of its line',
+      'in a paragraph with more given before',
+      'the end\n',
+      'the end!\n',
+      'This is the end\n',
+      'This is the end!\n',
+    ],
+    [
+      'as a new paragraph',
       'Start\n\nEnd\n',
       'Start\n\nnew\n\nEnd\n',
       'Start of it\n\nEnd\n',
       'Start of it\n\nnew\n\nEnd\n',
     ],
-    ['over what was taken out', 'A\n\nMine\n', 'A\n\nZ\n', 'A\n', 'A\n\nZ\n'],
     [
-      'over what was taken out between others',
-      'A\n\nMine\n\nB\n',
-      'A\n\nZ\n\nB\n',
-      'A\n\nB\n',
-      'A\n\nZ\n\nB\n',
-    ],
-    [
-      'beside what was taken out',
-      'A\n\nMine\n\nB\n',
-      'A\n\nMine!\n\nB\n',
-      'A\n\nB\n',
-      'A\n\n!\n\nB\n',
-    ],
-    [
-      'beside what was taken out, in CRLF',
-      'A\r\n\r\nMine\r\n',
-      'A\r\n\r\nMine!\r\n',
-      'A\r\n',
-      'A\r\n\r\n!\r\n',
-    ],
-    [
-      'as a list’s next item',
+      'as a new list item',
       '- a\n- b\n',
       '- a\n- c\n- b\n',
       '- a\n- b more\n',
       '- a\n- c\n- b more\n',
     ],
+    ['over what was taken out', 'A\n\nMine\n', 'A\n\nZ\n', 'A\n', 'A\n\nZ\n'],
     [
-      'at both ends',
+      'in a paragraph given more, and others after it',
       'Start\n\nEnd\n',
-      'XStart\n\nEndY\n',
-      `Start\n\n${LONG}\n\nEnd\n`,
-      `XStart\n\n${LONG}\n\nEndY\n`,
+      'Start!\n\nEnd\n',
+      `Start of it\n\n${LONG}\n\nEnd\n`,
+      `Start! of it\n\n${LONG}\n\nEnd\n`,
     ],
   ])('keeps what is written %s', (_where, shown, written, given, both) => {
-    const text = new GivenText(given, shown);
-    expect(text.text).toBe(given);
-    expect(text.write(written)).toBe(true);
-    expect(text.text).toBe(both);
-    // Said again, it isn't written twice.
-    expect(text.write(written)).toBe(false);
-    expect(text.text).toBe(both);
+    expect(merged(shown, written, given)).toBe(both);
+  });
+
+  const OLD = 'The cat sat on the mat.';
+  const NEW = 'A dog stood by the old door, and then it left.';
+  it.each([
+    ['typed over', 'Z\n', `${NEW}\n\nZ\n\n${LONG}\n`],
+    ['taken out', '', `${NEW}\n\n${LONG}\n`],
+    [
+      'typed in',
+      `${OLD.replace('cat', 'cart')}\n`,
+      `${NEW}\n\n${OLD.replace('cat', 'cart')}\n\n${LONG}\n`,
+    ],
+  ])('leaves a paragraph given anew whole, the old one %s', (_how, written, both) => {
+    // With another after it, so each is told from what was added.
+    const [shown, given] = [`${OLD}\n\nEnd\n`, `${NEW}\n\nEnd\n`];
+    const end = (page: string) => (page === '' ? 'End\n' : `${page}\nEnd\n`);
+    expect(merged(shown, end(written), given)).toBe(both.replace(`\n\n${LONG}\n`, '\n\nEnd\n'));
   });
 
   it.each([
     ['a line', `${LONG}\n`, `${LONG}\n\nabc\n`],
     ['a line with no line break', LONG, `${LONG}\n\nabc`],
     ['a code block', '```\ncode\n```\n', '```\ncode\n```\n\nabc\n'],
-    ['nothing', '', 'abc'],
   ])('puts what is typed key by key into an empty page after %s given', (_what, given, both) => {
     const text = new GivenText(given, '');
     for (const typed of ['a', 'ab', 'abc']) text.write(typed);
     expect(text.text).toBe(both);
   });
 
-  it('goes on right after what was typed at a place, however much was given there', () => {
-    const text = new GivenText(`Start of it\n\n${LONG}\n\nEnd\n`, 'Start\n\nEnd\n');
-    for (const typed of ['a', 'ab', 'abc']) text.write(`Start${typed}\n\nEnd\n`);
-    expect(text.text).toBe(`Startabc of it\n\n${LONG}\n\nEnd\n`);
-    text.write('Startab\n\nEnd\n');
-    expect(text.text).toBe(`Startab of it\n\n${LONG}\n\nEnd\n`);
-  });
-
-  it('writes any edits onto any text without losing either', () => {
-    // Each word of characters no other has, so a diff can’t take one for another.
-    let seed = 7;
-    const next = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
-    const word = (i: number) => String.fromCharCode(...[0, 1, 2].map((n) => 0x4e00 + i * 3 + n));
-    const joins = [' ', '\n', '\n\n', '\n\n- '];
-    const put = (text: string, word: string) => {
-      const at = next(text.length + 1);
-      return `${text.slice(0, at)}${joins[next(4)]}${word}${joins[next(4)]}${text.slice(at)}`;
-    };
-    for (let run = 0; run < 400; run++) {
-      const shown = ['One two', 'three', 'four five', ''].join('\n\n').slice(0, next(25));
-      let given = shown;
-      for (let i = 0; i < 3; i++) given = put(given, word(i));
-      if (next(2)) given = given.replace(/t\w+/, '');
-      const text = new GivenText(given, shown);
-      let written = shown;
-      for (let i = 0; i < 4; i++) {
-        written = put(written, word(3 + i));
-        text.write(written);
-      }
-      const kept = [0, 1, 2].filter((i) => given.includes(word(i))).map(word);
-      const typed = [3, 4, 5, 6].filter((i) => written.includes(word(i))).map(word);
-      for (const each of [...kept, ...typed])
-        expect(
-          text.text.split(each),
-          JSON.stringify({ shown, given, written, text: text.text }),
-        ).toHaveLength(2);
-    }
-  });
-
-  const OLD = 'The cat sat on the mat.';
-  const NEW = 'A dog stood by the old door, and then it left.';
-  it.each([
-    ['typed over', 'Z\n', `Z\n\n${NEW}\n\n${LONG}\n`],
-    ['taken out', '', `${NEW}\n\n${LONG}\n`],
-    [
-      'written anew',
-      'Some other cat stood there.\n',
-      `Some other cat stood there.\n\n${NEW}\n\n${LONG}\n`,
-    ],
-  ])('leaves a line that was rewritten whole, the old one %s', (_how, written, both) => {
-    const text = new GivenText(`${NEW}\n\n${LONG}\n`, `${OLD}\n`);
-    text.write(written);
-    expect(text.text).toBe(both);
-  });
-
-  it('leaves it whole, the old one taken out a letter at a time', () => {
-    const text = new GivenText(`${NEW}\n`, `${OLD}\n`);
-    for (let i = OLD.length - 1; i >= 0; i--) text.write(`${OLD.slice(0, i)}\n`);
-    expect(text.text).toBe(`${NEW}\n`);
-  });
-
+  // What the review of merging by letters and words found broken (#1813).
   it.each([
     [
-      'a list item, numbered anew',
-      '1. aa\n2. bb\n3. cc\n',
-      '1. aa\n2. cc\n',
-      '1. aa\n2. mid\n3. bb\n4. cc\n',
-      '1. aa\n2. mid\n3. cc\n',
+      'an item, those after it starting alike',
+      '1. cat sat\n2. cow ran\n',
+      '1. cow ran\n',
+      '1. cat sat down\n2. cow ran\n',
+      ['cat sat down', 'cow ran'],
     ],
-    ['a line in a changed one’s place', 'One two\n', 'One\n', 'One two three\n', 'One three\n'],
     [
-      'a word that was changed',
-      'One Mine two\n',
-      'One  two\n',
-      'One MiXne two\n',
-      'One MiXne two\n',
+      'an item both took out',
+      '1. tea ran red\n2. ten men\n',
+      '1. ten men\n',
+      '1. ten men\n',
+      ['1. ten men'],
     ],
-  ])('takes out %s, and nothing newer', (_what, shown, written, given, both) => {
-    const text = new GivenText(given, shown);
-    text.write(written);
-    expect(text.text).toBe(both);
+    [
+      'an item given anew before the next',
+      '1. sat\n2. the sat ten\n',
+      '1. sat\n2. tea big\n3. the sat ten\n',
+      '1. sat\n',
+      ['1. sat', 'tea big'],
+    ],
+    [
+      'a paragraph before a rule',
+      'Old text here.\n\n---\n\nEnd\n',
+      '---\n\nEnd\n',
+      'Old text here, more.\n\n---\n\nEnd\n',
+      ['Old text here, more.\n\n---\n'],
+    ],
+    [
+      'a paragraph before a code block',
+      'Old text.\n\n```\ncode\n```\n\nEnd\n',
+      '```\ncode\n```\n\nEnd\n',
+      'New start. Old text.\n\n```\ncode\n```\n\nEnd\n',
+      ['New start. Old text.\n\n```\ncode\n```\n\nEnd\n'],
+    ],
+    [
+      'a code block put in before a paragraph',
+      'Old text.\n',
+      '```\ncode\n```\n\nOld text.\n',
+      'New start. Old text.\n',
+      ['```\ncode\n```\n', 'New start. Old text.\n'],
+    ],
+    [
+      'words typed where a table is given',
+      'Old text.\n\nEnd\n',
+      'Hi Old text.\n\nEnd\n',
+      '| Name | Role |\n| --- | --- |\n| Ann | Dev |\n\nEnd\n',
+      ['| Name | Role |\n| --- | --- |\n| Ann | Dev |\n', 'Hi Old text.\n'],
+    ],
+    [
+      'a list item that is gone',
+      '- a\n- b\n- c\n',
+      '- a\n- bX\n- c\n',
+      '- a\n- c\n',
+      ['- a\n', 'bX\n', '- c\n'],
+    ],
+  ])('keeps the blocks around whole: %s', (_what, shown, written, given, parts) => {
+    const page = merged(shown, written, given);
+    for (const part of parts) expect(page).toContain(part);
+  });
+
+  it('keeps a table a table, its columns made wider on both sides', () => {
+    const page = merged(
+      '| Name | Role |\n| ---- | ---- |\n| Ann  | Dev  |\n| Bob  | Ops  |\n',
+      '| Name      | Role |\n| --------- | ---- |\n| Ann Marie | Dev  |\n| Bob       | Ops  |\n',
+      '| Name | Role      |\n| ---- | --------- |\n| Ann  | Dev       |\n| Bob  | Operators |\n',
+    );
+    expect(page.match(/^\| -+ +\| -+ +\|$/gm)).toHaveLength(1);
+    expect(page).toContain('Ann Marie');
+    expect(page).toContain('Operators');
+    expect(page.trimEnd().split('\n')).toHaveLength(4);
   });
 
   it.each([
@@ -209,85 +198,31 @@ describe('text given, and what is written meanwhile', () => {
       '- [x] one more\n',
     ],
   ])('keeps a task a task, %s', (_how, shown, written, given, both) => {
-    const text = new GivenText(given, shown);
-    text.write(written);
-    expect(text.text).toBe(both);
-  });
-
-  it('puts what is typed in a list item that is gone on its own line', () => {
-    const text = new GivenText('- a\n- c\n', '- a\n- b\n- c\n');
-    text.write('- a\n- bX\n- c\n');
-    expect(text.text).toBe('- a\n\nX\n\n- c\n');
+    expect(merged(shown, written, given)).toBe(both);
   });
 
   it('writes in the line breaks of the text given', () => {
-    const text = new GivenText('One\n\nTwo\n', 'One\r\n');
-    text.write('One\r\n\r\nnew\r\n');
-    expect(text.text).not.toContain('\r');
-    expect(text.text).toContain('new');
-    const crlf = new GivenText('One\r\n\r\nTwo\r\n', 'One\n');
-    crlf.write('One!\n');
-    expect(crlf.text).toBe('One!\r\n\r\nTwo\r\n');
+    expect(merged('One\r\n', 'One!\r\n', 'One\n\nTwo\n')).toBe('One!\n\nTwo\n');
+    expect(merged('One\n\nTwo\n', 'One\n\nnew\n\nTwo\n', 'One\r\n\r\nTwo more\r\n')).toBe(
+      'One\r\n\r\nnew\r\n\r\nTwo more\r\n',
+    );
   });
 
-  it('is just what was written, when what was given changed nothing there', () => {
-    let seed = 3;
-    const next = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
-    const parts = ['a', 'ab', ' ', '\n', '\n\n', '- ', '1. ', '- [ ] ', '| a |', '日', '😀'];
-    const some = (most: number) =>
-      Array.from({ length: next(most) }, () => parts[next(11)]).join('');
-    for (let run = 0; run < 3000; run++) {
-      let written = `x${some(8)}\n`;
-      const text = new GivenText(`${written}\n${LONG}\n`, `${written}\n`);
-      for (let i = 0; i < 3; i++) {
-        const chars = [...written];
-        chars.splice(1 + next(chars.length - 1), next(3), some(4));
-        written = `${chars.join('').replace(/\n*$/, '')}\n`;
-        text.write(`${written}\n`);
-      }
-      expect(text.text, JSON.stringify(written)).toBe(`${written}\n${LONG}\n`);
-    }
+  it('merges only the stretch written in, on a long page', () => {
+    const lines = Array.from({ length: 4_000 }, (_, i) => `Paragraph number ${i} of a long page.`);
+    const shown = `${lines.join('\n\n')}\n`;
+    const given = `${lines.map((line, i) => (i % 3 ? line : `${line} More.`)).join('\n\n')}\n`;
+    const text = new GivenText(given, shown);
+    const blocks = vi.spyOn(JSON, 'stringify');
+    text.write(shown.replace('number 2001 of', 'number 2001, typed, of'));
+    // A block's key is worked out for each block read.
+    expect(blocks.mock.calls.length).toBeLessThan(40);
+    blocks.mockRestore();
+    // Paragraph 2001 is one given more words.
+    expect(text.text).toBe(given.replace('number 2001 of', 'number 2001, typed, of'));
   });
 
-  it('never cuts a word of what was given, whatever is taken out', () => {
-    let seed = 5;
-    const next = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
-    const words = ['the', 'cat', 'then', 'at', 'a', 'mat', 'he', 'ate', 'tea'];
-    const line = () => Array.from({ length: 1 + next(5) }, () => words[next(9)]).join(' ');
-    const page = () => Array.from({ length: 1 + next(4) }, line).join('\n\n') + '\n';
-    for (let run = 0; run < 1500; run++) {
-      const shown = page();
-      // Some of its lines rewritten, each new word marked as no other is.
-      let marks = 0;
-      const given = shown
-        .split('\n')
-        .map((each) =>
-          each && next(2)
-            ? line().replace(/\w+/g, (w) => `${w}${'αβγδεζηθ'[marks++ % 8]}${marks}`)
-            : each,
-        )
-        .join('\n');
-      const text = new GivenText(given, shown);
-      let written = shown;
-      for (let i = 0; i < 3; i++) {
-        const at = next(written.length);
-        written = written.slice(0, at) + written.slice(at + 1 + next(12));
-        text.write(written);
-      }
-      for (const [word] of given.matchAll(/\w+[α-θ]\d+/g))
-        expect(text.text, JSON.stringify({ shown, given, written })).toContain(word);
-    }
-  });
-
-  it('follows each edit, though it reads as what was given beside it', () => {
-    const text = new GivenText('ab ab ab\n', 'ab\n');
-    text.write('abx\n');
-    const first = text.text;
-    text.write('abxy\n');
-    expect(text.text).toBe(first.replace('x', 'xy'));
-  });
-
-  it('carries what is written onto text given after it', () => {
+  it('merges into text given after it', () => {
     const text = new GivenText('One\n\nTwo\n', 'One\n');
     text.write('One!\n');
     const next = text.replaced('One!\n\nTwo more\n');
@@ -305,14 +240,90 @@ describe('text given, and what is written meanwhile', () => {
     expect(text.text).toBe('One!\n');
   });
 
-  it('says whether what is shown is all there still', () => {
-    const shown = 'A\n\nMine\n\nYours 1\n';
-    const text = new GivenText('A more\n\nMine more\n\nYours 2\n', shown);
+  it('says whether the lines shown are all there still', () => {
+    const shown = 'A\n\nMine\n\nYours 1\n\nLast\n';
+    const text = new GivenText('A more\n\nMine\n\nYours 2\n\nnew\n\nLast\n', shown);
     const keeps = (part: string) =>
       text.keeps(shown, shown.indexOf(part), shown.indexOf(part) + part.length);
-    expect(keeps('Yours')).toBe(true);
     expect(keeps('Mine')).toBe(true);
-    expect(keeps('Mine\n')).toBe(false);
-    expect(keeps('Yours 1')).toBe(false);
+    expect(keeps('A')).toBe(false);
+    expect(keeps('Yours')).toBe(false);
+    expect(keeps('Last')).toBe(true);
+    expect(keeps('Mine\n\nYours')).toBe(false);
+  });
+
+  describe('whatever is written and given', () => {
+    let seed = 5;
+    const next = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
+    // Words that start and end alike, so letters could be taken for others.
+    const words = ['the', 'cat', 'then', 'at', 'a', 'mat', 'he', 'ate', 'tea', 'ten'];
+    const line = () => Array.from({ length: 1 + next(4) }, () => words[next(10)]).join(' ');
+    type Unit = { kind: 'text' | 'items' | 'numbers' | 'table' | 'code'; lines: string[] };
+    const unit = (): Unit => ({
+      kind: (['text', 'items', 'numbers', 'table', 'code'] as const)[next(5)] ?? 'text',
+      lines: Array.from({ length: 1 + next(3) }, line),
+    });
+    const write = ({ kind, lines }: Unit) => {
+      if (kind === 'items') return lines.map((each) => `- ${each}\n`).join('');
+      if (kind === 'numbers') return lines.map((each, i) => `${i + 1}. ${each}\n`).join('');
+      if (kind === 'code') return `\`\`\`\n${lines.join('\n')}\n\`\`\`\n`;
+      if (kind === 'text') return `${lines[0]}\n`;
+      const wide = Math.max(...lines.map((each) => each.length), 3);
+      const row = (each: string) => `| ${each.padEnd(wide)} |\n`;
+      return row('H') + row('-'.repeat(wide)) + lines.map(row).join('');
+    };
+    const page = (units: readonly Unit[]) => units.map(write).join('\n');
+    /** `units` with a few changes, each word put in `marked` as no other is. */
+    const changed = (units: readonly Unit[], marked: () => string) => {
+      const out = units.map((each) => ({ ...each, lines: [...each.lines] }));
+      for (let i = 1 + next(3); i > 0; i--) {
+        const at = next(out.length);
+        const one = out[at];
+        const k = next(one?.lines.length || 1);
+        const now = one?.lines[k] ?? '';
+        const what = next(5);
+        if (!one) out.push({ kind: 'text', lines: [marked()] });
+        else if (what === 0) out.splice(at, 1);
+        else if (what === 1) out.splice(at, 0, { ...unit(), lines: [marked()] });
+        else if (what === 2) one.lines[k] = `${now} ${marked()}`;
+        else if (what === 3) one.lines[k] = `${marked()} ${now}`;
+        else one.lines[k] = marked();
+      }
+      return out;
+    };
+    const counting = (letter: string) => {
+      let count = 0;
+      return () => `${words[next(10)]}${letter}${count++}${letter}`;
+    };
+
+    it('loses and cuts no word of either, and no table or code block', () => {
+      for (let run = 0; run < 600; run++) {
+        const units = Array.from({ length: 1 + next(4) }, unit);
+        const shown = page(units);
+        const [written, given] = [
+          page(changed(units, counting('W'))),
+          page(changed(units, counting('G'))),
+        ];
+        const text = new GivenText(given, shown);
+        text.write(written);
+        const said = JSON.stringify({ shown, written, given, text: text.text });
+        for (const [word] of `${written} ${given}`.matchAll(/\b[a-z]+([WG])\d+\1/g))
+          expect(text.text.match(new RegExp(`\\b${word}\\b`)), said).not.toBe(null);
+        // Fences pair up, and each delimiter row is under a row and has the page to its left.
+        expect((text.text.match(/^```$/gm) ?? []).length % 2, said).toBe(0);
+        expect(text.text, said).not.toMatch(/[^\n|]+\|\s*-{3,}|-{3,} *\|\|/);
+      }
+    });
+
+    it('is just what was written, when what was given changed nothing there', () => {
+      for (let run = 0; run < 600; run++) {
+        const units = [...Array.from({ length: 1 + next(3) }, unit)];
+        const [shown, written] = [page(units), page(changed(units, counting('W')))];
+        const end = `\nThe end of it.\n`;
+        const text = new GivenText(`${shown}${end}\n${LONG}\n`, `${shown}${end}`);
+        text.write(`${written}${end}`);
+        expect(text.text).toBe(`${written}${end}\n${LONG}\n`);
+      }
+    });
   });
 });

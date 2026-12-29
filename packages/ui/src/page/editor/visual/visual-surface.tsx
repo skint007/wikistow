@@ -469,31 +469,13 @@ function Surface({
       const places = write.places(view.state.doc, endsInLine(given.markdown));
       return { view, places, scroller: scroller.current };
     },
-    /**
-     * Whether what's between `from` and `to` in the document is all in the
-     * text it's to be given too (`Hold.keeps`): if it isn't text alone, the
-     * whole lines it's on, as a code block's fence is part of it.
-     */
+    /** Whether the lines from `from` to `to` in the document are just so in the text it's to be given too (`Hold.keeps`). */
     kept: (from: number, to: number): boolean => {
       const hold = latest.current.hold;
       if (!hold?.on()) return true;
-      const placed = surface.placed();
-      if (!placed) return false;
-      const { view, places } = placed;
-      let [start, end] = [places.toText(from, 'start'), places.toText(to, 'end')];
-      if (!view.state.doc.resolve(from).parent.inlineContent) {
-        // With the line breaks either side, where more of a line would go.
-        start = Math.max(0, places.text.lastIndexOf('\n', start - 1));
-        const line = places.text.indexOf('\n', end);
-        end = line < 0 ? places.text.length : line + 1;
-      }
-      // And the marks around it, as a link's address, which is what was selected too.
-      else {
-        const [before, after] = [places.toText(from, 'end'), places.toText(to, 'start')];
-        if (before < start && !places.text.slice(before, start).includes('\n')) start = before;
-        if (after > end && !places.text.slice(end, after).includes('\n')) end = after;
-      }
-      return hold.keeps(places.text, start, end);
+      const places = surface.placed()?.places;
+      if (!places) return false;
+      return hold.keeps(places.text, places.toText(from, 'start'), places.toText(to, 'end'));
     },
     place: (cursor = true): EditorPlace | null => {
       const placed = surface.placed();
