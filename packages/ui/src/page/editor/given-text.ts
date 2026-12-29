@@ -72,11 +72,6 @@ export class GivenText {
     return this.#written;
   }
 
-  /** Whether anything was written there since this was given. */
-  get edited(): boolean {
-    return this.#written !== this.#base;
-  }
-
   /** Whether the editor is still being made, so what's written in it can't be told. */
   get unshown(): boolean {
     return this.#base === null;

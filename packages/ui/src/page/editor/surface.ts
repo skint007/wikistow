@@ -231,9 +231,13 @@ export type EditorSurfaceHandle = {
   /**
    * The visual editor's: write in the empty paragraph the person is in, if
    * they are in one, which Markdown hasn't, so it has a place in the text to
-   * go in; and take that out once it has. Whether it did.
+   * go in. Whether it did.
    */
-  standIn?(on: boolean): boolean;
+  standIn?(): boolean;
+  /** The visual editor's: take that out again; `markdown` is the text it shows then, if text went in. */
+  standOut?(markdown?: string): void;
+  /** The visual editor's: how many edits the person has made in it. */
+  edits?(): number;
   /** In a live session, whether others' changes wait to be shown: only the visual editor's ever do. */
   behind?(): boolean;
   /**

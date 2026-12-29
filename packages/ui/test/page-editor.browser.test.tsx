@@ -622,6 +622,42 @@ describe('the page editor', () => {
       },
     );
 
+    it.each([
+      ['a new page', '', 'Hello there\n\n', 'More'],
+      ['a page', 'One\n\nTwo\n', 'One\n\n\n\nTwo\n', 'New'],
+    ])(
+      'in split, leaves blank lines typed in the source of %s, the visual side in an empty paragraph',
+      async (_what, page, source, more) => {
+        const { m, editor, code } = await inSplit(page ? 'One' : '', page);
+        if (page) await userEvent.keyboard('{Enter}');
+        const given = holdChecks();
+        rewrite(code, source);
+        given();
+        // The visual side has it.
+        const words = source.replace(/\n/g, '');
+        await expect.poll(() => editor.textContent).toBe(words);
+        // An edit it has yet to report goes out as the page is hidden: none.
+        act(() => void window.dispatchEvent(new Event('pagehide')));
+        expect(code.state.doc.toString()).toBe(source);
+        const at = source.indexOf('\n\n') + 2;
+        act(() => code.dispatch({ changes: { from: at, insert: more } }));
+        const now = `${source.slice(0, at)}${more}${source.slice(at)}`;
+        await expect.poll(() => editor.textContent).toContain(more);
+        expect(code.state.doc.toString()).toBe(now);
+        expect(m.handle.read()).toBe(now);
+      },
+    );
+
+    it('says nothing of text given to an empty page as an edit', async () => {
+      const { m, editor } = await typingAfter('', '', 'visual');
+      act(() => m.handle.replace(`${LONG}\n\n\n`));
+      await expect.poll(() => editor.textContent).toBe(LONG);
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(m.editing.count).toBe(0);
+      expect(m.handle.read()).toBe(`${LONG}\n\n\n`);
+      expect(editor.querySelectorAll('p')).toHaveLength(1);
+    });
+
     it('keeps cells selected as the text goes in', async () => {
       const table = '| A |\n| --- |\n| one |\n| two |\n';
       const { m, editor } = await typingAfter('A', table, 'visual');

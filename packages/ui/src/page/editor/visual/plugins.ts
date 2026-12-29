@@ -205,6 +205,9 @@ export function undoesOver(state: EditorState): (at: number) => boolean {
 
 const edits = new PluginKey<number>('wikistow-edits');
 
+/** How many changes the person made in `state`, not the session. */
+export const editsIn = (state: EditorState) => edits.getState(state) ?? 0;
+
 /** `edited` runs after each change the person made, not the session. */
 export const reportEdits = (edited: () => void) =>
   $prose(() => {

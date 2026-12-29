@@ -57,6 +57,7 @@ import { QueryResults } from './query-results';
 import { DiagramPreview } from '../../diagram';
 import {
   changeRules,
+  editsIn,
   EXTERNAL,
   lineBreakKeys,
   linkKeys,
@@ -517,28 +518,35 @@ function Surface({
     /**
      * Put `STAND_IN` in the empty paragraph the person is in, if they're in
      * one, so it's text as any other while text goes in around it, and the
-     * same paragraph after, for undo too; or take it out again. No edit of
-     * theirs to undo. Whether it did.
+     * same paragraph after, for undo too. No edit of theirs, to report or
+     * undo. Whether it did.
      */
-    standIn: (on: boolean): boolean => {
+    standIn: (): boolean => {
       const view = viewNow();
-      if (!view) return false;
+      if (!view || !surface.begun()) return false;
       const { tr, doc } = view.state;
-      tr.setMeta('addToHistory', false);
-      if (on) {
-        if (!surface.begun() || doc.textContent.includes(STAND_IN)) return false;
-        view.dispatch(tr.insertText(STAND_IN).setMeta(EXTERNAL, true));
-        return true;
-      }
+      if (doc.textContent.includes(STAND_IN)) return false;
+      tr.insertText(STAND_IN).setMeta(EXTERNAL, true).setMeta('addToHistory', false);
+      view.dispatch(tr);
+      return true;
+    },
+    /** Take `STAND_IN` out again; with `markdown`, what it shows then is that. */
+    standOut: (markdown?: string) => {
+      const view = viewNow();
+      if (!view) return;
+      const { tr, doc } = view.state;
+      tr.setMeta(EXTERNAL, true).setMeta('addToHistory', false);
       const found: number[] = [];
       doc.descendants((node, pos) => {
         const at = node.isText ? (node.text ?? '').indexOf(STAND_IN) : -1;
         if (at >= 0) found.push(pos + at);
       });
       for (const at of found.toReversed()) tr.delete(at, at + STAND_IN.length);
-      // The page's text is without it, which this says, as an edit.
       if (found.length > 0) view.dispatch(tr);
-      return found.length > 0;
+      if (markdown === undefined) return;
+      // The writer keeps each block's source as it was read with it.
+      text.current = markdown;
+      origin.current = { markdown, doc: view.state.doc };
     },
     /** Show it where `place` says: once it's made, if it isn't yet. */
     showAt: (place: EditorPlace, focus: () => boolean) => {
@@ -630,7 +638,7 @@ function Surface({
     },
     /** `replace`, or false, showing nothing, if that would break into a word being composed. */
     land: (markdown: string, stays = false): boolean => {
-      if (surface.begun()) return false;
+      if (stays && surface.begun()) return false;
       const took = surface.takeIn(markdown, true, true, stays);
       return took === true || (took === false && surface.show(markdown, true, stays) === true);
     },
@@ -648,7 +656,7 @@ function Surface({
       const write = writer.current;
       const given = origin.current;
       // An empty paragraph goes as text goes in, unless it's stood in for (`land`).
-      const begun = () => stays !== undefined && surface.begun();
+      const begun = () => !!stays && surface.begun();
       if (!live || !write || !given || begun()) return false;
       const holds = surface.read();
       const mine = ++changes.current;
@@ -1086,6 +1094,11 @@ function Surface({
       written: surface.read,
       starts: surface.starts,
       standIn: surface.standIn,
+      standOut: surface.standOut,
+      edits: () => {
+        const view = viewNow();
+        return view ? editsIn(view.state) : 0;
+      },
       behind: () => bound.current?.binding.behind ?? false,
       // Text given in a session that has been left is the page's from now
       // on, whatever `body` holds: the binding goes first.

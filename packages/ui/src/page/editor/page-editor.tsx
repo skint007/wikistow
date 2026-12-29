@@ -404,13 +404,21 @@ export function PageEditor({
     const now = given.current;
     // What's written there from now on is carried onto it.
     const shown = visualText() ?? null;
-    if (!now) given.current = new GivenText(text, shown, startsIn(shown));
+    if (!now) startGiven(text, shown);
     else if (now.text !== text) given.current = now.replaced(text, startsIn(now.written));
     stuck.current = false;
     hold.changed();
   };
   const visualText = () =>
     mainOf(modeNow.current) === 'visual' ? surface.current?.written?.() : undefined;
+  // How many edits the person had made in the visual editor as text was given.
+  const editsThen = useRef(0);
+  /** Whether they've made any since, one that changed no text as Enter included. */
+  const writing = () => (surface.current?.edits?.() ?? 0) !== editsThen.current;
+  const startGiven = (text: string, shown: string | null) => {
+    given.current = new GivenText(text, shown, startsIn(shown));
+    editsThen.current = surface.current?.edits?.() ?? 0;
+  };
   /** Where the visual editor's blocks start, if its text is `shown`. */
   const startsIn = (shown: string | null) =>
     shown !== null && shown === visualText() ? (surface.current?.starts?.() ?? []) : [];
@@ -452,18 +460,23 @@ export function PageEditor({
     carry();
     const now = given.current;
     if (!now) return true;
+    const { text } = now;
     // Told to nobody, as it's gone again by the end of this.
-    const stood = surface.current?.standIn?.(true) ?? false;
+    const stood = writing() && (surface.current?.standIn?.() ?? false);
     if (stood) now.write(visualText() ?? '');
     // Not given any more as it goes in: what the editor shows is the page's.
     given.current = null;
-    const landed = surface.current?.land?.(now.text, now.edited) !== false;
-    if (stood) surface.current?.standIn?.(false);
-    if (landed) release();
-    else {
-      given.current = now;
-      if (stood) now.write(visualText() ?? '');
+    let landed = false;
+    try {
+      landed = surface.current?.land?.(now.text, writing()) !== false;
+    } finally {
+      if (stood) surface.current?.standOut?.(landed ? text : undefined);
+      if (!landed) {
+        given.current = now;
+        if (stood) now.write(visualText() ?? '');
+      }
     }
+    if (landed) release();
     return landed;
   };
   /** The visual editor has the text given. */
@@ -666,7 +679,7 @@ export function PageEditor({
       }
       const trying = performance.now();
       const text = bodyNow();
-      const taking = surface.current?.take?.(text, held.edited) ?? false;
+      const taking = surface.current?.take?.(text, writing()) ?? false;
       const taken = (mine: number) => {
         tookTake.current = performance.now() - trying;
         lastShown.current = mine;
@@ -743,7 +756,7 @@ export function PageEditor({
             lands();
           } else if (fidelity.visual) {
             // Not over what was written there since, which only the newest has.
-            if (visualText() === shown && surface.current?.land?.(text) !== false) {
+            if (visualText() === shown && surface.current?.land?.(text, writing()) !== false) {
               lastShown.current = mine;
               given.current?.shows(text, startsIn(text));
             }
@@ -857,7 +870,7 @@ export function PageEditor({
     // A block at a time if it can be; else checked whole first.
     const tries = () => {
       if (!mine()) return;
-      const taking = surface.current?.take?.(bodyNow(), given.current?.edited) ?? false;
+      const taking = surface.current?.take?.(bodyNow(), writing()) ?? false;
       if (taking === true) return release();
       busy(true);
       if (taking === false) return whole();
@@ -1147,7 +1160,7 @@ export function PageEditor({
       // What the visual side has that the source hasn't, not reported yet, as
       // a long paste just in, is carried onto it (#1308).
       if (was !== null && given.current === null && modeNow.current === 'split' && surface.current)
-        given.current = new GivenText(text, was, startsIn(was));
+        startGiven(text, was);
       changed(text);
       // In a live session the shared text carries it across, but not once
       // the session takes no more of the person's changes, just before
