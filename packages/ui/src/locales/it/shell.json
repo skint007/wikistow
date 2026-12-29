@@ -682,7 +682,22 @@
     "why": {
       "inLoop": "Questa cartella e una al suo interno sono state spostate l’una dentro l’altra su questo dispositivo, quindi nessuna delle due può essere inviata. Sposta questa in un’altra cartella per inviarle entrambe.",
       "stillInside": "Questa cartella non è stata eliminata: qualcosa che avevi spostato fuori è ancora al suo interno, perché lo spostamento non è avvenuto. Spostalo di nuovo fuori e riprova, oppure elimina ancora la cartella per eliminarla con ciò che contiene.",
-      "mayBeInside": "Questa cartella non è stata eliminata: qualcosa che avevi spostato offline non è stato spostato e potrebbe essere ancora al suo interno. Guarda prima cosa contiene: “Riprova” elimina la cartella con ciò che c’è dentro."
+      "mayBeInside": "Questa cartella non è stata eliminata: qualcosa che avevi spostato offline non è stato spostato e potrebbe essere ancora al suo interno. Guarda prima cosa contiene: “Riprova” elimina la cartella con ciò che c’è dentro.",
+      "mayHoldLost": "Questa cartella non è stata eliminata: una modifica che hai fatto offline non si è potuta leggere su questo dispositivo e potrebbe aver spostato qualcosa fuori da questa cartella. Guarda prima cosa contiene: “Riprova” elimina la cartella con ciò che c’è dentro."
+    },
+    "lost": {
+      "title": "Parte di ciò che questo dispositivo conservava non si è potuta leggere",
+      "how": "WikiStow ha provato a più sblocchi per almeno un giorno e ora va avanti senza. Ciò che è sul server non è interessato.",
+      "pages": "Le pagine conservate per l’uso offline. Vengono conservate di nuovo mentre sei online.",
+      "unknown": "Una modifica che hai fatto offline. Questo dispositivo non può dire per quale pagina o cartella fosse.",
+      "page": "Ciò che hai scritto offline in “<1/>”.",
+      "folder": "La cartella “<1/>”, che hai creato offline.",
+      "rename": "Il nuovo nome o aspetto che hai dato offline alla cartella “<1/>”.",
+      "delete": "L’eliminazione di “<1/>”. Se c’è ancora, elimina di nuovo.",
+      "move": "Lo spostamento di “<1/>”. Se non è dove lo vuoi, sposta di nuovo.",
+      "publish": "La pubblicazione di “<1/>”. Rivedi la pagina, poi pubblicala di nuovo.",
+      "order": "L’ordine che hai dato offline a “<1/>”.",
+      "file": "Il file “<2/>”, che hai aggiunto offline a “<1/>”."
     },
     "refused": {
       "saved": "Impossibile salvare.",

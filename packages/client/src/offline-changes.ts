@@ -3,6 +3,7 @@
 // note and the phone's Changes made offline both read them from here, so
 // they decide alike (#1286).
 import type { FolderId } from '@wikistow/contracts';
+import type { Lost } from './kept-lost.ts';
 import { reviseMetadata } from './metadata.ts';
 import {
   heldBehind,
@@ -59,12 +60,28 @@ export const REFUSED_KEY = {
  * language, in place of the queue's own reason: `inLoop`, a folder made
  * offline that is inside itself, which the person moves out (#1547), or
  * `stillInside` or `mayBeInside`, a folder's delete, as what a refused move
- * was to take out of it is still in it, or may be (#1535).
+ * was to take out of it is still in it, or may be (#1535), or
+ * `mayHoldLost`, as a change that couldn't be read may have been to take
+ * something out of it (#1613).
  */
-export type StoppedWhy = 'inLoop' | 'stillInside' | 'mayBeInside';
+export type StoppedWhy = 'inLoop' | 'stillInside' | 'mayBeInside' | 'mayHoldLost';
 
 export const stoppedWhy = (entry: QueueEntry): StoppedWhy | null =>
   stoppedInLoop(entry) ? 'inLoop' : stoppedForMove(entry);
+
+/** Which words say what this device went on without, as it couldn't be read for good (#1613). */
+export type LostKey = 'pages' | 'file' | 'unknown' | QueueEntry['kind'];
+
+/**
+ * Which words say `lost`, with the name of its page, folder or space, empty
+ * for one untitled, and for a file its own.
+ */
+export const lostWords = ({ what }: Lost): { key: LostKey; name: string; file: string } =>
+  what.kind === 'file'
+    ? { key: 'file', name: what.page, file: what.name }
+    : what.kind === 'change' && what.change
+      ? { key: what.change.kind, name: what.change.name, file: '' }
+      : { key: what.kind === 'pages' ? 'pages' : 'unknown', name: '', file: '' };
 
 /**
  * Whether nothing is left to save of a stopped change, so the person is

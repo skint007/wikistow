@@ -1,6 +1,6 @@
 import { useNavigation, type NavigationProp, type ParamListBase } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
-import type { queueOperations, spaceOperations } from '@wikistow/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Lost, queueOperations, spaceOperations } from '@wikistow/client';
 import {
   useCallback,
   useEffect,
@@ -13,11 +13,17 @@ import {
 import { Alert, Modal, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { DEFAULT_LOOK, storedImage, storedSymbol } from '../looks';
-import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
+import {
+  changeRows,
+  lostText,
+  pageFailureText,
+  type ChangeRow,
+  type Choice,
+} from '../offline-changes';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { editorOpen } from '../unsaved';
-import { waitingQuery } from '../waiting-reads';
+import { lostQuery, waitingQuery } from '../waiting-reads';
 import { stoppedFolders } from '../manage';
 import { copyDestinations } from '../moves';
 import { filled, type Words } from '../words';
@@ -316,6 +322,7 @@ function HeldChanges({
 }
 
 const NO_ENTRIES: QueueEntry[] = [];
+const NO_LOST: Lost[] = [];
 
 /**
  * The changes made on this phone that wait to be sent, under You, as the
@@ -341,6 +348,8 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
   // The list the tab's badge counts, read again with each of the queue's
   // events (`useSending`), and until it can be read.
   const { data: entries = NO_ENTRIES } = useQuery(waitingQuery(ctx));
+  const { data: lost = NO_LOST } = useQuery(lostQuery(ctx));
+  const queries = useQueryClient();
   const [confirm, ask] = useConfirm(words);
   const [movingOut, setMovingOut] = useState<QueuedFolder | null>(null);
   const rows = useMemo(
@@ -349,7 +358,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
   );
   if (ctx.heldChanges) return <HeldChanges held={ctx.heldChanges} words={words} />;
   // A question still open stays, its list gone or not, until answered.
-  if (!queue || rows.length === 0) return confirm;
+  if (!queue || (rows.length === 0 && lost.length === 0)) return confirm;
   const key = (entry: QueueEntry) => ({ kind: entry.kind, id: entry.id });
   const dropped = (work: Promise<unknown>) =>
     void work.catch(() => Alert.alert(words.edit.notSaved));
@@ -438,6 +447,32 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
         />
       )}
       <Text style={styles.label}>{words.edit.changesHere}</Text>
+      {/* What this phone went on without, as it couldn't be read for good (#1613), first. */}
+      {lost.length > 0 && (
+        <View style={styles.change} testID="changes-lost">
+          <Text style={styles.title}>{words.offlineChanges.lostTitle}</Text>
+          {lost.map((each) => (
+            <Text key={each.item} style={styles.stopped}>
+              {lostText(library.offlineChanges, words, each)}
+            </Text>
+          ))}
+          <Text style={styles.detail}>{words.offlineChanges.lostHow}</Text>
+          <View style={styles.actions}>
+            <Button
+              testID="changes-lost-ok"
+              label={words.offlineChanges.ok}
+              quiet
+              onPress={() =>
+                dropped(
+                  queue
+                    .dismissLost(lost)
+                    .then(() => queries.invalidateQueries({ queryKey: lostQuery(ctx).queryKey })),
+                )
+              }
+            />
+          </View>
+        </View>
+      )}
       {rows.map((row) => (
         <View key={row.key} style={styles.change} testID={`change-${row.entry.id}`}>
           <Text style={styles.title}>{row.name}</Text>

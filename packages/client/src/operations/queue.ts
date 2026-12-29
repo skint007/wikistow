@@ -34,8 +34,10 @@ import {
   type KeptStore,
   type Sender,
 } from '../kept-store.ts';
+import { dismissLost, noteLost, readLost, sealLostAgain, type Lost } from '../kept-lost.ts';
 import { sealRecentAgain } from '../kept-recent.ts';
 import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
+import { UnreadCount } from '../kept-unread.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -527,14 +529,14 @@ export async function queuedChanges(store: Pick<KeptStore, 'queue'>): Promise<nu
     .length;
 }
 
-// The files an entry names, by hash: a draft's, and the one being sent.
-const filesOf = (entry: QueueEntry): string[] =>
-  (entry.kind === 'page'
+// The files an entry names: a draft's, and the one being sent.
+const refsOf = (entry: QueueEntry): AttachmentRef[] =>
+  entry.kind === 'page'
     ? [...entry.payload.attachments, ...(entry.sending?.payload.attachments ?? [])]
     : entry.kind === 'publish' && entry.draft
       ? entry.draft.payload.attachments
-      : []
-  ).map((ref) => ref.blobHash);
+      : [];
+const filesOf = (entry: QueueEntry): string[] => refsOf(entry).map((ref) => ref.blobHash);
 
 // The name a queued change of `kind` for `id` is kept under, by `sealer`.
 const entryNameOf = (sealer: Names, kind: string, id: string) =>
@@ -544,50 +546,89 @@ const blobNameOf = (sealer: Names, blobHash: string) =>
   BLOB + sealer.name(`queued blob ${blobHash}`);
 
 /** What `sealQueueAgain` says it couldn't read when the queue couldn't be listed. No item is named so. */
-const LISTING = 'queue';
+export const LISTING = 'queue';
+
+// The note of what couldn't be read of the queue (`UnreadCount`), beside it.
+const UNREAD = 'u';
+
+/** A page or folder this device knows of, for naming a change by its item's name (`lostChange`). */
+export type KnownNode = {
+  id: string;
+  node: 'page' | 'folder' | 'space';
+  spaceId: SpaceId;
+  /** Its title or name, empty for one untitled, or null if the device can't tell. */
+  name: () => Promise<string | null>;
+};
 
 /**
- * Seal the changes queued offline under `from`, one of the person's earlier
- * keys, again under `to`, their current key, with the files they name, and
+ * Seal the changes queued offline under `earlier`, the person's earlier
+ * keys, newest first, again under `to`, their current key, with the files they name, and
  * remove the old items (section 4.6, **Opening with earlier keys**), so a
  * rotation drops nothing typed offline. Only from within `queueExclusive`.
  * Everything is read first: a read that fails throws and moves nothing, for
  * the next session to try again, so no change moves without one it goes with (a
- * Publish without its draft). An item that doesn't open under `from` is
- * left as it is. With nothing to move, what couldn't be read is left too, and
- * named in the answer, as it may be a change under `from`; with `strict`, so
- * is a queue that couldn't be listed, which the desktop app's `list` answers
- * as an empty one (#1596). Each change it reads that was sealed with wiped
+ * Publish without its draft). An item that doesn't open under any of them is
+ * left as it is. With nothing to move, a change that couldn't be read is left too, and
+ * named in the answer; with `strict`, it throws as well, and a queue that
+ * couldn't be listed is named so, which the desktop app's `list` answers
+ * as an empty one (#1596).
+ *
+ * What can't be read for good (`UnreadCount`), a change, a file or what is
+ * kept beside a change, is given up instead (#1613): the changes move
+ * without it, and it goes, as left there it would hold up every send. In
+ * this order, so a run cut short anywhere ends with the next one:
+ * - what is lost is kept for the person to see (`noteLost`);
+ * - each folder's delete that a change given up may have moved something
+ *   out of stops (`MAY_HOLD_LOST`), those under `to` first, before any
+ *   other change moves;
+ * - it is removed last.
+ *
+ * `count` counts what can't be read, or, not given, a note beside the queue
+ * does. `kept` lists the pages and folders kept here, to tell what a
+ * change given up was for. Each change read that was sealed with wiped
  * keys (`wiped`) is noted in `found`, for `bringBackWiped`: looking for them
  * so reads nothing more.
  */
 export async function sealQueueAgain(
   store: KeptStore,
   {
-    from,
+    earlier,
     to,
     strict,
     wiped,
     found,
+    count,
+    kept,
+    now,
   }: {
-    from: KeptSealer;
+    earlier: readonly KeptSealer[];
     to: KeptSealer;
     strict: boolean;
     wiped: Pick<KeptSealer, 'open'>;
     found: Set<string>;
+    count: UnreadCount | null;
+    kept: () => Promise<readonly KnownNode[]>;
+    now: number;
   },
 ): Promise<string[]> {
   const items = strict ? await listOrFail(store.queue).catch(() => null) : await store.queue.list();
   if (!items) return [LISTING];
   const names = items.map((item) => item.name);
   const listed = new Set(names);
-  // The account's settings waiting, apart from the changes: left under the
-  // earlier key if that fails, for the next unlock.
-  await sealSettingsAgain(store, { from, to }, listed).catch(() => {});
-  // So are the pages opened here lately.
-  await sealRecentAgain(store, { from, to }, listed).catch(() => {});
+  for (const from of earlier) {
+    // The account's settings waiting, apart from the changes: left under the
+    // earlier key if that fails, for the next unlock.
+    await sealSettingsAgain(store, { from, to }, listed).catch(() => {});
+    // So are the pages opened here lately, and what was lost and not dismissed.
+    await sealRecentAgain(store, { from, to }, listed).catch(() => {});
+    await sealLostAgain(store, { from, to }, listed).catch(() => {});
+  }
+  // Before anything it counts is read.
+  const unreadCount =
+    count ?? (await UnreadCount.take(store.queue, to, 'unread', { listed, prefix: UNREAD }));
   type Moving = {
     name: string;
+    from: KeptSealer;
     plaintext: Uint8Array;
     /** As this app reads it, or null if it doesn't. */
     entry: QueueEntry | null;
@@ -599,22 +640,39 @@ export async function sealQueueAgain(
     made: { old: string; renamed: string; kept: MadeIn } | null;
   };
   const moving: Moving[] = [];
+  // The changes under `to` already.
+  const there: QueueEntry[] = [];
   // Each file's old name, with what it opened to, read once however many changes name it.
   const files = new Map<string, { opened: Uint8Array; renamed: string }>();
-  // A change that can't be read may be one under `from`.
-  let unread: unknown = null;
-  const left: string[] = [];
+  // What couldn't be read, by name, with what is lost where it is given up:
+  // a change that can't be read may be one under any key, and what is kept
+  // beside a change is nothing the person knows of.
+  const unread = new Map<string, 'change' | Extract<Lost['what'], { kind: 'file' }> | null>();
+  let failed: unknown = null;
+  // An item listed that reads as missing failed too, as the desktop app's
+  // files read every failure as nothing. One not listed is read all the same
+  // but for a change, as a listing can miss a file it couldn't look at.
+  const readNow = (name: string) =>
+    listed.has(name) ? readListed(store.queue, name) : store.queue.read(name);
+  const look = async (name: string, lost: 'change' | Lost['what'] | null) => {
+    try {
+      return await readNow(name);
+    } catch (error) {
+      failed = error;
+      unread.set(name, lost === null || lost === 'change' || lost.kind === 'file' ? lost : null);
+      return undefined;
+    }
+  };
   for (const name of names.filter((n) => n.startsWith(ENTRY))) {
-    // An item listed that reads as missing failed too, as the desktop app's
-    // files read every failure as nothing.
-    const sealed = await readListed(store.queue, name).catch((error: unknown) => {
-      unread = error;
-      left.push(name);
-      return null;
-    });
-    const plaintext = sealed && from.open(name, sealed);
-    if (!plaintext) {
-      if (sealed && wiped.open(name, sealed)) found.add(name);
+    const sealed = await look(name, 'change');
+    if (!sealed) continue;
+    const from = earlier.find((key) => key.open(name, sealed) !== null);
+    const plaintext = from?.open(name, sealed);
+    if (!from || !plaintext) {
+      const opened = to.open(name, sealed);
+      const entry = opened && parsedEntry(opened);
+      if (entry) there.push(entry);
+      if (!opened && wiped.open(name, sealed)) found.add(name);
       continue;
     }
     let json: unknown;
@@ -628,37 +686,32 @@ export async function sealQueueAgain(
     if (typeof kind !== 'string' || typeof id !== 'string') continue;
     const parsed = QueueEntryJson.safeParse(json);
     const named: string[] = [];
-    for (const blobHash of parsed.success ? filesOf(parsed.data) : []) {
-      const old = blobNameOf(from, blobHash);
+    for (const ref of parsed.success ? refsOf(parsed.data) : []) {
+      const old = blobNameOf(from, ref.blobHash);
       if (files.has(old)) {
         named.push(old);
         continue;
       }
-      // Read even when the listing left it out, as a listing can miss a file
-      // it couldn't look at; one listed that reads as nothing failed.
-      const blob = listed.has(old)
-        ? await readListed(store.queue, old)
-        : await store.queue.read(old);
-      if (blob === null) continue;
+      if (unread.has(old)) continue;
+      const page = parsed.success ? nameIn(parsed.data) : '';
+      const blob = await look(old, { kind: 'file', name: ref.name, page });
+      if (!blob) continue;
       named.push(old);
       // One that doesn't open is damaged: the change moves without it.
-      const opened = blob && from.open(old, blob);
-      if (opened) files.set(old, { opened, renamed: blobNameOf(to, blobHash) });
+      const opened = from.open(old, blob);
+      if (opened) files.set(old, { opened, renamed: blobNameOf(to, ref.blobHash) });
     }
     let doubt: Moving['doubt'] = null;
     const doubtName = inDoubtNameOf(from, id);
     if (kind === 'page' && listed.has(doubtName)) {
-      const sealedDoubt = await readListed(store.queue, doubtName).catch((error: unknown) => {
-        unread = error;
-        return null;
-      });
+      const sealedDoubt = await look(doubtName, null);
       const live = parsed.success && parsed.data.kind === 'page' ? parsed.data.live : null;
-      // One that doesn't open or parse is damaged: the entry's own base stays marked.
+      // One that doesn't open or parse is damaged, or is given up: the entry's own base stays marked.
       const opened = sealedDoubt && from.open(doubtName, sealedDoubt);
       const kept =
         opened && doubtBases(opened)
           ? opened
-          : sealedDoubt && live
+          : live
             ? utf8(JSON.stringify({ bases: [markOf(live)] }))
             : null;
       if (kept) doubt = { old: doubtName, renamed: inDoubtNameOf(to, id), plaintext: kept };
@@ -666,38 +719,79 @@ export async function sealQueueAgain(
     // The region a page made offline was made in goes too, or under `to`
     // the page would count as one with none kept, and its files' save
     // follow it wherever it moved (#1221). Read even when the listing left
-    // it out, as for a file. One that doesn't open or parse, as damaged,
-    // goes as none known for the entry, never as none kept (#1170).
+    // it out, as for a file. One that doesn't open or parse, as damaged, or
+    // is given up, goes as none known for the entry, never as none kept (#1170).
     let made: Moving['made'] = null;
     const madeName = madeInNameOf(from, id);
     const entryAt = Reflect.get(json as object, 'at');
     if (kind === 'page' && typeof entryAt === 'number') {
-      const sealedMade = listed.has(madeName)
-        ? await readListed(store.queue, madeName)
-        : await store.queue.read(madeName);
+      const sealedMade = await look(madeName, null);
       if (sealedMade !== null) {
-        const opened = from.open(madeName, sealedMade);
-        const kept = (opened && madeInOf(opened)) ?? { at: entryAt, region: null };
+        const opened = sealedMade && from.open(madeName, sealedMade);
+        const kept = (opened && madeInOf(opened)) || { at: entryAt, region: null };
         made = { old: madeName, renamed: madeInNameOf(to, id), kept };
       }
     }
     const entry = parsed.success ? parsed.data : null;
     const renamed = entryNameOf(to, kind, id);
-    moving.push({ name, plaintext, entry, renamed, files: named, doubt, made });
+    moving.push({ name, from, plaintext, entry, renamed, files: named, doubt, made });
   }
-  // With changes to move and one that couldn't be read, the run stops, and
-  // the session keeps nothing there (`sealKeptAgain`), so no change moves
-  // without one it goes with, and none is hidden. With nothing to move, the
-  // caller decides what an unreadable change stops.
-  if (unread !== null && moving.length > 0) throw unread;
+  // The newest key's changes first: of two for the same item, its own stays.
+  moving.sort((a, b) => earlier.indexOf(a.from) - earlier.indexOf(b.from));
+  // The changes given up that may have moved something out of a folder: null for one nothing tells what it was.
+  const lostMoves: (LostChange | null)[] = [];
+  const stopsFor = (entry: QueueEntry | null) =>
+    entry?.kind === 'delete' &&
+    entry.node === 'folder' &&
+    entry.failure?.kind !== 'gone' &&
+    lostMoves.some((move) => !move || (move.spaceId === entry.spaceId && move.id !== entry.id));
+  // What goes in the end: all that couldn't be read, but for what a change moved here takes the place of.
+  const gone = new Set<string>();
+  if (unread.size > 0) {
+    const forGood = await unreadCount.raise([...unread.keys()], { now, reads: readNow });
+    // With changes to move and something that couldn't be read, the run stops, and
+    // the session keeps nothing there (`sealKeptAgain`), so no change moves
+    // without one it goes with, and none is hidden. So it does while the
+    // pages would move without a change that may be based on one (`strict`).
+    if (!forGood && (strict || moving.length > 0)) throw failed;
+    if (!forGood) return [...unread.keys()];
+    const known = [
+      ...[...moving.flatMap(({ entry }) => entry ?? []), ...there].flatMap(knownFrom),
+      // Any that can't be read now only leaves a change without a name.
+      ...(await kept().catch(() => [])),
+    ];
+    const lost: Lost[] = [];
+    for (const [item, what] of unread) {
+      gone.add(item);
+      if (what === null) continue;
+      if (what !== 'change') {
+        lost.push({ item, at: now, what });
+        continue;
+      }
+      const change = lostChange(item, known, [to, ...earlier]);
+      const name = change && (await change.name());
+      const told = change && name !== null ? { kind: change.kind, name } : null;
+      lost.push({ item, at: now, what: { kind: 'change', change: told } });
+      if (!change || change.kind === 'move') lostMoves.push(change);
+    }
+    await noteLost(store, to, lost);
+    for (const entry of there.filter(stopsFor)) {
+      const name = entryNameOf(to, entry.kind, entry.id);
+      const stopped = utf8(JSON.stringify({ ...entry, failure: MAY_HOLD_LOST }));
+      await store.queue.write(name, to.seal(name, stopped));
+    }
+  }
   const moved = new Set<string>();
-  for (const { name, plaintext, entry, renamed, files: named, doubt, made } of moving) {
+  for (const { name, entry, renamed, files: named, doubt, made, ...read } of moving) {
+    const plaintext = stopsFor(entry)
+      ? utf8(JSON.stringify({ ...entry, failure: MAY_HOLD_LOST }))
+      : read.plaintext;
     // Under `to` before its entry, so the entry never moves without it,
     // with the bases one there already marks, as one an interrupted run
     // copied, or a session under `to` wrote, so none is lost.
     if (doubt) {
-      const there = listed.has(doubt.renamed) ? await readListed(store.queue, doubt.renamed) : null;
-      const opened = there && to.open(doubt.renamed, there);
+      const under = listed.has(doubt.renamed) ? await readListed(store.queue, doubt.renamed) : null;
+      const opened = under && to.open(doubt.renamed, under);
       const marks = [
         ...((opened && doubtBases(opened)) ?? []),
         ...(doubtBases(doubt.plaintext) ?? []),
@@ -705,8 +799,10 @@ export async function sealQueueAgain(
       const union = marks.filter((mark, at) => marks.findIndex((m) => sameMark(m, mark)) === at);
       const merged = utf8(JSON.stringify({ bases: union }));
       await store.queue.write(doubt.renamed, to.seal(doubt.renamed, merged));
+      listed.add(doubt.renamed);
     }
-    if (listed.has(renamed)) {
+    // One there that is given up says nothing: this one goes in its place.
+    if (listed.has(renamed) && !gone.has(renamed)) {
       // The same change, copied by a run that stopped before removing it:
       // the old copy goes. A different one, queued under the current key
       // meanwhile, is newer: it stays, and so does this one, as it was.
@@ -720,9 +816,13 @@ export async function sealQueueAgain(
         copy !== null &&
         (sameBytes(copy, plaintext) ||
           (copied !== null && entry !== null && isLater(entry, copied)));
-      if (opened && sameBytes(opened, plaintext)) {
+      // A delete an interrupted run copied may have been stopped since (`MAY_HOLD_LOST`).
+      const now = opened && entry?.kind === 'delete' ? parsedEntry(opened) : null;
+      const same =
+        opened && (sameBytes(opened, plaintext) || (now && entry && isLater(now, entry)));
+      if (same) {
         // Its region too, with one kept under `to` since: a session there,
-        // or a tab still under `from`, may each have kept another for it.
+        // or a tab still under an earlier key, may each have kept another for it.
         if (made) await keepMadeInAgain(store, to, made, { merge: true });
         // With its entry, so a run that stops leaves neither behind.
         await store.queue.remove(made ? [name, made.old] : [name]);
@@ -740,48 +840,124 @@ export async function sealQueueAgain(
     }
     // Under `to` before its entry, so the entry never moves without it.
     // With the entry not there yet, no session under `to` has kept a region
-    // for it: one there is an interrupted run's copy, and what `from` holds
+    // for it: one there is an interrupted run's copy, and what the earlier key holds
     // now is as new or newer.
     if (made) await keepMadeInAgain(store, to, made, { merge: false });
     await store.queue.write(renamed, to.seal(renamed, plaintext));
+    listed.add(renamed);
+    gone.delete(renamed);
     // Each change goes from the old key as soon as it is copied, so a run
     // that stops leaves at most this one under both, its region with it.
     await store.queue.remove(made ? [name, made.old] : [name]);
     if (doubt) moved.add(doubt.old);
   }
   if (moved.size > 0) await store.queue.remove([...moved]);
-  // Files held for what outlives a session (`hold`), which no change names
-  // yet, move too, so the session under `to` can send them. Best effort:
-  // one that doesn't move stays under `from`, where its hold keeps it.
-  const heldMoved: string[] = [];
-  for (const held of heldFiles.values()) {
-    for (const blobHash of held.hashes) {
-      const old = blobNameOf(from, blobHash);
-      if (!listed.has(old) || moved.has(old)) continue;
-      // Its name now, kept from reclaim should the move fail.
-      held.names.add(old);
-      try {
-        const opened = from.open(old, await readListed(store.queue, old));
-        if (!opened) continue;
-        const renamed = blobNameOf(to, blobHash);
-        await store.queue.write(renamed, to.seal(renamed, opened));
-        held.names.add(renamed);
-        heldMoved.push(old);
-      } catch {
-        // Left as it was.
+  if (unread.size > 0) {
+    // Nothing goes by them any more.
+    await store.queue.remove([...gone]);
+    await unreadCount.forget();
+  }
+  for (const from of earlier) {
+    // Files held for what outlives a session (`hold`), which no change names
+    // yet, move too, so the session under `to` can send them. Best effort:
+    // one that doesn't move stays under `from`, where its hold keeps it.
+    const heldMoved: string[] = [];
+    for (const held of heldFiles.values()) {
+      for (const blobHash of held.hashes) {
+        const old = blobNameOf(from, blobHash);
+        if (!listed.has(old) || moved.has(old)) continue;
+        // Its name now, kept from reclaim should the move fail.
+        held.names.add(old);
+        try {
+          const opened = from.open(old, await readListed(store.queue, old));
+          if (!opened) continue;
+          const renamed = blobNameOf(to, blobHash);
+          await store.queue.write(renamed, to.seal(renamed, opened));
+          held.names.add(renamed);
+          heldMoved.push(old);
+        } catch {
+          // Left as it was.
+        }
       }
     }
+    if (heldMoved.length > 0) await store.queue.remove(heldMoved).catch(() => {});
+    // The earlier key's reclaim marks go, as best effort: under `to`, each
+    // loose file is seen afresh.
+    const oldMarks = loosesName(from);
+    if (listed.has(oldMarks)) await store.queue.remove([oldMarks]).catch(() => {});
+    // So does its send-later deadline: under `to`, a send finds the limit afresh.
+    const oldLater = laterName(from);
+    if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
   }
-  if (heldMoved.length > 0) await store.queue.remove(heldMoved).catch(() => {});
-  // The earlier key's reclaim marks go, as best effort: under `to`, each
-  // loose file is seen afresh.
-  const oldMarks = loosesName(from);
-  if (listed.has(oldMarks)) await store.queue.remove([oldMarks]).catch(() => {});
-  // So does its send-later deadline: under `to`, a send finds the limit afresh.
-  const oldLater = laterName(from);
-  if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
-  return left;
+  return [];
 }
+
+type LostChange = Pick<KnownNode, 'id' | 'spaceId' | 'name'> & { kind: QueueEntry['kind'] };
+
+/**
+ * Which change `item`, one that can't be read, was: its name is worked out
+ * from its kind and what it is for (`entryNameOf`), so it is told by those
+ * `known` here. Null for one of a page or folder nothing here knows.
+ */
+function lostChange(
+  item: string,
+  known: readonly KnownNode[],
+  sealers: readonly Names[],
+): LostChange | null {
+  const nodes = Map.groupBy(known, ({ id }) => id);
+  for (const by of sealers) {
+    for (const [id, all] of nodes) {
+      const own = item === entryNameOf(by, 'page', id);
+      const changed = CHANGE_KINDS.find((kind) => item === entryNameOf(by, kind, id));
+      const [first] = all;
+      if (!first || (!own && !changed)) continue;
+      const name = async () => {
+        for (const each of all) {
+          const found = await each.name();
+          if (found !== null) return found;
+        }
+        return null;
+      };
+      const kind = changed ?? (first.node === 'page' ? 'page' : 'folder');
+      return { id, spaceId: first.spaceId, kind, name };
+    }
+  }
+  return null;
+}
+
+// What `entry` says of its page, folder or space, and of the folder it goes in.
+function knownFrom(entry: QueueEntry): KnownNode[] {
+  const { id, spaceId } = entry;
+  const node =
+    entry.kind === 'delete' || entry.kind === 'move'
+      ? entry.node
+      : entry.kind === 'page' || entry.kind === 'publish'
+        ? 'page'
+        : entry.kind === 'order' && entry.parentId === null
+          ? 'space'
+          : 'folder';
+  const above = listedIn(entry);
+  return [
+    { id, node, spaceId, name: async () => nameIn(entry) },
+    ...(above ? [{ id: above, node: 'folder' as const, spaceId, name: async () => null }] : []),
+  ];
+}
+
+// What `entry` calls its page, folder or space.
+const nameIn = (entry: QueueEntry): string => {
+  switch (entry.kind) {
+    case 'page':
+      return entry.payload.title;
+    case 'folder':
+      return entry.metadata.name;
+    case 'rename':
+      return renamedMetadata(entry).name;
+    case 'publish':
+      return entry.title;
+    default:
+      return entry.name;
+  }
+};
 
 /**
  * Bring back the changes `found` (`sealQueueAgain`) that an app from before
@@ -1723,6 +1899,19 @@ export class OfflineQueue {
       names.map((name) => (lenient ? orNone(this.#read(name)) : this.#read(name))),
     );
     return entries.filter((entry) => entry !== null).sort((a, b) => a.at - b.at);
+  }
+
+  /** What this device went on without, as it couldn't be read for good, until dismissed (#1613). */
+  async lostItems(): Promise<Lost[]> {
+    return readLost(this.#store, this.#sealer);
+  }
+
+  /** The person saw `lost`, as `lostItems` gave it. */
+  async dismissLost(lost: readonly Lost[]): Promise<void> {
+    await this.#store.queueExclusive(() => {
+      this.#writable();
+      return dismissLost(this.#store, this.#sealer, lost);
+    });
   }
 
   /**
@@ -4673,6 +4862,7 @@ export type QueueChoices = Pick<
   | 'saveAsNewPage'
   | 'renameOnTop'
   | 'undoTicked'
+  | 'dismissLost'
 >;
 
 /**
@@ -4846,6 +5036,12 @@ const MAY_BE_INSIDE: Extract<QueueFailure, { kind: 'refused' }> = {
   kind: 'refused',
   message:
     'This folder wasn’t deleted: something you moved offline didn’t go, and may still be inside. Look inside first: Try again deletes the folder with what is inside.',
+};
+// Why one stopped as a change that couldn't be read for good was given up, which may have been such a move (#1613).
+const MAY_HOLD_LOST: Extract<QueueFailure, { kind: 'refused' }> = {
+  kind: 'refused',
+  message:
+    'This folder wasn’t deleted: a change made offline on this device couldn’t be read, and it may have moved something out of this folder. Look inside first: Try again deletes the folder with what is inside.',
 };
 // Why a folder made offline that is inside itself stopped (#1547).
 const IN_LOOP: QueueFailure = {
@@ -5039,12 +5235,16 @@ function inLoop(folders: ReadonlyMap<FolderId, QueuedFolder>): QueuedFolder | un
 /**
  * For a folder's delete that stopped for what a refused move left in it
  * (#1535): whether that is still inside (`STILL_INSIDE`), or may be
- * (`MAY_BE_INSIDE`). Null for any other change.
+ * (`MAY_BE_INSIDE`), or that a change that couldn't be read may have been
+ * such a move (`MAY_HOLD_LOST`, #1613). Null for any other change.
  */
-export function stoppedForMove(entry: QueueEntry): 'stillInside' | 'mayBeInside' | null {
+export function stoppedForMove(
+  entry: QueueEntry,
+): 'stillInside' | 'mayBeInside' | 'mayHoldLost' | null {
   if (entry.kind !== 'delete' || entry.failure?.kind !== 'refused') return null;
   const { message } = entry.failure;
   if (message === STILL_INSIDE.message) return 'stillInside';
+  if (message === MAY_HOLD_LOST.message) return 'mayHoldLost';
   return message === MAY_BE_INSIDE.message ? 'mayBeInside' : null;
 }
 

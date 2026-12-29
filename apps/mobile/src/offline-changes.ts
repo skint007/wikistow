@@ -3,7 +3,14 @@
 // rules (`packages/client/src/offline-changes.ts`): every kind the phone
 // makes, pages, folders made here, renames, deletes, moves, orders and
 // publishes, waiting or stopped.
-import type { GoneKey, queueOperations, RefusedKey, StoppedWhy } from '@wikistow/client';
+import type {
+  GoneKey,
+  Lost,
+  LostKey,
+  queueOperations,
+  RefusedKey,
+  StoppedWhy,
+} from '@wikistow/client';
 import { isolated, shown } from './pages';
 import { filled, type Words } from './words';
 
@@ -18,6 +25,7 @@ export type OfflineRules = Pick<
   typeof import('@wikistow/client'),
   | 'changeName'
   | 'goneKey'
+  | 'lostWords'
   | 'nothingLeft'
   | 'publishTriedAgain'
   | 'REFUSED_KEY'
@@ -120,6 +128,7 @@ const WHY = {
   inLoop: 'whyInLoop',
   stillInside: 'whyStillInside',
   mayBeInside: 'whyMayBeInside',
+  mayHoldLost: 'whyMayHoldLost',
 } as const satisfies Record<StoppedWhy, string>;
 
 /** Why a change stopped, in the web's note's words. */
@@ -135,6 +144,15 @@ function stoppedText(rules: OfflineRules, words: Words, entry: Entry): string {
   }
   const reason = failure?.kind === 'refused' ? failure.message : '';
   return `${refusedWords(words, REFUSED_KEY[entry.kind])} ${reason}`.trim();
+}
+
+/** What this phone went on without, as it couldn't be read for good (#1613), in the web's note's words. */
+export function lostText(rules: Pick<OfflineRules, 'lostWords'>, words: Words, lost: Lost): string {
+  const { key, name, file } = rules.lostWords(lost);
+  return filled(words.offlineChanges[`lost${capital(key)}` as `lost${Capitalize<LostKey>}`], {
+    name: isolated(shown(name || words.pages.untitled)),
+    file: isolated(shown(file)),
+  });
 }
 
 /** The choices a stopped change offers, as the web's note offers them. */

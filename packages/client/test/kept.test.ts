@@ -36,6 +36,7 @@ import {
   SpaceId,
   TrustStore,
   utf8,
+  type ApiClient,
   type Audience,
   type ClientContext,
   type KeptFile,
@@ -1485,27 +1486,48 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await after.keptContent?.blob(draft.blobHash)).not.toBeNull();
     });
 
-    it('goes on without it once it can’t be read for good, and moves it if it ever can', async () => {
-      const { store, server, second, pageId, change, held, opens } = await replaced();
+    it('goes on without it once it can’t be read for good, says so, and sends what comes after', async () => {
+      const { store, server, second, spaceId, change, opens } = await replaced();
       expect(await opens(0)).toBe(false);
       expect(await opens(1)).toBe(false);
       // Three failures, but not yet a day.
       expect(await opens(23)).toBe(false);
       expect(await opens(24)).toBe(true);
-      const names = async () => (await store.queue.list()).map((item) => item.name);
-      // Left as it was.
-      expect(await names()).toEqual([change.name]);
+      // Gone, as left there it would hold up every send.
+      expect((await store.queue.list()).map((item) => item.name)).not.toContain(change.name);
       const after = await session(second, store);
-      // The note of the failures goes with the keeper's next run.
+      const queue = after.keptContent!.queue;
+      expect((await queue.lostItems()).map((lost) => lost.what)).toEqual([
+        { kind: 'change', change: { kind: 'page', name: expect.stringContaining('Recipes') } },
+      ]);
+      const other = server.addPage(spaceId, 'Notes');
+      await queue.saveDraft({
+        page: { spaceId, pageId: other.pageId },
+        basedOn: other.draft.revisionId,
+        region: { kind: 'owner' },
+        payload: newPayload({ title: 'Notes', markdown: 'More' }),
+        seen: null,
+      });
+      let asked = 0;
+      const api = {
+        ...after.api,
+        call: async () => {
+          asked += 1;
+          throw new Error('No answer');
+        },
+      } as unknown as ApiClient;
+      await queue.send({ ...after, api }).catch(() => {});
+      expect(asked).toBeGreaterThan(0);
+      // Nothing is counted any more, and nothing stops the sessions after.
       const note = keptSealer({ identity: second, installationId }).name('unread changes');
-      expect(await store.items.read(note)).not.toBeNull();
-      await keptOperations.keep(after, { scope: 'every', source: server.source });
       expect(await store.items.read(note)).toBeNull();
-      // Nor does it stop the sessions after.
       expect(await opens(25)).toBe(true);
-      held.clear();
-      expect(await opens(26)).toBe(true);
-      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+
+    it('counts tabs unlocking at once, or one unlocked again soon, as one', async () => {
+      const { opens } = await replaced();
+      for (const hours of [0, 0, 0, 0.5, 24, 24]) expect(await opens(hours)).toBe(false);
+      expect(await opens(25)).toBe(true);
     });
 
     it('takes a failure long after another for one of the moment', async () => {

@@ -24,6 +24,14 @@ export const waitingQuery = (ctx: ClientContext) => ({
     query.state.status === 'error' ? READ_AGAIN_MS : (false as const),
 });
 
+/** What this phone went on without, as it couldn't be read for good, until dismissed (#1613), for React Query. */
+export const lostQuery = (ctx: ClientContext) => ({
+  queryKey: ['queue', 'lost'],
+  queryFn: async () => (await ctx.keptContent?.queue.lostItems()) ?? [],
+  refetchInterval: (query: { state: { status: string } }) =>
+    query.state.status === 'error' ? READ_AGAIN_MS : (false as const),
+});
+
 // By the queue itself, so a list goes with its session, and by when its
 // read began, so an older one that ends later replaces none.
 const last = new WeakMap<object, { entries: Entries; read: number }>();

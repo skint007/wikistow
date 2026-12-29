@@ -656,7 +656,22 @@
     "why": {
       "inLoop": "Dieser Ordner und einer darin wurden auf diesem Gerät ineinander verschoben, daher kann keiner von beiden gesendet werden. Verschiebe diesen in einen anderen Ordner, um beide zu senden.",
       "stillInside": "Dieser Ordner wurde nicht gelöscht: Etwas, das du herausverschoben hast, ist noch darin, weil das Verschieben nicht geklappt hat. Verschiebe es noch einmal heraus und versuche es dann erneut, oder lösche den Ordner noch einmal, um ihn mit allem darin zu löschen.",
-      "mayBeInside": "Dieser Ordner wurde nicht gelöscht: Etwas, das du offline verschoben hast, wurde nicht verschoben und ist vielleicht noch darin. Sieh zuerst hinein: „Noch einmal versuchen“ löscht den Ordner mit allem darin."
+      "mayBeInside": "Dieser Ordner wurde nicht gelöscht: Etwas, das du offline verschoben hast, wurde nicht verschoben und ist vielleicht noch darin. Sieh zuerst hinein: „Noch einmal versuchen“ löscht den Ordner mit allem darin.",
+      "mayHoldLost": "Dieser Ordner wurde nicht gelöscht: Eine Änderung, die du offline gemacht hast, konnte auf diesem Gerät nicht gelesen werden und hat vielleicht etwas aus diesem Ordner herausverschoben. Sieh zuerst hinein: „Noch einmal versuchen“ löscht den Ordner mit allem darin."
+    },
+    "lost": {
+      "title": "Einiges, was dieses Gerät gespeichert hatte, konnte nicht gelesen werden",
+      "how": "WikiStow hat es bei mehreren Entsperrungen über mindestens einen Tag versucht und macht jetzt ohne es weiter. Was auf dem Server ist, ist nicht betroffen.",
+      "pages": "Die für offline gespeicherten Seiten. Sie werden wieder gespeichert, während du online bist.",
+      "unknown": "Eine Änderung, die du offline gemacht hast. Dieses Gerät kann nicht sagen, für welche Seite oder welchen Ordner sie war.",
+      "page": "Was du offline in „<1/>“ geschrieben hast.",
+      "folder": "Der Ordner „<1/>“, den du offline erstellt hast.",
+      "rename": "Der neue Name oder das neue Aussehen, das du dem Ordner „<1/>“ offline gegeben hast.",
+      "delete": "Das Löschen von „<1/>“. Wenn es noch da ist, lösche es noch einmal.",
+      "move": "Das Verschieben von „<1/>“. Wenn es nicht dort ist, wo du es haben willst, verschiebe es noch einmal.",
+      "publish": "Das Veröffentlichen von „<1/>“. Sieh die Seite durch und veröffentliche sie dann noch einmal.",
+      "order": "Die Reihenfolge, die du „<1/>“ offline gegeben hast.",
+      "file": "Die Datei „<2/>“, die du offline zu „<1/>“ hinzugefügt hast."
     },
     "refused": {
       "saved": "Konnte nicht gespeichert werden.",

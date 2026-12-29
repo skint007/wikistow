@@ -682,7 +682,22 @@
     "why": {
       "inLoop": "Esta carpeta y otra que está dentro se movieron una dentro de la otra en este dispositivo, así que ninguna se puede enviar. Mueve esta a otra carpeta para enviar las dos.",
       "stillInside": "Esta carpeta no se eliminó: algo que sacaste de ella sigue dentro, porque ese movimiento no se hizo. Vuelve a sacarlo y prueba de nuevo, o elimina la carpeta otra vez para eliminarla con lo que contiene.",
-      "mayBeInside": "Esta carpeta no se eliminó: algo que moviste sin conexión no se movió y puede que siga dentro. Mira primero lo que contiene: «Reintentar» elimina la carpeta con lo que haya dentro."
+      "mayBeInside": "Esta carpeta no se eliminó: algo que moviste sin conexión no se movió y puede que siga dentro. Mira primero lo que contiene: «Reintentar» elimina la carpeta con lo que haya dentro.",
+      "mayHoldLost": "Esta carpeta no se eliminó: un cambio que hiciste sin conexión no se pudo leer en este dispositivo, y puede que sacara algo de esta carpeta. Mira primero lo que contiene: «Reintentar» elimina la carpeta con lo que haya dentro."
+    },
+    "lost": {
+      "title": "Parte de lo que guardaba este dispositivo no se pudo leer",
+      "how": "WikiStow lo intentó en varios desbloqueos durante al menos un día y ahora sigue sin ello. Lo que hay en el servidor no se ve afectado.",
+      "pages": "Las páginas guardadas para usar sin conexión. Se vuelven a guardar mientras tengas conexión.",
+      "unknown": "Un cambio que hiciste sin conexión. Este dispositivo no puede saber para qué página o carpeta era.",
+      "page": "Lo que escribiste sin conexión en «<1/>».",
+      "folder": "La carpeta «<1/>», que creaste sin conexión.",
+      "rename": "El nombre o aspecto nuevo que le diste a la carpeta «<1/>» sin conexión.",
+      "delete": "La eliminación de «<1/>». Si sigue ahí, elimínala de nuevo.",
+      "move": "El cambio de lugar de «<1/>». Si no está donde quieres, muévelo de nuevo.",
+      "publish": "La publicación de «<1/>». Revísala y publícala de nuevo.",
+      "order": "El orden que le diste a «<1/>» sin conexión.",
+      "file": "El archivo «<2/>», que añadiste sin conexión a «<1/>»."
     },
     "refused": {
       "saved": "No se pudo guardar.",

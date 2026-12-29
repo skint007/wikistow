@@ -656,7 +656,22 @@
     "why": {
       "inLoop": "Denne mappen og en mappe i den ble flyttet inn i hverandre på denne enheten, så ingen av dem kan sendes. Flytt denne til en annen mappe for å sende begge.",
       "stillInside": "Denne mappen ble ikke slettet: Noe du flyttet ut av den, er fortsatt i den, fordi flyttingen ikke ble gjort. Flytt det ut igjen og prøv på nytt, eller slett mappen en gang til for å slette den med det som er i den.",
-      "mayBeInside": "Denne mappen ble ikke slettet: Noe du flyttet mens du var frakoblet, ble ikke flyttet og er kanskje fortsatt i den. Se i mappen først: «Prøv igjen» sletter mappen med det som er i den."
+      "mayBeInside": "Denne mappen ble ikke slettet: Noe du flyttet mens du var frakoblet, ble ikke flyttet og er kanskje fortsatt i den. Se i mappen først: «Prøv igjen» sletter mappen med det som er i den.",
+      "mayHoldLost": "Denne mappen ble ikke slettet: En endring du gjorde frakoblet, kunne ikke leses på denne enheten, og den kan ha flyttet noe ut av denne mappen. Se i mappen først: «Prøv igjen» sletter mappen med det som er i den."
+    },
+    "lost": {
+      "title": "Noe av det denne enheten hadde lagret, kunne ikke leses",
+      "how": "WikiStow prøvde ved flere opplåsinger over minst ett døgn, og fortsetter nå uten det. Det som er på serveren, er ikke berørt.",
+      "pages": "Sidene som var lagret for bruk frakoblet. De lagres på nytt mens du er tilkoblet.",
+      "unknown": "En endring du gjorde frakoblet. Denne enheten kan ikke si hvilken side eller mappe den gjaldt.",
+      "page": "Det du skrev frakoblet i «<1/>».",
+      "folder": "Mappen «<1/>», som du laget frakoblet.",
+      "rename": "Det nye navnet eller utseendet du ga mappen «<1/>» frakoblet.",
+      "delete": "Slettingen av «<1/>». Hvis den fortsatt er der, slett den igjen.",
+      "move": "Flyttingen av «<1/>». Hvis den ikke er der du vil ha den, flytt den igjen.",
+      "publish": "Publiseringen av «<1/>». Se over siden, og publiser den igjen.",
+      "order": "Rekkefølgen du ga «<1/>» frakoblet.",
+      "file": "Filen «<2/>», som du la til frakoblet i «<1/>»."
     },
     "refused": {
       "saved": "Kunne ikke lagres.",

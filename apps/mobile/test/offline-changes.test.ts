@@ -1,16 +1,23 @@
 import {
   changeName,
   goneKey,
+  lostWords,
   nothingLeft,
   publishTriedAgain,
   REFUSED_KEY,
   renameYours,
   stoppedAbove,
   stoppedWhy,
+  type Lost,
   type queueOperations,
 } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
-import { changeRows as rowsOf, pageStopped, stoppedCount } from '../src/offline-changes.ts';
+import {
+  changeRows as rowsOf,
+  lostText,
+  pageStopped,
+  stoppedCount,
+} from '../src/offline-changes.ts';
 import { wordsFor } from '../src/words.ts';
 
 type Entry = queueOperations.QueueEntry;
@@ -19,6 +26,7 @@ const words = wordsFor('en');
 const rules = {
   changeName,
   goneKey,
+  lostWords,
   nothingLeft,
   publishTriedAgain,
   REFUSED_KEY,
@@ -269,5 +277,25 @@ describe('what waits for the person to choose (#1728)', () => {
     expect(pageStopped([moved, text])).toBe(text);
     expect(pageStopped([page('p1'), moved])).toBe(moved);
     expect(pageStopped([page('p1'), other('publish', REFUSED)])).toBeNull();
+  });
+});
+
+describe('what this phone went on without (#1613)', () => {
+  // Without the marks that keep a name's direction apart (`isolated`).
+  const said = (what: Lost['what']) =>
+    lostText(rules, words, { item: 'x', at: 1, what }).replaceAll(/[\u2066-\u2069]/g, '');
+
+  it('says as much as the phone can tell', () => {
+    expect(said({ kind: 'change', change: { kind: 'page', name: 'Lisbon' } })).toBe(
+      'What you wrote offline in “Lisbon”.',
+    );
+    expect(said({ kind: 'change', change: { kind: 'move', name: '' } })).toContain(
+      'Moving “Untitled”',
+    );
+    expect(said({ kind: 'change', change: null })).toContain('can’t tell which page or folder');
+    expect(said({ kind: 'file', name: 'map.png', page: 'Lisbon' })).toBe(
+      'The file “map.png”, which you added offline to “Lisbon”.',
+    );
+    expect(said({ kind: 'pages' })).toContain('The pages kept for offline use');
   });
 });
