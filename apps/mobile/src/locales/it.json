@@ -2838,6 +2838,7 @@
     "installs": "Così lo installi per te, su tutti i tuoi dispositivi. Solo l’account che ha caricato per primo {{id}} può aggiungerne versioni.",
     "plainText": "I suoi file sono in chiaro sul server.",
     "otherFiles": "Il server ha risposto con file diversi, quindi il plugin non è stato installato.",
+    "otherVisibility": "Sul server questo plugin è impostato su “{{who}}”, che non è quanto mostrato qui, quindi non è stato caricato nulla. Controlla chi lo vede e riprova.",
     "change": "Modifica con l’assistente",
     "disclosure": "Nel laboratorio, i tuoi messaggi, i file del plugin, le sue pagine di esempio e ciò che mostra la sua anteprima passano dal tuo server WikiStow al fornitore di IA su {{host}}. Nessuna delle tue pagine viene inviata, a meno che tu non la copi nell’anteprima.",
     "disclosureKept": "I file del plugin vengono salvati come bozza sul tuo server WikiStow mentre l’assistente li scrive, e la conversazione, le sue versioni e le pagine di esempio vengono conservate con essa, così puoi continuare da qualsiasi dispositivo. Come i plugin della libreria, sono in chiaro sul server. Una pagina che copi nell’anteprima non viene conservata: la conversazione annota solo che ne hai copiata una. Ciò che scrive l’assistente viene conservato, quindi se ripete parte di una copia, quella parte lo è.",

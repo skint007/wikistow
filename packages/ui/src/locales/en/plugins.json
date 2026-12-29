@@ -349,6 +349,7 @@
     "tooManyFiles_other": "A plugin holds at most {{count}} files.",
     "tooLarge": "A plugin holds at most {{size}}.",
     "otherFiles": "The server answered with different files, so the plugin wasn’t installed.",
+    "otherVisibility": "On the server, this plugin is set to “{{who}}”, which isn’t what was shown here, so nothing was uploaded. Check who sees it and try again.",
     "locked": "Unlock your vault first.",
     "gone": "The version you installed is no longer in the library.",
     "badPath": "{{name}} can’t be uploaded: file and folder names in a library plugin use only letters, digits, _, . and -.",

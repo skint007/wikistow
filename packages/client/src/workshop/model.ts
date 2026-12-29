@@ -978,18 +978,63 @@ export class WorkshopModel {
 export class OtherFiles extends Error {}
 
 /**
+ * Who sees a plugin, as its upload's confirmation showed it: `chosen` once
+ * the person picked it there, otherwise as the app had it.
+ */
+export type ShownVisibility = { visibility: pluginRoutes.PluginVisibility; chosen: boolean };
+
+/** Who sees the plugin isn't what the app showed, but `visibility`: nothing was uploaded. */
+export class OtherVisibility extends Error {
+  readonly visibility: pluginRoutes.PluginVisibility;
+
+  constructor(visibility: pluginRoutes.PluginVisibility) {
+    super(`The plugin is ${visibility}`);
+    this.name = 'OtherVisibility';
+    this.visibility = visibility;
+  }
+}
+
+/**
+ * The `visibility` an upload of `pluginId` sends for what was shown. The
+ * server is asked now, as what the app showed may be out of date (#1444).
+ * What the person chose is always sent. What they left as shown must be
+ * what the server has, and Shared is then left to it, so no plugin is
+ * listed to everyone without someone choosing that. A server from before
+ * ADR 0004 has no such list (404), knows only Shared and refuses the field.
+ */
+async function visibilityToSend(
+  api: ApiClient,
+  pluginId: string,
+  { visibility, chosen }: ShownVisibility,
+) {
+  const unlessShared = visibility === 'shared' ? undefined : visibility;
+  let onlyMe: readonly string[];
+  try {
+    onlyMe = (await api.call(pluginRoutes.privatePlugins)).ids;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return unlessShared;
+    throw error;
+  }
+  if (chosen) return visibility;
+  const now = onlyMe.includes(pluginId) ? 'private' : 'shared';
+  if (now !== visibility) throw new OtherVisibility(now);
+  return unlessShared;
+}
+
+/**
  * Upload a built plugin to the library as a version of its ID (ADR 0004),
- * as `visibility` if given (a new ID is otherwise Shared, an existing one
- * stays as it is; a server from before ADR 0004 refuses the field), as
- * Publish and a folder's upload send it. Refused with `OtherFiles` unless
- * the server answers `hash`, the hash the person was shown, so nothing
- * else is approved.
+ * seen by whom the person was `shown` (`visibilityToSend`), as Publish and
+ * a folder's upload send it. Refused with `OtherVisibility`, before
+ * anything is sent, if that isn't so and they didn't choose it, and with
+ * `OtherFiles` unless the server answers `hash`, the hash the person was
+ * shown, so nothing else is approved.
  */
 export async function uploadVersion(
   api: ApiClient,
-  { files, hash }: { files: readonly PluginUploadFile[]; hash: string },
-  visibility?: pluginRoutes.PluginVisibility,
+  { pluginId, files, hash }: { pluginId: string; files: readonly PluginUploadFile[]; hash: string },
+  shown: ShownVisibility,
 ) {
+  const visibility = await visibilityToSend(api, pluginId, shown);
   const { version } = await api.call(pluginRoutes.uploadPlugin, {
     body: {
       files: files.map(({ path, data }) => ({ path, data: toBase64(data) })),

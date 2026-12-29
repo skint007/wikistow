@@ -107,6 +107,8 @@ async function draw(
   const onlyMe = new Set(given.onlyMe);
   let catalog = answers ?? given.catalog ?? LISTED;
   const calls: string[] = [];
+  /** Who sees it, as each upload sent it. */
+  const seen: (string | undefined)[] = [];
   /** What an upload answers with, set by the test that uploads. */
   const uploads: { answer: pluginRoutes.LibraryVersion | null } = { answer: null };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -124,8 +126,12 @@ async function draw(
       return Response.json({ plugins: library });
     if (url.pathname === '/api/plugins' && method === 'POST' && uploads.answer) {
       const version = uploads.answer;
+      const { visibility } = JSON.parse(init?.body as string) as { visibility?: string };
+      seen.push(visibility);
+      if (visibility === 'private') onlyMe.add(version.manifest.id);
+      if (visibility === 'shared') onlyMe.delete(version.manifest.id);
       library = [
-        ...library,
+        ...library.filter(({ id }) => id !== version.manifest.id),
         inLibrary(version.manifest.id, [version], { owner: { name: 'Wren' }, mine: true }),
       ];
       return Response.json({ pluginId: version.manifest.id, version }, { status: 201 });
@@ -156,6 +162,12 @@ async function draw(
     ...drawn,
     calls,
     uploads,
+    seen,
+    /** Another device set who sees `id`, which nothing here hears of. */
+    setElsewhere: (id: string, visibility: 'shared' | 'private') => {
+      if (visibility === 'private') onlyMe.add(id);
+      else onlyMe.delete(id);
+    },
     /** From now on the catalog route answers `next`, or with 'unknown' can't. */
     catalogAnswers: (next: pluginRoutes.CatalogInfo | 'unknown' | 'never') => {
       catalog = next;
@@ -444,6 +456,59 @@ it('uploads a built folder, which installs it, and says so', async () => {
     .toEqual(['House style', 'Team glossary']);
   expect(said(row(container, 'House style'))).toContain('Installed');
   expect(said(row(container, 'House style'))).toContain('Uploaded by Wren (you) · Updated today');
+});
+
+it('uploads nothing when who sees the plugin changed elsewhere, then sends what the person chooses (#1444)', async () => {
+  const manifest = JSON.stringify({
+    id: 'dusk',
+    name: 'Dusk',
+    version: '0.4.0',
+    api: 1,
+    description: 'What Dusk does.',
+  });
+  const { container, calls, uploads, seen, setElsewhere } = await draw({
+    library: [DUSK],
+    onlyMe: ['dusk'],
+  });
+  const read = await readUpload([
+    { path: 'wikistow-plugin.json', data: new TextEncoder().encode(manifest) },
+  ]);
+  uploads.answer = {
+    hash: read.hash,
+    manifest: read.manifest,
+    files: ['wikistow-plugin.json'],
+    size: manifest.length,
+    uploadedAt: new Date().toISOString(),
+  };
+  const asked = () => calls.filter((call) => call === 'GET /api/plugins/private').length;
+  const choose = async () => {
+    await chooseFolder(container, { 'wikistow-plugin.json': manifest });
+    await expect.poll(() => top()).not.toBeNull();
+    return top()!;
+  };
+  const before = asked();
+  const first = await choose();
+  await expect.poll(() => button(first, 'Who sees it: Only me')).not.toBeNull();
+  // Changed once the dialog's own reading is in: uploading as shown would leave it listed to everyone.
+  await expect.poll(asked).toBeGreaterThan(before);
+  setElsewhere('dusk', 'shared');
+  await click(button(first, 'Upload'));
+  await expect
+    .poll(() => said(container))
+    .toContain('On the server, this plugin is set to “Shared”');
+  expect(calls).not.toContain('POST /api/plugins');
+  // Again, by what the server has now, and choosing who sees it.
+  const second = await choose();
+  await expect.poll(() => button(second, 'Who sees it: Shared')).not.toBeNull();
+  await click(button(second, 'Who sees it: Shared'));
+  await click(
+    [...document.querySelectorAll('[role=menuitemradio]')].find(
+      (each) => said(each) === 'Only me',
+    )!,
+  );
+  await click(button(second, 'Upload'));
+  await expect.poll(() => said(container)).toContain('Uploaded and installed Dusk 0.4.0.');
+  expect(seen).toEqual(['private']);
 });
 
 it('names a folder that is no plugin, before anything is sent', async () => {

@@ -349,6 +349,7 @@
     "tooManyFiles_other": "Ein Plugin enthält höchstens {{count}} Dateien.",
     "tooLarge": "Ein Plugin ist höchstens {{size}} groß.",
     "otherFiles": "Der Server hat mit anderen Dateien geantwortet, daher wurde das Plugin nicht installiert.",
+    "otherVisibility": "Auf dem Server ist dieses Plugin auf „{{who}}“ gestellt. Hier wurde etwas anderes angezeigt, daher wurde nichts hochgeladen. Prüfe, wer es sieht, und versuche es noch einmal.",
     "locked": "Entsperre zuerst deinen Tresor.",
     "gone": "Die installierte Version ist nicht mehr in der Bibliothek.",
     "badPath": "{{name}} kann nicht hochgeladen werden: Datei- und Ordnernamen in einem Bibliotheks-Plugin enthalten nur Buchstaben, Ziffern, _, . und -.",
