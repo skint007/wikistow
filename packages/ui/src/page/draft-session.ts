@@ -174,8 +174,8 @@ export type DraftPorts = {
   serverHead?(): Promise<RevisionId | null>;
   /** A merge with the waiting change at `version`, made at `at`, is saved next (`DraftWriter.mergedWith`). */
   mergedWith?(version: number, at: number): void;
-  /** Whether draft `head` grew from draft `ancestor`; throws while that can't be read. */
-  descends?(head: RevisionId, ancestor: RevisionId): Promise<boolean>;
+  /** The draft that draft `revisionId` was saved on, null for a page's first; throws while it can't be read. */
+  basedOn?(revisionId: RevisionId): Promise<RevisionId | null>;
   /** The revision cache's generation; a region opened in an earlier one may be stale. */
   generation(): number;
   /** The vault's epoch, which a lock moves on. */
@@ -391,6 +391,9 @@ export class DraftSession {
   // against, as both texts grew from it (ADR 0013, decision 7). Until then,
   // `#payload` is.
   #windowBase: PagePayload | null = null;
+  // What this session's text was as it made a change of its own in this
+  // device's queue, rather than saving into one: what that change grew from.
+  #madeFrom: PagePayload | null = null;
   readonly #picks = new Map<string, PageId>();
   // The live session's choices between pages of one title as this view last read them.
   #shared = new Map<string, string>();
@@ -714,6 +717,8 @@ export class DraftSession {
     const previous = this.#region;
     const tree = this.#ports.tree();
     const basedOn = this.#base;
+    const grewFrom = this.#windowBase ?? this.#payload;
+    const wasIn = this.#ports.shown?.() ?? null;
     const sent = new Map(this.#picks);
     let saved: {
       revisionId: RevisionId;
@@ -743,6 +748,10 @@ export class DraftSession {
       if (revisionId !== basedOn) {
         this.#keptLive = null;
         this.#putBack = null;
+        this.#madeFrom = null;
+      } else if (wasIn === null || this.#ports.shown?.() !== wasIn + 1) {
+        // Each save into a change is one version later: this one made its own.
+        this.#madeFrom = grewFrom;
       }
       this.#known.add(revisionId);
       this.#windowBase = null;
@@ -1035,12 +1044,9 @@ export class DraftSession {
     const base = this.#base;
     // Text saved since it was heard, or on its way then, isn't in what landed:
     // into this device's queue it goes on this base, and counts as saved.
-    const saves = this.#unshown.find((landing) => landing.revisionId === revisionId)?.saves;
+    const landing = this.#unshown.find((each) => each.revisionId === revisionId);
     this.#taking = revisionId;
-    const [landed, waiting] = await Promise.all([
-      this.#ports.landedDraft?.(revisionId).catch(() => null),
-      this.#ports.waitingChange?.().catch(() => null),
-    ]);
+    const landed = await this.#ports.landedDraft?.(revisionId).catch(() => null);
     // Another landed on top meanwhile, which is taken in its place.
     if (this.#taking !== revisionId) return;
     this.#taking = null;
@@ -1050,11 +1056,9 @@ export class DraftSession {
     if (this.#autosave.isSaving()) return;
     this.#pull();
     // Typed, or saved, since the landing was heard.
-    const touched = this.#saves !== saves || !this.#asSaved();
-    // Or a change waits here that isn't on it, as this view's own saved before
-    // it was heard, on the draft before it: shown, it would leave that out.
-    const head = waiting?.head;
-    const apart = head && head !== revisionId && !this.#goesOn(head, revisionId);
+    const touched = this.#saves !== landing?.saves || !this.#asSaved();
+    // Or its text is in a change made since the one that landed, saved before that was heard.
+    const apart = (this.#ports.shown?.() ?? 0) > (landing?.version ?? 0);
     if (!landed || touched || apart || this.#autosave.isStopped()) {
       this.#queued.delete(revisionId);
       this.#theirs = revisionId;
@@ -1276,7 +1280,7 @@ export class DraftSession {
     const grew =
       theirs === from ||
       this.#goesOn(theirs, from) ||
-      (await this.#ports.descends?.(theirs, from).catch(() => false));
+      (await this.#olderOf(theirs, from).catch(() => null)) === from;
     return grew ? (this.#windowBase ?? this.#payload) : null;
   }
 
@@ -1318,7 +1322,14 @@ export class DraftSession {
     const own = change !== null && landed !== null && this.#shows(change);
     const from = change?.head ?? null;
     const older = from !== null && (own || (await this.#grownPast(from)));
-    const base = older ? await this.#ports.openDraft?.(from) : (this.#windowBase ?? this.#payload);
+    // On the first draft of a page made here, which landed under the ID that
+    // change was already on, the draft of that ID isn't what it grew from.
+    const base =
+      own && from === landed
+        ? this.#madeFrom
+        : older
+          ? await this.#ports.openDraft?.(from)
+          : (this.#windowBase ?? this.#payload);
     if (!base) return null;
     return {
       base,
@@ -1337,10 +1348,35 @@ export class DraftSession {
     const base = this.#base;
     if (from === base || this.#goesOn(from, base)) return false;
     if (this.#known.has(from)) return true;
-    const { descends } = this.#ports;
-    if (!descends || (await descends(from, base))) return false;
-    if (await descends(base, from)) return true;
-    throw new DraftConflict();
+    if (!this.#ports.basedOn) return false;
+    const older = await this.#olderOf(from, base);
+    if (!older) throw new DraftConflict();
+    return older === from;
+  }
+
+  // Which of two drafts the other grew from. Walked back from both by turns,
+  // so the nearer answer comes first, and a draft the server removed, or this
+  // device doesn't keep, ends one side only. Null where neither did.
+  async #olderOf(one: RevisionId, other: RevisionId): Promise<RevisionId | null> {
+    const sides: { at: RevisionId | null; to: RevisionId }[] = [
+      { at: one, to: other },
+      { at: other, to: one },
+    ];
+    let failed: { error: unknown } | null = null;
+    for (let steps = 0; steps < 256 && sides.some(({ at }) => at !== null); steps++) {
+      for (const side of sides) {
+        if (side.at === null) continue;
+        try {
+          side.at = (await this.#ports.basedOn?.(side.at)) ?? null;
+        } catch (error) {
+          failed ??= { error };
+          side.at = null;
+        }
+        if (side.at === side.to) return side.to;
+      }
+    }
+    if (failed) throw failed.error;
+    return null;
   }
 
   /**

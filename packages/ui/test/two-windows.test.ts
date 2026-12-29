@@ -69,6 +69,9 @@ function device(text = 'Start.', { made = false } = {}) {
     };
   } else drafts.set(first, { basedOn: null, payload: draft(text) });
 
+  // Drafts the server keeps no more, and those whose base was asked for.
+  const removed = new Set<RevisionId>();
+  const walked: RevisionId[] = [];
   const listeners = new Set<(told: Told) => void>();
   // What each window hasn't heard yet: a window hears of the queue a moment after.
   const tell = (told: Told) => listeners.forEach((listener) => listener(told));
@@ -144,6 +147,8 @@ function device(text = 'Start.', { made = false } = {}) {
   const device = {
     state,
     drafts,
+    removed,
+    walked,
     text: () => (state.head ? drafts.get(state.head)!.payload.markdown : null),
     /** Another device's save, on the head. */
     elsewhere(markdown: string) {
@@ -224,10 +229,11 @@ function device(text = 'Start.', { made = false } = {}) {
           !state.entry ||
           state.entry.sending?.revisionId === revisionId ||
           state.entry.basedOn === revisionId,
-        async descends(head, ancestor) {
-          let at: RevisionId | null = head;
-          while (at && at !== ancestor) at = drafts.get(at)?.basedOn ?? null;
-          return at !== null;
+        async basedOn(revisionId) {
+          walked.push(revisionId);
+          const found = drafts.get(revisionId);
+          if (!found || removed.has(revisionId)) throw new ApiError(404, 'not-found', 'Removed');
+          return found.basedOn;
         },
         generation: () => 0,
         epoch: () => 0,
@@ -500,6 +506,8 @@ describe('two windows on one draft (#1784)', () => {
     b.type((text) => text.replace('End.', 'End, by B.'));
     await b.save();
     d.state.online = false;
+    // Only the server has what B's save was on.
+    d.removed.add(d.state.head!);
     a.type((text) => text.replace('Top.', 'Top, by A.'));
     await a.save();
     b.type((text) => text.replace('Middle.', 'Middle, by B.'));
@@ -621,6 +629,56 @@ describe('two windows on one draft (#1784)', () => {
     expect(d.text()).toBe('Start, by C.\n\nFrom A.');
   });
 
+  // Its first draft keeps its ID as it lands, so a change on it may lack what landed.
+  it.each([
+    { when: 'before', what: 'its own text was saved before it heard of that' },
+    { when: 'during', what: 'its own text was on its way into the queue as it heard of that' },
+  ])('is a conflict in a page made here where $what', async ({ when }) => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.', { made: true });
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    const hear = b.deaf();
+    d.send();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    const saving = b.session.flush();
+    if (when === 'during') hear();
+    await saving;
+    if (when === 'before') hear();
+    await turns();
+    expect(b.status()).toBe('conflict');
+    expect(b.text()).toBe('Top.\n\nMiddle.\n\nEnd, by B.');
+    await b.mergeNow();
+    expect(b.status()).toBe('saved');
+    d.state.online = true;
+    d.send();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle.\n\nEnd, by B.');
+  });
+
+  it('merges a change on an older draft it never had, though the server removed the drafts before', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    for (let n = 0; n < 20; n++) d.elsewhere('Top.\n\nMiddle.\n\nEnd.');
+    // What the older draft was on is gone.
+    d.removed.add(d.state.head!);
+    const a = d.window();
+    d.elsewhere('Top.\n\nMiddle.\n\nEnd, elsewhere.');
+    const b = d.window();
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('Middle.', 'Middle, by B.'));
+    await b.save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(b.status()).toBe('saved');
+    // Found a step away, never by walking the page's whole history.
+    expect(d.walked.length).toBeLessThan(4);
+    d.state.online = true;
+    d.send();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle, by B.\n\nEnd, elsewhere.');
+  });
+
   it('puts its own on top of what landed, and of what the other window typed since, where asked to', async () => {
     const d = device();
     const [a, b] = [d.window(), d.window()];
@@ -659,7 +717,10 @@ describe('two windows on one draft (#1784)', () => {
         random = (random * 48271) % 2147483647;
         return random % below;
       };
-      const d = device('# One\n\nfirst\n\n# Two\n\nsecond\n\n# Three\n\nthird');
+      // Every third a page made here, where windows hear at once.
+      const d = device('# One\n\nfirst\n\n# Two\n\nsecond\n\n# Three\n\nthird', {
+        made: !late && seed % 3 === 0,
+      });
       const windows = ['# One', '# Two', '# Three'].map((heading, index) => ({
         ...((view) => ({ ...view, view }))(d.window()),
         heading,

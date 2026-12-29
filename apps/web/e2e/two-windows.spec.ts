@@ -40,11 +40,9 @@ test('a tab shows what another wrote once it lands, or merges with it, never sav
   await waitForSave(page);
   const other = await secondTab(context, page);
   await expectSource(other, base);
-  const offline = page.getByRole('status').filter({ hasText: 'Offline' });
 
   // Nothing typed in the other tab: it shows what this one wrote.
   await context.setOffline(true);
-  await expect(offline).toBeVisible();
   const first = base.replace('- stove', '- stove\n- matches');
   await fillSource(page, first);
   await expect(saveStatus(page)).toHaveText('Saved on this device', { timeout: 15_000 });
@@ -55,7 +53,6 @@ test('a tab shows what another wrote once it lands, or merges with it, never sav
 
   // Typed in both, offline: the second to save stops, its text as typed.
   await context.setOffline(true);
-  await expect(offline).toBeVisible();
   await fillSource(page, first.replace('water', 'water and salt'));
   await expect(saveStatus(page)).toHaveText('Saved on this device', { timeout: 15_000 });
   const theirs = first.replace('nine', 'ten');

@@ -49,22 +49,6 @@ export function overHttp2(): boolean {
   return false;
 }
 
-/** Whether `head`'s signed `basedOn` chain reaches `ancestor`, within a bounded walk. */
-export async function descends(
-  ctx: ClientContext,
-  page: pageOperations.PageRef,
-  head: RevisionId,
-  ancestor: RevisionId,
-): Promise<boolean> {
-  let at: RevisionId | null = head;
-  for (let steps = 0; at && steps < 256; steps++) {
-    if (at === ancestor) return true;
-    const opened = await pageOperations.openRevisionOf(ctx, page, 'draft', at);
-    at = opened.record.basedOn as RevisionId | null;
-  }
-  return false;
-}
-
 /**
  * How the draft view joins a page's live session: the client's `live`
  * module, loaded only now, with Yjs; drafts opened and saved as the app's
@@ -105,7 +89,15 @@ export function livePorts(
     claim: () => claimPutIn(page.pageId),
     ask: () => void connection.check(),
     online: () => connection.get().online,
-    descends: (head, ancestor) => descends(ctx, page, head, ancestor),
+    async descends(head, ancestor) {
+      let at: RevisionId | null = head;
+      for (let steps = 0; at && steps < 256; steps++) {
+        if (at === ancestor) return true;
+        const opened = await pageOperations.openRevisionOf(ctx, page, 'draft', at);
+        at = opened.record.basedOn as RevisionId | null;
+      }
+      return false;
+    },
     async head() {
       const info = await queryClient.fetchQuery({ ...pageQuery(ctx, page.pageId), staleTime: 0 });
       const head = info.heads.draftHead;

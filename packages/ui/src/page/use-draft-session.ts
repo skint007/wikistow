@@ -31,7 +31,7 @@ import { useAppPlugins } from '../plugins/app-plugins';
 import { DraftSession, type DraftPorts } from './draft-session';
 import type { EditorSurfaceHandle } from './editor/surface';
 import { readOpeningLinks, readWikilinks } from './page-reader';
-import { descends, livePorts } from './live/live-ports';
+import { livePorts } from './live/live-ports';
 import { said } from './editor/said';
 
 /**
@@ -297,7 +297,12 @@ export function appPorts(
         : null;
     },
     mergedWith: (version, at) => drafts.mergedWith(version, at),
-    descends: (head, ancestor) => descends(ctx, page, head, ancestor),
+    async basedOn(revisionId) {
+      const { record } = await queryClient.fetchQuery(
+        revisionQuery(ctx, page, 'draft', revisionId),
+      );
+      return record.basedOn as RevisionId | null;
+    },
     readLinks: readOpeningLinks,
     uploadAttachment: (file, options) => drafts.attach(file, options),
     letGo: (refs) => void ctx.keptContent?.queue.sent(refs).catch(() => {}),
