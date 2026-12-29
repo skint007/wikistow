@@ -84,6 +84,8 @@ export function ConfirmUpload({
         className="w-auto justify-self-start"
         value={visibility}
         options={visibilities(t)}
+        // Picking the one shown is choosing it: what is shown may be out of date.
+        repick
         onChange={(picked) => upload && setChoice({ upload, visibility: picked })}
       />
       <p>

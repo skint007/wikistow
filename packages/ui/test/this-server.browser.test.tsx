@@ -498,17 +498,26 @@ it('uploads nothing when who sees the plugin changed elsewhere, then sends what 
     .toContain('On the server, this plugin is set to “Shared”');
   expect(calls).not.toContain('POST /api/plugins');
   // Again, by what the server has now, and choosing who sees it.
+  const pick = async (dialog: HTMLElement, from: string, to: string) => {
+    await expect.poll(() => button(dialog, `Who sees it: ${from}`)).not.toBeNull();
+    await click(button(dialog, `Who sees it: ${from}`));
+    await click(
+      [...document.querySelectorAll('[role=menuitemradio]')].find((each) => said(each) === to)!,
+    );
+  };
   const second = await choose();
-  await expect.poll(() => button(second, 'Who sees it: Shared')).not.toBeNull();
-  await click(button(second, 'Who sees it: Shared'));
-  await click(
-    [...document.querySelectorAll('[role=menuitemradio]')].find(
-      (each) => said(each) === 'Only me',
-    )!,
-  );
+  await pick(second, 'Shared', 'Only me');
   await click(button(second, 'Upload'));
   await expect.poll(() => said(container)).toContain('Uploaded and installed Dusk 0.4.0.');
   expect(seen).toEqual(['private']);
+  // Choosing the one shown, out of date again, is a choice too.
+  const count = asked();
+  const third = await choose();
+  await expect.poll(asked).toBeGreaterThan(count);
+  setElsewhere('dusk', 'shared');
+  await pick(third, 'Only me', 'Only me');
+  await click(button(third, 'Upload'));
+  await expect.poll(() => seen).toEqual(['private', 'private']);
 });
 
 it('names a folder that is no plugin, before anything is sent', async () => {
