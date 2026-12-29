@@ -4,7 +4,7 @@ import { TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import * as Y from 'yjs';
 import { i18n } from '../src/i18n';
 import { PageEditor } from '../src/page/editor/page-editor.tsx';
@@ -449,6 +449,23 @@ describe('the page editor', () => {
     expect(isBusy(editor)).toBe(false);
   });
 
+  /** Hold what's sent to the check's worker until `go`, so a check lasts just as long. */
+  const holdChecks = () => {
+    const send = Worker.prototype.postMessage;
+    const waiting: (() => void)[] = [];
+    const spy = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (
+      this: Worker,
+      ...message: unknown[]
+    ) {
+      waiting.push(() => Reflect.apply(send, this, message));
+    });
+    onTestFinished(() => spy.mockRestore());
+    return () => {
+      spy.mockRestore();
+      for (const sent of waiting.splice(0)) sent();
+    };
+  };
+
   // The toolbar's link form, which the editor's box doesn't hold.
   const linkForm = () => document.querySelector<HTMLFormElement>('[role=dialog] form');
   const linkButton = (name: string) =>
@@ -464,12 +481,14 @@ describe('the page editor', () => {
     await act(async () => linkField()?.focus());
     await act(async () => userEvent.keyboard('example.com'));
     expect(linkOff('Add link')).toBe(false);
+    const go = holdChecks();
     await act(async () => m.handle.replace(`Start\n\n${LONG}\n`));
     expect(isBusy(editor)).toBe(true);
     expect(linkOff('Add link')).toBe(true);
     // Enter sends nothing either.
     await act(async () => userEvent.keyboard('{Enter}'));
     expect(linkField()?.value).toBe('example.com');
+    go();
     await pollActing(() => linkOff('Add link')).toBe(false);
     expect(isBusy(editor)).toBe(false);
     expect(linkField()?.value).toBe('example.com');
@@ -492,9 +511,11 @@ describe('the page editor', () => {
         await act(async () => linkField()?.focus());
         await act(async () => userEvent.keyboard(typed));
       }
+      const go = holdChecks();
       // The same words, a link now.
       await act(async () => m.handle.replace(`${LONG}\n\n[Start](https://new.test/)\n`));
       expect(linkOff('Add link')).toBe(true);
+      go();
       await pollActing(() => !!linkButton('Save') && !linkOff('Save'), { timeout: 5_000 }).toBe(
         true,
       );
