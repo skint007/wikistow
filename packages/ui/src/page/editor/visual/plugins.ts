@@ -44,6 +44,7 @@ import { fixTables, fixTablesKey } from '@milkdown/kit/prose/tables';
 import { $prose } from '@milkdown/kit/utils';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { pastedFiles } from '../pasted-files';
+import type { Hold } from '../hold';
 import { whenUploaded, type EditorSurfaceProps } from '../surface';
 import { fromAnotherTab, MARKDOWN_MARK, markOf } from './copy-marks';
 import { BLOCK_TIMED, checkFidelity, fidelityOf, withLf } from './fidelity';
@@ -202,25 +203,45 @@ export function undoesOver(state: EditorState): (at: number) => boolean {
   };
 }
 
-const edits = new PluginKey<number>('wikistow-edits');
+/** How many edits the person made, and where the last of them end, each with its number. */
+type Edits = { count: number; ends: readonly { at: number; edit: number }[] };
+
+const edits = new PluginKey<Edits>('wikistow-edits');
+
+// The edits reported together are few: typing is reported within moments.
+const ENDS_KEPT = 32;
+
+/** Where each edit after the first `since` ends in `state`'s document, and how many there are. */
+export function editsSince(state: EditorState, since: number): { count: number; ends: number[] } {
+  const { count, ends } = edits.getState(state) ?? { count: 0, ends: [] };
+  return { count, ends: ends.filter(({ edit }) => edit > since).map(({ at }) => at) };
+}
+
+/** How many changes the person made in `state`, not the session. */
+export const editsIn = (state: EditorState) => edits.getState(state)?.count ?? 0;
 
 /** `edited` runs after each change the person made, not the session. */
 export const reportEdits = (edited: () => void) =>
   $prose(() => {
     let seen = 0;
-    return new Plugin<number>({
+    return new Plugin<Edits>({
       key: edits,
       state: {
-        init: () => 0,
+        init: () => ({ count: 0, ends: [] }),
         // Changes plugins add to one the session made aren't the person's either.
-        apply: (tr, count) => {
+        apply: (tr, { count, ends }) => {
+          if (!tr.docChanged) return { count, ends };
           const made: Transaction = tr.getMeta('appendedTransaction') ?? tr;
-          return tr.docChanged && !made.getMeta(EXTERNAL) ? count + 1 : count;
+          const kept = ends.map(({ at, edit }) => ({ at: tr.mapping.map(at, -1), edit }));
+          if (made.getMeta(EXTERNAL)) return { count, ends: kept };
+          const edit = count + 1;
+          const own = changedRanges([tr]).map(({ to }) => ({ at: to, edit }));
+          return { count: edit, ends: [...kept, ...own].slice(-ENDS_KEPT) };
         },
       },
       view: () => ({
         update(view) {
-          const count = edits.getState(view.state) ?? 0;
+          const count = edits.getState(view.state)?.count ?? 0;
           if (count === seen) return;
           seen = count;
           edited();
@@ -926,6 +947,25 @@ function mapHeld(held: Held, tr: Transaction): Held {
 const spansOf = (selection: Selection): HeldRange[] =>
   selection.ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos }));
 
+/** What `selection` covers in `doc`, a slice for each table cell. */
+const slicesOf = (doc: Node, ranges: readonly HeldRange[]) =>
+  ranges.map(({ from, to }) => doc.slice(from, to));
+
+/** Whether `ranges` of `doc` hold just what `was` does, whatever ids links in it were given (`sameButIds`). */
+function holdsStill(doc: Node, ranges: readonly HeldRange[], was: readonly Slice[]): boolean {
+  if (ranges.length !== was.length) return false;
+  const whole = (content: Fragment) => doc.type.create(null, content);
+  return slicesOf(doc, ranges).every((now, i) => {
+    const then = was[i];
+    return (
+      !!then &&
+      now.openStart === then.openStart &&
+      now.openEnd === then.openEnd &&
+      sameButIds(whole(now.content), whole(then.content))
+    );
+  });
+}
+
 /**
  * The selection `held` was made of, again in `doc`: as text, or as the
  * selection it was (`bookmark`) if that still covers the same ranges.
@@ -946,6 +986,13 @@ export type Upload = (files: File[]) => void;
 
 /** Put Markdown in at the cursor, in place of any selection, as a plugin's `insert` does. */
 export type Insert = (markdown: string) => void;
+
+/** `Hold`, as pastes and files ask it, with `keeps` asked of places in the document. */
+export type PasteHold = Pick<Hold, 'refuses' | 'lost'> & {
+  keeps(from: number, to: number): boolean;
+  /** Given, once the editor's made, what says where in a document text being checked and files uploading are to go. */
+  waiting(places: (doc: Node) => number[]): void;
+};
 
 /**
  * Files pasted or dropped go to `onFiles`, and their Markdown in where they
@@ -971,7 +1018,9 @@ export type Insert = (markdown: string) => void;
  * already is given a free one (`freshFootnotes`). A plugin's Markdown goes
  * in at the cursor by the `Insert` given to `inserts`, as pasted Markdown
  * does, but with its blocks whole. Each check under way goes to `working`,
- * as it starts, to settle once what it checked has gone in or not.
+ * as it starts, to settle once what it checked has gone in or not. What
+ * can't go in once it's checked, as the editor has gone or takes no edit,
+ * goes to the page (`hold`, #1308).
  */
 export const pasting = (
   onFiles: () => EditorSurfaceProps['onFiles'],
@@ -979,6 +1028,7 @@ export const pasting = (
   uploads?: (upload: Upload | null) => void,
   inserts?: (insert: Insert, live: boolean) => void,
   working?: () => EditorSurfaceProps['onWork'],
+  hold?: PasteHold,
 ) =>
   $prose((ctx) => {
     // Where text dropped being checked goes (`checkedDrop`), where files
@@ -989,11 +1039,27 @@ export const pasting = (
     const held = new Set<WeakMap<Node, Held>>();
     const selections = new Set<WeakMap<Node, Pending>>();
     let destroyed = false;
+    hold?.waiting((doc) => [
+      ...[...spots].flatMap((spot) => spot.get(doc) ?? []),
+      ...[...held].flatMap((spot) => spot.get(doc)?.ranges.map(({ from }) => from) ?? []),
+      ...[...selections].flatMap((spot) => spot.get(doc)?.place?.head ?? []),
+    ]);
     // The last drop: ProseMirror takes in what it brings before it decides
     // whether it's a move, which `copies` then says as it will.
     let dropped: DragEvent | null = null;
     // The Markdown the copy being written has as its text, if it has.
     let copiedMarkdown: string | null = null;
+
+    // Whether text the editor is still to be given has all of `ranges` too, first to last.
+    const keptIn = (ranges: readonly HeldRange[]) =>
+      hold?.keeps(
+        Math.min(...ranges.map(({ from }) => from)),
+        Math.max(...ranges.map(({ to }) => to)),
+      ) ?? true;
+
+    // Whether `view` takes no edit any more: it has gone, or can't show the page's text.
+    const refuses = (view: EditorView) =>
+      destroyed || !view.dom.isConnected || (hold?.refuses() ?? false);
 
     // Files uploaded at `from`, or in place of `over`, a selection, once
     // they're placed: what it held goes then, and only if nothing in it,
@@ -1004,7 +1070,7 @@ export const pasting = (
     const upload = (view: EditorView, files: File[], from: number, over?: Selection) => {
       const { doc } = view.state;
       const ranges = over ? spansOf(over) : [{ from, to: from }];
-      const selected = over ? ranges.map((range) => doc.slice(range.from, range.to)) : null;
+      const selected = over ? slicesOf(doc, ranges) : null;
       const kept: Held = {
         ranges,
         touched: false,
@@ -1022,22 +1088,11 @@ export const pasting = (
         const { state } = view;
         const range = spot.get(state.doc);
         if (!slice || range === undefined) return false;
-        const unchanged = (span: HeldRange, i: number) => {
-          const was = selected?.[i];
-          // A link in it read again from outside has a new id, but it's the same.
-          const now = state.doc.slice(span.from, span.to);
-          return (
-            !!was &&
-            now.openStart === was.openStart &&
-            now.openEnd === was.openEnd &&
-            sameButIds(
-              state.doc.type.create(null, now.content),
-              state.doc.type.create(null, was.content),
-            )
-          );
-        };
         const still =
-          selected && !range.touched && range.ranges.every(unchanged)
+          selected &&
+          !range.touched &&
+          holdsStill(state.doc, range.ranges, selected) &&
+          keptIn(range.ranges)
             ? reselect(state.doc, range)
             : null;
         // The person still on the selection, though edits beside it or in
@@ -1132,9 +1187,15 @@ export const pasting = (
     // pasted once it's checked (`keptChecked`): as Markdown if it can be,
     // else as `html` would be, or as its text; in code, if another's change
     // put its place there meanwhile, only as its text, as `handlePaste` and
-    // a plugin's `insert` put it in there (#1238).
+    // a plugin's `insert` put it in there (#1238). It goes over a selection
+    // only if that still holds just what it did (`holdsStill`, `keptIn`),
+    // compared as it goes in: else at its start, and nothing goes (#1308).
     const checkedPaste = (view: EditorView, text: string, html: string, whole = false) => {
       const { selection } = view.state;
+      const was = slicesOf(view.state.doc, spansOf(selection));
+      // The whole page is kept as its text once another put something in (`keptText`).
+      const [from, to] = textSpan(view.state.doc);
+      const asText = selection instanceof AllSelection ? [view.state.doc.slice(from, to)] : was;
       const pending: Pending = isPlace(selection)
         ? { place: selection }
         : keepable(selection)
@@ -1146,8 +1207,22 @@ export const pasting = (
         selections.delete(held);
         const { doc, tr } = view.state;
         const pending = held.get(doc);
-        if (destroyed || !view.dom.isConnected || !pending) return;
-        view.dispatch(tr.setSelection(pendingIn(doc, pending)));
+        if (refuses(view)) return hold?.lost(text);
+        if (!pending) return;
+        const over = pendingIn(doc, pending);
+        const spans = spansOf(over);
+        const replaces =
+          over.empty ||
+          ([was, asText].some((then) => holdsStill(doc, spans, then)) && keptIn(spans));
+        const start = Math.min(...spans.map(({ from }) => from));
+        view.dispatch(tr.setSelection(replaces ? over : placeAt(doc, start)));
+        // A block a plugin draws is selected whole once a cursor is in its
+        // text (`pluginBlockUnits`): before it, then.
+        if ((over.empty || !replaces) && !view.state.selection.empty) {
+          const { state } = view;
+          const before = state.doc.resolve(state.selection.from);
+          view.dispatch(state.tr.setSelection(new TextlessPlace(before)));
+        }
         if (inCode(view.state.selection.$from)) return view.pasteText(text);
         const pasted = markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
@@ -1168,7 +1243,8 @@ export const pasting = (
         spots.delete(spot);
         const { doc, tr } = view.state;
         const where = spot.get(doc);
-        if (destroyed || !view.dom.isConnected || where === undefined) return;
+        if (refuses(view)) return hold?.lost(text);
+        if (where === undefined) return;
         const dropped = inCode(doc.resolve(where))
           ? dropIn(tr, where, codeSlice(doc, text))
           : (markdownPaste(view, text, kept, where) ?? dropIn(tr, where, slice));

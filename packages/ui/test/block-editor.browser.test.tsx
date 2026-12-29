@@ -1,3 +1,4 @@
+import { NodeSelection } from '@milkdown/kit/prose/state';
 import { EditorView } from '@codemirror/view';
 import { TextSelection } from '@milkdown/kit/prose/state';
 import { PluginError, type BlockProps } from '@wikistow/plugin-sdk';
@@ -94,6 +95,38 @@ function mount(initial: string, runtime: PluginRuntime, mode: 'source' | 'visual
 const PAGE = '---\nservings: 4 # people\nnotes: |\n  Fresh.\n---\n```plugin:test/servings\n```\n';
 
 describe('a plugin block in the visual editor', () => {
+  it.each([
+    ['is replaced by a long paste, as it was', '', (long: string) => `Start\n\n${long}\n`],
+    [
+      'stays, a long paste before it, once its source changed',
+      'more',
+      (long: string) => `Start\n\n${long}\n\n\`\`\`plugin:test/servings\nmore\n\`\`\`\n`,
+    ],
+  ])('selected, %s (#1308)', async (_what, source, now) => {
+    const { drawn, runtime } = await recorder();
+    const page = (text: string) => `Start\n\n\`\`\`plugin:test/servings\n${text}\`\`\`\n`;
+    const m = mount(page(''), runtime);
+    await expect.poll(() => drawn.length).toBe(1);
+    const editor = m.container.querySelector<HTMLElement>('#page-visual');
+    if (!editor) throw new Error('No visual editor');
+    const view = viewOf(editor);
+    act(() => {
+      const at = view.state.doc.firstChild?.nodeSize ?? 0;
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at)));
+    });
+    const long = 'x'.repeat(1_100);
+    const data = new DataTransfer();
+    data.setData('text/plain', long);
+    act(() => {
+      editor.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+      if (source) m.handle.replace(page(`${source}\n`));
+    });
+    await m.handle.settled?.();
+    expect(m.handle.read()).toBe(now(long));
+  });
+
   it('sets a property as the person’s edit, drawn again for others’ changes but not its own', async () => {
     const { drawn, runtime } = await recorder();
     const m = mount(PAGE, runtime);

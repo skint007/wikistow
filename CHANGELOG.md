@@ -4,6 +4,28 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- Typing or pasting in the visual editor while it loads a long text, as after a merge, is no longer lost.
+- Two windows with the same page open no longer ask you to merge as the connection comes back when you typed nothing in one of them.
+
+### Changes
+
+#### App
+
+##### Editor
+
+- What is typed or pasted in the visual editor while a long text is checked is kept. Where that text changed the same list, table or paragraph in more than words, both versions stay, one after the other. (#1602)
+- A long paste over selected text no longer replaces anything written there since. (#1308)
+- In **Split**, a file added in the source side goes where it was added when the text around it is edited in the visual side meanwhile. (#1607)
+- A task list numbered `1)` right after another numbered list keeps its checkboxes in the visual editor. (#1602)
+
+##### Offline changes and drafts
+
+- A draft open in two windows no longer asks to merge when the connection comes back and nothing was typed in one of them. **Publish** says so if another window's text can't be shown yet. (#1825)
+
 ## 0.47.0-beta.1 - 2026-12-29
 
 ### Highlights

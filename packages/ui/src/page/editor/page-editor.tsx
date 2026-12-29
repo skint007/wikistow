@@ -25,13 +25,20 @@ import { emptyProperties, joinPage } from '../properties';
 import { PropertiesEditor, type PropertyKeys } from '../properties-box';
 import type { Findable } from '../find/findable';
 import { useFindTarget } from '../find/find-bar';
+import { GivenText } from './given-text';
 import { holdOf } from './hold';
 import { pastedFiles } from './pasted-files';
 import type { EditorPlace } from './place';
 import { PendingWork } from './pending-work';
 import { said } from './said';
 import { preloadSourceEditor, SourceEditor } from './source-editor';
-import { lineBreakOf, type EditorSurfaceHandle, type EditorSurfaceProps } from './surface';
+import {
+  lineBreakOf,
+  type EditEnds,
+  type EditorSurfaceHandle,
+  type EditorSurfaceProps,
+  type Stays,
+} from './surface';
 import { BodyLoading, checkFidelity, VisualEditor } from './visual-editor';
 import { fromAnotherTab } from './visual/copy-marks';
 import type { Fidelity, Reason } from './visual/fidelity';
@@ -146,6 +153,10 @@ const PLUGIN_BUTTONS = '[data-region="editor.toolbar"]';
 // then closes; and a shorter wait isn't worth hearing about.
 const SAY_MS = 200;
 
+// How often text waiting for a word being composed tries again, in case its
+// end goes unheard, as a live session's does.
+const COMPOSING_MS = 500;
+
 const check = (text: string) => checkFidelity(text).catch(() => NOT_LOADED);
 
 function preferMode(mode: EditorMode) {
@@ -202,11 +213,14 @@ export function PageEditor({
   const [propertiesAdded, setPropertiesAdded] = useState(false);
   const body = useRef(first.body);
   // Text given that no editor shown holds yet, as the visual editor's
-  // check of it runs: what the page holds until one does.
-  const given = useRef<string | null>(null);
+  // check of it runs, with what's written there meanwhile: what the page
+  // holds until one does.
+  const given = useRef<GivenText | null>(null);
   // Whether, in split, the visual editor can't show that text: it takes no
   // edit until there's other text, saying so, and isn't `busy`.
   const stuck = useRef(false);
+  // Whether that text is checked, and only waits for what the person writes (`land`).
+  const checked = useRef(false);
   // The box the visual editor is in, and what says it's busy (`busy`).
   const visualBox = useRef<HTMLDivElement | null>(null);
   const busyStatus = useRef<HTMLSpanElement | null>(null);
@@ -214,6 +228,9 @@ export function PageEditor({
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // In split, the source editor beside the visual one, `surface`.
   const mirror = useRef<EditorSurfaceHandle | null>(null);
+  // The text the source beside it was last told, or told of, outside a live
+  // session: what the two last agreed on.
+  const agreed = useRef<string | null>(null);
   // The person's place, for the editors shown next (`arrive`), once they're there.
   const moving = useRef<Moving | null>(null);
   const [mode, setShown] = useState<Shown>(() => {
@@ -250,7 +267,22 @@ export function PageEditor({
   // In a live session's split, whether the visual side takes no edit, as
   // it can't show the shared text (`cantShow`).
   const liveHeld = useRef(false);
-  const [hold] = useState(() => holdOf(() => given.current !== null || liveHeld.current));
+  const [hold] = useState(() =>
+    holdOf({
+      on: () => given.current !== null || liveHeld.current,
+      checking: () => (given.current !== null && !checked.current) || liveHeld.current,
+      refuses: () => stuck.current || liveHeld.current,
+      keeps: (written, from, to) => {
+        carry();
+        return given.current?.keeps(written, from, to) ?? true;
+      },
+      // Unless the page has closed.
+      lost: (markdown) => here.current && latest.current.addAtEnd(markdown),
+    }),
+  );
+  // Whether the page editor is on the page, and what it does as last drawn.
+  const here = useRef(false);
+  const latest = useRef({ addAtEnd: (_markdown: string) => {} });
   const holdLive = (on: boolean) => {
     liveHeld.current = on;
     hold.changed();
@@ -279,13 +311,14 @@ export function PageEditor({
       release();
       // An edit the last surface reported as it went, after this one was drawn.
       if (handle.read() !== body.current) handle.replace(body.current);
-    }
+    } else if (given.current.unshown) given.current.shows(handle.written?.() ?? '');
     arrive();
   });
   const [attachMirror] = useState(() => (handle: EditorSurfaceHandle | null) => {
     mirror.current = handle;
     refind();
     if (handle && handle.read() !== body.current) handle.replace(body.current);
+    agreed.current = handle && !liveNow.current ? body.current : null;
     if (handle) arrive();
   });
   /** The editor on `side`, if it's shown and made. */
@@ -357,11 +390,10 @@ export function PageEditor({
   };
   /**
    * Show the visual editor as busy (`on`), and say so, as text given to it
-   * is checked off the page's thread: it takes no edit then, and looked as
-   * if it did (#1317). Only shown: with the focus or the pointer taken from
-   * it, what the person has open there would end, as a formula half typed,
-   * whose edit is refused meanwhile, and a file dropped on it would be the
-   * browser's to open.
+   * is checked off the page's thread: it shows older text then (#1317).
+   * Only shown: it takes edits meanwhile (`carry`), and with the focus or
+   * the pointer taken from it, what the person has open there would end, as
+   * a formula half typed.
    */
   const busy = (on: boolean) => {
     if (visualBox.current) visualBox.current.ariaBusy = on ? 'true' : null;
@@ -375,16 +407,87 @@ export function PageEditor({
     saying.current = null;
     if (busyStatus.current) busyStatus.current.textContent = '';
   };
-  /** Hold `text` for the visual editor, which takes no edit until it has it. */
+  /** Keep `text` for the visual editor until its check lets it have it. */
   const holdFor = (text: string) => {
-    given.current = text;
+    const now = given.current;
+    // What's written there from now on is carried onto it.
+    const shown = visualText() ?? null;
+    if (!now) startGiven(text, shown);
+    else if (now.text !== text) given.current = now.replaced(text);
     stuck.current = false;
+    checked.current = false;
     hold.changed();
   };
-  /** The visual editor has the text given: it takes edits again. */
+  const visualText = () =>
+    mainOf(modeNow.current) === 'visual' ? surface.current?.written?.() : undefined;
+  // How many edits the person had made in the visual editor as text was given.
+  const editsThen = useRef(0);
+  /** Whether they've made any since, one that changed no text as Enter included. */
+  const writing = () => (surface.current?.edits?.() ?? 0) !== editsThen.current;
+  /** Where they are, writing, in the text `held` has for the editor. */
+  const staysIn = (held: GivenText | null): Stays =>
+    writing() && ((written, place) => held?.placeOf(written, place) ?? null);
+  const startGiven = (text: string, shown: string | null) => {
+    given.current = new GivenText(text, shown);
+    editsThen.current = surface.current?.edits?.() ?? 0;
+  };
+  /**
+   * What the person wrote in the visual editor since text was given to it,
+   * put in that text, which the page holds, and in split the source shows
+   * (#1602).
+   */
+  const carry = () => {
+    const now = given.current;
+    const written = visualText();
+    if (!now || written === undefined) return;
+    const ends = surface.current?.editedAt?.();
+    if (!now.write(written)) return;
+    tellSource(now.text, () => (ends?.() ?? []).flatMap((end) => now.placeOf(written, end) ?? []));
+    // They're there already, writing: their place is where they left it.
+    const on = moving.current;
+    if (on?.to.delete('visual') && on.to.size === 0) moving.current = null;
+  };
+  /** Show `text` in split's source: what the person edited in the visual side, if `ends` says where. */
+  const tellSource = (text: string, ends?: EditEnds) => {
+    mirror.current?.replace(text, ends);
+    agreed.current = text;
+  };
+  // What waits for a word being composed in the visual editor to be done, or one begun.
+  const composed = useRef<{ timer: ReturnType<typeof setTimeout>; go: () => void } | null>(null);
+  const onceComposed = (go: () => void) => {
+    if (composed.current) clearTimeout(composed.current.timer);
+    const run = () => {
+      composed.current = null;
+      go();
+    };
+    composed.current = { timer: setTimeout(run, COMPOSING_MS), go: run };
+  };
+  /**
+   * Show the text given, checked, in the visual editor, with what was
+   * written there meanwhile, which isn't checked again, as in a live
+   * session. False if that has to wait for a word being composed, or for
+   * the first in a paragraph just begun.
+   */
+  const land = (): boolean => {
+    carry();
+    const now = given.current;
+    if (!now) return true;
+    // Not given any more as it goes in: what the editor shows is the page's.
+    given.current = null;
+    if (surface.current?.land?.(now.text, staysIn(now)) === false) {
+      given.current = now;
+      checked.current = true;
+      hold.changed();
+      return false;
+    }
+    release();
+    return true;
+  };
+  /** The visual editor has the text given. */
   const release = () => {
     given.current = null;
     stuck.current = false;
+    checked.current = false;
     busy(false);
     hold.changed();
   };
@@ -429,12 +532,21 @@ export function PageEditor({
   // An editor still loading takes the body it's shown with when it's made.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
 
-  const bodyNow = () => given.current ?? surface.current?.read() ?? body.current;
+  const bodyNow = () => {
+    carry();
+    return given.current?.text ?? surface.current?.read() ?? body.current;
+  };
   const changed = (text = bodyNow()) => {
     body.current = text;
     // Typed in the source as a visual editor's text is checked, it's the newest.
-    if (given.current !== null) given.current = text;
+    if (given.current !== null && given.current.text !== text) holdFor(text);
     onChange(joinPage(frontmatter.current, text));
+  };
+  /** The page's text now, said if what was carried onto it (`carry`) hasn't been. */
+  const sayNow = () => {
+    const text = bodyNow();
+    if (given.current !== null && text !== body.current) changed(text);
+    else body.current = text;
   };
   const setFrontmatter = (block: string | null) => {
     frontmatter.current = block;
@@ -482,7 +594,7 @@ export function PageEditor({
   const show = async (next: EditorMode, remember: boolean) => {
     const ask = ++asked.current;
     leave(next, remember);
-    body.current = bodyNow();
+    sayNow();
     if (remember) preferMode(next);
     if (next === 'source') {
       setMode('source');
@@ -528,9 +640,9 @@ export function PageEditor({
    * turns to it (`syncNow`): a block at a time if it can (`take`), else
    * read whole, checked first as `give` does, at most every `WHOLE_MS` or
    * twice as long as the last took, but at once as the person turns to it.
-   * Meanwhile it takes no edit. If it wouldn't keep `text` whole, it goes
-   * on taking none, saying why, until the source's text is one it would,
-   * and typing goes on in the source.
+   * Meanwhile what's written in it is carried onto `text` (`carry`). If it
+   * wouldn't keep `text` whole, it takes no edit, saying why, until the
+   * source's text is one it would, and typing goes on in the source.
    */
   const syncVisual = (text: string, wait: number, now = false) => {
     holdFor(text);
@@ -549,10 +661,11 @@ export function PageEditor({
     };
     // Whatever was given since, once what's under way is done; or what's
     // waiting, if what was under way was for an earlier split.
-    const onward = (text: string | null) => {
+    const onward = (held: GivenText | null) => {
       const hurry = hurried.current;
       hurried.current = false;
-      if (given.current !== null && given.current !== text) syncVisual(given.current, 0, hurry);
+      if (given.current !== null && given.current !== held)
+        syncVisual(given.current.text, 0, hurry);
     };
     const stale = () => {
       if (modeNow.current === 'split') onward(null);
@@ -560,8 +673,8 @@ export function PageEditor({
     };
     const run = (now: boolean) => {
       syncing.current = null;
-      const text = given.current;
-      if (text === null || ask !== asked.current) return;
+      const held = given.current;
+      if (held === null || ask !== asked.current) return;
       // One text at a time, a whole read or one checked in the worker: the
       // one under way goes on to the newest, at once if the person turned to
       // it meanwhile.
@@ -570,15 +683,17 @@ export function PageEditor({
         return;
       }
       const trying = performance.now();
-      const taking = surface.current?.take?.(text) ?? false;
+      const text = bodyNow();
+      const taking = surface.current?.take?.(text, staysIn(held)) ?? false;
       const taken = (mine: number) => {
         tookTake.current = performance.now() - trying;
         lastShown.current = mine;
-        if (given.current !== text) return;
+        if (given.current !== held) return given.current?.shows(text);
         release();
         settle();
       };
       if (taking === true) return taken(++texts.current);
+      if (taking === 'composing') return waits();
       if (taking !== false) {
         const mine = ++texts.current;
         reading.current = true;
@@ -587,6 +702,7 @@ export function PageEditor({
           .then((took) => {
             reading.current = false;
             if (ask !== asked.current) return stale();
+            if (took === 'composing') return waits();
             // The newest, read whole, as soon as its pace allows.
             if (!took) {
               const hurry = hurried.current || now;
@@ -594,15 +710,20 @@ export function PageEditor({
               return given.current === null ? undefined : whole(given.current, hurry);
             }
             if (lastShown.current < mine) taken(mine);
-            onward(text);
+            onward(held);
           });
         return;
       }
       tookTake.current = performance.now() - trying;
-      whole(text, now);
+      whole(held, now);
     };
-    // `text`, read whole, checked first, paced.
-    const whole = (text: string, now: boolean) => {
+    // Tried again once the word being composed is done, by block first.
+    const waits = () =>
+      onceComposed(() => {
+        if (given.current !== null && ask === asked.current && !syncing.current) run(true);
+      });
+    // The text `held`, read whole, checked first, paced.
+    const whole = (held: GivenText, now: boolean) => {
       const due = wholeAt.current - performance.now();
       if (!now && due > 0) {
         if (syncing.current) clearTimeout(syncing.current.timer);
@@ -617,33 +738,44 @@ export function PageEditor({
       const mine = ++texts.current;
       reading.current = true;
       wholeAt.current = started + WHOLE_MS;
+      const text = bodyNow();
+      const shown = visualText();
       void check(text).then((fidelity) => {
         reading.current = false;
         if (ask !== asked.current) return stale();
         const took = performance.now() - started;
         wholeAt.current = started + Math.max(WHOLE_MS, WHOLE_SHARE * took);
-        const newest = given.current === text;
+        const newest = given.current === held;
         // Text given since goes in after it, if it's still to; one that went
         // in meanwhile is newer.
         if (lastShown.current < mine) {
-          if (fidelity.visual) {
-            if (newest) given.current = null;
-            lastShown.current = mine;
-            // Not yet made, it takes the page's text when it is.
-            surface.current?.replace(text);
-            if (newest) {
-              release();
+          if (fidelity.visual && newest) {
+            // Not yet made, it takes the page's text when it is. Checked, it
+            // only waits for a word being composed.
+            const lands = () => {
+              if (given.current !== held || ask !== asked.current) return;
+              if (!land()) return onceComposed(lands);
+              lastShown.current = mine;
               settle();
+            };
+            lands();
+          } else if (fidelity.visual) {
+            // Not over what was written there since, which only the newest has.
+            if (visualText() === shown && surface.current?.land?.(text, staysIn(null)) !== false) {
+              lastShown.current = mine;
+              given.current?.shows(text);
             }
           } else if (newest) {
+            sayNow();
             stuck.current = true;
+            hold.changed();
             busy(false);
             setNote({ kind: 'held', reason: fidelity.reason });
             goTo('source');
             arrive();
           }
         }
-        onward(text);
+        onward(held);
       });
     };
     syncing.current = {
@@ -672,14 +804,15 @@ export function PageEditor({
    * as files added are about to go in.
    */
   const takeVisual = () => {
-    if (modeNow.current !== 'split' || given.current !== null) return;
+    if (modeNow.current !== 'split') return;
+    if (given.current !== null) return sayNow();
     const text = surface.current?.read();
     if (text === undefined) return;
     if (text !== body.current) changed(text);
     // The page may have it already and the source not, as once a property is
     // set. A live session's source has the shared text, never behind it.
     else if (liveNow.current) return;
-    mirror.current?.replace(text);
+    tellSource(text, surface.current?.editedAt?.());
   };
 
   /**
@@ -689,8 +822,8 @@ export function PageEditor({
    * seconds, so it's given only text that passed. Meanwhile the page holds
    * `text`: shown at once while it's checked if `atOnce`, or if the visual
    * editor isn't there yet, as when turning to it; else the visual editor
-   * shows what it had, taking no edit (`busy`, `hold`), and files uploaded
-   * meanwhile go after the text (`onFiles`).
+   * shows what it had (`busy`), and what's written there meanwhile, a long
+   * paste or files uploaded included, is carried onto `text` (`carry`).
    */
   const give = (text: string, atOnce: boolean) => {
     // As the frontmatter alone changes, or a live session's binding put it in already.
@@ -700,7 +833,7 @@ export function PageEditor({
     }
     body.current = text;
     if (given.current !== null) holdFor(text);
-    mirror.current?.replace(text);
+    tellSource(text);
     // In a live session, the visual editor takes `body` itself, by block
     // (ADR 0015 decision 3); once it's left, text given is checked as ever.
     const live = liveNow.current;
@@ -724,32 +857,39 @@ export function PageEditor({
     holdFor(text);
     if (atOnce || !surface.current) return void show('visual', false);
     const ask = asked.current;
+    const held = given.current;
+    const mine = () => given.current === held && ask === asked.current;
+    const lands = () => {
+      if (mine() && !land()) onceComposed(lands);
+    };
     const whole = () =>
-      void check(text).then((fidelity) => {
-        if (given.current !== text || ask !== asked.current) return;
-        if (fidelity.visual) {
-          // First, as what the editor adds to it, a table's missing cells, is an edit too.
-          release();
-          surface.current?.replace(text);
-          return;
-        }
+      void check(bodyNow()).then((fidelity) => {
+        if (!mine()) return;
+        if (fidelity.visual) return lands();
+        sayNow();
         asked.current++;
         toSource(!!document.activeElement?.closest('#page-visual'));
         setMode('source');
         setNote({ kind: 'source', reason: fidelity.reason });
       });
     // A block at a time if it can be; else checked whole first.
-    const taking = surface.current.take?.(text) ?? false;
-    if (taking === true) return release();
-    busy(true);
-    if (taking === false) return whole();
-    void taking
-      .catch(() => false)
-      .then((taken) => {
-        if (given.current !== text || ask !== asked.current) return;
-        if (taken) release();
-        else whole();
-      });
+    const tries = () => {
+      if (!mine()) return;
+      const taking = surface.current?.take?.(bodyNow(), staysIn(given.current)) ?? false;
+      if (taking === true) return release();
+      busy(true);
+      if (taking === false) return whole();
+      if (taking === 'composing') return onceComposed(tries);
+      void taking
+        .catch(() => false)
+        .then((taken) => {
+          if (!mine()) return;
+          if (taken === true) release();
+          else if (taken === 'composing') onceComposed(tries);
+          else whole();
+        });
+    };
+    tries();
   };
 
   /** The page turns to source mode by itself: at the same place, focused if they were `typing`. */
@@ -766,7 +906,7 @@ export function PageEditor({
   const unfaithful = () => {
     if (modeNow.current !== 'visual' && modeNow.current !== 'split') return;
     asked.current++;
-    body.current = bodyNow();
+    sayNow();
     const typing = !!document.activeElement?.closest('#page-visual');
     toSource(typing);
     flushSync(() => {
@@ -778,12 +918,11 @@ export function PageEditor({
   /**
    * The editor where the cursor is: the one the person was in last (in
    * split, either side). Null while neither takes edits, as the visual
-   * editor's check of given text runs.
+   * editor can't show the page's text.
    */
   const atCursor = () => {
-    const source =
-      modeNow.current === 'split' && (lastSide.current === 'source' || given.current !== null);
-    return source ? mirror.current : given.current === null ? surface.current : null;
+    const source = modeNow.current === 'split' && (lastSide.current === 'source' || hold.refuses());
+    return source ? mirror.current : hold.refuses() ? null : surface.current;
   };
 
   /** `markdown` on a line of its own at the body's end, for when no editor takes it at the cursor. */
@@ -794,6 +933,7 @@ export function PageEditor({
     give(next, false);
     changed(next);
   };
+  latest.current.addAtEnd = addAtEnd;
 
   /**
    * Put inline code, a property reference, where the cursor is, and turn
@@ -849,6 +989,10 @@ export function PageEditor({
   // binding: the source's text waiting for it is the binding's to take. Out
   // of one, the split takes the source's text as it did.
   useEffect(() => {
+    // Told of each change there by the shared text, not here. Once it's
+    // left, what both sides show, if that's the same.
+    const shows = !assist.live && given.current === null ? visualText() : undefined;
+    agreed.current = shows !== undefined && shows === mirror.current?.read() ? shows : null;
     holdLive(false);
     const shown = modeNow.current;
     if (!assist.live || (shown !== 'split' && shown !== 'visual')) return;
@@ -881,12 +1025,14 @@ export function PageEditor({
   });
 
   // The source's text still waiting goes nowhere once the editor has gone.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
       if (syncing.current) clearTimeout(syncing.current.timer);
-    },
-    [],
-  );
+      if (composed.current) clearTimeout(composed.current.timer);
+    };
+  }, []);
 
   const visualPassages = () => (given.current === null ? surface.current?.passages : undefined);
 
@@ -989,14 +1135,15 @@ export function PageEditor({
     live: assist.live ?? null,
     ref: attach,
     initial: body.current,
-    // Not while text it was given is held: that has what it reports.
     onChange: (text) => {
-      if (given.current !== null) return;
+      // While text it's to be given is checked, that has what it reports
+      // too. Said even if it's the same, as an edit undone leaves it: the
+      // page counts as unsaved from the edit (`onEditing`) until it's heard.
+      if (given.current !== null) return changed();
       changed(text);
-      mirror.current?.replace(text);
+      tellSource(text, surface.current?.editedAt?.());
     },
-    onFiles: (files, place) =>
-      onFiles(files, (markdown) => given.current === null && place(markdown)),
+    onFiles: (files, place) => onFiles(files, (markdown) => !hold.refuses() && place(markdown)),
     onWork,
     lineBreak,
     properties: propertyData,
@@ -1015,13 +1162,20 @@ export function PageEditor({
     onFiles,
     onWork,
     onChange: (text) => {
+      const was = liveNow.current ? null : agreed.current;
+      agreed.current = liveNow.current ? null : text;
+      // What the visual side has that the source hasn't, not reported yet, as
+      // a long paste just in, is carried onto it (#1308).
+      if (was !== null && given.current === null && modeNow.current === 'split' && surface.current)
+        startGiven(text, was);
       changed(text);
       // In a live session the shared text carries it across, but not once
       // the session takes no more of the person's changes, just before
       // it's left: then, as outside one, so the draft reads it here too.
       const shared = assist.live && assist.live.active?.() !== false;
+      // With what was written in the visual side, if that was carried onto it just now.
       if (modeNow.current === 'split' && !shared)
-        syncVisual(text, Math.max(TAKE_MS, WHOLE_SHARE * tookTake.current));
+        syncVisual(given.current?.text ?? text, Math.max(TAKE_MS, WHOLE_SHARE * tookTake.current));
     },
     lineBreak,
     properties: propertyData,
@@ -1162,6 +1316,8 @@ export function PageEditor({
             <div
               key="visual"
               ref={visualBox}
+              // Once the editor has taken the word in.
+              onCompositionEnd={() => setTimeout(() => composed.current?.go(), 0)}
               // As the pointer comes, before a click, so a key typed there isn't left out.
               onPointerEnter={syncNow}
               onFocusCapture={(event) => {

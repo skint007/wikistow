@@ -192,9 +192,20 @@ export type EditorSurfaceProps = {
   ref?: Ref<EditorSurfaceHandle>;
 };
 
+/**
+ * Where a place in what the visual editor shows, `written`, is in the text
+ * going in, or null if that can't be told; false if the person isn't writing.
+ */
+export type Stays = false | ((written: string, place: number) => number | null);
+
+/** Where in a text the person's edits end, worked out only if asked: it takes reading their blocks. */
+export type EditEnds = () => readonly number[];
+
 export type EditorSurfaceHandle = {
   /** The text as the surface holds it now, read afresh. */
   read(): string;
+  /** The visual editor's: the text of what it shows, which in a live session may be behind what `read` gives. */
+  written?(): string;
   /**
    * The page editor's: its frontmatter, as Properties holds it, and its
    * body, as the editor holds it, apart. A live session's document keeps
@@ -204,16 +215,37 @@ export type EditorSurfaceHandle = {
   parts?(): MarkdownParts;
   /** The page editor's: show these parts, as `replace` shows the whole text. */
   replaceParts?(parts: MarkdownParts): void;
-  /** Show `markdown` instead, keeping the cursor where it can. `onChange` isn't called. */
-  replace(markdown: string): void;
+  /**
+   * Show `markdown` instead, keeping the cursor where it can. `onChange` isn't
+   * called. In split, for the source, `ends` says it's what the person edited
+   * in the visual side, and where in it each edit ends (`editedAt`).
+   */
+  replace(markdown: string, ends?: EditEnds): void;
+  /**
+   * The visual editor's: where in its text each edit the person made since
+   * this was last asked ends, for the source beside it.
+   */
+  editedAt?(): EditEnds;
   /**
    * Show `markdown` instead, as `replace` does, if it can read it a block at
    * a time, checked as it goes, as the visual editor can; false, showing
    * nothing, if it must be read whole, checked first as a page is. What's
    * slow to check is checked off the page's thread, and goes in once it is,
-   * as the promise says, unless other text went in meanwhile.
+   * as the promise says, unless other text went in meanwhile, or the person
+   * edited it. `'composing'`, showing nothing, if that would break into a
+   * word being composed with an input method. With `stays`, as the person is
+   * writing there, the cursor stays where that says, or just after what it was after, not after
+   * what's put in beside it.
    */
-  take?(markdown: string): boolean | Promise<boolean>;
+  take?(markdown: string, stays?: Stays): boolean | 'composing' | Promise<boolean | 'composing'>;
+  /**
+   * The visual editor's: show `markdown`, checked already, as `replace` does,
+   * or false, showing nothing, if that would break into a word being composed,
+   * or, with `stays`, take away a paragraph the person has just begun.
+   */
+  land?(markdown: string, stays?: Stays): boolean;
+  /** The visual editor's: how many edits the person has made in it. */
+  edits?(): number;
   /** In a live session, whether others' changes wait to be shown: only the visual editor's ever do. */
   behind?(): boolean;
   /**
