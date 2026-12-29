@@ -24,7 +24,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { Found } from '../../find/match';
 import type { Hold } from '../hold';
-import type { EditorSurfaceProps } from '../surface';
+import type { EditorSurfaceProps, Stays } from '../surface';
 import { LinkCompletion } from './completion';
 import { CompletionListbox } from './completion-list';
 import { alerts } from './alerts';
@@ -487,14 +487,6 @@ function Surface({
       const places = write.places(view.state.doc, endsInLine(given.markdown));
       return { view, places, scroller: scroller.current };
     },
-    /** Where in what `read` gives each block, or blocks read together, starts. */
-    starts: (): readonly number[] => {
-      const [view, write, given] = [viewNow(), writer.current, origin.current];
-      if (!view || !write || !given) return [];
-      const holds = surface.read();
-      const { page, runs } = write.layout(view.state.doc, endsInLine(given.markdown));
-      return page === holds ? runs.map(({ from }) => from) : [];
-    },
     /** Whether the lines from `from` to `to` in the document are just so in the text it's to be given too (`Hold.keeps`). */
     kept: (from: number, to: number): boolean => {
       const hold = latest.current.hold;
@@ -513,10 +505,25 @@ function Surface({
      * (`stays`): to be called once it's in. Not a selection of cells or a
      * block, which maps as any does.
      */
-    staying: (stays?: boolean): (() => void) | null => {
+    staying: (markdown: string, stays: Stays): (() => void) | null => {
       const selection = viewNow()?.state.selection;
       const place = stays && selection instanceof TextSelection ? surface.place() : null;
-      return place && (() => surface.showAt(place, () => false));
+      if (!stays || !place) return null;
+      const to = (at: number) => stays(place.text, at);
+      const ends = place.selection && [to(place.selection.anchor), to(place.selection.head)];
+      const [anchor, head] = ends ?? [];
+      const look = place.look && to(place.look.at);
+      // Else as near as what's around it tells.
+      const there =
+        typeof anchor === 'number' && typeof head === 'number'
+          ? {
+              ...place,
+              text: markdown,
+              selection: { anchor, head },
+              look: place.look && typeof look === 'number' ? { ...place.look, at: look } : null,
+            }
+          : place;
+      return () => surface.showAt(there, () => false);
     },
     /**
      * Whether text may go in now, the person writing here. Not while they're
@@ -580,7 +587,7 @@ function Surface({
      * Show `markdown`, read whole, changing only what differs so the cursor
      * stays where it was.
      */
-    show: (markdown: string, waits = false, stays?: boolean): true | 'composing' => {
+    show: (markdown: string, waits = false, stays: Stays = false): true | 'composing' => {
       // A block being composed in waits, if it would change.
       const live = editor.current;
       const next = live?.action((ctx) => ctx.get(parserCtx)(withLf(markdown)));
@@ -589,7 +596,7 @@ function Surface({
         const view = live.action((ctx) => ctx.get(editorViewCtx));
         if (change.some((edit) => composingIn(view, edit.from, edit.to))) return 'composing';
       }
-      const back = surface.staying(stays);
+      const back = surface.staying(markdown, stays);
       changes.current++;
       text.current = markdown;
       live?.action((ctx) => {
@@ -623,7 +630,7 @@ function Surface({
       return taking instanceof Promise ? taking.then((took) => took === true) : taking === true;
     },
     /** `replace`, or false, showing nothing, if that would break into a word being composed. */
-    land: (markdown: string, stays = false): boolean => {
+    land: (markdown: string, stays: Stays = false): boolean => {
       if (stays && !surface.ready()) return false;
       const took = surface.takeIn(markdown, true, true, stays);
       return took === true || (took === false && surface.show(markdown, true, stays) === true);
@@ -636,7 +643,7 @@ function Surface({
       markdown: string,
       atOnce: boolean,
       waits: boolean,
-      stays?: boolean,
+      stays: Stays = false,
     ): Taking | Promise<Taking> => {
       const live = editor.current;
       const write = writer.current;
@@ -672,7 +679,7 @@ function Surface({
             to += plan.doc.child(i).nodeSize;
           if (composingIn(view, from, to)) return 'composing';
         }
-        const back = surface.staying(stays);
+        const back = surface.staying(markdown, stays);
         const doc = now.action((ctx) =>
           putIn(ctx.get(editorViewCtx), write, markdown, plan.doc, taken),
         );
@@ -1079,7 +1086,6 @@ function Surface({
       // and the binding takes text from it, never from what it's given.
       read: () => bound.current?.binding.write() ?? surface.read(),
       written: surface.read,
-      starts: surface.starts,
       edits: () => {
         const view = viewNow();
         return view ? editsIn(view.state) : 0;
@@ -1094,13 +1100,13 @@ function Surface({
         if (bound.current) bound.current.binding.nudge();
         else if (!inSession()) surface.replace(markdown);
       },
-      take: (markdown: string, stays?: boolean) => {
+      take: (markdown: string, stays?: Stays) => {
         if (bound.current?.live.active?.() === false) bind(null, false);
         if (bound.current) bound.current.binding.nudge();
         else if (!inSession()) return surface.takeIn(markdown, false, true, stays ?? false);
         return true;
       },
-      land: (markdown: string, stays?: boolean) => {
+      land: (markdown: string, stays?: Stays) => {
         if (bound.current?.live.active?.() === false) bind(null, false);
         if (bound.current) bound.current.binding.nudge();
         else if (!inSession()) return surface.land(markdown, stays);

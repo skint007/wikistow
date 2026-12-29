@@ -32,7 +32,12 @@ import type { EditorPlace } from './place';
 import { PendingWork } from './pending-work';
 import { said } from './said';
 import { preloadSourceEditor, SourceEditor } from './source-editor';
-import { lineBreakOf, type EditorSurfaceHandle, type EditorSurfaceProps } from './surface';
+import {
+  lineBreakOf,
+  type EditorSurfaceHandle,
+  type EditorSurfaceProps,
+  type Stays,
+} from './surface';
 import { BodyLoading, checkFidelity, VisualEditor } from './visual-editor';
 import { fromAnotherTab } from './visual/copy-marks';
 import type { Fidelity, Reason } from './visual/fidelity';
@@ -305,8 +310,7 @@ export function PageEditor({
       release();
       // An edit the last surface reported as it went, after this one was drawn.
       if (handle.read() !== body.current) handle.replace(body.current);
-    } else if (given.current.unshown)
-      given.current.shows(handle.written?.() ?? '', handle.starts?.());
+    } else if (given.current.unshown) given.current.shows(handle.written?.() ?? '');
     arrive();
   });
   const [attachMirror] = useState(() => (handle: EditorSurfaceHandle | null) => {
@@ -408,7 +412,7 @@ export function PageEditor({
     // What's written there from now on is carried onto it.
     const shown = visualText() ?? null;
     if (!now) startGiven(text, shown);
-    else if (now.text !== text) given.current = now.replaced(text, startsIn(now.written));
+    else if (now.text !== text) given.current = now.replaced(text);
     stuck.current = false;
     checked.current = false;
     hold.changed();
@@ -419,13 +423,13 @@ export function PageEditor({
   const editsThen = useRef(0);
   /** Whether they've made any since, one that changed no text as Enter included. */
   const writing = () => (surface.current?.edits?.() ?? 0) !== editsThen.current;
+  /** Where they are, writing, in the text `held` has for the editor. */
+  const staysIn = (held: GivenText | null): Stays =>
+    writing() && ((written, place) => held?.placeOf(written, place) ?? null);
   const startGiven = (text: string, shown: string | null) => {
-    given.current = new GivenText(text, shown, startsIn(shown));
+    given.current = new GivenText(text, shown);
     editsThen.current = surface.current?.edits?.() ?? 0;
   };
-  /** Where the visual editor's blocks start, if its text is `shown`. */
-  const startsIn = (shown: string | null) =>
-    shown !== null && shown === visualText() ? (surface.current?.starts?.() ?? []) : [];
   /**
    * What the person wrote in the visual editor since text was given to it,
    * put in that text, which the page holds, and in split the source shows
@@ -467,7 +471,7 @@ export function PageEditor({
     if (!now) return true;
     // Not given any more as it goes in: what the editor shows is the page's.
     given.current = null;
-    if (surface.current?.land?.(now.text, writing()) === false) {
+    if (surface.current?.land?.(now.text, staysIn(now)) === false) {
       given.current = now;
       checked.current = true;
       hold.changed();
@@ -677,11 +681,11 @@ export function PageEditor({
       }
       const trying = performance.now();
       const text = bodyNow();
-      const taking = surface.current?.take?.(text, writing()) ?? false;
+      const taking = surface.current?.take?.(text, staysIn(held)) ?? false;
       const taken = (mine: number) => {
         tookTake.current = performance.now() - trying;
         lastShown.current = mine;
-        if (given.current !== held) return given.current?.shows(text, startsIn(text));
+        if (given.current !== held) return given.current?.shows(text);
         release();
         settle();
       };
@@ -754,9 +758,9 @@ export function PageEditor({
             lands();
           } else if (fidelity.visual) {
             // Not over what was written there since, which only the newest has.
-            if (visualText() === shown && surface.current?.land?.(text, writing()) !== false) {
+            if (visualText() === shown && surface.current?.land?.(text, staysIn(null)) !== false) {
               lastShown.current = mine;
-              given.current?.shows(text, startsIn(text));
+              given.current?.shows(text);
             }
           } else if (newest) {
             sayNow();
@@ -868,7 +872,7 @@ export function PageEditor({
     // A block at a time if it can be; else checked whole first.
     const tries = () => {
       if (!mine()) return;
-      const taking = surface.current?.take?.(bodyNow(), writing()) ?? false;
+      const taking = surface.current?.take?.(bodyNow(), staysIn(given.current)) ?? false;
       if (taking === true) return release();
       busy(true);
       if (taking === false) return whole();

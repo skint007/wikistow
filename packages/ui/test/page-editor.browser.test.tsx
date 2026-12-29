@@ -4,6 +4,7 @@ import { redo, undo } from '@milkdown/kit/prose/history';
 import type { Node } from '@milkdown/kit/prose/model';
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
+import { parseMarkdown } from '@wikistow/client/markdown';
 import { act, createRef, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { cdp, userEvent } from 'vite-plus/test/browser/context';
@@ -622,6 +623,103 @@ describe('the page editor', () => {
           while (redo(view.state, view.dispatch));
         });
         expect(m.handle.read()).toBe(page);
+      },
+    );
+
+    it.each([
+      [
+        'a list',
+        '- one\n- two\n',
+        '- one\n- two\n- given\n',
+        '{Enter}mine',
+        '* one\n* mine\n* two\n',
+      ],
+      [
+        'a numbered list',
+        '1. one\n2. two\n',
+        '1. zero\n2. one\n3. two\n',
+        '{Enter}mine',
+        '1) one\n2) mine\n3) two\n',
+      ],
+      [
+        'a quote',
+        '> one\n>\n> two\n',
+        '> one\n>\n> two\n>\n> given\n',
+        '{Enter}mine',
+        '> one\n>\n> mine\n>\n> two\n',
+      ],
+      [
+        'a list, a paragraph between its items',
+        '- one\n- two\n',
+        '- one\n- two given\n',
+        '{Enter}{Enter}mine',
+        null,
+      ],
+    ])(
+      'keeps both versions of %s, and goes on in the person’s own',
+      async (_what, list, more, keys, own) => {
+        const { m, editor } = await typingAfter('one', `Top\n\n${list}\nEnd\n`, 'visual');
+        const view = viewOf(editor);
+        act(() => {
+          let at = 0;
+          view.state.doc.descendants((node, pos) => {
+            if (node.text === 'one') at = pos + 3;
+          });
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+        });
+        const go = holdChecks();
+        const given = `Top\n\n${more}\n${LONG}\n\nEnd\n`;
+        act(() => m.handle.replace(given));
+        await userEvent.keyboard(keys);
+        await expect.poll(() => m.handle.read()).toContain('mine');
+        const both = m.handle.read();
+        if (own) expect(both).toBe(`Top\n\n${more}\n${own}\n${LONG}\n\nEnd\n`);
+        go();
+        await expect.poll(() => isBusy(editor)).toBe(false);
+        await userEvent.keyboard('!');
+        const page = both.replace('mine', 'mine!');
+        await expect.poll(() => m.handle.read()).toBe(page);
+        // Read again from its text, there are as many lists.
+        const kinds = view.state.doc.content.content.map((node) => node.type.name);
+        expect(parseMarkdown(page).children).toHaveLength(kinds.length);
+        act(() => {
+          while (undo(view.state, view.dispatch));
+        });
+        expect(m.handle.read()).toContain(more);
+      },
+    );
+
+    it.each([
+      ['a list', '- one\n- two\n', '- one\n- two\n- given\n', '* one!\n* mine\n* two\n'],
+      [
+        'a quote',
+        '> one\n>\n> two\n',
+        '> one\n>\n> two\n>\n> given\n',
+        '> one!\n>\n> mine\n>\n> two\n',
+      ],
+    ])(
+      'goes on in the person’s own version of %s, in a line both have',
+      async (_what, list, more, own) => {
+        const { m, editor } = await typingAfter('one', `Top\n\n${list}\nEnd\n`, 'visual');
+        const view = viewOf(editor);
+        const after = (words: string) =>
+          act(() => {
+            let at = 0;
+            view.state.doc.descendants((node, pos) => {
+              if (node.text === words) at = pos + words.length;
+            });
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+          });
+        after('one');
+        const go = holdChecks();
+        act(() => m.handle.replace(`Top\n\n${more}\n${LONG}\n\nEnd\n`));
+        await userEvent.keyboard('{Enter}mine');
+        await expect.poll(() => m.handle.read()).toContain('mine');
+        after('one');
+        go();
+        await expect.poll(() => isBusy(editor)).toBe(false);
+        await userEvent.keyboard('!');
+        await expect.poll(() => m.handle.read()).toBe(`Top\n\n${more}\n${own}\n${LONG}\n\nEnd\n`);
       },
     );
 

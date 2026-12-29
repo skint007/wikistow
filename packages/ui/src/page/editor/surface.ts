@@ -192,13 +192,17 @@ export type EditorSurfaceProps = {
   ref?: Ref<EditorSurfaceHandle>;
 };
 
+/**
+ * Where a place in what the visual editor shows, `written`, is in the text
+ * going in, or null if that can't be told; false if the person isn't writing.
+ */
+export type Stays = false | ((written: string, place: number) => number | null);
+
 export type EditorSurfaceHandle = {
   /** The text as the surface holds it now, read afresh. */
   read(): string;
   /** The visual editor's: the text of what it shows, which in a live session may be behind what `read` gives. */
   written?(): string;
-  /** The visual editor's: where in `written` each block, or blocks read together, starts. */
-  starts?(): readonly number[];
   /**
    * The page editor's: its frontmatter, as Properties holds it, and its
    * body, as the editor holds it, apart. A live session's document keeps
@@ -218,16 +222,16 @@ export type EditorSurfaceHandle = {
    * as the promise says, unless other text went in meanwhile, or the person
    * edited it. `'composing'`, showing nothing, if that would break into a
    * word being composed with an input method. With `stays`, as the person is
-   * writing there, the cursor stays just after what it was after, not after
+   * writing there, the cursor stays where that says, or just after what it was after, not after
    * what's put in beside it.
    */
-  take?(markdown: string, stays?: boolean): boolean | 'composing' | Promise<boolean | 'composing'>;
+  take?(markdown: string, stays?: Stays): boolean | 'composing' | Promise<boolean | 'composing'>;
   /**
    * The visual editor's: show `markdown`, checked already, as `replace` does,
    * or false, showing nothing, if that would break into a word being composed,
    * or, with `stays`, take away a paragraph the person has just begun.
    */
-  land?(markdown: string, stays?: boolean): boolean;
+  land?(markdown: string, stays?: Stays): boolean;
   /** The visual editor's: how many edits the person has made in it. */
   edits?(): number;
   /** In a live session, whether others' changes wait to be shown: only the visual editor's ever do. */

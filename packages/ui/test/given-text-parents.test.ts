@@ -217,7 +217,29 @@ function random(from: number, much: boolean) {
             : letter === 'W' && next(2)
               ? textOf(letter)
               : node(letter, deep);
-      const what = next(9);
+      const what = next(11);
+      if (what > 8) {
+        // A list in two, with something between, or an item of it out of it,
+        // or in the one before.
+        if (here.kind !== 'item' || !up) continue;
+        const [before, after] = [all.slice(0, at), all.slice(at + 1)] as [Item[], Item[]];
+        const list = (children: Item[]): Node[] =>
+          children.length ? [{ ...(parent as List), id: id(), children }] : [];
+        const last = before.at(-1);
+        if (what === 9 && last) {
+          last.children.push(...here.children);
+          all.splice(at, 1);
+        } else if (what === 9) up.all.splice(up.at, 1, ...here.children, ...list(after));
+        else
+          up.all.splice(
+            up.at,
+            1,
+            ...list(before),
+            ...(next(2) ? here.children : [textOf(letter), ...list([here])]),
+            ...list(after),
+          );
+        continue;
+      }
       // Of those much alike, which is which can't be told once one is gone.
       if (much && (what === 2 || what === 5 || what === 8)) continue;
       if (what === 6 && letter === 'W' && here.kind === 'text' && !head) {
@@ -277,12 +299,46 @@ function random(from: number, much: boolean) {
   return { page, changed };
 }
 
+/** `written` in an editor that showed `shown`, merged into `given`. */
+function merged(shown: string, written: string, given: string): string {
+  const text = new GivenText(given, shown);
+  text.write(written);
+  return text.text;
+}
+
+/** The top-level blocks of `text`, whichever marker a list of them has. */
+const topsOf = (text: string) =>
+  parseMarkdown(text).children.map(({ position }) =>
+    text
+      .slice(position?.start.offset, position?.end.offset)
+      .replace(/^(?:[-*+]|(\d+)[.)])(?= |$)/gm, (_, number?: string) =>
+        number ? `${number}.` : '-',
+      ),
+  );
+
 /**
- * What's wrong with the merge of a page made from `seed`, if anything. `odd`
- * is told if some of it is there twice, or a block written isn't between the
- * two it was written between.
+ * What's wrong with the top-level blocks of `text`, if anything: those of
+ * the text given are all there, in order, without those of it the person
+ * changed or took out, and but for lines they changed the words of; and
+ * any other is one they wrote.
  */
-function wrongAt(seed: number, much = false, odd?: (how: 'twice' | 'apart') => void) {
+function changedGiven(text: string, shown: string, written: string, given: string): string | null {
+  const [old, mine, theirs] = [shown, written, given].map(topsOf) as [string[], string[], string[]];
+  const kept = theirs.filter((block) => !old.includes(block) || mine.includes(block));
+  const same = (a: string, b = '') => {
+    const [one, two] = [a, b].map((block) => block.split('\n')) as [string[], string[]];
+    return (
+      one.length === two.length && one.every((line, i) => line === two[i] || /W\d+W/.test(line))
+    );
+  };
+  for (const block of topsOf(text))
+    if (block === kept[0] || (!mine.includes(block) && same(block, kept[0]))) kept.shift();
+    else if (!mine.includes(block)) return `${block.split('\n')[0]} is in neither`;
+  return kept[0] === undefined ? null : `given ${kept[0].split('\n')[0]} isn't there`;
+}
+
+/** What's wrong with the merge of a page made from `seed`, if anything. */
+function wrongAt(seed: number, much = false): { wrong: string; said: string } | null {
   const { page, changed } = random(seed, much);
   const shown = page();
   const [mine, theirs] = [changed(shown, 'W'), changed(shown, 'G')];
@@ -300,42 +356,15 @@ function wrongAt(seed: number, much = false, odd?: (how: 'twice' | 'apart') => v
     const bad = side && misplaced(text, [side]);
     if (bad) return { wrong: `the test: ${bad}`, said: text };
   }
-  const starts = parseMarkdown(old).children.map(({ position }) => position?.start.offset ?? 0);
-  const text = new GivenText(given, old, starts);
-  text.write(written);
-  const said = `\nshown\n${old}\nwritten\n${written}\ngiven\n${given}\nmerged\n${text.text}`;
-  const all = new Set(text.text.match(MARK));
+  const text = merged(old, written, given);
+  const said = `\nshown\n${old}\nwritten\n${written}\ngiven\n${given}\nmerged\n${text}`;
+  const all = new Set(text.match(MARK));
   const [inGiven, inMine] = sides as [Map<string, Place>, Map<string, Place>];
   for (const mark of [...inGiven.keys(), ...inMine.keys()])
     if (!all.has(mark) && (!mark.startsWith('b') || (inGiven.has(mark) && inMine.has(mark))))
       return { wrong: `${mark} is gone`, said };
-  const [order, typed] = [text.text, written].map((page): string[] => page.match(MARK) ?? []) as [
-    string[],
-    string[],
-  ];
-  if (all.size < order.length) odd?.('twice');
-  else if (
-    typed.some((mark, k) => {
-      const [before, after] = [
-        typed.slice(0, k).findLast((each) => each.startsWith('b') && all.has(each)),
-        typed.slice(k).find((each) => each.startsWith('b') && all.has(each)),
-      ];
-      const [from, at] = [before ? order.indexOf(before) : -1, order.indexOf(mark)];
-      const to = after ? order.indexOf(after) : Infinity;
-      return mark.startsWith('W') && from < to && (at < from || at > to);
-    })
-  )
-    odd?.('apart');
-  const wrong = misplaced(text.text, sides);
+  const wrong = misplaced(text, sides) ?? changedGiven(text, old, written, given);
   return wrong ? { wrong, said } : null;
-}
-
-/** `written` in an editor that showed `shown`, merged into `given`. */
-function merged(shown: string, written: string, given: string): string {
-  const starts = parseMarkdown(shown).children.map(({ position }) => position?.start.offset ?? 0);
-  const text = new GivenText(given, shown, starts);
-  text.write(written);
-  return text.text;
 }
 
 describe('each block of a page both changed', () => {
@@ -346,28 +375,28 @@ describe('each block of a page both changed', () => {
       '- [ ] Buy paint\n- [ ] Call Ann\n',
       '- [ ] Buy paint\n- [ ] Book van\n- [ ] Call Ann\n',
       '- [ ] Buy paint\n  - [ ] white, 5 l\n- [ ] Call Ann\n',
-      '- [ ] Buy paint\n  - [ ] white, 5 l\n- [ ] Book van\n- [ ] Call Ann\n',
+      '- [ ] Buy paint\n  - [ ] white, 5 l\n- [ ] Call Ann\n\n* [ ] Buy paint\n* [ ] Book van\n* [ ] Call Ann\n',
     ],
     [
       'one more item under it',
       '- a\n  - b\n- c\n',
       '- a\n  - b\n- mine\n- c\n',
       '- a\n  - b\n  - given\n- c\n',
-      '- a\n  - b\n  - given\n- mine\n- c\n',
+      '- a\n  - b\n  - given\n- c\n\n* a\n  - b\n* mine\n* c\n',
     ],
     [
       'a second paragraph of an item',
       '- a\n- c\n',
       '- a\n- mine\n- c\n',
       '- a\n\n  given\n- c\n',
-      '- a\n\n  given\n- mine\n- c\n',
+      '- a\n\n  given\n- c\n\n* a\n* mine\n* c\n',
     ],
     [
       'code in an item',
       '- a\n- c\n',
       '- a\n- mine\n- c\n',
       '- a\n\n  ```\n  given\n  ```\n- c\n',
-      '- a\n\n  ```\n  given\n  ```\n- mine\n- c\n',
+      '- a\n\n  ```\n  given\n  ```\n- c\n\n* a\n* mine\n* c\n',
     ],
     [
       'a row, words and a paragraph written after the last',
@@ -388,28 +417,28 @@ describe('each block of a page both changed', () => {
       '- a\n- c\n',
       '- a w\n- mine\n- c\n',
       '- a\n\n  given\n- c\n',
-      '- a w\n\n  given\n- mine\n- c\n',
+      '- a\n\n  given\n- c\n\n* a w\n* mine\n* c\n',
     ],
     [
       'more in an item, a new one taking what was in it',
       '- a\n  - b\n',
       '- a\n- mine\n  - b\n',
       '- a\n  - b\n  - given\n',
-      '- a\n  - given\n- mine\n  - b\n',
+      '- a\n  - b\n  - given\n\n* a\n* mine\n  - b\n',
     ],
     [
       'an item under one taken out, which stays with it',
       '- a\n- b\n- c\n',
       '- a\n- c\n',
       '- a\n- b\n  - given\n- c\n',
-      '- a\n- b\n  - given\n- c\n',
+      '- a\n- b\n  - given\n- c\n\n* a\n* c\n',
     ],
     [
       'a row of a table taken out, whose header stays with it',
       `Start\n\n${HEAD}| c | d |\n\nEnd\n`,
       'Start\n\nEnd\n',
       `Start\n\n${HEAD}| c | d |\n| given | e |\n\nEnd\n`,
-      `Start\n\n${HEAD}| given | e |\n\nEnd\n`,
+      'Start\n\n| a | b |\n| - | - |\n| c | d |\n| given | e |\n\nEnd\n',
     ],
     [
       'one more in a quote',
@@ -423,35 +452,42 @@ describe('each block of a page both changed', () => {
       '- a\n\nEnd\n',
       '- a\n- mine\n\nEnd\n',
       '- a more\n\ngiven\n\nEnd\n',
-      '- a more\n- mine\n\ngiven\n\nEnd\n',
+      '- a more\n\n* a\n* mine\n\ngiven\n\nEnd\n',
+    ],
+    [
+      'words in the last item, one taken out and one written',
+      '1. a\n2. b\n3. c\n',
+      '1. b\n2. mine\n3. c\n',
+      '1. a\n2. b\n3. c given\n',
+      '1. a\n2. b\n3. c given\n\n1) b\n2) mine\n3) c\n',
     ],
     [
       'an item taken out, with what was written in it',
       '- a\n- b\n- c\n',
       '- a\n- b\n\n  mine\n- c\n',
       '- a\n- c\n',
-      '- a\n- b\n\n  mine\n- c\n',
+      '- a\n- c\n\n* a\n* b\n\n  mine\n* c\n',
     ],
     [
       'an item, one indented and emptied before it',
       '1. one\n2. two\n   - x\n',
       '1. one\n   1. two\n      - x\n2.\n',
       '1. one\n2. two\n   - x\n3. given\n',
-      '1. one\n   1. two\n      - x\n2.\n3. given\n',
+      '1. one\n2. two\n   - x\n3. given\n\n1) one\n   1. two\n      - x\n2)\n',
     ],
     [
       'more in an item’s quote, and before it',
       '- Step one\n\n  > q\n\nEnd\n',
       '- Step\n\n  > q\n  >\n  > mine\n\nEnd\n',
       '- Step one more\n\n  > q\n  >\n  > given\n\nEnd\n',
-      '- Step one more\n\n  > q\n  >\n  > mine\n  >\n  > given\n\nEnd\n',
+      '- Step one more\n\n  > q\n  >\n  > given\n\n* Step\n\n  > q\n  >\n  > mine\n\nEnd\n',
     ],
     [
       'more in an item’s quote, others after it',
       '- one\n- two\n  > said\n- three\n- four\n',
       '- one\n- two\n  > said\n  >\n  > mine\n- three\n- four\n',
       '- one\n- two\n  > said\n  >\n  > given\n- three\n- four\n',
-      '- one\n- two\n  > said\n  >\n  > mine\n  >\n  > given\n- three\n- four\n',
+      '- one\n- two\n  > said\n  >\n  > given\n- three\n- four\n\n* one\n* two\n  > said\n  >\n  > mine\n* three\n* four\n',
     ],
     [
       'a paragraph before it, and a word put right',
@@ -465,7 +501,7 @@ describe('each block of a page both changed', () => {
       '[^1]: See the old report\n',
       '[^1]: See the old report\n\n    mine\n',
       '[^1]: Read chapter two\n',
-      '[^1]: Read chapter two\n\n    mine\n',
+      '[^1]: Read chapter two\n\n[^1]: See the old report\n\n    mine\n',
     ],
   ])('is in what it was, given %s', (_what, shown, written, given, page) => {
     expect(merged(shown, written, given)).toBe(page);
@@ -478,14 +514,14 @@ describe('each block of a page both changed', () => {
       '- Email Ann about it\n',
       '- Email Ann about it\n  - mine\n',
       '- Email Bob\n- Email Ann today about it\n',
-      '- Email Bob\n- Email Ann today about it\n  - mine\n',
+      '- Email Bob\n- Email Ann today about it\n\n* Email Ann about it\n  - mine\n',
     ],
     [
       'under the step it was, now of another number',
       '- Step 2 paint\n- Step 3 dry\n',
       '- Step 2 paint\n  - mine\n- Step 3 dry\n',
       '- Step 2 dig\n- Step 3 paint\n- Step 4 dry\n',
-      '- Step 2 dig\n- Step 3 paint\n  - mine\n- Step 4 dry\n',
+      '- Step 2 dig\n- Step 3 paint\n- Step 4 dry\n\n* Step 2 paint\n  - mine\n* Step 3 dry\n',
     ],
     [
       'after the paragraph it was, one like it given above',
@@ -499,7 +535,7 @@ describe('each block of a page both changed', () => {
       '- Email Ann about it\n',
       '- Urgent: Email Ann about it\n',
       '- Email Bob\n- Email Ann about it today\n',
-      '- Email Bob\n- Urgent: Email Ann about it today\n',
+      '- Email Bob\n- Email Ann about it today\n\n* Urgent: Email Ann about it\n',
     ],
     ...['## Milk', '- Milk', '> Milk'].map((milk): [string, string, string, string, string] => [
       `where it was, made ${milk}, with others given above`,
@@ -520,28 +556,28 @@ describe('each block of a page both changed', () => {
       '- [ ] Step 2 paint wall\n',
       '- [x] Step 2 paint wall\n',
       '- [ ] Step 1\n- [ ] Step 2 paint the wall\n',
-      '- [ ] Step 1\n- [x] Step 2 paint the wall\n',
+      '- [ ] Step 1\n- [ ] Step 2 paint the wall\n\n* [x] Step 2 paint wall\n',
     ],
     [
       'on no other task',
       '- [ ] Buy milk\n',
       '- [x] Buy milk\n',
       '- [ ] Pay rent\n',
-      '- [ ] Pay rent\n- [x] Buy milk\n',
+      '- [ ] Pay rent\n\n* [x] Buy milk\n',
     ],
     [
       'after the paragraph a footnote had, one given before that',
       '[^1]: See the report\n',
       '[^1]: See the report\n\n    mine\n',
       '[^1]: First, read this\n\n    See the report\n',
-      '[^1]: First, read this\n\n    See the report\n\n    mine\n',
+      '[^1]: First, read this\n\n    See the report\n\n[^1]: See the report\n\n    mine\n',
     ],
     [
       'either side of an item, others given in its place',
       '- Buy milk\n',
       '- Pay rent\n- Buy milk\n- Call Ann\n',
       '- Get oat drink\n- Post letter\n',
-      '- Pay rent\n- Get oat drink\n- Call Ann\n- Post letter\n',
+      '- Get oat drink\n- Post letter\n\n* Pay rent\n* Buy milk\n* Call Ann\n',
     ],
     [
       'on in the word it was, much given after it',
@@ -569,7 +605,7 @@ describe('each block of a page both changed', () => {
       '- a\n-\n',
       '- a\n- mine\n',
       '- a\n- given\n',
-      '- a\n- given\n- mine\n',
+      '- a\n- given\n\n* a\n* mine\n',
     ],
   ])('keeps what is written %s', (_where, shown, written, given, page) => {
     expect(merged(shown, written, given)).toBe(page);
@@ -579,14 +615,9 @@ describe('each block of a page both changed', () => {
     ['', false],
     [', whose blocks say much the same', true],
   ])('stays in the item, quote, footnote or table it was in%s', (_what, much) => {
-    const odd = { twice: 0, apart: 0 };
     for (let seed = 1; seed <= 1_500; seed++) {
-      const found = wrongAt(seed, much, (how) => odd[how]++);
+      const found = wrongAt(seed, much);
       expect(found?.wrong, `seed ${seed}${found?.said}`).toBeUndefined();
     }
-    // Both versions of what can't go together are kept, and what it's in goes
-    // before what it's between, but that's seldom.
-    expect(odd.twice).toBeLessThan(1_500 * 0.08);
-    expect(odd.apart).toBeLessThan(1_500 * 0.01);
   });
 });

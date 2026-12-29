@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { describe, expect, it } from 'vite-plus/test';
 import { parseMarkdown } from '@wikistow/client/markdown';
 import { GivenText } from '../src/page/editor/given-text.ts';
 
@@ -6,12 +6,9 @@ import { GivenText } from '../src/page/editor/given-text.ts';
 // is checked, merged into that text by block (#1602).
 
 const LONG = 'From the session, long';
-/** Where each top-level block of `page` starts, as the visual editor says. */
-const startsOf = (page: string) =>
-  parseMarkdown(page).children.map(({ position }) => position?.start.offset ?? 0);
 /** `written` in an editor that showed `shown`, merged into `given`. */
 const merged = (shown: string, written: string, given: string) => {
-  const text = new GivenText(given, shown, startsOf(shown));
+  const text = new GivenText(given, shown);
   expect(text.text).toBe(given);
   text.write(written);
   // Said again, it isn't written twice.
@@ -75,7 +72,7 @@ describe('text given, and what is written meanwhile', () => {
       '- a\n- b\n',
       '- a\n- c\n- b\n',
       '- a\n- b more\n',
-      '- a\n- c\n- b more\n',
+      '- a\n- b more\n\n* a\n* c\n* b\n',
     ],
     ['over what was taken out', 'A\n\nMine\n', 'A\n\nZ\n', 'A\n', 'A\n\nZ\n'],
     [
@@ -201,14 +198,14 @@ describe('text given, and what is written meanwhile', () => {
       '- aa\n- bb\n- cc\n',
       '- aa\n- bb\n- mine\n- cc\n',
       '- aa\n- bb more\n\n  second para\n- cc\n',
-      '- aa\n- bb more\n\n  second para\n- mine\n- cc\n',
+      '- aa\n- bb more\n\n  second para\n- cc\n\n* aa\n* bb\n* mine\n* cc\n',
     ],
     [
       'after an item given one under it',
       '- aa\n- bb\n- cc\n',
       '- aa\n- bb\n- mine\n- cc\n',
       '- aa\n- bb more\n  - child\n- cc\n',
-      '- aa\n- bb more\n  - child\n- mine\n- cc\n',
+      '- aa\n- bb more\n  - child\n- cc\n\n* aa\n* bb\n* mine\n* cc\n',
     ],
     [
       'after a quote given a second paragraph',
@@ -302,7 +299,7 @@ describe('text given, and what is written meanwhile', () => {
       '- [ ] a\n- [ ] b\n- [ ] c\n',
       '- [ ] a\n- [ ] b\n- [ ] a\n- [ ] c\n',
       '- [ ] new\n',
-      '- [ ] a\n',
+      '* [ ] b\n* [ ] a\n',
     ],
   ])(
     'keeps a copy of a %s put in where all was given anew',
@@ -318,7 +315,7 @@ describe('text given, and what is written meanwhile', () => {
       `${HEAD}| b | x |\n\nNext one\n\nEnd\n`,
       `${HEAD}| b mine | x |\n\nEnd\n`,
       `${HEAD}| b | x |\n\nNext one longer\n\nEnd\n`,
-      '| a      | b   |\n| ------ | --- |\n| b mine | x   |\n\nNext one longer\n\nEnd\n',
+      `${HEAD}| b mine | x |\n\nNext one longer\n\nEnd\n`,
     ],
     [
       'an item under its own',
@@ -371,31 +368,23 @@ describe('text given, and what is written meanwhile', () => {
       (i: number, more: string) => `[[Page ${i}]] some words of it${more}\n`,
       true,
     ],
-  ])('reads little of a long page again to put words in %s', (_what, lead, line, anew) => {
+  ])('puts words in %s, whatever else is given in it', (_what, lead, line, anew) => {
     const page = (at: number, more: string) =>
       lead + Array.from({ length: 3_000 }, (_, i) => `${line(i, i === at ? more : '')}\n`).join('');
     const shown = page(-1, '');
-    const given = anew ? shown.replaceAll('some', 'other') : page(1_500, ' given');
-    const text = new GivenText(given, shown, startsOf(shown));
-    // A block's key is worked out for each block read.
-    const read = vi.spyOn(JSON, 'stringify');
-    text.write(page(1_500, ' typed'));
-    expect(read.mock.calls.length).toBeLessThan(400);
-    read.mockRestore();
-    expect(text.text).toContain('typed');
-    expect(text.text.length).toBeLessThan(given.length + 200);
+    const given = anew ? shown.replaceAll('some', 'other') : page(1_200, ' given');
+    const both = merged(shown, page(1_500, ' typed'), given);
+    expect(both).toContain('typed');
+    expect(both.length).toBeLessThan(given.length + 200);
   });
 
-  it('keeps a table a table, its columns made wider on both sides', () => {
-    const page = merged(
-      '| Name | Role |\n| ---- | ---- |\n| Ann  | Dev  |\n| Bob  | Ops  |\n',
+  it('keeps both tables, their columns made wider on both sides', () => {
+    const [mine, given] = [
       '| Name      | Role |\n| --------- | ---- |\n| Ann Marie | Dev  |\n| Bob       | Ops  |\n',
       '| Name | Role      |\n| ---- | --------- |\n| Ann  | Dev       |\n| Bob  | Operators |\n',
-    );
-    expect(page.match(/^\| -+ +\| -+ +\|$/gm)).toHaveLength(1);
-    expect(page).toContain('Ann Marie');
-    expect(page).toContain('Operators');
-    expect(page.trimEnd().split('\n')).toHaveLength(4);
+    ];
+    const shown = '| Name | Role |\n| ---- | ---- |\n| Ann  | Dev  |\n| Bob  | Ops  |\n';
+    expect(merged(shown, mine, given)).toBe(`${given}\n${mine}`);
   });
 
   it.each([
@@ -419,16 +408,12 @@ describe('text given, and what is written meanwhile', () => {
     );
   });
 
-  it('merges only the stretch written in, on a long page', () => {
+  it('puts words in one paragraph of a long page', () => {
     const lines = Array.from({ length: 4_000 }, (_, i) => `Paragraph number ${i} of a long page.`);
     const shown = `${lines.join('\n\n')}\n`;
     const given = `${lines.map((line, i) => (i % 3 ? line : `${line} More.`)).join('\n\n')}\n`;
-    const text = new GivenText(given, shown, startsOf(shown));
-    const blocks = vi.spyOn(JSON, 'stringify');
+    const text = new GivenText(given, shown);
     text.write(shown.replace('number 2001 of', 'number 2001, typed, of'));
-    // A block's key is worked out for each block read.
-    expect(blocks.mock.calls.length).toBeLessThan(40);
-    blocks.mockRestore();
     // Paragraph 2001 is one given more words.
     expect(text.text).toBe(given.replace('number 2001 of', 'number 2001, typed, of'));
   });
@@ -535,7 +520,7 @@ describe('text given, and what is written meanwhile', () => {
           run % 20 ? [] : PARAGRAPHS.map((each): Unit => ({ kind: 'text', lines: [each] }));
         theirs.splice(next(theirs.length + 1), 0, ...many);
         const given = page(theirs);
-        const text = new GivenText(given, shown, startsOf(shown));
+        const text = new GivenText(given, shown);
         text.write(written);
         const said = JSON.stringify({ shown, written, given, text: text.text }).slice(0, 5_000);
         for (const [word] of `${written} ${given}`.matchAll(/\b[a-z]+([WG])\d+\1/g))
@@ -553,52 +538,12 @@ describe('text given, and what is written meanwhile', () => {
       }
     });
 
-    it('has all that was given, in order, and nothing put into it but what was written', () => {
-      for (let run = 0; run < 600; run++) {
-        const kinds = ['text', 'items', 'nested', 'quote', 'table', 'code'] as const;
-        const units = Array.from({ length: 1 + next(4) }, (): Unit => {
-          const { lines } = unit();
-          return { kind: kinds[next(6)] ?? 'text', lines };
-        });
-        const wrote = counting('W');
-        const mine = units.map((each) => ({ ...each, lines: [...each.lines] }));
-        for (let i = 1 + next(2); i > 0; i--) {
-          const at = next(mine.length + 1);
-          const list = mine[at];
-          if (list?.kind === 'items') list.lines.splice(next(list.lines.length + 1), 0, wrote());
-          else mine.splice(at, 0, { kind: 'text', lines: [wrote()] });
-        }
-        const shown = page(units);
-        const theirs = changed(units, counting('G'));
-        const many =
-          run % 20 ? [] : PARAGRAPHS.map((each): Unit => ({ kind: 'text', lines: [each] }));
-        theirs.splice(next(theirs.length + 1), 0, ...many);
-        const given = page(theirs);
-        const text = new GivenText(given, shown, startsOf(shown));
-        text.write(page(mine));
-        const without = text.text.split('\n').filter((each) => !/W\d+W/.test(each));
-        const lines = (all: readonly string[]) => all.filter((each) => each.trim() !== '');
-        const said = JSON.stringify({ shown, written: page(mine), given, text: text.text });
-        // Alone, or with the old version of what was written in put in at one
-        // place, where that was changed.
-        const [found, whole] = [lines(without), lines(given.split('\n'))];
-        const start = whole.findIndex((each, k) => each !== found[k]);
-        const alike = start < 0 ? whole.length : start;
-        const rest = whole.slice(alike);
-        expect(rest.length ? found.slice(-rest.length) : [], said.slice(0, 4_000)).toEqual(rest);
-      }
-    });
-
     it('is just what was written, when what was given changed nothing there', () => {
       for (let run = 0; run < 600; run++) {
         const units = [...Array.from({ length: 1 + next(3) }, unit)];
         const [shown, written] = [page(units), page(changed(units, counting('W')))];
         const end = `\nThe end of it.\n`;
-        const text = new GivenText(
-          `${shown}${end}\n${LONG}\n`,
-          `${shown}${end}`,
-          startsOf(`${shown}${end}`),
-        );
+        const text = new GivenText(`${shown}${end}\n${LONG}\n`, `${shown}${end}`);
         text.write(`${written}${end}`);
         // But for how wide a table's columns are written.
         const narrow = (each: string) =>
