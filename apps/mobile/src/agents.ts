@@ -4,7 +4,7 @@
 // themselves are the client's (`@wikistow/client/agent-model`,
 // `agentOperations`); this says them in the phone's words. Pure, so it
 // runs in Node's tests.
-import type { agentOperations, CryptoError } from '@wikistow/client';
+import type { agentOperations, ClientContext, CryptoError } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { GROUP_ORDINALS } from '@wikistow/client/agent-model';
 import type { Access } from '@wikistow/client/sharing-model';
@@ -28,6 +28,8 @@ export type AgentsLibrary = {
   leaveAgentGroup: typeof agentOperations.leaveAgentGroup;
   revokeAgent: typeof agentOperations.revokeAgent;
   agentWork: typeof agentOperations.agentWork;
+  /** Take back the assistants this phone left unfinished as it locked or closed (#1419). */
+  removeUnfinishedAgents: (ctx: ClientContext) => Promise<readonly string[]>;
   CryptoError: typeof CryptoError;
 };
 
@@ -92,9 +94,12 @@ export function agentMessage(words: Words, error: unknown, refusals: Refusals): 
 /**
  * The unlock's agent work (`agentOperations.agentWork`), as the web's
  * owner-work note keeps it: what it counted, or how it failed, and whether
- * that was `early`, after the owner work had failed.
+ * that was `early`, after the owner work had failed. `unfinished` names the
+ * assistants taken back first, as the app locked or closed while adding them.
  */
-export type AgentWork = { failed: unknown; early?: boolean } | agentOperations.AgentWork;
+export type AgentWork = ({ failed: unknown; early?: boolean } | agentOperations.AgentWork) & {
+  unfinished?: readonly string[];
+};
 
 /**
  * Whether the unlock's agent work may start, as the web's `useAgentWork`:

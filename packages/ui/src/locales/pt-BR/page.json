@@ -214,6 +214,7 @@
       "nowhereOffline": "Offline, não há nenhum lugar aqui para onde você possa movê-lo sem mudar quem pode lê-lo.",
       "nowhereShared": "Não há nenhum lugar aqui para onde você possa movê-lo. Dentro de uma pasta compartilhada, você só pode mover itens dentro dessa pasta; um proprietário do espaço pode movê-los para qualquer lugar.",
       "nowhereToMake": "Não há nenhum lugar aqui onde você possa criar páginas. Escolha outro espaço.",
+      "nowhereToPut": "Não há nenhum lugar neste espaço onde você possa criar páginas, então ela não pode ser movida.",
       "offline": "Offline, ele só é movido para onde as mesmas pessoas podem lê-lo."
     },
     "loadFailed": {

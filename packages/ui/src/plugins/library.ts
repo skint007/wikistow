@@ -8,7 +8,12 @@ import { pluginRoutes, type PluginUploadFile } from '@wikistow/contracts';
 import { checkPlugin, noManifest } from '@wikistow/plugin-sdk/files';
 import { MANIFEST_FILE, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { libraryRequest as requestFor, offStill } from '@wikistow/client/plugin-manage';
-import { OtherFiles, uploadVersion } from '@wikistow/client/workshop';
+import {
+  OtherFiles,
+  OtherVisibility,
+  uploadVersion,
+  type ShownVisibility,
+} from '@wikistow/client/workshop';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
@@ -161,9 +166,8 @@ export async function readUpload(files: readonly PluginUploadFile[]): Promise<Pl
 }
 
 /**
- * Upload `upload` to the library as a version of its ID, as `visibility`
- * if given (a new ID is otherwise Shared, an existing one stays as it is),
- * then install it for the person (ADR 0004) through `store`: approved,
+ * Upload `upload` to the library as a version of its ID, seen by whom the
+ * person was `shown` (`uploadVersion`), then install it for the person (ADR 0004) through `store`: approved,
  * or for an ID they installed approved in place of the older hash.
  * Nothing is approved unless the server answers the hash computed here,
  * which the person was shown.
@@ -171,15 +175,21 @@ export async function readUpload(files: readonly PluginUploadFile[]): Promise<Pl
 export async function uploadAndInstall(
   store: PluginStore<LibraryRequest>,
   { files, manifest, hash }: PluginUpload,
-  visibility?: pluginRoutes.PluginVisibility,
+  shown: ShownVisibility,
 ) {
   // Before it is shared, as it couldn't be installed (`approve`).
   openToInstall();
   let version: Awaited<ReturnType<typeof uploadVersion>>;
   try {
-    version = await uploadVersion(api, { files, hash }, visibility);
+    version = await uploadVersion(api, { pluginId: manifest.id, files, hash }, shown);
   } catch (error) {
     if (error instanceof OtherFiles) throw new Error(said('otherFiles'));
+    if (error instanceof OtherVisibility) {
+      const who = i18n.t(error.visibility === 'private' ? 'upload.onlyMe' : 'upload.shared', {
+        ns: 'plugins',
+      });
+      throw new Error(said('otherVisibility', { who }));
+    }
     throw error;
   }
   await store.approve(libraryRequest({ manifest, hash }));

@@ -57,6 +57,7 @@ export {
   type AccountSettingsNow,
   type SessionSettings,
 } from './operations/account-settings.ts';
+export type { Lost } from './kept-lost.ts';
 export { MAX_RECENT, RecentPage } from './kept-recent.ts';
 export * from './listed-nodes.ts';
 export { recentPages, type SessionRecentPages } from './operations/recent-pages.ts';
@@ -126,6 +127,7 @@ export {
   QueueClosed,
   PublishSending,
   DropsForGood,
+  InsideItself,
   QueueReadFailed,
   type KeptLive,
   type QueuedPage,

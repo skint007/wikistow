@@ -25,6 +25,7 @@ import { emptyProperties, joinPage } from '../properties';
 import { PropertiesEditor, type PropertyKeys } from '../properties-box';
 import type { Findable } from '../find/findable';
 import { useFindTarget } from '../find/find-bar';
+import { holdOf } from './hold';
 import { pastedFiles } from './pasted-files';
 import type { EditorPlace } from './place';
 import { PendingWork } from './pending-work';
@@ -249,6 +250,11 @@ export function PageEditor({
   // In a live session's split, whether the visual side takes no edit, as
   // it can't show the shared text (`cantShow`).
   const liveHeld = useRef(false);
+  const [hold] = useState(() => holdOf(() => given.current !== null || liveHeld.current));
+  const holdLive = (on: boolean) => {
+    liveHeld.current = on;
+    hold.changed();
+  };
   // The live session's body as last drawn, for the handle the session calls, made once.
   const liveNow = useRef(assist.live);
   liveNow.current = assist.live;
@@ -373,19 +379,21 @@ export function PageEditor({
   const holdFor = (text: string) => {
     given.current = text;
     stuck.current = false;
+    hold.changed();
   };
   /** The visual editor has the text given: it takes edits again. */
   const release = () => {
     given.current = null;
     stuck.current = false;
     busy(false);
+    hold.changed();
   };
   const setMode = (next: Shown) => {
     // The editor the page reads is going: text given now is for the next,
     // and a visual editor made next holds nothing back yet.
     if (mainOf(next) !== mainOf(modeNow.current)) {
       surface.current = null;
-      liveHeld.current = false;
+      holdLive(false);
       busy(false);
     }
     if (next !== 'split' && syncing.current) {
@@ -681,7 +689,7 @@ export function PageEditor({
    * seconds, so it's given only text that passed. Meanwhile the page holds
    * `text`: shown at once while it's checked if `atOnce`, or if the visual
    * editor isn't there yet, as when turning to it; else the visual editor
-   * shows what it had, taking no edit (`busy`, `holding`), and files uploaded
+   * shows what it had, taking no edit (`busy`, `hold`), and files uploaded
    * meanwhile go after the text (`onFiles`).
    */
   const give = (text: string, atOnce: boolean) => {
@@ -821,7 +829,7 @@ export function PageEditor({
             ? { kind: 'onHold' }
             : null;
     if (modeNow.current === 'split') {
-      liveHeld.current = true;
+      holdLive(true);
       return setNote(said(true));
     }
     if (modeNow.current !== 'visual') return;
@@ -834,14 +842,14 @@ export function PageEditor({
   };
   const canShow = () => {
     if (!liveHeld.current) return;
-    liveHeld.current = false;
+    holdLive(false);
     if (modeNow.current === 'split') setNote(null);
   };
   // In a session, split's visual side takes the shared text from its
   // binding: the source's text waiting for it is the binding's to take. Out
   // of one, the split takes the source's text as it did.
   useEffect(() => {
-    liveHeld.current = false;
+    holdLive(false);
     const shown = modeNow.current;
     if (!assist.live || (shown !== 'split' && shown !== 'visual')) return;
     if (syncing.current) clearTimeout(syncing.current.timer);
@@ -1178,7 +1186,7 @@ export function PageEditor({
                     assist.live && visualFrom.current !== null ? visualFrom.current : body.current
                   }
                   onUnfaithful={unfaithful}
-                  holding={() => given.current !== null || liveHeld.current}
+                  hold={hold}
                   onCantShow={cantShow}
                   onCanShow={canShow}
                   // Not over the source side's typing on its way to it, made

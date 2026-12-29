@@ -684,13 +684,10 @@ export function Publish({
   const manifest = version.plugin?.manifest;
   if (!manifest || version.hash === null) return null;
   const hash = version.hash;
-  // As the web's `ConfirmUpload`: unknown until the server says, and a
-  // server without the route (from before ADR 0004) has no Only me. The
-  // choice goes only when it changes, so such a server, which refuses the
-  // field, still takes the upload.
-  const known = onlyMe.data ?? (onlyMe.isError ? new Set<string>() : null);
-  const current = known && (known.has(manifest.id) ? 'private' : 'shared');
-  const visibility = choice ?? current ?? 'shared';
+  // As the web's `ConfirmUpload`: Shared until the server says, as on one
+  // without the route (from before ADR 0004). What it has is checked again
+  // as the upload goes (`uploadVersion`).
+  const visibility = choice ?? (onlyMe.data?.has(manifest.id) ? 'private' : 'shared');
   const approved = approvalsOf(ctx).find((each) => each.id === manifest.id);
   const installed = library.data
     ?.find((plugin) => plugin.id === manifest.id)
@@ -713,20 +710,25 @@ export function Publish({
     setNotice(null);
     const ran = await work.run('publish', async () => {
       try {
-        const { uploadVersion, OtherFiles } = await import('@wikistow/client/workshop');
+        const { uploadVersion, OtherFiles, OtherVisibility } =
+          await import('@wikistow/client/workshop');
         const { files } = workshop.versionFiles(version.version);
         try {
           await workshop.oneLargeUpload(() =>
             signedIn(tools, () =>
               uploadVersion(
                 ctx.api,
-                { files, hash },
-                visibility === current ? undefined : visibility,
+                { pluginId: manifest.id, files, hash },
+                { visibility, chosen: choice !== null },
               ),
             ),
           );
         } catch (error) {
           if (error instanceof OtherFiles) throw new Error(w.otherFiles);
+          if (error instanceof OtherVisibility) {
+            const who = error.visibility === 'private' ? w.onlyMe : w.shared;
+            throw new Error(filled(w.otherVisibility, { who }));
+          }
           throw error;
         }
         await signedIn(tools, () => install(ctx, request));

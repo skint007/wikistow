@@ -5,7 +5,9 @@
 // to compare. The person names it and picks its folders, then it is made
 // behind a recent sign-in. If approving fails, the enrollment is turned
 // down, and an agent the server made anyway is revoked; a failure after
-// it, before its keys are kept, revokes it too. Done starts a chat with it.
+// it, before its keys are kept, revokes it too. If the phone locks or the app
+// closes meanwhile, the next unlock takes it back (`PendingOwnerWork`,
+// #1419). Done starts a chat with it.
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useQueryClient } from '@tanstack/react-query';

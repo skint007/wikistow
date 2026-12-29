@@ -214,6 +214,7 @@
       "nowhereOffline": "Frakoblet finnes det ikke noe sted her du kan flytte den uten å endre hvem som kan lese den.",
       "nowhereShared": "Det finnes ikke noe sted her du kan flytte den. I en delt mappe kan du bare flytte ting innenfor den mappen; en eier av området kan flytte dem hvor som helst.",
       "nowhereToMake": "Det finnes ikke noe sted her der du kan lage sider. Velg et annet område.",
+      "nowhereToPut": "Det er ingen steder i dette området der du kan lage sider, så den kan ikke flyttes.",
       "offline": "Frakoblet flyttes den bare dit de samme personene kan lese den."
     },
     "loadFailed": {

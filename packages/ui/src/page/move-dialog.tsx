@@ -228,6 +228,97 @@ export function SpaceMoveDialog({
 }
 
 /**
+ * Where a folder made offline goes that is inside itself (`stoppedInLoop`,
+ * #1547): anywhere in its space the person can make pages, a folder shared
+ * with them too, not the top alone, which someone who holds only that
+ * folder can't write in. The tree doesn't show it, and nothing of it was
+ * sent, so nobody's access changes: it is moved on this device, then sent.
+ */
+export function MoveOutDialog({
+  spaceId,
+  folder,
+  onClose,
+}: {
+  spaceId: SpaceId;
+  folder: { id: FolderId; name: string };
+  onClose: () => void;
+}) {
+  const ctx = useClient();
+  const id = useId();
+  const { t } = useT('page');
+  const load = useQuery(treeQuery(ctx, spaceId));
+  const moving = { ...folder, kind: 'folder' as const };
+  const places = load.data && copyDestinationsIn(load.data, moving);
+  const [picked, setPicked] = useState<FolderId | null | undefined>(undefined);
+  const { busy, error, run } = useAction((caught) => moveMessage(caught, 'folder'));
+  const index =
+    picked === undefined ? 0 : (places?.findIndex((place) => place.parentId === picked) ?? -1);
+  const place = places?.[index];
+  const move = () =>
+    run(async () => {
+      if (!place) return;
+      await moveOnDevice(ctx, spaceId, moving, place.parentId);
+      onClose();
+    });
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent locked={busy}>
+        <DialogHeader>
+          <DialogTitle>
+            <Trans
+              t={t}
+              i18nKey="move.title.move"
+              components={{ name: <Named text={folder.name} /> }}
+            />
+          </DialogTitle>
+          <DialogDescription>{t('move.description.move.folder')}</DialogDescription>
+        </DialogHeader>
+        {!places ? (
+          failedToLoad(load) ? (
+            <LoadFailed message={t('move.loadFailed.folders')} queries={[load]} />
+          ) : (
+            <p className="text-sm text-muted-foreground">{t('move.loading')}</p>
+          )
+        ) : places.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('move.folder.nowhereToPut')}</p>
+        ) : (
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-to`}>{t('move.folder.label')}</Label>
+            <Picker
+              id={`${id}-to`}
+              label={t('move.folder.label')}
+              placeholder={t('move.folder.placeholder')}
+              value={place ? String(index) : null}
+              options={places.map((each, i) => ({
+                value: String(i),
+                label:
+                  each.parentId === null
+                    ? t('move.top', {
+                        space: plainText(nameOf(load.data?.space?.metadata ?? null) ?? ''),
+                      })
+                    : each.path.map(plainText).join(' › '),
+              }))}
+              disabled={busy}
+              onChange={(value) => {
+                const next = places[Number(value)];
+                if (next) setPicked(next.parentId);
+              }}
+            />
+            <ErrorLine error={place ? null : t('move.folder.gone')} />
+          </div>
+        )}
+        <ErrorLine error={error} />
+        <DialogFooter>
+          <Button disabled={busy || !place} onClick={() => void move()}>
+            {t('move.button.move')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
  * Start a drop's move or copy, whose place is already chosen (#376): at
  * once, with a notice and Undo (`useQuietMove`), or, while **Ask before
  * moving** is on, by `open`ing Move to… or Copy to… on that place, for one

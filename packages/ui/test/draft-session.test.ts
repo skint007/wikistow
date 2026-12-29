@@ -496,7 +496,7 @@ describe('a draft session', () => {
     /** A view that shows the page's change at `shown`, or, with none, the draft before it. */
     function opening(shown: number | null, text = 'As it landed.') {
       const s = session();
-      s.ports.shown = () => shown;
+      s.ports.showed = ({ version }) => (shown !== null && version <= shown ? 'held' : 'none');
       s.ports.landedDraft = async () => ({ payload: opened(text), region: OWNER_REGION });
       return s;
     }
@@ -579,6 +579,29 @@ describe('a draft session', () => {
       landing.resolve();
       await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
       expect(s.surface.text).toBe('Mine, kept here.');
+    });
+
+    it('meets it as a conflict once a save on its way is answered, though it was opened first (#1784)', async () => {
+      const s = opening(null);
+      const stored = Promise.withResolvers<void>();
+      const save = s.ports.saveDraft.bind(s.ports);
+      // Into this device's queue: on its base, as typed.
+      s.ports.saveDraft = async (input) => {
+        await stored.promise;
+        return { ...(await save(input)), revisionId: input.basedOn };
+      };
+      type(s, 'Mine, kept here.');
+      const saving = s.draft.flush();
+      await turns();
+      s.draft.own(sent, R0);
+      s.draft.landed(sent, 5, 1);
+      await turns();
+      expect(s.surface.text).toBe('Mine, kept here.');
+      stored.resolve();
+      await saving;
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      expect(s.surface.text).toBe('Mine, kept here.');
+      expect(await s.draft.mergeVersions()).toMatchObject({ base: R0, theirs: sent });
     });
 
     it('shows it in a view whose cover was changed and saved before', async () => {
@@ -704,7 +727,7 @@ describe('a draft session', () => {
           return placedWikilinks(markdown);
         },
       );
-      s.ports.shown = () => null;
+      s.ports.showed = () => 'none';
       s.ports.landedDraft = async () => ({
         payload: opened('[[Work]]', { work: 'p-work', old: 'p-home' }),
         region: OWNER_REGION,
@@ -764,6 +787,7 @@ describe('a draft session', () => {
           kind: 'draft',
           revisionId: RevisionId.parse('r-theirs'),
           region: OWNER_REGION,
+          payload: theirs,
           links: pageMerge.linksChosen(base, theirs),
         },
         merged.payload,

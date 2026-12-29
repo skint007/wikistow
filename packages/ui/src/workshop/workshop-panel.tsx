@@ -238,6 +238,8 @@ function ClearConversation({
     setError(null);
     try {
       await chat.clear();
+      // Another conversation may have started meanwhile, or this one ended: it stays so.
+      if (chatStore.get().chat !== chat) return;
       openWorkshop(chat.workshop.draftId, chat.workshop.sharedBy);
     } catch (failure) {
       setError(errorMessage(failure));

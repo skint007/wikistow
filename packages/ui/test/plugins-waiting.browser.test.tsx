@@ -117,7 +117,9 @@ it('runs none on the desktop, and lets go of nothing, till the session is confir
   const sent = vi.fn(async () => Response.json({}));
   vi.stubGlobal('fetch', sent);
   const upload = { files: [], manifest: manifestOf('tally'), hash: hashOf('d') };
-  await expect(uploadAndInstall(store, upload)).rejects.toThrow('Plugins from the library wait');
+  await expect(
+    uploadAndInstall(store, upload, { visibility: 'shared', chosen: false }),
+  ).rejects.toThrow('Plugins from the library wait');
   expect(sent).not.toHaveBeenCalled();
 
   // Turned off elsewhere since: `tally`. Installed since, and off here: `shelf`.

@@ -349,6 +349,7 @@
     "tooManyFiles_other": "Et programtillegg har høyst {{count}} filer.",
     "tooLarge": "Et programtillegg er høyst {{size}}.",
     "otherFiles": "Serveren svarte med andre filer, så programtillegget ble ikke installert.",
+    "otherVisibility": "På serveren er dette programtillegget satt til «{{who}}», som ikke er det som ble vist her, så ingenting ble lastet opp. Sjekk hvem som ser det, og prøv igjen.",
     "locked": "Lås opp hvelvet først.",
     "gone": "Versjonen du installerte, er ikke lenger i biblioteket.",
     "badPath": "{{name}} kan ikke lastes opp: fil- og mappenavn i et programtillegg i biblioteket bruker bare bokstaver, sifre, _, . og -.",

@@ -9,7 +9,8 @@ import {
   type PropertyValue,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { pluginDraftRoutes, type pluginRoutes, type WorkshopVersion } from '@wikistow/contracts';
+import type { ShownVisibility } from '@wikistow/client/workshop';
+import { pluginDraftRoutes, type WorkshopVersion } from '@wikistow/contracts';
 import { PluginError, type AppViewProps } from '@wikistow/plugin-sdk';
 import { MANIFEST_FILE } from '@wikistow/plugin-sdk/manifest';
 import { useQueryClient } from '@tanstack/react-query';
@@ -228,14 +229,11 @@ function Publish({
   const [upload, setUpload] = useState<PluginUpload | null>(null);
   const shown = version.plugin?.manifest;
   if (!shown) return null;
-  const publish = async (
-    chosen: PluginUpload,
-    visibility: pluginRoutes.PluginVisibility | undefined,
-  ) => {
+  const publish = async (chosen: PluginUpload, seen: ShownVisibility) => {
     const { manifest } = chosen;
     onNotice(null);
     try {
-      await workshop.oneLargeUpload(() => uploadAndInstall(pluginStore, chosen, visibility));
+      await workshop.oneLargeUpload(() => uploadAndInstall(pluginStore, chosen, seen));
       onNotice({
         text: t('preview.published', { name: manifest.name, version: manifest.version }),
         failed: false,

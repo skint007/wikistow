@@ -1,7 +1,7 @@
 // The page chat as the web and the phone share it (#1274): proposals wait
 // for the person, an approved edit merges only while a place shows
 // Merge…, and Stop, Reject and revoking say what became of each.
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import {
   createAiSession,
@@ -458,6 +458,68 @@ describe('the page chat', () => {
       ['call_0', 'dropped'],
     ]);
     expect(new Set(chat.state().proposals.map((item) => item.step)).size).toBe(2);
+  });
+
+  it('drops an approved edit that Stop cancels, once its step was cut short (#1426)', async () => {
+    const callOf = (id: string) => ({
+      type: 'tool-call' as const,
+      call: { id, name: 'test_tool', input: {} },
+    });
+    // One edit overlaps, and is in Merge… at Stop; the other waits on its own save first.
+    for (const waits of ['merge', 'save'] as const) {
+      let release!: () => void;
+      const slow = new Promise<void>((resolve) => (release = resolve));
+      let saved!: () => void;
+      const saving = new Promise<void>((resolve) => (saved = resolve));
+      const { chat, tool, raw } = await chatWith({
+        stream: [[callOf('call_0'), callOf('call_1'), { type: 'finish', reason: 'tool-calls' }]],
+        applied: async (merge) =>
+          (await merge?.({} as never)) ? never() : { status: 'cancelled' },
+      });
+      chat.holdMerges();
+      let calls = 0;
+      tool(async (signal) => {
+        if (++calls === 2) await slow;
+        return String(raw(edit(), signal));
+      });
+      const sending = chat.send('Edit it', null, HOST);
+      await vi.waitFor(() => expect(calls).toBe(2));
+      const approving = chat.approve([1], async () => {
+        if (waits === 'save') await saving;
+        return null;
+      });
+      if (waits === 'merge') await vi.waitFor(() => expect(chat.state().merging).not.toBeNull());
+      chat.stop();
+      release();
+      saved();
+      await Promise.all([sending, approving]);
+      // The model was told its call was stopped, so nothing waits that it doesn't know of.
+      expect(chat.state().proposals.map((item) => item.state)).toEqual(['dropped']);
+    }
+  });
+
+  it('keeps an approved edit that Stop cancels, once the model heard of it', async () => {
+    const { chat, tool, raw } = await chatWith({
+      stream: [
+        [
+          { type: 'tool-call', call: { id: 'call_0', name: 'test_tool', input: {} } },
+          { type: 'finish', reason: 'tool-calls' },
+        ],
+        [
+          { type: 'text', text: 'Proposed.' },
+          { type: 'finish', reason: 'stop' },
+        ],
+      ],
+      applied: async (merge) => ((await merge?.({} as never)) ? never() : { status: 'cancelled' }),
+    });
+    chat.holdMerges();
+    tool(async (signal) => String(raw(edit(), signal)));
+    await chat.send('Edit it', null, HOST);
+    await chat.approve([1], async () => {
+      chat.stop();
+      return null;
+    });
+    expect(chat.state().proposals.map((item) => item.state)).toEqual(['pending']);
   });
 
   it('refuses a proposal from a call that has already answered', async () => {

@@ -214,6 +214,7 @@
       "nowhereOffline": "Hors ligne, il n’y a aucun endroit ici où vous pouvez le déplacer sans changer qui peut le lire.",
       "nowhereShared": "Il n’y a aucun endroit ici où vous pouvez le déplacer. Dans un dossier partagé, vous ne pouvez déplacer des éléments qu’à l’intérieur de ce dossier ; un propriétaire de l’espace peut les déplacer n’importe où.",
       "nowhereToMake": "Il n’y a aucun endroit ici où vous pouvez créer des pages. Choisissez un autre espace.",
+      "nowhereToPut": "Il n’y a aucun endroit dans cet espace où vous pouvez créer des pages, il ne peut donc pas être déplacé.",
       "offline": "Hors ligne, il n’est déplacé que là où les mêmes personnes peuvent le lire."
     },
     "loadFailed": {

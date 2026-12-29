@@ -1,6 +1,6 @@
 import { useNavigation, type NavigationProp, type ParamListBase } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
-import type { queueOperations, spaceOperations } from '@wikistow/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Lost, queueOperations, spaceOperations } from '@wikistow/client';
 import {
   useCallback,
   useEffect,
@@ -13,18 +13,37 @@ import {
 import { Alert, Modal, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { DEFAULT_LOOK, storedImage, storedSymbol } from '../looks';
-import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
+import {
+  changeRows,
+  lostText,
+  pageFailureText,
+  type ChangeRow,
+  type Choice,
+} from '../offline-changes';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { editorOpen } from '../unsaved';
-import { waitingQuery } from '../waiting-reads';
+import { lostQuery, waitingQuery } from '../waiting-reads';
+import { stoppedFolders } from '../manage';
+import { copyDestinations } from '../moves';
 import { filled, type Words } from '../words';
 import { FolderTile } from './LookScreens';
-import { Button } from './parts';
-import { live, servedTreeOptions, shownData, useSignedOutWith, type PagesTools } from './PagesTab';
+import { Choices } from './move-parts';
+import { placeText } from './MoveScreen';
+import { moveFailureText } from './node-actions';
+import { Button, Problem } from './parts';
+import {
+  live,
+  servedTreeOptions,
+  shownData,
+  treeOptions,
+  useSignedOutWith,
+  type PagesTools,
+} from './PagesTab';
 
 type QueueEntry = queueOperations.QueueEntry;
 type QueuedPage = queueOperations.QueuedPage;
+type QueuedFolder = queueOperations.QueuedFolder;
 type QueuedRename = queueOperations.QueuedRename;
 type LoadedMetadata = spaceOperations.LoadedMetadata;
 
@@ -303,6 +322,7 @@ function HeldChanges({
 }
 
 const NO_ENTRIES: QueueEntry[] = [];
+const NO_LOST: Lost[] = [];
 
 /**
  * The changes made on this phone that wait to be sent, under You, as the
@@ -313,7 +333,8 @@ const NO_ENTRIES: QueueEntry[] = [];
  * and **Discard**, or **OK** where nothing is left to save; for a page,
  * **Copy text**, **Save as a new page in my space** where its page is
  * gone, and **Open the draft** where someone else saved it first; for a
- * rename someone else changed meanwhile, which stays. One still waiting may be on its way, so it isn't dropped; one waiting behind a
+ * rename someone else changed meanwhile, which stays; for a folder made
+ * here that is inside itself, **Move to…** (#1547). One still waiting may be on its way, so it isn't dropped; one waiting behind a
  * folder made here that stopped says so. Reached whatever became of the
  * page, as when it was deleted or this person lost access to it while
  * offline: the phone holds the only copy, and only here can it be kept or
@@ -327,14 +348,17 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
   // The list the tab's badge counts, read again with each of the queue's
   // events (`useSending`), and until it can be read.
   const { data: entries = NO_ENTRIES } = useQuery(waitingQuery(ctx));
+  const { data: lost = NO_LOST } = useQuery(lostQuery(ctx));
+  const queries = useQueryClient();
   const [confirm, ask] = useConfirm(words);
+  const [movingOut, setMovingOut] = useState<QueuedFolder | null>(null);
   const rows = useMemo(
     () => changeRows(library.offlineChanges, words, entries),
     [library, words, entries],
   );
   if (ctx.heldChanges) return <HeldChanges held={ctx.heldChanges} words={words} />;
   // A question still open stays, its list gone or not, until answered.
-  if (!queue || rows.length === 0) return confirm;
+  if (!queue || (rows.length === 0 && lost.length === 0)) return confirm;
   const key = (entry: QueueEntry) => ({ kind: entry.kind, id: entry.id });
   const dropped = (work: Promise<unknown>) =>
     void work.catch(() => Alert.alert(words.edit.notSaved));
@@ -399,6 +423,8 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
           },
           initial: false,
         });
+      case 'moveOut':
+        return entry.kind === 'folder' ? setMovingOut(entry) : undefined;
       case 'discard':
         return void discard(entry);
       case 'ok':
@@ -412,7 +438,41 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
   return (
     <View style={styles.card} testID="changes-here">
       {confirm}
+      {movingOut && (
+        <MoveOut
+          tools={tools}
+          folder={movingOut}
+          entries={entries}
+          onClose={() => setMovingOut(null)}
+        />
+      )}
       <Text style={styles.label}>{words.edit.changesHere}</Text>
+      {/* What this phone went on without, as it couldn't be read for good (#1613), first. */}
+      {lost.length > 0 && (
+        <View style={styles.change} testID="changes-lost">
+          <Text style={styles.title}>{words.offlineChanges.lostTitle}</Text>
+          {lost.map((each) => (
+            <Text key={each.item} style={styles.stopped}>
+              {lostText(library.offlineChanges, words, each)}
+            </Text>
+          ))}
+          <Text style={styles.detail}>{words.offlineChanges.lostHow}</Text>
+          <View style={styles.actions}>
+            <Button
+              testID="changes-lost-ok"
+              label={words.offlineChanges.ok}
+              quiet
+              onPress={() =>
+                dropped(
+                  queue
+                    .dismissLost(lost)
+                    .then(() => queries.invalidateQueries({ queryKey: lostQuery(ctx).queryKey })),
+                )
+              }
+            />
+          </View>
+        </View>
+      )}
       {rows.map((row) => (
         <View key={row.key} style={styles.change} testID={`change-${row.entry.id}`}>
           <Text style={styles.title}>{row.name}</Text>
@@ -459,6 +519,8 @@ function choiceLabel(words: Words, choice: Choice): string {
       return words.edit.copyText;
     case 'openDraft':
       return words.folderTable.openDraft;
+    case 'moveOut':
+      return words.manage.move;
     case 'discard':
       return words.edit.discard;
     case 'ok':
@@ -542,6 +604,101 @@ function RenameChoice({
         onPress={() => choose(onTheirs)}
       />
     </View>
+  );
+}
+
+/**
+ * Where a folder made here goes that is inside itself (#1547), as the web's
+ * `MoveOutDialog`: anywhere in its space the person can make pages, a folder
+ * shared with them too. No tree shows it, so it isn't moved from there. Asked
+ * in the screen, as `useConfirm`'s questions are, so it goes with it at Lock.
+ */
+function MoveOut({
+  tools,
+  folder,
+  entries,
+  onClose,
+}: {
+  tools: PagesTools;
+  folder: QueuedFolder;
+  entries: readonly QueueEntry[];
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  const { words, ctx } = tools;
+  const query = useQuery(treeOptions(tools, folder.spaceId));
+  useSignedOutWith(query, tools.signedOut);
+  const tree = shownData(query);
+  const places = useMemo(
+    // Into a folder made here too, unless that stopped, or is in one that did.
+    () => tree && copyDestinations(tree, stoppedFolders(entries), () => 'none'),
+    [tree, entries],
+  );
+  const [picked, setPicked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const place = places?.find((each) => (each.parentId ?? '') === picked);
+  const spaceName =
+    tree?.space?.metadata?.opened.kind === 'current'
+      ? tree.space.metadata.opened.metadata.name
+      : null;
+  const go = async () => {
+    if (!place || busy) return;
+    setBusy(true);
+    try {
+      await ctx.keptContent?.queue.move({
+        spaceId: folder.spaceId,
+        id: folder.id,
+        node: 'folder',
+        name: folder.metadata.name,
+        parentId: place.parentId,
+      });
+      onClose();
+    } catch (error) {
+      setBusy(false);
+      setFailed(moveFailureText(tools, error, 'folder') ?? words.edit.notSaved);
+    }
+  };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <View style={styles.sheet} testID="move-out">
+          <ScrollView style={styles.sheetText} contentContainerStyle={styles.sheetLines}>
+            <Text style={styles.sheetTitle}>
+              {filled(words.moves.titleMove, { name: isolated(shown(folder.metadata.name)) })}
+            </Text>
+            {!places ? (
+              <Text style={styles.detail}>
+                {query.isError ? words.moves.foldersFailed : words.moves.checking}
+              </Text>
+            ) : places.length === 0 ? (
+              <Text style={styles.detail}>{words.moves.nowhereToPut}</Text>
+            ) : (
+              <Choices
+                choices={places.map((each) => ({
+                  key: each.parentId ?? '',
+                  label: placeText(words, each, spaceName === null ? null : shown(spaceName)),
+                  testID: `move-out-${each.parentId ?? 'top'}`,
+                }))}
+                picked={picked}
+                disabled={busy}
+                onPick={setPicked}
+              />
+            )}
+            {failed && <Problem>{failed}</Problem>}
+          </ScrollView>
+          <View style={styles.actions}>
+            <Button label={words.edit.cancel} quiet onPress={onClose} />
+            <Button
+              testID="move-out-confirm"
+              label={words.moves.buttonMove}
+              disabled={!place || busy}
+              onPress={() => void go()}
+            />
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 

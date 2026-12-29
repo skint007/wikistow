@@ -49,5 +49,11 @@ export const installation = {
      * Missing from servers older than it, which never take it.
      */
     identityRotation: z.boolean().optional(),
+    /**
+     * The server's time as it answered, for what must not go by a device's
+     * clock, which may be wrong by days (`UnreadCount`, #1613). Missing from
+     * servers older than it.
+     */
+    now: z.iso.datetime().optional(),
   }),
 } as const satisfies RouteDef;

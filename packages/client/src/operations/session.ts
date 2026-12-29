@@ -159,7 +159,7 @@ export async function openSession(
   vault: UnlockedVault,
   { kept: file, content }: { kept?: KeptFile; content?: KeptStore } = {},
 ): Promise<ClientContext> {
-  const { installationId, restore } = await api.call(systemRoutes.installation);
+  const { installationId, restore, now } = await api.call(systemRoutes.installation);
   // The vault's retired keys open what was sealed to them (section 4.6).
   openWithRetired(vault.identity, vault.retired);
   const kept =
@@ -171,7 +171,7 @@ export async function openSession(
       ...(content && { store: content }),
     }));
   try {
-    return await sessionFrom(api, vault, { installationId, restore, kept, content });
+    return await sessionFrom(api, vault, { installationId, restore, now, kept, content });
   } catch (error) {
     // A session that never started leaves no marks listening.
     kept?.close();
@@ -185,11 +185,14 @@ async function sessionFrom(
   {
     installationId,
     restore,
+    now,
     kept,
     content,
   }: {
     installationId: InstallationId;
     restore: Parameters<typeof unseenRestore>[0];
+    /** The server's time, unless it is too old to say. */
+    now: string | undefined;
     kept: KeptMarks | undefined;
     content: KeptStore | undefined;
   },
@@ -209,7 +212,11 @@ async function sessionFrom(
   // waiting there (`heldChanges`).
   const resealed =
     content &&
-    (await sealKeptAgain(content, { ...who, retired: vault.retired }).then(
+    (await sealKeptAgain(content, {
+      ...who,
+      retired: vault.retired,
+      now: now === undefined ? null : Date.parse(now),
+    }).then(
       async () => !(await keptUnderEarlierKeys(content, { ...who, retired: vault.retired })),
       () => false,
     ));

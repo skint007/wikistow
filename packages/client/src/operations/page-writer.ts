@@ -160,6 +160,13 @@ export type DraftWriter = {
    * never moved on by `waitingHead` (#1218).
    */
   shown(): number | null;
+  /**
+   * How much of the page's change at `version`, made at `at`
+   * (`QueuedPage.at`), this writer's view showed: all of it (`held`), only an
+   * earlier version (`older`), or none of that change (`none`). A version
+   * alone doesn't say, as a change made since has a later one (#1784).
+   */
+  showed(change: { version: number; at?: number | undefined }): 'held' | 'older' | 'none';
   /** Withdraw the entry at `version`, which a compared draft of the session holds (`OfflineQueue.withdraw`). */
   withdraw(version: number): Promise<boolean>;
   /** The person chose to save theirs on top of `revisionId` (Save mine on top). */
@@ -177,10 +184,11 @@ export type DraftWriter = {
    */
   waitingChange(): Promise<WaitingChange | null>;
   /**
-   * The person merged with the waiting change at `version`: the next save
-   * goes into it, unless another tab or window saved into it since.
+   * The person merged with the waiting change at `version`, made at `at`:
+   * the next save goes into it, unless another tab or window saved into it
+   * since, and keeps the draft it is on, unless `onTopOf` says another after.
    */
-  mergedWith(version: number): void;
+  mergedWith(version: number, at: number): void;
   /** Whether the last save was refused over a change another tab or window saved here. */
   conflictWithDevice(): boolean;
 };
@@ -188,6 +196,8 @@ export type DraftWriter = {
 /** A page's draft change waiting on this device, as `DraftWriter.waitingChange` reads it. */
 export type WaitingChange = {
   version: number;
+  /** When it was made, which tells it from one made after it went (`QueuedPage.at`). */
+  at: number;
   head: RevisionId | null;
   payload: PagePayload;
   /** Made from a live session's document: what is kept beside it. */
@@ -253,8 +263,8 @@ export type PageWriter = {
   attach(page: PageRef, file: File): Promise<AttachmentRef>;
   /** Files attached that no draft will list: what the queue holds of them goes, unless a change there names it. */
   letGo(refs: readonly AttachmentRef[]): Promise<void>;
-  /** Saves of `page`'s draft, by a view that opened its waiting change at version `seen`, or none. */
-  draft(page: PageRef, { seen }: { seen: number | null }): DraftWriter;
+  /** Saves of `page`'s draft, by a view that opened its waiting change at version `seen`, made at `at`, or none. */
+  draft(page: PageRef, { seen, at }: { seen: number | null; at?: number | null }): DraftWriter;
   /**
    * Rename a folder, or change its look: `changes` on top of `current`, its
    * metadata as the tree shows it. On the server (`'saved'`), or on this
@@ -270,7 +280,8 @@ export type PageWriter = {
    * Put a page or folder in the trash (`'trashed'`), or, on this device, wait
    * to (`'waiting'`), or drop it with what's in it if it was made offline and
    * isn't sent yet (`'dropped'`). `dropChanges` drops the page's draft
-   * waiting here first, which otherwise goes before, into the trash with it.
+   * waiting here, which otherwise goes before, into the trash with it: the
+   * delete then waits here online too, as both are one change to the queue (#1617).
    * A folder waits online too while a move in its space does, as one that
    * takes something out of it (`OfflineQueue.movesWaiting`, #1306). What
    * waits for it is read strictly: a read that fails for now deletes
@@ -424,12 +435,39 @@ export function createPageWriter({
       await queue?.sent(refs);
     },
 
-    draft(page, { seen: opened }) {
+    draft(page, { seen: opened, at: openedAt = null }) {
       // An entry gone since, when its change was sent, is made afresh by the next save into it.
       let seen = opened;
       // The version this view last saved into, opened or merged with: never
       // one `waitingHead` moved `seen` onto, which it didn't show (#1218).
       let shown = opened;
+      // The changes this view showed, each from the first version known to be
+      // of it to the last it showed, and when it was made, unless it went
+      // before that was read. And the one `seen` is of.
+      type Shown = { at: number | null; first: number; last: number };
+      const changes: Shown[] = [];
+      let change: Shown | null = null;
+      const show = (version: number, at: number | null) => {
+        change = { at, first: version, last: version };
+        changes.push(change);
+        shown = seen = version;
+      };
+      if (opened !== null) show(opened, openedAt);
+      // Saved into the queue: into the change last seen, each version one
+      // later than the one before, or else a new change, made by this save.
+      const savedAs = async (version: number) => {
+        const into = change && seen !== null && version === seen + 1 ? change : null;
+        if (into) {
+          into.last = version;
+          if (!changes.includes(into)) changes.push(into);
+          shown = seen = version;
+          return;
+        }
+        show(version, null);
+        const made = changes.at(-1)!;
+        const entry = await queue?.entry(page.pageId).catch(() => null);
+        if (entry?.kind === 'page' && entry.version === version) made.at = entry.at;
+      };
       // What the person chose to save theirs on top of, for the next save into the queue.
       let onTop: RevisionId | null = null;
       let otherWindow = false;
@@ -471,13 +509,15 @@ export function createPageWriter({
           }
           if (device) {
             try {
-              shown = seen = await device.saveDraft({
-                ...entryOf(input),
-                seen,
-                onTop: onTop === input.basedOn,
-                ...(input.sent && input.revisionId && { revisionId: input.revisionId }),
-                ...(input.asBased && { asBased: true }),
-              });
+              await savedAs(
+                await device.saveDraft({
+                  ...entryOf(input),
+                  seen,
+                  onTop: onTop === input.basedOn,
+                  ...(input.sent && input.revisionId && { revisionId: input.revisionId }),
+                  ...(input.asBased && { asBased: true }),
+                }),
+              );
             } catch (error) {
               otherWindow = error instanceof ApiError && error.code === 'stale-head';
               throw error;
@@ -544,7 +584,7 @@ export function createPageWriter({
               // here as one made offline, on its own base, never moved onto a
               // change that landed meanwhile (`asBased`), unless an earlier
               // try under its ID may have (`sent`). Else as sent under its ID.
-              shown = seen =
+              await savedAs(
                 asked || (input.sent && input.revisionId)
                   ? await queue.lost({ ...entryOf(input), revisionId })
                   : await queue.saveDraft({
@@ -552,7 +592,8 @@ export function createPageWriter({
                       seen,
                       onTop: onTop === input.basedOn,
                       asBased: true,
-                    });
+                    }),
+              );
             } catch (lost) {
               // Another tab or window's change went in meanwhile: theirs, to merge with.
               otherWindow = lost instanceof ApiError && lost.code === 'stale-head';
@@ -564,7 +605,7 @@ export function createPageWriter({
         async keep({ basedOn, region, payload, live, liveInDoubt, stopped }) {
           if (!queue) throw new Error('This device keeps no changes');
           // As any save into it: one another tab or window saved into since is theirs (`stale-head`).
-          shown = seen = await queue.saveDraft({
+          const version = await queue.saveDraft({
             page,
             basedOn,
             region,
@@ -575,7 +616,8 @@ export function createPageWriter({
             ...(liveInDoubt !== undefined && { liveInDoubt }),
             ...(stopped !== undefined && { stopped }),
           });
-          return seen;
+          await savedAs(version);
+          return version;
         },
         attach: (file, options) => {
           if (!options?.server) return writer.attach(page, file);
@@ -592,6 +634,13 @@ export function createPageWriter({
         },
         seen: () => seen,
         shown: () => shown,
+        showed({ version, at }) {
+          const its = changes.filter((each) =>
+            each.at === null || at === undefined ? version >= each.first : each.at === at,
+          );
+          if (its.some((each) => version <= each.last)) return 'held';
+          return its.some((each) => each.at !== null && each.at === at) ? 'older' : 'none';
+        },
         withdraw: async (version) => (queue ? queue.withdraw(page.pageId, version) : false),
         onTopOf(revisionId) {
           onTop = revisionId;
@@ -601,16 +650,21 @@ export function createPageWriter({
           const entry = await queue?.entry(page.pageId);
           if (entry?.kind !== 'page' || entry.failure) return null;
           seen = entry.version;
+          // Shown only once a save goes over it, which it then is part of.
+          change = { at: entry.at, first: entry.version, last: entry.version };
           return entry.basedOn ?? entry.newPage?.revisionId ?? null;
         },
         async waitingChange() {
           const entry = await queue?.entry(page.pageId);
           if (entry?.kind !== 'page') return null;
           const head = entry.basedOn ?? entry.newPage?.revisionId ?? null;
-          return { version: entry.version, head, payload: entry.payload, live: entry.live ?? null };
+          const { version, at, payload, live = null } = entry;
+          return { version, at, head, payload, live };
         },
-        mergedWith(version) {
-          shown = seen = version;
+        mergedWith(version, at) {
+          show(version, at);
+          // What an earlier choice was to go on top of, which the change may have moved past.
+          onTop = null;
           otherWindow = false;
         },
         conflictWithDevice: () => otherWindow,
@@ -640,19 +694,15 @@ export function createPageWriter({
 
     async deleteNode({ spaceId, nodeId, node, name, dropChanges = false, mayDrop = true }) {
       // Never taken as none where it can't be read, before anything goes (#1600).
-      let waiting = (await queue?.waitingNow(nodeId)) ?? [];
+      const waiting = (await queue?.waitingNow(nodeId)) ?? [];
       const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
-      if (queue && own?.kind === 'page' && !own.newPage) {
-        await queue.discard(own);
-        // Read again, for a move queued meanwhile, but not strictly: with the
-        // draft gone already, a read that fails now mustn't keep the page.
-        waiting = await queue.waiting(nodeId);
-      }
       // A folder's goes after the moves waiting, which may take something out of it.
       const after = async () =>
         waiting.length > 0 || (node === 'folder' && !!(await queue?.movesWaiting(spaceId)));
       if (queue && (!isOnline() || (await after()))) {
-        return queue.delete({ spaceId, id: nodeId, node, name, mayDrop });
+        // With changes to drop too: both in one change there, never one alone (#1617).
+        const drop = own?.kind === 'page' && !own.newPage ? { dropDraft: own.version } : {};
+        return queue.delete({ spaceId, id: nodeId, node, name, mayDrop, ...drop });
       }
       try {
         await server.deleteNode({ spaceId, nodeId });

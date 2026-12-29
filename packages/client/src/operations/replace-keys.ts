@@ -12,7 +12,7 @@ import {
 } from '@wikistow/contracts';
 import type { z } from 'zod';
 import { ApiError, type ApiClient } from '../api/client.ts';
-import { APP_AGENTS_NAMESPACE, appAgentSecrets } from '../app-agents.ts';
+import { addingAppAgents, APP_AGENTS_NAMESPACE, appAgentSecrets } from '../app-agents.ts';
 import { contactsHash, sealContacts, type ContactsPayloads } from '../contacts.ts';
 import { CryptoError } from '../errors.ts';
 import {
@@ -51,7 +51,8 @@ export type KeepableAgent = {
 /**
  * The agents a rotation can keep: those the server lists live that the
  * person's own record lists too, not revoked, other than the agents the app
- * runs itself (section 9.8), whose secret keys were sealed to the old key.
+ * runs itself (section 9.8), whose secret keys were sealed to the old key,
+ * those still being added among them.
  * Every other live agent is revoked. None is kept until the person ticks it.
  */
 export async function keepableAgents(
@@ -63,7 +64,9 @@ export async function keepableAgents(
   );
   const { shared, private: own } = payloads;
   const revoked = new Set(shared.revokedAgents.map((entry) => entry.agentId));
-  const appRun = new Set(appAgentSecrets(own).map((secret) => secret.agentId));
+  const appRun = new Set(
+    [...appAgentSecrets(own), ...addingAppAgents(own)].map((agent) => agent.agentId),
+  );
   return shared.agents.flatMap(({ enrollment, label }) => {
     const id = enrollment.agent.id;
     if (!live.has(id) || revoked.has(id) || appRun.has(id)) return [];

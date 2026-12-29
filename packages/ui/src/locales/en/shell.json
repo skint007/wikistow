@@ -632,6 +632,7 @@
     "tryAgain": "Try again",
     "copy": "Copy text",
     "discard": "Discard",
+    "move": "Move to…",
     "ok": "OK",
     "saveAsNew": "Save as a new page in my space",
     "saveAsNewShort": "Save as a new page",
@@ -651,6 +652,33 @@
       "move": "This, or the folder it was moved to, was deleted, or you lost access to it, while you were offline, so it wasn’t moved.",
       "publish": "This page was deleted, or you can no longer publish it, so it wasn’t published.",
       "order": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t put in order."
+    },
+    "why": {
+      "inLoop": "This folder and one in it were moved into each other on this device, so neither can be sent. Move this one to another folder to send both.",
+      "stillInside": "This folder wasn’t deleted: something you moved out of it is still inside, as that move didn’t go. Move it out again, then try again, or delete the folder again to delete it with what’s inside.",
+      "mayBeInside": "This folder wasn’t deleted: something you moved offline didn’t go, and may still be inside. Look inside first: Try again deletes the folder with what’s inside.",
+      "mayHoldLost": "This folder wasn’t deleted: a change you made offline couldn’t be read on this device, and may have moved something out of this folder. Look inside first: Try again deletes the folder with what’s inside."
+    },
+    "lost": {
+      "title": "Some of what this device kept couldn’t be read",
+      "how": "WikiStow tried at several unlocks over at least a day, and now goes on without it. What’s on the server isn’t affected.",
+      "pages": "The pages kept for offline use. They’re kept again while you’re online.",
+      "unknown": "A change you made offline. This device can’t tell which page or folder it was for.",
+      "page": "What you wrote offline in “<1/>”.",
+      "folder": "The folder “<1/>”, which you made offline.",
+      "rename": "The new name or look you gave the folder “<1/>” offline.",
+      "delete": "Deleting “<1/>”. If it’s still there, delete it again.",
+      "move": "Moving “<1/>”. If it isn’t where you want it, move it again.",
+      "publish": "Publishing “<1/>”. Look it over, then publish it again.",
+      "order": "The order you put “<1/>” in offline.",
+      "pageUnnamed": "What you wrote offline in a page this device has no title for.",
+      "folderUnnamed": "A folder you made offline.",
+      "renameUnnamed": "The new name or look you gave a folder offline.",
+      "deleteUnnamed": "Deleting a page or folder. If it’s still there, delete it again.",
+      "moveUnnamed": "Moving a page or folder. If something isn’t where you put it, move it again.",
+      "publishUnnamed": "Publishing a page. If its last draft isn’t published, publish it again.",
+      "orderUnnamed": "The order you put a folder in offline.",
+      "file": "The file “<2/>”, which you added offline to “<1/>”."
     },
     "refused": {
       "saved": "Couldn’t be saved.",

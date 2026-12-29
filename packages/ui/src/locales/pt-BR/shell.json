@@ -658,6 +658,7 @@
     "tryAgain": "Tentar de novo",
     "copy": "Copiar texto",
     "discard": "Descartar",
+    "move": "Mover para…",
     "ok": "OK",
     "saveAsNew": "Salvar como nova página no meu espaço",
     "saveAsNewShort": "Salvar como nova página",
@@ -677,6 +678,33 @@
       "move": "Isto, ou a pasta para onde foi movido, foi apagado, ou você perdeu o acesso, enquanto estava offline, então não foi movido.",
       "publish": "Esta página foi apagada, ou você não pode mais publicá-la, então ela não foi publicada.",
       "order": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi ordenada."
+    },
+    "why": {
+      "inLoop": "Esta pasta e outra dentro dela foram movidas uma para dentro da outra neste dispositivo, então nenhuma pode ser enviada. Mova esta para outra pasta para enviar as duas.",
+      "stillInside": "Esta pasta não foi excluída: algo que você tirou dela ainda está dentro, porque essa movimentação não foi feita. Tire-o de novo e tente outra vez, ou exclua a pasta de novo para excluí-la com o que há nela.",
+      "mayBeInside": "Esta pasta não foi excluída: algo que você moveu offline não foi movido e talvez ainda esteja dentro dela. Veja primeiro o que há nela: “Tentar de novo” exclui a pasta com o que houver dentro.",
+      "mayHoldLost": "Esta pasta não foi excluída: uma alteração que você fez offline não pôde ser lida neste dispositivo e talvez tenha tirado algo desta pasta. Veja primeiro o que há nela: “Tentar de novo” exclui a pasta com o que houver dentro."
+    },
+    "lost": {
+      "title": "Parte do que este dispositivo guardava não pôde ser lida",
+      "how": "O WikiStow tentou em vários desbloqueios ao longo de pelo menos um dia e agora continua sem isso. O que está no servidor não foi afetado.",
+      "pages": "As páginas guardadas para uso offline. Elas são guardadas de novo enquanto você está online.",
+      "unknown": "Uma alteração que você fez offline. Este dispositivo não consegue saber para qual página ou pasta era.",
+      "page": "O que você escreveu offline em “<1/>”.",
+      "folder": "A pasta “<1/>”, que você criou offline.",
+      "rename": "O novo nome ou visual que você deu offline à pasta “<1/>”.",
+      "delete": "A exclusão de “<1/>”. Se ainda estiver lá, exclua de novo.",
+      "move": "A mudança de lugar de “<1/>”. Se não estiver onde você quer, mova de novo.",
+      "publish": "A publicação de “<1/>”. Revise a página e publique de novo.",
+      "order": "A ordem que você deu offline a “<1/>”.",
+      "pageUnnamed": "O que você escreveu offline em uma página cujo título este dispositivo não tem.",
+      "folderUnnamed": "Uma pasta que você criou offline.",
+      "renameUnnamed": "O novo nome ou visual que você deu offline a uma pasta.",
+      "deleteUnnamed": "A exclusão de uma página ou pasta. Se ainda estiver lá, exclua de novo.",
+      "moveUnnamed": "A mudança de lugar de uma página ou pasta. Se algo não estiver onde você colocou, mova de novo.",
+      "publishUnnamed": "A publicação de uma página. Se o último rascunho não estiver publicado, publique de novo.",
+      "orderUnnamed": "A ordem que você deu offline a uma pasta.",
+      "file": "O arquivo “<2/>”, que você adicionou offline a “<1/>”."
     },
     "refused": {
       "saved": "Não foi possível salvar.",

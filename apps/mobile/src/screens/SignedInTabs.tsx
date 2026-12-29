@@ -20,7 +20,7 @@ import {
 import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
 import { stoppedCount } from '../offline-changes';
-import { waitingQuery } from '../waiting-reads';
+import { lostQuery, waitingQuery } from '../waiting-reads';
 import { filled } from '../words';
 import { firstRoutes } from '../current-place';
 import { useSendSyncedSettings } from '../synced-settings';
@@ -779,9 +779,11 @@ export function SignedInTabs({
     pages.connection.subscribe,
     () => pages.connection.get().online,
   );
-  // How many changes made here stopped, and wait under You for a choice (#1728).
+  // How many changes made here stopped, and wait under You for a choice
+  // (#1728), and one for what this phone went on without, until read (#1613).
   const waiting = useQuery(waitingQuery(given.ctx), queries);
-  const stopped = stoppedCount(waiting.data ?? []);
+  const lost = useQuery(lostQuery(given.ctx), queries);
+  const stopped = stoppedCount(waiting.data ?? []) + (lost.data?.length ? 1 : 0);
   const badge =
     stopped > 0
       ? {

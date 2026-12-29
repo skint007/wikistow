@@ -1,5 +1,6 @@
 import {
   agentOperations,
+  appAgentOperations,
   followOperations,
   ownerWorkOperations,
   type ClientContext,
@@ -13,9 +14,10 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useEffect, useState } from 'react';
 import { Trans } from 'react-i18next';
-import { Name } from '@/components/name';
+import { Name, NameTag } from '@/components/name';
 import { OVER_EDITOR } from '../page/covering';
 import { cn } from '@/lib/utils';
+import { addingHere } from '../agents/adding-here';
 import { agentMessage } from '../agents/messages';
 import { useOffline } from '../data/connection';
 import { fetchLatest, invalidateAfresh, spacesQuery } from '../data/queries';
@@ -111,16 +113,30 @@ export function useWorkAfterFollows(
  * seals to this person's agents the key versions they lack and counts what
  * the note shows. A failure is kept as this app's message, for the note to
  * show; it is tried again at the next unlock, or sooner if it was `early`:
- * run after the owner work had failed (`useAgentWork`).
+ * run after the owner work had failed (`useAgentWork`). First it takes back
+ * the assistants left unfinished as the app locked or closed (#1419), so
+ * nothing is sealed to them: `unfinished` names them.
  */
-const agentWorkQuery = (ctx: ClientContext, early: boolean) =>
+const agentWorkQuery = (ctx: ClientContext, queryClient: QueryClient, early: boolean) =>
   queryOptions({
     queryKey: [PLAIN, 'agent-work'],
     queryFn: async () => {
+      const unfinished = await appAgentOperations.removeUnfinishedAgents(
+        ctx,
+        undefined,
+        addingHere,
+      );
+      if (unfinished.length > 0) {
+        // Shown already, perhaps, as agents, and in the folders they had.
+        for (const kind of ['agents', 'agent-groups', 'shares'])
+          void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
+      }
       try {
-        return { failed: null, early, ...(await agentOperations.agentWork(ctx)) };
+        const done = await agentOperations.agentWork(ctx);
+        return { failed: null, early, unfinished, ...done };
       } catch (error) {
-        return { failed: agentMessage(error), early, offRecord: 0, toConfirm: 0 };
+        const failed = agentMessage(error);
+        return { failed, early, unfinished, offRecord: 0, toConfirm: 0 };
       }
     },
     staleTime: Infinity,
@@ -140,8 +156,12 @@ export function useAgentWork(
   ready: boolean,
   work: { isFetched: boolean; isFetching: boolean; isSuccess: boolean },
 ) {
+  const queryClient = useQueryClient();
   const settled = ready && work.isFetched && !work.isFetching;
-  const { data, refetch } = useQuery({ ...agentWorkQuery(ctx, !work.isSuccess), enabled: settled });
+  const { data, refetch } = useQuery({
+    ...agentWorkQuery(ctx, queryClient, !work.isSuccess),
+    enabled: settled,
+  });
   const again = settled && work.isSuccess && !!data?.failed && data.early;
   useEffect(() => {
     if (again) void refetch({ cancelRefetch: false });
@@ -201,8 +221,14 @@ export function PendingOwnerWork() {
       : agents && agents.toConfirm > 0
         ? t('pending.agentsToConfirm')
         : null;
+  const unfinished = agents?.unfinished ?? [];
   const shown =
-    !dismissed && (spaces.length > 0 || unchecked > 0 || agentNote !== null || toFinish > 0);
+    !dismissed &&
+    (spaces.length > 0 ||
+      unchecked > 0 ||
+      agentNote !== null ||
+      unfinished.length > 0 ||
+      toFinish > 0);
   const givingIn = spaces.find((space) => space.spaceId === giving?.spaceId);
   return (
     // Always there, so what appears in it is announced; over an expanded editor too.
@@ -292,6 +318,15 @@ export function PendingOwnerWork() {
                 </li>
               ))}
             </ul>
+            {unfinished.map((name, index) => (
+              <p key={index}>
+                <Trans
+                  t={t}
+                  i18nKey="pending.unfinished"
+                  components={{ name: <NameTag text={name} /> }}
+                />
+              </p>
+            ))}
             {agentNote && (
               <p>
                 <Link to="/agents" className="font-bold text-primary-ink hover:underline">

@@ -122,10 +122,12 @@ describe('the web app', () => {
 
 describe('the API', () => {
   it('reports an installation ID that never changes', async () => {
-    const first = await (await newApp().request('/api/installation')).json();
-    const second = await (await newApp().request('/api/installation')).json();
+    const { now, ...first } = await (await newApp().request('/api/installation')).json();
+    const { now: later, ...second } = await (await newApp().request('/api/installation')).json();
     expect(first.installationId).toMatch(/^[0-9a-f-]{36}$/);
     expect(second).toEqual(first);
+    // The server's time, which no device's clock stands in for (#1613).
+    expect(Date.parse(later)).toBeGreaterThanOrEqual(Date.parse(now));
   });
 
   it('hides unexpected errors', async () => {

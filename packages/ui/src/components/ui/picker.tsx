@@ -28,6 +28,7 @@ function Picker<T extends string>({
   value,
   options,
   onChange,
+  repick = false,
   placeholder,
   refocus,
   className,
@@ -37,6 +38,8 @@ function Picker<T extends string>({
   value: T | null;
   options: readonly PickerOption<T>[];
   onChange: (value: T) => void;
+  /** Hear the option already chosen picked again too, where picking it says something. */
+  repick?: boolean;
   placeholder?: string;
   /**
    * Focus somewhere else than the button as the menu closes, though not
@@ -105,9 +108,9 @@ function Picker<T extends string>({
             <DropdownMenuRadioItem
               key={option.value}
               value={option.value}
-              // Only for a change, as a native select's `change` event.
+              // Only for a change, as a native select's `change` event, unless `repick`.
               onSelect={() => {
-                if (option.value !== value) onChange(option.value);
+                if (repick || option.value !== value) onChange(option.value);
               }}
             >
               {ItemIcon && <ItemIcon strokeWidth={1.75} />}

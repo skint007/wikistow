@@ -10,7 +10,7 @@ import {
   proposeOffer,
   startDraft,
 } from '../src/workshop/drafts.ts';
-import { OtherFiles, uploadVersion } from '../src/workshop/model.ts';
+import { OtherFiles, OtherVisibility, uploadVersion } from '../src/workshop/model.ts';
 
 // The drafts' own rules, as the web's and the phone's workshops list,
 // start, propose and publish them (#1272).
@@ -117,15 +117,78 @@ describe('notOnServer', () => {
 
 describe('uploadVersion', () => {
   const files = [{ path: 'wikistow-plugin.json', data: new TextEncoder().encode('{}') }];
+  const built = { pluginId: 'calc', files, hash: 'h1' };
+  /** A server whose Only me list is `onlyMe`, or fails with it, and the bodies uploaded to it. */
+  const library = (onlyMe: string[] | Error, hash = 'h1') => {
+    const uploads: { visibility?: string }[] = [];
+    const api = {
+      call: async (route: unknown, options?: { body: { visibility?: string } }) => {
+        if (route === pluginRoutes.privatePlugins) {
+          if (onlyMe instanceof Error) throw onlyMe;
+          return { ids: onlyMe };
+        }
+        if (route !== pluginRoutes.uploadPlugin || !options) throw new Error('Unexpected call');
+        uploads.push(options.body);
+        return { pluginId: 'calc', version: { hash } };
+      },
+    } as unknown as ApiClient;
+    return { api, uploads };
+  };
+  const shared = { visibility: 'shared', chosen: false } as const;
+  const onlyMe = { visibility: 'private', chosen: false } as const;
+
   it('uploads the files, and refuses an answer with other files', async () => {
-    const same = recording({ version: { hash: 'h1' } });
-    expect((await uploadVersion(same.api, { files, hash: 'h1' }, 'private')).hash).toBe('h1');
-    expect(same.asked[0]?.route).toBe(pluginRoutes.uploadPlugin);
-    const sent = same.asked[0]?.options as { body: { visibility?: string } } | undefined;
-    expect(sent?.body.visibility).toBe('private');
-    const other = recording({ version: { hash: 'h2' } });
-    await expect(uploadVersion(other.api, { files, hash: 'h1' })).rejects.toBeInstanceOf(
-      OtherFiles,
+    const same = library([]);
+    expect((await uploadVersion(same.api, built, shared)).hash).toBe('h1');
+    expect(same.uploads).toHaveLength(1);
+    const other = library([], 'h2');
+    await expect(uploadVersion(other.api, built, shared)).rejects.toBeInstanceOf(OtherFiles);
+  });
+
+  it('always sends who the person chose sees it, whatever the server has (#1444)', async () => {
+    for (const has of [[], ['calc']]) {
+      for (const visibility of ['shared', 'private'] as const) {
+        const { api, uploads } = library(has);
+        await uploadVersion(api, built, { visibility, chosen: true });
+        expect(uploads[0]?.visibility).toBe(visibility);
+      }
+    }
+  });
+
+  it('uploads nothing when what was shown isn’t so, and nobody chose it (#1444)', async () => {
+    const madeOnlyMe = library(['calc']);
+    await expect(uploadVersion(madeOnlyMe.api, built, shared)).rejects.toMatchObject({
+      name: 'OtherVisibility',
+      visibility: 'private',
+    });
+    const madeShared = library(['other']);
+    await expect(uploadVersion(madeShared.api, built, onlyMe)).rejects.toBeInstanceOf(
+      OtherVisibility,
     );
+    expect([...madeOnlyMe.uploads, ...madeShared.uploads]).toEqual([]);
+  });
+
+  it('leaves Shared to the server when it was only shown, so it lists nothing to everyone', async () => {
+    const asShared = library([]);
+    await uploadVersion(asShared.api, built, shared);
+    expect(asShared.uploads[0]).not.toHaveProperty('visibility');
+    const asOnlyMe = library(['calc']);
+    await uploadVersion(asOnlyMe.api, built, onlyMe);
+    expect(asOnlyMe.uploads[0]?.visibility).toBe('private');
+  });
+
+  it('uploads to a server from before Only me without the field it refuses', async () => {
+    const old = new ApiError(404, 'not-found', 'Not found');
+    for (const chosen of [false, true]) {
+      const { api, uploads } = library(old);
+      await uploadVersion(api, built, { visibility: 'shared', chosen });
+      expect(uploads[0]).not.toHaveProperty('visibility');
+    }
+  });
+
+  it('uploads nothing while the server can’t say who sees it', async () => {
+    const { api, uploads } = library(new ApiError(503, 'unavailable' as never, 'Down'));
+    await expect(uploadVersion(api, built, { ...onlyMe, chosen: true })).rejects.toThrow('Down');
+    expect(uploads).toEqual([]);
   });
 });

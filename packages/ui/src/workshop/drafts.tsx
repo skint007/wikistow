@@ -55,6 +55,8 @@ export type { DraftStart } from '@wikistow/client/workshop';
  * person's own.
  */
 export function openWorkshop(draftId: string, sharedBy: string | null = null) {
+  // Ended first: a workshop on the same draft, as after Clear, is waited for only once it closed.
+  chatStore.end();
   chatStore.start(new WorkshopChat(draftId, sharedBy));
   chatStore.setOpen(true);
 }

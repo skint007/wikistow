@@ -3,7 +3,14 @@
 // rules (`packages/client/src/offline-changes.ts`): every kind the phone
 // makes, pages, folders made here, renames, deletes, moves, orders and
 // publishes, waiting or stopped.
-import type { GoneKey, queueOperations, RefusedKey } from '@wikistow/client';
+import type {
+  GoneKey,
+  Lost,
+  LostKey,
+  queueOperations,
+  RefusedKey,
+  StoppedWhy,
+} from '@wikistow/client';
 import { isolated, shown } from './pages';
 import { filled, type Words } from './words';
 
@@ -18,11 +25,13 @@ export type OfflineRules = Pick<
   typeof import('@wikistow/client'),
   | 'changeName'
   | 'goneKey'
+  | 'lostWords'
   | 'nothingLeft'
   | 'publishTriedAgain'
   | 'REFUSED_KEY'
   | 'renameYours'
   | 'stoppedAbove'
+  | 'stoppedWhy'
 >;
 
 /** A choice a change offers, as the web's note offers it. */
@@ -39,6 +48,8 @@ export type Choice =
    * merges the two, as the web's note links to it.
    */
   | 'openDraft'
+  /** For a folder made here that is inside itself: put it somewhere else, which sends it (#1547). */
+  | 'moveOut'
   /** Drop it, asked first. */
   | 'discard'
   /**
@@ -112,10 +123,20 @@ export const pageFailureText = (
       ? words.edit.goneWhileAway
       : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
 
+// What this phone's own reasons to stop a change say (`stoppedWhy`).
+const WHY = {
+  inLoop: 'whyInLoop',
+  stillInside: 'whyStillInside',
+  mayBeInside: 'whyMayBeInside',
+  mayHoldLost: 'whyMayHoldLost',
+} as const satisfies Record<StoppedWhy, string>;
+
 /** Why a change stopped, in the web's note's words. */
 function stoppedText(rules: OfflineRules, words: Words, entry: Entry): string {
-  const { goneKey, REFUSED_KEY } = rules;
+  const { goneKey, REFUSED_KEY, stoppedWhy } = rules;
   const { failure } = entry;
+  const why = stoppedWhy(entry);
+  if (why) return words.offlineChanges[WHY[why]];
   if (entry.kind === 'page' && !entry.newPage) return pageFailureText(words, failure);
   if (failure?.kind === 'gone') return goneWords(words, goneKey(entry));
   if (entry.kind === 'rename' && failure?.kind === 'conflict') {
@@ -125,9 +146,18 @@ function stoppedText(rules: OfflineRules, words: Words, entry: Entry): string {
   return `${refusedWords(words, REFUSED_KEY[entry.kind])} ${reason}`.trim();
 }
 
+/** What this phone went on without, as it couldn't be read for good (#1613), in the web's note's words. */
+export function lostText(rules: Pick<OfflineRules, 'lostWords'>, words: Words, lost: Lost): string {
+  const { key, name, file } = rules.lostWords(lost);
+  return filled(words.offlineChanges[`lost${capital(key)}` as `lost${Capitalize<LostKey>}`], {
+    name: isolated(shown(name || words.pages.untitled)),
+    file: isolated(shown(file)),
+  });
+}
+
 /** The choices a stopped change offers, as the web's note offers them. */
 function choicesFor(rules: OfflineRules, entry: Entry, entries: readonly Entry[]): Choice[] {
-  const { nothingLeft, publishTriedAgain } = rules;
+  const { nothingLeft, publishTriedAgain, stoppedWhy } = rules;
   const { failure } = entry;
   if (entry.kind === 'page') {
     // Its text is kept to copy, waiting or not.
@@ -157,6 +187,8 @@ function choicesFor(rules: OfflineRules, entry: Entry, entries: readonly Entry[]
       'ok',
     ];
   }
+  // Inside itself, it would only stop again.
+  if (stoppedWhy(entry) === 'inLoop') return ['moveOut', 'discard'];
   return ['tryAgain', 'discard'];
 }
 

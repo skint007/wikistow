@@ -658,6 +658,7 @@
     "tryAgain": "Réessayer",
     "copy": "Copier le texte",
     "discard": "Abandonner",
+    "move": "Déplacer vers…",
     "ok": "OK",
     "saveAsNew": "Enregistrer comme nouvelle page dans mon espace",
     "saveAsNewShort": "Enregistrer comme nouvelle page",
@@ -677,6 +678,33 @@
       "move": "Ceci, ou le dossier vers lequel il a été déplacé, a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été déplacé.",
       "publish": "Cette page a été supprimée, ou vous ne pouvez plus la publier : elle n’a donc pas été publiée.",
       "order": "Ce dossier a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été remis en ordre."
+    },
+    "why": {
+      "inLoop": "Ce dossier et un autre qu’il contient ont été déplacés l’un dans l’autre sur cet appareil, aucun des deux ne peut donc être envoyé. Déplacez celui-ci dans un autre dossier pour envoyer les deux.",
+      "stillInside": "Ce dossier n’a pas été supprimé : un élément que vous en aviez sorti s’y trouve toujours, car ce déplacement n’a pas eu lieu. Sortez-le de nouveau, puis réessayez, ou supprimez encore une fois le dossier pour le supprimer avec son contenu.",
+      "mayBeInside": "Ce dossier n’a pas été supprimé : un élément que vous aviez déplacé hors ligne n’a pas été déplacé et s’y trouve peut-être encore. Regardez d’abord ce qu’il contient : « Réessayer » supprime le dossier avec son contenu.",
+      "mayHoldLost": "Ce dossier n’a pas été supprimé : une modification faite hors ligne n’a pas pu être lue sur cet appareil, et elle avait peut-être sorti un élément de ce dossier. Regardez d’abord ce qu’il contient : « Réessayer » supprime le dossier avec son contenu."
+    },
+    "lost": {
+      "title": "Une partie de ce que cet appareil gardait n’a pas pu être lue",
+      "how": "WikiStow a essayé à plusieurs déverrouillages pendant au moins un jour, et continue maintenant sans. Ce qui est sur le serveur n’est pas touché.",
+      "pages": "Les pages gardées pour un usage hors ligne. Elles sont gardées à nouveau pendant que vous êtes en ligne.",
+      "unknown": "Une modification faite hors ligne. Cet appareil ne peut pas dire quelle page ou quel dossier elle concernait.",
+      "page": "Ce que vous avez écrit hors ligne dans « <1/> ».",
+      "folder": "Le dossier « <1/> », que vous avez créé hors ligne.",
+      "rename": "Le nouveau nom ou la nouvelle apparence donnés hors ligne au dossier « <1/> ».",
+      "delete": "La suppression de « <1/> ». Si l’élément est encore là, supprimez-le à nouveau.",
+      "move": "Le déplacement de « <1/> ». Si l’élément n’est pas où vous le voulez, déplacez-le à nouveau.",
+      "publish": "La publication de « <1/> ». Relisez la page, puis publiez-la à nouveau.",
+      "order": "L’ordre que vous avez donné hors ligne à « <1/> ».",
+      "pageUnnamed": "Ce que vous avez écrit hors ligne dans une page dont cet appareil n’a pas le titre.",
+      "folderUnnamed": "Un dossier que vous avez créé hors ligne.",
+      "renameUnnamed": "Le nouveau nom ou la nouvelle apparence donnés hors ligne à un dossier.",
+      "deleteUnnamed": "La suppression d’une page ou d’un dossier. Si l’élément est encore là, supprimez-le à nouveau.",
+      "moveUnnamed": "Le déplacement d’une page ou d’un dossier. Si un élément n’est pas où vous l’aviez mis, déplacez-le à nouveau.",
+      "publishUnnamed": "La publication d’une page. Si son dernier brouillon n’est pas publié, publiez-la à nouveau.",
+      "orderUnnamed": "L’ordre que vous avez donné hors ligne à un dossier.",
+      "file": "Le fichier « <2/> », ajouté hors ligne à « <1/> »."
     },
     "refused": {
       "saved": "N’a pas pu être enregistré.",

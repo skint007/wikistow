@@ -48,6 +48,57 @@ export function withAppAgentSecret(own: PrivateContacts, secret: AppAgentSecret)
   };
 }
 
+/**
+ * Where a person's contacts record keeps the assistants being added by one
+ * of their apps, from the write that enrolls the agent until the one that
+ * keeps its secrets (#1419): in the private payload, apart from
+ * `APP_AGENTS_NAMESPACE`, which released apps rewrite without what else it
+ * holds. They copy this one unchanged.
+ */
+export const ADDING_APP_AGENTS_NAMESPACE = 'wikistow.addingAppAgents';
+
+/** One being added: what taking it back needs, and when it began. */
+export const AddingAppAgent = z.object({
+  agentId: AgentId,
+  enrollmentId: z.string().min(1),
+  startedAt: z.iso.datetime(),
+});
+export type AddingAppAgent = z.infer<typeof AddingAppAgent>;
+
+const storedAdding = (own: PrivateContacts) => {
+  const stored = AppAgents.safeParse(own.extensions[ADDING_APP_AGENTS_NAMESPACE]);
+  return stored.success ? stored.data.agents : [];
+};
+
+/** Every readable one being added. One that doesn't parse is left out, not fatal. */
+export const addingAppAgents = (own: PrivateContacts): AddingAppAgent[] =>
+  storedAdding(own).flatMap((entry) => {
+    const adding = AddingAppAgent.safeParse(entry);
+    return adding.success ? [adding.data] : [];
+  });
+
+/** The private payload with `adding` noted, or, for null, with none noted for `agentId`. */
+export function withAddingAppAgent(
+  own: PrivateContacts,
+  agentId: string,
+  adding: AddingAppAgent | null,
+): PrivateContacts {
+  const stored = storedAdding(own);
+  const others = stored.filter(
+    (entry) => AddingAppAgent.safeParse(entry).data?.agentId !== agentId,
+  );
+  if (!adding && others.length === stored.length) return own;
+  const { [ADDING_APP_AGENTS_NAMESPACE]: _before, ...extensions } = own.extensions;
+  const agents = adding ? [...others, adding] : others;
+  return {
+    ...own,
+    extensions:
+      agents.length === 0
+        ? extensions
+        : { ...extensions, [ADDING_APP_AGENTS_NAMESPACE]: { agents } },
+  };
+}
+
 /** An app-run agent this person can open now: on their record, not revoked, with its secret. */
 export type AppAgent = { agentId: IdentityId; name: string; secret: AppAgentSecret };
 
