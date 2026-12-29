@@ -104,7 +104,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const { error, run } = useAction();
   const [saving, setSaving] = useState<queueOperations.QueuedPage | null>(null);
-  const [moving, setMoving] = useState<queueOperations.QueuedFolder | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
   // Not from a list kept since a read that failed: what it shows may have been
   // typed over, renamed or published again since, and its buttons act on what
   // waits now (#1600). It shows again once the queue is read.
@@ -121,6 +121,11 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
       entry.kind === 'rename' && entry.failure?.kind === 'conflict',
   );
   const others = stopped.filter((entry) => entry.failure?.kind !== 'conflict');
+  // Only while it is still inside itself, as another tab may move it out meanwhile.
+  const moving = others.find(
+    (entry): entry is queueOperations.QueuedFolder =>
+      entry.kind === 'folder' && entry.id === movingId && stoppedWhy(entry) === 'inLoop',
+  );
   // Nothing is left to save of a rename or delete of what's gone, nor of a
   // move or publish (`nothingLeft`): the person is told, and it goes.
   const copy = (entry: queueOperations.QueuedPage) =>
@@ -239,7 +244,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
             <div className="flex flex-wrap gap-2">
               {/* Inside itself, it would only stop again: moved out, it goes (#1547). */}
               {stoppedWhy(entry) === 'inLoop' && entry.kind === 'folder' ? (
-                <Button size="sm" variant="outline" onClick={() => setMoving(entry)}>
+                <Button size="sm" variant="outline" onClick={() => setMovingId(entry.id)}>
                   {t('offlineNote.move')}
                 </Button>
               ) : (
@@ -277,7 +282,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
         <MoveOutDialog
           spaceId={moving.spaceId}
           folder={{ id: moving.id, name: nameOf(moving) }}
-          onClose={() => setMoving(null)}
+          onClose={() => setMovingId(null)}
         />
       )}
       {saving && order?.homeId && (
