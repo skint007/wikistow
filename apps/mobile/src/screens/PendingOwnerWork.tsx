@@ -8,7 +8,8 @@
 // to the spaces after changing access, or once a follow lands. After it, once
 // per unlock, the client's `agentWork` seals to the person's agents the key
 // versions they lack (#1387), and the card says if that failed, or what
-// waits on the Agents screen.
+// waits on the Agents screen. Before that, an assistant left unfinished as
+// the phone locked or the app closed is taken back, and the card says so (#1419).
 import {
   useFocusEffect,
   useNavigation,
@@ -56,7 +57,12 @@ const agentWorkRuns = new WeakMap<object, Promise<AgentWork>>();
 
 async function agentWorkOnce<Ctx extends object>(
   ctx: Ctx,
-  agentWork: (ctx: Ctx) => Promise<Exclude<AgentWork, { failed: unknown }>>,
+  agents: {
+    removeUnfinishedAgents: (ctx: Ctx) => Promise<readonly string[]>;
+    agentWork: (ctx: Ctx) => Promise<Exclude<AgentWork, { failed: unknown }>>;
+  },
+  /** Assistants were taken back: what shows agents is read again. */
+  onRemoved: () => void,
   ownerWorkSucceeded: boolean,
 ): Promise<AgentWork> {
   const before = agentWorkRuns.get(ctx);
@@ -64,7 +70,16 @@ async function agentWorkOnce<Ctx extends object>(
   // Another read may have started it while this one looked.
   const now = agentWorkRuns.get(ctx);
   if (now && now !== before) return now;
-  const run = agentWork(ctx).catch((failed: unknown) => ({ failed, early: !ownerWorkSucceeded }));
+  const run = (async (): Promise<AgentWork> => {
+    // First, so nothing is sealed to one left unfinished (#1419).
+    const unfinished = await agents.removeUnfinishedAgents(ctx);
+    if (unfinished.length > 0) onRemoved();
+    try {
+      return { ...(await agents.agentWork(ctx)), unfinished };
+    } catch (failed) {
+      return { failed, early: !ownerWorkSucceeded, unfinished };
+    }
+  })();
   agentWorkRuns.set(ctx, run);
   return run;
 }
@@ -131,7 +146,16 @@ export function useOwnerWork(tools: PagesTools) {
   // sooner as `agentWorkAgain` says.
   const agents = useQuery({
     queryKey: ['agent-work'],
-    queryFn: () => agentWorkOnce(ctx, library.agents.agentWork, work.isSuccess),
+    queryFn: () =>
+      agentWorkOnce(
+        ctx,
+        library.agents,
+        () => {
+          void queries.invalidateQueries({ queryKey: ['agents'] });
+          void queries.invalidateQueries({ queryKey: ['sharing'] });
+        },
+        work.isSuccess,
+      ),
     enabled: agentWorkStarts(online, work),
     staleTime: Infinity,
   });
@@ -142,6 +166,7 @@ export function useOwnerWork(tools: PagesTools) {
   }, [again, runAgain]);
   useSignedOutOn(tools, agents.data && 'failed' in agents.data ? agents.data.failed : undefined);
   const agentNote = agentWorkNote(words, agents.data, library.sharing);
+  const unfinished = agents.data?.unfinished ?? [];
   const toFinish = leftToFinish(finishing.data) ?? 0;
   const spaces = work.data?.spaces ?? [];
   const unchecked = work.data?.unchecked ?? 0;
@@ -149,12 +174,18 @@ export function useOwnerWork(tools: PagesTools) {
     read: work,
     finishing,
     agentNote,
+    unfinished,
     toFinish,
     spaces,
     unchecked,
     /** Whether there is anything to say. */
     waits:
-      spaces.length > 0 || unchecked > 0 || toFinish > 0 || finishing.isError || agentNote !== null,
+      spaces.length > 0 ||
+      unchecked > 0 ||
+      toFinish > 0 ||
+      finishing.isError ||
+      unfinished.length > 0 ||
+      agentNote !== null,
   };
 }
 
@@ -203,7 +234,7 @@ export function PendingOwnerWork({
   const styles = useStyles();
   const { words, ctx } = tools;
   const w = words.ownerWork;
-  const { finishing, agentNote, toFinish, spaces, unchecked } = work;
+  const { finishing, agentNote, unfinished, toFinish, spaces, unchecked } = work;
   // The Agents screen is the You tab's; Back there comes to the You tab.
   const tabs = useNavigation<NavigationProp<ParamListBase>>();
   const person = usePeople(
@@ -308,6 +339,11 @@ export function PendingOwnerWork({
             </View>
           );
         })}
+        {unfinished.map((name, index) => (
+          <Text key={index} style={styles.line} testID="owner-work-unfinished">
+            {filled(words.agentWork.unfinished, { name: named(name) })}
+          </Text>
+        ))}
         {agentNote !== null && (
           <Text style={styles.line} testID="owner-work-agents">
             <Text

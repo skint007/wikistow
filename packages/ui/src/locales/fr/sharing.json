@@ -331,6 +331,7 @@
     "agentsFailed": "Vos agents n’ont pas reçu les clés les plus récentes. {{message}}",
     "agentsOffRecord": "Le serveur indique pour vos agents des accès que votre propre registre n’a pas. Vérifiez-le sur la page Agents.",
     "agentsToConfirm": "Un propriétaire a mis l’un de vos agents dans un groupe. Confirmez ou refusez sur la page Agents.",
+    "unfinished": "L’ajout de « <name/> » ne s’est pas terminé : l’assistant a donc été supprimé. Vous pouvez l’ajouter de nouveau.",
     "title": "En attente de vous",
     "hide": "Masquer",
     "show": "Afficher",

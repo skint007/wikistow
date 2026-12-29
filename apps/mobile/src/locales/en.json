@@ -2448,7 +2448,8 @@
     "note": ": {{note}}",
     "failed": "Your agents didn’t get the newest keys. {{message}}",
     "offRecord": "The server lists access for your agents that your own record doesn’t. Check it on the Agents page.",
-    "toConfirm": "An owner put one of your agents in a group. Confirm or decline it on the Agents page."
+    "toConfirm": "An owner put one of your agents in a group. Confirm or decline it on the Agents page.",
+    "unfinished": "“{{name}}” wasn’t finished being added, so it was removed. You can add it again."
   },
   "spaceMoves": {
     "moveInto": "Move space into…",

@@ -1,4 +1,5 @@
 import {
+  addingAppAgents,
   ApiError,
   agentEnrollment,
   agentOperations,
@@ -80,6 +81,8 @@ describe('enrolling an agent', () => {
       .from(schema.agentEnrollments)
       .where(eq(schema.agentEnrollments.id, agent.cli.pending.requested.enrollmentId));
     expect(row?.sealedToken).toBeNull();
+    // Only a chat assistant is noted as being added (#1419): an unlock never takes a CLI's agent back.
+    expect(addingAppAgents(person.ctx.contacts.book.payloads.private)).toEqual([]);
     // Only its hash is stored, and neither secret key ever left the CLI.
     const stored = JSON.stringify(await t.db.select().from(schema.agentCredentials));
     expect(stored).not.toContain(agent.token.split('.')[1]);

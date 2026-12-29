@@ -331,6 +331,7 @@
     "agentsFailed": "Tus agentes no recibieron las claves más recientes. {{message}}",
     "agentsOffRecord": "El servidor muestra accesos de tus agentes que tu propio registro no tiene. Revísalo en la página Agentes.",
     "agentsToConfirm": "Un propietario puso a uno de tus agentes en un grupo. Confírmalo o recházalo en la página Agentes.",
+    "unfinished": "«<name/>» no se terminó de añadir, así que se eliminó. Puedes añadirlo de nuevo.",
     "title": "Esperando por ti",
     "hide": "Ocultar",
     "show": "Mostrar",
