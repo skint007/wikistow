@@ -306,6 +306,31 @@ describe('a session that opens all the same', () => {
   });
 });
 
+describe('a session offline, or in another tab, between two unlocks', () => {
+  for (const how of ['opens', 'lists the changes'] as const) {
+    it(`ends the count as it ${how}`, async () => {
+      const d = await device({ kept: false });
+      await typed(d);
+      expect(await d.unlock(0)).toBe(true);
+      const [entry] = (await d.store.queue.list()).filter((item) => item.name.startsWith('e'));
+      const tab = await open(d.store, d.second);
+      // A tab still under the earlier key queues one more.
+      await moved(d, newId(PageId), 'Porto');
+      for (const hours of [1, 12, 26, 40]) {
+        d.bad.add(entry!.name);
+        expect(await d.unlock(hours)).toBe(false);
+        d.bad.clear();
+        if (how === 'opens') await open(d.store, d.second);
+        else await tab.queue.entriesOrFail();
+      }
+      expect(await d.unlock(41)).toBe(true);
+      const { of, lost } = await d.now();
+      expect(of('page')).toMatchObject({ payload: { title: 'Mine' } });
+      expect(lost).toEqual([]);
+    });
+  }
+});
+
 describe('the time what can’t be read is counted by', () => {
   it('counts on where two tabs asked the server in the other order', async () => {
     const d = await device();
@@ -474,16 +499,14 @@ describe('the index of the kept pages under an earlier key', () => {
     expect((await open(d.store, d.second)).spaceIds()).toEqual([d.spaceId]);
   });
 
-  it('ends its count as an offline unlock reads it, and leaves it as one can’t', async () => {
-    for (const readsOffline of [true, false]) {
-      const d = await device();
-      d.bad.add(indexOf(d.first));
-      await d.unlocks([0, 1]);
-      if (readsOffline) d.bad.clear();
-      expect(await keptOperations.keptUnderEarlierKeys(d.store, d.who)).toBe(true);
-      d.bad.add(indexOf(d.first));
-      expect(await d.unlock(24)).toBe(!readsOffline);
-    }
+  it('ends its count at an unlock offline, which may have read it', async () => {
+    const d = await device();
+    d.bad.add(indexOf(d.first));
+    await d.unlocks([0, 1]);
+    d.bad.clear();
+    expect(await keptOperations.keptUnderEarlierKeys(d.store, d.who)).toBe(true);
+    d.bad.add(indexOf(d.first));
+    expect(await d.unlocks([24, 25, 48])).toEqual([false, false, true]);
   });
 
   it('goes on with its count where the keys are wiped as the indexes go', async () => {

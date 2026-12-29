@@ -763,14 +763,13 @@ export async function sealQueueAgain(
   const read = [...moving.flatMap(({ name, files: named }) => [name, ...named])];
   await foundAgain(store, to, read, listed).catch(() => {});
   if (unread.size > 0) {
-    // Else the session opens, and reads what it can of the queue itself.
-    const stops = strict || moving.length > 0;
-    const forGood = await count.raise([...unread.keys()], { now, reads: readNow, stops });
+    const forGood = await count.raise([...unread.keys()], { now, reads: readNow });
     // With changes to move and something that couldn't be read, the run stops, and
     // the session keeps nothing there (`sealKeptAgain`), so no change moves
     // without one it goes with, and none is hidden. So it does while the
     // pages would move without a change that may be based on one (`strict`).
-    if (!forGood && stops) throw failed;
+    // Else the session opens, which ends the count (`#uncount`).
+    if (!forGood && (strict || moving.length > 0)) throw failed;
     if (!forGood || now === null) return [...unread.keys()];
     const known = [
       ...[...moving.flatMap(({ entry }) => entry ?? []), ...there].flatMap(knownFrom),
@@ -1915,6 +1914,18 @@ export class OfflineQueue {
     }
   }
 
+  // This session reads the queue, so what a run counted as not to be read
+  // (`sealQueueAgain`) counts from the start again: it may read any of it,
+  // now or later, or write it anew. `names` is what the queue holds.
+  async #uncount(names: readonly string[]) {
+    if (!names.some((name) => name.startsWith(UNREAD))) return;
+    const listed = new Set(names);
+    await UnreadCount.take(this.#store.queue, this.#sealer, 'unread', {
+      listed,
+      prefix: UNREAD,
+    }).catch(() => {});
+  }
+
   // Every entry, in the order made. One that can't be read for now fails
   // the lot (`QueueReadFailed`), unless `lenient`. `listed`: what the queue
   // holds, for a caller that must know it could be listed (`#listNow`).
@@ -1922,9 +1933,9 @@ export class OfflineQueue {
     lenient = false,
     listed,
   }: { lenient?: boolean; listed?: KeptItem[] } = {}): Promise<QueueEntry[]> {
-    const names = (listed ?? (await this.#store.queue.list()))
-      .map((item) => item.name)
-      .filter((name) => name.startsWith(ENTRY));
+    const all = (listed ?? (await this.#store.queue.list())).map((item) => item.name);
+    await this.#uncount(all);
+    const names = all.filter((name) => name.startsWith(ENTRY));
     const entries = await Promise.all(
       names.map((name) => (lenient ? orNone(this.#read(name)) : this.#read(name))),
     );
@@ -2962,6 +2973,7 @@ export class OfflineQueue {
       // without the entries listed beside it. With an entry that can't be
       // read, which may name any file, nothing goes.
       const names = (await this.#store.queue.list()).map((item) => item.name);
+      await this.#uncount(names);
       const files = await this.#namedFiles(new Set(), names);
       if (!files) return 0;
       const named = new Set([...files].map((blobHash) => this.#blobName(blobHash)));

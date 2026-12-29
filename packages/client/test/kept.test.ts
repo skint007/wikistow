@@ -1463,8 +1463,10 @@ describe('after replacing keys (section 4.6)', () => {
         await keptOperations
           .sealKeptAgain(store, { ...who, now: START + hours * HOUR })
           .catch(() => {});
+        // Of the pages alone: a session that takes up the queue ends its count.
+        const pages = { ...store, queue: memoryKeptStore().queue };
         const under = async (identity: PrivateIdentity) =>
-          (await session(identity, store)).keptContent?.hasVersion(draft.revisionId) ?? false;
+          (await session(identity, pages)).keptContent?.hasVersion(draft.revisionId) ?? false;
         const [before, now] = [await under(first), await under(second)];
         expect(before).toBe(!now);
         return now;

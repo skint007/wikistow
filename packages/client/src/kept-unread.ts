@@ -31,7 +31,9 @@ const APART_MS = 60 * 60 * 1000;
  * of its own beside what it counts (`what`). `take` comes before the run
  * reads any of them: it takes the note away, so the count goes on in memory,
  * and is kept again only by a run that couldn't read one once more (`raise`).
- * So none outlasts a run that may have read it, whatever happens to that run (#1717).
+ * So none outlasts a run that may have read it, whatever happens to that run
+ * (#1717). Nor does it outlast a session that takes up what is counted, which
+ * may read it at any time: that takes the note away for good.
  */
 export class UnreadCount {
   readonly #items: KeptItems;
@@ -92,9 +94,7 @@ export class UnreadCount {
    * good. Each is tried once more first (`reads`): one that reads now was
    * held for a moment, and counts from the start again. The rest are noted
    * for the runs to come, before the caller lets go of any, so a run cut
-   * short goes on where it was. With `stops` false, as where the session
-   * opens all the same and may read them itself, they are noted only once
-   * they can't be read for good: no count outlasts such a session. `now` is
+   * short goes on where it was. `now` is
    * the server's time: a device's clock may be wrong by days, and an item
    * held for an hour would then be given up. Null where that isn't known:
    * what was counted stays as it was, and nothing is given up. One noted by
@@ -102,11 +102,7 @@ export class UnreadCount {
    */
   async raise(
     names: readonly string[],
-    {
-      now,
-      reads,
-      stops = true,
-    }: { now: number | null; reads: (name: string) => Promise<unknown>; stops?: boolean },
+    { now, reads }: { now: number | null; reads: (name: string) => Promise<unknown> },
   ): Promise<boolean> {
     const unread: Unread = {};
     for (const name of names) {
@@ -129,7 +125,6 @@ export class UnreadCount {
       now !== null &&
       counts.length === names.length &&
       counts.every(({ since, tries }) => tries >= TRIES && now - since >= FOR_MS);
-    if (!stops && !forGood) return false;
     // Best effort: one not kept only counts from the start again.
     const sealed = this.#sealer.seal(this.#name, utf8(JSON.stringify(unread)));
     await this.#items.write(this.#name, sealed).catch(() => {});
