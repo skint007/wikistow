@@ -362,6 +362,7 @@
     "tooManyFiles_many": "Um plugin tem no máximo {{count}} arquivos.",
     "tooLarge": "Um plugin tem no máximo {{size}}.",
     "otherFiles": "O servidor respondeu com outros arquivos, então o plugin não foi instalado.",
+    "otherVisibility": "No servidor, este plugin está como “{{who}}”, que não é o que foi mostrado aqui, então nada foi enviado. Confira quem o vê e tente de novo.",
     "locked": "Desbloqueie seu cofre primeiro.",
     "gone": "A versão que você instalou não está mais na biblioteca.",
     "badPath": "{{name}} não pode ser enviado: nomes de arquivos e pastas em um plugin da biblioteca usam só letras, dígitos, _, . e -.",

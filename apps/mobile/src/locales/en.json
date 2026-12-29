@@ -2862,6 +2862,7 @@
     "installs": "This installs it for you, on all your devices. Only the account that first uploaded {{id}} can add versions of it.",
     "plainText": "Its files are plain text on the server.",
     "otherFiles": "The server answered with different files, so the plugin wasn’t installed.",
+    "otherVisibility": "On the server, this plugin is set to “{{who}}”, which isn’t what was shown here, so nothing was uploaded. Check who sees it and try again.",
     "change": "Change with the assistant",
     "disclosure": "In the workshop, your messages, the plugin’s files, its sample pages and what its preview shows go through your WikiStow server to the AI provider at {{host}}. None of your pages goes unless you copy it into the preview.",
     "disclosureKept": "The plugin’s files are saved as a draft on your WikiStow server as the assistant writes them, and the conversation, its versions and sample pages are kept with it, so you can carry on from any device. Like library plugins, they’re plain text on the server. A page you copy into the preview isn’t kept: the conversation only notes that you copied one. What the assistant writes is kept, so if it repeats some of a copy, that part is.",

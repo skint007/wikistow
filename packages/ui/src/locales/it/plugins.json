@@ -362,6 +362,7 @@
     "tooManyFiles_many": "Un plugin contiene al massimo {{count}} file.",
     "tooLarge": "Un plugin pesa al massimo {{size}}.",
     "otherFiles": "Il server ha risposto con file diversi, quindi il plugin non è stato installato.",
+    "otherVisibility": "Sul server questo plugin è impostato su “{{who}}”, che non è quanto mostrato qui, quindi non è stato caricato nulla. Controlla chi lo vede e riprova.",
     "locked": "Prima sblocca la tua cassaforte.",
     "gone": "La versione che hai installato non è più nella libreria.",
     "badPath": "Impossibile caricare {{name}}: i nomi di file e cartelle in un plugin della libreria usano solo lettere, cifre, _, . e -.",

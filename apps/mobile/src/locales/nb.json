@@ -2862,6 +2862,7 @@
     "installs": "Dette installerer det for deg, på alle enhetene dine. Bare kontoen som først lastet opp {{id}}, kan legge til versjoner av det.",
     "plainText": "Filene ligger som klartekst på serveren.",
     "otherFiles": "Serveren svarte med andre filer, så programtillegget ble ikke installert.",
+    "otherVisibility": "På serveren er dette programtillegget satt til «{{who}}», som ikke er det som ble vist her, så ingenting ble lastet opp. Sjekk hvem som ser det, og prøv igjen.",
     "change": "Endre med assistenten",
     "disclosure": "I verkstedet går meldingene dine, filene til programtillegget, eksempelsidene og det forhåndsvisningen viser, gjennom WikiStow-serveren din til KI-leverandøren på {{host}}. Ingen av sidene dine sendes med mindre du kopierer dem inn i forhåndsvisningen.",
     "disclosureKept": "Filene til programtillegget lagres som et utkast på WikiStow-serveren din mens assistenten skriver dem, og samtalen, versjonene og eksempelsidene lagres sammen med det, så du kan fortsette fra hvilken som helst enhet. Som programtillegg i biblioteket ligger de som klartekst på serveren. En side du kopierer inn i forhåndsvisningen, lagres ikke: samtalen noterer bare at du kopierte en. Det assistenten skriver, lagres, så hvis den gjentar deler av en kopi, lagres de delene.",

@@ -334,9 +334,9 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
         ctx={ctx}
         upload={upload}
         onDone={() => setUpload(null)}
-        onUpload={(chosen, visibility) =>
+        onUpload={(chosen, shown) =>
           act(async () => {
-            const { manifest } = await uploadAndInstall(pluginStore, chosen, visibility);
+            const { manifest } = await uploadAndInstall(pluginStore, chosen, shown);
             return t('server.uploaded', { name: manifest.name, version: manifest.version });
           })
         }

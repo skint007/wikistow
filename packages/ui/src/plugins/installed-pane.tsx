@@ -548,10 +548,10 @@ function PaneBody({
           ctx={ctx}
           upload={sharing}
           onDone={() => setSharing(null)}
-          onUpload={(upload, visibility) =>
+          onUpload={(upload, shown) =>
             actions
               .act(async () => {
-                const shared = await uploadAndInstall(pluginStore, upload, visibility);
+                const shared = await uploadAndInstall(pluginStore, upload, shown);
                 return t('pane.shared', {
                   name: shared.manifest.name,
                   version: shared.manifest.version,

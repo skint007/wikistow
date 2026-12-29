@@ -2862,6 +2862,7 @@
     "installs": "Isso o instala para você, em todos os seus dispositivos. Só a conta que enviou {{id}} primeiro pode adicionar versões dele.",
     "plainText": "Os arquivos ficam no servidor sem criptografia.",
     "otherFiles": "O servidor respondeu com outros arquivos, então o plugin não foi instalado.",
+    "otherVisibility": "No servidor, este plugin está como “{{who}}”, que não é o que foi mostrado aqui, então nada foi enviado. Confira quem o vê e tente de novo.",
     "change": "Mudar com o assistente",
     "disclosure": "Na oficina, suas mensagens, os arquivos do plugin, as páginas de exemplo e o que a pré-visualização mostra passam pelo seu servidor WikiStow até o provedor de IA em {{host}}. Nenhuma das suas páginas vai, a menos que você a copie para a pré-visualização.",
     "disclosureKept": "Os arquivos do plugin são salvos como rascunho no seu servidor WikiStow conforme o assistente os escreve, e a conversa, as versões e as páginas de exemplo ficam guardadas com ele, para você continuar de qualquer dispositivo. Como os plugins da biblioteca, eles ficam no servidor sem criptografia. Uma página que você copia para a pré-visualização não fica guardada: a conversa só anota que você copiou uma. O que o assistente escreve fica guardado, então, se ele repetir parte de uma cópia, essa parte fica.",
