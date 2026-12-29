@@ -190,6 +190,10 @@ describe('text given, and what is written meanwhile', () => {
     );
   });
 
+  it('makes no image of a link given just after what was written', () => {
+    expect(merged('See\n', 'See!\n', 'See[photo](https://a.test)\n')).not.toContain('![');
+  });
+
   it('leaves HTML whole that both changed', () => {
     const page = (words: string) => `<pre>\nold\n\n${words}\n\nInner b\n</pre>\n\nEnd\n`;
     const both = merged(page('Inner a'), page('Inner a typed'), page('Inner new'));

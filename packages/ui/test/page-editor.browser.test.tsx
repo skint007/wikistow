@@ -1,6 +1,6 @@
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { EditorView } from '@codemirror/view';
-import { undo } from '@milkdown/kit/prose/history';
+import { redo, undo } from '@milkdown/kit/prose/history';
 import type { Node } from '@milkdown/kit/prose/model';
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
@@ -506,6 +506,14 @@ describe('the page editor', () => {
         [...m.container.querySelectorAll('button')].find((b) => b.textContent === label)?.click(),
       );
 
+    const cells = (doc: Node) => {
+      const at: number[] = [];
+      doc.descendants((node, pos) => {
+        if (node.type.name === 'table_cell') at.push(pos);
+      });
+      return CellSelection.create(doc, at[0] ?? 0, at[1]);
+    };
+    // Each as the paste is checked before the source's text goes in, and after.
     it('keeps keys as typed, going on at the cursor after, each still undone', async () => {
       const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
       const go = holdChecks();
@@ -557,6 +565,76 @@ describe('the page editor', () => {
       await expect.poll(() => isBusy(editor)).toBe(false);
       await userEvent.keyboard('there');
       await expect.poll(() => m.handle.read()).toBe(page);
+    });
+
+    it.each([
+      [
+        'other blocks given after it',
+        'Start\n\nEnd\n',
+        `Start\n\n## Head\n\n${LONG}\n\nEnd\n`,
+        `Start\n\nthere\n\n## Head\n\n${LONG}\n\nEnd\n`,
+      ],
+      [
+        'the paragraph before it given more',
+        'Start\n\nEnd\n',
+        `Start more\n\nEnd ${LONG}\n`,
+        `Start more\n\nthere\n\nEnd ${LONG}\n`,
+      ],
+      [
+        'in a quote',
+        '> Start\n\nEnd\n',
+        `> Start\n\n${LONG}\n\nEnd\n`,
+        `> Start\n>\n> there\n\n${LONG}\n\nEnd\n`,
+      ],
+    ])(
+      'keeps an empty paragraph, %s, and undo takes out only that',
+      async (_how, shown, given, page) => {
+        const { m, editor } = await typingAfter('Start', shown, 'visual');
+        const view = viewOf(editor);
+        // The end of its text, in a quote or not.
+        act(() => {
+          let at = 0;
+          view.state.doc.descendants((node, pos) => {
+            if (node.text === 'Start') at = pos + 5;
+          });
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+        });
+        const go = holdChecks();
+        act(() => m.handle.replace(given));
+        await userEvent.keyboard('{Enter}');
+        go();
+        await expect.poll(() => isBusy(editor)).toBe(false);
+        expect(m.handle.read()).toBe(given);
+        // Nobody is told of what stood in for it.
+        expect(m.changes.join('')).not.toMatch(/[\uE000-\uF8FF]/);
+        expect(editor.textContent).not.toMatch(/[\uE000-\uF8FF]/);
+        await userEvent.keyboard('there');
+        await expect.poll(() => m.handle.read()).toBe(page);
+        act(() => {
+          while (undo(view.state, view.dispatch));
+        });
+        expect(m.handle.read()).toBe(given);
+        await expect.poll(() => m.changes.at(-1)).toBe(given);
+        act(() => {
+          while (redo(view.state, view.dispatch));
+        });
+        expect(m.handle.read()).toBe(page);
+      },
+    );
+
+    it('keeps cells selected as the text goes in', async () => {
+      const table = '| A |\n| --- |\n| one |\n| two |\n';
+      const { m, editor } = await typingAfter('A', table, 'visual');
+      const view = viewOf(editor);
+      const go = holdChecks();
+      act(() => m.handle.replace(`${table}\n${LONG}\n`));
+      act(() => {
+        view.dispatch(view.state.tr.insertText('!', 4));
+        view.dispatch(view.state.tr.setSelection(cells(view.state.doc)));
+      });
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(view.state.selection).toBeInstanceOf(CellSelection);
     });
 
     it('keeps a word an input method is composing as the text goes in, whole', async () => {
@@ -856,14 +934,6 @@ describe('the page editor', () => {
       const from = (doc.firstChild?.nodeSize ?? 0) + 1;
       return TextSelection.create(doc, from, from + 4);
     };
-    const cells = (doc: Node) => {
-      const at: number[] = [];
-      doc.descendants((node, pos) => {
-        if (node.type.name === 'table_cell') at.push(pos);
-      });
-      return CellSelection.create(doc, at[0] ?? 0, at[1]);
-    };
-    // Each as the paste is checked before the source's text goes in, and after.
     it.each([
       ['words, another block changed', words, 'A more\n\nMine\n', `A more\n\n${LONG}\n`, null],
       [

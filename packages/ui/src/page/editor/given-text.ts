@@ -176,7 +176,9 @@ export class GivenText {
   ): string {
     const starts = startLines(old, this.#starts);
     const from = starts.findLast((at) => at <= head) ?? 0;
-    const to = starts.find((at) => at >= old.length - tail && at > from) ?? old.length;
+    const end = old.length - tail;
+    // Only put in before a block, that isn't written in.
+    const to = starts.find((at) => at >= end && (at > from || end === head)) ?? old.length;
     const own = next.slice(from, next.length - (old.length - to));
     const left = old.slice(from, to);
     const wrote = own.some((line) => {
@@ -514,10 +516,13 @@ function wordsIn(old: string, next: string, given: string, start = false): strin
   if (next.length === head + tail) return given;
   if (old.length !== head + tail) return null;
   const words = next.slice(head, next.length - tail);
+  // But not where they'd make something of what's after them, as `!` an image of a link.
+  const joins = (at: number) => /[!\\\]]$/.test(words) && /^[[(]/.test(given.slice(at));
   const put = (at: number) => given.slice(0, at) + words + given.slice(at);
   const [before, after] = [old.slice(0, head), old.slice(head)];
   // Beside the same words as it was, or none: never in another, or run on with it.
   const fits = (at: number) =>
+    !joins(at) &&
     wordBefore(given, at) === wordBefore(old, head) &&
     wordAfter(given, at) === wordAfter(old, head);
   if ((before.trim() !== '' || start) && given.startsWith(before) && fits(head)) return put(head);

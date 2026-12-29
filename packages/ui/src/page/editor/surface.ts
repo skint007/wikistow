@@ -224,9 +224,16 @@ export type EditorSurfaceHandle = {
   take?(markdown: string, stays?: boolean): boolean | 'composing' | Promise<boolean | 'composing'>;
   /**
    * The visual editor's: show `markdown`, checked already, as `replace` does,
-   * or false, showing nothing, if that would break into a word being composed.
+   * or false, showing nothing, if that would break into a word being composed,
+   * or an empty paragraph the person is in would go (`standIn`).
    */
   land?(markdown: string, stays?: boolean): boolean;
+  /**
+   * The visual editor's: write in the empty paragraph the person is in, if
+   * they are in one, which Markdown hasn't, so it has a place in the text to
+   * go in; and take that out once it has. Whether it did.
+   */
+  standIn?(on: boolean): boolean;
   /** In a live session, whether others' changes wait to be shown: only the visual editor's ever do. */
   behind?(): boolean;
   /**

@@ -190,6 +190,10 @@ function composingIn(view: EditorView, from: number, to: number): boolean {
 // Whether nothing has the focus, so it's free to be taken.
 const nothingFocused = () => !document.activeElement || document.activeElement === document.body;
 
+// Text for an empty paragraph while text goes in around it (`standIn`): two
+// characters of Unicode's private use, which no page has together.
+const STAND_IN = '\uE0F7\uE0F8';
+
 // How often the person's caret goes out, at most (ADR 0015 decision 7).
 const CURSOR_MS = 100;
 
@@ -491,34 +495,50 @@ function Surface({
       return placed ? placeInView(placed, cursor) : (showing.current?.place ?? null);
     },
     /**
-     * Keep the cursor, as text goes in around what the person is writing: to
-     * be called once it's in. An empty paragraph it's in, which Markdown
-     * hasn't, as after Enter, is put in again. Without `stays`, only if it's
-     * in one; not at all if that isn't given, as in a live session.
+     * Keep the cursor, as text goes in around what the person is writing
+     * (`stays`): to be called once it's in. Not a selection of cells or a
+     * block, which maps as any does.
      */
     staying: (stays?: boolean): (() => void) | null => {
+      const selection = viewNow()?.state.selection;
+      const place = stays && selection instanceof TextSelection ? surface.place() : null;
+      return place && (() => surface.showAt(place, () => false));
+    },
+    /** Whether the cursor is in an empty paragraph, as after Enter, which Markdown hasn't. */
+    begun: (): boolean => {
       const { $head, empty } = viewNow()?.state.selection ?? {};
-      const blank =
-        empty && $head?.depth === 1 && $head.parent.type.name === 'paragraph'
-          ? $head.parent.content.size === 0
-          : false;
-      const place = stays || (blank && stays !== undefined) ? surface.place() : null;
-      if (!place) return null;
-      return () => {
-        surface.showAt(place, () => false);
-        const view = viewNow();
-        if (!blank || !view) return;
-        const { tr, selection } = view.state;
-        const at = selection.$head;
-        if (at.depth === 0 || at.parent.content.size === 0) return;
-        const before = at.parentOffset === 0;
-        if (!before && at.parentOffset < at.parent.content.size) return;
-        const into = before ? at.before(1) : at.after(1);
-        const paragraph = at.node(0).type.schema.nodes['paragraph'];
-        if (!paragraph) return;
-        tr.insert(into, paragraph.create());
-        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, into + 1)));
-      };
+      if (!empty || !$head || $head.parent.type.name !== 'paragraph') return false;
+      if ($head.parent.content.size > 0) return false;
+      // An empty list item or cell is written.
+      for (let depth = $head.depth - 1; depth > 0; depth--)
+        if ($head.node(depth).type.name !== 'blockquote') return false;
+      return true;
+    },
+    /**
+     * Put `STAND_IN` in the empty paragraph the person is in, if they're in
+     * one, so it's text as any other while text goes in around it, and the
+     * same paragraph after, for undo too; or take it out again. No edit of
+     * theirs to undo. Whether it did.
+     */
+    standIn: (on: boolean): boolean => {
+      const view = viewNow();
+      if (!view) return false;
+      const { tr, doc } = view.state;
+      tr.setMeta('addToHistory', false);
+      if (on) {
+        if (!surface.begun() || doc.textContent.includes(STAND_IN)) return false;
+        view.dispatch(tr.insertText(STAND_IN).setMeta(EXTERNAL, true));
+        return true;
+      }
+      const found: number[] = [];
+      doc.descendants((node, pos) => {
+        const at = node.isText ? (node.text ?? '').indexOf(STAND_IN) : -1;
+        if (at >= 0) found.push(pos + at);
+      });
+      for (const at of found.toReversed()) tr.delete(at, at + STAND_IN.length);
+      // The page's text is without it, which this says, as an edit.
+      if (found.length > 0) view.dispatch(tr);
+      return found.length > 0;
     },
     /** Show it where `place` says: once it's made, if it isn't yet. */
     showAt: (place: EditorPlace, focus: () => boolean) => {
@@ -610,6 +630,7 @@ function Surface({
     },
     /** `replace`, or false, showing nothing, if that would break into a word being composed. */
     land: (markdown: string, stays = false): boolean => {
+      if (surface.begun()) return false;
       const took = surface.takeIn(markdown, true, true, stays);
       return took === true || (took === false && surface.show(markdown, true, stays) === true);
     },
@@ -626,7 +647,9 @@ function Surface({
       const live = editor.current;
       const write = writer.current;
       const given = origin.current;
-      if (!live || !write || !given) return false;
+      // An empty paragraph goes as text goes in, unless it's stood in for (`land`).
+      const begun = () => stays !== undefined && surface.begun();
+      if (!live || !write || !given || begun()) return false;
       const holds = surface.read();
       const mine = ++changes.current;
       const plan = live.action((ctx) => {
@@ -642,7 +665,8 @@ function Surface({
       if (!plan) return false;
       const go = (kept: boolean): Taking => {
         const now = editor.current;
-        if (!kept || !now || mine !== changes.current || docOf(now) !== plan.doc) return false;
+        if (!kept || !now || mine !== changes.current || docOf(now) !== plan.doc || begun())
+          return false;
         const taken = plan.finish();
         if (!taken) return false;
         if (waits) {
@@ -1061,6 +1085,7 @@ function Surface({
       read: () => bound.current?.binding.write() ?? surface.read(),
       written: surface.read,
       starts: surface.starts,
+      standIn: surface.standIn,
       behind: () => bound.current?.binding.behind ?? false,
       // Text given in a session that has been left is the page's from now
       // on, whatever `body` holds: the binding goes first.

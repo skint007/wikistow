@@ -452,14 +452,19 @@ export function PageEditor({
     carry();
     const now = given.current;
     if (!now) return true;
+    // Told to nobody, as it's gone again by the end of this.
+    const stood = surface.current?.standIn?.(true) ?? false;
+    if (stood) now.write(visualText() ?? '');
     // Not given any more as it goes in: what the editor shows is the page's.
     given.current = null;
-    if (surface.current?.land?.(now.text, now.edited) === false) {
+    const landed = surface.current?.land?.(now.text, now.edited) !== false;
+    if (stood) surface.current?.standIn?.(false);
+    if (landed) release();
+    else {
       given.current = now;
-      return false;
+      if (stood) now.write(visualText() ?? '');
     }
-    release();
-    return true;
+    return landed;
   };
   /** The visual editor has the text given. */
   const release = () => {
