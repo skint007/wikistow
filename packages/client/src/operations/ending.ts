@@ -67,7 +67,7 @@ export async function previewEnding(
   await ctx.marks.refresh?.();
   const keys = await ownerKeys(ctx, spaceId);
   const share = (await listShares(ctx, spaceId)).find((s) => s.shareId === shareId);
-  if (!share) throw new ApiError(404, 'not-found', 'That folder isn’t shared any more');
+  if (!share) throw new ApiError(404, 'not-found', 'That folder isn’t shared anymore');
   // An ended share is marked above every key version.
   requireNotBehind({ marks: ctx.marks, spaceId, shareId, keyVersion: share.currentKeyVersion });
   // The tree lists nothing in the trash.

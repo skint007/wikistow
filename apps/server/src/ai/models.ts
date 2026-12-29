@@ -74,7 +74,7 @@ export async function listModels(
       }
     } while (after !== null && models.length < MAX_MODELS);
   } catch {
-    if (signal.aborted) return { ok: false, reason: 'The request was cancelled.' };
+    if (signal.aborted) return { ok: false, reason: 'The request was canceled.' };
     return deadline.aborted
       ? { ok: false, reason: `${host} didn’t answer within 10 seconds.` }
       : { ok: false, reason: `Couldn’t reach ${host}.` };

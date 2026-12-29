@@ -344,7 +344,7 @@ function contentsHtml({ headings }: Outline) {
   return `<nav class="contents" aria-label="On this page">\n<p aria-hidden="true">On this page</p>\n${links}\n</nav>\n`;
 }
 
-const DAY = new Intl.DateTimeFormat('en-GB', {
+const DAY = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   month: 'short',
   year: 'numeric',

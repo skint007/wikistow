@@ -95,7 +95,7 @@
   "errors": {
     "generic": "Something went wrong. Try again.",
     "notKept": "This isn’t kept on this device, so it can’t be shown until you’re back online.",
-    "publishSending": "This may already be publishing, so it can’t be cancelled now. Once it’s published, you can unpublish the page.",
+    "publishSending": "This may already be publishing, so it can’t be canceled now. Once it’s published, you can unpublish the page.",
     "queueUnread": "A change saved on this device couldn’t be read just now. Try again in a moment.",
     "changesHeld": "A change made offline waits here and can’t be read right now, so it has to go first. Lock the vault and unlock it while online to try again.",
     "pageNotFound": "This page doesn’t exist, or it hasn’t been shared with you.",
@@ -218,7 +218,7 @@
   "create": {
     "folderTitle": "New folder",
     "pageTitle": "New page",
-    "folderNote": "Its name, emoji, icon or image, and colour are encrypted.",
+    "folderNote": "Its name, emoji, icon or image, and color are encrypted.",
     "pageNote": "It starts as a private draft. Publish it when it’s ready.",
     "name": "Name",
     "title": "Title",
@@ -233,7 +233,7 @@
     "newFromTemplate": "New page from template here",
     "newFolder": "New folder here",
     "rename": "Rename…",
-    "restyle": "Emoji and colour…",
+    "restyle": "Emoji and color…",
     "sortByName": "Sort by name",
     "move": "Move to…",
     "copy": "Copy to…",
@@ -249,18 +249,22 @@
     "loading": "Loading…"
   },
   "favourites": {
-    "title": "Favourites",
-    "add": "Add to favourites",
-    "remove": "Remove from favourites",
-    "moved": "{{name}} is now {{place}} of {{count}} in Favourites.",
-    "full": "You have {{count}} favourites already, the most there can be. Remove one first."
+    "title": "Favorites",
+    "description": "Pages and folders you starred, from every space. They follow your account to every device.",
+    "empty": "No favorites yet. To add one, open the … menu of a page or folder and choose Add to favorites.",
+    "noneShown": "None of your favorites can be opened right now.",
+    "add": "Add to favorites",
+    "remove": "Remove from favorites",
+    "moved": "{{name}} is now {{place}} of {{count}} in Favorites.",
+    "full": "You have {{count}} favorites already, the most there can be. Remove one first."
   },
   "recent": {
     "title": "Recent",
+    "description": "The last {{count}} pages you opened on this device.",
+    "empty": "The pages you open show here.",
+    "noneShown": "None of these pages can be opened right now.",
     "clear": "Clear",
-    "clearLabel": "Clear recent pages",
-    "showAll": "Show all {{count}}",
-    "showFewer": "Show fewer"
+    "clearLabel": "Clear recent pages"
   },
   "spaceHeader": {
     "exportSpace": "Export space…",
@@ -299,7 +303,7 @@
     "commands_other": "{{count}} commands",
     "byMeaning": "By meaning",
     "resultsLabel": "Results",
-    "keptLabel": "Favourites and recent pages",
+    "keptLabel": "Favorites and recent pages",
     "runCommand": "Run a command",
     "searchPages": "Search pages",
     "updating": "Updating",
@@ -443,7 +447,7 @@
     "choose": "Choose an emoji, icon or image",
     "picture": "Emoji, icon or image",
     "imageStays": "The image stays for now, and shows in place of an emoji or icon.",
-    "colour": "Colour",
+    "colour": "Color",
     "tints": {
       "green": "Green",
       "orange": "Orange",
@@ -453,9 +457,9 @@
     },
     "reset": "Back to ⭐ on blue",
     "stale": "Someone changed this folder meanwhile, so nothing changed. Choose again.",
-    "titleUnnamed": "Emoji and colour",
-    "unreadable": "This app can’t read this folder, so it can’t change its emoji or colour.",
-    "title": "Emoji and colour for “<1/>”",
+    "titleUnnamed": "Emoji and color",
+    "unreadable": "This app can’t read this folder, so it can’t change its emoji or color.",
+    "title": "Emoji and color for “<1/>”",
     "description": "Everyone who can see the folder sees them. They’re encrypted like its name.",
     "save": "Save"
   },
@@ -774,7 +778,7 @@
     "removed": "Avatar removed. Your initials show instead.",
     "previewing": "Previewing <1/>. Save it to use it everywhere: anyone with its link can see it.",
     "picture": "Your picture",
-    "initial": "Your initial on a colour",
+    "initial": "Your initial on a color",
     "formats": "It can be a JPEG, PNG, GIF or SVG, up to {{limit}}.",
     "input": "Avatar image",
     "save": "Save avatar",

@@ -92,7 +92,7 @@ When a fluent speaker has read a whole language through, they set its `"machine"
 
 ## Style
 
-WikiStow's English is plain and short: everyday words, short sentences, no jargon a person doesn't need. Write each language the same way, as a fluent speaker would write it, not word for word.
+WikiStow's English is plain and short: everyday words, short sentences, no jargon a person doesn't need. It is American English: *color*, *canceled*, *favorites*, and *check* a box, not *tick* it. Write each language the same way, as a fluent speaker would write it, not word for word.
 
 Each language addresses the reader one way, everywhere:
 

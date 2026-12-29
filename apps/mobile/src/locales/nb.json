@@ -2086,6 +2086,8 @@
   },
   "favourites": {
     "title": "Favoritter",
+    "empty": "Ingen favoritter ennå. For å legge til en holder du inne en side eller mappe og velger Legg til i favoritter.",
+    "noneShown": "Ingen av favorittene dine kan åpnes akkurat nå.",
     "add": "Legg til i favoritter",
     "remove": "Fjern fra favoritter",
     "moved": "{{name}} er nå nummer {{place}} av {{count}} i favorittene.",
@@ -2094,6 +2096,8 @@
   },
   "recent": {
     "title": "Nylige",
+    "empty": "Sidene du åpner, vises her.",
+    "noneShown": "Ingen av disse sidene kan åpnes akkurat nå.",
     "clear": "Tøm",
     "clearLabel": "Tøm nylige sider",
     "showAll": "Vis alle {{count}}",

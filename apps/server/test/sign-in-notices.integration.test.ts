@@ -91,7 +91,7 @@ describe('two-factor sign-in notices', () => {
     expect(more).toEqual([]);
     expect(notice?.subject).toBe(SUBJECTS.on);
     expect(notice?.text).toMatch(
-      /^Two-factor sign-in was turned on for your WikiStow account on \w+, \d{1,2} \w+ \d{4} at \d\d:\d\d UTC\./,
+      /^Two-factor sign-in was turned on for your WikiStow account on \w+, \w+ \d{1,2}, \d{4} at \d\d:\d\d UTC\./,
     );
     expect(notice?.text).toContain('Settings → Sign-in');
     expect(notice?.text).toContain('administrator');

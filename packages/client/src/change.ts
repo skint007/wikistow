@@ -1,6 +1,6 @@
 // What a version made by changes while reading changed (#213, ADR 0008),
 // kept in the `wikistow.change` payload extension so history can say it:
-// "Ticked 3, unticked 1". The publication their flush makes writes it,
+// "Checked 3, unchecked 1". The publication their flush makes writes it,
 // naming itself, and nothing else does: drafts are saved without it, and
 // every other publish leaves it out. A version counts it only when it names that
 // version, so a copy an app that doesn't know it carried into a later
@@ -93,11 +93,11 @@ export function changeOf({ record, opened }: Pick<OpenedRevision, 'record' | 'op
 /** At most this many properties are named in a label; the rest are counted. */
 const NAMED = 3;
 
-/** A change as history says it: "Ticked 3, unticked 1, changed servings". */
+/** A change as history says it: "Checked 3, unchecked 1, changed servings". */
 export function changeLabel({ ticked, unticked, properties }: ChangeSummary): string {
   const parts: string[] = [];
-  if (ticked > 0) parts.push(`ticked ${ticked}`);
-  if (unticked > 0) parts.push(`unticked ${unticked}`);
+  if (ticked > 0) parts.push(`checked ${ticked}`);
+  if (unticked > 0) parts.push(`unchecked ${unticked}`);
   if (properties.length > 0) {
     const named = properties.length > NAMED ? properties.slice(0, NAMED) : properties.slice(0, -1);
     const last =

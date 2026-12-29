@@ -503,7 +503,7 @@ Point a container's `/etc/apt/sources.list.d/wikistow.sources` or `/etc/yum.repo
 
 ## The landing page
 
-`https://skint007.github.io/wikistow/` is the project's landing page: what WikiStow is, what the server can read, and how to install each part. Its source is the `landing/` folder: one `index.html` with its styles and script inline, its pictures in `img/` and its fonts in `fonts/`, each font beside its licence. The page loads nothing from any other server.
+`https://skint007.github.io/wikistow/` is the project's landing page: what WikiStow is, what the server can read, and how to install each part. Its source is the `landing/` folder: one `index.html` with its styles and script inline, its pictures in `img/` and its fonts in `fonts/`, each font beside its license. The page loads nothing from any other server.
 
 - **Version:** `index.html` says `@VERSION@` wherever it names the release (the footer, the server image's tag). `scripts/landing-page.sh <site> <version>` copies the folder into the built site and puts the version in. It refuses a file name the repositories already use, so `wikistow.asc`, `wikistow.sources`, `wikistow.repo`, `apt/` and `rpm/` keep their addresses.
 - **Publishing:** The page goes out with the repositories, in the same [workflow](#the-apt-and-dnf-repositories). A push to `main` that changes `landing/`, `scripts/landing-page.sh` or `scripts/published-repos.sh` runs it with no version, so a change to the page needs no release. To publish the page by hand, run **Actions -> Package repositories -> Run workflow** on `main` and leave the version empty.
@@ -511,7 +511,7 @@ Point a container's `/etc/apt/sources.list.d/wikistow.sources` or `/etc/yum.repo
 - **A release's run:** takes the page from `main`, not from its tag, as the tag can be older than the page.
 - **A page run during a release:** If the newest release isn't on the site yet, the page run waits up to 30 minutes for the release's own run to put it there, then publishes the page after it. If a release comes out while a page run is under way, `fresh` fails the page run, and the release's run publishes the page.
 - **Two page changes close together:** A page run that finds `main`'s page has changed since it started publishes nothing and says so in a warning. The run for the later change publishes it.
-- **If the page is behind `main`:** A page run failed or was cancelled. Run the workflow by hand on `main` with no version.
+- **If the page is behind `main`:** A page run failed or was canceled. Run the workflow by hand on `main` with no version.
 - **Words:** It is a promo page, not the threat model. It says what is encrypted and, briefly, what the server still sees, and links to the [protocol](../wikistow/protocol.md) for the rest. No em dashes.
 - **Look at it locally:** `scripts/landing-page.sh /tmp/page 0.36.0`, then open `/tmp/page/index.html`.
 

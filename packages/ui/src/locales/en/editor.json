@@ -37,10 +37,10 @@
     "quoteType": "Quote type",
     "quoteTypeOf": "Quote type: {{kind}}",
     "colors": {
-      "menu": "Highlight and text colour",
+      "menu": "Highlight and text color",
       "highlight": "Highlight",
       "noHighlight": "No highlight",
-      "text": "Text colour",
+      "text": "Text color",
       "default": "Default",
       "red": "Red",
       "orange": "Orange",
@@ -106,7 +106,7 @@
     },
     "alignments": {
       "left": "Left",
-      "center": "Centre",
+      "center": "Center",
       "right": "Right",
       "none": "None"
     }
@@ -315,7 +315,7 @@
       "outsideYou_one": "You changed this page from outside while you were editing, and 1 change overlaps yours.",
       "outsideYou_other": "You changed this page from outside while you were editing, and {{count}} changes overlap yours.",
       "cantReview": "That change can’t be reviewed here.",
-      "noOverlap": "Nothing there overlaps the page any more.",
+      "noOverlap": "Nothing there overlaps the page anymore.",
       "cantOpen": "That change couldn’t be opened just now.",
       "changedMeanwhile": "Those parts changed meanwhile. Review them again."
     }

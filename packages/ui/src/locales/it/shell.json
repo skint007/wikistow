@@ -253,6 +253,9 @@
   },
   "favourites": {
     "title": "Preferiti",
+    "description": "Pagine e cartelle che hai aggiunto ai preferiti, da tutti gli spazi. Seguono il tuo account su ogni dispositivo.",
+    "empty": "Ancora nessun preferito. Per aggiungerne uno, apri il menu … di una pagina o cartella e scegli Aggiungi ai preferiti.",
+    "noneShown": "Al momento non è possibile aprire nessuno dei tuoi preferiti.",
     "add": "Aggiungi ai preferiti",
     "remove": "Rimuovi dai preferiti",
     "moved": "{{name}} è ora in posizione {{place}} di {{count}} nei preferiti.",
@@ -260,10 +263,11 @@
   },
   "recent": {
     "title": "Recenti",
+    "description": "Le ultime {{count}} pagine che hai aperto su questo dispositivo.",
+    "empty": "Qui compaiono le pagine che apri.",
+    "noneShown": "Al momento non è possibile aprire nessuna di queste pagine.",
     "clear": "Cancella",
-    "clearLabel": "Cancella le pagine recenti",
-    "showAll": "Mostra tutte e {{count}}",
-    "showFewer": "Mostra meno"
+    "clearLabel": "Cancella le pagine recenti"
   },
   "spaceHeader": {
     "exportSpace": "Esporta spazio…",

@@ -311,7 +311,7 @@ export class LivePublishStopped extends Error {
           ? 'Others’ changes came in as you pressed Publish, and the page doesn’t show them yet. Check the page and publish again.'
           : reason === 'unchecked'
             ? 'The page is still being checked against what everyone typed. Publish again in a moment.'
-            : 'The page isn’t in its live session any more. Publish again.',
+            : 'The page isn’t in its live session anymore. Publish again.',
     );
     this.name = 'LivePublishStopped';
     this.reason = reason;

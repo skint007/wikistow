@@ -374,7 +374,7 @@ async function holdSource(tx: Database, sourcePageId: string): Promise<Date> {
 async function requireLiveAt(tx: Database, pageId: string): Promise<PublicationRow> {
   const row = await requirePublicationAt(tx, pageId);
   if (row.detachedAt !== null) {
-    throw new ContentError('not-found', 'This page isn’t published from another page any more');
+    throw new ContentError('not-found', 'This page isn’t published from another page anymore');
   }
   return row;
 }

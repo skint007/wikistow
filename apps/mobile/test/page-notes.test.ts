@@ -163,7 +163,7 @@ describe('a Publish waiting on the phone', () => {
   it('says what was ticked waits, where ticks queued it, as the web’s does (#1251)', () => {
     expect(notes({ publishWaiting: true }).publishWaits).toBe('Publish waits to be sent');
     expect(notes({ publishWaiting: true, tickedWaiting: true }).publishWaits).toBe(
-      'What you ticked waits to be sent',
+      'What you checked off waits to be sent',
     );
     expect(notes({ tickedWaiting: true }).publishWaits).toBeNull();
   });

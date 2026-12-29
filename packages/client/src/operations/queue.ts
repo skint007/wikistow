@@ -1185,7 +1185,7 @@ export class DropsForGood extends Error {
  */
 export class PublishSending extends Error {
   constructor() {
-    super('This may already be publishing, so it can’t be cancelled now');
+    super('This may already be publishing, so it can’t be canceled now');
     this.name = 'PublishSending';
   }
 }

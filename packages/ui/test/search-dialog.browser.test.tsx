@@ -675,7 +675,7 @@ it('lists favourites, then recent pages, before anything is typed, and opens one
       ...[...group.querySelectorAll('[role="option"] .font-bold')].map((row) => row.textContent),
     ]);
   await expect.poll(groups).toEqual([
-    ['Favourites', 'Bread'],
+    ['Favorites', 'Bread'],
     ['Recent', 'Bean soup', 'Bread'],
   ]);
   expect(status()).toBe(searchHelp());

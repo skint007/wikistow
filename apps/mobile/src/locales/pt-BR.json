@@ -2086,6 +2086,8 @@
   },
   "favourites": {
     "title": "Favoritos",
+    "empty": "Ainda não há favoritos. Para adicionar um, toque e segure uma página ou pasta e escolha Adicionar aos favoritos.",
+    "noneShown": "Nenhum dos seus favoritos pode ser aberto agora.",
     "add": "Adicionar aos favoritos",
     "remove": "Remover dos favoritos",
     "moved": "{{name}} agora está na posição {{place}} de {{count}} nos favoritos.",
@@ -2094,6 +2096,8 @@
   },
   "recent": {
     "title": "Recentes",
+    "empty": "As páginas que você abre aparecem aqui.",
+    "noneShown": "Nenhuma destas páginas pode ser aberta agora.",
     "clear": "Limpar",
     "clearLabel": "Limpar as páginas recentes",
     "showAll": "Mostrar todas as {{count}}",

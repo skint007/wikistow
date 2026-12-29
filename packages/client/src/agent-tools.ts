@@ -711,7 +711,7 @@ async function placeChanged(
 
 const REFUSED: Applied = {
   status: 'refused',
-  message: 'The agent can’t do this any more: its access ended or changed, or it was revoked.',
+  message: 'The agent can’t do this anymore: its access ended or changed, or it was revoked.',
 };
 
 function failure(error: unknown): Applied {

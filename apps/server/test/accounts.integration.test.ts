@@ -332,7 +332,7 @@ describe('the password changed notice', () => {
     const [notice, ...more] = noticesTo(email);
     expect(more).toEqual([]);
     expect(notice?.text).toMatch(
-      /^The password for your WikiStow account was reset with an emailed link on \w+, \d{1,2} \w+ \d{4} at \d\d:\d\d UTC\. Your other sessions were signed out\./,
+      /^The password for your WikiStow account was reset with an emailed link on \w+, \w+ \d{1,2}, \d{4} at \d\d:\d\d UTC\. Your other sessions were signed out\./,
     );
     expect(notice?.text).toContain('"Forgot password"');
     expect(notice?.text).toContain('administrator');

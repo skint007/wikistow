@@ -2,7 +2,8 @@
 // shared with them, as a list, as the mockup Scott chose has it. A tap opens
 // one on top (`SpaceHome`), and swiping back comes here. A press and hold on
 // one of their spaces offers Move up and Move down (#1243). Waiting for you
-// (#1262) shows above the list, and the "…" has it with New comments.
+// (#1262) shows above the list, and the "…" has it with New comments. Two
+// tiles above the spaces open Favourites and Recent (#1799).
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { SpaceId } from '@wikistow/contracts';
@@ -12,6 +13,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ComponentRef,
   type ReactNode,
 } from 'react';
@@ -31,7 +33,6 @@ import {
   type PagesParams,
   type PagesTools,
 } from './PagesTab';
-import { ListedSections } from './ListedSections';
 import { PendingOwnerWork, useOwnerWorkFollows } from './PendingOwnerWork';
 import { BarredScreen, MenuSheet, PlaceBar } from './PlaceBar';
 import { newsSections, usePlaceLists, usePlaceNews, usePlacesHeld } from './place-lists';
@@ -103,30 +104,24 @@ export function SpacesScreen({ navigation }: NativeStackScreenProps<PagesParams,
             />
           </View>
         )}
-        {/* Favourites and Recent (#1733), then the spaces, under their name once either shows. */}
-        <ListedSections
-          tools={tools}
-          foldable
-          open={({ row, spaceId, trustAt }) =>
-            row.kind === 'page'
-              ? navigation.push('Page', {
-                  spaceId,
-                  pageId: row.id,
-                  title: row.name,
-                  emoji: row.emoji,
-                  ...(trustAt !== undefined && { trustAt }),
-                })
-              : navigation.push('Tree', { spaceId, folderId: row.id, title: row.name })
-          }
-        >
-          {(shows) =>
-            shows && (
-              <Text style={styles.section} accessibilityRole="header">
-                {words.pages.spaces}
-              </Text>
-            )
-          }
-        </ListedSections>
+        {/* Favourites and Recent (#1733), each on a screen of its own, so the spaces stay in sight (#1799). */}
+        <View style={styles.tiles}>
+          <ListTile
+            icon="star-outline"
+            title={words.favourites.title}
+            testID="open-favourites"
+            onPress={() => navigation.navigate('Favourites')}
+          />
+          <ListTile
+            icon="time-outline"
+            title={words.recent.title}
+            testID="open-recent"
+            onPress={() => navigation.navigate('Recent')}
+          />
+        </View>
+        <Text style={styles.section} accessibilityRole="header">
+          {words.pages.spaces}
+        </Text>
         {spaces?.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
         {spaces?.map((row) => {
           const line = (
@@ -199,6 +194,34 @@ export function SpacesScreen({ navigation }: NativeStackScreenProps<PagesParams,
         </BottomSheet>
       )}
     </BarredScreen>
+  );
+}
+
+/** Opens Favourites or Recent: half the width, or all of it where the words are large. */
+function ListTile({
+  icon,
+  title,
+  testID,
+  onPress,
+}: {
+  icon: ComponentProps<typeof Ionicons>['name'];
+  title: string;
+  testID: string;
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  const colors = useColors();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}
+    >
+      <Ionicons name={icon} size={22} color={colors.primary} />
+      <Text style={styles.tileName}>{title}</Text>
+    </Pressable>
   );
 }
 
@@ -369,6 +392,23 @@ const useStyles = themed((colors) => ({
     borderRadius: 12,
   },
   pressed: { backgroundColor: colors.card },
+  tiles: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.small,
+    marginTop: space.small,
+    marginHorizontal: space.small,
+  },
+  tile: {
+    flexGrow: 1,
+    flexBasis: '40%',
+    gap: 6,
+    padding: space.small + 4,
+    borderRadius: 14,
+    backgroundColor: colors.card,
+  },
+  tilePressed: { opacity: 0.6 },
+  tileName: { fontSize: 16, fontWeight: '600', color: colors.foreground },
   addTile: {
     width: 40,
     height: 40,

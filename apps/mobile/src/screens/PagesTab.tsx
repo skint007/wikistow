@@ -20,6 +20,7 @@ import type {
 import { coverImages, coverShown } from '../cover';
 import { shownImages } from '../page-images';
 import { pictureTapped } from '../picture';
+import { ListedScreen } from './ListedSections';
 import { FolderLookScreen } from './LookScreens';
 import { AssistantScreen } from './AssistantScreen';
 import { AddAssistantScreen } from './AddAssistantScreen';
@@ -290,6 +291,9 @@ export type PagesParams = {
   Version: { spaceId: SpaceId; pageId: PageId; revisionId: RevisionId; seq: number };
   /** New comments (#1259), as the web's Comments page lists them. */
   Comments: undefined;
+  /** Favourites, and the pages opened lately, whole (#1799). */
+  Favourites: undefined;
+  Recent: undefined;
   /** A plugin's own page (`app.view`, #1270), as `host.app.navigate` opens one. */
   PluginView: { pluginId: string; viewId: string };
   /** A page's editor; `resumed`, a photo picked for its cover before a lock, to go on with (#1378). */
@@ -374,7 +378,16 @@ export type PagesParams = {
 const Stack = createNativeStackNavigator<PagesParams>();
 
 /** The lists run under the tab bar, and the page has its own bar in its place (#1518). */
-const layout = aboveTabBar('Places', 'Space', 'Tree', 'Comments', 'Trash', 'Page');
+const layout = aboveTabBar(
+  'Places',
+  'Favourites',
+  'Recent',
+  'Space',
+  'Tree',
+  'Comments',
+  'Trash',
+  'Page',
+);
 
 /** What New comments reads (#1259): the server, and each space's tree as the tab loads it. */
 export const newComments = (tools: PagesTools, queries: QueryClient) => ({
@@ -422,6 +435,16 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
               headerLargeTitleStyle: { ...fonts.heavy, color: colors.foreground },
             }),
           }}
+        />
+        <Stack.Screen
+          name="Favourites"
+          component={ListedScreen}
+          options={{ title: tools.words.favourites.title }}
+        />
+        <Stack.Screen
+          name="Recent"
+          component={ListedScreen}
+          options={{ title: tools.words.recent.title }}
         />
         <Stack.Screen
           name="Space"

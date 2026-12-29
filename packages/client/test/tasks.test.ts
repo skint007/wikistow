@@ -136,7 +136,7 @@ describe('ticking a task', () => {
     const change = { offset: 11, line: 'bread', checked: true };
     expect(setTask('- [ ] milk\n- [ ] toast\n', change)).toEqual({
       ok: false,
-      reason: 'The task “bread” isn’t on the page any more.',
+      reason: 'The task “bread” isn’t on the page anymore.',
     });
     expect(setTask('- [ ] bread\n- [ ] milk\n\n- [x] bread\n', change)).toEqual({
       ok: false,
@@ -149,7 +149,7 @@ describe('ticking a task', () => {
     expect(fenced.indexOf('- [ ] bread')).toBe(change.offset);
     expect(setTask(fenced, change)).toEqual({
       ok: false,
-      reason: 'The task “bread” isn’t on the page any more.',
+      reason: 'The task “bread” isn’t on the page anymore.',
     });
   });
 
@@ -169,7 +169,7 @@ describe('ticking a task', () => {
     const refused = {
       ok: false,
       reason:
-        'The task “Call” is on the page more than once, and the page changed since it was ticked.',
+        'The task “Call” is on the page more than once, and the page changed since it was checked off.',
     };
 
     it('is refused where the offset may now be another task with that line', () => {
@@ -190,7 +190,7 @@ describe('ticking a task', () => {
       const once = {
         ok: false,
         reason:
-          'The task “Call” was on the page more than once when it was ticked, and the page has changed since.',
+          'The task “Call” was on the page more than once when it was checked off, and the page has changed since.',
       };
       expect(setTask(renamed, mums)).toEqual(once);
       // Mum's gone: Bob's is the only one, elsewhere.

@@ -253,6 +253,9 @@
   },
   "favourites": {
     "title": "Favoris",
+    "description": "Les pages et dossiers que vous avez mis en favoris, dans tous les espaces. Ils suivent votre compte sur chaque appareil.",
+    "empty": "Aucun favori pour l’instant. Pour en ajouter un, ouvrez le menu … d’une page ou d’un dossier et choisissez Ajouter aux favoris.",
+    "noneShown": "Aucun de vos favoris ne peut être ouvert pour le moment.",
     "add": "Ajouter aux favoris",
     "remove": "Retirer des favoris",
     "moved": "{{name}} est maintenant en position {{place}} sur {{count}} dans les favoris.",
@@ -260,10 +263,11 @@
   },
   "recent": {
     "title": "Récentes",
+    "description": "Les {{count}} dernières pages ouvertes sur cet appareil.",
+    "empty": "Les pages que vous ouvrez s’affichent ici.",
+    "noneShown": "Aucune de ces pages ne peut être ouverte pour le moment.",
     "clear": "Effacer",
-    "clearLabel": "Effacer les pages récentes",
-    "showAll": "Tout afficher ({{count}})",
-    "showFewer": "Afficher moins"
+    "clearLabel": "Effacer les pages récentes"
   },
   "spaceHeader": {
     "exportSpace": "Exporter l’espace…",

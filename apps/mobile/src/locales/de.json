@@ -2086,6 +2086,8 @@
   },
   "favourites": {
     "title": "Favoriten",
+    "empty": "Noch keine Favoriten. Halte eine Seite oder einen Ordner gedrückt und wähle „Zu Favoriten hinzufügen“.",
+    "noneShown": "Keiner deiner Favoriten lässt sich gerade öffnen.",
     "add": "Zu Favoriten hinzufügen",
     "remove": "Aus Favoriten entfernen",
     "moved": "{{name}} ist jetzt {{place}} von {{count}} in den Favoriten.",
@@ -2094,6 +2096,8 @@
   },
   "recent": {
     "title": "Zuletzt geöffnet",
+    "empty": "Hier erscheinen die Seiten, die du öffnest.",
+    "noneShown": "Keine dieser Seiten lässt sich gerade öffnen.",
     "clear": "Leeren",
     "clearLabel": "Zuletzt geöffnete Seiten leeren",
     "showAll": "Alle {{count}} anzeigen",

@@ -3,7 +3,7 @@
   "name": "Reading room",
   "version": "0.1.0",
   "api": 1,
-  "description": "A narrower, centred column for a page's text, with a desktop titlebar button to turn it off, its reading time beside it, and a Recent item in the rail listing the pages read since the vault opened. Its settings choose the column's width and your reading speed.",
+  "description": "A narrower, centered column for a page's text, with a desktop titlebar button to turn it off, its reading time beside it, and a Recent item in the rail listing the pages read since the vault opened. Its settings choose the column's width and your reading speed.",
   "ui": "ui.js",
   "styles": ["reading-room.css"],
   "settings": [

@@ -111,7 +111,7 @@ export async function restoreTrash(ctx: ClientContext, trashId: string) {
 export async function restoreDeleted(ctx: ClientContext, nodeId: FolderId | PageId) {
   const { items } = await ctx.api.call(pageRoutes.listTrash);
   const item = items.find((entry) => entry.nodeId === nodeId);
-  if (!item) throw new ApiError(404, 'not-found', 'It isn’t in the trash any more');
+  if (!item) throw new ApiError(404, 'not-found', 'It isn’t in the trash anymore');
   return restoreTrash(ctx, item.trashId);
 }
 

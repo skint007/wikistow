@@ -2,7 +2,7 @@
 
 Last updated: December 24, 2026
 
-WikiStow is a self-hosted encrypted wiki. The desktop app connects to the WikiStow server you choose, which is run by you, your organisation or someone you trust. WikiStow's developers don't run that server and receive none of your data from it or from the app. The app has no analytics, tracking, advertising or crash reporting.
+WikiStow is a self-hosted encrypted wiki. The desktop app connects to the WikiStow server you choose, which is run by you, your organization or someone you trust. WikiStow's developers don't run that server and receive none of your data from it or from the app. The app has no analytics, tracking, advertising or crash reporting.
 
 The web clipper browser extension has [its own policy](https://github.com/skint007/wikistow/blob/main/docs/web-clipper-privacy.md).
 

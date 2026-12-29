@@ -7,7 +7,7 @@ export type Change = { ticked: number; unticked: number; properties: readonly st
 const NAMED = 3;
 
 /**
- * A change as history says it: "Ticked 3, unticked 1, changed servings".
+ * A change as history says it: "Checked 3, unchecked 1, changed servings".
  * Each clause has its own words for coming first, so no language's
  * capitals are made in code, and property names stay as written.
  */

@@ -247,6 +247,9 @@
   },
   "favourites": {
     "title": "收藏",
+    "description": "你从所有空间中收藏的页面和文件夹。它们会随你的账户同步到每台设备。",
+    "empty": "还没有收藏。要添加收藏，请打开页面或文件夹的“…”菜单，然后选择“添加到收藏”。",
+    "noneShown": "目前无法打开你的任何收藏。",
     "add": "添加到收藏",
     "remove": "从收藏中移除",
     "moved": "{{name}} 现在是收藏中的第 {{place}} 项，共 {{count}} 项。",
@@ -254,10 +257,11 @@
   },
   "recent": {
     "title": "最近",
+    "description": "你在此设备上最近打开的 {{count}} 个页面。",
+    "empty": "你打开的页面会显示在这里。",
+    "noneShown": "目前无法打开其中任何页面。",
     "clear": "清除",
-    "clearLabel": "清除最近打开的页面",
-    "showAll": "显示全部 {{count}} 个",
-    "showFewer": "收起"
+    "clearLabel": "清除最近打开的页面"
   },
   "spaceHeader": {
     "exportSpace": "导出空间…",

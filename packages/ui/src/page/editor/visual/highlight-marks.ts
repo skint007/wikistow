@@ -18,7 +18,7 @@ export const TEXT_COLOR = 'text_color';
 
 // ProseMirror rejects an attribute only when its `validate` throws.
 const theColor = (value: unknown) => {
-  if (!isColor(value)) throw new RangeError(`Not a theme colour: ${String(value)}`);
+  if (!isColor(value)) throw new RangeError(`Not a theme color: ${String(value)}`);
 };
 
 const colorOf = (dom: HTMLElement | string) => {
