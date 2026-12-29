@@ -383,11 +383,12 @@ describe('a lock part way through a change to the offline queue', () => {
     };
     await lockedAtEachStep(dropping);
     await failingAtEachWrite(dropping);
-    // Killed part way, the page still goes, and its draft is never published.
-    for (const entries of await afterEachWrite(dropping)) {
-      const kinds = entries.map((entry) => entry.kind);
-      expect(kinds).toContain('delete');
-      if (!kinds.includes('page')) expect(kinds).toEqual(['delete']);
+    // Killed part way, the draft dropped is never published.
+    const states = await afterEachWrite(dropping);
+    for (const entries of states) {
+      const publish = entries.find((entry) => entry.kind === 'publish');
+      expect(publish?.failure).not.toBeNull();
     }
+    expect(states.at(-1)?.map((entry) => entry.kind)).toEqual(['delete']);
   });
 });

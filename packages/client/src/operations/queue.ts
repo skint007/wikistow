@@ -2349,9 +2349,11 @@ export class OfflineQueue {
         failure: null,
         at: this.#at(),
       };
-      // The publish before the draft, as nothing else would publish it.
       const letGo = [order, publish, draft].filter((entry) => entry !== null);
       await this.#together([
+        // Its publish stops first: an app killed before the rest never
+        // publishes the draft the person dropped.
+        ...(publish?.kind === 'publish' && draft ? orphan(publish) : []),
         ...(waiting ? [] : [{ write: deleted, was: null }]),
         ...(publish?.kind === 'publish' && !draft ? handOver(publish, change) : []),
         ...(letGo.length > 0 ? [{ remove: letGo }] : []),
