@@ -5,6 +5,7 @@ import {
   newPayload,
   OWNER_REGION,
   PageId,
+  PageTooLarge,
   pageMerge,
   placedWikilinks,
   RevisionId,
@@ -618,6 +619,45 @@ describe('a draft session', () => {
       expect(s.draft.snapshot().status).toBe('saved');
       opens.resolve();
       expect(await acted).toBe('As it landed.');
+    });
+
+    it('names a conflict at once, though a landing before it is still being opened (#1825)', async () => {
+      const s = opening(null);
+      s.ports.landedDraft = () => new Promise(() => {});
+      s.draft.own(sent, R0);
+      s.draft.landed(sent, 5, 1);
+      s.draft.noticeHead(RevisionId.parse('r-other'));
+      expect(s.draft.snapshot().status).toBe('conflict');
+      // Another lands, which the conflict takes in without opening it.
+      const last = RevisionId.parse('r-last');
+      s.draft.own(last, sent);
+      s.draft.landed(last, 9, 2);
+      await expect(s.draft.saveOrThrow()).rejects.toThrow('Choose which to keep first.');
+    });
+
+    it('says why a save failed before that a landing isn’t shown (#1825)', async () => {
+      const s = opening(null);
+      const opens = Promise.withResolvers<void>();
+      s.ports.landedDraft = async () => {
+        await opens.promise;
+        return { payload: opened('As it landed.'), region: OWNER_REGION };
+      };
+      const stored = Promise.withResolvers<void>();
+      s.ports.saveDraft = async () => {
+        await stored.promise;
+        throw new PageTooLarge('payload', 3_000_000, 2_000_000);
+      };
+      s.draft.own(sent, R0);
+      s.draft.landed(sent, 5, 1);
+      type(s, 'Far too long.');
+      const saving = s.draft.flush();
+      await turns();
+      opens.resolve();
+      await turns();
+      stored.resolve();
+      await saving;
+      expect(s.draft.snapshot().status).toBe('too-large');
+      await expect(s.draft.saveOrThrow()).rejects.toThrow('Make it shorter first.');
     });
 
     it('tries again once for all that landed while it waited (#1825)', async () => {

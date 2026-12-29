@@ -676,6 +676,27 @@ describe('a draft session in a live session', () => {
     expect(draft.savedRevision()).toBe('r-session');
   });
 
+  it('shows what landed in a session left for a restore, before that goes (#1825)', async () => {
+    const { draft, surface, joins, landOther } = session();
+    await draft.joinLive();
+    const live = joins[0]!;
+    const text = 'Start.\n\nFrom the other window.';
+    landOther(RevisionId.parse('r-landed'), newPayload({ title: 'Notes', markdown: text }));
+    // The head can't be read as it is left, so the view is back on the draft before it.
+    live.settled = {
+      base: null,
+      payload: null,
+      saved: true,
+      mine: false,
+      provisional: false,
+      atHead: false,
+    };
+    await draft.leaveLive();
+    await draft.saveOrThrow();
+    expect(surface.text).toBe(text);
+    expect(draft.savedRevision()).toBe('r-landed');
+  });
+
   it('joins no session until it shows what landed, or a merge or save is past it (#1825)', async () => {
     const landed = RevisionId.parse('r-landed');
     const text = 'Start.\n\nFrom the other window.';

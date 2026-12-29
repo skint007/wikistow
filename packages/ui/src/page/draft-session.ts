@@ -365,8 +365,6 @@ export class DraftSession {
   // One that couldn't be opened for now, tried again later (#1825): a window
   // may hear of the landing before it knows that it is back online.
   #toTake: { revisionId: RevisionId } | null = null;
-  // The latest opening, settled once it is over.
-  #opening: Promise<void> | null = null;
   // Those that landed so, in order: which of them the text still lacks, its
   // base says (`#lacking`), as a merge or a live session may take them in (#1784).
   // `saves` is how many of this session's were answered as it was heard, and
@@ -833,7 +831,10 @@ export class DraftSession {
    * `flush`, and throw if anything is still unsaved, so callers don't move on.
    * A conflict is named first: any edit it holds back can't save until the
    * person chooses which draft to keep. A save that failed otherwise keeps
-   * its edit, so it is caught as unsaved.
+   * its edit, so it is caught as unsaved. Last, what another window wrote
+   * that landed and isn't on screen yet: the draft as the server has it isn't
+   * what the person acts on then, as with Publish. Shown in a moment, it is;
+   * else this is refused, and shown once it can be opened.
    */
   async saveOrThrow() {
     await this.flush();
@@ -844,12 +845,7 @@ export class DraftSession {
         tooLarge ? said('draft.tooLargeFirst', { why: tooLarge() }) : said('draft.notSaved'),
       );
     }
-    // What landed isn't on screen yet: the draft as the server has it isn't
-    // what the person acts on, as with Publish. Shown in a moment, it is;
-    // else this is refused, and the wait to show it goes on.
-    while (this.#taking) await this.#opening;
     if (this.#autosave.status === 'conflict') throw new DraftConflict();
-    if (this.#lacking()) throw new Error(said('draft.notShownYet'));
     const { status, tooLarge } = this.#snapshot;
     if (this.#autosave.unsaved() !== null)
       throw new Error(
@@ -857,6 +853,11 @@ export class DraftSession {
           ? said('draft.tooLargeFirst', { why: tooLarge() })
           : said('draft.notSaved'),
       );
+    // Opened here, though it may be on its way already: nothing may be, as in a live session just left.
+    const lacking = this.#lacking();
+    if (lacking && !this.#waitsToTake()) await this.#take(lacking);
+    if (this.#theirs !== null) throw new DraftConflict();
+    if (this.#lacking()) throw new Error(said('draft.notShownYet'));
   }
 
   /** The page's draft head as last loaded: one this session didn't make means someone else saved. */
@@ -1042,11 +1043,7 @@ export class DraftSession {
   // view listened (#1235). A view the person changed nothing in shows it.
   // One they typed in meets it as a conflict, as its next save would
   // otherwise go on top of text it lacks.
-  #take(revisionId: RevisionId): Promise<void> {
-    return (this.#opening = this.#open(revisionId));
-  }
-
-  async #open(revisionId: RevisionId) {
+  async #take(revisionId: RevisionId) {
     // The queue holds it no more: only the server says whether it is the head (`#judgeQueued`).
     this.#passed.add(revisionId);
     // A live session's text comes from its document, which takes the draft
