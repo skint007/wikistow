@@ -380,6 +380,8 @@ function session(
   let queued: Parameters<DraftPorts['saveDraft']>[0] | null = null;
   const landedDrafts = new Map<RevisionId, PagePayload>();
   let looking: Promise<void> | null = null;
+  // While landed drafts can't be opened, as offline.
+  let unopened: Promise<void> | null = null;
   let lookups = 0;
   let epoch = 0;
   const ports: DraftPorts = {
@@ -477,6 +479,7 @@ function session(
     async landedDraft(revisionId) {
       lookups++;
       await looking;
+      if (unopened) return { again: unopened };
       const landed = landedDrafts.get(revisionId);
       return landed ? { payload: landed, region: OWNER_REGION } : null;
     },
@@ -570,6 +573,15 @@ function session(
       draft.own(revisionId, R0);
       draft.landed(revisionId, 5, 1);
     },
+    /** Landed drafts can't be opened until the function this returns is called. */
+    cantOpen: () => {
+      const back = Promise.withResolvers<void>();
+      unopened = back.promise;
+      return () => {
+        unopened = null;
+        back.resolve();
+      };
+    },
     /** How many landed drafts were looked up. */
     lookups: () => lookups,
     /** The vault locks and opens again: a new epoch. */
@@ -662,6 +674,31 @@ describe('a draft session in a live session', () => {
     await pass(10);
     expect(surface.text).toBe('Start.\n\nFrom both.');
     expect(draft.savedRevision()).toBe('r-session');
+  });
+
+  it('joins no session until it shows what landed, or a merge or save is past it (#1825)', async () => {
+    const landed = RevisionId.parse('r-landed');
+    const text = 'Start.\n\nFrom the other window.';
+    for (const past of [false, true]) {
+      const { draft, surface, joins, openings, landOther, cantOpen } = session();
+      const back = cantOpen();
+      landOther(landed, newPayload({ title: 'Notes', markdown: text }));
+      await pass(10);
+      await draft.joinLive();
+      expect(joins).toHaveLength(0);
+      if (past) {
+        draft.noticeHead(RevisionId.parse('r-other'));
+        await draft.saveMineOnTop();
+      } else {
+        back();
+        await pass(10);
+        expect(surface.text).toBe(text);
+      }
+      await draft.joinLive();
+      expect(joins).toHaveLength(1);
+      if (!past) expect(openings[0]?.revisionId).toBe(landed);
+      draft.close();
+    }
   });
 
   it('leaves what another window sent while a session left settles to what that comes to (#1784)', async () => {

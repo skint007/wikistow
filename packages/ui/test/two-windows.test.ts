@@ -220,6 +220,7 @@ function device(text = 'Start.', { made = false } = {}) {
         mergedWith: (version, at) => saves.mergedWith(version, at),
         openDraft: async (revisionId) => drafts.get(revisionId)?.payload ?? null,
         landedDraft: async (revisionId) => {
+          if (offline) return { again: offline.promise };
           const landed = drafts.get(revisionId);
           return landed ? { payload: landed.payload, region: OWNER_REGION } : null;
         },
@@ -263,8 +264,17 @@ function device(text = 'Start.', { made = false } = {}) {
         status = session.snapshot().status;
         void Promise.resolve().then(() => session.noticeHead(loaded));
       });
+      // While this window counts itself offline: the two learn that they are back apart (#1825).
+      let offline: PromiseWithResolvers<void> | null = null;
       const window = {
         session,
+        offline: () => void (offline = Promise.withResolvers()),
+        async back() {
+          const waits = offline;
+          offline = null;
+          waits?.resolve();
+          await turns();
+        },
         text: () => surface.text,
         status: () => session.snapshot().status,
         /** Hear nothing of the queue until the returned function is called, which says it all. */
@@ -377,6 +387,101 @@ describe('two windows on one draft (#1784)', () => {
     await b.save();
     expect(d.text()).toBe('Start.\n\nFrom A.\n\nFrom B.');
     expect(a.text()).toBe('Start.\n\nFrom A.');
+  });
+
+  it('shows it once it is back online, where it heard of the landing before that (#1825)', async () => {
+    const d = device();
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    b.offline();
+    a.type(add('From A.'));
+    await a.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    // Never as a conflict, as nothing was typed here, nor as someone else's save.
+    expect(b.status()).toBe('saved');
+    await b.load();
+    expect(b.status()).toBe('saved');
+    // Nor for the next one, on top of it.
+    a.type(add('More from A.'));
+    d.state.online = false;
+    await a.save();
+    d.state.online = true;
+    d.send();
+    await b.load();
+    expect(b.status()).toBe('saved');
+    expect(b.text()).toBe('Start.');
+    await b.back();
+    expect(b.status()).toBe('saved');
+    expect(b.text()).toBe('Start.\n\nFrom A.\n\nMore from A.');
+    b.type(add('From B.'));
+    await b.save();
+    expect(d.text()).toBe('Start.\n\nFrom A.\n\nMore from A.\n\nFrom B.');
+  });
+
+  it('publishes nothing it hasn’t shown: acted on before it can, the person chooses (#1825)', async () => {
+    const d = device();
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    b.offline();
+    a.type(add('From A.'));
+    await a.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    // As Publish does first.
+    await expect(b.session.saveOrThrow()).rejects.toThrow('Choose which to keep first.');
+    expect(b.status()).toBe('conflict');
+    await a.session.saveOrThrow();
+  });
+
+  it('meets another device’s save while it waits to show what landed, and then follows heads as ever (#1825)', async () => {
+    const d = device();
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    b.offline();
+    a.type(add('From A.'));
+    await a.save();
+    d.state.online = true;
+    d.send();
+    const landed = d.state.head!;
+    await turns();
+    d.elsewhere(`${d.text()}\n\nFrom elsewhere.`);
+    await b.load();
+    expect(b.status()).toBe('conflict');
+    await b.back();
+    await b.mergeNow();
+    expect(b.status()).toBe('saved');
+    expect(b.text()).toContain('From elsewhere.');
+    // What it waited for is behind it: that draft as the head again is no landing to wait for.
+    b.session.noticeHead(landed);
+    expect(b.session.lacksLanded()).toBe(false);
+    b.type(add('From B.'));
+    await b.save();
+    expect(d.text()).toContain('From B.');
+    expect(d.text()).toContain('From A.');
+  });
+
+  it('is a conflict at once where something is typed before it can show what landed (#1825)', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    b.offline();
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    await turns();
+    // Before any save goes, on the draft before it.
+    expect(b.status()).toBe('conflict');
+    await b.back();
+    expect(b.status()).toBe('conflict');
+    expect(b.text()).toBe('Top.\n\nMiddle.\n\nEnd, by B.');
+    await b.mergeNow();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle.\n\nEnd, by B.');
   });
 
   it('meets it as a conflict where something was typed, which a merge settles', async () => {

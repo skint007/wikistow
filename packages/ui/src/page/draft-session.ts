@@ -153,8 +153,14 @@ export type DraftPorts = {
   dropPublish?(): Promise<boolean>;
   /** A draft of the page, opened, as a change made with no session is merged from. */
   openDraft?(revisionId: RevisionId): Promise<PagePayload | null>;
-  /** A draft saved from this device's queue, as it landed, and the region it was written in. */
-  landedDraft?(revisionId: RevisionId): Promise<{ payload: PagePayload; region: Region } | null>;
+  /**
+   * A draft saved from this device's queue, as it landed, and the region it
+   * was written in. Null where it can't be opened, or, where that may pass,
+   * as with no connection, what settles once it is worth another try.
+   */
+  landedDraft?(
+    revisionId: RevisionId,
+  ): Promise<{ payload: PagePayload; region: Region } | { again: Promise<void> } | null>;
   /** The page's draft head as the server has it now. */
   draftHead(): Promise<RevisionId | null>;
   /** The person chose to save theirs on top of `revisionId` (Save mine on top). */
@@ -356,6 +362,9 @@ export class DraftSession {
   #saves = 0;
   // A draft that landed from here with text this view never showed, being opened to be shown.
   #taking: RevisionId | null = null;
+  // One that couldn't be opened for now, tried again later (#1825): a window
+  // may hear of the landing before it knows that it is back online.
+  #toTake: RevisionId | null = null;
   // Those that landed so, in order: which of them the text still lacks, its
   // base says (`#lacking`), as a merge or a live session may take them in (#1784).
   // `saves` is how many of this session's were answered as it was heard, and
@@ -833,6 +842,13 @@ export class DraftSession {
         tooLarge ? said('draft.tooLargeFirst', { why: tooLarge() }) : said('draft.notSaved'),
       );
     }
+    // What landed isn't on screen yet: the draft as the server has it isn't
+    // what the person acts on, as with Publish. They choose, now.
+    const lacking = this.#lacking();
+    if (lacking && this.#theirs === null) {
+      this.#theirs = lacking;
+      this.#autosave.conflict();
+    }
     if (this.#autosave.status === 'conflict') throw new DraftConflict();
     const { status, tooLarge } = this.#snapshot;
     if (this.#autosave.unsaved() !== null)
@@ -858,7 +874,9 @@ export class DraftSession {
       return;
     }
     // A save in flight may already be the head before its answer arrives.
-    if (!head || this.#known.has(head) || this.#saving || head === this.#taking) return;
+    if (!head || this.#known.has(head) || this.#saving) return;
+    // Being opened, or to be once it can: `#take` says what it is.
+    if (head === this.#taking || (head === this.#toTake && this.#waitsToTake())) return;
     if (this.#queued.has(head) && this.#ports.queueHolds) {
       void this.#judgeQueued(head, noticed);
       return;
@@ -1001,6 +1019,11 @@ export class DraftSession {
     return lacked?.revisionId ?? null;
   }
 
+  // Whether what couldn't be opened for now is still to be shown: no merge took it in since.
+  #waitsToTake(): boolean {
+    return this.#toTake !== null && this.#toTake === this.#lacking();
+  }
+
   /** Whether the conflict on screen is with what another window of this device wrote, which landed. */
   lacksLanded(): boolean {
     if (this.#theirs === null) return this.#lacking() !== null;
@@ -1040,6 +1063,7 @@ export class DraftSession {
     // into this device's queue it goes on this base, and counts as saved.
     const landing = this.#unshown.find((each) => each.revisionId === revisionId);
     this.#taking = revisionId;
+    this.#toTake = null;
     const landed = await this.#ports.landedDraft?.(revisionId).catch(() => null);
     // Another landed on top meanwhile, which is taken in its place.
     if (this.#taking !== revisionId) return;
@@ -1053,7 +1077,16 @@ export class DraftSession {
     const touched = this.#saves !== landing?.saves || !this.#asSaved();
     // Or its text is in a change made since the one that landed, saved before that was heard.
     const apart = (this.#ports.shown?.() ?? 0) > (landing?.version ?? 0);
-    if (!landed || touched || apart || this.#autosave.isStopped()) {
+    if (landed && 'again' in landed && !touched && !apart && !this.#autosave.isStopped()) {
+      // Nothing here to choose between: shown once it opens. Typed in
+      // meanwhile, it is a conflict then (`#lookAtLandings`).
+      this.#toTake = revisionId;
+      void landed.again.then(() => {
+        if (this.#live && this.#waitsToTake()) this.#lookAtLandings();
+      });
+      return;
+    }
+    if (!landed || 'again' in landed || touched || apart || this.#autosave.isStopped()) {
       this.#queued.delete(revisionId);
       this.#theirs = revisionId;
       return this.#autosave.conflict();
@@ -1164,7 +1197,7 @@ export class DraftSession {
     const landed = await this.#ports.landedDraft(revisionId).catch(() => null);
     // A save on its way answers with the payload it sent, which the table taken in goes into.
     while (this.#saving && this.#inFlight) await this.#inFlight;
-    if (!landed || this.#ports.epoch() !== epoch) return;
+    if (!landed || 'again' in landed || this.#ports.epoch() !== epoch) return;
     const table = linkTableOf(landed.payload);
     const held = new Map([...this.#picks].filter(([key, pageId]) => table.get(key) === pageId));
     if (held.size === 0) return;
@@ -1762,7 +1795,7 @@ export class DraftSession {
       return void this.#retiring.then(() => this.#joinSoon());
     }
     // Nor while a draft that landed from here is opened, to join from (`#take`).
-    if (this.#taking) return;
+    if (this.#taking || this.#waitsToTake()) return;
     if (!live.allowed() || this.#theirs || this.#autosave.isStopped()) return;
     if (this.#autosave.isSaving() || this.#uploads.size > 0) return;
     this.#joining = true;

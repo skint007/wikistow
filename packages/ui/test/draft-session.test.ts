@@ -604,6 +604,30 @@ describe('a draft session', () => {
       expect(await s.draft.mergeVersions()).toMatchObject({ base: R0, theirs: sent });
     });
 
+    it('meets it as a conflict where it can’t be opened for good, and tries no more once closed (#1825)', async () => {
+      const refused = opening(null);
+      refused.ports.landedDraft = async () => null;
+      refused.draft.own(sent, R0);
+      refused.draft.landed(sent, 5, 1);
+      await vi.waitFor(() => expect(refused.draft.snapshot().status).toBe('conflict'));
+
+      const closed = opening(null);
+      const again = Promise.withResolvers<void>();
+      let tries = 0;
+      closed.ports.landedDraft = async () => {
+        tries++;
+        return { again: again.promise };
+      };
+      closed.draft.own(sent, R0);
+      closed.draft.landed(sent, 5, 1);
+      await turns();
+      expect(closed.draft.snapshot().status).toBe('saved');
+      closed.draft.close();
+      again.resolve();
+      await turns();
+      expect(tries).toBe(1);
+    });
+
     it('shows it in a view whose cover was changed and saved before', async () => {
       const s = opening(null);
       s.draft.revise(() => ({ extensions: { 'wikistow.cover': { format: 1, emoji: '🌱' } } }));

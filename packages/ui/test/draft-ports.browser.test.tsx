@@ -7,8 +7,9 @@ import {
   type ClientContext,
   type DraftWriter,
 } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { QueryClient } from '@tanstack/react-query';
-import { expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { livePorts } from '../src/page/live/live-ports.ts';
 
 // What the editor's draft session tells the app as a save lands (#408): a
@@ -29,6 +30,7 @@ vi.mock(import('../src/page/live/live-ports.ts'), () => ({
 const { contentChanged } = await import('../src/data/content-changed.ts');
 const { appPorts } = await import('../src/page/use-draft-session.ts');
 const { vaultStore } = await import('../src/vault/store.ts');
+const { connection } = await import('../src/data/connection.ts');
 
 it('tells the index of each draft it saves, with what the server holds', async () => {
   const ctx = {} as ClientContext;
@@ -69,4 +71,58 @@ it('says nothing of a live save that lands once the vault locked, as another per
   land('r3');
   expect(contentChanged).toHaveBeenCalledOnce();
   expect(told).toEqual(['r2']);
+});
+
+// Another window's landing may be heard before this one knows it is back online (#1825).
+describe('opening a draft that landed', () => {
+  afterEach(() => {
+    connection.heard();
+    vi.useRealTimers();
+  });
+  const page = { spaceId: SpaceId.parse('home'), pageId: PageId.parse('menu') };
+  const landed = RevisionId.parse('r2');
+  const opens = (open: () => Promise<unknown>) => {
+    const ctx = { trust: { narrowed: 0 } } as unknown as ClientContext;
+    const queryClient = new QueryClient();
+    queryClient.fetchQuery = open as never;
+    return appPorts(ctx, page, queryClient, {} as DraftWriter, () => {}).landedDraft!(landed);
+  };
+  /** Whether what it answered says to try again now. */
+  const settled = async (answer: Awaited<ReturnType<typeof opens>>) => {
+    if (!answer || !('again' in answer)) throw new Error('Not for now');
+    return Promise.race([
+      answer.again.then(() => true),
+      new Promise<boolean>((resolve) => queueMicrotask(() => queueMicrotask(() => resolve(false)))),
+    ]);
+  };
+
+  it('says to try again as the app is back online', async () => {
+    connection.lost();
+    const answer = await opens(() => Promise.reject(new ApiError(0, 'network', 'Offline')));
+    expect(await settled(answer)).toBe(false);
+    connection.heard();
+    expect(await settled(answer)).toBe(true);
+  });
+
+  it('says to try again at once where the app came back while it was asked', async () => {
+    connection.lost();
+    const answer = await opens(async () => {
+      connection.heard();
+      throw new ApiError(0, 'network', 'Offline');
+    });
+    expect(await settled(answer)).toBe(true);
+  });
+
+  it('says to try again after a while where the server refused it for now', async () => {
+    vi.useFakeTimers();
+    const answer = await opens(() => Promise.reject(new ApiError(429, 'rate-limited', 'Later')));
+    expect(await settled(answer)).toBe(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await settled(answer)).toBe(true);
+  });
+
+  it('says it can’t be opened where the server refuses it, or it fails its checks', async () => {
+    expect(await opens(() => Promise.reject(new ApiError(404, 'not-found', 'Gone')))).toBeNull();
+    expect(await opens(() => Promise.reject(new Error('Not signed by them')))).toBeNull();
+  });
 });

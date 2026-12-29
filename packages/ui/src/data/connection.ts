@@ -108,6 +108,27 @@ function startProbing(): () => void {
   };
 }
 
+/**
+ * Settles once a read that got no answer, or was refused for now, is worth
+ * asking again: at once if the app came back online since it was asked
+ * (`returns` then was `since`), as the app comes back, or, refused though
+ * online, after a while.
+ */
+export function worthAsking(since: number): Promise<void> {
+  if (state.online && returns !== since) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      stop();
+      resolve();
+    };
+    const timer = setTimeout(done, PROBE_MS);
+    const stop = connection.subscribe(() => {
+      if (state.online) done();
+    });
+  });
+}
+
 /** The connection, kept current. */
 export const useConnection = () => useSyncExternalStore(connection.subscribe, connection.get);
 

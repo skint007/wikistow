@@ -1,6 +1,7 @@
 import {
   ChangesHeld,
   draftLinkTargets,
+  keptOperations,
   pageOperations,
   PublishSending,
   type ClientContext,
@@ -11,6 +12,7 @@ import {
   type Region,
   type RevisionId,
 } from '@wikistow/client';
+import { noAnswer, refusedForNow } from '@wikistow/client/api';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -25,7 +27,7 @@ import {
 import { pageQuery, queueOf, revisionQuery, treeQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { vaultStore } from '../vault/store';
-import { connection } from '../data/connection';
+import { connection, worthAsking } from '../data/connection';
 import { availability, waitingOf } from '../shell/availability';
 import { useAppPlugins } from '../plugins/app-plugins';
 import { DraftSession, type DraftPorts } from './draft-session';
@@ -291,10 +293,17 @@ export function appPorts(
       return opened.opened.kind === 'current' ? opened.opened.payload : null;
     },
     async landedDraft(revisionId) {
-      const opened = await queryClient.fetchQuery(revisionQuery(ctx, page, 'draft', revisionId));
-      return opened.opened.kind === 'current'
-        ? { payload: opened.opened.payload, region: opened.region }
-        : null;
+      const since = connection.returns();
+      try {
+        const { opened, region } = await queryClient.fetchQuery(
+          revisionQuery(ctx, page, 'draft', revisionId),
+        );
+        return opened.kind === 'current' ? { payload: opened.payload, region } : null;
+      } catch (error) {
+        const forNow =
+          error instanceof keptOperations.NotKept || noAnswer(error) || refusedForNow(error);
+        return forNow ? { again: worthAsking(since) } : null;
+      }
     },
     mergedWith: (version, at) => drafts.mergedWith(version, at),
     async basedOn(revisionId) {
