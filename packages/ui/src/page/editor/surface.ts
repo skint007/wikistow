@@ -195,6 +195,8 @@ export type EditorSurfaceProps = {
 export type EditorSurfaceHandle = {
   /** The text as the surface holds it now, read afresh. */
   read(): string;
+  /** The visual editor's: the text of what it shows, which in a live session may be behind what `read` gives. */
+  written?(): string;
   /**
    * The page editor's: its frontmatter, as Properties holds it, and its
    * body, as the editor holds it, apart. A live session's document keeps
@@ -211,9 +213,16 @@ export type EditorSurfaceHandle = {
    * a time, checked as it goes, as the visual editor can; false, showing
    * nothing, if it must be read whole, checked first as a page is. What's
    * slow to check is checked off the page's thread, and goes in once it is,
-   * as the promise says, unless other text went in meanwhile.
+   * as the promise says, unless other text went in meanwhile, or the person
+   * edited it. `'composing'`, showing nothing, if that would break into a
+   * word being composed with an input method.
    */
-  take?(markdown: string): boolean | Promise<boolean>;
+  take?(markdown: string): boolean | 'composing' | Promise<boolean | 'composing'>;
+  /**
+   * The visual editor's: show `markdown`, checked already, as `replace` does,
+   * or false, showing nothing, if that would break into a word being composed.
+   */
+  land?(markdown: string): boolean;
   /** In a live session, whether others' changes wait to be shown: only the visual editor's ever do. */
   behind?(): boolean;
   /**

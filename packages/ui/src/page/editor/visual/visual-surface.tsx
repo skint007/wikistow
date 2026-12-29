@@ -197,17 +197,17 @@ const CURSOR_MS = 100;
 const external = (tr: Transaction) =>
   !!((tr.getMeta('appendedTransaction') as Transaction | undefined) ?? tr).getMeta(EXTERNAL);
 
-// While `holding` says so, the document takes no change but the session's,
-// nor a task's checkbox a click: the session's text goes in once it's done.
-const held = (holding: () => boolean) =>
+// While `refuses` says so, the document takes no change but the session's,
+// nor a task's checkbox a click.
+const held = (refuses: () => boolean) =>
   $prose(
     () =>
       new Plugin({
-        filterTransaction: (tr) => !tr.docChanged || external(tr) || !holding(),
+        filterTransaction: (tr) => !tr.docChanged || external(tr) || !refuses(),
         // Its own node view takes the checkbox's events, so they're caught on the way.
         view: (view) => {
           const click = (event: Event) => {
-            if (holding() && event.target instanceof HTMLInputElement) event.preventDefault();
+            if (refuses() && event.target instanceof HTMLInputElement) event.preventDefault();
           };
           view.dom.addEventListener('click', click, true);
           return { destroy: () => view.dom.removeEventListener('click', click, true) };
@@ -221,7 +221,7 @@ export type VisualSurfaceProps = EditorSurfaceProps & {
    * that text, which `read` gives and the page must show in source mode.
    */
   onUnfaithful?: (markdown: string) => void;
-  /** When it takes no edit, as while text it's to be given is checked. */
+  /** Text it's to be given and doesn't show yet, and whether it takes edits meanwhile. */
   hold?: Hold;
   /**
    * In a live session (`live`), it can't show the shared `body`, which
@@ -469,6 +469,26 @@ function Surface({
       const places = write.places(view.state.doc, endsInLine(given.markdown));
       return { view, places, scroller: scroller.current };
     },
+    /**
+     * Whether what's between `from` and `to` in the document is all in the
+     * text it's to be given too (`Hold.keeps`): if it isn't text alone, the
+     * whole lines it's on, as a code block's fence is part of it.
+     */
+    kept: (from: number, to: number): boolean => {
+      const hold = latest.current.hold;
+      if (!hold?.on()) return true;
+      const placed = surface.placed();
+      if (!placed) return false;
+      const { view, places } = placed;
+      let [start, end] = [places.toText(from, 'start'), places.toText(to, 'end')];
+      if (!view.state.doc.resolve(from).parent.inlineContent) {
+        // With the line breaks either side, where more of a line would go.
+        start = Math.max(0, places.text.lastIndexOf('\n', start - 1));
+        const line = places.text.indexOf('\n', end);
+        end = line < 0 ? places.text.length : line + 1;
+      }
+      return hold.keeps(start, end);
+    },
     place: (cursor = true): EditorPlace | null => {
       const placed = surface.placed();
       // Still being made, it's where it is to be shown.
@@ -559,6 +579,11 @@ function Surface({
     take: (markdown: string, atOnce = false): boolean | Promise<boolean> => {
       const taking = surface.takeIn(markdown, atOnce, false);
       return taking instanceof Promise ? taking.then((took) => took === true) : taking === true;
+    },
+    /** `replace`, or false, showing nothing, if that would break into a word being composed. */
+    land: (markdown: string): boolean => {
+      const took = surface.takeIn(markdown, true, true);
+      return took === true || (took === false && surface.show(markdown, true) === true);
     },
     /**
      * `take`, but with `waits`, not while a word is being composed in a
@@ -875,7 +900,7 @@ function Surface({
         // Its arrow keys, while its list is open, before any other's.
         completion.plugin,
         ...visualPlugins(host, nodes),
-        held(() => latest.current.hold?.on() ?? false),
+        held(() => latest.current.hold?.refuses() ?? false),
         reportEdits(surface.edit),
         pasting(
           () => latest.current.onFiles,
@@ -887,6 +912,11 @@ function Surface({
             else if (inserting.current === insert) inserting.current = null;
           },
           () => latest.current.onWork,
+          {
+            refuses: () => latest.current.hold?.refuses() ?? false,
+            lost: (markdown) => latest.current.hold?.lost(markdown),
+            keeps: (from, to) => surface.kept(from, to),
+          },
         ),
         ...changeRules,
         unshownFootnotes,
@@ -994,6 +1024,7 @@ function Surface({
       // In a live session, `body`, its own edit in it: the page holds that,
       // and the binding takes text from it, never from what it's given.
       read: () => bound.current?.binding.write() ?? surface.read(),
+      written: surface.read,
       behind: () => bound.current?.binding.behind ?? false,
       // Text given in a session that has been left is the page's from now
       // on, whatever `body` holds: the binding goes first.
@@ -1007,7 +1038,13 @@ function Surface({
       take: (markdown: string) => {
         if (bound.current?.live.active?.() === false) bind(null, false);
         if (bound.current) bound.current.binding.nudge();
-        else if (!inSession()) return surface.take(markdown);
+        else if (!inSession()) return surface.takeIn(markdown, false, true);
+        return true;
+      },
+      land: (markdown: string) => {
+        if (bound.current?.live.active?.() === false) bind(null, false);
+        if (bound.current) bound.current.binding.nudge();
+        else if (!inSession()) return surface.land(markdown);
         return true;
       },
       focus: surface.focus,

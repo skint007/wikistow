@@ -166,10 +166,10 @@ async function typeAt(m: Mounted, at: number, text: string) {
 // Take `next` in a block at a time, as split or the session does, once
 // it's checked.
 async function takeIn(m: Mounted, next: string): Promise<boolean> {
-  let taking: boolean | Promise<boolean> = false;
+  let taking: ReturnType<NonNullable<typeof m.handle.take>> = false;
   act(() => void (taking = m.handle.take?.(next) ?? false));
   let taken = false;
-  await act(async () => void (taken = await taking));
+  await act(async () => void (taken = (await taking) === true));
   return taken;
 }
 
@@ -635,11 +635,11 @@ describe('text taken in by block', () => {
       const m = await mount(page);
       took = ms;
       asked.length = 0;
-      let taking: boolean | Promise<boolean> = false;
+      let taking: ReturnType<NonNullable<typeof m.handle.take>> = false;
       act(() => void (taking = m.handle.take?.(next) ?? false));
       expect(taking, `${ms} ms`).toBeInstanceOf(Promise);
       let taken = false;
-      await act(async () => void (taken = await taking));
+      await act(async () => void (taken = (await taking) === true));
       expect(asked.some((text) => text.includes(edited))).toBe(true);
       expect(taken, `${ms} ms`).toBe(whole.visual);
       expect(m.handle.read()).toBe(taken ? next : page);

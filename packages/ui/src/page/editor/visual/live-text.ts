@@ -13,6 +13,11 @@ export type TextChange = {
   readonly from: number;
   readonly remove: number;
   readonly insert: string;
+  /**
+   * Where in `body` what it puts in goes, among what others put in between
+   * the characters it's between (`Mapping.carry`): after all of that if not given.
+   */
+  readonly at?: number;
 };
 
 const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
@@ -284,8 +289,9 @@ export class Mapping {
    * As it is once someone else's change, `delta`, in places of `body`, went
    * into `body`: null once it has grown past `MAX_PIECES`, as so many
    * scattered changes would make following each one cost more than a diff.
+   * With `first`, what's put in goes before what of `held` only lies there.
    */
-  remote(delta: Delta, mine = false): Mapping | null {
+  remote(delta: Delta, mine = false, first = false): Mapping | null {
     const own = mine ? ({ mine: true } as const) : {};
     const out: Piece[] = [];
     const rest = new Cursor(this.#pieces);
@@ -294,6 +300,7 @@ export class Mapping {
     const walk = (length: number, take: (piece: Piece, length: number) => void) => {
       let left = length;
       for (let piece = rest.peek(); piece; piece = rest.peek()) {
+        if (first && left === 0) break;
         if (piece.kind === 'held') {
           out.push(rest.take(piece.length));
           continue;
@@ -313,7 +320,7 @@ export class Mapping {
         });
       else if (op.insert !== undefined) {
         // After what of `held` only lies here.
-        while (rest.peek()?.kind === 'held') out.push(rest.take(Infinity));
+        while (!first && rest.peek()?.kind === 'held') out.push(rest.take(Infinity));
         out.push({ kind: 'body', length: lengthOf(op.insert), ...own });
       }
       if (out.length > MAX_PIECES) return null;
@@ -331,27 +338,30 @@ export class Mapping {
     const out: Piece[] = [];
     const rest = new Cursor(this.#pieces);
     let at = 0;
+    let body = 0;
     // Pieces up to `to` in `held`: kept, or, in a range taken out, only
     // what's someone else's in `body`. Theirs at the very end of a range
     // taken out waits for what comes after it.
-    const upTo = (to: number, takenOut: boolean) => {
+    const upTo = (to: number, takenOut: boolean, before = Infinity) => {
       for (let piece = rest.peek(); piece; piece = rest.peek()) {
         if (piece.kind === 'body') {
-          if (takenOut && at === to) break;
-          out.push(rest.take(Infinity));
+          if (at === to && (takenOut || before <= body)) break;
+          const taken = rest.take(at === to ? before - body : Infinity);
+          out.push(taken);
+          body += taken.length;
           continue;
         }
         if (at >= to) break;
         const used = Math.min(to - at, piece.length);
         const taken = rest.take(used);
         if (!takenOut) out.push(taken);
+        if (piece.kind === 'same') body += used;
         at += used;
       }
     };
     for (const change of changes) {
-      upTo(change.from, false);
-      // Theirs just before an insertion's place comes before it, as `toBody` puts it.
-      while (rest.peek()?.kind === 'body') out.push(rest.take(Infinity));
+      // Theirs just before an insertion's place comes before it, as `carry` puts it.
+      upTo(change.from, false, change.at);
       out.push({ kind: 'same', length: change.insert.toWellFormed().length });
       upTo(change.from + change.remove, true);
       if (out.length > MAX_PIECES) return null;
@@ -426,6 +436,22 @@ export class Mapping {
     return this.heldLength;
   }
 
+  /** Whether the character at `at` in `held` is in `body` too. */
+  has(at: number): boolean {
+    return this.hasAny(at, at + 1);
+  }
+
+  /** Whether any of `held` from `from` to `to` is in `body` too. */
+  hasAny(from: number, to: number): boolean {
+    return this.#segments.some(({ same, held, heldEnd }) => same && held < to && from < heldEnd);
+  }
+
+  /** Whether `body` has all of `held` from `from` to `to`, with nothing put in between. */
+  keeps(from: number, to: number): boolean {
+    if (from === to) return true;
+    return this.#segments.some(({ same, held, heldEnd }) => same && held <= from && to <= heldEnd);
+  }
+
   /**
    * `changes`, of `held`, carried onto `body`: each deletes only characters
    * both have, alike by this mapping, so what someone else added inside it
@@ -437,7 +463,7 @@ export class Mapping {
     const carried: TextChange[] = [];
     for (const change of changes) {
       const end = change.from + change.remove;
-      const at = this.toBody(change.from);
+      const at = change.at ?? this.toBody(change.from);
       const deletes: { from: number; to: number }[] = [];
       for (const segment of this.#segments) {
         if (!segment.same || segment.heldEnd <= change.from || segment.held >= end) continue;

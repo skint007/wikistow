@@ -1,14 +1,18 @@
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { EditorView } from '@codemirror/view';
-import { TextSelection } from '@milkdown/kit/prose/state';
+import { undo } from '@milkdown/kit/prose/history';
+import type { Node } from '@milkdown/kit/prose/model';
+import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { CellSelection } from '@milkdown/kit/prose/tables';
 import { act, createRef, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
-import { userEvent } from 'vite-plus/test/browser/context';
+import { cdp, userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import * as Y from 'yjs';
 import { i18n } from '../src/i18n';
 import { PageEditor } from '../src/page/editor/page-editor.tsx';
 import type { LiveSource } from '../src/page/editor/source/live.ts';
+import { checkFidelity } from '../src/page/editor/visual-editor.tsx';
 import type {
   EditorSurfaceHandle,
   EditorSurfaceProps,
@@ -215,7 +219,7 @@ describe('the page editor', () => {
     expect(m.handle.read()).toBe(`Start\n\n${SOURCE_ONLY}`);
   });
 
-  it('takes no edit in the visual editor while text the session gave is checked, then shows it', async () => {
+  it('keeps what is typed in the visual editor while text the session gave is checked, then shows both (#1602)', async () => {
     const m = mount('Start\n', 'visual');
     await expect.poll(() => shown(m)).toBe('visual');
     const editor = visual(m);
@@ -227,12 +231,12 @@ describe('the page editor', () => {
       m.handle.replace(`Start\n\n${session}\n`);
       view.dispatch(view.state.tr.insertText(' typed', view.state.doc.content.size - 1));
     });
-    expect(view.state.doc.textContent).toBe('Start');
-    expect(m.handle.read()).toBe(`Start\n\n${session}\n`);
-    await expect.poll(() => view.state.doc.textContent).toBe(`Start${session}`);
+    expect(view.state.doc.textContent).toBe('Start typed');
+    expect(m.handle.read()).toBe(`Start typed\n\n${session}\n`);
+    await expect.poll(() => view.state.doc.textContent).toBe(`Start typed${session}`);
     act(() => view.dispatch(view.state.tr.insertText('!', view.state.doc.content.size - 1)));
-    await expect.poll(() => m.changes.at(-1)).toBe(`Start\n\n${session}!\n`);
-    expect(m.editing.count).toBe(1);
+    await expect.poll(() => m.changes.at(-1)).toBe(`Start typed\n\n${session}!\n`);
+    expect(m.editing.count).toBe(2);
   });
 
   it('shows text the session gives a block at a time, taking edits again at once', async () => {
@@ -319,6 +323,15 @@ describe('the page editor', () => {
 
   // Long enough to be checked off the page's thread before it goes in.
   const LONG = 'x'.repeat(1_100);
+  const pasteIn = (editor: HTMLElement, text: string) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    act(() => {
+      editor.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+  };
   /** Mount `initial` in `mode`, the visual editor focused, its cursor at the end of `after`. */
   const typingAfter = async (
     after: string,
@@ -449,22 +462,380 @@ describe('the page editor', () => {
     expect(isBusy(editor)).toBe(false);
   });
 
-  /** Hold what's sent to the check's worker until `go`, so a check lasts just as long. */
-  const holdChecks = () => {
+  /**
+   * Hold what's sent to the check's worker until `go`, so a check lasts just
+   * as long: all of it, or from the check after the next `passing` on.
+   */
+  const holdChecks = (passing = 0) => {
     const send = Worker.prototype.postMessage;
     const waiting: (() => void)[] = [];
+    let checks = 0;
     const spy = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (
       this: Worker,
       ...message: unknown[]
     ) {
-      waiting.push(() => Reflect.apply(send, this, message));
+      // Each check starts with an empty job, loading the worker.
+      if ((message[0] as { input?: unknown }).input === '') checks++;
+      if (checks <= passing) Reflect.apply(send, this, message);
+      else waiting.push(() => Reflect.apply(send, this, message));
     });
     onTestFinished(() => spy.mockRestore());
-    return () => {
+    const go = () => {
       spy.mockRestore();
       for (const sent of waiting.splice(0)) sent();
     };
+    return Object.assign(go, { held: () => waiting.length });
   };
+
+  // What's written in the visual editor while text given to it is checked (#1602, #1308).
+  describe('written while text given is checked', () => {
+    const inSplit = async (after: string, initial: string) => {
+      const { m, editor } = await typingAfter(after, initial, 'split');
+      const code = sourceView(m);
+      if (!code) throw new Error('No source editor');
+      return { m, editor, code, view: viewOf(editor) };
+    };
+    /** Put `text` in split's source in place of all of it, as typing there would. */
+    const rewrite = (code: EditorView, text: string) =>
+      act(() => {
+        code.focus();
+        code.dispatch({ changes: { from: 0, to: code.state.doc.length, insert: text } });
+      });
+    const press = (m: Mounted, label: string) =>
+      act(() =>
+        [...m.container.querySelectorAll('button')].find((b) => b.textContent === label)?.click(),
+      );
+
+    it('keeps keys as typed, going on at the cursor after, each still undone', async () => {
+      const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
+      const go = holdChecks();
+      act(() => m.handle.replace(`Start\n\n${LONG}\n\nEnd more\n`));
+      await userEvent.keyboard(' typed');
+      expect(isBusy(editor)).toBe(true);
+      // The page has both already, for a save or leaving it now.
+      expect(m.handle.read()).toBe(`Start typed\n\n${LONG}\n\nEnd more\n`);
+      await expect.poll(() => m.changes.at(-1)).toBe(`Start typed\n\n${LONG}\n\nEnd more\n`);
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(editor.textContent).toBe(`Start typed${LONG}End more`);
+      await userEvent.keyboard('!');
+      await expect.poll(() => m.handle.read()).toBe(`Start typed!\n\n${LONG}\n\nEnd more\n`);
+      act(() => {
+        undo(viewOf(editor).state, viewOf(editor).dispatch);
+        undo(viewOf(editor).state, viewOf(editor).dispatch);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`Start\n\n${LONG}\n\nEnd more\n`);
+    });
+
+    it('keeps a word an input method is composing as the text goes in, whole', async () => {
+      const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
+      const go = holdChecks();
+      act(() => m.handle.replace(`Start of it\n\n${LONG}\n\nEnd\n`));
+      const ime = cdp() as unknown as {
+        send(method: string, params: object): Promise<unknown>;
+      };
+      const compose = (text: string) =>
+        ime.send('Input.imeSetComposition', {
+          text,
+          selectionStart: text.length,
+          selectionEnd: text.length,
+        });
+      await compose('に');
+      await compose('にほ');
+      expect(viewOf(editor).composing).toBe(true);
+      go();
+      // Its paragraph was changed, so the text waits for the word: checked by then.
+      await checkFidelity(LONG);
+      await compose('にほん');
+      expect(viewOf(editor).composing).toBe(true);
+      expect(m.handle.read()).toContain('Startにほん of it');
+      await ime.send('Input.insertText', { text: '日本' });
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(editor.textContent).toBe(`Start日本 of it${LONG}End`);
+      expect(m.handle.read()).toBe(`Start日本 of it\n\n${LONG}\n\nEnd\n`);
+    });
+
+    it('keeps a formula finished meanwhile', async () => {
+      const { m, editor } = await typingAfter('Start', 'Start\n\nSo $x$ is\n', 'visual');
+      const go = holdChecks();
+      act(() => m.handle.replace(`Start\n\nSo $x$ is\n\n${LONG}\n`));
+      act(() => {
+        const math = editor.querySelector('.math-editable');
+        math?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      const field = document.querySelector<HTMLTextAreaElement>('textarea.math-source');
+      if (!field) throw new Error('No formula field');
+      act(() => {
+        field.focus();
+        field.value = 'xy';
+        field.blur();
+      });
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(m.handle.read()).toBe(`Start\n\nSo $xy$ is\n\n${LONG}\n`);
+    });
+
+    it('puts a file uploaded meanwhile where it was added', async () => {
+      let place = (_markdown: string) => false;
+      const m = mount('Start\n\nEnd\n', 'visual', null, (_files, given) => {
+        place = given;
+        return new Promise<void>(() => {});
+      });
+      await expect.poll(() => !!visual(m)).toBe(true);
+      const editor = visual(m);
+      if (!editor) throw new Error('No visual editor');
+      const view = viewOf(editor);
+      act(() => {
+        editor.focus();
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 6)));
+      });
+      const go = holdChecks();
+      act(() => m.handle.replace(`Start\n\n${LONG}\n\nEnd\n`));
+      const data = new DataTransfer();
+      data.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
+      act(() => {
+        editor.dispatchEvent(
+          new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+        );
+        expect(place(LINK)).toBe(true);
+      });
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(m.handle.read()).toBe(`Start${LINK}\n\n${LONG}\n\nEnd\n`);
+    });
+
+    it('keeps what is typed when the text turns the page to source mode', async () => {
+      const { m } = await typingAfter('Start', 'Start\n', 'visual');
+      const go = holdChecks();
+      act(() => m.handle.replace(`Start\n\n${LONG}\n\n${SOURCE_ONLY}`));
+      await userEvent.keyboard(' typed');
+      go();
+      await expect.poll(() => shown(m)).toBe('source');
+      const page = `Start typed\n\n${LONG}\n\n${SOURCE_ONLY}`;
+      expect(m.handle.read()).toBe(page);
+      expect(m.changes.at(-1)).toBe(page);
+      await expect.poll(() => sourceView(m)?.state.doc.toString()).toBe(page);
+      await userEvent.keyboard('!');
+      await expect.poll(() => m.handle.read()).toBe(page.replace('typed', 'typed!'));
+    });
+
+    it('in split, keeps it on both sides, and what the source has it can’t show', async () => {
+      const { m, editor, code, view } = await inSplit('One', 'One\n\nTwo\n');
+      const go = holdChecks();
+      rewrite(code, `One\n\n${LONG}\n\nTwo\n`);
+      act(() => editor.focus());
+      await userEvent.keyboard(' typed');
+      const both = `One typed\n\n${LONG}\n\nTwo\n`;
+      await expect.poll(() => code.state.doc.toString()).toBe(both);
+      expect(m.changes.at(-1)).toBe(both);
+      // More in the source, going on from there.
+      act(() => code.dispatch({ changes: { from: code.state.doc.length - 1, insert: ' more' } }));
+      const all = `One typed\n\n${LONG}\n\nTwo more\n`;
+      go();
+      await expect.poll(() => editor.textContent).toBe(`One typed${LONG}Two more`);
+      expect(m.handle.read()).toBe(all);
+      expect(code.state.doc.toString()).toBe(all);
+      // Text it can't show: what's typed while that's found out stays too.
+      const later = holdChecks();
+      rewrite(code, `${all}\n${SOURCE_ONLY}`);
+      act(() => {
+        editor.focus();
+        view.dispatch(view.state.tr.insertText('X', 1));
+      });
+      later();
+      await expect.poll(() => note(m)).toContain('on hold');
+      expect(m.handle.read()).toBe(`X${all}\n${SOURCE_ONLY}`);
+      expect(code.state.doc.toString()).toBe(`X${all}\n${SOURCE_ONLY}`);
+      act(() => view.dispatch(view.state.tr.insertText('Y', 1)));
+      expect(m.handle.read()).toBe(`X${all}\n${SOURCE_ONLY}`);
+      // Shown again once it can be.
+      rewrite(code, `X${all}`);
+      await expect.poll(() => note(m)).toBe(null);
+      await expect.poll(() => editor.textContent).toBe(`XOne typed${LONG}Two more`);
+    });
+
+    it('goes after text pasted into an empty page', async () => {
+      const { m, editor } = await typingAfter('', '', 'split');
+      const go = holdChecks();
+      pasteIn(editor, `# Head\n\n${LONG}\n`);
+      await userEvent.keyboard('abc');
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(m.handle.read()).toBe(`# Head\n\n${LONG}\n\nabc\n`);
+      expect(editor.textContent).toBe(`Head${LONG}abc`);
+      await userEvent.keyboard('d');
+      await expect.poll(() => m.handle.read()).toBe(`# Head\n\n${LONG}\n\nabcd\n`);
+    });
+
+    it('keeps a long paste checked meanwhile where it was pasted, and one pasted meanwhile', async () => {
+      const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
+      const second = 'y'.repeat(1_200);
+      const go = holdChecks(1);
+      pasteIn(editor, LONG);
+      const given = 'z'.repeat(20_000);
+      act(() => m.handle.replace(`Start\n\n${given}\n\nEnd\n`));
+      await expect.poll(() => editor.textContent).toContain(LONG);
+      pasteIn(editor, second);
+      go();
+      await m.handle.settled?.();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(m.handle.read()).toBe(`Start${LONG}${second}\n\n${given}\n\nEnd\n`);
+    });
+
+    it('in split, keeps a long paste and what is typed in the source (#1308)', async () => {
+      const { m, editor, code } = await inSplit('One', 'One\n\nTwo\n');
+      pasteIn(editor, LONG);
+      const typed = 'z'.repeat(1_500);
+      act(() => {
+        code.focus();
+        code.dispatch({ changes: { from: code.state.doc.length - 1, insert: typed } });
+      });
+      await m.handle.settled?.();
+      const both = `One${LONG}\n\nTwo${typed}\n`;
+      expect(m.handle.read()).toBe(both);
+      await expect.poll(() => editor.textContent).toBe(`One${LONG}Two${typed}`);
+      expect(m.handle.read()).toBe(both);
+      expect(code.state.doc.toString()).toBe(both);
+      expect(m.changes.at(-1)).toBe(both);
+    });
+
+    it.each(['on hold', 'source mode'])(
+      'puts a long paste at the page’s end once the visual side is gone or takes no edit: %s (#1308)',
+      async (how) => {
+        const { m, editor, code } = await inSplit('One', 'One\n');
+        const go = holdChecks();
+        const more = how === 'on hold' ? `\n${SOURCE_ONLY}` : '';
+        if (how === 'on hold') {
+          rewrite(code, `One\n${more}`);
+          // Its check starts at once as the person turns there, so before the paste's.
+          act(() => editor.focus());
+          await expect.poll(() => go.held()).toBe(1);
+          pasteIn(editor, LONG);
+        } else {
+          pasteIn(editor, LONG);
+          press(m, 'Source');
+        }
+        go();
+        await m.handle.settled?.();
+        if (how === 'on hold') await expect.poll(() => note(m)).toContain('on hold');
+        const page = `One\n${more}${LONG}\n`;
+        await expect.poll(() => m.handle.read()).toBe(page);
+        expect(m.changes.at(-1)).toBe(page);
+        await expect.poll(() => sourceView(m)?.state.doc.toString()).toBe(page);
+      },
+    );
+
+    it('leaves no long paste pending once the page has closed (#1308)', async () => {
+      const { m, editor } = await typingAfter('One', 'One\n', 'visual');
+      const go = holdChecks();
+      pasteIn(editor, LONG);
+      const settled = m.handle.settled?.();
+      m.unmount();
+      mounted.splice(mounted.indexOf(m), 1);
+      go();
+      await settled;
+      expect(m.changes).toEqual([]);
+    });
+
+    // A long paste over a selection goes over just what was selected, or nothing.
+    const block = (doc: Node) => NodeSelection.create(doc, doc.firstChild?.nodeSize ?? 0);
+    const words = (doc: Node) => {
+      const from = (doc.firstChild?.nodeSize ?? 0) + 1;
+      return TextSelection.create(doc, from, from + 4);
+    };
+    const cells = (doc: Node) => {
+      const at: number[] = [];
+      doc.descendants((node, pos) => {
+        if (node.type.name === 'table_cell') at.push(pos);
+      });
+      return CellSelection.create(doc, at[0] ?? 0, at[1]);
+    };
+    it.each([
+      ['words, nothing changed', words, 'A\n\nMine\n', `A\n\n${LONG}\n`],
+      ['words, another block changed', words, 'A more\n\nMine\n', `A more\n\n${LONG}\n`],
+      ['words, more put in after them', words, 'A\n\nMine more\n', `A\n\n${LONG} more\n`],
+      ['words, some of them changed', words, 'A\n\nMiXne\n', `A\n\n${LONG}MiXne\n`],
+      ['words, all of them gone', words, 'A\n', `A\n\n${LONG}\n`],
+      ['a block, nothing changed', block, 'A\n\nMine\n', `A\n\n${LONG}\n`],
+      ['a block, more put in it', block, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],
+    ])('in split, a long paste over %s (#1308)', async (_what, select, typed, now) => {
+      const { m, editor, code, view } = await inSplit('A', 'A\n\nMine\n');
+      act(() => view.dispatch(view.state.tr.setSelection(select(view.state.doc))));
+      const go = holdChecks(1);
+      pasteIn(editor, LONG);
+      if (typed !== 'A\n\nMine\n') rewrite(code, typed);
+      await m.handle.settled?.();
+      go();
+      await expect.poll(() => editor.textContent).toContain(LONG);
+      expect(m.handle.read()).toBe(now);
+      await expect.poll(() => code.state.doc.toString()).toBe(now);
+    });
+
+    it.each([
+      ['typing in one', '| A |\n| --- |\n| one |\n| two new |\n', ['one', 'two new']],
+      ['a row between them', '| A |\n| --- |\n| one |\n| new |\n| two |\n', ['one', 'new', 'two']],
+      [
+        'cells put before and after them',
+        '| A | B |\n| --- | --- |\n| new1 | one |\n| two | new2 |\n',
+        ['new1', 'one', 'two', 'new2'],
+      ],
+    ])(
+      'in split, a plugin’s long text over cells keeps them, with %s (#1308)',
+      async (_what, typed, kept) => {
+        const { m, code, view } = await inSplit('A', '| A |\n| --- |\n| one |\n| two |\n');
+        act(() => view.dispatch(view.state.tr.setSelection(cells(view.state.doc))));
+        const go = holdChecks(1);
+        act(() => m.handle.insert?.(LONG));
+        rewrite(code, typed);
+        await m.handle.settled?.();
+        go();
+        await expect.poll(() => m.handle.read()).toContain(LONG);
+        for (const text of kept) expect(m.handle.read()).toContain(text);
+      },
+    );
+
+    it('a plugin’s long text over cells keeps a link undo put back in one (#1308)', async () => {
+      const page = '| A |\n| --- |\n| [one](https://one.test/) |\n| two |\n';
+      const { m, code, view } = await inSplit('A', page);
+      const mark = view.state.schema.marks['link'];
+      if (!mark) throw new Error('No link');
+      act(() => {
+        view.dispatch(view.state.tr.removeMark(0, view.state.doc.content.size, mark));
+        view.dispatch(view.state.tr.setSelection(cells(view.state.doc)));
+      });
+      const go = holdChecks();
+      act(() => m.handle.insert?.(LONG));
+      act(() => {
+        undo(view.state, view.dispatch);
+        const at = code.state.doc.toString().indexOf('A');
+        code.dispatch({ changes: { from: at + 1, insert: ' head' } });
+      });
+      go();
+      await m.handle.settled?.();
+      await expect.poll(() => m.handle.read()).toContain(LONG);
+      expect(m.handle.read()).toContain('[one](https://one.test/)');
+      expect(m.handle.read()).toContain('two');
+      expect(m.handle.read()).toContain('A head');
+    });
+
+    it.each([
+      ['a letter', (editor: HTMLElement) => (editor.focus(), userEvent.keyboard('Z')), 'Z'],
+      ['a short paste', async (editor: HTMLElement) => pasteIn(editor, 'short'), 'short'],
+    ])(
+      'a long paste goes before %s put over the selection since (#1308)',
+      async (_what, put, kept) => {
+        const { m, editor } = await typingAfter('A', 'A\n\nMine\n', 'visual');
+        const view = viewOf(editor);
+        act(() => view.dispatch(view.state.tr.setSelection(words(view.state.doc))));
+        const go = holdChecks();
+        pasteIn(editor, LONG);
+        await put(editor);
+        go();
+        await m.handle.settled?.();
+        expect(m.handle.read()).toBe(`A\n\n${LONG}${kept}\n`);
+      },
+    );
+  });
 
   // The toolbar's link form, which the editor's box doesn't hold.
   const linkForm = () => document.querySelector<HTMLFormElement>('[role=dialog] form');
