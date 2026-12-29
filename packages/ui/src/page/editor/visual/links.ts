@@ -1,6 +1,6 @@
 import type { AttachmentRef } from '@wikistow/client';
 import type { Mark, Node } from '@milkdown/kit/prose/model';
-import type { Command, EditorState } from '@milkdown/kit/prose/state';
+import { TextSelection, type Command, type EditorState } from '@milkdown/kit/prose/state';
 import { ATTACHMENT_SCHEME } from '../../attachments';
 import { addressOf } from './literals';
 import { linkId } from './schema';
@@ -101,16 +101,22 @@ export const setLink =
     return true;
   };
 
-/** `text` as a link to `href` at the cursor, in place of any selection, with the marks typed there. */
+/** `text` as a link to `href` at the cursor, or after a link it's inside, or in place of any selection, with the marks typed there. */
 export const insertLink =
   (text: string, href: string): Command =>
   (state, dispatch) => {
     const type = state.schema.marks['link'];
-    if (!type || !text || !href || linkAround(state) || !linkable(state)) return false;
-    const marks = type.removeFromSet(state.storedMarks ?? state.selection.$from.marks());
+    if (!type || !text || !href || !linkable(state)) return false;
+    const around = linkAround(state);
+    if (around && !state.selection.empty) return false;
+    const tr = state.tr;
+    const inside = around && around.from < state.selection.from;
+    if (inside) tr.setSelection(TextSelection.create(state.doc, around.to));
+    const typed = (!inside && state.storedMarks) || tr.selection.$from.marks();
+    const marks = type.removeFromSet(typed);
     const link = type.create({ href, id: linkId() });
     dispatch?.(
-      state.tr
+      tr
         .replaceSelectionWith(state.schema.text(text, link.addToSet(marks)), false)
         .scrollIntoView(),
     );

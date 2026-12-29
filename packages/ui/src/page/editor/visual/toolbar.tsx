@@ -32,6 +32,8 @@ import {
 import {
   Fragment,
   memo,
+  useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -40,6 +42,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -62,6 +65,7 @@ import { ariaShortcut, shortcutLabel } from '@/lib/shortcuts';
 import { isApple } from '@/shell/search-model';
 import { ALERT_ICONS, QUOTE_KINDS } from '../../alert-title';
 import { useT } from '../../../i18n';
+import type { Hold } from '../hold';
 import {
   FORMATS,
   heading,
@@ -235,6 +239,14 @@ export class FormatWatch {
 
   status = () => this.#status;
 
+  readonly #texts = new Set<() => void>();
+
+  /** Hear once the editor's text has changed, the person's edit or not. */
+  onText = (listener: () => void) => {
+    this.#texts.add(listener);
+    return () => void this.#texts.delete(listener);
+  };
+
   // A selection counts for Comment while it shows: the focus (`focused`)
   // is on the editor's text, not a control in it such as a checkbox, or in
   // the toolbar, reached from there. The editor keeps a selection it's
@@ -375,6 +387,11 @@ export class FormatWatch {
           return {
             update: (view, previous) => {
               if (!sameShown(view.state, previous)) this.#update(view.state);
+              // After the change, as a listener may make one of its own.
+              if (view.state.doc !== previous.doc)
+                queueMicrotask(() => {
+                  for (const listener of [...this.#texts]) listener();
+                });
             },
             destroy: () => {
               document.removeEventListener('focusin', moved);
@@ -570,33 +587,88 @@ const FormatButton = memo(function FormatButton({
   );
 });
 
+/** The address the form opens with for `target`. */
+const hrefOf = (target: LinkTarget | null) => (target?.kind === 'link' ? target.href : '');
+
+const never = () => () => {};
+
+/** Whether the editor takes no edit now (`Hold`). */
+function useHeld(hold: Hold | undefined): boolean {
+  const on = useCallback(() => hold?.on() ?? false, [hold]);
+  return useSyncExternalStore(hold?.subscribe ?? never, on);
+}
+
 /**
  * The link control: pressed in a link, it opens a form to send the link
  * elsewhere or take it off, its text kept; on selected text, to link it;
  * at a cursor, to insert a link with its text. The editor keeps its
  * selection while the form is open, and has the focus again as it closes,
- * unless the person clicked elsewhere; cancelled, nothing changes.
+ * unless the person clicked elsewhere; cancelled, nothing changes. While
+ * the editor takes no edit (`hold`), the form stays open, what's typed in
+ * it kept, and can't be sent (#1593). As the text changes, it looks again
+ * at what it edits, as there may be another link there now, or none; but
+ * one opened to insert a link still does, beside any that's there now.
  */
 const LinkControl = memo(function LinkControl({
   watch,
+  hold,
   active,
   applies,
   ...focus
-}: Roving & { watch: FormatWatch; active: boolean; applies: boolean }) {
+}: Roving & { watch: FormatWatch; hold: Hold | undefined; active: boolean; applies: boolean }) {
   const [target, setTarget] = useState<LinkTarget | null>(null);
   const [text, setText] = useState('');
   const [href, setHref] = useState('');
   const { t } = useT('editor');
   const backToText = useBackToText(watch);
 
+  // What it's open for now, drawn so yet or not, and its form once it is.
+  const opened = useRef<LinkTarget['kind'] | null>(null);
+  // Whether the address is the person's, not the link's.
+  const typed = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+
   const onOpenChange = (open: boolean) => {
     const next = open ? watch.linkTarget() : null;
+    opened.current = next?.kind ?? null;
+    typed.current = false;
     watch.hold(next);
     setTarget(next);
     setText('');
-    setHref(next?.kind === 'link' ? next.href : '');
+    setHref(hrefOf(next));
   };
+  const held = useHeld(hold);
+  useEffect(() => {
+    if (!target) return;
+    return watch.onText(() => {
+      const found = opened.current ? watch.linkTarget() : null;
+      // Where no link can go now, it can't be sent either (`applies`).
+      if (!found) return;
+      const at = opened.current === 'cursor' && watch.selection();
+      const next: LinkTarget = at ? { kind: 'cursor', ...at } : found;
+      // Once it has turned to inserting one, it stays so too.
+      opened.current = next.kind;
+      const focused = form.current?.contains(document.activeElement);
+      watch.hold(next);
+      flushSync(() => {
+        setTarget(next);
+        if (!typed.current) setHref(hrefOf(next));
+      });
+      // What had the focus may be gone, or off, as the form edits something else.
+      const { activeElement } = document;
+      if (
+        focused &&
+        (!form.current?.contains(activeElement) || activeElement?.matches(':disabled'))
+      )
+        field.current?.focus();
+    });
+  }, [target, watch]);
+  // Off: not `disabled`, which would drop the focus.
+  const takes = applies && !held;
   const done = (command: Command) => {
+    // It may be held since this was drawn.
+    if (!takes || hold?.on()) return;
     onOpenChange(false);
     watch.run(command);
   };
@@ -631,7 +703,7 @@ const LinkControl = memo(function LinkControl({
         // Back to the text, its selection as it was, not the control.
         {...backToText}
       >
-        <form onSubmit={submit} className="grid gap-3">
+        <form ref={form} onSubmit={submit} className="grid gap-3">
           {target?.kind === 'cursor' && (
             <div className="grid gap-1.5">
               <Label htmlFor={`${watch.id}-link-text`}>{t('toolbar.link.text')}</Label>
@@ -646,16 +718,26 @@ const LinkControl = memo(function LinkControl({
           <div className="grid gap-1.5">
             <Label htmlFor={`${watch.id}-link-href`}>{t('toolbar.link.to')}</Label>
             <Input
+              ref={field}
               id={`${watch.id}-link-href`}
               value={href}
-              onChange={(event) => setHref(event.target.value)}
+              onChange={(event) => {
+                typed.current = true;
+                setHref(event.target.value);
+              }}
               placeholder="https://example.com"
               spellCheck={false}
             />
           </div>
           <div className="flex items-center gap-2">
             {target?.kind === 'link' && target.removable && (
-              <Button type="button" variant="outline" size="sm" onClick={() => done(removeLink)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-disabled={!takes}
+                onClick={() => done(removeLink)}
+              >
                 {t('toolbar.link.remove')}
               </Button>
             )}
@@ -668,7 +750,7 @@ const LinkControl = memo(function LinkControl({
             >
               {t('toolbar.link.cancel')}
             </Button>
-            <Button type="submit" size="sm" disabled={!href.trim()}>
+            <Button type="submit" size="sm" disabled={!href.trim()} aria-disabled={!takes}>
               {target?.kind === 'link' ? t('toolbar.link.save') : t('toolbar.link.add')}
             </Button>
           </div>
@@ -1130,11 +1212,14 @@ const TableControl = memo(function TableControl({
  */
 export function FormatToolbar({
   watch,
+  hold,
   attachments,
   onComment,
   plugins,
 }: {
   watch: FormatWatch;
+  /** When the editor takes no edit. */
+  hold?: Hold | undefined;
   attachments: readonly AttachmentRef[];
   onComment?: ((quote: QuoteText) => Promise<void>) | null | undefined;
   plugins?: ReactNode;
@@ -1249,6 +1334,7 @@ export function FormatToolbar({
       <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
       <LinkControl
         watch={watch}
+        hold={hold}
         active={status?.link.active ?? false}
         applies={status?.link.applies ?? false}
         tabbable={current === 'link'}

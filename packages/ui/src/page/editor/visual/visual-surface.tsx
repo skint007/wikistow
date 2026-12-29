@@ -23,6 +23,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Found } from '../../find/match';
+import type { Hold } from '../hold';
 import type { EditorSurfaceProps } from '../surface';
 import { LinkCompletion } from './completion';
 import { CompletionListbox } from './completion-list';
@@ -220,8 +221,8 @@ export type VisualSurfaceProps = EditorSurfaceProps & {
    * that text, which `read` gives and the page must show in source mode.
    */
   onUnfaithful?: (markdown: string) => void;
-  /** Whether it takes no edit for now, as text it's to be given is checked. */
-  holding?: () => boolean;
+  /** When it takes no edit, as while text it's to be given is checked. */
+  hold?: Hold;
   /**
    * In a live session (`live`), it can't show the shared `body`, which
    * those in `by` changed since it last could (null: the person, from
@@ -266,7 +267,7 @@ function Surface({
   onFiles,
   lineBreak,
   onUnfaithful,
-  holding,
+  hold,
   page,
   properties,
   setProperty,
@@ -291,7 +292,7 @@ function Surface({
     onFiles,
     lineBreak,
     onUnfaithful,
-    holding,
+    hold,
     page,
     properties,
     setProperty,
@@ -311,7 +312,7 @@ function Surface({
       onFiles,
       lineBreak,
       onUnfaithful,
-      holding,
+      hold,
       page,
       properties,
       setProperty,
@@ -874,7 +875,7 @@ function Surface({
         // Its arrow keys, while its list is open, before any other's.
         completion.plugin,
         ...visualPlugins(host, nodes),
-        held(() => latest.current.holding?.() ?? false),
+        held(() => latest.current.hold?.on() ?? false),
         reportEdits(surface.edit),
         pasting(
           () => latest.current.onFiles,
@@ -1026,6 +1027,7 @@ function Surface({
     <div className="flex h-full w-full flex-col overflow-hidden rounded-control border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
       <FormatToolbar
         watch={format}
+        hold={hold}
         attachments={attachments.listed ?? attachments.list}
         onComment={onComment}
         plugins={toolbar}
