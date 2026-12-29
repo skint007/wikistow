@@ -1,0 +1,204 @@
+import type { Nodes, Parents as ParentNodes } from 'mdast';
+import { pageMerge } from '@wikistow/client';
+import { parseMarkdown } from '@wikistow/client/markdown';
+
+type Block = pageMerge.Block;
+
+/** One list, item, quote, footnote or table of a text, which its blocks are in. */
+export type Holder = {
+  readonly kind: 'list' | 'item' | 'quote' | 'footnote' | 'table';
+  /** The one it's the same as in another version of the text, if any. */
+  as: Holder | null;
+};
+
+/** What a block is in, outermost first. */
+export type Place = {
+  readonly in: readonly Holder[];
+  /** How many of those, the innermost, it's the first block of. */
+  readonly starts: number;
+};
+
+/** What can be in two, or without the block it starts with, and what's in it be in the same still. */
+export const SPLIT = new Set<Holder['kind']>(['list', 'quote']);
+
+const NOWHERE: Place = { in: [], starts: 0 };
+
+/** The one that stands for all those `holder` is the same as. */
+export function sameAs(holder: Holder): Holder {
+  let at = holder;
+  while (at.as) at = at.as;
+  return at;
+}
+
+/** The words of a block, without what makes it an item, a row or code. */
+const wordsOf = (text: string) =>
+  text
+    .replace(/^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t])?|\[\^[^\]\n]*\]:)/, '')
+    .replace(/[-|:`$#>\s]+/g, ' ')
+    .trim();
+
+/** Whether a block that reads `text` has all of `words`, another's, side by side. */
+export function has(text: string, words: string): boolean {
+  const all = wordsOf(words);
+  return all !== '' && ` ${wordsOf(text)} `.includes(` ${all} `);
+}
+
+/**
+ * Whether `a` and `b` say much the same: one has the other's words, or most
+ * of the shorter is in the other, at its start and end. Else one was put in
+ * for the other, and what was in that isn't in this.
+ */
+export function akin(a: string, b: string): boolean {
+  if (has(a, b) || has(b, a)) return true;
+  const [one, two] = [wordsOf(a), wordsOf(b)];
+  const shorter = Math.min(one.length, two.length);
+  let head = 0;
+  while (head < shorter && one[head] === two[head]) head++;
+  let tail = 0;
+  while (tail < shorter - head && one.at(-1 - tail) === two.at(-1 - tail)) tail++;
+  return head + tail >= (shorter * 2) / 3;
+}
+
+/** What each of `blocks`, a whole text's, is in. */
+function placesOf(blocks: readonly Block[]): Map<Block, Place> {
+  const text = blocks.map((block) => block.text).join('');
+  // By where the line each starts on does, as blocks are cut there.
+  const lines = new Map<number, Place>();
+  const begun = new Set<Holder>();
+  const add = (node: Nodes, around: readonly Holder[]) => {
+    const starts = around.filter((holder) => !begun.has(holder)).length;
+    for (const holder of around) begun.add(holder);
+    const at = text.lastIndexOf('\n', (node.position?.start.offset ?? 0) - 1) + 1;
+    if (!lines.has(at)) lines.set(at, { in: around, starts });
+  };
+  const visit = (parent: ParentNodes, around: readonly Holder[]) => {
+    for (const child of parent.children as Nodes[]) {
+      const within = (kind: Holder['kind']) => [...around, { kind, as: null }];
+      if (child.type === 'list') visit(child, within('list'));
+      else if (child.type === 'listItem' && child.children.length === 0) add(child, within('item'));
+      else if (child.type === 'listItem') visit(child, within('item'));
+      else if (child.type === 'blockquote') visit(child, within('quote'));
+      else if (child.type === 'footnoteDefinition') visit(child, within('footnote'));
+      else if (child.type === 'table') {
+        const table = within('table');
+        for (const row of child.children) add(row, table);
+      } else add(child, around);
+    }
+  };
+  visit(parseMarkdown(text), []);
+  const places = new Map<Block, Place>();
+  let at = 0;
+  for (const block of blocks) {
+    if (block.kind !== 'blank') places.set(block, lines.get(at) ?? NOWHERE);
+    at += block.text.length;
+  }
+  return places;
+}
+
+/**
+ * What each block is in, in every version of a text, and which of those
+ * items, quotes, footnotes and tables are the same one: so a merge can keep
+ * each block in what it was in, which how it reads doesn't say (#1602).
+ */
+export class Parents {
+  readonly #places: Map<Block, Place>;
+  /** The places of the blocks that read as each key says, in the versions merged. */
+  readonly #byKey = new Map<string, Place[]>();
+  /** Those of blocks with words of both. */
+  readonly #byText = new Map<string, Place[]>();
+
+  /** Of `base`, and the two versions made from it. */
+  constructor(base: readonly Block[], yours: readonly Block[], theirs: readonly Block[]) {
+    this.#places = new Map([...placesOf(base), ...placesOf(yours), ...placesOf(theirs)]);
+    for (const block of [...yours, ...theirs]) {
+      if (block.kind === 'blank') continue;
+      const alike = this.#byKey.get(block.key);
+      if (alike) alike.push(this.of(block));
+      else this.#byKey.set(block.key, [this.of(block)]);
+    }
+  }
+
+  of(block: Block): Place {
+    return this.#places.get(block) ?? NOWHERE;
+  }
+
+  /**
+   * `block`, of `base`, is `now` in a version of it: so is what they start, and
+   * the list or quote they're in, if it says much the same; or the table, if
+   * it's a row there still.
+   */
+  link(block: Block, now: Block): void {
+    const [a, b] = [this.of(block), this.of(now)];
+    if (a.in.length !== b.in.length) return;
+    for (const [i, holder] of a.in.entries()) {
+      const other = b.in[i];
+      if (!other || other.kind !== holder.kind) return;
+      const first = i >= a.in.length - a.starts && i >= b.in.length - b.starts;
+      const [one, two] = [sameAs(holder), sameAs(other)];
+      const same =
+        ((first || SPLIT.has(holder.kind)) && akin(block.text, now.text)) ||
+        (holder.kind === 'table' && block.key === now.key);
+      if (same && one !== two) two.as = one;
+    }
+  }
+
+  /** `block`, which reads as none of the versions' do, is in a merge for `now`. */
+  reads(block: Block, now: Block): void {
+    this.#byText.set(block.text.trimEnd(), [this.of(now)]);
+  }
+
+  /** Whether what `a` starts, if anything, is the same as what `b` does. */
+  linked(a: Block, b: Block): boolean {
+    const [one, two] = [this.of(a), this.of(b)];
+    return (
+      one.in.length === two.in.length &&
+      one.in.every((holder, i) => {
+        const other = two.in[i];
+        return i < one.in.length - one.starts || (!!other && sameAs(holder) === sameAs(other));
+      })
+    );
+  }
+
+  /** Whether `a` and `b` are in the same, but for what each starts itself, and lists. */
+  together(a: Block, b: Block): boolean {
+    const [one, two] = [a, b].map((block) => {
+      const place = this.of(block);
+      const within = place.in.slice(0, place.in.length - place.starts);
+      return within.findLast(({ kind }) => kind !== 'list');
+    });
+    return one && two ? sameAs(one) === sameAs(two) : one === two;
+  }
+
+  /**
+   * Whether each of `blocks`, a merge of the versions, is in what it is in a
+   * version that has it: all that's in one item, quote, footnote or table was
+   * in the same. One that reads as none in them did isn't looked at.
+   */
+  kept(blocks: readonly Block[]): boolean {
+    const begun = new Set<Holder>();
+    const could = new Map<Holder, Set<Holder>>();
+    // Which list an item is in doesn't matter, only what that list is in.
+    const holders = (place: Place) => place.in.filter(({ kind }) => kind !== 'list');
+    for (const [block, place] of placesOf(blocks)) {
+      const were = this.#byKey.get(block.key) ?? this.#byText.get(block.text.trimEnd());
+      if (!were) continue;
+      const now = holders(place);
+      const alike = were
+        .map(holders)
+        .filter((was) => was.map(({ kind }) => kind).join() === now.map(({ kind }) => kind).join());
+      if (alike.length === 0) return false;
+      // What it starts, and what that's in: if that was moved, what's in it goes along.
+      const outer = now.findLastIndex((holder) => begun.has(holder));
+      for (const [i, holder] of now.entries()) {
+        begun.add(holder);
+        if (i < outer) continue;
+        const were = new Set(alike.flatMap((was) => (was[i] ? [sameAs(was[i])] : [])));
+        const before = could.get(holder);
+        const left = before ? new Set([...before].filter((each) => were.has(each))) : were;
+        if (left.size === 0) return false;
+        could.set(holder, left);
+      }
+    }
+    return true;
+  }
+}

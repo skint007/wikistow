@@ -1,0 +1,397 @@
+import type { Nodes, Parents } from 'mdast';
+import { describe, expect, it } from 'vite-plus/test';
+import { markdownText, parseMarkdown } from '@wikistow/client/markdown';
+import { GivenText } from '../src/page/editor/given-text.ts';
+
+// That each block stays in the item, quote, footnote or table it was in, on
+// the side it's from, when what's written is merged into text given (#1602).
+// Pages are made as trees, so where each block belongs is known.
+
+type Leaf = { id: number; kind: 'text' | 'code' | 'heading'; lines: string[] };
+type Item = { id: number; kind: 'item'; children: Node[] };
+type List = { id: number; kind: 'list'; ordered: boolean; children: Item[] };
+type Box = { id: number; kind: 'quote' | 'footnote'; children: Node[] };
+type Row = { id: number; kind: 'row'; lines: string[] };
+type Table = { id: number; kind: 'table'; children: Row[] };
+type Node = Leaf | List | Box | Table;
+type Any = Node | Item | Row;
+type Page = { id: number; kind: 'page'; children: Node[] };
+
+/** `nodes`, a blank line between each, but a list right under its item's own line. */
+function write(nodes: readonly Node[], tight = false): string {
+  let bullet = '*';
+  return nodes
+    .map((node, i) => {
+      // Two lists side by side are two by their markers.
+      if (node.kind !== 'list') bullet = '*';
+      else bullet = bullet === '*' ? '-' : '*';
+      const apart = i === 0 || (tight && i === 1 && node.kind === 'list') ? '' : '\n';
+      return apart + writeOne(node, bullet);
+    })
+    .join('');
+}
+
+const indented = (text: string, by: string) =>
+  text.replace(/^(?=.)/gm, by).replace(/^ +/, (start) => start.slice(by.length));
+
+function writeOne(node: Node, bullet: string): string {
+  const row = (words: string) => `| ${words} |\n`;
+  switch (node.kind) {
+    case 'text':
+      return `${node.lines.join('\n')}\n`;
+    case 'heading':
+      return `## ${node.lines.join(' ')}\n`;
+    case 'code':
+      return `\`\`\`\n${node.lines.join('\n')}\n\`\`\`\n`;
+    case 'table':
+      return node.children
+        .map(({ lines }, i) => row(lines.join(' ')) + (i ? '' : row('---')))
+        .join('');
+    case 'quote':
+      return write(node.children)
+        .replace(/^(?=.)/gm, '> ')
+        .replace(/^$(?=\n)/gm, '>');
+    case 'footnote':
+      return `[^n${node.id}]: ${indented(write(node.children), '    ')}`;
+    case 'list':
+      return node.children
+        .map(({ children }, i) => {
+          const marker = node.ordered ? `${i + 1}${bullet === '*' ? ')' : '.'} ` : `${bullet} `;
+          return marker + indented(write(children, true), ' '.repeat(marker.length));
+        })
+        .join('');
+  }
+}
+
+const MARK = /\b[bWG]\d+[bWG]\b/g;
+/** The items, quotes, footnotes and tables a block is in, outermost first, and what it is. */
+type Place = { kinds: string; ids: number[] };
+
+/** Where each marked word of `page` is. */
+function placesIn(page: Page): Map<string, Place> {
+  const found = new Map<string, Place>();
+  const visit = (node: Any | Page, kinds: string[], ids: number[]) => {
+    if ('lines' in node) {
+      for (const [mark] of node.lines.join(' ').matchAll(MARK))
+        found.set(mark, { kinds: [...kinds, node.kind].join('>'), ids });
+      return;
+    }
+    const holds = node.kind !== 'list' && node.kind !== 'page';
+    for (const child of node.children)
+      visit(child, holds ? [...kinds, node.kind] : kinds, holds ? [...ids, node.id] : ids);
+  };
+  visit(page, [], []);
+  return found;
+}
+
+/**
+ * What's wrong with where the blocks of `text` are, if anything: each is to
+ * be in what one of `sides` has it in, by the words an item or table starts
+ * with, and a quote or footnote's blocks all in one. What that is in itself
+ * is as whichever side moved it has it.
+ */
+function misplaced(text: string, sides: readonly Map<string, Place>[]): string | null {
+  let wrong: string | null = null;
+  const marksIn = (node: Nodes) =>
+    [...('value' in node ? node.value : markdownText(node)).matchAll(MARK)].map(([mark]) => mark);
+  type Around = { kind: string; marks: string[] | null; options: Set<number> | null };
+  const leaf = (node: Nodes, kind: string, around: readonly Around[]) => {
+    const kinds = [...around.map((each) => each.kind), kind].join('>');
+    const marks = marksIn(node);
+    // Words put in a block go where it goes, if the other side moved it.
+    const old = marks.filter((mark) => mark.startsWith('b'));
+    for (const mark of old.length > 0 ? old : marks) {
+      const places = sides.flatMap((side) => side.get(mark) ?? []);
+      const fits = places.filter(
+        (place) =>
+          place.kinds === kinds &&
+          around.every(
+            ({ marks }, k) =>
+              marks === null ||
+              // What an item outside its own is in is for that one to say.
+              k < around.length - 1 ||
+              marks.every((head) => sides.some((side) => side.get(head)?.ids[k] === place.ids[k])),
+          ),
+      );
+      if (fits.length === 0) wrong ??= `${mark} is in ${kinds}, not ${places[0]?.kinds}`;
+      for (const [k, each] of around.entries()) {
+        if (k < around.length - 1) continue;
+        const ids = new Set(fits.flatMap(({ ids }) => ids[k] ?? []));
+        each.options = each.options ? new Set([...each.options].filter((id) => ids.has(id))) : ids;
+        if (each.options.size === 0) wrong ??= `${mark} is in another ${each.kind}`;
+      }
+    }
+  };
+  const visit = (parent: Parents, around: readonly Around[]) => {
+    for (const child of parent.children as Nodes[]) {
+      const holds = (kind: string, head: Nodes | undefined): Around[] => [
+        ...around,
+        { kind, marks: head ? marksIn(head) : null, options: null },
+      ];
+      if (child.type === 'list') visit(child, around);
+      else if (child.type === 'listItem') visit(child, holds('item', child.children[0]));
+      else if (child.type === 'blockquote') visit(child, holds('quote', undefined));
+      else if (child.type === 'footnoteDefinition') visit(child, holds('footnote', undefined));
+      else if (child.type === 'table') {
+        const within = holds('table', child.children[0]);
+        for (const row of child.children) leaf(row, 'row', within);
+      } else
+        leaf(child, { code: 'code', heading: 'heading' }[child.type as string] ?? 'text', around);
+    }
+  };
+  visit(parseMarkdown(text), []);
+  return wrong;
+}
+
+function random(from: number) {
+  let seed = from;
+  const next = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
+  const WORDS = ['the', 'cat', 'then', 'at', 'a', 'mat', 'he', 'ate', 'tea', 'ten'];
+  let last = 0;
+  const id = () => ++last;
+  /** Words no other block has, `letter` saying who wrote them. */
+  const words = (letter: string) => `${WORDS[next(10)]} ${letter}${id()}${letter}`;
+  const textOf = (letter: string): Leaf => ({ id: id(), kind: 'text', lines: [words(letter)] });
+  const itemOf = (letter: string, deep: number): Item => {
+    const children: Node[] = [textOf(letter)];
+    for (let more = next(5); more > 2 && deep < 2; more--) children.push(node(letter, deep + 1));
+    return { id: id(), kind: 'item', children };
+  };
+  const rowOf = (letter: string): Row => ({ id: id(), kind: 'row', lines: [words(letter)] });
+  const some = <T>(make: () => T) => Array.from({ length: 1 + next(3) }, make);
+  const node = (letter: string, deep: number): Node => {
+    const kind = next(deep > 1 ? 4 : 10);
+    if (kind < 2) return textOf(letter);
+    if (kind === 2) return { ...textOf(letter), kind: 'code' };
+    if (kind === 3) return { ...textOf(letter), kind: deep ? 'text' : 'heading' };
+    if (kind === 4)
+      return { id: id(), kind: 'table', children: [rowOf(letter), ...some(() => rowOf(letter))] };
+    if (kind === 5)
+      return { id: id(), kind: 'quote', children: some(() => node(letter, deep + 1)) };
+    if (kind === 6 && deep === 0)
+      return { id: id(), kind: 'footnote', children: [textOf(letter), node(letter, 1)] };
+    return {
+      id: id(),
+      kind: 'list',
+      ordered: next(3) === 0,
+      children: some(() => itemOf(letter, deep)),
+    };
+  };
+  const page = (): Page => ({ id: 0, kind: 'page', children: some(() => node('b', 0)) });
+
+  /** `page` with a few changes, some beside each other. */
+  const changed = (from: Page, letter: 'W' | 'G'): Page => {
+    const out = structuredClone(from);
+    let near = next(100);
+    for (let edits = 1 + next(3); edits > 0; edits--) {
+      type Spot = { all: Any[]; at: number; parent: Any | Page; up: Spot | null };
+      const spots: Spot[] = [];
+      const visit = (parent: Any | Page, up: Spot | null) => {
+        if (!('children' in parent)) return;
+        const all = parent.children as Any[];
+        for (const [at, child] of all.entries()) {
+          const spot = { all, at, parent, up };
+          spots.push(spot);
+          visit(child, spot);
+        }
+      };
+      visit(out, null);
+      // By the last one, as often as not.
+      near = next(2) ? near + next(3) : next(100);
+      const spot = spots[near % spots.length];
+      if (!spot) {
+        out.children.push(textOf(letter));
+        continue;
+      }
+      const { all, at, parent, up } = spot;
+      const here = all[at] as Any;
+      const deep = parent.kind === 'page' ? 0 : 2;
+      const head = parent.kind === 'item' && at === 0;
+      const beside = (): Any =>
+        parent.kind === 'list'
+          ? itemOf(letter, letter === 'W' ? 2 : 1)
+          : parent.kind === 'table'
+            ? rowOf(letter)
+            : letter === 'W' && next(2)
+              ? textOf(letter)
+              : node(letter, deep);
+      const what = next(8);
+      if (what < 2) all.splice(at + 1, 0, beside());
+      else if (what === 2 && !head && !(parent.kind === 'table' && at === 0)) all.splice(at, 1);
+      else if (what === 3 && !head && parent.kind !== 'table') all.splice(at, 0, beside());
+      else if ('lines' in here) {
+        const end = here.lines.length - 1;
+        if (what === 4) here.lines[0] = `${words(letter)} ${here.lines[0]}`;
+        else if (what === 5) here.lines = [words(letter)];
+        else if (what === 6 && here.kind !== 'heading' && here.kind !== 'row')
+          here.lines.push(words(letter));
+        else here.lines[end] = `${here.lines[end]} ${words(letter)}`;
+        // Words at its end, then Enter: a new item takes what's under the old one's line.
+        if (what === 7 && head && up) {
+          const under = (parent as Item).children.splice(1);
+          const item: Item = { id: id(), kind: 'item', children: [textOf(letter), ...under] };
+          up.all.splice(up.at + 1, 0, item);
+        } else if (what === 7 && parent.kind === 'table' && up)
+          up.all.splice(up.at + 1, 0, textOf(letter));
+        else if (what === 7) all.splice(at + 1, 0, textOf(letter));
+      } else if (here.kind === 'item') here.children.push(node(letter, 2));
+    }
+    // No quote, list or table with nothing in it is left.
+    const prune = (nodes: Any[]): Any[] =>
+      nodes.filter((each) => {
+        if (!('children' in each)) return true;
+        const left = prune(each.children);
+        each.children = left as never;
+        return left.length > 0;
+      });
+    out.children = prune(out.children) as Node[];
+    return out;
+  };
+  return { page, changed };
+}
+
+/** What's wrong with the merge of a page made from `seed`, if anything. */
+function wrongAt(seed: number): { wrong: string; said: string } | null {
+  const { page, changed } = random(seed);
+  const shown = page();
+  const [mine, theirs] = [changed(shown, 'W'), changed(shown, 'G')];
+  const [old, written, given] = [shown, mine, theirs].map(({ children }) => write(children)) as [
+    string,
+    string,
+    string,
+  ];
+  const sides = [placesIn(theirs), placesIn(mine)];
+  // The page as made reads as it was made, or the test is wrong.
+  for (const [text, side] of [
+    [given, sides[0]],
+    [written, sides[1]],
+  ] as const) {
+    const bad = side && misplaced(text, [side]);
+    if (bad) return { wrong: `the test: ${bad}`, said: text };
+  }
+  const starts = parseMarkdown(old).children.map(({ position }) => position?.start.offset ?? 0);
+  const text = new GivenText(given, old, starts);
+  text.write(written);
+  const said = `\nshown\n${old}\nwritten\n${written}\ngiven\n${given}\nmerged\n${text.text}`;
+  const all = new Set(text.text.match(MARK));
+  const [inGiven, inMine] = sides as [Map<string, Place>, Map<string, Place>];
+  for (const mark of [...inGiven.keys(), ...inMine.keys()])
+    if (!all.has(mark) && (!mark.startsWith('b') || (inGiven.has(mark) && inMine.has(mark))))
+      return { wrong: `${mark} is gone`, said };
+  const wrong = misplaced(text.text, sides);
+  return wrong ? { wrong, said } : null;
+}
+
+/** `written` in an editor that showed `shown`, merged into `given`. */
+function merged(shown: string, written: string, given: string): string {
+  const starts = parseMarkdown(shown).children.map(({ position }) => position?.start.offset ?? 0);
+  const text = new GivenText(given, shown, starts);
+  text.write(written);
+  return text.text;
+}
+
+describe('each block of a page both changed', () => {
+  const HEAD = '| a | b |\n| - | - |\n';
+  it.each([
+    [
+      'an item under the one before',
+      '- [ ] Buy paint\n- [ ] Call Ann\n',
+      '- [ ] Buy paint\n- [ ] Book van\n- [ ] Call Ann\n',
+      '- [ ] Buy paint\n  - [ ] white, 5 l\n- [ ] Call Ann\n',
+      '- [ ] Buy paint\n  - [ ] white, 5 l\n- [ ] Book van\n- [ ] Call Ann\n',
+    ],
+    [
+      'one more item under it',
+      '- a\n  - b\n- c\n',
+      '- a\n  - b\n- mine\n- c\n',
+      '- a\n  - b\n  - given\n- c\n',
+      '- a\n  - b\n  - given\n- mine\n- c\n',
+    ],
+    [
+      'a second paragraph of an item',
+      '- a\n- c\n',
+      '- a\n- mine\n- c\n',
+      '- a\n\n  given\n- c\n',
+      '- a\n\n  given\n- mine\n- c\n',
+    ],
+    [
+      'code in an item',
+      '- a\n- c\n',
+      '- a\n- mine\n- c\n',
+      '- a\n\n  ```\n  given\n  ```\n- c\n',
+      '- a\n\n  ```\n  given\n  ```\n- mine\n- c\n',
+    ],
+    [
+      'a row, words and a paragraph written after the last',
+      `${HEAD}| c | d |\n`,
+      `${HEAD}| c w | d |\n\nmine\n`,
+      `${HEAD}| c | d |\n| given | e |\n`,
+      `${HEAD}| c w | d |\n| given | e |\n\nmine\n`,
+    ],
+    [
+      'a second line, words and a paragraph written after the first',
+      'First line\n',
+      'First line w\n\nmine\n',
+      'First line\ngiven\n',
+      'First line w\ngiven\n\nmine\n',
+    ],
+    [
+      'a second paragraph, words and an item written after the first',
+      '- a\n- c\n',
+      '- a w\n- mine\n- c\n',
+      '- a\n\n  given\n- c\n',
+      '- a w\n\n  given\n- mine\n- c\n',
+    ],
+    [
+      'more in an item, a new one taking what was in it',
+      '- a\n  - b\n',
+      '- a\n- mine\n  - b\n',
+      '- a\n  - b\n  - given\n',
+      '- a\n  - given\n- mine\n  - b\n',
+    ],
+    [
+      'an item under one taken out, which stays with it',
+      '- a\n- b\n- c\n',
+      '- a\n- c\n',
+      '- a\n- b\n  - given\n- c\n',
+      '- a\n- b\n  - given\n- c\n',
+    ],
+    [
+      'a row of a table taken out, whose header stays with it',
+      `Start\n\n${HEAD}| c | d |\n\nEnd\n`,
+      'Start\n\nEnd\n',
+      `Start\n\n${HEAD}| c | d |\n| given | e |\n\nEnd\n`,
+      `Start\n\n${HEAD}| given | e |\n\nEnd\n`,
+    ],
+    [
+      'one more in a quote',
+      '> a\n\nEnd\n',
+      '> a w\n\nmine\n\nEnd\n',
+      '> a\n>\n> given\n\nEnd\n',
+      '> a w\n>\n> given\n\nmine\n\nEnd\n',
+    ],
+    [
+      'an item, and a paragraph after the list, an item written at its end',
+      '- a\n\nEnd\n',
+      '- a\n- mine\n\nEnd\n',
+      '- a more\n\ngiven\n\nEnd\n',
+      '- a more\n- mine\n\ngiven\n\nEnd\n',
+    ],
+    [
+      'an item taken out, with what was written in it',
+      '- a\n- b\n- c\n',
+      '- a\n- b\n\n  mine\n- c\n',
+      '- a\n- c\n',
+      '- a\n- b\n\n  mine\n- c\n',
+    ],
+  ])('is in what it was, given %s', (_what, shown, written, given, page) => {
+    expect(merged(shown, written, given)).toBe(page);
+  });
+
+  it('stays in the item, quote, footnote or table it was in', () => {
+    for (let seed = 1; seed <= 1_500; seed++) {
+      const found = wrongAt(seed);
+      expect(found?.wrong, `seed ${seed}${found?.said}`).toBeUndefined();
+    }
+  });
+});

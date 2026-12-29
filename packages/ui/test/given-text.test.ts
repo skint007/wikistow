@@ -318,7 +318,7 @@ describe('text given, and what is written meanwhile', () => {
       `${HEAD}| b | x |\n\nNext one\n\nEnd\n`,
       `${HEAD}| b mine | x |\n\nEnd\n`,
       `${HEAD}| b | x |\n\nNext one longer\n\nEnd\n`,
-      `${HEAD}| b mine | x |\n\nNext one longer\n\nEnd\n`,
+      '| a      | b   |\n| ------ | --- |\n| b mine | x   |\n\nNext one longer\n\nEnd\n',
     ],
     [
       'an item under its own',
