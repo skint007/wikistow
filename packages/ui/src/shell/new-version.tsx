@@ -51,9 +51,13 @@ export const useNewVersion = () =>
   useSyncExternalStore(newVersionStore.subscribe, newVersionStore.get);
 
 /** How often an open tab asks for a newer worker: moving between pages in the app isn't a navigation, so the browser may not. */
-const CHECK_MS = 30 * 60_000;
-/** Looked at again, a tab asks at most this often. */
+const CHECK_MS = 10 * 60_000;
+/** Looked at again, a tab asks at most this often: sooner, it asks once this is up. */
 const CHECK_AGAIN_MS = 60_000;
+
+let askSoon = () => {};
+/** The person looks for a newer build, as in the account menu: ask, unless one was asked for just now. */
+export const lookForNewVersion = () => askSoon();
 
 /**
  * Watch `registration` for a build newer than this tab's, whose own script
@@ -67,6 +71,7 @@ export function watchForNewVersion(
   script: string,
 ): () => void {
   let asked = Date.now();
+  let later: ReturnType<typeof setTimeout> | undefined;
   const look = async () => {
     const { active } = registration;
     // One on its way takes over at once, and is looked at then.
@@ -81,24 +86,39 @@ export function watchForNewVersion(
   // Offline, or the browser keeps no caches: asked again later.
   const changed = () => void look().catch(() => {});
   const ask = () => {
+    clearTimeout(later);
+    later = undefined;
     asked = Date.now();
     void registration
       .update()
       .then(look)
       .catch(() => {});
   };
+  // Put off, not dropped: the next would be `CHECK_MS` away.
+  const soon = () => {
+    if (later !== undefined) return;
+    const wait = asked + CHECK_AGAIN_MS - Date.now();
+    if (wait <= 0) ask();
+    else later = setTimeout(ask, wait);
+  };
   const shown = () => {
-    if (document.visibilityState === 'visible' && Date.now() - asked >= CHECK_AGAIN_MS) ask();
+    if (document.visibilityState === 'visible') soon();
   };
   const { serviceWorker } = navigator;
   serviceWorker.addEventListener('controllerchange', changed);
   document.addEventListener('visibilitychange', shown);
+  // A tab in view while the server is updated in another window is never hidden (#1802).
+  window.addEventListener('focus', soon);
+  askSoon = soon;
   const timer = setInterval(ask, CHECK_MS);
   // One may have taken over before this began to listen.
   ask();
   return () => {
     serviceWorker.removeEventListener('controllerchange', changed);
     document.removeEventListener('visibilitychange', shown);
+    window.removeEventListener('focus', soon);
+    if (askSoon === soon) askSoon = () => {};
+    clearTimeout(later);
     clearInterval(timer);
   };
 }
