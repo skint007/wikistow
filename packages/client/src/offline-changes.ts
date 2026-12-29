@@ -9,6 +9,7 @@ import {
   listedIn,
   renamedMetadata,
   stoppedInLoop,
+  stoppedForMove,
   type QueueEntry,
   type QueuedFolder,
   type QueuedPublish,
@@ -56,12 +57,14 @@ export const REFUSED_KEY = {
 /**
  * Which words say why this device itself stopped a change, in the person's
  * language, in place of the queue's own reason: `inLoop`, a folder made
- * offline that is inside itself, which the person moves out (#1547).
+ * offline that is inside itself, which the person moves out (#1547), or
+ * `stillInside` or `mayBeInside`, a folder's delete, as what a refused move
+ * was to take out of it is still in it, or may be (#1535).
  */
-export type StoppedWhy = 'inLoop';
+export type StoppedWhy = 'inLoop' | 'stillInside' | 'mayBeInside';
 
 export const stoppedWhy = (entry: QueueEntry): StoppedWhy | null =>
-  stoppedInLoop(entry) ? 'inLoop' : null;
+  stoppedInLoop(entry) ? 'inLoop' : stoppedForMove(entry);
 
 /**
  * Whether nothing is left to save of a stopped change, so the person is

@@ -133,6 +133,22 @@ describe('changeRows', () => {
     expect(german.offlineChanges.whyInLoop).not.toBe(words.offlineChanges.whyInLoop);
   });
 
+  it('says in this language that a folder’s delete stopped for what is still in it (#1535)', () => {
+    const message =
+      'This folder wasn’t deleted: something you moved out of it is still inside, as that move didn’t go. Move it out again, then try again, or delete the folder again to delete it with what is inside.';
+    const entries = [other('delete', { kind: 'refused', message })];
+    expect(row(entries, 'delete-1')).toMatchObject({
+      said: words.offlineChanges.whyStillInside,
+      choices: ['tryAgain', 'discard'],
+    });
+    const german = wordsFor('de');
+    expect(changeRows(german, entries)[0]?.said).toBe(german.offlineChanges.whyStillInside);
+    const may =
+      'This folder wasn’t deleted: something you moved offline didn’t go, and may still be inside. Look inside first: Try again deletes the folder with what is inside.';
+    const dismissed = [other('delete', { kind: 'refused', message: may })];
+    expect(row(dismissed, 'delete-1').said).toBe(words.offlineChanges.whyMayBeInside);
+  });
+
   it('says what waits behind a stopped folder', () => {
     const entries = [folder('f1', null, REFUSED), page('p1', { parentId: 'f1', made: true })];
     expect(row(entries, 'p1').waitsFor).toBe(

@@ -654,7 +654,9 @@
       "order": "Denne mappen ble slettet, eller du mistet tilgangen til den, mens du var frakoblet, så den ble ikke sortert."
     },
     "why": {
-      "inLoop": "Denne mappen og en mappe i den ble flyttet inn i hverandre på denne enheten, så ingen av dem kan sendes. Flytt denne til en annen mappe for å sende begge."
+      "inLoop": "Denne mappen og en mappe i den ble flyttet inn i hverandre på denne enheten, så ingen av dem kan sendes. Flytt denne til en annen mappe for å sende begge.",
+      "stillInside": "Denne mappen ble ikke slettet: Noe du flyttet ut av den, er fortsatt i den, fordi flyttingen ikke ble gjort. Flytt det ut igjen og prøv på nytt, eller slett mappen en gang til for å slette den med det som er i den.",
+      "mayBeInside": "Denne mappen ble ikke slettet: Noe du flyttet mens du var frakoblet, ble ikke flyttet og er kanskje fortsatt i den. Se i mappen først: «Prøv igjen» sletter mappen med det som er i den."
     },
     "refused": {
       "saved": "Kunne ikke lagres.",

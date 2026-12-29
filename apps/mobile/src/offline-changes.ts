@@ -116,7 +116,11 @@ export const pageFailureText = (
       : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
 
 // What this phone's own reasons to stop a change say (`stoppedWhy`).
-const WHY = { inLoop: 'whyInLoop' } as const satisfies Record<StoppedWhy, string>;
+const WHY = {
+  inLoop: 'whyInLoop',
+  stillInside: 'whyStillInside',
+  mayBeInside: 'whyMayBeInside',
+} as const satisfies Record<StoppedWhy, string>;
 
 /** Why a change stopped, in the web's note's words. */
 function stoppedText(rules: OfflineRules, words: Words, entry: Entry): string {

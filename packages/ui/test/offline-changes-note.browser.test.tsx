@@ -160,6 +160,28 @@ it('offers only OK for such a publish whose change is on its way already, as an 
   expect(buttons()).toEqual(['OK']);
 });
 
+it('says that a folder’s delete stopped for what is still in it, with Try again (#1535)', async () => {
+  const message =
+    'This folder wasn’t deleted: something you moved out of it is still inside, as that move didn’t go. Move it out again, then try again, or delete the folder again to delete it with what is inside.';
+  const deleted = {
+    kind: 'delete',
+    id: 'folder-1',
+    spaceId: 'space-1',
+    node: 'folder',
+    name: 'Old',
+    failure: { kind: 'refused', message },
+    at: 1,
+  };
+  const { queue, buttons, press } = await show(deleted as never);
+  expect(document.body.textContent).toContain(
+    'Old This folder wasn’t deleted: something you moved',
+  );
+  expect(document.body.textContent).not.toContain('Couldn’t be saved');
+  expect(buttons()).toEqual(['Try again', 'Discard']);
+  await press('Try again');
+  expect(queue.retry).toHaveBeenCalledTimes(1);
+});
+
 it('reads the queue afresh when Try again finds the publish changed meanwhile', async () => {
   const { queue, press } = await show(stoppedPublish(true), change());
   queue.retryPublish.mockResolvedValueOnce(false);

@@ -2651,6 +2651,8 @@
     "refusedPublished": "Non pubblicato.",
     "refusedOrdered": "Non ordinato.",
     "whyInLoop": "Questa cartella e una al suo interno sono state spostate l’una dentro l’altra su questo dispositivo, quindi nessuna delle due può essere inviata. Sposta questa in un’altra cartella per inviarle entrambe.",
+    "whyStillInside": "Questa cartella non è stata eliminata: qualcosa che avevi spostato fuori è ancora al suo interno, perché lo spostamento non è avvenuto. Spostalo di nuovo fuori e riprova, oppure elimina ancora la cartella per eliminarla con ciò che contiene.",
+    "whyMayBeInside": "Questa cartella non è stata eliminata: qualcosa che avevi spostato offline non è stato spostato e potrebbe essere ancora al suo interno. Guarda prima cosa contiene: “Riprova” elimina la cartella con ciò che c’è dentro.",
     "kindFolder": "Nuova cartella",
     "kindNewPage": "Nuova pagina",
     "kindRename": "Rinominata",

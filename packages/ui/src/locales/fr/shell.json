@@ -680,7 +680,9 @@
       "order": "Ce dossier a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été remis en ordre."
     },
     "why": {
-      "inLoop": "Ce dossier et un autre qu’il contient ont été déplacés l’un dans l’autre sur cet appareil, aucun des deux ne peut donc être envoyé. Déplacez celui-ci dans un autre dossier pour envoyer les deux."
+      "inLoop": "Ce dossier et un autre qu’il contient ont été déplacés l’un dans l’autre sur cet appareil, aucun des deux ne peut donc être envoyé. Déplacez celui-ci dans un autre dossier pour envoyer les deux.",
+      "stillInside": "Ce dossier n’a pas été supprimé : un élément que vous en aviez sorti s’y trouve toujours, car ce déplacement n’a pas eu lieu. Sortez-le de nouveau, puis réessayez, ou supprimez encore une fois le dossier pour le supprimer avec son contenu.",
+      "mayBeInside": "Ce dossier n’a pas été supprimé : un élément que vous aviez déplacé hors ligne n’a pas été déplacé et s’y trouve peut-être encore. Regardez d’abord ce qu’il contient : « Réessayer » supprime le dossier avec son contenu."
     },
     "refused": {
       "saved": "N’a pas pu être enregistré.",

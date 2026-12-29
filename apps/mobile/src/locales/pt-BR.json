@@ -2651,6 +2651,8 @@
     "refusedPublished": "Não foi publicado.",
     "refusedOrdered": "Não foi ordenado.",
     "whyInLoop": "Esta pasta e outra dentro dela foram movidas uma para dentro da outra neste dispositivo, então nenhuma pode ser enviada. Mova esta para outra pasta para enviar as duas.",
+    "whyStillInside": "Esta pasta não foi excluída: algo que você tirou dela ainda está dentro, porque essa movimentação não foi feita. Tire-o de novo e tente outra vez, ou exclua a pasta de novo para excluí-la com o que há nela.",
+    "whyMayBeInside": "Esta pasta não foi excluída: algo que você moveu offline não foi movido e talvez ainda esteja dentro dela. Veja primeiro o que há nela: “Tentar de novo” exclui a pasta com o que houver dentro.",
     "kindFolder": "Nova pasta",
     "kindNewPage": "Nova página",
     "kindRename": "Renomeada",

@@ -2651,6 +2651,8 @@
     "refusedPublished": "Wasn’t published.",
     "refusedOrdered": "Wasn’t put in order.",
     "whyInLoop": "This folder and one in it were moved into each other on this device, so neither can be sent. Move this one to another folder to send both.",
+    "whyStillInside": "This folder wasn’t deleted: something you moved out of it is still inside, as that move didn’t go. Move it out again, then try again, or delete the folder again to delete it with what’s inside.",
+    "whyMayBeInside": "This folder wasn’t deleted: something you moved offline didn’t go, and may still be inside. Look inside first: Try again deletes the folder with what’s inside.",
     "kindFolder": "New folder",
     "kindNewPage": "New page",
     "kindRename": "Renamed",

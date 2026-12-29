@@ -503,7 +503,7 @@ async function readTemplate(
   const { spaceId, pageId } = page;
   const queue = ctx.keptContent?.queue ?? null;
   const waiting = (await queue?.waitingNow(pageId)) ?? [];
-  if (waiting.some((entry) => entry.kind === 'delete')) return { kind: 'gone' };
+  if (waiting.some((entry) => entry.kind === 'delete' && !entry.failure)) return { kind: 'gone' };
   const readAll =
     (payload: PagePayload, read: (ref: AttachmentRef) => Promise<Uint8Array>) => async () => {
       try {

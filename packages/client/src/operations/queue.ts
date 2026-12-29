@@ -1582,6 +1582,17 @@ export class OfflineQueue {
     return this.#last;
   }
 
+  // As `#at`, and later than every entry here, whatever the device's clock was
+  // set to since they were made: which came first, a folder's delete or a
+  // move's stop, says whether the delete goes (`mayKeep`, #1535). An entry
+  // that can't be read for now doesn't count. Only from within `queueExclusive`.
+  async #atAfterAll() {
+    for (const { at } of await this.#entries({ lenient: true })) {
+      this.#last = Math.max(this.#last, at);
+    }
+    return this.#at();
+  }
+
   // The entry under `name`, or null if there's none, or it can't be opened
   // or parsed, as one sealed under another key: that counts as none for
   // good. A read that fails for now throws (`QueueReadFailed`), so nothing
@@ -2282,6 +2293,8 @@ export class OfflineQueue {
    * that the person chose to drop: it goes with its publish in the same
    * change as the delete is written, all or none (#1617). One saved into
    * since, as in another tab, is sent first, and goes to the trash with the page.
+   * Pressed again on one whose delete waits or stopped, as on a folder shown
+   * again since, it is as one pressed now, and goes with what is in it (#1535).
    */
   async delete({
     spaceId,
@@ -2332,25 +2345,35 @@ export class OfflineQueue {
         const moved = entries.filter(
           (entry): entry is QueuedMove => entry.kind === 'move' && inside(entry.parentId),
         );
-        const trashed = new Set(
-          entries.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
+        const trashed = new Map(
+          entries.flatMap((entry) => (entry.kind === 'delete' ? [[entry.id, entry] as const] : [])),
         );
+        for (const { at } of entries) this.#last = Math.max(this.#last, at);
         // Each delete first, then the move it takes the place of: stopped
         // between them, what was moved in still goes to the trash (#1715).
         const deletes = moved
           .filter(
-            (entry) => entry.failure === null && !trashed.has(entry.id) && !around.has(entry.id),
+            (entry) =>
+              entry.failure === null &&
+              // One whose own delete stopped was seen, and moved in.
+              trashed.get(entry.id)?.failure !== null &&
+              !around.has(entry.id),
           )
           .map((entry): Step => {
             const { id, node, name } = entry;
             const at = this.#at();
             return {
               write: { kind: 'delete', id, node, spaceId, name, failure: null, at },
-              was: null,
+              was: trashed.get(id) ?? null,
             };
           });
-        await this.#together([...deletes, { remove: [...moved, ...gone] }]);
-        return { outcome: 'dropped' as const, gone, draft: null };
+        const unsure = keptOnlyBy(moved, entries);
+        await this.#together([
+          ...unsure.map(lookFirst),
+          ...deletes,
+          { remove: [...moved, ...gone] },
+        ]);
+        return { outcome: 'dropped' as const, gone: [...gone, ...unsure], draft: null };
       }
       const waiting = await this.#keyed({ kind: 'delete', id });
       // A folder deleted isn't put in order first.
@@ -2365,16 +2388,16 @@ export class OfflineQueue {
         node,
         spaceId,
         name,
-        ...(tried && { tried: true }),
+        ...((tried || (waiting?.kind === 'delete' && waiting.tried)) && { tried: true }),
         failure: null,
-        at: this.#at(),
+        at: await this.#atAfterAll(),
       };
       const letGo = [order, publish, draft].filter((entry) => entry !== null);
       await this.#together([
         // Its publish stops first: an app killed before the rest never
         // publishes the draft the person dropped.
         ...(publish?.kind === 'publish' && draft ? orphan(publish) : []),
-        ...(waiting ? [] : [{ write: deleted, was: null }]),
+        { write: deleted, was: waiting },
         ...(publish?.kind === 'publish' && !draft ? handOver(publish, change) : []),
         ...(letGo.length > 0 ? [{ remove: letGo }] : []),
       ]);
@@ -2862,7 +2885,10 @@ export class OfflineQueue {
    * with `at`, only the change made then, never one that took its place.
    * Not a publish whose own request may have gone (`publishUnderWay`,
    * `PublishSending`): one still to save its draft first goes, as nothing
-   * publishes that draft without it.
+   * publishes that draft without it. A move that stopped may be all that says
+   * its item is still in a folder whose delete waits: that delete stops with
+   * it, for the person to look first, and one stopped for it already says
+   * that trying again takes the item too (`MAY_BE_INSIDE`, #1535).
    */
   async discard(
     key: QueueKey,
@@ -2880,7 +2906,7 @@ export class OfflineQueue {
   ) {
     const turn = <T>(work: () => Promise<T>) =>
       sending ? this.#sendTurn(work) : this.#store.queueExclusive(work);
-    const entry = await turn(async () => {
+    const gone = await turn(async () => {
       const entry = await this.#keyed(key);
       if (at !== undefined && entry?.at !== at) return null;
       if (version !== undefined && entry?.kind === 'page' && entry.version !== version) {
@@ -2890,18 +2916,25 @@ export class OfflineQueue {
       // Read before anything is written.
       const publish = entry?.kind === 'page' ? await this.#publish(entry.id) : null;
       const change = entry?.kind === 'publish' ? await this.#page(entry.id) : null;
+      const waiting =
+        entry?.kind === 'move' && entry.failure
+          ? keptOnlyBy([entry], await this.#entries({ listed: await this.#listNow() }))
+          : [];
       // A publish's try handed over, or the change's publish stopped, as the
       // entry goes, all or none (#1138).
       if (entry) {
         await this.#together([
           ...(entry.kind === 'publish' ? handOver(entry, change) : []),
           ...orphan(publish),
+          ...waiting.map(lookFirst),
           { remove: [entry] },
         ]);
       }
-      return entry;
+      return entry && { entry, waiting };
     });
-    if (!entry) return false;
+    if (!gone) return false;
+    const { entry, waiting } = gone;
+    for (const { spaceId, id } of waiting) this.#emit({ kind: 'changed', spaceId, id });
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: key.id });
     if (entry.kind === 'page') {
       this.#emit({ kind: 'discarded', spaceId: entry.spaceId, pageId: entry.id });
@@ -3189,6 +3222,8 @@ export class OfflineQueue {
   ): Promise<Exclude<SendOutcome, 'busy'>> {
     // Pages held back in this run: their draft entries, and what waits behind them.
     const holding = new Set<string>();
+    // By folder, what was typed in it since its delete, which goes first (`#sendDelete`).
+    const before = new Map<string, Set<string>>();
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
@@ -3211,50 +3246,56 @@ export class OfflineQueue {
         await this.#stop(looped, IN_LOOP, 'parent');
         continue;
       }
-      // The moves waiting, those of pages held back in this run too (#1543).
-      const moving = all.filter((entry) => entry.kind === 'move' && entry.failure === null);
-      let next: QueueEntry | undefined;
-      for (const entry of entries) {
-        if (entry.failure) continue;
-        // Where it goes, made offline: a folder that must be made first.
+      // Where an entry goes, made offline: a folder that must be made first.
+      const folderOf = (entry: QueueEntry) => {
         const parentId = listedIn(entry);
-        const parent = parentId ? folders.get(parentId) : undefined;
-        if (parent?.failure?.kind === 'gone') {
-          await this.#stop(entry, { kind: 'gone' }, 'parent');
-          continue;
-        }
-        if (parent) continue;
+        return parentId ? folders.get(parentId) : undefined;
+      };
+      // Whether an entry that didn't stop waits for no other.
+      const goes = (entry: QueueEntry): boolean => {
+        if (folderOf(entry)) return false;
         // Nor one that took a folder's place while its entry is there still,
         // as an app killed between the two leaves it (`#madeBefore`): that
         // entry may hold a newer name, and goes into this first (#1726).
-        if (entry.kind === 'rename' && folders.has(entry.id)) continue;
+        if (entry.kind === 'rename' && folders.has(entry.id)) return false;
         // A delete waits while a change to the same item waits for the
         // person, as its draft goes first, and a publish while the page's draft does.
         const held = entries.some((other) => other.id === entry.id && other.failure);
-        if (entry.kind === 'delete' && held) continue;
-        // A folder's delete waits for the moves waiting in its space too: one
-        // made again goes in its new order, and may take its item out of what
-        // is deleted. A page's holds nothing, so it waits for its own only,
-        // not for as long as another page is held back.
-        const waitsForMove =
-          entry.kind === 'delete' &&
-          moving.some(
-            (move) =>
-              move.id === entry.id || (entry.node === 'folder' && move.spaceId === entry.spaceId),
-          );
-        if (waitsForMove) continue;
-        if (entry.kind === 'publish' && drafts.get(entry.id)?.failure) continue;
+        if (entry.kind === 'delete' && held) return false;
+        // And for its item's own text, and moves, those of pages held back in
+        // this run too (#1543).
+        if (entry.kind === 'delete' && all.some((other) => deleteWaitsFor(entry, other)))
+          return false;
+        if (entry.kind === 'publish' && drafts.get(entry.id)?.failure) return false;
         // A publish goes between its draft as it stood and what was typed
         // after, which waits for it while it is stopped too (#1117).
-        if (entry.kind === 'page' && waitsForPublish(publishes.get(entry.id), entry)) continue;
+        if (entry.kind === 'page' && waitsForPublish(publishes.get(entry.id), entry)) return false;
         if (entry.kind === 'publish' && entry.draft) {
           const change = drafts.get(entry.id);
-          if (change && !publishesFirst(entry, change)) continue;
+          if (change && !publishesFirst(entry, change)) return false;
         }
+        return true;
+      };
+      let next: QueueEntry | undefined;
+      for (const entry of entries) {
+        if (entry.failure) continue;
+        if (folderOf(entry)?.failure?.kind === 'gone') {
+          await this.#stop(entry, { kind: 'gone' }, 'parent');
+          continue;
+        }
+        if (!goes(entry)) continue;
         next = entry;
         break;
       }
       if (!next) return 'sent';
+      // What was typed in a folder since its delete goes before that delete,
+      // which keeps its place before all else, as that may go by the tree
+      // without the folder. A delete in it goes by its own turn.
+      const first = next.kind === 'delete' ? before.get(next.id) : undefined;
+      if (first) {
+        const typed = (entry: QueueEntry) => entry.kind !== 'delete' && first.has(entry.id);
+        next = entries.find((entry) => !entry.failure && typed(entry) && goes(entry)) ?? next;
+      }
       // A page's draft change, or its publish, which would send a draft of it too.
       const holdable =
         (next.kind === 'page' && !next.newPage && !next.sending) ||
@@ -3267,13 +3308,25 @@ export class OfflineQueue {
         }
       }
       this.#held = held;
-      let sent: Sent | 'held';
+      // Those still here can't go now, as behind a publish that stopped.
+      const passed = new Set([
+        ...holding,
+        ...all.flatMap(({ kind, id }) => (kind === 'page' && first?.has(id) ? [id] : [])),
+      ]);
+      let sent: Sent | 'held' | { first: ReadonlySet<string> };
       try {
-        sent = await this.#sendOne(ctx, next, entries, read, held);
+        sent =
+          next.kind === 'delete'
+            ? await this.#sendDelete(ctx, next, all, passed)
+            : await this.#sendOne(ctx, next, entries, read, held);
       } finally {
         this.#held = undefined;
       }
       if (sent === 'offline') return 'offline';
+      if (typeof sent === 'object' && 'first' in sent) {
+        before.set(next.id, new Set([...(first ?? []), ...sent.first]));
+        continue;
+      }
       // The server's limit: what is left goes once it has passed (#1111).
       if (typeof sent === 'object') return sent;
       if (sent === 'held') holding.add(next.id);
@@ -3283,7 +3336,7 @@ export class OfflineQueue {
 
   #sendOne(
     ctx: ClientContext,
-    entry: QueueEntry,
+    entry: Exclude<QueueEntry, QueuedDelete>,
     entries: readonly QueueEntry[],
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
@@ -3295,8 +3348,6 @@ export class OfflineQueue {
         return this.#sendPage(ctx, entry, read, held);
       case 'rename':
         return this.#sendRename(ctx, entry);
-      case 'delete':
-        return this.#sendDelete(ctx, entry);
       case 'move':
         return this.#sendMove(ctx, entry);
       case 'publish':
@@ -3508,22 +3559,82 @@ export class OfflineQueue {
     this.#emit({ kind: 'sent', spaceId: entry.spaceId });
   }
 
-  async #sendDelete(ctx: ClientContext, entry: QueuedDelete): Promise<'offline' | void> {
-    // Recorded before its request, as its answer may be lost.
-    const tried = await this.#sendTurn(async () => {
+  /**
+   * Put `entry`'s item in the trash. A folder's delete first looks at what
+   * the server has in it, where something waiting here says it may take what
+   * the person didn't mean it to (#1535):
+   * - what a move that stopped was to take out of it (`mayKeep`): still in
+   *   it, the delete stops too, saying so (`STILL_INSIDE`). Never left
+   *   waiting, unseen: the folder is there still, and what is put in it
+   *   meanwhile would go with it once that move is settled.
+   * - a page's text typed after the delete was made, as in one shown again
+   *   since it stopped: that goes first (`first`), if it can. `passed` are
+   *   the pages whose text can't, or is held back.
+   */
+  async #sendDelete(
+    ctx: ClientContext,
+    entry: QueuedDelete,
+    entries: readonly QueueEntry[],
+    passed: ReadonlySet<string>,
+  ): Promise<Sent | { first: ReadonlySet<string> }> {
+    const typed = (among: readonly QueueEntry[]) =>
+      typedSince(entry, among).filter((page) => !passed.has(page.id));
+    const stopped = mayKeep(entry, entries);
+    let served: ReadonlyMap<string, string | null> | null = null;
+    if (stopped.length > 0 || typed(entries).length > 0) {
+      try {
+        const { folders, pages } = await loadStructure(ctx, entry.spaceId);
+        served = new Map([...folders, ...pages].map((node) => [node.id, node.parentId]));
+      } catch (error) {
+        // It didn't say: the delete waits, never sent without knowing.
+        const failure = failureOf(error);
+        return unsaid(error) ?? (failure ? this.#stop(entry, failure) : 'offline');
+      }
+    }
+    const looked = new Set(stopped.map((move) => `${move.id} ${move.at}`));
+    // Decided in one turn, by the queue as it is now: reading the tree took a
+    // while, in which the person or another tab may have changed what it goes
+    // by. `null` has the next round look again.
+    const decided = await this.#sendTurn(async () => {
       const current = await this.#keyed(entry);
-      if (current?.kind !== 'delete' || current.failure) return null;
+      if (current?.kind !== 'delete' || current.failure || current.at !== entry.at) return null;
+      const now = await this.#entries();
+      if (now.some((other) => deleteWaitsFor(entry, other))) return null;
+      // One that stopped since: the tree read may be from before.
+      if (mayKeep(entry, now).some((move) => !looked.has(`${move.id} ${move.at}`))) return null;
+      if (!served && typed(now).length > 0) return null;
+      if (served) {
+        const { inside, path } = insideOf(entry.id, served, now);
+        const first = typed(now).filter((page) => inside(page.id));
+        // With the folders made here they are in, which are made before them.
+        if (first.length > 0) return { first: new Set(first.flatMap((page) => path(page.id))) };
+        // Not one that was to stay in it, but for one into what is in its own
+        // item by now, refused as that would put it inside itself.
+        const stays = ({ id, parentId }: QueuedMove) =>
+          parentId !== null && inside(parentId) && !path(parentId).includes(id);
+        const kept = mayKeep(entry, now).some((move) => inside(move.id) && !stays(move));
+        if (kept) {
+          await this.#write({ ...current, failure: STILL_INSIDE });
+          return 'stopped';
+        }
+      }
+      // Recorded before its request, as its answer may be lost.
       if (!current.tried) await this.#write({ ...current, tried: true });
-      return current.tried === true;
+      return current.tried ? 'sent before' : 'first time';
     });
-    if (tried === null) return;
+    if (decided === null) return;
+    if (decided === 'stopped') {
+      return this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+    }
+    if (typeof decided === 'object') return decided;
     try {
       await deleteNode(ctx, { spaceId: entry.spaceId, nodeId: entry.id });
     } catch (error) {
       const failure = failureOf(error);
       if (!failure) return 'offline';
       // Sent before, and its answer lost: it is in the trash already.
-      const landed = tried && error instanceof ApiError && error.code === 'not-found';
+      const landed =
+        decided === 'sent before' && error instanceof ApiError && error.code === 'not-found';
       if (!landed) return this.#stop(entry, failure);
     }
     await this.#discard(entry, {}, { sending: true });
@@ -4438,13 +4549,15 @@ export class OfflineQueue {
       // A move's failure, as into a folder found gone, only for that move:
       // one made again since goes where it says, in the next round (#1183).
       if (current.kind === 'move' && current.at !== entry.at) return;
-      if (
-        current.kind === 'folder' ||
-        current.kind === 'delete' ||
-        current.kind === 'move' ||
-        current.kind === 'order'
-      ) {
+      // So for a delete, pressed again meanwhile.
+      if (current.kind === 'delete' && current.at !== entry.at) return;
+      if (current.kind === 'folder' || current.kind === 'delete' || current.kind === 'order') {
         return this.#write({ ...current, failure });
+      }
+      // From when it stopped, so a delete made while its item still showed
+      // where it was to go is told from one made since (`mayKeep`, #1535).
+      if (current.kind === 'move') {
+        return this.#write({ ...current, failure, at: await this.#atAfterAll() });
       }
       if (current.kind === 'rename' || current.kind === 'publish') {
         return this.#write({ ...current, failure, sending: null });
@@ -4722,6 +4835,18 @@ const MOVES_ACROSS: QueueFailure = {
   message:
     'Moving it there now changes who can read it, so it moves online only. Move it there again once you’re back online.',
 };
+// Why a folder's delete stopped, as what a refused move was to take out of it is still in it (#1535).
+const STILL_INSIDE: Extract<QueueFailure, { kind: 'refused' }> = {
+  kind: 'refused',
+  message:
+    'This folder wasn’t deleted: something you moved out of it is still inside, as that move didn’t go. Move it out again, then try again, or delete the folder again to delete it with what is inside.',
+};
+// Why one stopped as the person dismissed such a move before the folder was looked at (#1535).
+const MAY_BE_INSIDE: Extract<QueueFailure, { kind: 'refused' }> = {
+  kind: 'refused',
+  message:
+    'This folder wasn’t deleted: something you moved offline didn’t go, and may still be inside. Look inside first: Try again deletes the folder with what is inside.',
+};
 // Why a folder made offline that is inside itself stopped (#1547).
 const IN_LOOP: QueueFailure = {
   kind: 'refused',
@@ -4911,6 +5036,104 @@ function inLoop(folders: ReadonlyMap<FolderId, QueuedFolder>): QueuedFolder | un
   });
 }
 
+/**
+ * For a folder's delete that stopped for what a refused move left in it
+ * (#1535): whether that is still inside (`STILL_INSIDE`), or may be
+ * (`MAY_BE_INSIDE`). Null for any other change.
+ */
+export function stoppedForMove(entry: QueueEntry): 'stillInside' | 'mayBeInside' | null {
+  if (entry.kind !== 'delete' || entry.failure?.kind !== 'refused') return null;
+  const { message } = entry.failure;
+  if (message === STILL_INSIDE.message) return 'stillInside';
+  return message === MAY_BE_INSIDE.message ? 'mayBeInside' : null;
+}
+
+/**
+ * Whether `entry`, a delete, waits for `other`: its item's own text or
+ * rename, however late it was typed, as on one shown again since its delete
+ * stopped, and its own move. A folder's waits for every move on its way in
+ * its space too, as one made again goes in its new order, and may take its
+ * item out of what is deleted. A page's holds nothing, so not for as long
+ * as another page is held back.
+ */
+const deleteWaitsFor = (entry: QueuedDelete, other: QueueEntry): boolean =>
+  other.failure === null &&
+  (other.kind === 'move'
+    ? other.id === entry.id || (entry.node === 'folder' && other.spaceId === entry.spaceId)
+    : other.id === entry.id && (other.kind === 'page' || other.kind === 'rename'));
+
+/**
+ * The moves that may keep `entry`, a folder's delete, from going: those in
+ * its space that stopped after it was made, so the person last saw their
+ * items out of the folder. A delete pressed since, or pressed again, was
+ * pressed with them seen where the server has them, and takes them along.
+ */
+const mayKeep = (entry: QueuedDelete, entries: readonly QueueEntry[]): QueuedMove[] =>
+  entries.filter(
+    (other): other is QueuedMove =>
+      other.kind === 'move' &&
+      other.failure !== null &&
+      other.spaceId === entry.spaceId &&
+      other.at > entry.at &&
+      // Its own move took nothing out of it.
+      other.id !== entry.id &&
+      entry.node === 'folder',
+  );
+
+/**
+ * The folders' deletes that `moves`, about to be let go of, may keep from
+ * going (`mayKeep`), as those that stopped: nothing else says what may still
+ * be in the folder, so each stops too, for the person to look first, or, had
+ * it stopped already, says so in place of why it did. Not one of what is gone.
+ */
+const keptOnlyBy = (moves: readonly QueuedMove[], entries: readonly QueueEntry[]): QueuedDelete[] =>
+  entries.filter(
+    (entry): entry is QueuedDelete =>
+      entry.kind === 'delete' && entry.failure?.kind !== 'gone' && mayKeep(entry, moves).length > 0,
+  );
+const lookFirst = (was: QueuedDelete): Step => ({
+  write: { ...was, failure: MAY_BE_INSIDE },
+  was,
+});
+
+/**
+ * The pages changed or made in the space of `entry`, a folder's delete, after
+ * it was made, which may be in it, or published after it, with text typed
+ * since behind that: a change typed into again keeps its time.
+ */
+function typedSince(entry: QueuedDelete, entries: readonly QueueEntry[]): QueuedPage[] {
+  if (entry.node !== 'folder') return [];
+  const since = entries.filter((other) => other.failure === null && other.at > entry.at);
+  const ids = new Set(
+    since.flatMap(({ kind, id }) => (kind === 'page' || kind === 'publish' ? [id] : [])),
+  );
+  return entries.filter(
+    (other): other is QueuedPage =>
+      other.kind === 'page' &&
+      other.failure === null &&
+      other.spaceId === entry.spaceId &&
+      ids.has(other.id),
+  );
+}
+
+/** What is in folder `id`: by where the server has each item, or for one only here, where it is made. */
+function insideOf(
+  id: string,
+  served: ReadonlyMap<string, string | null>,
+  entries: readonly QueueEntry[],
+) {
+  const made = entries.flatMap((entry) =>
+    madeOffline(entry) ? [[entry.id, parentOf(entry)] as const] : [],
+  );
+  const parents = new Map<string, string | null>([...made, ...served]);
+  const path = (at: string) => {
+    const all = [...foldersFrom(at, parents)];
+    const end = all.indexOf(id);
+    return end < 0 ? all : all.slice(0, end);
+  };
+  return { inside: (at: string | null) => at !== null && foldersFrom(at, parents).has(id), path };
+}
+
 /** `later` on top of `earlier`, as saving one rename after the other would leave the folder. */
 function mergeChanges(earlier: FolderChanges, later: FolderChanges): FolderChanges {
   const extensions = { ...earlier.extensions, ...later.extensions };
@@ -4997,7 +5220,7 @@ type Tree = Awaited<ReturnType<typeof loadTree>>;
  * it, as their draft is that entry while it waits, folders renamed with
  * their new name and look, pages and folders moved in their new place,
  * unless that is inside them by now, and without what was deleted, nor what
- * is in it.
+ * is in it, but for a delete that stopped.
  */
 export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly QueueEntry[]): Tree {
   const here = entries.filter((entry) => entry.spaceId === spaceId);
@@ -5143,8 +5366,9 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
       entry.kind === 'rename' && entry.failure === null ? [[entry.id, entry.changes]] : [],
     ),
   );
+  // Only one on its way: a stopped one shows, as the server has it still (#1535).
   const deleted = new Set<string>(
-    here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
+    here.flatMap((entry) => (entry.kind === 'delete' && entry.failure === null ? [entry.id] : [])),
   );
   const kept = (id: string): boolean =>
     !deleted.has(id) && ![...above(id).folders].some((folder) => deleted.has(folder));

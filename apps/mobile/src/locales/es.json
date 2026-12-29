@@ -2651,6 +2651,8 @@
     "refusedPublished": "No se publicó.",
     "refusedOrdered": "No se ordenó.",
     "whyInLoop": "Esta carpeta y otra que está dentro se movieron una dentro de la otra en este dispositivo, así que ninguna se puede enviar. Mueve esta a otra carpeta para enviar las dos.",
+    "whyStillInside": "Esta carpeta no se eliminó: algo que sacaste de ella sigue dentro, porque ese movimiento no se hizo. Vuelve a sacarlo y prueba de nuevo, o elimina la carpeta otra vez para eliminarla con lo que contiene.",
+    "whyMayBeInside": "Esta carpeta no se eliminó: algo que moviste sin conexión no se movió y puede que siga dentro. Mira primero lo que contiene: «Reintentar» elimina la carpeta con lo que haya dentro.",
     "kindFolder": "Carpeta nueva",
     "kindNewPage": "Página nueva",
     "kindRename": "Renombrada",

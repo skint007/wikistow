@@ -654,7 +654,9 @@
       "order": "Dieser Ordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde er nicht geordnet."
     },
     "why": {
-      "inLoop": "Dieser Ordner und einer darin wurden auf diesem Gerät ineinander verschoben, daher kann keiner von beiden gesendet werden. Verschiebe diesen in einen anderen Ordner, um beide zu senden."
+      "inLoop": "Dieser Ordner und einer darin wurden auf diesem Gerät ineinander verschoben, daher kann keiner von beiden gesendet werden. Verschiebe diesen in einen anderen Ordner, um beide zu senden.",
+      "stillInside": "Dieser Ordner wurde nicht gelöscht: Etwas, das du herausverschoben hast, ist noch darin, weil das Verschieben nicht geklappt hat. Verschiebe es noch einmal heraus und versuche es dann erneut, oder lösche den Ordner noch einmal, um ihn mit allem darin zu löschen.",
+      "mayBeInside": "Dieser Ordner wurde nicht gelöscht: Etwas, das du offline verschoben hast, wurde nicht verschoben und ist vielleicht noch darin. Sieh zuerst hinein: „Noch einmal versuchen“ löscht den Ordner mit allem darin."
     },
     "refused": {
       "saved": "Konnte nicht gespeichert werden.",

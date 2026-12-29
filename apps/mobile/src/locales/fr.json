@@ -2651,6 +2651,8 @@
     "refusedPublished": "N’a pas été publié.",
     "refusedOrdered": "N’a pas été remis en ordre.",
     "whyInLoop": "Ce dossier et un autre qu’il contient ont été déplacés l’un dans l’autre sur cet appareil, aucun des deux ne peut donc être envoyé. Déplacez celui-ci dans un autre dossier pour envoyer les deux.",
+    "whyStillInside": "Ce dossier n’a pas été supprimé : un élément que vous en aviez sorti s’y trouve toujours, car ce déplacement n’a pas eu lieu. Sortez-le de nouveau, puis réessayez, ou supprimez encore une fois le dossier pour le supprimer avec son contenu.",
+    "whyMayBeInside": "Ce dossier n’a pas été supprimé : un élément que vous aviez déplacé hors ligne n’a pas été déplacé et s’y trouve peut-être encore. Regardez d’abord ce qu’il contient : « Réessayer » supprime le dossier avec son contenu.",
     "kindFolder": "Nouveau dossier",
     "kindNewPage": "Nouvelle page",
     "kindRename": "Renommé",
