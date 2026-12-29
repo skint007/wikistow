@@ -7,6 +7,7 @@
 // never inside an emoji's two halves, which Yjs would store as two U+FFFD.
 import { diffChars, diffLines, type ChangeObject } from 'diff';
 import type * as Y from 'yjs';
+import { wordPieces } from './word-pieces';
 
 /** A change to a text: delete `remove` UTF-16 units at `from`, then insert `insert` there. */
 export type TextChange = {
@@ -283,6 +284,58 @@ export class Mapping {
     }
     pieces.push({ kind: 'same', length: held.length - endA });
     return new Mapping(pieces);
+  }
+
+  /** `held` against `body` by lines and words, none the same by chance, or by the letters the person changed if `exact` (`wordPieces`). */
+  static byWords(held: string, body: string, exact = false): Mapping {
+    return new Mapping(wordPieces(held, body, exact));
+  }
+
+  /** The changes that make `held` into `body`, by the runs this tells apart, each without a last line break it leaves as it was. */
+  changes(text: string, body: string): TextChange[] {
+    const changes: TextChange[] = [];
+    let [held, at] = [0, 0];
+    let open: { from: number; remove: number; insert: string } | null = null;
+    for (const { kind, length } of this.#pieces) {
+      if (kind === 'same') open = null;
+      else {
+        if (!open) changes.push((open = { from: held, remove: 0, insert: '' }));
+        if (kind === 'held') open.remove += length;
+        else open.insert += body.slice(at, at + length);
+      }
+      if (kind !== 'body') held += length;
+      if (kind !== 'held') at += length;
+    }
+    for (const [i, change] of changes.entries()) {
+      const { from, remove, insert } = change;
+      const [last = ''] = /\r?\n$/.exec(insert) ?? [];
+      if (last && remove >= last.length && text.startsWith(last, from + remove - last.length))
+        changes[i] = {
+          from,
+          remove: remove - last.length,
+          insert: insert.slice(0, -last.length),
+        };
+    }
+    return changes;
+  }
+
+  /** As it is with nothing of `held` from `from` to `to` in `body`: what's there was put in by others. */
+  without(from: number, to: number): Mapping {
+    const out: Piece[] = [];
+    let held = 0;
+    for (const piece of this.#pieces) {
+      const { length } = piece;
+      if (piece.kind !== 'same') out.push(piece);
+      else {
+        const [start, end] = [from, to].map((at) => Math.max(0, Math.min(length, at - held)));
+        const [first = 0, last = 0] = [start, end];
+        out.push({ kind: 'same', length: first });
+        out.push({ kind: 'held', length: last - first }, { kind: 'body', length: last - first });
+        out.push({ kind: 'same', length: length - last });
+      }
+      if (piece.kind !== 'body') held += length;
+    }
+    return new Mapping(out);
   }
 
   /**

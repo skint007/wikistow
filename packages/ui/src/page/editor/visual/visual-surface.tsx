@@ -487,7 +487,13 @@ function Surface({
         const line = places.text.indexOf('\n', end);
         end = line < 0 ? places.text.length : line + 1;
       }
-      return hold.keeps(start, end);
+      // And the marks around it, as a link's address, which is what was selected too.
+      else {
+        const [before, after] = [places.toText(from, 'end'), places.toText(to, 'start')];
+        if (before < start && !places.text.slice(before, start).includes('\n')) start = before;
+        if (after > end && !places.text.slice(end, after).includes('\n')) end = after;
+      }
+      return hold.keeps(places.text, start, end);
     },
     place: (cursor = true): EditorPlace | null => {
       const placed = surface.placed();

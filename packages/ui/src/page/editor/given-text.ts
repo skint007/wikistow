@@ -1,11 +1,12 @@
-import { applyTo, Mapping, ownChanges, type TextChange } from './visual/live-text';
+import { applyTo, Mapping, type TextChange } from './visual/live-text';
 
 /**
  * Text the visual editor is to be given, which its check still holds back,
  * and what the person writes in the editor meanwhile, carried onto it: each
- * edit beside the same characters, as a live session carries one onto what
- * others wrote (`live-text.ts`). An edit takes out only what the editor
- * showed, so nothing newer goes with it (#1602).
+ * edit beside the same words (`wordPieces`), as a live session carries one
+ * onto what others wrote (`live-text.ts`). An edit takes out only what the
+ * text given still has just as the editor showed it, so nothing newer goes
+ * with it (#1602).
  */
 export class GivenText {
   /** Both texts here end with a line break, or a last line without one would seem to go on in what was given after it. */
@@ -23,11 +24,16 @@ export class GivenText {
     this.#lineBreak = text.includes('\r\n') ? '\r\n' : '\n';
     this.#open = !text.endsWith('\n');
     this.#text = this.#closed(text);
-    this.#base = shown === null ? null : this.#closed(shown);
+    this.#base = shown === null ? null : this.#shown(shown);
   }
 
   #closed(text: string): string {
     return text.endsWith('\n') ? text : text + this.#lineBreak;
+  }
+
+  /** The editor's text, with the line breaks of the text given. */
+  #shown(text: string): string {
+    return this.#closed(text.replace(/\r?\n/g, this.#lineBreak));
   }
 
   /** What the page holds: the text given, with what was written meanwhile. */
@@ -41,13 +47,13 @@ export class GivenText {
   /** `text`, given in its place before the editor had this one. */
   replaced(text: string): GivenText {
     const next = new GivenText(text, null);
-    next.#base = this.#base;
+    next.#base = this.#base === null ? null : next.#shown(this.#base);
     return next;
   }
 
   /** The editor shows `written`, whose edits, if it has any, `text` has. */
   shows(written: string): void {
-    this.#base = this.#closed(written);
+    this.#base = this.#shown(written);
     this.#map = null;
   }
 
@@ -57,15 +63,17 @@ export class GivenText {
   }
 
   #mapped(base: string): Mapping {
-    return (this.#map ??= Mapping.between(base, this.#text));
+    return (this.#map ??= Mapping.byWords(base, this.#text));
   }
 
   /** The editor's text is now `written`: what's new in it goes into `text`. Whether anything was. */
   write(written: string): boolean {
     const base = this.#base;
-    const now = this.#closed(written);
+    const now = this.#shown(written);
     if (base === null || now === base) return false;
-    const changes = ownChanges(base, now).map((change) => this.#placed(base, change));
+    const own = Mapping.byWords(base, now, true).changes(base, now);
+    for (const { from, remove } of own) this.#spare(base, from, from + remove);
+    const changes = own.map((change) => this.#placed(base, change));
     const map = this.#mapped(base);
     const text = applyTo(this.#text, map.carry(changes));
     this.#map = map.afterOwn(changes);
@@ -74,6 +82,20 @@ export class GivenText {
     // What's written took the place of the last line break given.
     if (!text.endsWith('\n')) this.#insert(text.length, this.#lineBreak);
     return true;
+  }
+
+  /**
+   * Of what goes from `from` to `to` in `base`, leave each line, or part of
+   * one, that isn't just the same in the text given: what's there is newer.
+   */
+  #spare(base: string, from: number, to: number) {
+    for (let start = from; start < to;) {
+      const line = base.indexOf('\n', start);
+      const end = line < 0 || line >= to ? to : line + 1;
+      const map = this.#mapped(base);
+      if (!map.keeps(start, end)) this.#map = map.without(start, end);
+      start = end;
+    }
   }
 
   /**
@@ -102,6 +124,12 @@ export class GivenText {
       return { ...change, at: Math.min(beside + Math.max(line, 0), map.toBody(from)) };
     }
     if (after && map.has(end)) return change;
+    // Lines of their own, after the line they were written after.
+    if (remove === 0 && !before && insert.endsWith('\n') && from > 0 && map.has(from - 1))
+      return { ...change, at: map.toBody(from - 1) + 1 };
+    // The line's other words are there still: among them.
+    const line = base.lastIndexOf('\n', from - 1) + 1;
+    if (map.hasAny(line, Math.max(line, base.indexOf('\n', end)))) return change;
     const alone = before || after || remove > 0 || base === this.#lineBreak;
     return alone ? { ...change, at: this.#apart(map.toBody(from)) } : change;
   }
@@ -127,8 +155,14 @@ export class GivenText {
     this.#text = this.#text.slice(0, at) + insert + this.#text.slice(at);
   }
 
-  /** Whether what the editor shows from `from` to `to` in its text is all there still, nothing put in it. */
-  keeps(from: number, to: number): boolean {
-    return this.#base !== null && this.#mapped(this.#base).keeps(from, to);
+  /** Whether what the editor shows from `from` to `to` in its text, `written`, is there still just so, nothing put in it. */
+  keeps(written: string, from: number, to: number): boolean {
+    const base = this.#base;
+    if (base === null || base !== this.#shown(written)) return false;
+    const breaks = (at: number) => written.slice(0, at).replace(/\r?\n/g, this.#lineBreak).length;
+    const [start, end] = [breaks(from), breaks(to)];
+    const map = this.#mapped(base);
+    const at = map.toBody(start);
+    return map.keeps(start, end) && this.#text.startsWith(base.slice(start, end), at);
   }
 }

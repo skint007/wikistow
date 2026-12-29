@@ -737,6 +737,60 @@ describe('the page editor', () => {
       expect(m.changes).toEqual([]);
     });
 
+    it('leaves a paragraph rewritten meanwhile whole, the old one typed over', async () => {
+      const old = 'The cat sat on the mat.';
+      const { m, editor } = await typingAfter('The', `${old}\n`, 'visual');
+      const view = viewOf(editor);
+      const go = holdChecks();
+      const theirs = 'A dog stood by the old door, and then it left.';
+      act(() => m.handle.replace(`${theirs}\n\n${LONG}\n`));
+      act(() => {
+        const { doc, tr } = view.state;
+        view.dispatch(tr.setSelection(TextSelection.create(doc, 1, 1 + old.length)));
+      });
+      await userEvent.keyboard('Z');
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(m.handle.read()).toBe(`Z\n\n${theirs}\n\n${LONG}\n`);
+    });
+
+    it('in split, keeps a long paste just in as a key is typed in the source (#1308)', async () => {
+      const { m, editor, code } = await inSplit('One', 'One\n\nTwo\n');
+      pasteIn(editor, LONG);
+      await new Promise<void>((resolve) => {
+        // As it's put in, before the editor says so in idle time.
+        const seen = new MutationObserver(() => {
+          if (!editor.textContent.includes(LONG)) return;
+          seen.disconnect();
+          expect(m.changes).toEqual([]);
+          code.focus();
+          code.dispatch({ changes: { from: code.state.doc.length - 1, insert: '!' } });
+          resolve();
+        });
+        seen.observe(editor, { childList: true, subtree: true, characterData: true });
+      });
+      const both = `One${LONG}\n\nTwo!\n`;
+      await expect.poll(() => code.state.doc.toString()).toBe(both);
+      expect(m.handle.read()).toBe(both);
+      await expect.poll(() => editor.textContent).toBe(`One${LONG}Two!`);
+      expect(m.handle.read()).toBe(both);
+    });
+
+    it('in split, a long paste over a link leaves it once it goes elsewhere (#1308)', async () => {
+      const link = (to: string) => `A [Mine](https://${to}) end\n`;
+      const { m, editor, code, view } = await inSplit('A', link('old.test/a'));
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3, 7))),
+      );
+      const go = holdChecks(1);
+      pasteIn(editor, LONG);
+      rewrite(code, link('new.test/b'));
+      await m.handle.settled?.();
+      go();
+      await expect.poll(() => m.handle.read()).toContain(LONG);
+      expect(m.handle.read()).toContain('[Mine](https://new.test/b)');
+    });
+
     // A long paste over a selection goes over just what was selected, or nothing.
     const block = (doc: Node) => NodeSelection.create(doc, doc.firstChild?.nodeSize ?? 0);
     const words = (doc: Node) => {
@@ -754,7 +808,7 @@ describe('the page editor', () => {
       ['words, nothing changed', words, 'A\n\nMine\n', `A\n\n${LONG}\n`],
       ['words, another block changed', words, 'A more\n\nMine\n', `A more\n\n${LONG}\n`],
       ['words, more put in after them', words, 'A\n\nMine more\n', `A\n\n${LONG} more\n`],
-      ['words, some of them changed', words, 'A\n\nMiXne\n', `A\n\n${LONG}MiXne\n`],
+      ['words, some of them changed', words, 'A\n\nMiXne\n', `A\n\n${LONG}\n\nMiXne\n`],
       ['words, all of them gone', words, 'A\n', `A\n\n${LONG}\n`],
       ['a block, nothing changed', block, 'A\n\nMine\n', `A\n\n${LONG}\n`],
       ['a block, more put in it', block, 'A\n\nMine more\n', `A\n\n${LONG}Mine more\n`],

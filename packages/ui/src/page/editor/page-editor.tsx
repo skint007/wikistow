@@ -220,6 +220,9 @@ export function PageEditor({
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // In split, the source editor beside the visual one, `surface`.
   const mirror = useRef<EditorSurfaceHandle | null>(null);
+  // The text the source beside it was last told, or told of, outside a live
+  // session: what the two last agreed on.
+  const agreed = useRef<string | null>(null);
   // The person's place, for the editors shown next (`arrive`), once they're there.
   const moving = useRef<Moving | null>(null);
   const [mode, setShown] = useState<Shown>(() => {
@@ -260,9 +263,9 @@ export function PageEditor({
     holdOf({
       on: () => given.current !== null || liveHeld.current,
       refuses: () => stuck.current || liveHeld.current,
-      keeps: (from, to) => {
+      keeps: (written, from, to) => {
         carry();
-        return given.current?.keeps(from, to) ?? true;
+        return given.current?.keeps(written, from, to) ?? true;
       },
       // Unless the page has closed.
       lost: (markdown) => here.current && latest.current.addAtEnd(markdown),
@@ -306,6 +309,7 @@ export function PageEditor({
     mirror.current = handle;
     refind();
     if (handle && handle.read() !== body.current) handle.replace(body.current);
+    agreed.current = handle && !liveNow.current ? body.current : null;
     if (handle) arrive();
   });
   /** The editor on `side`, if it's shown and made. */
@@ -414,10 +418,15 @@ export function PageEditor({
     const now = given.current;
     const written = visualText();
     if (!now || written === undefined || !now.write(written)) return;
-    mirror.current?.replace(now.text);
+    tellSource(now.text);
     // They're there already, writing: their place is where they left it.
     const on = moving.current;
     if (on?.to.delete('visual') && on.to.size === 0) moving.current = null;
+  };
+  /** Show `text` in split's source. */
+  const tellSource = (text: string) => {
+    mirror.current?.replace(text);
+    agreed.current = text;
   };
   // What waits for a word being composed in the visual editor to be done.
   const composed = useRef<{ timer: ReturnType<typeof setTimeout>; go: () => void } | null>(null);
@@ -775,7 +784,7 @@ export function PageEditor({
     // The page may have it already and the source not, as once a property is
     // set. A live session's source has the shared text, never behind it.
     else if (liveNow.current) return;
-    mirror.current?.replace(text);
+    tellSource(text);
   };
 
   /**
@@ -796,7 +805,7 @@ export function PageEditor({
     }
     body.current = text;
     if (given.current !== null) holdFor(text);
-    mirror.current?.replace(text);
+    tellSource(text);
     // In a live session, the visual editor takes `body` itself, by block
     // (ADR 0015 decision 3); once it's left, text given is checked as ever.
     const live = liveNow.current;
@@ -952,6 +961,8 @@ export function PageEditor({
   // binding: the source's text waiting for it is the binding's to take. Out
   // of one, the split takes the source's text as it did.
   useEffect(() => {
+    // Told of each change there by the shared text, not here.
+    agreed.current = null;
     holdLive(false);
     const shown = modeNow.current;
     if (!assist.live || (shown !== 'split' && shown !== 'visual')) return;
@@ -1098,7 +1109,7 @@ export function PageEditor({
       // While text it's to be given is checked, that has what it reports too.
       if (given.current !== null) return sayNow();
       changed(text);
-      mirror.current?.replace(text);
+      tellSource(text);
     },
     onFiles: (files, place) => onFiles(files, (markdown) => !hold.refuses() && place(markdown)),
     onWork,
@@ -1119,6 +1130,12 @@ export function PageEditor({
     onFiles,
     onWork,
     onChange: (text) => {
+      const was = liveNow.current ? null : agreed.current;
+      agreed.current = liveNow.current ? null : text;
+      // What the visual side has that the source hasn't, not reported yet, as
+      // a long paste just in, is carried onto it (#1308).
+      if (was !== null && given.current === null && modeNow.current === 'split' && surface.current)
+        given.current = new GivenText(text, was);
       changed(text);
       // In a live session the shared text carries it across, but not once
       // the session takes no more of the person's changes, just before

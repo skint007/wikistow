@@ -967,6 +967,11 @@ export type Upload = (files: File[]) => void;
 /** Put Markdown in at the cursor, in place of any selection, as a plugin's `insert` does. */
 export type Insert = (markdown: string) => void;
 
+/** `Hold`, as pastes and files ask it, with `keeps` asked of places in the document. */
+export type PasteHold = Pick<Hold, 'refuses' | 'lost'> & {
+  keeps(from: number, to: number): boolean;
+};
+
 /**
  * Files pasted or dropped go to `onFiles`, and their Markdown in where they
  * landed once they're uploaded, moved along with edits made meanwhile; so
@@ -1001,7 +1006,7 @@ export const pasting = (
   uploads?: (upload: Upload | null) => void,
   inserts?: (insert: Insert, live: boolean) => void,
   working?: () => EditorSurfaceProps['onWork'],
-  hold?: Pick<Hold, 'refuses' | 'keeps' | 'lost'>,
+  hold?: PasteHold,
 ) =>
   $prose((ctx) => {
     // Where text dropped being checked goes (`checkedDrop`), where files
