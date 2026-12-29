@@ -239,6 +239,24 @@ function markNearMath(tree: Root) {
 }
 
 // A block quote, the text of its alert's marker, if it's one, marked so.
+type ItemArgs = Parameters<typeof defaultHandlers.listItem>;
+
+/**
+ * A list's item, with its box if it's a task: remark's own writes none
+ * after `1)`, which it reads as a task as well as `1.`, so the ticks of a
+ * list numbered so went with the first edit.
+ */
+function listItem(...[item, parent, state, info]: ItemArgs): string {
+  if (typeof item.checked !== 'boolean' || item.children[0]?.type !== 'paragraph')
+    return defaultHandlers.listItem(item, parent, state, info);
+  const box = `[${item.checked ? 'x' : ' '}] `;
+  const tracker = state.createTracker(info);
+  tracker.move(box);
+  return defaultHandlers
+    .listItem(item, parent, state, { ...info, ...tracker.current() })
+    .replace(/^(?:[*+-]|\d+[.)])(?:[\r\n]| {1,3})/, (marker) => marker + box);
+}
+
 type QuoteArgs = Parameters<typeof defaultHandlers.blockquote>;
 function blockquote(...[node, ...rest]: QuoteArgs) {
   const alert = alertOf(node);
@@ -750,7 +768,7 @@ export function visualEditor({
         return {
           ...prev,
           ...STRINGIFY,
-          handlers: { ...kept, text, link, image, blockquote, root: whole },
+          handlers: { ...kept, text, link, image, listItem, blockquote, root: whole },
         };
       });
       if (view) ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, ...view }));

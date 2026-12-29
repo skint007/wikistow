@@ -24,13 +24,13 @@ import {
 import { createPortal } from 'react-dom';
 import type { Found } from '../../find/match';
 import type { Hold } from '../hold';
-import type { EditorSurfaceProps } from '../surface';
+import type { EditorSurfaceProps, Stays } from '../surface';
 import { LinkCompletion } from './completion';
 import { CompletionListbox } from './completion-list';
 import { alerts } from './alerts';
 import { selectedMarkdown } from './at-cursor';
 import { loadSyntaxNodes, visualEditor, visualPlugins } from './config';
-import { planBlocks, replaceIn, replacement, same, type Taken } from './blocks';
+import { planBlocks, replaceIn, replacement, replacementBeside, same, type Taken } from './blocks';
 import {
   BLOCK_TIMED,
   checkFidelity,
@@ -57,6 +57,7 @@ import { QueryResults } from './query-results';
 import { DiagramPreview } from '../../diagram';
 import {
   changeRules,
+  editsIn,
   EXTERNAL,
   lineBreakKeys,
   linkKeys,
@@ -144,15 +145,26 @@ function shownAsRead(
 /**
  * `taken`, read from `markdown`, put in `view` in place of the blocks of
  * `doc` it replaces, changing only what reads differently; and what `write`
- * keeps as each block's source then.
+ * keeps as each block's source then. While the person is writing there
+ * (`beside`), whole blocks go in beside those that stay.
  */
-function putIn(view: EditorView, write: Writer, markdown: string, doc: Node, taken: Taken) {
+function putIn(
+  view: EditorView,
+  write: Writer,
+  markdown: string,
+  doc: Node,
+  taken: Taken,
+  beside: boolean,
+) {
   const { schema } = doc.type;
   const was = schema.topNodeType.create(
     null,
     doc.content.content.slice(taken.first, taken.first + taken.count),
   );
-  const change = replacement(was, schema.topNodeType.create(null, taken.nodes));
+  const change = (beside ? replacementBeside : replacement)(
+    was,
+    schema.topNodeType.create(null, taken.nodes),
+  );
   if (change) {
     let at = 0;
     for (let i = 0; i < taken.first; i++) at += doc.child(i).nodeSize;
@@ -190,6 +202,21 @@ function composingIn(view: EditorView, from: number, to: number): boolean {
 // Whether nothing has the focus, so it's free to be taken.
 const nothingFocused = () => !document.activeElement || document.activeElement === document.body;
 
+/**
+ * Whether `$at` is in an empty paragraph, as after Enter, or at the end of
+ * one that ends with a line break, as after Shift+Enter: neither is in the
+ * page's Markdown. An empty list item or cell is.
+ */
+function justBegun($at: ResolvedPos): boolean {
+  const { parent } = $at;
+  if (parent.type.name !== 'paragraph') return false;
+  if (parent.content.size > 0)
+    return $at.pos === $at.end() && $at.nodeBefore?.type.name === 'hardbreak';
+  for (let depth = $at.depth - 1; depth > 0; depth--)
+    if ($at.node(depth).type.name !== 'blockquote') return false;
+  return true;
+}
+
 // How often the person's caret goes out, at most (ADR 0015 decision 7).
 const CURSOR_MS = 100;
 
@@ -197,17 +224,17 @@ const CURSOR_MS = 100;
 const external = (tr: Transaction) =>
   !!((tr.getMeta('appendedTransaction') as Transaction | undefined) ?? tr).getMeta(EXTERNAL);
 
-// While `holding` says so, the document takes no change but the session's,
-// nor a task's checkbox a click: the session's text goes in once it's done.
-const held = (holding: () => boolean) =>
+// While `refuses` says so, the document takes no change but the session's,
+// nor a task's checkbox a click.
+const held = (refuses: () => boolean) =>
   $prose(
     () =>
       new Plugin({
-        filterTransaction: (tr) => !tr.docChanged || external(tr) || !holding(),
+        filterTransaction: (tr) => !tr.docChanged || external(tr) || !refuses(),
         // Its own node view takes the checkbox's events, so they're caught on the way.
         view: (view) => {
           const click = (event: Event) => {
-            if (holding() && event.target instanceof HTMLInputElement) event.preventDefault();
+            if (refuses() && event.target instanceof HTMLInputElement) event.preventDefault();
           };
           view.dom.addEventListener('click', click, true);
           return { destroy: () => view.dom.removeEventListener('click', click, true) };
@@ -221,7 +248,7 @@ export type VisualSurfaceProps = EditorSurfaceProps & {
    * that text, which `read` gives and the page must show in source mode.
    */
   onUnfaithful?: (markdown: string) => void;
-  /** When it takes no edit, as while text it's to be given is checked. */
+  /** Text it's to be given and doesn't show yet, and whether it takes edits meanwhile. */
   hold?: Hold;
   /**
    * In a live session (`live`), it can't show the shared `body`, which
@@ -380,6 +407,8 @@ function Surface({
   const writer = useRef<Writer | null>(null);
   // How a plugin's Markdown goes in at the cursor, once the editor's made (`pasting`).
   const inserting = useRef<Insert | null>(null);
+  // Where text being checked and files uploading are to go in a document.
+  const placing = useRef<((doc: Node) => number[]) | null>(null);
   const origin = useRef<{ markdown: string; doc: Node } | null>(null);
   // Work waiting for idle time, whether an edit is yet to be reported, and
   // when the last was.
@@ -469,10 +498,59 @@ function Surface({
       const places = write.places(view.state.doc, endsInLine(given.markdown));
       return { view, places, scroller: scroller.current };
     },
+    /** Whether the lines from `from` to `to` in the document are just so in the text it's to be given too (`Hold.keeps`). */
+    kept: (from: number, to: number): boolean => {
+      const hold = latest.current.hold;
+      if (!hold?.on()) return true;
+      const places = surface.placed()?.places;
+      if (!places) return false;
+      return hold.keeps(places.text, places.toText(from, 'start'), places.toText(to, 'end'));
+    },
     place: (cursor = true): EditorPlace | null => {
       const placed = surface.placed();
       // Still being made, it's where it is to be shown.
       return placed ? placeInView(placed, cursor) : (showing.current?.place ?? null);
+    },
+    /**
+     * Keep the cursor, as text goes in around what the person is writing
+     * (`stays`): to be called once it's in. Not a selection of cells or a
+     * block, which maps as any does.
+     */
+    staying: (markdown: string, stays: Stays): (() => void) | null => {
+      const selection = viewNow()?.state.selection;
+      const place = stays && selection instanceof TextSelection ? surface.place() : null;
+      if (!stays || !place) return null;
+      const to = (at: number) => stays(place.text, at);
+      const ends = place.selection && [to(place.selection.anchor), to(place.selection.head)];
+      const [anchor, head] = ends ?? [];
+      const look = place.look && to(place.look.at);
+      // Else as near as what's around it tells.
+      const there =
+        typeof anchor === 'number' && typeof head === 'number'
+          ? {
+              ...place,
+              text: markdown,
+              selection: { anchor, head },
+              look: place.look && typeof look === 'number' ? { ...place.look, at: look } : null,
+            }
+          : place;
+      return () => surface.showAt(there, () => false);
+    },
+    /**
+     * Whether text may go in now, the person writing here. Not while they're
+     * in a paragraph or line just begun, which would go (`justBegun`), until
+     * they write in it or leave the editor, its toolbar and what that opens
+     * included; nor while text or files of theirs are on their way into one.
+     */
+    ready: (): boolean => {
+      const view = viewNow();
+      if (!view) return true;
+      const { doc, selection } = view.state;
+      if (placing.current?.(doc).some((at) => justBegun(doc.resolve(at)))) return false;
+      if (!selection.empty || !justBegun(selection.$head)) return true;
+      const bar = document.getElementById(format.id);
+      const here = scroller.current?.parentElement?.contains(document.activeElement);
+      return !here && !bar?.querySelector('[aria-expanded=true]');
     },
     /** Show it where `place` says: once it's made, if it isn't yet. */
     showAt: (place: EditorPlace, focus: () => boolean) => {
@@ -520,15 +598,16 @@ function Surface({
      * Show `markdown`, read whole, changing only what differs so the cursor
      * stays where it was.
      */
-    show: (markdown: string, waits = false): true | 'composing' => {
+    show: (markdown: string, waits = false, stays: Stays = false): true | 'composing' => {
       // A block being composed in waits, if it would change.
       const live = editor.current;
       const next = live?.action((ctx) => ctx.get(parserCtx)(withLf(markdown)));
-      const change = live && next && replacement(docOf(live), next);
+      const change = live && next && (stays ? replacementBeside : replacement)(docOf(live), next);
       if (waits && live && change) {
         const view = live.action((ctx) => ctx.get(editorViewCtx));
         if (change.some((edit) => composingIn(view, edit.from, edit.to))) return 'composing';
       }
+      const back = surface.staying(markdown, stays);
       changes.current++;
       text.current = markdown;
       live?.action((ctx) => {
@@ -544,6 +623,7 @@ function Surface({
         origin.current = { markdown, doc: view.state.doc };
         if (writer.current) sourceAs(writer.current, view.state.doc, markdown, next, doc);
       });
+      back?.();
       surface.later();
       return true;
     },
@@ -560,15 +640,28 @@ function Surface({
       const taking = surface.takeIn(markdown, atOnce, false);
       return taking instanceof Promise ? taking.then((took) => took === true) : taking === true;
     },
+    /** `replace`, or false, showing nothing, if that would break into a word being composed. */
+    land: (markdown: string, stays: Stays = false): boolean => {
+      if (stays && !surface.ready()) return false;
+      const took = surface.takeIn(markdown, true, true, stays);
+      return took === true || (took === false && surface.show(markdown, true, stays) === true);
+    },
     /**
      * `take`, but with `waits`, not while a word is being composed in a
      * block it would replace: then it says so (`'composing'`), showing nothing.
      */
-    takeIn: (markdown: string, atOnce: boolean, waits: boolean): Taking | Promise<Taking> => {
+    takeIn: (
+      markdown: string,
+      atOnce: boolean,
+      waits: boolean,
+      stays: Stays = false,
+    ): Taking | Promise<Taking> => {
       const live = editor.current;
       const write = writer.current;
       const given = origin.current;
-      if (!live || !write || !given) return false;
+      // A paragraph just begun would go: `land` waits for what's written in it.
+      const begun = () => !!stays && !surface.ready();
+      if (!live || !write || !given || begun()) return false;
       const holds = surface.read();
       const mine = ++changes.current;
       const plan = live.action((ctx) => {
@@ -584,7 +677,8 @@ function Surface({
       if (!plan) return false;
       const go = (kept: boolean): Taking => {
         const now = editor.current;
-        if (!kept || !now || mine !== changes.current || docOf(now) !== plan.doc) return false;
+        if (!kept || !now || mine !== changes.current || docOf(now) !== plan.doc || begun())
+          return false;
         const taken = plan.finish();
         if (!taken) return false;
         if (waits) {
@@ -596,11 +690,13 @@ function Surface({
             to += plan.doc.child(i).nodeSize;
           if (composingIn(view, from, to)) return 'composing';
         }
+        const back = surface.staying(markdown, stays);
         const doc = now.action((ctx) =>
-          putIn(ctx.get(editorViewCtx), write, markdown, plan.doc, taken),
+          putIn(ctx.get(editorViewCtx), write, markdown, plan.doc, taken, stays !== false),
         );
         text.current = markdown;
         origin.current = { markdown, doc };
+        back?.();
         surface.later();
         return true;
       };
@@ -875,7 +971,7 @@ function Surface({
         // Its arrow keys, while its list is open, before any other's.
         completion.plugin,
         ...visualPlugins(host, nodes),
-        held(() => latest.current.hold?.on() ?? false),
+        held(() => latest.current.hold?.refuses() ?? false),
         reportEdits(surface.edit),
         pasting(
           () => latest.current.onFiles,
@@ -887,6 +983,12 @@ function Surface({
             else if (inserting.current === insert) inserting.current = null;
           },
           () => latest.current.onWork,
+          {
+            refuses: () => latest.current.hold?.refuses() ?? false,
+            lost: (markdown) => latest.current.hold?.lost(markdown),
+            keeps: (from, to) => surface.kept(from, to),
+            waiting: (places) => void (placing.current = places),
+          },
         ),
         ...changeRules,
         unshownFootnotes,
@@ -994,6 +1096,11 @@ function Surface({
       // In a live session, `body`, its own edit in it: the page holds that,
       // and the binding takes text from it, never from what it's given.
       read: () => bound.current?.binding.write() ?? surface.read(),
+      written: surface.read,
+      edits: () => {
+        const view = viewNow();
+        return view ? editsIn(view.state) : 0;
+      },
       behind: () => bound.current?.binding.behind ?? false,
       // Text given in a session that has been left is the page's from now
       // on, whatever `body` holds: the binding goes first.
@@ -1004,10 +1111,16 @@ function Surface({
         if (bound.current) bound.current.binding.nudge();
         else if (!inSession()) surface.replace(markdown);
       },
-      take: (markdown: string) => {
+      take: (markdown: string, stays?: Stays) => {
         if (bound.current?.live.active?.() === false) bind(null, false);
         if (bound.current) bound.current.binding.nudge();
-        else if (!inSession()) return surface.take(markdown);
+        else if (!inSession()) return surface.takeIn(markdown, false, true, stays ?? false);
+        return true;
+      },
+      land: (markdown: string, stays?: Stays) => {
+        if (bound.current?.live.active?.() === false) bind(null, false);
+        if (bound.current) bound.current.binding.nudge();
+        else if (!inSession()) return surface.land(markdown, stays);
         return true;
       },
       focus: surface.focus,

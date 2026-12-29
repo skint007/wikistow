@@ -842,7 +842,7 @@ describe('the visual surface', () => {
       await expect.poll(() => m.handle.read()).toBe(`Book ${long}soon\n`);
     });
 
-    it('puts long text pasted in place of what is left of paragraphs another changed the ends of (#1067)', async () => {
+    it('puts long text pasted before what is left of paragraphs another changed the ends of (#1308)', async () => {
       const m = await mount('First\n\nKept\n\nPlan\n');
       m.dom.focus();
       const view = viewOf(m.dom);
@@ -860,8 +860,8 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('Kept\n\nPlan soon\n')).toBe(true);
       });
-      // In place of what's left, another's ` soon` kept: it starts a word.
-      await expect.poll(() => m.handle.read()).toBe(`${long} soon\n`);
+      // Not what was selected any more, so all of it stays.
+      await expect.poll(() => m.handle.read()).toBe(`${long}Kept\n\nPlan soon\n`);
     });
 
     /** Select `text`, the first found, by the editor's selection. */
@@ -2089,7 +2089,7 @@ describe('the visual surface', () => {
           expect(view.state.selection.from).toBe(0);
         });
 
-        it('puts long text pasted over a selection whose start undo took out in place of what is left of it (#1181)', async () => {
+        it('puts long text pasted over a selection whose start undo took out before what is left of it (#1181, #1308)', async () => {
           const m = await mount('```\ncode\n```\n\nAfter\n');
           m.dom.focus();
           const view = viewOf(m.dom);
@@ -2111,7 +2111,7 @@ describe('the visual surface', () => {
           const long = 'x'.repeat(1_100);
           paste(m, { 'text/plain': long });
           act(() => void undo(view.state, view.dispatch));
-          await expect.poll(() => m.handle.read()).toBe(`\`\`\`\ncode\n\`\`\`\n\n${long}\n`);
+          await expect.poll(() => m.handle.read()).toBe(`\`\`\`\ncode\n\`\`\`\n\n${long}After\n`);
         });
 
         it('puts long text pasted over a selection across a rule where it was, not over theirs', async () => {
