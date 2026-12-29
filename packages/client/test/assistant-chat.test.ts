@@ -498,6 +498,30 @@ describe('the page chat', () => {
     }
   });
 
+  it('keeps an approved edit that Stop cancels, once the model heard of it', async () => {
+    const { chat, tool, raw } = await chatWith({
+      stream: [
+        [
+          { type: 'tool-call', call: { id: 'call_0', name: 'test_tool', input: {} } },
+          { type: 'finish', reason: 'tool-calls' },
+        ],
+        [
+          { type: 'text', text: 'Proposed.' },
+          { type: 'finish', reason: 'stop' },
+        ],
+      ],
+      applied: async (merge) => ((await merge?.({} as never)) ? never() : { status: 'cancelled' }),
+    });
+    chat.holdMerges();
+    tool(async (signal) => String(raw(edit(), signal)));
+    await chat.send('Edit it', null, HOST);
+    await chat.approve([1], async () => {
+      chat.stop();
+      return null;
+    });
+    expect(chat.state().proposals.map((item) => item.state)).toEqual(['pending']);
+  });
+
   it('refuses a proposal from a call that has already answered', async () => {
     const { chat, call, raw, startRunning } = await chatWith();
     let kept: AbortSignal | null = null;

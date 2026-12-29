@@ -31,7 +31,7 @@ export type ProposalItem = {
    * same IDs, so the ID alone doesn't say which call it was.
    */
   step: number | null;
-  /** `merging` while **Merge…** is open for it. A cancelled merge leaves it pending, or dropped after a Stop. */
+  /** `merging` while **Merge…** is open for it. A cancelled merge leaves it pending, or dropped if Stop cut its step short. */
   state:
     | 'pending'
     | 'applying'
@@ -159,7 +159,7 @@ export class AssistantChat {
   // What the person decided since their last message, for the model to hear with the next.
   #notes: string[] = [];
   #stopping = false;
-  // Proposals being applied as Stop cut their step short: dropped if nothing comes of it.
+  // Proposals being applied as Stop cut their step short: dropped if their approval is cancelled.
   readonly #unheard = new Set<number>();
   // Each running tool call, by its own signal, which aborts when the call
   // ends or its reply stops: a proposal belongs to the call whose signal it gives.
@@ -439,9 +439,8 @@ export class AssistantChat {
       proposals: this.#state.proposals.map((item) => {
         if (item.step !== step || item.callId === null || !unheard.has(item.callId)) return item;
         if (item.state === 'pending') return { ...item, state: 'dropped' };
-        if (item.state === 'applying' || item.state === 'merging') {
-          this.#unheard.add(item.proposal.id);
-        }
+        // One in Merge… is applying again by now: its merge was cancelled above.
+        if (item.state === 'applying') this.#unheard.add(item.proposal.id);
         return item;
       }),
     });
