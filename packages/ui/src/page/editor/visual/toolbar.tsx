@@ -592,9 +592,9 @@ const hrefOf = (target: LinkTarget | null) => (target?.kind === 'link' ? target.
 
 const never = () => () => {};
 
-/** Whether the editor takes no edit now (`Hold`). */
+/** Whether text the editor is to be given is being checked now (`Hold`). */
 function useHeld(hold: Hold | undefined): boolean {
-  const on = useCallback(() => hold?.on() ?? false, [hold]);
+  const on = useCallback(() => hold?.checking() ?? false, [hold]);
   return useSyncExternalStore(hold?.subscribe ?? never, on);
 }
 
@@ -668,7 +668,7 @@ const LinkControl = memo(function LinkControl({
   const takes = applies && !held;
   const done = (command: Command) => {
     // It may be held since this was drawn.
-    if (!takes || hold?.on()) return;
+    if (!takes || hold?.checking()) return;
     onOpenChange(false);
     watch.run(command);
   };

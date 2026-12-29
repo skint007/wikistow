@@ -7,6 +7,8 @@
 export type Hold = {
   /** Whether there is such text. */
   on(): boolean;
+  /** Whether it's still being checked, or can't be shown: not once it only waits for what the person writes. */
+  checking(): boolean;
   /** Whether the editor takes no edit. */
   refuses(): boolean;
   /**
@@ -17,7 +19,7 @@ export type Hold = {
   keeps(written: string, from: number, to: number): boolean;
   /** `markdown`, pasted or dropped, can't go in here any more: the page takes it, at its end. */
   lost(markdown: string): void;
-  /** Hear once `on` may have changed. */
+  /** Hear once `on` or `checking` may have changed. */
   subscribe(listener: () => void): () => void;
 };
 

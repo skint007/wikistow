@@ -488,6 +488,20 @@ describe('the page editor', () => {
     return Object.assign(go, { held: () => waiting.length });
   };
 
+  // The toolbar's link form, which the editor's box doesn't hold.
+  const linkForm = () => document.querySelector<HTMLFormElement>('[role=dialog] form');
+  const linkButton = (name: string) =>
+    [...(linkForm()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === name);
+  const linkOff = (name: string) => linkButton(name)?.ariaDisabled === 'true';
+  const linkField = () => linkForm()?.querySelector<HTMLInputElement>('input[id$=link-href]');
+  const openLinkForm = (m: Mounted) =>
+    act(async () => m.container.querySelector<HTMLElement>('[aria-label="Link"]')?.click());
+  /** Select the first five characters, as `Start`. */
+  const selectStart = (editor: HTMLElement) => {
+    const { state, dispatch } = viewOf(editor);
+    act(() => dispatch(state.tr.setSelection(TextSelection.create(state.doc, 1, 6))));
+  };
+
   // What's written in the visual editor while text given to it is checked (#1602, #1308).
   describe('written while text given is checked', () => {
     const inSplit = async (after: string, initial: string) => {
@@ -623,6 +637,19 @@ describe('the page editor', () => {
       };
       const landed = (editor: HTMLElement) =>
         expect.poll(() => isBusy(editor), { timeout: 5_000 }).toBe(false);
+
+      it('waits for a link sent from the form, which it leaves on once it is checked', async () => {
+        const { m, editor, go } = await begun();
+        await openLinkForm(m);
+        expect(linkOff('Add link')).toBe(true);
+        go();
+        await pollActing(() => linkOff('Add link'), { timeout: 5_000 }).toBe(false);
+        expect(isBusy(editor)).toBe(true);
+        await act(async () => linkField()?.focus());
+        await act(async () => userEvent.keyboard('site.test{Enter}'));
+        await landed(editor);
+        expect(m.handle.read()).toBe(`Start\n\n[site.test](https://site.test)\n\n${LONG}\n\nEnd\n`);
+      });
 
       it('waits while a menu of the toolbar is open, whose style it then has', async () => {
         const { m, editor, go } = await begun();
@@ -1167,20 +1194,6 @@ describe('the page editor', () => {
       },
     );
   });
-
-  // The toolbar's link form, which the editor's box doesn't hold.
-  const linkForm = () => document.querySelector<HTMLFormElement>('[role=dialog] form');
-  const linkButton = (name: string) =>
-    [...(linkForm()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === name);
-  const linkOff = (name: string) => linkButton(name)?.ariaDisabled === 'true';
-  const linkField = () => linkForm()?.querySelector<HTMLInputElement>('input[id$=link-href]');
-  const openLinkForm = (m: Mounted) =>
-    act(async () => m.container.querySelector<HTMLElement>('[aria-label="Link"]')?.click());
-  /** Select the first five characters, as `Start`. */
-  const selectStart = (editor: HTMLElement) => {
-    const { state, dispatch } = viewOf(editor);
-    act(() => dispatch(state.tr.setSelection(TextSelection.create(state.doc, 1, 6))));
-  };
 
   it('keeps the link form open while long text given is checked, to be sent after (#1593)', async () => {
     const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');

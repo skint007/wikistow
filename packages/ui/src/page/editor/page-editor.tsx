@@ -213,6 +213,8 @@ export function PageEditor({
   // Whether, in split, the visual editor can't show that text: it takes no
   // edit until there's other text, saying so, and isn't `busy`.
   const stuck = useRef(false);
+  // Whether that text is checked, and only waits for what the person writes (`land`).
+  const checked = useRef(false);
   // The box the visual editor is in, and what says it's busy (`busy`).
   const visualBox = useRef<HTMLDivElement | null>(null);
   const busyStatus = useRef<HTMLSpanElement | null>(null);
@@ -262,6 +264,7 @@ export function PageEditor({
   const [hold] = useState(() =>
     holdOf({
       on: () => given.current !== null || liveHeld.current,
+      checking: () => (given.current !== null && !checked.current) || liveHeld.current,
       refuses: () => stuck.current || liveHeld.current,
       keeps: (written, from, to) => {
         carry();
@@ -407,6 +410,7 @@ export function PageEditor({
     if (!now) startGiven(text, shown);
     else if (now.text !== text) given.current = now.replaced(text, startsIn(now.written));
     stuck.current = false;
+    checked.current = false;
     hold.changed();
   };
   const visualText = () =>
@@ -465,6 +469,8 @@ export function PageEditor({
     given.current = null;
     if (surface.current?.land?.(now.text, writing()) === false) {
       given.current = now;
+      checked.current = true;
+      hold.changed();
       return false;
     }
     release();
@@ -474,6 +480,7 @@ export function PageEditor({
   const release = () => {
     given.current = null;
     stuck.current = false;
+    checked.current = false;
     busy(false);
     hold.changed();
   };
