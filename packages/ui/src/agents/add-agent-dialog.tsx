@@ -36,6 +36,7 @@ import { i18n, useT } from '../i18n';
 import { accessOf } from '../sharing/model';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 import { PLAIN, useClient } from '../vault/store';
+import { addingHere } from './adding-here';
 import { EnrollCommand } from './enroll-command';
 import { Fingerprint } from './fingerprint';
 import { agentMessage, PartlyDone } from './messages';
@@ -384,7 +385,8 @@ function Compare({
  * to compare. The person names it and picks its folders, then it is
  * created behind a recent sign-in. If approving fails, the enrollment is
  * turned down, and an agent the server made anyway is revoked; a failure
- * after it, before its keys are kept, revokes it too.
+ * after it, before its keys are kept, revokes it too. If the app locks or
+ * closes meanwhile, the next unlock takes it back (`useAgentWork`, #1419).
  */
 function InApp({
   onApproved,
@@ -406,7 +408,11 @@ function InApp({
       try {
         await withReauth(async () => {
           setStep({ kind: 'approving' });
-          const enrollment = await appAgentOperations.beginLocalEnrollment(ctx);
+          const enrollment = await appAgentOperations.beginLocalEnrollment(
+            ctx,
+            undefined,
+            addingHere,
+          );
           const { claim } = enrollment;
           let warning: string | null = null;
           try {
@@ -419,6 +425,7 @@ function InApp({
                 renameRevoked:
                   check.kind === 'revoked' ? { agentId: check.agentId, name: check.rename } : null,
                 picks,
+                inApp: true,
               },
               { ...env, onStep: setStep },
             );

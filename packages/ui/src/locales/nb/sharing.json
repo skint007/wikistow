@@ -323,6 +323,7 @@
     "agentsFailed": "Agentene dine fikk ikke de nyeste nøklene. {{message}}",
     "agentsOffRecord": "Serveren viser tilgang for agentene dine som din egen oversikt ikke har. Sjekk det på Agenter-siden.",
     "agentsToConfirm": "En eier la en av agentene dine i en gruppe. Bekreft eller avvis det på Agenter-siden.",
+    "unfinished": "«<name/>» ble ikke ferdig lagt til, så assistenten ble fjernet. Du kan legge den til på nytt.",
     "title": "Venter på deg",
     "hide": "Skjul",
     "show": "Vis",

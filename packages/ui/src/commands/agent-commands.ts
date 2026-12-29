@@ -80,12 +80,18 @@ export const approveAgent = command(
     name: z.string().trim().min(1).max(100),
     renameRevoked: z.object({ agentId: IdentityId, name: z.string().min(1).max(100) }).nullable(),
     picks: z.array(Pick),
+    /** An assistant this app adds for itself, noted until it is added (#1419). */
+    inApp: z.boolean().optional(),
   }),
-  async (input, { ctx, onApproved, onStep }) => {
-    const { agentId, failed, cause } = await agentOperations.approveWithPicks(ctx, input, {
-      ...(onApproved && { onApproved }),
-      ...(onStep && { onStep }),
-    });
+  async ({ inApp = false, ...input }, { ctx, onApproved, onStep }) => {
+    const { agentId, failed, cause } = await agentOperations.approveWithPicks(
+      ctx,
+      { ...input, inApp },
+      {
+        ...(onApproved && { onApproved }),
+        ...(onStep && { onStep }),
+      },
+    );
     if (failed.length > 0) throw new PartlyDone(agentId, failed, cause);
   },
 );

@@ -3,6 +3,7 @@
 // sealing at unlock the key versions their agents lack, and revoking.
 // Only a person's own app ever seals to their agents.
 import {
+  AgentId,
   agentRoutes,
   type FolderId,
   type FolderKeyEnvelope,
@@ -161,12 +162,19 @@ export async function approveEnrollment(
     comparedFingerprint,
     name,
     picks,
+    inApp = false,
     now = () => new Date(),
   }: {
     claim: Claim;
     comparedFingerprint: string;
     name: string;
     picks: readonly AgentPick[];
+    /**
+     * An assistant this app adds for itself (`beginLocalEnrollment`): noted
+     * as being added in the write that enrolls it, before anything is shared
+     * with it, until its secrets are kept or it is taken back (#1419).
+     */
+    inApp?: boolean;
     now?: () => Date;
   },
 ): Promise<IdentityId> {
@@ -210,7 +218,19 @@ export async function approveEnrollment(
   };
   // The agent can read the shared payload, and the app knows what it may
   // seal to it, before any key is sealed (sections 9.2 and 9.4).
-  await saveContacts(ctx, [{ kind: 'enroll', agent }], {
+  const adding: ContactsChange[] = inApp
+    ? [
+        {
+          kind: 'adding-app-agent',
+          adding: {
+            agentId: AgentId.parse(claim.agent.id),
+            enrollmentId: claim.enrollmentId,
+            startedAt: now().toISOString(),
+          },
+        },
+      ]
+    : [];
+  await saveContacts(ctx, [{ kind: 'enroll', agent }, ...adding], {
     holds: (payloads) => holdsShares(payloads, enrollment.agent.id, agent.shares),
   });
   try {
@@ -311,12 +331,15 @@ export async function approveWithPicks(
     name,
     renameRevoked,
     picks,
+    inApp = false,
   }: {
     claim: Claim;
     comparedFingerprint: string;
     name: string;
     renameRevoked: { agentId: IdentityId; name: string } | null;
     picks: readonly PlacePick[];
+    /** As for `approveEnrollment`. */
+    inApp?: boolean;
   },
   {
     onApproved,
@@ -330,6 +353,7 @@ export async function approveWithPicks(
     comparedFingerprint,
     name,
     picks: picks.filter((pick) => !pick.newShare).map(inShare),
+    inApp,
   });
   onApproved?.(agentId);
   const failed: string[] = [];

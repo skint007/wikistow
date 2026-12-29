@@ -33,6 +33,9 @@ const fake = vi.hoisted(() => ({
   /** How often the agent work ran, and how often it fails first. */
   agentWork: 0,
   agentWorkFails: 0,
+  /** The assistants left unfinished that it takes back first, and how often the agent work ran by then. */
+  unfinished: [] as string[],
+  workedBefore: null as number | null,
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => {
@@ -72,6 +75,13 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         return { offRecord: 0, toConfirm: 0 };
       },
     },
+    appAgentOperations: {
+      ...actual.appAgentOperations,
+      removeUnfinishedAgents: async () => {
+        fake.workedBefore ??= fake.agentWork;
+        return fake.unfinished;
+      },
+    },
     followOperations: { ...actual.followOperations, followsOf: () => fake.follows },
   };
 });
@@ -90,6 +100,8 @@ afterEach(() => {
   fake.shares = null;
   fake.agentWork = 0;
   fake.agentWorkFails = 0;
+  fake.unfinished = [];
+  fake.workedBefore = null;
 });
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -389,5 +401,16 @@ describe('the agent work', () => {
     expect(fake.agentWork).toBe(0);
     await act(async () => again.answer());
     await vi.waitFor(() => expect(fake.agentWork).toBe(1));
+  });
+
+  it('names the assistants left unfinished, taken back first, though it then failed (#1419)', async () => {
+    fake.unfinished = ['Helper'];
+    fake.agentWorkFails = 5;
+    const client = newClient();
+    const { said } = await note(client);
+    await vi.waitFor(() => expect(said()).toBe('online, success, failed'));
+    // Before anything is sealed to the person's agents.
+    expect(fake.workedBefore).toBe(0);
+    expect(client.getQueryData([PLAIN, 'agent-work'])).toMatchObject({ unfinished: ['Helper'] });
   });
 });

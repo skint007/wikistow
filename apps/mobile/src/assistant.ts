@@ -42,7 +42,8 @@ export type AssistantLibrary = {
   headingId: typeof headingId;
   resolveLinked: typeof resolveLinked;
   MAX_PENDING: number;
-  beginLocalEnrollment: typeof appAgentOperations.beginLocalEnrollment;
+  /** Noting on this phone that it is being added (`AddingHere`). */
+  beginLocalEnrollment: (ctx: ClientContext) => Promise<appAgentOperations.LocalEnrollment>;
   finishLocalEnrollment: typeof appAgentOperations.finishLocalEnrollment;
   abandonLocalEnrollment: typeof appAgentOperations.abandonLocalEnrollment;
 };

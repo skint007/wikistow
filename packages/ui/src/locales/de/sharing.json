@@ -323,6 +323,7 @@
     "agentsFailed": "Deine Agenten haben die neuesten Schlüssel nicht bekommen. {{message}}",
     "agentsOffRecord": "Der Server listet Zugriff für deine Agenten, den dein eigener Datensatz nicht enthält. Prüf das auf der Seite „Agenten“.",
     "agentsToConfirm": "Ein Eigentümer hat einen deiner Agenten in eine Gruppe aufgenommen. Bestätige oder lehne das auf der Seite „Agenten“ ab.",
+    "unfinished": "„<name/>“ wurde nicht fertig hinzugefügt und deshalb entfernt. Du kannst den Assistenten noch einmal hinzufügen.",
     "title": "Wartet auf dich",
     "hide": "Ausblenden",
     "show": "Anzeigen",

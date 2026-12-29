@@ -16,7 +16,13 @@ import {
 } from '@wikistow/contracts';
 import { z } from 'zod';
 import { withAccountSettings, type AccountSettingsWrite } from './account-settings.ts';
-import { withAppAgentSecret, type AppAgentSecret } from './app-agents.ts';
+import {
+  addingAppAgents,
+  withAddingAppAgent,
+  withAppAgentSecret,
+  type AddingAppAgent,
+  type AppAgentSecret,
+} from './app-agents.ts';
 import {
   aeadDecrypt,
   aeadEncrypt,
@@ -651,8 +657,18 @@ export type ContactsChange =
   | { kind: 'enroll'; agent: OwnAgent }
   | { kind: 'rename-agent'; agentId: string; name: string; replaced: string }
   | { kind: 'revoke-agent'; agentId: string; revokedAt: string }
-  /** An agent this person's app runs: its secrets, in the private payload (`APP_AGENTS_NAMESPACE`). */
+  /**
+   * An agent this person's app runs: its secrets, in the private payload
+   * (`APP_AGENTS_NAMESPACE`). It is added then, so no longer noted as being
+   * added. One revoked meanwhile stays gone.
+   */
   | { kind: 'app-agent'; secret: AppAgentSecret }
+  /** An assistant an app began to add, noted until it is added or taken back (#1419). */
+  | { kind: 'adding-app-agent'; adding: AddingAppAgent }
+  /** One still noted as being added is revoked, and stays noted until the server has ended it. */
+  | { kind: 'revoke-adding'; agentId: string; revokedAt: string }
+  /** One taken back whole: noted no longer. */
+  | { kind: 'forget-adding'; agentId: string }
   /** Shares added to an agent, or whose `drafts` changed, and shares taken away. */
   | {
       kind: 'agent-shares';
@@ -882,8 +898,22 @@ export function applyContactsChange(
         private: own,
       };
     }
-    case 'app-agent':
-      return { shared, private: withAppAgentSecret(own, change.secret) };
+    case 'app-agent': {
+      const { agentId } = change.secret;
+      if (shared.revokedAgents.some((entry) => entry.agentId === agentId)) return base;
+      const added = withAppAgentSecret(own, change.secret);
+      return { shared, private: withAddingAppAgent(added, agentId, null) };
+    }
+    case 'adding-app-agent':
+      return { shared, private: withAddingAppAgent(own, change.adding.agentId, change.adding) };
+    case 'revoke-adding':
+      return addingAppAgents(own).some((entry) => entry.agentId === change.agentId)
+        ? applyContactsChange(base, { ...change, kind: 'revoke-agent' })
+        : base;
+    case 'forget-adding': {
+      const left = withAddingAppAgent(own, change.agentId, null);
+      return left === own ? base : { shared, private: left };
+    }
     case 'agent-shares': {
       const index = shared.agents.findIndex(
         (agent) => agent.enrollment.agent.id === change.agentId,

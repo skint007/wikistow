@@ -1536,6 +1536,9 @@ On conflict, the client fetches the newer record, verifies it, and **re-applies 
 | enroll agent `{enrollment, label, shares}` | Add it unless the same agent ID is there. Stop and ask if another agent has the same label name. |
 | rename agent, or change its `shares` or `groups` | Set the field. For `shares` and `groups`, apply the added and removed `{spaceId, shareId}` or `{spaceId, groupId}` items, and the changed `drafts` values, never the whole list. |
 | revoke agent | Add it to `revokedAgents` if absent. Never remove an entry. |
+| begin adding a chat assistant (section 9.8), with its enrollment | Set its `wikistow.addingAppAgents` entry. |
+| keep a chat assistant's keys and token | No-op if the newer record has it in `revokedAgents`, as when an unlock took it back. Otherwise set its `wikistow.appAgents` entry and drop its `wikistow.addingAppAgents` one, in one version. |
+| take back an unfinished chat assistant | No-op if the newer record has no `wikistow.addingAppAgents` entry for it: it was added after all. Otherwise add it to `revokedAgents`, and keep the entry until the server has ended it. Then drop the entry. |
 | accept an owner | Add `{id, keyHash}` to that space's `owners`, unless the ID is in its `removedOwners`. (Not built, section 4.6: a no-op for a key in `removed`, and carrying every key of the chain it records.) |
 | remove a rotated owner (not built, section 4.6) | Move every key of that ID in that space's `owners` other than the earliest one the newer record holds for them there, by their chain, to its `openOnly`, adding each there if absent; add the chain keys the change carries to `openOnly` the same way, none in `owners`; add the ID to its `removedOwners`. A confirmed write. |
 | remove an owner | Add the ID to that space's `removedOwners`. Keep the `owners` entries, which opening still uses (section 6.5). |
@@ -1693,6 +1696,18 @@ The page chat's assistants (wikistow.md, AI assistant) are agents the person's o
 6. **Deliver.** The app polls for the token and checks it as the CLI does (section 9.2, step 6).
 
 It then keeps the agent's secret keys and token in the person's **private** contacts payload, under the `wikistow.appAgents` extension, in a confirmed write: `{agents: [{agentId, boxSecretKey, signSecretKey, token}]}`. Only the person opens that payload (section 8.2), so the server never holds them in the clear, and the agent works from any of the person's devices. If approving fails, the app turns the enrollment down, and revokes the agent if the server made it anyway (its answer was lost). If anything after approval fails (the poll, the token's checks or that write), the keys and token are lost with the app's memory, so the app revokes the agent rather than leave one nobody can use holding its name.
+
+**Left unfinished** (#1419). The app may lock or close in between, and then nothing is left to do that. So the write that enrolls the agent in step 5 also notes it in the **private** payload, under the `wikistow.addingAppAgents` extension: `{agents: [{agentId, enrollmentId, startedAt}]}`, before anything is shared with it. The write that keeps its keys and token drops the note. An entry a client can't parse is skipped when reading and kept when writing, and an app from before this copies the extension unchanged (section 5.5).
+
+At every unlock, before the other work on the person's agents (section 9.4), the app takes back each noted agent that is no longer being added. It never finishes one: nothing gets access while nobody is looking.
+
+1. **Its record first:** the agent goes into `revokedAgents`, in a confirmed write, unless the newest record says it was added after all (section 8.6). So an app finishing it and one taking it back can't both succeed, and nothing is sealed to it again.
+2. **Then the server:** the enrollment is turned down, then the agent revoked (section 9.7), which ends its token and grants. In that order, an approval still on its way is refused, or was made by the time the agent is revoked. An enrollment decided already, and an agent the server doesn't know or revoked before, count as done.
+3. **The note last.** What fails before, as offline, is tried again at a later unlock.
+
+The app then tells the person which assistants weren't finished.
+
+**Being added now.** The record can't say whether the app adding an agent still runs. So the device notes, in the clear and by agent ID alone, those it began (`AddingHere`), and the tab adding one holds a Web Lock for it, which the browser lets go of when the tab closes or locks. An agent begun on this device that no tab holds is taken back at once. One held, or begun in this session, stays. One this device didn't begin, or in a browser without Web Locks, is taken back an hour after it began, by the clock of the app that looks: enrolling allows it ten minutes, so by then it can't be finished.
 
 The app opens it as the agent's own session (section 9.3): its keys, its token in a client of its own that sends no cookie, and its person at their current keys, starting from the contacts mark the person's session accepted. Its pins and marks last only that session. Nothing it opens goes into the person's keyring or revision cache. The desktop app passes the agent's token through to the server instead of the person's session. Revocation is as for any agent (section 9.7); the app also stops the chat at once and drops its pending proposals.
 

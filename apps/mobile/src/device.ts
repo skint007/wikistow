@@ -29,6 +29,7 @@ import {
 import { sessionTag, type PlainNote, type SecretText } from './session';
 import { endUnused, type SignInTools } from './sign-in';
 import { OwedDeclines } from './declined';
+import type { appAgentOperations } from '@wikistow/client';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
 import type { PersonName } from './publish-elsewhere';
@@ -422,6 +423,7 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
 export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
+  const adding = (addingHere ??= new client.appAgentOperations.AddingHere({ note: addingNote }));
   const assistant = await import('@wikistow/client/assistant');
   const { PageId, RevisionId, pageRoutes, systemRoutes } = await import('@wikistow/contracts');
   const { trashOperations, sharingOperations, endingOperations, groupOperations } = client;
@@ -734,6 +736,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       leaveAgentGroup: client.agentOperations.leaveAgentGroup,
       revokeAgent: client.agentOperations.revokeAgent,
       agentWork: client.agentOperations.agentWork,
+      removeUnfinishedAgents: (ctx) =>
+        client.appAgentOperations.removeUnfinishedAgents(ctx, undefined, adding),
       CryptoError: client.CryptoError,
     },
     assistant: {
@@ -755,7 +759,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       linkablePages: client.linkablePages,
       resolveLinked: client.resolveLinked,
       MAX_PENDING: assistant.MAX_PENDING,
-      beginLocalEnrollment: client.appAgentOperations.beginLocalEnrollment,
+      beginLocalEnrollment: (ctx) =>
+        client.appAgentOperations.beginLocalEnrollment(ctx, undefined, adding),
       finishLocalEnrollment: client.appAgentOperations.finishLocalEnrollment,
       abandonLocalEnrollment: client.appAgentOperations.abandonLocalEnrollment,
     },
@@ -1042,6 +1047,22 @@ export const pluginsOffHere = new PluginsOffHere({
     if (file.exists) file.delete();
   },
 });
+
+/** Which assistants were being added on this phone (`AddingHere`, #1419). */
+const addingNote: appAgentOperations.AddingNote = {
+  read: () => {
+    const file = new File(Paths.document, 'adding-assistants.json');
+    return file.exists ? file.textSync() : null;
+  },
+  write: (text) => {
+    const file = new File(Paths.document, 'adding-assistants.json');
+    if (!file.exists) file.create();
+    file.writeSync(text);
+  },
+};
+
+// One for the app's whole run, as it also knows which are being added now.
+let addingHere: appAgentOperations.AddingHere | null = null;
 
 /** What the phone keeps for offline use, and whose it is. */
 export const kept = phoneKept(phoneFolders(), (session) => sessionTag(session, sha256));
