@@ -194,6 +194,38 @@ describe('text given, and what is written meanwhile', () => {
     expect(merged('See\n', 'See!\n', 'See[photo](https://a.test)\n')).not.toContain('![');
   });
 
+  // Far more than is read again as someone types.
+  const PARAGRAPHS = Array.from({ length: 1_500 }, (_, i) => `Given paragraph number ${i}.`);
+  const FENCED = ['```', ...PARAGRAPHS.slice(0, 5), '```', '', ...PARAGRAPHS];
+  it.each([
+    ['in a paragraph given more', 'Start hi\n', ' more.', PARAGRAPHS, 'Start hi more.\n\nGiven'],
+    ['in a new paragraph', 'Start\n\nhi\n', '', PARAGRAPHS, 'Start\n\nhi\n\nGiven'],
+    [
+      'in a new one, the last given more',
+      'Start\n\nhi\n',
+      ' more.',
+      PARAGRAPHS,
+      'Start more.\n\nhi\n\nGiven',
+    ],
+    ['over all of it', 'hi\n', ' more.', PARAGRAPHS, 'Start more.\n\nhi\n\nGiven'],
+    ['before a code block given', 'Start\n\nhi\n', '', FENCED, 'Start\n\nhi\n\n```\n\nGiven'],
+  ])(
+    'keeps what is written %s by it, however much is given after',
+    (_how, written, more, all, starts) => {
+      const rest = `${all.join('\n\n')}\n`;
+      for (const end of ['', '\nEnd\n']) {
+        const page = merged(`Start\n${end}`, `${written}${end}`, `Start${more}\n\n${rest}${end}`);
+        // Within the first blocks given, which are all there, in order.
+        expect(page.slice(0, 6_000)).toContain(starts);
+        expect(page.match(/^Given paragraph number \d+\.$/gm)?.length).toBe(
+          rest.match(/^Given paragraph number \d+\.$/gm)?.length,
+        );
+        expect(page.match(/^Start/gm)).toHaveLength(1);
+        expect(page.endsWith(end || PARAGRAPHS.at(-1) + '\n')).toBe(true);
+      }
+    },
+  );
+
   it('leaves HTML whole that both changed', () => {
     const page = (words: string) => `<pre>\nold\n\n${words}\n\nInner b\n</pre>\n\nEnd\n`;
     const both = merged(page('Inner a'), page('Inner a typed'), page('Inner new'));
@@ -440,13 +472,16 @@ describe('text given, and what is written meanwhile', () => {
       for (let run = 0; run < 600; run++) {
         const units = Array.from({ length: 1 + next(4) }, unit);
         const shown = page(units);
-        const [written, given] = [
-          page(changed(units, counting('W'))),
-          page(changed(units, counting('G'))),
-        ];
+        const written = page(changed(units, counting('W')));
+        const theirs = changed(units, counting('G'));
+        // Now and then with far more given at one place than is read again.
+        const many =
+          run % 20 ? [] : PARAGRAPHS.map((each): Unit => ({ kind: 'text', lines: [each] }));
+        theirs.splice(next(theirs.length + 1), 0, ...many);
+        const given = page(theirs);
         const text = new GivenText(given, shown, startsOf(shown));
         text.write(written);
-        const said = JSON.stringify({ shown, written, given, text: text.text });
+        const said = JSON.stringify({ shown, written, given, text: text.text }).slice(0, 5_000);
         for (const [word] of `${written} ${given}`.matchAll(/\b[a-z]+([WG])\d+\1/g))
           expect(text.text.match(new RegExp(`\\b${word}\\b`)), said).not.toBe(null);
         // Fences pair up, and each delimiter row is under a row and has the page to its left.

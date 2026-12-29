@@ -1,4 +1,5 @@
 import { pageMerge } from '@wikistow/client';
+import { parseMarkdown } from '@wikistow/client/markdown';
 import { diffArrays } from 'diff';
 
 /**
@@ -97,14 +98,19 @@ export class GivenText {
     const end = old.length - tail;
     const part = (all: readonly string[], start: number, end: number) =>
       all.slice(start, end).join('');
-    // The lines written over are there still, side by side, or those written
-    // between are: written there too, whatever was given beside them.
-    let same = head < end ? lines.at(head) >= 0 : head > 0 && tail > 0 && lines.together(head);
-    for (let i = head + 1; same && i < end; i++) same = lines.together(i);
+    // The lines written over are there still, side by side; or if some were
+    // only put in, those either side, from the last with text before them on.
+    let start = head;
+    if (head === end) {
+      while (start > 0 && old[start - 1]?.trim() === '') start--;
+      start--;
+    }
+    let same = lines.at(start) >= 0 && (head < end || tail > 0);
+    for (let i = start + 1; same && i < Math.max(end, head + 1); i++) same = lines.together(i);
     if (same) {
-      const start = lines.at(head);
+      const at = lines.at(head);
       const put = part(next, head, next.length - tail);
-      return part(given, 0, start) + put + part(given, start + end - head, given.length);
+      return part(given, 0, at) + put + part(given, at + end - head, given.length);
     }
     const flat = this.#byLine(old, next, given, lines, head, tail);
     if (flat !== null) return flat;
@@ -118,10 +124,17 @@ export class GivenText {
     ];
     const [was, theirs] = [part(old, from, to), part(given, first, last)];
     const yours = part(next, from, next.length - (old.length - to));
-    const large = Math.max(was.length, yours.length, theirs.length) > MOST_MERGED;
-    const merged =
-      (large ? null : mergeIn(was, yours, theirs, this.#lineBreak)) ??
-      this.#beside(old, next, theirs, head, tail);
+    // Much given beside a little written in: only its start is merged with,
+    // so what was written stays there, not after all of it.
+    const short = Math.max(was.length, yours.length) <= MOST_MERGED;
+    const near = theirs.length <= MOST_MERGED ? theirs : short ? startOf(theirs) : null;
+    const rest = theirs.slice(near?.length ?? theirs.length);
+    const both =
+      (short && near !== null ? mergeIn(was, yours, near, this.#lineBreak) : null) ??
+      this.#beside(old, next, near ?? theirs, head, tail);
+    // Apart from the rest, as its start was.
+    const apart = rest === '' || /(?:^|\n)\r?\n$/.test(both) ? '' : this.#lineBreak;
+    const merged = both + (both === '' ? '' : apart) + rest;
     return part(given, 0, first) + merged + part(given, last, given.length);
   }
 
@@ -185,7 +198,8 @@ export class GivenText {
     const ending = (text: string, breaks: number) =>
       text.replace(/[\r\n]*$/, '') + this.#lineBreak.repeat(breaks);
     // At the page's end, as the text given ends.
-    const breaks = to < old.length ? 2 : /\n$/.test(this.#given) ? 1 : 0;
+    const breaks =
+      to < old.length || theirs.length < this.#given.length ? 2 : /\n$/.test(this.#given) ? 1 : 0;
     return (theirs.trim() === '' ? '' : ending(theirs, 2)) + ending(own.join(''), breaks);
   }
 
@@ -207,6 +221,21 @@ export class GivenText {
 
 // The most of a page, in characters, read again as someone types in it.
 const MOST_MERGED = 20_000;
+
+// How much of a long text is read to find where its first blocks end.
+const NEAR = 4_000;
+
+/**
+ * The first top-level blocks of `text`, whole, with the blank lines after
+ * them; null if its start is all one. Read from its start, a block is known
+ * to have ended once another begins, so all but the last read are.
+ */
+function startOf(text: string): string | null {
+  const last = parseMarkdown(text.slice(0, text.lastIndexOf('\n', NEAR) + 1)).children.at(-1);
+  const end = last?.position?.start.offset ?? 0;
+  // Where its line starts, as an indented one's does.
+  return text.slice(0, text.lastIndexOf('\n', end - 1) + 1) || null;
+}
 
 // Lines each a block of their own among others like them: a table's rows, not
 // the one under its header, and a list's items.
@@ -327,7 +356,7 @@ function mergeIn(base: string, yours: string, theirs: string, lineBreak: string)
   const found = pageMerge.mergeBlocks(base, yours, theirs);
   // What both put in at one place starts with what was written, at the
   // cursor; into an empty page, that goes on after what was given.
-  const segments = base.trim() === '' ? found.segments : found.segments.map(ownFirst);
+  const segments = base.trim() === '' ? found.segments : beside(found.segments.map(ownFirst));
   const picks = new Map<number, { choice: pageMerge.Choice; fit: boolean }>();
   // How many blocks have the words of both in them.
   let mixed = 0;
@@ -350,17 +379,67 @@ function mergeIn(base: string, yours: string, theirs: string, lineBreak: string)
 
 const TIGHT = new Set<pageMerge.BlockKind>(['item', 'row']);
 
+/** A blank line to go between `last` and `first`, if they need one to stay two blocks. */
+function blankBetween(last?: pageMerge.Block, first?: pageMerge.Block): pageMerge.Block[] {
+  if (!last || !first || last.kind === 'blank' || first.kind === 'blank') return [];
+  if (last.kind === first.kind && TIGHT.has(last.kind)) return [];
+  return pageMerge.blocksOf(last.text.endsWith('\r\n') ? '\r\n' : '\n');
+}
+
 /** `segment`, where both put blocks in, with those written before those given, unless some are the same. */
 function ownFirst(segment: pageMerge.Segment): pageMerge.Segment {
   const { from, yours, theirs, taken } = segment;
   if (from !== 'union' || !taken || taken.length < yours.length + theirs.length) return segment;
-  const [last, first] = [yours.at(-1), theirs[0]];
-  const apart =
-    last?.kind !== 'blank' &&
-    first?.kind !== 'blank' &&
-    !(last && last.kind === first?.kind && TIGHT.has(last.kind));
-  const blank = apart ? pageMerge.blocksOf(last?.text.endsWith('\r\n') ? '\r\n' : '\n') : [];
-  return { ...segment, taken: [...yours, ...blank, ...theirs] };
+  return { ...segment, taken: [...yours, ...blankBetween(yours.at(-1), theirs[0]), ...theirs] };
+}
+
+/**
+ * `segments`, with blocks written after one the text given changed, and put
+ * more after, right after that one, not after all that was put there.
+ */
+function beside(segments: readonly pageMerge.Segment[]): pageMerge.Segment[] {
+  const out: pageMerge.Segment[] = [];
+  const solid = (blocks: readonly pageMerge.Block[]) =>
+    blocks.filter(({ kind }) => kind !== 'blank');
+  for (let i = 0; i < segments.length; i++) {
+    const given = segments[i];
+    if (!given) continue;
+    // Side by side, or with a blank line neither changed between.
+    const next = segments[i + 1];
+    const blank = next?.from === 'none' && !solid(next.theirs).length ? next : null;
+    const own = blank ? segments[i + 2] : next;
+    const [was, more] = solid(given.base);
+    const at =
+      given.from === 'theirs' && own?.from === 'yours' && was && !more && !solid(own.base).length
+        ? given.theirs.findIndex((block) => alike(was, block))
+        : -1;
+    const rest = given.theirs.slice(at + 1);
+    if (!own || at < 0 || !solid(rest).length || !solid(own.yours).length) {
+      out.push(given);
+      continue;
+    }
+    const first = given.theirs.slice(0, at + 1);
+    const wrote = own.yours.slice(
+      own.yours.findIndex(({ kind }) => kind !== 'blank'),
+      own.yours.findLastIndex(({ kind }) => kind !== 'blank') + 1,
+    );
+    const taken = [
+      ...blankBetween(first.at(-1), wrote[0]),
+      ...wrote,
+      ...blankBetween(wrote.at(-1), rest[0]),
+    ];
+    out.push(
+      { ...given, theirs: first, taken: first },
+      { ...own, taken },
+      { base: [], yours: [], theirs: rest, taken: rest, from: 'theirs' },
+    );
+    if (blank) {
+      out.push(blank);
+      i++;
+    }
+    i++;
+  }
+  return out;
 }
 
 /** Which of `base`'s blocks each of `side`'s is, just so or changed, if any. */
