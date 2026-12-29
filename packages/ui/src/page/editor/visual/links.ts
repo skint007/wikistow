@@ -101,7 +101,7 @@ export const setLink =
     return true;
   };
 
-/** `text` as a link to `href` at the cursor, after the link that's in, or in place of any selection, with the marks typed there. */
+/** `text` as a link to `href` at the cursor, or after a link it's inside, or in place of any selection, with the marks typed there. */
 export const insertLink =
   (text: string, href: string): Command =>
   (state, dispatch) => {
@@ -110,8 +110,10 @@ export const insertLink =
     const around = linkAround(state);
     if (around && !state.selection.empty) return false;
     const tr = state.tr;
-    if (around) tr.setSelection(TextSelection.create(state.doc, around.to));
-    const marks = type.removeFromSet(state.storedMarks ?? state.selection.$from.marks());
+    const inside = around && around.from < state.selection.from;
+    if (inside) tr.setSelection(TextSelection.create(state.doc, around.to));
+    const typed = (!inside && state.storedMarks) || tr.selection.$from.marks();
+    const marks = type.removeFromSet(typed);
     const link = type.create({ href, id: linkId() });
     dispatch?.(
       tr

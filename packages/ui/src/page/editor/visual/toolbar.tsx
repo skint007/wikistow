@@ -622,7 +622,7 @@ const LinkControl = memo(function LinkControl({
   const { t } = useT('editor');
   const backToText = useBackToText(watch);
 
-  // Whether it's open now, drawn so yet or not, and its form once it is.
+  // What it's open for now, drawn so yet or not, and its form once it is.
   const opened = useRef<LinkTarget['kind'] | null>(null);
   // Whether the address is the person's, not the link's.
   const typed = useRef(false);
@@ -647,6 +647,8 @@ const LinkControl = memo(function LinkControl({
       if (!found) return;
       const at = opened.current === 'cursor' && watch.selection();
       const next: LinkTarget = at ? { kind: 'cursor', ...at } : found;
+      // Once it has turned to inserting one, it stays so too.
+      opened.current = next.kind;
       const focused = form.current?.contains(document.activeElement);
       watch.hold(next);
       flushSync(() => {

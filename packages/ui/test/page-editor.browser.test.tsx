@@ -601,6 +601,25 @@ describe('the page editor', () => {
     await expect.poll(() => m.handle.read()).toBe(`Start${LINK}[my words](https://typed.test)\n`);
   });
 
+  it('puts a link in before one put just after the cursor since', async () => {
+    const { m, editor } = await typingAfter('See ', 'See docs\n', 'visual');
+    const view = viewOf(editor);
+    act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 5))));
+    await openLinkForm(m);
+    await act(async () => linkField()?.focus());
+    await act(async () => userEvent.keyboard('typed.test'));
+    act(() => {
+      const mark = view.state.schema.marks['link'];
+      if (!mark) throw new Error('No link');
+      const { tr } = view.state;
+      view.dispatch(tr.addMark(5, 9, mark.create({ href: 'https://new.test/' })));
+    });
+    await act(async () => userEvent.keyboard('{Enter}'));
+    await expect
+      .poll(() => m.handle.read())
+      .toBe('See [typed.test](https://typed.test)[docs](https://new.test/)\n');
+  });
+
   it('keeps an address typed in the link form, though a link there had just that one for a while', async () => {
     const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
     selectStart(editor);
