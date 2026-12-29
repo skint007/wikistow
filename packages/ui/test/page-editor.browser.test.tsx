@@ -320,8 +320,13 @@ describe('the page editor', () => {
   // Long enough to be checked off the page's thread before it goes in.
   const LONG = 'x'.repeat(1_100);
   /** Mount `initial` in `mode`, the visual editor focused, its cursor at the end of `after`. */
-  const typingAfter = async (after: string, initial: string, mode: 'split' | 'visual') => {
-    const m = mount(initial, mode);
+  const typingAfter = async (
+    after: string,
+    initial: string,
+    mode: 'split' | 'visual',
+    live: LiveSource | null = null,
+  ) => {
+    const m = mount(initial, mode, live);
     await expect.poll(() => !!visual(m) && (mode === 'visual' || !!sourceView(m))).toBe(true);
     const editor = visual(m);
     if (!editor) throw new Error('No visual editor');
@@ -498,6 +503,52 @@ describe('the page editor', () => {
       expect(m.handle.read()).toBe(`${LONG}\n\n[Start](${sent})\n`);
     },
   );
+
+  it.each([
+    ['text given', (m: Mounted, text: string) => m.handle.replace(text)],
+    [
+      'someone else in a live session',
+      (_m: Mounted, _text: string, shared: ReturnType<typeof liveBody>) =>
+        shared.theirs('sam', (text) => {
+          text.insert(5, '](https://new.test/)');
+          text.insert(0, '[');
+        }),
+    ],
+  ])('sends a link typed in the form to the one %s put there, at once', async (_who, change) => {
+    const shared = liveBody('Start\n');
+    const live = change.length > 2 ? shared.live : null;
+    const { m } = await typingAfter('Start', 'Start\n', 'visual', live);
+    await openLinkForm(m);
+    await act(async () => linkField()?.focus());
+    await act(async () => userEvent.keyboard('typed.test'));
+    await act(async () => change(m, '[Start](https://new.test/)\n', shared));
+    await pollActing(() => !!linkButton('Save'), { timeout: 5_000 }).toBe(true);
+    await act(async () => userEvent.keyboard('{Enter}'));
+    await expect.poll(() => m.handle.read()).toBe('[Start](https://typed.test)\n');
+  });
+
+  it('shows the address of a link changed as its form is open, and sends that back', async () => {
+    const { m } = await typingAfter('Start', '[Start](https://old.test/)\n', 'visual');
+    await openLinkForm(m);
+    await act(async () => m.handle.replace('[Start](https://new.test/)\n'));
+    expect(linkField()?.value).toBe('https://new.test/');
+    await act(async () => linkButton('Save')?.click());
+    expect(m.handle.read()).toBe('[Start](https://new.test/)\n');
+  });
+
+  it('keeps the focus in the link form as what had it goes', async () => {
+    const { m } = await typingAfter('Start', 'Start\n', 'visual');
+    await openLinkForm(m);
+    const words = linkForm()?.querySelector<HTMLInputElement>('input[id$=link-text]');
+    await act(async () => words?.focus());
+    await act(async () => m.handle.replace('[Start](https://new.test/)\n'));
+    expect(words?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(linkField());
+    await act(async () => linkButton('Remove link')?.focus());
+    await act(async () => m.handle.replace('Start\n'));
+    expect(linkButton('Remove link')).toBe(undefined);
+    expect(document.activeElement).toBe(linkField());
+  });
 
   it('counts files being added as pending until their links are in', async () => {
     let finish = () => {};

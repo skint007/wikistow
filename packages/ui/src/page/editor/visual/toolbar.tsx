@@ -33,6 +33,7 @@ import {
   Fragment,
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -41,6 +42,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -237,6 +239,14 @@ export class FormatWatch {
 
   status = () => this.#status;
 
+  readonly #texts = new Set<() => void>();
+
+  /** Hear once the editor's text has changed, the person's edit or not. */
+  onText = (listener: () => void) => {
+    this.#texts.add(listener);
+    return () => void this.#texts.delete(listener);
+  };
+
   // A selection counts for Comment while it shows: the focus (`focused`)
   // is on the editor's text, not a control in it such as a checkbox, or in
   // the toolbar, reached from there. The editor keeps a selection it's
@@ -377,6 +387,11 @@ export class FormatWatch {
           return {
             update: (view, previous) => {
               if (!sameShown(view.state, previous)) this.#update(view.state);
+              // After the change, as a listener may make one of its own.
+              if (view.state.doc !== previous.doc)
+                queueMicrotask(() => {
+                  for (const listener of [...this.#texts]) listener();
+                });
             },
             destroy: () => {
               document.removeEventListener('focusin', moved);
@@ -590,8 +605,8 @@ function useHeld(hold: Hold | undefined): boolean {
  * selection while the form is open, and has the focus again as it closes,
  * unless the person clicked elsewhere; cancelled, nothing changes. While
  * the editor takes no edit (`hold`), the form stays open, what's typed in
- * it kept, and can't be sent; then it looks again at what it edits, as the
- * text that went in may have another link there, or none (#1593).
+ * it kept, and can't be sent (#1593). As the text changes, it looks again
+ * at what it edits, as there may be another link there now, or none.
  */
 const LinkControl = memo(function LinkControl({
   watch,
@@ -606,26 +621,42 @@ const LinkControl = memo(function LinkControl({
   const { t } = useT('editor');
   const backToText = useBackToText(watch);
 
+  // Whether it's open now, drawn so yet or not, and its form once it is.
+  const opened = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+
   const onOpenChange = (open: boolean) => {
     const next = open ? watch.linkTarget() : null;
+    opened.current = next !== null;
     watch.hold(next);
     setTarget(next);
     setText('');
     setHref(hrefOf(next));
   };
   const held = useHeld(hold);
-  const wasHeld = useRef(held);
-  useLayoutEffect(() => {
-    if (wasHeld.current === held) return;
-    wasHeld.current = held;
-    const next = held || !target ? null : watch.linkTarget();
-    // Where no link can go now, it can't be sent either (`applies`).
-    if (!target || !next) return;
-    watch.hold(next);
-    setTarget(next);
-    // An address the person hasn't changed is the link's as it is now.
-    if (href === hrefOf(target)) setHref(hrefOf(next));
-  }, [held, target, href, watch]);
+  useEffect(() => {
+    if (!target) return;
+    return watch.onText(() => {
+      const next = opened.current ? watch.linkTarget() : null;
+      // Where no link can go now, it can't be sent either (`applies`).
+      if (!next) return;
+      const focused = form.current?.contains(document.activeElement);
+      watch.hold(next);
+      flushSync(() => {
+        setTarget(next);
+        // An address the person hasn't changed is the link's as it is now.
+        setHref((now) => (now === hrefOf(target) ? hrefOf(next) : now));
+      });
+      // What had the focus may be gone, or off, as the form edits something else.
+      const { activeElement } = document;
+      if (
+        focused &&
+        (!form.current?.contains(activeElement) || activeElement?.matches(':disabled'))
+      )
+        field.current?.focus();
+    });
+  }, [target, watch]);
   // Off: not `disabled`, which would drop the focus.
   const takes = applies && !held;
   const done = (command: Command) => {
@@ -665,7 +696,7 @@ const LinkControl = memo(function LinkControl({
         // Back to the text, its selection as it was, not the control.
         {...backToText}
       >
-        <form onSubmit={submit} className="grid gap-3">
+        <form ref={form} onSubmit={submit} className="grid gap-3">
           {target?.kind === 'cursor' && (
             <div className="grid gap-1.5">
               <Label htmlFor={`${watch.id}-link-text`}>{t('toolbar.link.text')}</Label>
@@ -680,6 +711,7 @@ const LinkControl = memo(function LinkControl({
           <div className="grid gap-1.5">
             <Label htmlFor={`${watch.id}-link-href`}>{t('toolbar.link.to')}</Label>
             <Input
+              ref={field}
               id={`${watch.id}-link-href`}
               value={href}
               onChange={(event) => setHref(event.target.value)}
