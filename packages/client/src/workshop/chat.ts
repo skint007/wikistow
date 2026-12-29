@@ -379,8 +379,9 @@ export class WorkshopChat {
 
   /**
    * Forget what the draft keeps of this workshop, for **Clear conversation**:
-   * the reply under way stops, and nothing more is kept here. Done once no
-   * file is on its way either; the caller then opens the draft afresh.
+   * the reply under way stops, and nothing more is kept here. It waits for
+   * the files on their way as it starts. The caller then closes this and
+   * opens the draft afresh.
    */
   async clear() {
     if (this.#clearing) return this.#clearing;
@@ -413,6 +414,8 @@ export class WorkshopChat {
       });
     } catch (error) {
       this.#done = false;
+      // What was said since the last save, the reply stopped above included.
+      this.#changed();
       throw error;
     }
   }

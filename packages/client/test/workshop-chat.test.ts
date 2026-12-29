@@ -14,6 +14,7 @@ function server() {
   const cleared = new Promise<void>((resolve) => (land = resolve));
   const asked: string[] = [];
   let lost = false;
+  let refused = false;
   let write!: () => void;
   const written = new Promise<void>((resolve) => (write = resolve));
   const draft = { id: 'd', name: 'D', files: 0, updatedAt: '', from: null };
@@ -36,6 +37,7 @@ function server() {
       if (route === pluginDraftRoutes.clearDraftWorkshop) {
         asked.push('clear');
         await cleared;
+        if (refused) throw new Error('Offline');
         asked.push('cleared');
         return {};
       }
@@ -47,7 +49,8 @@ function server() {
       throw new Error('Unexpected call');
     },
   } as unknown as ApiClient;
-  return { api, asked, land, write, lose: (now: boolean) => (lost = now) };
+  const lose = (now: boolean) => (lost = now);
+  return { api, asked, land, write, lose, refuseClear: () => (refused = true) };
 }
 
 const preview: WorkshopPreview = {
@@ -195,24 +198,52 @@ describe('WorkshopChat', () => {
     chat.close();
   });
 
-  it('reads the draft only once a file the last workshop was writing has landed (#1450)', async () => {
-    const { api, asked, land, write } = server();
+  it('keeps what was said once a Clear failed, the reply it stopped included (#1450)', async () => {
+    const { api, asked, land, write, refuseClear } = server();
     const chat = chatOn(api, writesTwo());
     await chat.workshop.kept;
     const sending = chat.send('Write them', 'ai.test');
     await vi.waitFor(() => expect(asked).toContain('write'));
-    void chat.clear();
-    chat.close();
-    const again = chatOn(api);
+    refuseClear();
     land();
-    await quiet();
-    expect(asked.filter((each) => each === 'getDraft')).toHaveLength(1);
     write();
-    await again.workshop.kept;
-    await sending;
-    expect(asked.lastIndexOf('getDraft')).toBeGreaterThan(asked.indexOf('written'));
-    again.close();
+    vi.useFakeTimers();
+    try {
+      await expect(chat.clear()).rejects.toThrow('Offline');
+      await sending;
+      expect(asked).not.toContain('put');
+      await vi.runAllTimersAsync();
+      expect(asked).toContain('put');
+    } finally {
+      vi.useRealTimers();
+    }
+    chat.close();
   });
+
+  it.each([
+    ['ended', false],
+    ['cleared', true],
+  ])(
+    'reads the draft only once a file the workshop %s was writing has landed (#1450)',
+    async (_how, clears) => {
+      const { api, asked, land, write } = server();
+      const chat = chatOn(api, writesTwo());
+      await chat.workshop.kept;
+      const sending = chat.send('Write them', 'ai.test');
+      await vi.waitFor(() => expect(asked).toContain('write'));
+      if (clears) void chat.clear();
+      chat.close();
+      const again = chatOn(api);
+      land();
+      await quiet();
+      expect(asked.filter((each) => each === 'getDraft')).toHaveLength(1);
+      write();
+      await again.workshop.kept;
+      await sending;
+      expect(asked.lastIndexOf('getDraft')).toBeGreaterThan(asked.indexOf('written'));
+      again.close();
+    },
+  );
 
   it('keeps what changed last at once for a reload, and says when it can’t (#1753)', async () => {
     const { api, asked, lose } = server();
