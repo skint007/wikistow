@@ -2270,6 +2270,10 @@ export class OfflineQueue {
    * `mayDrop` false, one that would be dropped stays, and it fails
    * (`DropsForGood`): decided in the turn that drops it, as its creation
    * may be refused, and so never sent after all, just before (#1600).
+   * `dropDraft` is the version of the draft waiting for a page the server has
+   * that the person chose to drop: it goes with its publish in the same
+   * change as the delete is written, all or none (#1617). One saved into
+   * since, as in another tab, is sent first, and goes to the trash with the page.
    */
   async delete({
     spaceId,
@@ -2278,6 +2282,7 @@ export class OfflineQueue {
     name,
     tried = false,
     mayDrop = true,
+    dropDraft,
   }: {
     spaceId: SpaceId;
     id: PageId | FolderId;
@@ -2287,10 +2292,12 @@ export class OfflineQueue {
     tried?: boolean;
     /** Whether the person knows it goes for good, if it does. */
     mayDrop?: boolean;
+    /** The version of the page's draft waiting here that goes unsent. */
+    dropDraft?: number;
   }): Promise<'dropped' | 'waiting'> {
     // Every read comes before any write: one that fails for now
     // (`QueueReadFailed`) then leaves the queue as it was.
-    const { outcome, gone } = await this.#store.queueExclusive(async () => {
+    const { outcome, gone, draft } = await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
         if (!mayDrop) throw new DropsForGood();
@@ -2323,14 +2330,15 @@ export class OfflineQueue {
             };
           });
         await this.#together([...deletes, { remove: [...moved, ...gone] }]);
-        return { outcome: 'dropped' as const, gone };
+        return { outcome: 'dropped' as const, gone, draft: null };
       }
       const waiting = await this.#keyed({ kind: 'delete', id });
       // A folder deleted isn't put in order first.
       const order = node === 'folder' ? await this.#keyed({ kind: 'order', id }) : null;
       // A page deleted isn't published first.
       const publish = node === 'page' ? await this.#keyed({ kind: 'publish', id }) : null;
-      const change = publish?.kind === 'publish' ? await this.#page(publish.id) : null;
+      const change = own?.kind === 'page' ? own : null;
+      const draft = change && !change.newPage && change.version === dropDraft ? change : null;
       const deleted: QueuedDelete = {
         kind: 'delete',
         id,
@@ -2341,16 +2349,18 @@ export class OfflineQueue {
         failure: null,
         at: this.#at(),
       };
-      const letGo = [order, publish].filter((entry) => entry !== null);
+      // The publish before the draft, as nothing else would publish it.
+      const letGo = [order, publish, draft].filter((entry) => entry !== null);
       await this.#together([
         ...(waiting ? [] : [{ write: deleted, was: null }]),
-        ...(publish?.kind === 'publish' ? handOver(publish, change) : []),
+        ...(publish?.kind === 'publish' && !draft ? handOver(publish, change) : []),
         ...(letGo.length > 0 ? [{ remove: letGo }] : []),
       ]);
-      return { outcome: 'waiting' as const, gone: [] };
+      return { outcome: 'waiting' as const, gone: [], draft };
     });
     for (const entry of gone) this.#emit({ kind: 'changed', spaceId, id: entry.id });
     this.#emit({ kind: 'changed', spaceId, id });
+    if (draft) this.#emit({ kind: 'discarded', spaceId, pageId: draft.id });
     return outcome;
   }
 

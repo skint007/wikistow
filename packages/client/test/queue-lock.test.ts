@@ -367,4 +367,27 @@ describe('a lock part way through a change to the offline queue', () => {
         queue.delete({ spaceId: at.spaceId, id: at.pageId, node: 'page', name: 'Plan' }),
     });
   });
+
+  it('deletes a page with the changes the person drops and their publish, or none of it (#1617)', async () => {
+    const { page: at, seen, before } = published({ typedAfter: true });
+    const dropping: Case = {
+      before,
+      change: (queue) =>
+        queue.delete({
+          spaceId: at.spaceId,
+          id: at.pageId,
+          node: 'page',
+          name: 'Plan',
+          dropDraft: seen.version,
+        }),
+    };
+    await lockedAtEachStep(dropping);
+    await failingAtEachWrite(dropping);
+    // Killed part way, the page still goes, and its draft is never published.
+    for (const entries of await afterEachWrite(dropping)) {
+      const kinds = entries.map((entry) => entry.kind);
+      expect(kinds).toContain('delete');
+      if (!kinds.includes('page')) expect(kinds).toEqual(['delete']);
+    }
+  });
 });
