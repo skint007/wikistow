@@ -1,15 +1,23 @@
 import {
   changeName,
   goneKey,
+  lostWords,
   nothingLeft,
   publishTriedAgain,
   REFUSED_KEY,
   renameYours,
   stoppedAbove,
+  stoppedWhy,
+  type Lost,
   type queueOperations,
 } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
-import { changeRows as rowsOf, pageStopped, stoppedCount } from '../src/offline-changes.ts';
+import {
+  changeRows as rowsOf,
+  lostText,
+  pageStopped,
+  stoppedCount,
+} from '../src/offline-changes.ts';
 import { wordsFor } from '../src/words.ts';
 
 type Entry = queueOperations.QueueEntry;
@@ -18,11 +26,13 @@ const words = wordsFor('en');
 const rules = {
   changeName,
   goneKey,
+  lostWords,
   nothingLeft,
   publishTriedAgain,
   REFUSED_KEY,
   renameYours,
   stoppedAbove,
+  stoppedWhy,
 };
 const changeRows = (shownIn: typeof words, entries: Entry[]) => rowsOf(rules, shownIn, entries);
 const GONE = { kind: 'gone' } as const;
@@ -113,6 +123,38 @@ describe('changeRows', () => {
       stopped: true,
       choices: ['tryAgain', 'discard'],
     });
+  });
+
+  it('offers a folder made here inside itself Move to…, in this language, not Try again (#1547)', () => {
+    // The queue's own reason, in English, as it keeps it.
+    const message =
+      'This folder and one in it were moved into each other on this device, so neither can be sent. Move this one to another folder.';
+    const entries = [folder('f1', 'f2', { kind: 'refused', message }), folder('f2', 'f1')];
+    expect(row(entries, 'f1')).toMatchObject({
+      said: words.offlineChanges.whyInLoop,
+      choices: ['moveOut', 'discard'],
+    });
+    expect(row(entries, 'f2').waitsFor).toContain('Folder f1');
+    const german = wordsFor('de');
+    const [first] = changeRows(german, entries);
+    expect(first?.said).toBe(german.offlineChanges.whyInLoop);
+    expect(german.offlineChanges.whyInLoop).not.toBe(words.offlineChanges.whyInLoop);
+  });
+
+  it('says in this language that a folder’s delete stopped for what is still in it (#1535)', () => {
+    const message =
+      'This folder wasn’t deleted: something you moved out of it is still inside, as that move didn’t go. Move it out again, then try again, or delete the folder again to delete it with what is inside.';
+    const entries = [other('delete', { kind: 'refused', message })];
+    expect(row(entries, 'delete-1')).toMatchObject({
+      said: words.offlineChanges.whyStillInside,
+      choices: ['tryAgain', 'discard'],
+    });
+    const german = wordsFor('de');
+    expect(changeRows(german, entries)[0]?.said).toBe(german.offlineChanges.whyStillInside);
+    const may =
+      'This folder wasn’t deleted: something you moved offline didn’t go, and may still be inside. Look inside first: Try again deletes the folder with what is inside.';
+    const dismissed = [other('delete', { kind: 'refused', message: may })];
+    expect(row(dismissed, 'delete-1').said).toBe(words.offlineChanges.whyMayBeInside);
   });
 
   it('says what waits behind a stopped folder', () => {
@@ -235,5 +277,28 @@ describe('what waits for the person to choose (#1728)', () => {
     expect(pageStopped([moved, text])).toBe(text);
     expect(pageStopped([page('p1'), moved])).toBe(moved);
     expect(pageStopped([page('p1'), other('publish', REFUSED)])).toBeNull();
+  });
+});
+
+describe('what this phone went on without (#1613)', () => {
+  // Without the marks that keep a name's direction apart (`isolated`).
+  const said = (what: Lost['what']) =>
+    lostText(rules, words, { item: 'x', at: 1, what }).replaceAll(/[\u2066-\u2069]/g, '');
+
+  it('says as much as the phone can tell', () => {
+    expect(said({ kind: 'change', change: { kind: 'page', name: 'Lisbon' } })).toBe(
+      'What you wrote offline in “Lisbon”.',
+    );
+    expect(said({ kind: 'change', change: { kind: 'move', name: '' } })).toContain(
+      'Moving “Untitled”',
+    );
+    expect(said({ kind: 'change', change: { kind: 'move', name: null } })).toContain(
+      'Moving a page or folder.',
+    );
+    expect(said({ kind: 'change', change: null })).toContain('can’t tell which page or folder');
+    expect(said({ kind: 'file', name: 'map.png', page: 'Lisbon' })).toBe(
+      'The file “map.png”, which you added offline to “Lisbon”.',
+    );
+    expect(said({ kind: 'pages' })).toContain('The pages kept for offline use');
   });
 });

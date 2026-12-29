@@ -297,6 +297,30 @@ describe('withQueued and a waiting move that would loop', () => {
     expect(placesOf(shown)).toEqual({ a: 'b', b: 'c', c: null, 'in-a': 'a' });
   });
 
+  it('leaves out a folder deleted here with what is in it, and shows both once that stopped (#1535)', () => {
+    const loaded = treeOf(named('a', null), named('b', 'a'), named('c', null));
+    const remove = (failure: unknown) =>
+      ({
+        kind: 'delete',
+        id: FolderId.parse('a'),
+        node: 'folder',
+        spaceId,
+        name: 'a',
+        failure,
+        at: 1,
+      }) as queueOperations.QueueEntry;
+    expect(placesOf(queueOperations.withQueued(loaded, spaceId, [remove(null)]))).toEqual({
+      c: null,
+    });
+    const stopped = remove({ kind: 'refused', message: 'Still in it' });
+    expect(placesOf(queueOperations.withQueued(loaded, spaceId, [stopped]))).toEqual({
+      a: null,
+      b: 'a',
+      c: null,
+      'in-a': 'a',
+    });
+  });
+
   it('keeps the server’s place for a folder made offline that the server has already', () => {
     // Made in `b`, its answer lost, then someone moved it to the top, and `b` into it.
     const made = {

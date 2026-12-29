@@ -986,21 +986,53 @@ describe('the page writer', () => {
     expect(await queue.held([ref])).toEqual([ref]);
   });
 
-  it('goes behind a move queued as its changes were dropped, and goes though it can’t read again (#1600)', async () => {
+  it('drops a page’s changes as its delete waits, or keeps both as they were, whichever read or write fails (#1617)', async () => {
+    for (const connection of ['offline', 'online'] as const) {
+      let failed = 0;
+      for (let step = 1; ; step += 1) {
+        const { writer, queue, calls, kept } = await writerOn(connection);
+        const { page, basedOn, payload } = pageOnServer();
+        const { spaceId, pageId } = page;
+        await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+        await queue.publish({ page, title: 'Lisbon', draftHead: basedOn });
+        const was = await queue.entries();
+        // The device's storage fails once.
+        let steps = 0;
+        const { queue: items } = kept.store;
+        const real = { ...items };
+        for (const call of ['read', 'write', 'remove'] as const) {
+          const run = items[call].bind(items) as (...args: unknown[]) => Promise<unknown>;
+          Object.assign(items, {
+            [call]: async (...args: unknown[]) => {
+              if (++steps === step) throw new Error('EBUSY');
+              return run(...args);
+            },
+          });
+        }
+        const deleting = { spaceId, nodeId: pageId, node: 'page', name: '' } as const;
+        const outcome = await writer.deleteNode({ ...deleting, dropChanges: true }).then(
+          (deleted) => deleted,
+          () => 'failed' as const,
+        );
+        if (steps < step) break;
+        Object.assign(items, real);
+        const left = await queue.entries();
+        // It says it went only if it did; nothing goes to the server by itself.
+        if (outcome === 'failed') expect(left, `${connection}, step ${step}`).toEqual(was);
+        else expect(left.map((entry) => entry.kind)).toEqual(['delete']);
+        expect(calls()).toEqual([]);
+        if (outcome === 'failed') failed += 1;
+      }
+      expect(failed).toBeGreaterThan(2);
+    }
+  });
+
+  it('goes behind a move queued as its changes were dropped (#1600)', async () => {
     const { writer, queue, calls, kept } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();
     const { spaceId, pageId } = page;
-    const deleting = {
-      spaceId,
-      nodeId: pageId,
-      node: 'page',
-      name: '',
-      dropChanges: true,
-    } as const;
-    const type = () => queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
-
-    // Another tab's move, whose turn comes just before the discard's.
-    await type();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    // Another tab's move, whose turn comes just before the delete's.
     const turn = kept.store.queueExclusive.bind(kept.store);
     Object.assign(kept.store, {
       queueExclusive: async (work: () => Promise<unknown>) => {
@@ -1009,25 +1041,33 @@ describe('the page writer', () => {
         return turn(work);
       },
     });
-    expect(await writer.deleteNode(deleting)).toBe('waiting');
+    const deleting = { spaceId, nodeId: pageId, node: 'page', name: '' } as const;
+    expect(await writer.deleteNode({ ...deleting, dropChanges: true })).toBe('waiting');
     expect(calls()).toEqual([]);
     expect((await queue.waitingNow(pageId)).map((entry) => entry.kind)).toEqual(['move', 'delete']);
+  });
 
-    // Reads fail once the draft is gone: the page isn't left without it.
-    for (const entry of await queue.entries()) await queue.discard(entry);
-    await type();
-    const { store } = kept;
-    const read = store.queue.read.bind(store.queue);
-    const remove = store.queue.remove.bind(store.queue);
-    store.queue.remove = async (names) => {
-      await remove(names);
-      store.queue.read = async () => {
-        throw new Error('EBUSY');
-      };
-    };
-    expect(await writer.deleteNode(deleting)).toBe('trashed');
-    store.queue.read = read;
-    expect(await queue.waitingNow(pageId)).toEqual([]);
+  it('sends what another tab typed as the page was deleted, never drops it unseen (#1617)', async () => {
+    const { writer, queue, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const { spaceId, pageId } = page;
+    const save = { page, basedOn, region: null };
+    const seen = await queue.saveDraft({ ...save, payload, seen: null });
+    const typed = { ...payload, markdown: 'Typed in another tab' };
+    const turn = kept.store.queueExclusive.bind(kept.store);
+    Object.assign(kept.store, {
+      queueExclusive: async (work: () => Promise<unknown>) => {
+        Object.assign(kept.store, { queueExclusive: turn });
+        await queue.saveDraft({ ...save, payload: typed, seen });
+        return turn(work);
+      },
+    });
+    const deleting = { spaceId, nodeId: pageId, node: 'page', name: '' } as const;
+    expect(await writer.deleteNode({ ...deleting, dropChanges: true })).toBe('waiting');
+    // The draft first, then the page with it, to the trash.
+    const left = await queue.waitingNow(pageId);
+    expect(left.map((entry) => entry.kind)).toEqual(['page', 'delete']);
+    expect(left[0]).toMatchObject({ payload: { markdown: 'Typed in another tab' } });
   });
 
   it('puts no page in the trash, nor drops its changes, while what waits can’t be read (#1600)', async () => {
@@ -1047,8 +1087,9 @@ describe('the page writer', () => {
     kept.store.queue.read = read;
     expect(calls()).toEqual([]);
     expect(await queue.waiting(page.pageId)).toHaveLength(1);
-    // Its changes dropped, nothing waits, and it goes at once.
-    expect(await writer.deleteNode({ ...deleted, dropChanges: true })).toBe('trashed');
+    // Its changes dropped, only its delete waits.
+    expect(await writer.deleteNode({ ...deleted, dropChanges: true })).toBe('waiting');
+    expect((await queue.waitingNow(page.pageId)).map((entry) => entry.kind)).toEqual(['delete']);
   });
 
   it('sends a folder’s delete behind a move waiting in its space, online too (#1306)', async () => {

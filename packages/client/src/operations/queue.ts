@@ -34,8 +34,17 @@ import {
   type KeptStore,
   type Sender,
 } from '../kept-store.ts';
+import {
+  dismissLost,
+  foundAgain,
+  noteLost,
+  readLost,
+  sealLostAgain,
+  type Lost,
+} from '../kept-lost.ts';
 import { sealRecentAgain } from '../kept-recent.ts';
 import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
+import { UnreadCount } from '../kept-unread.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -527,14 +536,14 @@ export async function queuedChanges(store: Pick<KeptStore, 'queue'>): Promise<nu
     .length;
 }
 
-// The files an entry names, by hash: a draft's, and the one being sent.
-const filesOf = (entry: QueueEntry): string[] =>
-  (entry.kind === 'page'
+// The files an entry names: a draft's, and the one being sent.
+const refsOf = (entry: QueueEntry): AttachmentRef[] =>
+  entry.kind === 'page'
     ? [...entry.payload.attachments, ...(entry.sending?.payload.attachments ?? [])]
     : entry.kind === 'publish' && entry.draft
       ? entry.draft.payload.attachments
-      : []
-  ).map((ref) => ref.blobHash);
+      : [];
+const filesOf = (entry: QueueEntry): string[] => refsOf(entry).map((ref) => ref.blobHash);
 
 // The name a queued change of `kind` for `id` is kept under, by `sealer`.
 const entryNameOf = (sealer: Names, kind: string, id: string) =>
@@ -544,50 +553,85 @@ const blobNameOf = (sealer: Names, blobHash: string) =>
   BLOB + sealer.name(`queued blob ${blobHash}`);
 
 /** What `sealQueueAgain` says it couldn't read when the queue couldn't be listed. No item is named so. */
-const LISTING = 'queue';
+export const LISTING = 'queue';
+
+// The note of what couldn't be read of the queue (`UnreadCount`), beside it.
+const UNREAD = 'u';
+
+/** A page or folder this device knows of, for naming a change by its item's name (`lostChange`). */
+export type KnownNode = {
+  id: string;
+  node: 'page' | 'folder' | 'space';
+  spaceId: SpaceId;
+  /** Its title or name, empty for one untitled, or null if the device can't tell. */
+  name: () => Promise<string | null>;
+};
 
 /**
- * Seal the changes queued offline under `from`, one of the person's earlier
- * keys, again under `to`, their current key, with the files they name, and
+ * Seal the changes queued offline under `earlier`, the person's earlier
+ * keys, newest first, again under `to`, their current key, with the files they name, and
  * remove the old items (section 4.6, **Opening with earlier keys**), so a
  * rotation drops nothing typed offline. Only from within `queueExclusive`.
  * Everything is read first: a read that fails throws and moves nothing, for
  * the next session to try again, so no change moves without one it goes with (a
- * Publish without its draft). An item that doesn't open under `from` is
- * left as it is. With nothing to move, what couldn't be read is left too, and
- * named in the answer, as it may be a change under `from`; with `strict`, so
- * is a queue that couldn't be listed, which the desktop app's `list` answers
- * as an empty one (#1596). Each change it reads that was sealed with wiped
+ * Publish without its draft). An item that doesn't open under any of them is
+ * left as it is. With nothing to move, a change that couldn't be read is left too, and
+ * named in the answer; with `strict`, it throws as well, and a queue that
+ * couldn't be listed is named so, which the desktop app's `list` answers
+ * as an empty one (#1596).
+ *
+ * What can't be read for good (`UnreadCount`), a change, a file or what is
+ * kept beside a change, is given up instead (#1613): the changes move
+ * without it, and it goes, as left there it would hold up every send. In
+ * this order, so a run cut short anywhere ends with the next one:
+ * - what is lost is kept for the person to see (`noteLost`);
+ * - each folder's delete that a change given up may have moved something
+ *   out of stops (`MAY_HOLD_LOST`), those under `to` first, before any
+ *   other change moves;
+ * - it is removed last.
+ *
+ * `now` is the server's time, by which that is counted. `kept` lists the pages and folders kept here, to tell what a
+ * change given up was for. Each change read that was sealed with wiped
  * keys (`wiped`) is noted in `found`, for `bringBackWiped`: looking for them
  * so reads nothing more.
  */
 export async function sealQueueAgain(
   store: KeptStore,
   {
-    from,
+    earlier,
     to,
     strict,
     wiped,
     found,
+    kept,
+    now,
   }: {
-    from: KeptSealer;
+    earlier: readonly KeptSealer[];
     to: KeptSealer;
     strict: boolean;
     wiped: Pick<KeptSealer, 'open'>;
     found: Set<string>;
+    kept: () => Promise<readonly KnownNode[]>;
+    now: number | null;
   },
 ): Promise<string[]> {
   const items = strict ? await listOrFail(store.queue).catch(() => null) : await store.queue.list();
   if (!items) return [LISTING];
   const names = items.map((item) => item.name);
   const listed = new Set(names);
-  // The account's settings waiting, apart from the changes: left under the
-  // earlier key if that fails, for the next unlock.
-  await sealSettingsAgain(store, { from, to }, listed).catch(() => {});
-  // So are the pages opened here lately.
-  await sealRecentAgain(store, { from, to }, listed).catch(() => {});
+  for (const from of earlier) {
+    // The account's settings waiting, apart from the changes: left under the
+    // earlier key if that fails, for the next unlock.
+    await sealSettingsAgain(store, { from, to }, listed).catch(() => {});
+    // So are the pages opened here lately, and what was lost and not dismissed.
+    await sealRecentAgain(store, { from, to }, listed).catch(() => {});
+    await sealLostAgain(store, { from, to }, listed).catch(() => {});
+  }
+  // Before anything it counts is read.
+  const count = await UnreadCount.take(store.queue, to, 'unread', { listed, prefix: UNREAD });
   type Moving = {
     name: string;
+    from: KeptSealer;
     plaintext: Uint8Array;
     /** As this app reads it, or null if it doesn't. */
     entry: QueueEntry | null;
@@ -599,22 +643,39 @@ export async function sealQueueAgain(
     made: { old: string; renamed: string; kept: MadeIn } | null;
   };
   const moving: Moving[] = [];
+  // The changes under `to` already.
+  const there: QueueEntry[] = [];
   // Each file's old name, with what it opened to, read once however many changes name it.
   const files = new Map<string, { opened: Uint8Array; renamed: string }>();
-  // A change that can't be read may be one under `from`.
-  let unread: unknown = null;
-  const left: string[] = [];
+  // What couldn't be read, by name, with what is lost where it is given up:
+  // a change that can't be read may be one under any key, and what is kept
+  // beside a change is nothing the person knows of.
+  const unread = new Map<string, 'change' | Extract<Lost['what'], { kind: 'file' }> | null>();
+  let failed: unknown = null;
+  // An item listed that reads as missing failed too, as the desktop app's
+  // files read every failure as nothing. One not listed is read all the same
+  // but for a change, as a listing can miss a file it couldn't look at.
+  const readNow = (name: string) =>
+    listed.has(name) ? readListed(store.queue, name) : store.queue.read(name);
+  const look = async (name: string, lost: 'change' | Lost['what'] | null) => {
+    try {
+      return await readNow(name);
+    } catch (error) {
+      failed = error;
+      unread.set(name, lost === null || lost === 'change' || lost.kind === 'file' ? lost : null);
+      return undefined;
+    }
+  };
   for (const name of names.filter((n) => n.startsWith(ENTRY))) {
-    // An item listed that reads as missing failed too, as the desktop app's
-    // files read every failure as nothing.
-    const sealed = await readListed(store.queue, name).catch((error: unknown) => {
-      unread = error;
-      left.push(name);
-      return null;
-    });
-    const plaintext = sealed && from.open(name, sealed);
-    if (!plaintext) {
-      if (sealed && wiped.open(name, sealed)) found.add(name);
+    const sealed = await look(name, 'change');
+    if (!sealed) continue;
+    const from = earlier.find((key) => key.open(name, sealed) !== null);
+    const plaintext = from?.open(name, sealed);
+    if (!from || !plaintext) {
+      const opened = to.open(name, sealed);
+      const entry = opened && parsedEntry(opened);
+      if (entry) there.push(entry);
+      if (!opened && wiped.open(name, sealed)) found.add(name);
       continue;
     }
     let json: unknown;
@@ -628,37 +689,41 @@ export async function sealQueueAgain(
     if (typeof kind !== 'string' || typeof id !== 'string') continue;
     const parsed = QueueEntryJson.safeParse(json);
     const named: string[] = [];
-    for (const blobHash of parsed.success ? filesOf(parsed.data) : []) {
-      const old = blobNameOf(from, blobHash);
+    for (const ref of parsed.success ? refsOf(parsed.data) : []) {
+      const old = blobNameOf(from, ref.blobHash);
       if (files.has(old)) {
         named.push(old);
         continue;
       }
-      // Read even when the listing left it out, as a listing can miss a file
-      // it couldn't look at; one listed that reads as nothing failed.
-      const blob = listed.has(old)
-        ? await readListed(store.queue, old)
-        : await store.queue.read(old);
-      if (blob === null) continue;
+      if (unread.has(old)) continue;
+      const page = parsed.success ? nameIn(parsed.data) : '';
+      const blob = await look(old, { kind: 'file', name: ref.name, page });
+      // Copied under `to` already, by a run that stopped before its change moved: nothing is lost.
+      const copy = blob === undefined && blobNameOf(to, ref.blobHash);
+      if (copy && listed.has(copy)) {
+        const there = await store.queue.read(copy).catch(() => null);
+        if (there && to.open(copy, there)) {
+          unread.delete(old);
+          named.push(old);
+        }
+      }
+      if (!blob) continue;
       named.push(old);
       // One that doesn't open is damaged: the change moves without it.
-      const opened = blob && from.open(old, blob);
-      if (opened) files.set(old, { opened, renamed: blobNameOf(to, blobHash) });
+      const opened = from.open(old, blob);
+      if (opened) files.set(old, { opened, renamed: blobNameOf(to, ref.blobHash) });
     }
     let doubt: Moving['doubt'] = null;
     const doubtName = inDoubtNameOf(from, id);
     if (kind === 'page' && listed.has(doubtName)) {
-      const sealedDoubt = await readListed(store.queue, doubtName).catch((error: unknown) => {
-        unread = error;
-        return null;
-      });
+      const sealedDoubt = await look(doubtName, null);
       const live = parsed.success && parsed.data.kind === 'page' ? parsed.data.live : null;
-      // One that doesn't open or parse is damaged: the entry's own base stays marked.
+      // One that doesn't open or parse is damaged, or is given up: the entry's own base stays marked.
       const opened = sealedDoubt && from.open(doubtName, sealedDoubt);
       const kept =
         opened && doubtBases(opened)
           ? opened
-          : sealedDoubt && live
+          : live
             ? utf8(JSON.stringify({ bases: [markOf(live)] }))
             : null;
       if (kept) doubt = { old: doubtName, renamed: inDoubtNameOf(to, id), plaintext: kept };
@@ -666,38 +731,83 @@ export async function sealQueueAgain(
     // The region a page made offline was made in goes too, or under `to`
     // the page would count as one with none kept, and its files' save
     // follow it wherever it moved (#1221). Read even when the listing left
-    // it out, as for a file. One that doesn't open or parse, as damaged,
-    // goes as none known for the entry, never as none kept (#1170).
+    // it out, as for a file. One that doesn't open or parse, as damaged, or
+    // is given up, goes as none known for the entry, never as none kept (#1170).
     let made: Moving['made'] = null;
     const madeName = madeInNameOf(from, id);
     const entryAt = Reflect.get(json as object, 'at');
     if (kind === 'page' && typeof entryAt === 'number') {
-      const sealedMade = listed.has(madeName)
-        ? await readListed(store.queue, madeName)
-        : await store.queue.read(madeName);
+      const sealedMade = await look(madeName, null);
       if (sealedMade !== null) {
-        const opened = from.open(madeName, sealedMade);
-        const kept = (opened && madeInOf(opened)) ?? { at: entryAt, region: null };
+        const opened = sealedMade && from.open(madeName, sealedMade);
+        const kept = (opened && madeInOf(opened)) || { at: entryAt, region: null };
         made = { old: madeName, renamed: madeInNameOf(to, id), kept };
       }
     }
     const entry = parsed.success ? parsed.data : null;
     const renamed = entryNameOf(to, kind, id);
-    moving.push({ name, plaintext, entry, renamed, files: named, doubt, made });
+    moving.push({ name, from, plaintext, entry, renamed, files: named, doubt, made });
   }
-  // With changes to move and one that couldn't be read, the run stops, and
-  // the session keeps nothing there (`sealKeptAgain`), so no change moves
-  // without one it goes with, and none is hidden. With nothing to move, the
-  // caller decides what an unreadable change stops.
-  if (unread !== null && moving.length > 0) throw unread;
+  // The newest key's changes first: of two for the same item, its own stays.
+  moving.sort((a, b) => earlier.indexOf(a.from) - earlier.indexOf(b.from));
+  // The changes given up that may have moved something out of a folder: null for one nothing tells what it was.
+  const lostMoves: (LostChange | null)[] = [];
+  const stopsFor = (entry: QueueEntry | null) =>
+    entry?.kind === 'delete' &&
+    entry.node === 'folder' &&
+    entry.failure?.kind !== 'gone' &&
+    lostMoves.some((move) => !move || (move.spaceId === entry.spaceId && move.id !== entry.id));
+  // What goes in the end: all that couldn't be read, but for what a change moved here takes the place of.
+  const gone = new Set<string>();
+  // What an earlier run gave up, cut short before it went.
+  const read = [...moving.flatMap(({ name, files: named }) => [name, ...named])];
+  await foundAgain(store, to, read, listed).catch(() => {});
+  if (unread.size > 0) {
+    const forGood = await count.raise([...unread.keys()], { now, reads: readNow });
+    // With changes to move and something that couldn't be read, the run stops, and
+    // the session keeps nothing there (`sealKeptAgain`), so no change moves
+    // without one it goes with, and none is hidden. So it does while the
+    // pages would move without a change that may be based on one (`strict`).
+    // Else the session opens, which ends the count (`#uncount`).
+    if (!forGood && (strict || moving.length > 0)) throw failed;
+    if (!forGood || now === null) return [...unread.keys()];
+    const known = [
+      ...[...moving.flatMap(({ entry }) => entry ?? []), ...there].flatMap(knownFrom),
+      // Any that can't be read now only leaves a change without a name.
+      ...(await kept().catch(() => [])),
+    ];
+    const lost: Lost[] = [];
+    for (const [item, what] of unread) {
+      gone.add(item);
+      if (what === null) continue;
+      if (what !== 'change') {
+        lost.push({ item, at: now, what });
+        continue;
+      }
+      const change = lostChange(item, known, [to, ...earlier]);
+      const name = change && (await change.name());
+      const told = change && { kind: change.kind, name };
+      lost.push({ item, at: now, what: { kind: 'change', change: told } });
+      if (!change || change.kind === 'move') lostMoves.push(change);
+    }
+    await noteLost(store, to, lost);
+    for (const entry of there.filter(stopsFor)) {
+      const name = entryNameOf(to, entry.kind, entry.id);
+      const stopped = utf8(JSON.stringify({ ...entry, failure: MAY_HOLD_LOST }));
+      await store.queue.write(name, to.seal(name, stopped));
+    }
+  }
   const moved = new Set<string>();
-  for (const { name, plaintext, entry, renamed, files: named, doubt, made } of moving) {
+  for (const { name, from, entry, renamed, files: named, doubt, made, ...as } of moving) {
+    const plaintext = stopsFor(entry)
+      ? utf8(JSON.stringify({ ...entry, failure: MAY_HOLD_LOST }))
+      : as.plaintext;
     // Under `to` before its entry, so the entry never moves without it,
     // with the bases one there already marks, as one an interrupted run
     // copied, or a session under `to` wrote, so none is lost.
     if (doubt) {
-      const there = listed.has(doubt.renamed) ? await readListed(store.queue, doubt.renamed) : null;
-      const opened = there && to.open(doubt.renamed, there);
+      const under = listed.has(doubt.renamed) ? await readListed(store.queue, doubt.renamed) : null;
+      const opened = under && to.open(doubt.renamed, under);
       const marks = [
         ...((opened && doubtBases(opened)) ?? []),
         ...(doubtBases(doubt.plaintext) ?? []),
@@ -705,8 +815,10 @@ export async function sealQueueAgain(
       const union = marks.filter((mark, at) => marks.findIndex((m) => sameMark(m, mark)) === at);
       const merged = utf8(JSON.stringify({ bases: union }));
       await store.queue.write(doubt.renamed, to.seal(doubt.renamed, merged));
+      listed.add(doubt.renamed);
     }
-    if (listed.has(renamed)) {
+    // One there that is given up says nothing: this one goes in its place.
+    if (listed.has(renamed) && !gone.has(renamed)) {
       // The same change, copied by a run that stopped before removing it:
       // the old copy goes. A different one, queued under the current key
       // meanwhile, is newer: it stays, and so does this one, as it was.
@@ -720,14 +832,31 @@ export async function sealQueueAgain(
         copy !== null &&
         (sameBytes(copy, plaintext) ||
           (copied !== null && entry !== null && isLater(entry, copied)));
-      if (opened && sameBytes(opened, plaintext)) {
+      // A delete an interrupted run copied may have been stopped since (`MAY_HOLD_LOST`).
+      const now = opened && entry?.kind === 'delete' ? parsedEntry(opened) : null;
+      const same =
+        opened && (sameBytes(opened, plaintext) || (now && entry && isLater(now, entry)));
+      if (same) {
         // Its region too, with one kept under `to` since: a session there,
-        // or a tab still under `from`, may each have kept another for it.
+        // or a tab still under an earlier key, may each have kept another for it.
         if (made) await keepMadeInAgain(store, to, made, { merge: true });
         // With its entry, so a run that stops leaves neither behind.
         await store.queue.remove(made ? [name, made.old] : [name]);
         for (const old of named) moved.add(old);
         if (doubt) moved.add(doubt.old);
+      }
+      if (!same && !replaces) {
+        // It stays under its own key, a delete stopped too, and so does what is given up beside it,
+        // as none known (#1170) and as in doubt: missing, they would count as none kept.
+        if (stopsFor(entry)) await store.queue.write(name, from.seal(name, plaintext));
+        for (const beside of [
+          made && { name: made.old, plaintext: utf8(JSON.stringify(made.kept)) },
+          doubt && { name: doubt.old, plaintext: doubt.plaintext },
+        ]) {
+          if (!beside || !gone.has(beside.name)) continue;
+          await store.queue.write(beside.name, from.seal(beside.name, beside.plaintext));
+          gone.delete(beside.name);
+        }
       }
       if (!replaces) continue;
     }
@@ -740,48 +869,124 @@ export async function sealQueueAgain(
     }
     // Under `to` before its entry, so the entry never moves without it.
     // With the entry not there yet, no session under `to` has kept a region
-    // for it: one there is an interrupted run's copy, and what `from` holds
+    // for it: one there is an interrupted run's copy, and what the earlier key holds
     // now is as new or newer.
     if (made) await keepMadeInAgain(store, to, made, { merge: false });
     await store.queue.write(renamed, to.seal(renamed, plaintext));
+    listed.add(renamed);
+    gone.delete(renamed);
     // Each change goes from the old key as soon as it is copied, so a run
     // that stops leaves at most this one under both, its region with it.
     await store.queue.remove(made ? [name, made.old] : [name]);
     if (doubt) moved.add(doubt.old);
   }
   if (moved.size > 0) await store.queue.remove([...moved]);
-  // Files held for what outlives a session (`hold`), which no change names
-  // yet, move too, so the session under `to` can send them. Best effort:
-  // one that doesn't move stays under `from`, where its hold keeps it.
-  const heldMoved: string[] = [];
-  for (const held of heldFiles.values()) {
-    for (const blobHash of held.hashes) {
-      const old = blobNameOf(from, blobHash);
-      if (!listed.has(old) || moved.has(old)) continue;
-      // Its name now, kept from reclaim should the move fail.
-      held.names.add(old);
-      try {
-        const opened = from.open(old, await readListed(store.queue, old));
-        if (!opened) continue;
-        const renamed = blobNameOf(to, blobHash);
-        await store.queue.write(renamed, to.seal(renamed, opened));
-        held.names.add(renamed);
-        heldMoved.push(old);
-      } catch {
-        // Left as it was.
+  if (unread.size > 0) {
+    // Nothing goes by them any more.
+    await store.queue.remove([...gone]);
+    await count.forget();
+  }
+  for (const from of earlier) {
+    // Files held for what outlives a session (`hold`), which no change names
+    // yet, move too, so the session under `to` can send them. Best effort:
+    // one that doesn't move stays under `from`, where its hold keeps it.
+    const heldMoved: string[] = [];
+    for (const held of heldFiles.values()) {
+      for (const blobHash of held.hashes) {
+        const old = blobNameOf(from, blobHash);
+        if (!listed.has(old) || moved.has(old)) continue;
+        // Its name now, kept from reclaim should the move fail.
+        held.names.add(old);
+        try {
+          const opened = from.open(old, await readListed(store.queue, old));
+          if (!opened) continue;
+          const renamed = blobNameOf(to, blobHash);
+          await store.queue.write(renamed, to.seal(renamed, opened));
+          held.names.add(renamed);
+          heldMoved.push(old);
+        } catch {
+          // Left as it was.
+        }
       }
     }
+    if (heldMoved.length > 0) await store.queue.remove(heldMoved).catch(() => {});
+    // The earlier key's reclaim marks go, as best effort: under `to`, each
+    // loose file is seen afresh.
+    const oldMarks = loosesName(from);
+    if (listed.has(oldMarks)) await store.queue.remove([oldMarks]).catch(() => {});
+    // So does its send-later deadline: under `to`, a send finds the limit afresh.
+    const oldLater = laterName(from);
+    if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
   }
-  if (heldMoved.length > 0) await store.queue.remove(heldMoved).catch(() => {});
-  // The earlier key's reclaim marks go, as best effort: under `to`, each
-  // loose file is seen afresh.
-  const oldMarks = loosesName(from);
-  if (listed.has(oldMarks)) await store.queue.remove([oldMarks]).catch(() => {});
-  // So does its send-later deadline: under `to`, a send finds the limit afresh.
-  const oldLater = laterName(from);
-  if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
-  return left;
+  return [];
 }
+
+type LostChange = Pick<KnownNode, 'id' | 'spaceId' | 'name'> & { kind: QueueEntry['kind'] };
+
+/**
+ * Which change `item`, one that can't be read, was: its name is worked out
+ * from its kind and what it is for (`entryNameOf`), so it is told by those
+ * `known` here. Null for one of a page or folder nothing here knows.
+ */
+function lostChange(
+  item: string,
+  known: readonly KnownNode[],
+  sealers: readonly Names[],
+): LostChange | null {
+  const nodes = Map.groupBy(known, ({ id }) => id);
+  for (const by of sealers) {
+    for (const [id, all] of nodes) {
+      const own = item === entryNameOf(by, 'page', id);
+      const changed = CHANGE_KINDS.find((kind) => item === entryNameOf(by, kind, id));
+      const [first] = all;
+      if (!first || (!own && !changed)) continue;
+      const name = async () => {
+        for (const each of all) {
+          const found = await each.name();
+          if (found !== null) return found;
+        }
+        return null;
+      };
+      const kind = changed ?? (first.node === 'page' ? 'page' : 'folder');
+      return { id, spaceId: first.spaceId, kind, name };
+    }
+  }
+  return null;
+}
+
+// What `entry` says of its page, folder or space, and of the folder it goes in.
+function knownFrom(entry: QueueEntry): KnownNode[] {
+  const { id, spaceId } = entry;
+  const node =
+    entry.kind === 'delete' || entry.kind === 'move'
+      ? entry.node
+      : entry.kind === 'page' || entry.kind === 'publish'
+        ? 'page'
+        : entry.kind === 'order' && entry.parentId === null
+          ? 'space'
+          : 'folder';
+  const above = listedIn(entry);
+  return [
+    { id, node, spaceId, name: async () => nameIn(entry) },
+    ...(above ? [{ id: above, node: 'folder' as const, spaceId, name: async () => null }] : []),
+  ];
+}
+
+// What `entry` calls its page, folder or space.
+const nameIn = (entry: QueueEntry): string => {
+  switch (entry.kind) {
+    case 'page':
+      return entry.payload.title;
+    case 'folder':
+      return entry.metadata.name;
+    case 'rename':
+      return renamedMetadata(entry).name;
+    case 'publish':
+      return entry.title;
+    default:
+      return entry.name;
+  }
+};
 
 /**
  * Bring back the changes `found` (`sealQueueAgain`) that an app from before
@@ -1176,6 +1381,14 @@ export class DropsForGood extends Error {
   constructor() {
     super('This was made on this device and isn’t sent yet, so deleting it can’t be undone');
     this.name = 'DropsForGood';
+  }
+}
+
+/** A move that would put a folder made offline inside itself (#1547). Nothing moved. */
+export class InsideItself extends Error {
+  constructor() {
+    super('It can’t go inside itself, so nothing moved');
+    this.name = 'InsideItself';
   }
 }
 
@@ -1574,6 +1787,17 @@ export class OfflineQueue {
     return this.#last;
   }
 
+  // As `#at`, and later than every entry here, whatever the device's clock was
+  // set to since they were made: which came first, a folder's delete or a
+  // move's stop, says whether the delete goes (`mayKeep`, #1535). An entry
+  // that can't be read for now doesn't count. Only from within `queueExclusive`.
+  async #atAfterAll() {
+    for (const { at } of await this.#entries({ lenient: true })) {
+      this.#last = Math.max(this.#last, at);
+    }
+    return this.#at();
+  }
+
   // The entry under `name`, or null if there's none, or it can't be opened
   // or parsed, as one sealed under another key: that counts as none for
   // good. A read that fails for now throws (`QueueReadFailed`), so nothing
@@ -1690,6 +1914,21 @@ export class OfflineQueue {
     }
   }
 
+  // This session reads the queue, so what a run counted as not to be read
+  // (`sealQueueAgain`) counts from the start again: it may read any of it,
+  // now or later, or write it anew. `names` is what the queue holds. A note
+  // under another key goes as well, as for a tab still under the earlier one.
+  async #uncount(names: readonly string[]) {
+    const notes = names.filter((name) => name.startsWith(UNREAD));
+    if (notes.length === 0) return;
+    const { queue } = this.#store;
+    const at = { listed: new Set(names), prefix: UNREAD };
+    await UnreadCount.take(queue, this.#sealer, 'unread', at).catch(() => {});
+    const own = ['unread', 'unread void'].map((what) => UNREAD + this.#sealer.name(what));
+    const others = notes.filter((name) => !own.includes(name));
+    if (others.length > 0) await queue.remove(others).catch(() => {});
+  }
+
   // Every entry, in the order made. One that can't be read for now fails
   // the lot (`QueueReadFailed`), unless `lenient`. `listed`: what the queue
   // holds, for a caller that must know it could be listed (`#listNow`).
@@ -1697,13 +1936,26 @@ export class OfflineQueue {
     lenient = false,
     listed,
   }: { lenient?: boolean; listed?: KeptItem[] } = {}): Promise<QueueEntry[]> {
-    const names = (listed ?? (await this.#store.queue.list()))
-      .map((item) => item.name)
-      .filter((name) => name.startsWith(ENTRY));
+    const all = (listed ?? (await this.#store.queue.list())).map((item) => item.name);
+    await this.#uncount(all);
+    const names = all.filter((name) => name.startsWith(ENTRY));
     const entries = await Promise.all(
       names.map((name) => (lenient ? orNone(this.#read(name)) : this.#read(name))),
     );
     return entries.filter((entry) => entry !== null).sort((a, b) => a.at - b.at);
+  }
+
+  /** What this device went on without, as it couldn't be read for good, until dismissed (#1613). */
+  async lostItems(): Promise<Lost[]> {
+    return readLost(this.#store, this.#sealer);
+  }
+
+  /** The person saw `lost`, as `lostItems` gave it. */
+  async dismissLost(lost: readonly Lost[]): Promise<void> {
+    await this.#store.queueExclusive(() => {
+      this.#writable();
+      return dismissLost(this.#store, this.#sealer, lost);
+    });
   }
 
   /**
@@ -2270,6 +2522,12 @@ export class OfflineQueue {
    * `mayDrop` false, one that would be dropped stays, and it fails
    * (`DropsForGood`): decided in the turn that drops it, as its creation
    * may be refused, and so never sent after all, just before (#1600).
+   * `dropDraft` is the version of the draft waiting for a page the server has
+   * that the person chose to drop: it goes with its publish in the same
+   * change as the delete is written, all or none (#1617). One saved into
+   * since, as in another tab, is sent first, and goes to the trash with the page.
+   * Pressed again on one whose delete waits or stopped, as on a folder shown
+   * again since, it is as one pressed now, and goes with what is in it (#1535).
    */
   async delete({
     spaceId,
@@ -2278,6 +2536,7 @@ export class OfflineQueue {
     name,
     tried = false,
     mayDrop = true,
+    dropDraft,
   }: {
     spaceId: SpaceId;
     id: PageId | FolderId;
@@ -2287,10 +2546,12 @@ export class OfflineQueue {
     tried?: boolean;
     /** Whether the person knows it goes for good, if it does. */
     mayDrop?: boolean;
+    /** The version of the page's draft waiting here that goes unsent. */
+    dropDraft?: number;
   }): Promise<'dropped' | 'waiting'> {
     // Every read comes before any write: one that fails for now
     // (`QueueReadFailed`) then leaves the queue as it was.
-    const { outcome, gone } = await this.#store.queueExclusive(async () => {
+    const { outcome, gone, draft } = await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
         if (!mayDrop) throw new DropsForGood();
@@ -2299,58 +2560,85 @@ export class OfflineQueue {
         const parents = new Map<string, FolderId | null>(
           entries.flatMap((entry) => (madeOffline(entry) ? [[entry.id, parentOf(entry)]] : [])),
         );
-        const inside = (at: string | null | undefined): boolean =>
-          at === id || (at != null && inside(parents.get(at)));
+        const inside = (at: string | null) => at !== null && foldersFrom(at, parents).has(id);
         const gone = entries.filter((entry) => madeOffline(entry) && inside(entry.id));
         // What was moved into it goes to the trash with it, as it would online.
-        // Not where the move stopped: it is still where the server has it.
+        // Not where the move stopped: it is still where the server has it. Nor
+        // a folder it is in itself, as two tabs can leave it: that move could
+        // never go, and only it is let go of (#1547).
+        const places = new Map<string, FolderId | null>([
+          ...parents,
+          ...entries.flatMap((entry) =>
+            entry.kind === 'move' && entry.failure === null
+              ? [[entry.id, entry.parentId] as const]
+              : [],
+          ),
+        ]);
+        const around = foldersFrom(id, places);
         const moved = entries.filter(
           (entry): entry is QueuedMove => entry.kind === 'move' && inside(entry.parentId),
         );
-        const trashed = new Set(
-          entries.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
+        const trashed = new Map(
+          entries.flatMap((entry) => (entry.kind === 'delete' ? [[entry.id, entry] as const] : [])),
         );
+        for (const { at } of entries) this.#last = Math.max(this.#last, at);
         // Each delete first, then the move it takes the place of: stopped
         // between them, what was moved in still goes to the trash (#1715).
         const deletes = moved
-          .filter((entry) => entry.failure === null && !trashed.has(entry.id))
+          .filter(
+            (entry) =>
+              entry.failure === null &&
+              // One whose own delete stopped was seen, and moved in.
+              trashed.get(entry.id)?.failure !== null &&
+              !around.has(entry.id),
+          )
           .map((entry): Step => {
             const { id, node, name } = entry;
             const at = this.#at();
             return {
               write: { kind: 'delete', id, node, spaceId, name, failure: null, at },
-              was: null,
+              was: trashed.get(id) ?? null,
             };
           });
-        await this.#together([...deletes, { remove: [...moved, ...gone] }]);
-        return { outcome: 'dropped' as const, gone };
+        const unsure = keptOnlyBy(moved, entries);
+        await this.#together([
+          ...unsure.map(lookFirst),
+          ...deletes,
+          { remove: [...moved, ...gone] },
+        ]);
+        return { outcome: 'dropped' as const, gone: [...gone, ...unsure], draft: null };
       }
       const waiting = await this.#keyed({ kind: 'delete', id });
       // A folder deleted isn't put in order first.
       const order = node === 'folder' ? await this.#keyed({ kind: 'order', id }) : null;
       // A page deleted isn't published first.
       const publish = node === 'page' ? await this.#keyed({ kind: 'publish', id }) : null;
-      const change = publish?.kind === 'publish' ? await this.#page(publish.id) : null;
+      const change = own?.kind === 'page' ? own : null;
+      const draft = change && !change.newPage && change.version === dropDraft ? change : null;
       const deleted: QueuedDelete = {
         kind: 'delete',
         id,
         node,
         spaceId,
         name,
-        ...(tried && { tried: true }),
+        ...((tried || (waiting?.kind === 'delete' && waiting.tried)) && { tried: true }),
         failure: null,
-        at: this.#at(),
+        at: await this.#atAfterAll(),
       };
-      const letGo = [order, publish].filter((entry) => entry !== null);
+      const letGo = [order, publish, draft].filter((entry) => entry !== null);
       await this.#together([
-        ...(waiting ? [] : [{ write: deleted, was: null }]),
-        ...(publish?.kind === 'publish' ? handOver(publish, change) : []),
+        // Its publish stops first: an app killed before the rest never
+        // publishes the draft the person dropped.
+        ...(publish?.kind === 'publish' && draft ? orphan(publish) : []),
+        { write: deleted, was: waiting },
+        ...(publish?.kind === 'publish' && !draft ? handOver(publish, change) : []),
         ...(letGo.length > 0 ? [{ remove: letGo }] : []),
       ]);
-      return { outcome: 'waiting' as const, gone: [] };
+      return { outcome: 'waiting' as const, gone: [], draft };
     });
     for (const entry of gone) this.#emit({ kind: 'changed', spaceId, id: entry.id });
     this.#emit({ kind: 'changed', spaceId, id });
+    if (draft) this.#emit({ kind: 'discarded', spaceId, pageId: draft.id });
     return outcome;
   }
 
@@ -2359,7 +2647,9 @@ export class OfflineQueue {
    * (null: the top of the space), within one share (#331). One made offline,
    * and never sent, moves in its own entry. Another waits in its move entry,
    * after the changes made before it, a later move taking the place of an
-   * earlier one.
+   * earlier one. Refused (`InsideItself`) where it would put a folder made
+   * offline inside itself by the moves waiting now, as another tab's: none
+   * of that loop could ever be made (#1547).
    */
   async move({
     spaceId,
@@ -2379,8 +2669,15 @@ export class OfflineQueue {
   }): Promise<void> {
     await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
+      if (node === 'folder' && (await this.#wouldLoop(id, parentId))) {
+        throw new InsideItself();
+      }
       // Made here, it is placed as the server places something new.
-      if (own?.kind === 'folder' && !mayHaveLanded(own)) return this.#write({ ...own, parentId });
+      if (own?.kind === 'folder' && !mayHaveLanded(own)) {
+        // Out of a loop it stopped for, it goes.
+        const failure = stoppedInLoop(own) ? null : own.failure;
+        return this.#write({ ...own, parentId, failure });
+      }
       if (own?.kind === 'page' && own.newPage && !mayHaveLanded(own)) {
         return this.#write({ ...own, newPage: { ...own.newPage, parentId } });
       }
@@ -2402,6 +2699,29 @@ export class OfflineQueue {
       });
     });
     this.#emit({ kind: 'changed', spaceId, id });
+  }
+
+  // Whether folder `id` under `parentId` would be inside itself, by what
+  // waits here, in a loop holding a folder made offline. Where the server has
+  // a folder isn't known here, so that ends the walk: the server refuses a
+  // loop through one, whose folders made offline are made all the same.
+  async #wouldLoop(id: PageId | FolderId, parentId: FolderId | null): Promise<boolean> {
+    let made = false;
+    const seen = new Set<string>();
+    for (let at: PageId | FolderId | null | undefined = parentId; at && !seen.has(at);) {
+      seen.add(at);
+      const own = await this.#entry(at);
+      const move = await this.#keyed({ kind: 'move', id: at });
+      made ||= own?.kind === 'folder';
+      if (at === id) return made;
+      at =
+        move?.kind === 'move' && move.failure === null
+          ? move.parentId
+          : own?.kind === 'folder'
+            ? own.parentId
+            : null;
+    }
+    return false;
   }
 
   /**
@@ -2656,6 +2976,7 @@ export class OfflineQueue {
       // without the entries listed beside it. With an entry that can't be
       // read, which may name any file, nothing goes.
       const names = (await this.#store.queue.list()).map((item) => item.name);
+      await this.#uncount(names);
       const files = await this.#namedFiles(new Set(), names);
       if (!files) return 0;
       const named = new Set([...files].map((blobHash) => this.#blobName(blobHash)));
@@ -2798,7 +3119,10 @@ export class OfflineQueue {
    * with `at`, only the change made then, never one that took its place.
    * Not a publish whose own request may have gone (`publishUnderWay`,
    * `PublishSending`): one still to save its draft first goes, as nothing
-   * publishes that draft without it.
+   * publishes that draft without it. A move that stopped may be all that says
+   * its item is still in a folder whose delete waits: that delete stops with
+   * it, for the person to look first, and one stopped for it already says
+   * that trying again takes the item too (`MAY_BE_INSIDE`, #1535).
    */
   async discard(
     key: QueueKey,
@@ -2816,7 +3140,7 @@ export class OfflineQueue {
   ) {
     const turn = <T>(work: () => Promise<T>) =>
       sending ? this.#sendTurn(work) : this.#store.queueExclusive(work);
-    const entry = await turn(async () => {
+    const gone = await turn(async () => {
       const entry = await this.#keyed(key);
       if (at !== undefined && entry?.at !== at) return null;
       if (version !== undefined && entry?.kind === 'page' && entry.version !== version) {
@@ -2826,18 +3150,25 @@ export class OfflineQueue {
       // Read before anything is written.
       const publish = entry?.kind === 'page' ? await this.#publish(entry.id) : null;
       const change = entry?.kind === 'publish' ? await this.#page(entry.id) : null;
+      const waiting =
+        entry?.kind === 'move' && entry.failure
+          ? keptOnlyBy([entry], await this.#entries({ listed: await this.#listNow() }))
+          : [];
       // A publish's try handed over, or the change's publish stopped, as the
       // entry goes, all or none (#1138).
       if (entry) {
         await this.#together([
           ...(entry.kind === 'publish' ? handOver(entry, change) : []),
           ...orphan(publish),
+          ...waiting.map(lookFirst),
           { remove: [entry] },
         ]);
       }
-      return entry;
+      return entry && { entry, waiting };
     });
-    if (!entry) return false;
+    if (!gone) return false;
+    const { entry, waiting } = gone;
+    for (const { spaceId, id } of waiting) this.#emit({ kind: 'changed', spaceId, id });
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: key.id });
     if (entry.kind === 'page') {
       this.#emit({ kind: 'discarded', spaceId: entry.spaceId, pageId: entry.id });
@@ -3125,6 +3456,8 @@ export class OfflineQueue {
   ): Promise<Exclude<SendOutcome, 'busy'>> {
     // Pages held back in this run: their draft entries, and what waits behind them.
     const holding = new Set<string>();
+    // By folder, what was typed in it since its delete, which goes first (`#sendDelete`).
+    const before = new Map<string, Set<string>>();
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
@@ -3139,50 +3472,64 @@ export class OfflineQueue {
       const publishes = new Map(
         entries.flatMap((entry) => (entry.kind === 'publish' ? [[entry.id, entry]] : [])),
       );
-      // The moves waiting, those of pages held back in this run too (#1543).
-      const moving = all.filter((entry) => entry.kind === 'move' && entry.failure === null);
-      let next: QueueEntry | undefined;
-      for (const entry of entries) {
-        if (entry.failure) continue;
-        // Where it goes, made offline: a folder that must be made first.
+      // Folders made offline inside each other, as two tabs of an app from
+      // before `move` refused it left them (#1547): none can be made before the
+      // others, so one stops, and the person moves it out.
+      const looped = inLoop(folders);
+      if (looped) {
+        await this.#stop(looped, IN_LOOP, 'parent');
+        continue;
+      }
+      // Where an entry goes, made offline: a folder that must be made first.
+      const folderOf = (entry: QueueEntry) => {
         const parentId = listedIn(entry);
-        const parent = parentId ? folders.get(parentId) : undefined;
-        if (parent?.failure?.kind === 'gone') {
-          await this.#stop(entry, { kind: 'gone' }, 'parent');
-          continue;
-        }
-        if (parent) continue;
+        return parentId ? folders.get(parentId) : undefined;
+      };
+      // Whether an entry that didn't stop waits for no other.
+      const goes = (entry: QueueEntry): boolean => {
+        if (folderOf(entry)) return false;
         // Nor one that took a folder's place while its entry is there still,
         // as an app killed between the two leaves it (`#madeBefore`): that
         // entry may hold a newer name, and goes into this first (#1726).
-        if (entry.kind === 'rename' && folders.has(entry.id)) continue;
+        if (entry.kind === 'rename' && folders.has(entry.id)) return false;
         // A delete waits while a change to the same item waits for the
         // person, as its draft goes first, and a publish while the page's draft does.
         const held = entries.some((other) => other.id === entry.id && other.failure);
-        if (entry.kind === 'delete' && held) continue;
-        // A folder's delete waits for the moves waiting in its space too: one
-        // made again goes in its new order, and may take its item out of what
-        // is deleted. A page's holds nothing, so it waits for its own only,
-        // not for as long as another page is held back.
-        const waitsForMove =
-          entry.kind === 'delete' &&
-          moving.some(
-            (move) =>
-              move.id === entry.id || (entry.node === 'folder' && move.spaceId === entry.spaceId),
-          );
-        if (waitsForMove) continue;
-        if (entry.kind === 'publish' && drafts.get(entry.id)?.failure) continue;
+        if (entry.kind === 'delete' && held) return false;
+        // And for its item's own text, and moves, those of pages held back in
+        // this run too (#1543).
+        if (entry.kind === 'delete' && all.some((other) => deleteWaitsFor(entry, other)))
+          return false;
+        if (entry.kind === 'publish' && drafts.get(entry.id)?.failure) return false;
         // A publish goes between its draft as it stood and what was typed
         // after, which waits for it while it is stopped too (#1117).
-        if (entry.kind === 'page' && waitsForPublish(publishes.get(entry.id), entry)) continue;
+        if (entry.kind === 'page' && waitsForPublish(publishes.get(entry.id), entry)) return false;
         if (entry.kind === 'publish' && entry.draft) {
           const change = drafts.get(entry.id);
-          if (change && !publishesFirst(entry, change)) continue;
+          if (change && !publishesFirst(entry, change)) return false;
         }
+        return true;
+      };
+      let next: QueueEntry | undefined;
+      for (const entry of entries) {
+        if (entry.failure) continue;
+        if (folderOf(entry)?.failure?.kind === 'gone') {
+          await this.#stop(entry, { kind: 'gone' }, 'parent');
+          continue;
+        }
+        if (!goes(entry)) continue;
         next = entry;
         break;
       }
       if (!next) return 'sent';
+      // What was typed in a folder since its delete goes before that delete,
+      // which keeps its place before all else, as that may go by the tree
+      // without the folder. A delete in it goes by its own turn.
+      const first = next.kind === 'delete' ? before.get(next.id) : undefined;
+      if (first) {
+        const typed = (entry: QueueEntry) => entry.kind !== 'delete' && first.has(entry.id);
+        next = entries.find((entry) => !entry.failure && typed(entry) && goes(entry)) ?? next;
+      }
       // A page's draft change, or its publish, which would send a draft of it too.
       const holdable =
         (next.kind === 'page' && !next.newPage && !next.sending) ||
@@ -3195,13 +3542,25 @@ export class OfflineQueue {
         }
       }
       this.#held = held;
-      let sent: Sent | 'held';
+      // Those still here can't go now, as behind a publish that stopped.
+      const passed = new Set([
+        ...holding,
+        ...all.flatMap(({ kind, id }) => (kind === 'page' && first?.has(id) ? [id] : [])),
+      ]);
+      let sent: Sent | 'held' | { first: ReadonlySet<string> };
       try {
-        sent = await this.#sendOne(ctx, next, entries, read, held);
+        sent =
+          next.kind === 'delete'
+            ? await this.#sendDelete(ctx, next, all, passed)
+            : await this.#sendOne(ctx, next, entries, read, held);
       } finally {
         this.#held = undefined;
       }
       if (sent === 'offline') return 'offline';
+      if (typeof sent === 'object' && 'first' in sent) {
+        before.set(next.id, new Set([...(first ?? []), ...sent.first]));
+        continue;
+      }
       // The server's limit: what is left goes once it has passed (#1111).
       if (typeof sent === 'object') return sent;
       if (sent === 'held') holding.add(next.id);
@@ -3211,7 +3570,7 @@ export class OfflineQueue {
 
   #sendOne(
     ctx: ClientContext,
-    entry: QueueEntry,
+    entry: Exclude<QueueEntry, QueuedDelete>,
     entries: readonly QueueEntry[],
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
@@ -3223,8 +3582,6 @@ export class OfflineQueue {
         return this.#sendPage(ctx, entry, read, held);
       case 'rename':
         return this.#sendRename(ctx, entry);
-      case 'delete':
-        return this.#sendDelete(ctx, entry);
       case 'move':
         return this.#sendMove(ctx, entry);
       case 'publish':
@@ -3436,22 +3793,82 @@ export class OfflineQueue {
     this.#emit({ kind: 'sent', spaceId: entry.spaceId });
   }
 
-  async #sendDelete(ctx: ClientContext, entry: QueuedDelete): Promise<'offline' | void> {
-    // Recorded before its request, as its answer may be lost.
-    const tried = await this.#sendTurn(async () => {
+  /**
+   * Put `entry`'s item in the trash. A folder's delete first looks at what
+   * the server has in it, where something waiting here says it may take what
+   * the person didn't mean it to (#1535):
+   * - what a move that stopped was to take out of it (`mayKeep`): still in
+   *   it, the delete stops too, saying so (`STILL_INSIDE`). Never left
+   *   waiting, unseen: the folder is there still, and what is put in it
+   *   meanwhile would go with it once that move is settled.
+   * - a page's text typed after the delete was made, as in one shown again
+   *   since it stopped: that goes first (`first`), if it can. `passed` are
+   *   the pages whose text can't, or is held back.
+   */
+  async #sendDelete(
+    ctx: ClientContext,
+    entry: QueuedDelete,
+    entries: readonly QueueEntry[],
+    passed: ReadonlySet<string>,
+  ): Promise<Sent | { first: ReadonlySet<string> }> {
+    const typed = (among: readonly QueueEntry[]) =>
+      typedSince(entry, among).filter((page) => !passed.has(page.id));
+    const stopped = mayKeep(entry, entries);
+    let served: ReadonlyMap<string, string | null> | null = null;
+    if (stopped.length > 0 || typed(entries).length > 0) {
+      try {
+        const { folders, pages } = await loadStructure(ctx, entry.spaceId);
+        served = new Map([...folders, ...pages].map((node) => [node.id, node.parentId]));
+      } catch (error) {
+        // It didn't say: the delete waits, never sent without knowing.
+        const failure = failureOf(error);
+        return unsaid(error) ?? (failure ? this.#stop(entry, failure) : 'offline');
+      }
+    }
+    const looked = new Set(stopped.map((move) => `${move.id} ${move.at}`));
+    // Decided in one turn, by the queue as it is now: reading the tree took a
+    // while, in which the person or another tab may have changed what it goes
+    // by. `null` has the next round look again.
+    const decided = await this.#sendTurn(async () => {
       const current = await this.#keyed(entry);
-      if (current?.kind !== 'delete' || current.failure) return null;
+      if (current?.kind !== 'delete' || current.failure || current.at !== entry.at) return null;
+      const now = await this.#entries();
+      if (now.some((other) => deleteWaitsFor(entry, other))) return null;
+      // One that stopped since: the tree read may be from before.
+      if (mayKeep(entry, now).some((move) => !looked.has(`${move.id} ${move.at}`))) return null;
+      if (!served && typed(now).length > 0) return null;
+      if (served) {
+        const { inside, path } = insideOf(entry.id, served, now);
+        const first = typed(now).filter((page) => inside(page.id));
+        // With the folders made here they are in, which are made before them.
+        if (first.length > 0) return { first: new Set(first.flatMap((page) => path(page.id))) };
+        // Not one that was to stay in it, but for one into what is in its own
+        // item by now, refused as that would put it inside itself.
+        const stays = ({ id, parentId }: QueuedMove) =>
+          parentId !== null && inside(parentId) && !path(parentId).includes(id);
+        const kept = mayKeep(entry, now).some((move) => inside(move.id) && !stays(move));
+        if (kept) {
+          await this.#write({ ...current, failure: STILL_INSIDE });
+          return 'stopped';
+        }
+      }
+      // Recorded before its request, as its answer may be lost.
       if (!current.tried) await this.#write({ ...current, tried: true });
-      return current.tried === true;
+      return current.tried ? 'sent before' : 'first time';
     });
-    if (tried === null) return;
+    if (decided === null) return;
+    if (decided === 'stopped') {
+      return this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+    }
+    if (typeof decided === 'object') return decided;
     try {
       await deleteNode(ctx, { spaceId: entry.spaceId, nodeId: entry.id });
     } catch (error) {
       const failure = failureOf(error);
       if (!failure) return 'offline';
       // Sent before, and its answer lost: it is in the trash already.
-      const landed = tried && error instanceof ApiError && error.code === 'not-found';
+      const landed =
+        decided === 'sent before' && error instanceof ApiError && error.code === 'not-found';
       if (!landed) return this.#stop(entry, failure);
     }
     await this.#discard(entry, {}, { sending: true });
@@ -4366,13 +4783,15 @@ export class OfflineQueue {
       // A move's failure, as into a folder found gone, only for that move:
       // one made again since goes where it says, in the next round (#1183).
       if (current.kind === 'move' && current.at !== entry.at) return;
-      if (
-        current.kind === 'folder' ||
-        current.kind === 'delete' ||
-        current.kind === 'move' ||
-        current.kind === 'order'
-      ) {
+      // So for a delete, pressed again meanwhile.
+      if (current.kind === 'delete' && current.at !== entry.at) return;
+      if (current.kind === 'folder' || current.kind === 'delete' || current.kind === 'order') {
         return this.#write({ ...current, failure });
+      }
+      // From when it stopped, so a delete made while its item still showed
+      // where it was to go is told from one made since (`mayKeep`, #1535).
+      if (current.kind === 'move') {
+        return this.#write({ ...current, failure, at: await this.#atAfterAll() });
       }
       if (current.kind === 'rename' || current.kind === 'publish') {
         return this.#write({ ...current, failure, sending: null });
@@ -4488,6 +4907,7 @@ export type QueueChoices = Pick<
   | 'saveAsNewPage'
   | 'renameOnTop'
   | 'undoTicked'
+  | 'dismissLost'
 >;
 
 /**
@@ -4650,6 +5070,30 @@ const MOVES_ACROSS: QueueFailure = {
   message:
     'Moving it there now changes who can read it, so it moves online only. Move it there again once you’re back online.',
 };
+// Why a folder's delete stopped, as what a refused move was to take out of it is still in it (#1535).
+const STILL_INSIDE: Extract<QueueFailure, { kind: 'refused' }> = {
+  kind: 'refused',
+  message:
+    'This folder wasn’t deleted: something you moved out of it is still inside, as that move didn’t go. Move it out again, then try again, or delete the folder again to delete it with what is inside.',
+};
+// Why one stopped as the person dismissed such a move before the folder was looked at (#1535).
+const MAY_BE_INSIDE: Extract<QueueFailure, { kind: 'refused' }> = {
+  kind: 'refused',
+  message:
+    'This folder wasn’t deleted: something you moved offline didn’t go, and may still be inside. Look inside first: Try again deletes the folder with what is inside.',
+};
+// Why one stopped as a change that couldn't be read for good was given up, which may have been such a move (#1613).
+const MAY_HOLD_LOST: Extract<QueueFailure, { kind: 'refused' }> = {
+  kind: 'refused',
+  message:
+    'This folder wasn’t deleted: a change made offline on this device couldn’t be read, and it may have moved something out of this folder. Look inside first: Try again deletes the folder with what is inside.',
+};
+// Why a folder made offline that is inside itself stopped (#1547).
+const IN_LOOP: QueueFailure = {
+  kind: 'refused',
+  message:
+    'This folder and one in it were moved into each other on this device, so neither can be sent. Move this one to another folder.',
+};
 // Why a change brought back waits (`bringBackWiped`, #1720).
 const broughtBack = (entry: QueueEntry): QueueFailure => ({
   kind: 'refused',
@@ -4806,6 +5250,135 @@ export const listedIn = (entry: QueueEntry): FolderId | null | undefined =>
       ? entry.parentId
       : undefined;
 
+// `id` and each folder it is in, by `parents`, each once: a loop ends it.
+function foldersFrom(id: string, parents: ReadonlyMap<string, string | null>): Set<string> {
+  const path = new Set<string>();
+  for (let at: string | null = id; at !== null && !path.has(at); at = parents.get(at) ?? null) {
+    path.add(at);
+  }
+  return path;
+}
+
+/** Whether `entry` is a folder made offline that stopped as it is inside itself, for the person to move out (#1547). */
+export const stoppedInLoop = (entry: QueueEntry): boolean =>
+  entry.kind === 'folder' &&
+  entry.failure?.kind === 'refused' &&
+  entry.failure.message === IN_LOOP.message;
+
+/** The first of `folders`, all made offline, that is inside itself, where none of that loop stopped for it yet. */
+function inLoop(folders: ReadonlyMap<FolderId, QueuedFolder>): QueuedFolder | undefined {
+  const parents = new Map([...folders].map(([id, folder]) => [id, folder.parentId]));
+  return [...folders.values()].find((folder) => {
+    if (folder.failure || folder.parentId === null) return false;
+    const path = foldersFrom(folder.parentId, parents);
+    return (
+      path.has(folder.id) && ![...folders.values()].some((f) => path.has(f.id) && stoppedInLoop(f))
+    );
+  });
+}
+
+/**
+ * For a folder's delete that stopped for what a refused move left in it
+ * (#1535): whether that is still inside (`STILL_INSIDE`), or may be
+ * (`MAY_BE_INSIDE`), or that a change that couldn't be read may have been
+ * such a move (`MAY_HOLD_LOST`, #1613). Null for any other change.
+ */
+export function stoppedForMove(
+  entry: QueueEntry,
+): 'stillInside' | 'mayBeInside' | 'mayHoldLost' | null {
+  if (entry.kind !== 'delete' || entry.failure?.kind !== 'refused') return null;
+  const { message } = entry.failure;
+  if (message === STILL_INSIDE.message) return 'stillInside';
+  if (message === MAY_HOLD_LOST.message) return 'mayHoldLost';
+  return message === MAY_BE_INSIDE.message ? 'mayBeInside' : null;
+}
+
+/**
+ * Whether `entry`, a delete, waits for `other`: its item's own text or
+ * rename, however late it was typed, as on one shown again since its delete
+ * stopped, and its own move. A folder's waits for every move on its way in
+ * its space too, as one made again goes in its new order, and may take its
+ * item out of what is deleted. A page's holds nothing, so not for as long
+ * as another page is held back.
+ */
+const deleteWaitsFor = (entry: QueuedDelete, other: QueueEntry): boolean =>
+  other.failure === null &&
+  (other.kind === 'move'
+    ? other.id === entry.id || (entry.node === 'folder' && other.spaceId === entry.spaceId)
+    : other.id === entry.id && (other.kind === 'page' || other.kind === 'rename'));
+
+/**
+ * The moves that may keep `entry`, a folder's delete, from going: those in
+ * its space that stopped after it was made, so the person last saw their
+ * items out of the folder. A delete pressed since, or pressed again, was
+ * pressed with them seen where the server has them, and takes them along.
+ */
+const mayKeep = (entry: QueuedDelete, entries: readonly QueueEntry[]): QueuedMove[] =>
+  entries.filter(
+    (other): other is QueuedMove =>
+      other.kind === 'move' &&
+      other.failure !== null &&
+      other.spaceId === entry.spaceId &&
+      other.at > entry.at &&
+      // Its own move took nothing out of it.
+      other.id !== entry.id &&
+      entry.node === 'folder',
+  );
+
+/**
+ * The folders' deletes that `moves`, about to be let go of, may keep from
+ * going (`mayKeep`), as those that stopped: nothing else says what may still
+ * be in the folder, so each stops too, for the person to look first, or, had
+ * it stopped already, says so in place of why it did. Not one of what is gone.
+ */
+const keptOnlyBy = (moves: readonly QueuedMove[], entries: readonly QueueEntry[]): QueuedDelete[] =>
+  entries.filter(
+    (entry): entry is QueuedDelete =>
+      entry.kind === 'delete' && entry.failure?.kind !== 'gone' && mayKeep(entry, moves).length > 0,
+  );
+const lookFirst = (was: QueuedDelete): Step => ({
+  write: { ...was, failure: MAY_BE_INSIDE },
+  was,
+});
+
+/**
+ * The pages changed or made in the space of `entry`, a folder's delete, after
+ * it was made, which may be in it, or published after it, with text typed
+ * since behind that: a change typed into again keeps its time.
+ */
+function typedSince(entry: QueuedDelete, entries: readonly QueueEntry[]): QueuedPage[] {
+  if (entry.node !== 'folder') return [];
+  const since = entries.filter((other) => other.failure === null && other.at > entry.at);
+  const ids = new Set(
+    since.flatMap(({ kind, id }) => (kind === 'page' || kind === 'publish' ? [id] : [])),
+  );
+  return entries.filter(
+    (other): other is QueuedPage =>
+      other.kind === 'page' &&
+      other.failure === null &&
+      other.spaceId === entry.spaceId &&
+      ids.has(other.id),
+  );
+}
+
+/** What is in folder `id`: by where the server has each item, or for one only here, where it is made. */
+function insideOf(
+  id: string,
+  served: ReadonlyMap<string, string | null>,
+  entries: readonly QueueEntry[],
+) {
+  const made = entries.flatMap((entry) =>
+    madeOffline(entry) ? [[entry.id, parentOf(entry)] as const] : [],
+  );
+  const parents = new Map<string, string | null>([...made, ...served]);
+  const path = (at: string) => {
+    const all = [...foldersFrom(at, parents)];
+    const end = all.indexOf(id);
+    return end < 0 ? all : all.slice(0, end);
+  };
+  return { inside: (at: string | null) => at !== null && foldersFrom(at, parents).has(id), path };
+}
+
 /** `later` on top of `earlier`, as saving one rename after the other would leave the folder. */
 function mergeChanges(earlier: FolderChanges, later: FolderChanges): FolderChanges {
   const extensions = { ...earlier.extensions, ...later.extensions };
@@ -4892,7 +5465,7 @@ type Tree = Awaited<ReturnType<typeof loadTree>>;
  * it, as their draft is that entry while it waits, folders renamed with
  * their new name and look, pages and folders moved in their new place,
  * unless that is inside them by now, and without what was deleted, nor what
- * is in it.
+ * is in it, but for a delete that stopped.
  */
 export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly QueueEntry[]): Tree {
   const here = entries.filter((entry) => entry.spaceId === spaceId);
@@ -4951,8 +5524,8 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     parents.set(entry.id, entry.parentId);
   }
   // Loops left hold no move: folders made here that two tabs moved into each
-  // other, never sent (#1547), or a server's own (A2). What was made in one
-  // isn't listed (below).
+  // other, one of which stops for the person to move out (`IN_LOOP`, #1547),
+  // or a server's own (A2). What was made in one isn't listed (below).
   // In its new place, and where it goes there: where the person put it, or
   // where the server will, at the end of a folder with an order of its own.
   // Folders put in order here: their positions, by node, by folder (null: the top).
@@ -5038,8 +5611,9 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
       entry.kind === 'rename' && entry.failure === null ? [[entry.id, entry.changes]] : [],
     ),
   );
+  // Only one on its way: a stopped one shows, as the server has it still (#1535).
   const deleted = new Set<string>(
-    here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
+    here.flatMap((entry) => (entry.kind === 'delete' && entry.failure === null ? [entry.id] : [])),
   );
   const kept = (id: string): boolean =>
     !deleted.has(id) && ![...above(id).folders].some((folder) => deleted.has(folder));

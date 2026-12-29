@@ -842,7 +842,7 @@ export function hiddenByTrash(
   if (entries.some((entry) => trash(entry) && entry.id === pageId)) return true;
   if (!tree || !entries.some(trash)) return false;
   const shows = (shown: QueueTree) => shown.pages.some((one) => one.id === pageId);
-  // The queue's tree hides what any trash names, refused or not.
+  // Before and after the trash waiting; one refused hides nothing.
   const others = entries.filter((entry) => entry.kind !== 'delete');
   return (
     shows(queueOperations.withQueued(tree, spaceId, others)) &&

@@ -1,13 +1,16 @@
 import {
   changeName,
   goneKey,
+  lostWords,
   nothingLeft,
   publishTriedAgain,
   queueOperations,
   REFUSED_KEY,
   renameYours,
+  stoppedWhy,
   type ClientContext,
   type HeldChanges,
+  type Lost,
   type PageId,
   type spaceOperations,
 } from '@wikistow/client';
@@ -25,8 +28,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ErrorLine, useAction } from '@/components/use-action';
-import { queueChoices, queueQuery } from '../data/offline-changes';
+import { lostQuery, queueChoices, queueQuery } from '../data/offline-changes';
 import { queueOf, spaceOrderQuery, treeQuery } from '../data/queries';
+import { MoveOutDialog } from '../page/move-dialog';
 import { FolderTile, folderLook } from './folder-look';
 import { Trans } from 'react-i18next';
 import { useT } from '../i18n';
@@ -39,6 +43,14 @@ const nameOf = (entry: Entry): string => changeName(entry, shellText('sidebar.un
 
 /** What the note says of a change the server refused as gone or out of reach. */
 const goneText = (entry: Entry): string => shellText(`offlineNote.gone.${goneKey(entry)}`);
+
+/** What the note says of a change that stopped for another reason: this device's own, or the server's. */
+function refusedText(entry: Entry): string {
+  const why = stoppedWhy(entry);
+  if (why) return shellText(`offlineNote.why.${why}`);
+  const reason = entry.failure?.kind === 'refused' ? entry.failure.message : '';
+  return `${shellText(`offlineNote.refused.${REFUSED_KEY[entry.kind]}`)} ${reason}`;
+}
 
 /**
  * Says that changes made offline wait on this device and this session can't
@@ -84,22 +96,26 @@ function HeldChangesNote({ held }: { held: HeldChanges }) {
  * to save, only OK; and changes the server refused, with its reason, only
  * OK for a move or publish, which the person makes again once they've looked,
  * but for a publish whose draft as it stood waits still, with what was typed
- * after behind it, which Try again sends in order (#1117).
+ * after behind it, which Try again sends in order (#1117). A folder made
+ * offline that is inside itself has Move to… in place of Try again (#1547).
+ * First, what the device went on without, as it couldn't be read for good (`LostItems`).
  */
 export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const { t } = useT('shell');
   const queryClient = useQueryClient();
   const { data: entries, isError: unread } = useQuery(queueQuery(ctx));
+  const { data: lost = [] } = useQuery(lostQuery(ctx));
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const { error, run } = useAction();
   const [saving, setSaving] = useState<queueOperations.QueuedPage | null>(null);
+  const [movingId, setMovingId] = useState<string | null>(null);
   // Not from a list kept since a read that failed: what it shows may have been
   // typed over, renamed or published again since, and its buttons act on what
   // waits now (#1600). It shows again once the queue is read.
   const stopped = unread ? [] : (entries?.filter((entry) => entry.failure !== null) ?? []);
   const queue = queueChoices(ctx);
   if (ctx.heldChanges) return <HeldChangesNote held={ctx.heldChanges} />;
-  if (stopped.length === 0 || !queue) return null;
+  if ((stopped.length === 0 && lost.length === 0) || !queue) return null;
   const conflicts = stopped.filter(
     (entry): entry is queueOperations.QueuedPage =>
       entry.kind === 'page' && entry.failure?.kind === 'conflict',
@@ -109,6 +125,11 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
       entry.kind === 'rename' && entry.failure?.kind === 'conflict',
   );
   const others = stopped.filter((entry) => entry.failure?.kind !== 'conflict');
+  // Only while it is still inside itself, as another tab may move it out meanwhile.
+  const moving = others.find(
+    (entry): entry is queueOperations.QueuedFolder =>
+      entry.kind === 'folder' && entry.id === movingId && stoppedWhy(entry) === 'inLoop',
+  );
   // Nothing is left to save of a rename or delete of what's gone, nor of a
   // move or publish (`nothingLeft`): the person is told, and it goes.
   const copy = (entry: queueOperations.QueuedPage) =>
@@ -123,6 +144,18 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
       aria-label={t('offlineNote.label')}
       className="fixed right-4 bottom-4 z-50 grid max-h-[60svh] w-[min(24rem,calc(100vw-2rem))] gap-3 overflow-y-auto rounded-card bg-card p-4 text-sm shadow-card"
     >
+      {lost.length > 0 && (
+        <LostItems
+          lost={lost}
+          onOk={() =>
+            void act(async () => {
+              // Only what shows: one found since, as by another tab, is told too.
+              await queue.dismissLost(lost);
+              await queryClient.invalidateQueries(lostQuery(ctx));
+            })
+          }
+        />
+      )}
       {conflicts.length > 0 && (
         <div className="grid gap-1">
           <p className="font-bold">{t('offlineNote.conflicts', { count: conflicts.length })}</p>
@@ -187,9 +220,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
             <span className="font-bold">
               <Name>{nameOf(entry)}</Name>
             </span>{' '}
-            {entry.failure?.kind === 'gone'
-              ? goneText(entry)
-              : `${t(`offlineNote.refused.${REFUSED_KEY[entry.kind]}`)} ${entry.failure?.kind === 'refused' ? entry.failure.message : ''}`}
+            {entry.failure?.kind === 'gone' ? goneText(entry) : refusedText(entry)}
           </p>
           {nothingLeft(entry) ? (
             <div className="flex flex-wrap gap-2">
@@ -227,13 +258,20 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void act(() => queue.retry(entry))}
-              >
-                {t('offlineNote.tryAgain')}
-              </Button>
+              {/* Inside itself, it would only stop again: moved out, it goes (#1547). */}
+              {stoppedWhy(entry) === 'inLoop' && entry.kind === 'folder' ? (
+                <Button size="sm" variant="outline" onClick={() => setMovingId(entry.id)}>
+                  {t('offlineNote.move')}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void act(() => queue.retry(entry))}
+                >
+                  {t('offlineNote.tryAgain')}
+                </Button>
+              )}
               {entry.kind === 'page' && entry.failure?.kind === 'gone' && order?.homeId && (
                 <Button size="sm" variant="outline" onClick={() => setSaving(entry)}>
                   {t('offlineNote.saveAsNew')}
@@ -256,6 +294,13 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
         </div>
       ))}
       <ErrorLine error={error} />
+      {moving && (
+        <MoveOutDialog
+          spaceId={moving.spaceId}
+          folder={{ id: moving.id, name: nameOf(moving) }}
+          onClose={() => setMovingId(null)}
+        />
+      )}
       {saving && order?.homeId && (
         <SaveAsNewDialog
           ctx={ctx}
@@ -265,6 +310,37 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
         />
       )}
     </section>
+  );
+}
+
+/** What this device went on without, as it couldn't be read for good (#1613), until the person presses OK. */
+function LostItems({ lost, onOk }: { lost: readonly Lost[]; onOk: () => void }) {
+  const { t } = useT('shell');
+  return (
+    <div className="grid gap-2">
+      <p className="font-bold">{t('offlineNote.lost.title')}</p>
+      <ul className="grid list-disc gap-1 pl-5">
+        {lost.map((each) => {
+          const { key, name, file } = lostWords(each);
+          return (
+            <li key={each.item}>
+              <Trans
+                t={t}
+                i18nKey={`offlineNote.lost.${key}`}
+                components={{
+                  1: <NameTag text={name || t('sidebar.untitled')} />,
+                  2: <NameTag text={file} />,
+                }}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      <p>{t('offlineNote.lost.how')}</p>
+      <Button size="sm" variant="outline" className="justify-self-start" onClick={onOk}>
+        {t('offlineNote.ok')}
+      </Button>
+    </div>
   );
 }
 

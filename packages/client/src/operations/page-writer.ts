@@ -270,7 +270,8 @@ export type PageWriter = {
    * Put a page or folder in the trash (`'trashed'`), or, on this device, wait
    * to (`'waiting'`), or drop it with what's in it if it was made offline and
    * isn't sent yet (`'dropped'`). `dropChanges` drops the page's draft
-   * waiting here first, which otherwise goes before, into the trash with it.
+   * waiting here, which otherwise goes before, into the trash with it: the
+   * delete then waits here online too, as both are one change to the queue (#1617).
    * A folder waits online too while a move in its space does, as one that
    * takes something out of it (`OfflineQueue.movesWaiting`, #1306). What
    * waits for it is read strictly: a read that fails for now deletes
@@ -640,19 +641,15 @@ export function createPageWriter({
 
     async deleteNode({ spaceId, nodeId, node, name, dropChanges = false, mayDrop = true }) {
       // Never taken as none where it can't be read, before anything goes (#1600).
-      let waiting = (await queue?.waitingNow(nodeId)) ?? [];
+      const waiting = (await queue?.waitingNow(nodeId)) ?? [];
       const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
-      if (queue && own?.kind === 'page' && !own.newPage) {
-        await queue.discard(own);
-        // Read again, for a move queued meanwhile, but not strictly: with the
-        // draft gone already, a read that fails now mustn't keep the page.
-        waiting = await queue.waiting(nodeId);
-      }
       // A folder's goes after the moves waiting, which may take something out of it.
       const after = async () =>
         waiting.length > 0 || (node === 'folder' && !!(await queue?.movesWaiting(spaceId)));
       if (queue && (!isOnline() || (await after()))) {
-        return queue.delete({ spaceId, id: nodeId, node, name, mayDrop });
+        // With changes to drop too: both in one change there, never one alone (#1617).
+        const drop = own?.kind === 'page' && !own.newPage ? { dropDraft: own.version } : {};
+        return queue.delete({ spaceId, id: nodeId, node, name, mayDrop, ...drop });
       }
       try {
         await server.deleteNode({ spaceId, nodeId });

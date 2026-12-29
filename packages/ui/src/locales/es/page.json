@@ -214,6 +214,7 @@
       "nowhereOffline": "Sin conexión, no hay ningún lugar aquí donde puedas moverlo sin cambiar quién puede leerlo.",
       "nowhereShared": "No hay ningún lugar aquí donde puedas moverlo. Dentro de una carpeta compartida, solo puedes mover cosas dentro de esa carpeta; un propietario del espacio puede moverlas a cualquier sitio.",
       "nowhereToMake": "No hay ningún lugar aquí donde puedas crear páginas. Elige otro espacio.",
+      "nowhereToPut": "No hay ningún lugar en este espacio donde puedas crear páginas, así que no se puede mover.",
       "offline": "Sin conexión, solo se mueve donde puedan leerlo las mismas personas."
     },
     "loadFailed": {

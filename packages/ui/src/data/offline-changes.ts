@@ -70,6 +70,16 @@ export const queueQuery = (ctx: ClientContext) =>
     refetchInterval: (query) => (query.state.status === 'error' ? READ_AGAIN_MS : false),
   });
 
+/** What this device went on without, as it couldn't be read for good, until the person dismisses it (#1613). */
+export const lostQuery = (ctx: ClientContext) =>
+  queryOptions({
+    queryKey: [PLAIN, 'lost'],
+    // Found only as a session opens, before anything here asks.
+    queryFn: async () => (await ctx.keptContent?.queue.lostItems()) ?? [],
+    staleTime: Infinity,
+    refetchInterval: (query) => (query.state.status === 'error' ? READ_AGAIN_MS : false),
+  });
+
 /**
  * Discard mine, for a draft view whose change waits here: only the version
  * the view last saved into or opened (`seen`), never one another window

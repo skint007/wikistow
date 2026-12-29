@@ -805,11 +805,13 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     offlineChanges: {
       changeName: client.changeName,
       goneKey: client.goneKey,
+      lostWords: client.lostWords,
       nothingLeft: client.nothingLeft,
       publishTriedAgain: client.publishTriedAgain,
       REFUSED_KEY: client.REFUSED_KEY,
       renameYours: client.renameYours,
       stoppedAbove: client.stoppedAbove,
+      stoppedWhy: client.stoppedWhy,
     },
     templates: {
       templatesIn: client.templatesIn,

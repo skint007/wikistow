@@ -27,6 +27,7 @@ export function mountSystemRoutes(
       restore,
       importBatches: true,
       identityRotation,
+      now: new Date().toISOString(),
     };
   });
 }

@@ -36,6 +36,7 @@ import {
   SpaceId,
   TrustStore,
   utf8,
+  type ApiClient,
   type Audience,
   type ClientContext,
   type KeptFile,
@@ -1462,8 +1463,10 @@ describe('after replacing keys (section 4.6)', () => {
         await keptOperations
           .sealKeptAgain(store, { ...who, now: START + hours * HOUR })
           .catch(() => {});
+        // Of the pages alone: a session that takes up the queue ends its count.
+        const pages = { ...store, queue: memoryKeptStore().queue };
         const under = async (identity: PrivateIdentity) =>
-          (await session(identity, store)).keptContent?.hasVersion(draft.revisionId) ?? false;
+          (await session(identity, pages)).keptContent?.hasVersion(draft.revisionId) ?? false;
         const [before, now] = [await under(first), await under(second)];
         expect(before).toBe(!now);
         return now;
@@ -1485,27 +1488,47 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await after.keptContent?.blob(draft.blobHash)).not.toBeNull();
     });
 
-    it('goes on without it once it can’t be read for good, and moves it if it ever can', async () => {
-      const { store, server, second, pageId, change, held, opens } = await replaced();
+    it('goes on without it once it can’t be read for good, says so, and sends what comes after', async () => {
+      const { store, server, second, spaceId, change, opens } = await replaced();
       expect(await opens(0)).toBe(false);
       expect(await opens(1)).toBe(false);
       // Three failures, but not yet a day.
       expect(await opens(23)).toBe(false);
       expect(await opens(24)).toBe(true);
-      const names = async () => (await store.queue.list()).map((item) => item.name);
-      // Left as it was.
-      expect(await names()).toEqual([change.name]);
+      // Gone, as left there it would hold up every send.
+      expect((await store.queue.list()).map((item) => item.name)).not.toContain(change.name);
       const after = await session(second, store);
-      // The note of the failures goes with the keeper's next run.
-      const note = keptSealer({ identity: second, installationId }).name('unread changes');
-      expect(await store.items.read(note)).not.toBeNull();
-      await keptOperations.keep(after, { scope: 'every', source: server.source });
-      expect(await store.items.read(note)).toBeNull();
-      // Nor does it stop the sessions after.
+      const queue = after.keptContent!.queue;
+      expect((await queue.lostItems()).map((lost) => lost.what)).toEqual([
+        { kind: 'change', change: { kind: 'page', name: expect.stringContaining('Recipes') } },
+      ]);
+      const other = server.addPage(spaceId, 'Notes');
+      await queue.saveDraft({
+        page: { spaceId, pageId: other.pageId },
+        basedOn: other.draft.revisionId,
+        region: { kind: 'owner' },
+        payload: newPayload({ title: 'Notes', markdown: 'More' }),
+        seen: null,
+      });
+      let asked = 0;
+      const api = {
+        ...after.api,
+        call: async () => {
+          asked += 1;
+          throw new Error('No answer');
+        },
+      } as unknown as ApiClient;
+      await queue.send({ ...after, api }).catch(() => {});
+      expect(asked).toBeGreaterThan(0);
+      // Nothing is counted any more, and nothing stops the sessions after.
+      expect((await store.queue.list()).some((item) => item.name.startsWith('u'))).toBe(false);
       expect(await opens(25)).toBe(true);
-      held.clear();
-      expect(await opens(26)).toBe(true);
-      expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
+    });
+
+    it('counts tabs unlocking at once, or one unlocked again soon, as one', async () => {
+      const { opens } = await replaced();
+      for (const hours of [0, 0, 0, 0.5, 24, 24]) expect(await opens(hours)).toBe(false);
+      expect(await opens(25)).toBe(true);
     });
 
     it('takes a failure long after another for one of the moment', async () => {
@@ -1541,8 +1564,8 @@ describe('after replacing keys (section 4.6)', () => {
 
     /** The note of the failures, and ways another program or the disk fails it. */
     function noteOf(store: KeptStore, second: PrivateIdentity) {
-      const name = keptSealer({ identity: second, installationId }).name('unread changes');
-      const { read, write, remove } = { ...store.items };
+      const name = `u${keptSealer({ identity: second, installationId }).name('unread')}`;
+      const { read, write, remove } = { ...store.queue };
       const failing = async () => {
         throw new Error('Held by another program');
       };
@@ -1551,13 +1574,13 @@ describe('after replacing keys (section 4.6)', () => {
         there: async () => (await read(name)) !== null,
         /** Not to be removed or written over; what else is kept can be. */
         hold: () => {
-          store.items.remove = (names) => (names.includes(name) ? failing() : remove(names));
-          store.items.write = (item, sealed) => (item === name ? failing() : write(item, sealed));
+          store.queue.remove = (names) => (names.includes(name) ? failing() : remove(names));
+          store.queue.write = (item, sealed) => (item === name ? failing() : write(item, sealed));
         },
         failReads: () => {
-          store.items.read = (item) => (item === name ? failing() : read(item));
+          store.queue.read = (item) => (item === name ? failing() : read(item));
         },
-        release: () => void Object.assign(store.items, { read, write, remove }),
+        release: () => void Object.assign(store.queue, { read, write, remove }),
       };
     }
 
@@ -1595,13 +1618,13 @@ describe('after replacing keys (section 4.6)', () => {
       note.hold();
       expect(await opens(1)).toBe(false);
       // Marked void by now, and that is held as well.
-      const voided = keptSealer({ identity: second, installationId }).name('unread changes void');
-      const { write, remove } = { ...store.items };
+      const voided = `u${keptSealer({ identity: second, installationId }).name('unread void')}`;
+      const { write, remove } = { ...store.queue };
       const failing = async () => {
         throw new Error('Held by another program');
       };
-      store.items.write = (item, sealed) => (item === voided ? failing() : write(item, sealed));
-      store.items.remove = (names) => (names.includes(voided) ? failing() : remove(names));
+      store.queue.write = (item, sealed) => (item === voided ? failing() : write(item, sealed));
+      store.queue.remove = (names) => (names.includes(voided) ? failing() : remove(names));
       held.clear();
       expect(await opens(2)).toBe(true);
       const after = await session(second, store);
@@ -1614,7 +1637,7 @@ describe('after replacing keys (section 4.6)', () => {
         const note = noteOf(store, second);
         expect(await opens(0)).toBe(false);
         expect(await opens(1)).toBe(false);
-        if (how === 'damaged') await store.items.write(note.name, new Uint8Array(40));
+        if (how === 'damaged') await store.queue.write(note.name, new Uint8Array(40));
         else note.failReads();
         expect(await opens(24)).toBe(false);
         note.release();
@@ -1626,15 +1649,15 @@ describe('after replacing keys (section 4.6)', () => {
       const { store, second, held, pageId, opens } = await replaced();
       expect(await opens(0)).toBe(false);
       expect(await opens(1)).toBe(false);
-      const items = { ...store.items };
+      const items = { ...store.queue };
       const failing = async () => {
         throw new Error('Read only');
       };
-      Object.assign(store.items, { write: failing, remove: failing });
+      Object.assign(store.queue, { write: failing, remove: failing });
       expect(await opens(24)).toBe(false);
       held.clear();
       expect(await opens(25)).toBe(false);
-      Object.assign(store.items, items);
+      Object.assign(store.queue, items);
       expect(await opens(26)).toBe(true);
       const after = await session(second, store);
       expect(await after.keptContent?.queue.entry(pageId)).toMatchObject({ kind: 'page' });
@@ -1717,7 +1740,9 @@ describe('after replacing keys (section 4.6)', () => {
       // Another, held for the first time a day later, is held for now.
       const other = server.addPage(spaceId, 'Notes');
       await queue('Mine too', other.pageId, other.draft.revisionId);
-      const another = (await store.queue.list()).find((item) => item.name !== change.name);
+      const another = (await store.queue.list()).find(
+        (item) => item.name.startsWith('e') && item.name !== change.name,
+      );
       held.add(another!.name);
       expect(await opens(24)).toBe(false);
       expect(await opens(25)).toBe(false);
@@ -2012,6 +2037,7 @@ describe('after replacing keys (section 4.6)', () => {
               identity: wiped.at(-1)!,
               installationId,
               retired: wiped.slice(0, -1),
+              now: Date.now(),
             })
             .catch(() => {});
         const items = { ...store.items };
@@ -2042,9 +2068,9 @@ describe('after replacing keys (section 4.6)', () => {
             return queue.read(name);
           }),
         });
-        const note = noted.name('unread changes');
+        const note = `u${noted.name('unread')}`;
         const counted = async () => {
-          const sealed = await items.read(note);
+          const sealed = await queue.read(note);
           const opened = sealed && noted.open(note, sealed);
           return opened ? Object.keys(JSON.parse(new TextDecoder().decode(opened))) : [];
         };
@@ -2083,7 +2109,12 @@ describe('after replacing keys (section 4.6)', () => {
     });
     const wiped = { ...second, boxSecretKey: second.boxSecretKey.slice() };
     const run = () =>
-      keptOperations.sealKeptAgain(store, { identity: wiped, installationId, retired: [first] });
+      keptOperations.sealKeptAgain(store, {
+        identity: wiped,
+        installationId,
+        retired: [first],
+        now: Date.now(),
+      });
     const fails = async () => {
       throw new Error('Held by another program');
     };
