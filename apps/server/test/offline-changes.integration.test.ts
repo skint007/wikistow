@@ -6831,6 +6831,33 @@ describe('a folder’s delete and what is still in it (#1535)', () => {
     }
   });
 
+  it('hold no Restore for a folder’s delete that stopped, so where the move was to go can come back (#1535)', async () => {
+    const { ctx, queue, spaceId, page } = await device();
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId: old });
+    await moves.moveNode(ctx, { preview });
+    const move = { spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: to } as const;
+    await queue.move(move);
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    // Still on its way, the delete may take what is put back.
+    await expect(trash.restoreDeleted(ctx, to)).rejects.toMatchObject({ name: 'SendsFirst' });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.waitingNow(old)).map(stoppedWhy)).toEqual(['stillInside']);
+
+    await trash.restoreDeleted(ctx, to);
+    await queue.move(move);
+    // Tried again, it is on its way again, and holds the next one.
+    await queue.retry({ kind: 'delete', id: old });
+    const other = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' });
+    await pages.deleteNode(ctx, { spaceId, nodeId: other });
+    await expect(trash.restoreDeleted(ctx, other)).rejects.toMatchObject({ name: 'SendsFirst' });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+    expect(await parentNow(ctx, spaceId, page.pageId)).toBe(to);
+  });
+
   it('never delete later what went into a folder once its delete stopped, and send its rename (#1535)', async () => {
     const { ctx, queue, spaceId, page } = await device();
     const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });

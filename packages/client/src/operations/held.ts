@@ -10,7 +10,7 @@ import {
   type PageId,
   type SpaceId,
 } from '@wikistow/contracts';
-import type { QueueEntry } from './queue.ts';
+import { stoppedForMove, type QueueEntry } from './queue.ts';
 import type { ClientContext } from './session.ts';
 
 /**
@@ -24,9 +24,14 @@ export class SendsFirst extends Error {
   }
 }
 
-/** A delete that takes its item to the trash once sent, or tried again: not one stopped as its item is gone. */
+/**
+ * A delete that takes its item to the trash once sent, or tried again: not
+ * one stopped as its item is gone, nor a folder's stopped for what may still
+ * be inside (`stoppedForMove`), which goes only once the person has looked:
+ * holding for it would keep them from putting back what lets them settle it.
+ */
 const takes = (entry: QueueEntry): boolean =>
-  entry.kind === 'delete' && entry.failure?.kind !== 'gone';
+  entry.kind === 'delete' && entry.failure?.kind !== 'gone' && stoppedForMove(entry) === null;
 
 /**
  * Whether `entry` holds back Sort by name of `parentId`, or the top of
