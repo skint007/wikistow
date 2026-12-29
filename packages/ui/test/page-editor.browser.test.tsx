@@ -626,6 +626,29 @@ describe('the page editor', () => {
       },
     );
 
+    it('keeps the boxes of their own version of a numbered list of tasks', async () => {
+      const { m, editor } = await typingAfter('two', '1. [ ] one\n2. [x] two\n\nEnd\n', 'visual');
+      const view = viewOf(editor);
+      act(() => {
+        let at = 0;
+        view.state.doc.descendants((node, pos) => {
+          if (node.text === 'two') at = pos + 3;
+        });
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+      });
+      const go = holdChecks();
+      const given = `1. [ ] one\n2. [x] two\n3. [ ] given\n\n`;
+      act(() => m.handle.replace(`${given}${LONG}\n\nEnd\n`));
+      await userEvent.keyboard('{Enter}mine');
+      await expect.poll(() => m.handle.read()).toContain('mine');
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      await userEvent.keyboard('!');
+      const page = `${given}1) [ ] one\n2) [x] two\n3) [ ] mine!\n\n${LONG}\n\nEnd\n`;
+      await expect.poll(() => m.handle.read()).toBe(page);
+      expect((await checkFidelity(page)).visual).toBe(true);
+    });
+
     it.each([
       [
         'a list',

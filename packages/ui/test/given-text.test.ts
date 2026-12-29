@@ -448,6 +448,14 @@ describe('text given, and what is written meanwhile', () => {
     expect(keeps('Mine\n\nYours')).toBe(false);
   });
 
+  it('says so of their own version of a list, whichever marker it has', () => {
+    const text = new GivenText('- a\n- given\n', '- a\n');
+    const written = '- a one\n- mine\n';
+    text.write(written);
+    expect(text.text).toBe('- a\n- given\n\n* a one\n* mine\n');
+    expect(text.keeps(written, 4, 7)).toBe(true);
+  });
+
   describe('whatever is written and given', () => {
     let seed = 5;
     const next = (most: number) => (seed = (seed * 16807) % 2147483647) % most;

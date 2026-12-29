@@ -1,4 +1,4 @@
-import { akin, matched, wordsOf } from './versions';
+import { akin, kindOf, matched, wordsOf } from './versions';
 
 /**
  * `now`, the version given of the block `was`, with the words the person
@@ -8,7 +8,7 @@ import { akin, matched, wordsOf } from './versions';
  */
 export function withWords(was: string, mine: string, now: string): string | null {
   const [old, next, given] = [was, mine, now].map(linesOf) as [string[], string[], string[]];
-  if (old.length !== next.length) return null;
+  if (old.length !== next.length || kindOf(was) !== kindOf(now)) return null;
   // One put in and one taken out leave as many, but move those between,
   // whichever numbers they have then.
   const [were, are] = [old, next].map((lines) =>
@@ -32,6 +32,12 @@ export function withWords(was: string, mine: string, now: string): string | null
   for (const i of changed) {
     const at = there[i] ?? -1;
     const [one, own, now] = [old[i] ?? '', next[i] ?? '', given[at] ?? ''];
+    // A row only written wider or narrower, as its table's are with one that
+    // was: it's as given, or as they have it, if that's as it was.
+    if (cellsOf(one) !== null && cellsOf(one) === cellsOf(own)) {
+      if (now === one) all[at] = own + lineEnd(all[at] ?? '');
+      continue;
+    }
     if (shapeOf(one) !== shapeOf(own) || !wordsOf(one) || !wordsOf(own)) return null;
     if ((inOld[i] ?? []).some((start, k) => (there[start] ?? -1) !== (inGiven[at]?.[k] ?? -1)))
       return null;
@@ -40,7 +46,7 @@ export function withWords(was: string, mine: string, now: string): string | null
     const alone = (code >= 0 && i >= code) || /^[ \t>]*[|<]/.test(one);
     const line = now === one ? own : alone ? null : wordsIn(one, own, now);
     if (line === null) return null;
-    all[at] = line + (/\r?\n$/.exec(all[at] ?? '')?.[0] ?? '');
+    all[at] = line + lineEnd(all[at] ?? '');
   }
   return all.join('');
 }
@@ -59,6 +65,12 @@ export function placed(text: string, now: string, at: number): number | null {
   const rest = line.slice(column);
   return there.endsWith(rest) ? start + there.length - rest.length : null;
 }
+
+const lineEnd = (line: string) => /\r?\n$/.exec(line)?.[0] ?? '';
+
+/** What a table's row says, however wide it's written; null if it's no row. */
+const cellsOf = (line: string) =>
+  /^[ \t>]*\|/.test(line) ? line.replace(/\s+/g, ' ').replace(/-+/g, '-') : null;
 
 /** The lines of a block, without what ends each. */
 const linesOf = (text: string) => text.replace(/\r?\n$/, '').split(/\r?\n/);

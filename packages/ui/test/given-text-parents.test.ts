@@ -17,15 +17,20 @@ type Node = Leaf | List | Box | Table;
 type Any = Node | Item | Row;
 type Page = { id: number; kind: 'page'; children: Node[] };
 
-/** `nodes`, a blank line between each, but a list right under its item's own line. */
-function write(nodes: readonly Node[], tight = false): string {
+/**
+ * `nodes`, a blank line between each, but a list right under its item's own
+ * line, and with `close`, none around a heading.
+ */
+function write(nodes: readonly Node[], tight = false, close = false): string {
   let bullet = '*';
   return nodes
     .map((node, i) => {
       // Two lists side by side are two by their markers.
       if (node.kind !== 'list') bullet = '*';
       else bullet = bullet === '*' ? '-' : '*';
-      const apart = i === 0 || (tight && i === 1 && node.kind === 'list') ? '' : '\n';
+      const heading = [node, nodes[i - 1]].some((each) => each?.kind === 'heading');
+      const under = tight && i === 1 && node.kind === 'list';
+      const apart = i === 0 || under || (close && heading) ? '' : '\n';
       return apart + writeOne(node, bullet);
     })
     .join('');
@@ -242,8 +247,13 @@ function random(from: number, much: boolean) {
       }
       // Of those much alike, which is which can't be told once one is gone.
       if (much && (what === 2 || what === 5 || what === 8)) continue;
-      if (what === 6 && letter === 'W' && here.kind === 'text' && !head) {
-        here.kind = 'heading';
+      if (
+        what === 6 &&
+        letter === 'W' &&
+        (here.kind === 'text' || here.kind === 'heading') &&
+        !head
+      ) {
+        here.kind = here.kind === 'text' ? 'heading' : 'text';
         here.lines = [here.lines.join(' ')];
         continue;
       }
@@ -342,11 +352,9 @@ function wrongAt(seed: number, much = false): { wrong: string; said: string } | 
   const { page, changed } = random(seed, much);
   const shown = page();
   const [mine, theirs] = [changed(shown, 'W'), changed(shown, 'G')];
-  const [old, written, given] = [shown, mine, theirs].map(({ children }) => write(children)) as [
-    string,
-    string,
-    string,
-  ];
+  const [old, written, given] = [shown, mine, theirs].map(({ children }) =>
+    write(children, false, seed % 3 === 0),
+  ) as [string, string, string];
   const sides = [placesIn(theirs), placesIn(mine)];
   // The page as made reads as it was made, or the test is wrong.
   for (const [text, side] of [
@@ -672,6 +680,48 @@ describe('each block of a page both changed', () => {
     expect(merged('b\n', 'b\n', given)).toBe(given);
     const code = '* a\n```\n- x\n```\n* b\n';
     expect(merged(code, code.replace('- x', '* x'), code)).toContain('\n* x\n');
+  });
+
+  it.each([
+    ['a paragraph', 'Notes\n\ntext\n', 'Notes\n\ntext\n'],
+    ['an item', '- Notes\n\ntext\n', '- Notes\n\ntext\n'],
+    ['a quote', '> Notes\n\ntext\n', '> Notes\n\ntext\n'],
+    ['another heading', '## Notes\n\ntext\n', '## Notes\ntext\n'],
+  ])('keeps a heading made %s apart from the text right under it', (_what, written, page) => {
+    const more = '\nmore\n';
+    expect(merged('# Notes\ntext\n', written, `# Notes\ntext\n${more}`)).toBe(page + more);
+    expect(
+      merged('intro\n# Notes\ntext\n', `intro\n\n${written}`, `intro\n# Notes\ntext\n${more}`),
+    ).toBe(`intro\n${page.startsWith('#') ? '' : '\n'}${page}${more}`);
+  });
+
+  it('puts blank lines around a new heading, whatever is beside it', () => {
+    const page = (more: string) => `# A\ntext\n${more}\nEnd\n`;
+    expect(merged(page(''), page('\n## mine\n'), page('\ngiven\n'))).toBe(
+      page('\n## mine\n\ngiven\n'),
+    );
+  });
+
+  it('puts a word in a table, its columns wider for it, another cell given', () => {
+    const table = (width: number, ...rows: string[]) =>
+      ['Name', '-'.repeat(width), ...rows].map((cell) => `| ${cell.padEnd(width)} |\n`).join('');
+    expect(
+      merged(
+        table(4, 'Ann', 'Bob', 'Carl'),
+        table(9, 'Ann Marie', 'Bob', 'Carl'),
+        table(4, 'Ann', 'Bob', 'Cara'),
+      ),
+    ).toBe(`${table(9, 'Ann Marie', 'Bob')}| Cara |\n`);
+    // But not in the same cell.
+    const [mine, given] = [table(4, 'Ann M'), table(4, 'Ann G')];
+    expect(merged(table(4, 'Ann'), mine, given)).toBe(`${given}\n${mine}`);
+  });
+
+  it('makes no rule of an item, nor puts words where a line is code now', () => {
+    expect(merged('- ***\n- a\n', '- ***\n- a\n- mine\n', '- ***\n- a\n- given\n')).toBe(
+      '- ***\n- a\n- given\n\n+ ***\n+ a\n+ mine\n',
+    );
+    expect(merged('a b\n', 'a b mine\n', '```\na b\n```\n')).toBe('```\na b\n```\n\na b mine\n');
   });
 
   it.each([

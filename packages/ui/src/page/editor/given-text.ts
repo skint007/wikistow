@@ -1,4 +1,4 @@
-import { apartFrom, markedAs, topBlocks, type TopBlocks } from './top-blocks';
+import { apartFrom, isHeading, markedAs, topBlocks, type TopBlocks } from './top-blocks';
 import { versions } from './versions';
 import { placed, withWords } from './with-words';
 
@@ -170,9 +170,16 @@ export class GivenText {
         continue;
       }
       text += (one && lineEnd(one.text)) || this.#lineBreak;
-      // The blank lines between two that are side by side somewhere are as there.
-      if (one && next.given === put.given + 1) text += one.gap;
-      else text += (own && next.mine === put.mine + 1 && own.gap) || this.#lineBreak;
+      // The blank lines between two that are side by side somewhere are as
+      // there: none, if it's a heading that ends there still.
+      const gap =
+        one && next.given === put.given + 1
+          ? one.gap
+          : own && next.mine === put.mine + 1
+            ? own.gap
+            : null;
+      const none = gap === '' && (isHeading(put.text) || isHeading(next.text));
+      text += none ? '' : gap || this.#lineBreak;
     }
     this.#merged = text;
     let from = mine.lead.length;
@@ -190,13 +197,20 @@ export class GivenText {
     });
   }
 
-  /** Where a place in the editor's text, `written`, as last told, is in `text`, if its line is there. */
-  placeOf(written: string, place: number): number | null {
+  /** The block a place in the editor's text, `written`, as last told, is in, and where in it that is. */
+  #spotAt(written: string, place: number): { spot: Spot; inside: number } | null {
+    if (this.#broken(written) !== this.#written) return null;
     // In the line breaks of the text given.
     const at = this.#broken(written.slice(0, place)).length;
     const spot = this.#spots.findLast(({ from }) => from <= at);
-    if (spot?.to === undefined || this.#broken(written) !== this.#written) return null;
-    const inside = Math.min(at - spot.from, spot.text.replace(/\r?\n$/, '').length);
+    if (!spot) return null;
+    return { spot, inside: Math.min(at - spot.from, spot.text.replace(/\r?\n$/, '').length) };
+  }
+
+  /** Where a place in the editor's text, `written`, as last told, is in `text`, if its line is there. */
+  placeOf(written: string, place: number): number | null {
+    const { spot, inside } = this.#spotAt(written, place) ?? {};
+    if (spot?.to === undefined || inside === undefined) return null;
     const there = spot.whole ? inside : placed(spot.text, spot.reads, inside);
     return there === null ? null : spot.to + there;
   }
@@ -206,6 +220,9 @@ export class GivenText {
    * are in `text` just so, with nothing put in between them.
    */
   keeps(written: string, from: number, to: number): boolean {
+    // Their own version of a block is just what they wrote, but for a list's marker.
+    const [one, other] = [from, to].map((place) => this.#spotAt(written, place)?.spot);
+    if (one?.whole && one === other) return true;
     const end = written.indexOf('\n', to);
     const [start, stop] = [written.lastIndexOf('\n', from - 1) + 1, end < 0 ? written.length : end];
     const [first, last] = [this.placeOf(written, start), this.placeOf(written, stop)];

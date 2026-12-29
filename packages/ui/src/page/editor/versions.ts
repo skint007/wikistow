@@ -101,13 +101,13 @@ export function likeness(one: string, two: string): number {
   if (shorter === '') return 0;
   // The words in both, of all there are.
   const [all, some] = [splitOf(longer), splitOf(shorter)];
-  const left = [...all];
+  const left = new Map<string, number>();
+  for (const word of all) left.set(word, (left.get(word) ?? 0) + 1);
   let both = 0;
   for (const word of some) {
-    const at = left.indexOf(word);
-    if (at < 0) continue;
-    left[at] = '';
-    both++;
+    const more = left.get(word) ?? 0;
+    if (more > 0) both++;
+    left.set(word, more - 1);
   }
   // Or the letters both start and end with, as where one is put right.
   let head = 0;
@@ -135,7 +135,7 @@ export const akin = (one: string, two: string) =>
 const LIST = /^(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 
 /** What a block that reads `text` is, near enough to say which it may have been. */
-const kindOf = (text: string) =>
+export const kindOf = (text: string) =>
   LIST.test(text) ? 'list' : (/^(?:[>|#$<]|```|~~~)/.exec(text)?.[0] ?? '');
 
 /**

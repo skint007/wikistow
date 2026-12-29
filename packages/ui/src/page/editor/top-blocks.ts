@@ -16,6 +16,7 @@ export type TopBlocks = {
 const BLANK = /^\s*$/;
 // A heading is a block, with blank lines around it or not.
 const HEADING = /^#{1,6}(?=\s|$)/;
+export const isHeading = (text: string) => HEADING.test(text);
 // An item of a list that's in nothing, and its marker: a new one is a new list.
 const ITEM = /^(?!([-*])(?:[ \t]*\1){2,}\s*$)(?:([-*+])|\d{1,9}([.)]))(?=\s|$)/;
 // What goes on over blank lines, and what closes each.
@@ -174,6 +175,11 @@ export function apartFrom(text: string, before: string, after: string): string |
   const beside = [itemsOf(before).at(-1)?.marker, markerIn(after.replace(/^ {1,3}/, ''))];
   if (!beside.includes(marker)) return text;
   const all = '.)'.includes(marker) ? ['.', ')'] : ['-', '*', '+'];
-  const other = all.find((each) => !beside.includes(each));
-  return other ? markedAs(text, other) : null;
+  // Nor one that makes a rule of an item, as `* ***` is.
+  const items = itemsOf(text).length;
+  const other = all
+    .filter((each) => !beside.includes(each))
+    .map((each) => markedAs(text, each))
+    .find((each) => itemsOf(each).length === items);
+  return other ?? null;
 }
