@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, shot, test } from './fixtures';
+import { expect, shots, test } from './fixtures';
 import {
   expectSource,
   fillSource,
@@ -9,24 +9,6 @@ import {
   waitForSave,
 } from './vault';
 import { showIn, typeAtEnd, typeAtEndOfSource, visual } from './editor';
-
-/** The picture in light and dark, wide and as a phone shows it. */
-async function shots(page: Page, name: string) {
-  if (!process.env['E2E_SHOTS']) return;
-  const size = page.viewportSize();
-  for (const [on, width, height] of [
-    ['wide', 1280, 800],
-    ['phone', 390, 844],
-  ] as const) {
-    await page.setViewportSize({ width, height });
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme });
-      await shot(page, `${name}-${on}-${colorScheme}`);
-    }
-  }
-  await page.emulateMedia({ colorScheme: 'light' });
-  if (size) await page.setViewportSize(size);
-}
 
 // The regions the expanded editor is in, as its elements say.
 const EDITORS = new Set(['none', 'page.content', 'editor.toolbar']);

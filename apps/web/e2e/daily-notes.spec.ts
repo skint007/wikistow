@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, shot, test } from './fixtures';
+import { expect, shots, test } from './fixtures';
 import { newFolder, newPageIn, openFolder } from './sharing';
 import {
   fillSource,
@@ -14,24 +14,6 @@ import {
 const today = '2026-12-27';
 const button = (page: Page) => page.getByRole('button', { name: 'Today’s note' }).first();
 const notesFor = (page: Page, day: string) => page.getByRole('treeitem', { name: day });
-
-/** The picture in light and dark, wide and as a phone shows it. */
-async function shots(page: Page, name: string) {
-  if (!process.env['E2E_SHOTS']) return;
-  const size = page.viewportSize();
-  for (const [width, height, on] of [
-    [1280, 800, 'wide'],
-    [390, 780, 'phone'],
-  ] as const) {
-    await page.setViewportSize({ width, height });
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme });
-      await shot(page, `${name}-${on}-${colorScheme}`);
-    }
-  }
-  await page.emulateMedia({ colorScheme: 'light' });
-  if (size) await page.setViewportSize(size);
-}
 
 /** A folder for daily notes, chosen on the first press, which then opens today's. */
 async function setUpDaily(page: Page) {
