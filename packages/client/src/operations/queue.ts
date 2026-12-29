@@ -1916,14 +1916,17 @@ export class OfflineQueue {
 
   // This session reads the queue, so what a run counted as not to be read
   // (`sealQueueAgain`) counts from the start again: it may read any of it,
-  // now or later, or write it anew. `names` is what the queue holds.
+  // now or later, or write it anew. `names` is what the queue holds. A note
+  // under another key goes as well, as for a tab still under the earlier one.
   async #uncount(names: readonly string[]) {
-    if (!names.some((name) => name.startsWith(UNREAD))) return;
-    const listed = new Set(names);
-    await UnreadCount.take(this.#store.queue, this.#sealer, 'unread', {
-      listed,
-      prefix: UNREAD,
-    }).catch(() => {});
+    const notes = names.filter((name) => name.startsWith(UNREAD));
+    if (notes.length === 0) return;
+    const { queue } = this.#store;
+    const at = { listed: new Set(names), prefix: UNREAD };
+    await UnreadCount.take(queue, this.#sealer, 'unread', at).catch(() => {});
+    const own = ['unread', 'unread void'].map((what) => UNREAD + this.#sealer.name(what));
+    const others = notes.filter((name) => !own.includes(name));
+    if (others.length > 0) await queue.remove(others).catch(() => {});
   }
 
   // Every entry, in the order made. One that can't be read for now fails

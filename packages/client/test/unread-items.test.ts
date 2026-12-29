@@ -331,6 +331,21 @@ describe('a session offline, or in another tab, between two unlocks', () => {
   }
 });
 
+it('ends the count for a tab still under the earlier key that lists the changes', async () => {
+  const d = await device();
+  await typed(d);
+  await moved(d);
+  const [entry] = (await d.store.queue.list()).filter((item) => item.name.startsWith('e'));
+  for (const hours of [0, 12, 25]) {
+    d.bad.add(entry!.name);
+    expect(await d.unlock(hours)).toBe(false);
+    d.bad.clear();
+    expect(await d.queue.entriesOrFail()).toHaveLength(2);
+  }
+  expect(await d.unlock(26)).toBe(true);
+  expect((await d.now()).lost).toEqual([]);
+});
+
 describe('the time what can’t be read is counted by', () => {
   it('counts on where two tabs asked the server in the other order', async () => {
     const d = await device();
