@@ -425,7 +425,6 @@ function InApp({
                 renameRevoked:
                   check.kind === 'revoked' ? { agentId: check.agentId, name: check.rename } : null,
                 picks,
-                inApp: true,
               },
               { ...env, onStep: setStep },
             );

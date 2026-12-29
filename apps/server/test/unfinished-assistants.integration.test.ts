@@ -9,6 +9,8 @@ import {
   closeSession,
   listAppAgents,
   openSession,
+  replaceKeysOperations,
+  saveContacts,
   sharingOperations as sharing,
   type ClientContext,
 } from '@wikistow/client';
@@ -70,7 +72,6 @@ async function begin(
       name: 'Helper',
       renameRevoked,
       picks,
-      inApp: true,
     });
   return { enrollment, approve, agentId: enrollment.claim.agent.id };
 }
@@ -241,6 +242,40 @@ describe('an assistant left unfinished', () => {
     expect(adding(now)).toHaveLength(1);
     expect(await remove(now, phone.tab())).toEqual(['Helper']);
     expect((await listed(alice))[0]?.revokedAt).not.toBeNull();
+  });
+
+  it('isn’t noted again by the app that began it, once another tab took it back', async () => {
+    const alice = await personWithVault(t);
+    const laptop = device();
+    let writes = 0;
+    const { ctx } = lyingServer(
+      alice.ctx,
+      new Map([
+        [
+          contactsRoutes.putContacts,
+          async (input, send) => {
+            const answer = await send(input);
+            // The write that enrolls it lands, and its answer is lost.
+            if (++writes === 1) throw lost;
+            return answer;
+          },
+        ],
+      ]),
+    );
+    const { approve, enrollment } = await begin(ctx, laptop.tab());
+    await expect(approve()).rejects.toBeDefined();
+    enrollment.end();
+    expect(await remove(await next(alice), laptop.tab())).toEqual(['Helper']);
+    // What this session still had queued goes with its next write.
+    await saveContacts(ctx);
+    expect(adding(await next(alice))).toEqual([]);
+  });
+
+  it('is no agent to keep as the person replaces their keys', async () => {
+    const alice = await personWithVault(t);
+    const { approve } = await begin(alice.ctx, device().tab());
+    await approve();
+    expect(await replaceKeysOperations.keepableAgents(alice.ctx)).toEqual([]);
   });
 
   it('is never made by an approval that reaches the server after', async () => {

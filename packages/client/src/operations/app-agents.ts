@@ -136,7 +136,7 @@ export type LocalEnrollment = {
  * the ones this app made, and the person it served to the agent's side is
  * this person at their current keys. Either way round, a key the server
  * swapped fails here, as it would show as a different fingerprint. Then
- * approve the claim as for any agent (`approveEnrollment`, with `inApp`),
+ * approve the claim as for any agent (`approveEnrollment`),
  * and collect the token with `finishLocalEnrollment`, or give up with
  * `abandonLocalEnrollment`. A failure turns the claim down. If the session
  * ends before either, a later unlock takes the agent back
@@ -168,7 +168,8 @@ export async function beginLocalEnrollment(
       throw new CryptoError('binding-mismatch', 'The server served the agent another person');
     }
     await confirmEnrollment(ctx.api, pending, claimer);
-    return { pending, claim, here, end: await here.begin(ctx, claim.agent.id) };
+    const end = await here.begin(ctx, claim.agent.id);
+    return { pending, claim: { ...claim, inApp: true }, here, end };
   } catch (error) {
     await rejectEnrollment(ctx, claim, now).catch(() => {});
     throw error;
@@ -279,7 +280,7 @@ async function takeBack(
       evenAdded
         ? [
             { kind: 'revoke-agent', agentId, revokedAt },
-            { kind: 'adding-app-agent', adding },
+            { kind: 'adding-app-agent', adding, evenRevoked: true },
           ]
         : [{ kind: 'revoke-adding', agentId, revokedAt }],
       {

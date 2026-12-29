@@ -99,7 +99,6 @@ export function AddAssistantScreen() {
                     ? { agentId: check.agentId as typeof claim.agent.id, name: check.rename }
                     : null,
                 picks,
-                inApp: true,
               },
               { onStep: setStep },
             );

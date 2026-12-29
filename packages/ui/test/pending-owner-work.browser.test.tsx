@@ -1,15 +1,22 @@
-import type { ClientContext, DirectoryEntry, SpaceId } from '@wikistow/client';
+import type { ClientContext, DirectoryEntry, SpaceId, UnlockedVault } from '@wikistow/client';
 import { QueryClient, QueryClientProvider, QueryObserver, useQuery } from '@tanstack/react-query';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { refreshAccess, spacesQuery } from '../src/data/queries.ts';
 import {
+  PendingOwnerWork,
   pendingOwnerWorkQuery,
   useAgentWork,
   useWorkAfterFollows,
 } from '../src/sharing/pending-owner-work.tsx';
-import { PLAIN } from '../src/vault/store.ts';
+import { PLAIN, vaultStore } from '../src/vault/store.ts';
 
 // What waits for an owner (#841): the note's work isn't lost to the spaces
 // loading again as it is worked out, and it is worked out again once the
@@ -412,5 +419,37 @@ describe('the agent work', () => {
     // Before anything is sealed to the person's agents.
     expect(fake.workedBefore).toBe(0);
     expect(client.getQueryData([PLAIN, 'agent-work'])).toMatchObject({ unfinished: ['Helper'] });
+  });
+
+  it('says on screen which assistants weren’t finished', async () => {
+    fake.unfinished = ['Helper', 'Scribe'];
+    const session = {
+      identity: { public: { id: 'me', keyVersion: 1 } },
+    } as unknown as ClientContext;
+    vaultStore.unlock(session, {} as UnlockedVault);
+    const router = createRouter({
+      routeTree: createRootRoute({ component: PendingOwnerWork }),
+      history: createMemoryHistory(),
+    });
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    unmounts.push(() => {
+      act(() => root.unmount());
+      container.remove();
+    });
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={newClient()}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>,
+      ),
+    );
+    for (const name of fake.unfinished)
+      await vi.waitFor(() =>
+        expect(container.textContent).toContain(
+          `“${name}” wasn’t finished being added, so it was removed. You can add it again.`,
+        ),
+      );
   });
 });

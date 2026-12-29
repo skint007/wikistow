@@ -663,8 +663,12 @@ export type ContactsChange =
    * added. One revoked meanwhile stays gone.
    */
   | { kind: 'app-agent'; secret: AppAgentSecret }
-  /** An assistant an app began to add, noted until it is added or taken back (#1419). */
-  | { kind: 'adding-app-agent'; adding: AddingAppAgent }
+  /**
+   * An assistant an app began to add, noted until it is added or taken back
+   * (#1419). One revoked meanwhile isn't noted again, unless `evenRevoked`,
+   * by the app that revokes it and has yet to end it on the server.
+   */
+  | { kind: 'adding-app-agent'; adding: AddingAppAgent; evenRevoked?: true }
   /** One still noted as being added is revoked, and stays noted until the server has ended it. */
   | { kind: 'revoke-adding'; agentId: string; revokedAt: string }
   /** One taken back whole: noted no longer. */
@@ -905,6 +909,12 @@ export function applyContactsChange(
       return { shared, private: withAddingAppAgent(added, agentId, null) };
     }
     case 'adding-app-agent':
+      if (
+        !change.evenRevoked &&
+        shared.revokedAgents.some((entry) => entry.agentId === change.adding.agentId)
+      ) {
+        return base;
+      }
       return { shared, private: withAddingAppAgent(own, change.adding.agentId, change.adding) };
     case 'revoke-adding':
       return addingAppAgents(own).some((entry) => entry.agentId === change.agentId)
