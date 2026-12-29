@@ -215,14 +215,16 @@ export type EditorSurfaceHandle = {
    * slow to check is checked off the page's thread, and goes in once it is,
    * as the promise says, unless other text went in meanwhile, or the person
    * edited it. `'composing'`, showing nothing, if that would break into a
-   * word being composed with an input method.
+   * word being composed with an input method. With `stays`, as the person is
+   * writing there, the cursor stays just after what it was after, not after
+   * what's put in beside it.
    */
-  take?(markdown: string): boolean | 'composing' | Promise<boolean | 'composing'>;
+  take?(markdown: string, stays?: boolean): boolean | 'composing' | Promise<boolean | 'composing'>;
   /**
    * The visual editor's: show `markdown`, checked already, as `replace` does,
    * or false, showing nothing, if that would break into a word being composed.
    */
-  land?(markdown: string): boolean;
+  land?(markdown: string, stays?: boolean): boolean;
   /** In a live session, whether others' changes wait to be shown: only the visual editor's ever do. */
   behind?(): boolean;
   /**

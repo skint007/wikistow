@@ -482,6 +482,36 @@ function Surface({
       // Still being made, it's where it is to be shown.
       return placed ? placeInView(placed, cursor) : (showing.current?.place ?? null);
     },
+    /**
+     * Keep the cursor, as text goes in around what the person is writing: to
+     * be called once it's in. An empty paragraph it's in, which Markdown
+     * hasn't, as after Enter, is put in again. Without `stays`, only if it's
+     * in one; not at all if that isn't given, as in a live session.
+     */
+    staying: (stays?: boolean): (() => void) | null => {
+      const { $head, empty } = viewNow()?.state.selection ?? {};
+      const blank =
+        empty && $head?.depth === 1 && $head.parent.type.name === 'paragraph'
+          ? $head.parent.content.size === 0
+          : false;
+      const place = stays || (blank && stays !== undefined) ? surface.place() : null;
+      if (!place) return null;
+      return () => {
+        surface.showAt(place, () => false);
+        const view = viewNow();
+        if (!blank || !view) return;
+        const { tr, selection } = view.state;
+        const at = selection.$head;
+        if (at.depth === 0 || at.parent.content.size === 0) return;
+        const before = at.parentOffset === 0;
+        if (!before && at.parentOffset < at.parent.content.size) return;
+        const into = before ? at.before(1) : at.after(1);
+        const paragraph = at.node(0).type.schema.nodes['paragraph'];
+        if (!paragraph) return;
+        tr.insert(into, paragraph.create());
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, into + 1)));
+      };
+    },
     /** Show it where `place` says: once it's made, if it isn't yet. */
     showAt: (place: EditorPlace, focus: () => boolean) => {
       const placed = surface.placed();
@@ -528,7 +558,7 @@ function Surface({
      * Show `markdown`, read whole, changing only what differs so the cursor
      * stays where it was.
      */
-    show: (markdown: string, waits = false): true | 'composing' => {
+    show: (markdown: string, waits = false, stays?: boolean): true | 'composing' => {
       // A block being composed in waits, if it would change.
       const live = editor.current;
       const next = live?.action((ctx) => ctx.get(parserCtx)(withLf(markdown)));
@@ -537,6 +567,7 @@ function Surface({
         const view = live.action((ctx) => ctx.get(editorViewCtx));
         if (change.some((edit) => composingIn(view, edit.from, edit.to))) return 'composing';
       }
+      const back = surface.staying(stays);
       changes.current++;
       text.current = markdown;
       live?.action((ctx) => {
@@ -552,6 +583,7 @@ function Surface({
         origin.current = { markdown, doc: view.state.doc };
         if (writer.current) sourceAs(writer.current, view.state.doc, markdown, next, doc);
       });
+      back?.();
       surface.later();
       return true;
     },
@@ -569,15 +601,20 @@ function Surface({
       return taking instanceof Promise ? taking.then((took) => took === true) : taking === true;
     },
     /** `replace`, or false, showing nothing, if that would break into a word being composed. */
-    land: (markdown: string): boolean => {
-      const took = surface.takeIn(markdown, true, true);
-      return took === true || (took === false && surface.show(markdown, true) === true);
+    land: (markdown: string, stays = false): boolean => {
+      const took = surface.takeIn(markdown, true, true, stays);
+      return took === true || (took === false && surface.show(markdown, true, stays) === true);
     },
     /**
      * `take`, but with `waits`, not while a word is being composed in a
      * block it would replace: then it says so (`'composing'`), showing nothing.
      */
-    takeIn: (markdown: string, atOnce: boolean, waits: boolean): Taking | Promise<Taking> => {
+    takeIn: (
+      markdown: string,
+      atOnce: boolean,
+      waits: boolean,
+      stays?: boolean,
+    ): Taking | Promise<Taking> => {
       const live = editor.current;
       const write = writer.current;
       const given = origin.current;
@@ -609,11 +646,13 @@ function Surface({
             to += plan.doc.child(i).nodeSize;
           if (composingIn(view, from, to)) return 'composing';
         }
+        const back = surface.staying(stays);
         const doc = now.action((ctx) =>
           putIn(ctx.get(editorViewCtx), write, markdown, plan.doc, taken),
         );
         text.current = markdown;
         origin.current = { markdown, doc };
+        back?.();
         surface.later();
         return true;
       };
@@ -1023,16 +1062,16 @@ function Surface({
         if (bound.current) bound.current.binding.nudge();
         else if (!inSession()) surface.replace(markdown);
       },
-      take: (markdown: string) => {
+      take: (markdown: string, stays?: boolean) => {
         if (bound.current?.live.active?.() === false) bind(null, false);
         if (bound.current) bound.current.binding.nudge();
-        else if (!inSession()) return surface.takeIn(markdown, false, true);
+        else if (!inSession()) return surface.takeIn(markdown, false, true, stays ?? false);
         return true;
       },
-      land: (markdown: string) => {
+      land: (markdown: string, stays?: boolean) => {
         if (bound.current?.live.active?.() === false) bind(null, false);
         if (bound.current) bound.current.binding.nudge();
-        else if (!inSession()) return surface.land(markdown);
+        else if (!inSession()) return surface.land(markdown, stays);
         return true;
       },
       focus: surface.focus,

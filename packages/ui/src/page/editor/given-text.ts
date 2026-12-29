@@ -49,6 +49,11 @@ export class GivenText {
     this.#lines = null;
   }
 
+  /** Whether anything was written there since this was given. */
+  get edited(): boolean {
+    return this.#written !== this.#base;
+  }
+
   /** Whether the editor is still being made, so what's written in it can't be told. */
   get unshown(): boolean {
     return this.#base === null;
@@ -212,7 +217,11 @@ function cutsIn(lines: readonly string[]): number[] {
 
 /** `yours` and `theirs`, both changed from `base`, as one, each block reading as it did. */
 function mergeIn(base: string, yours: string, theirs: string): string {
-  const merge = pageMerge.mergeBlocks(base, yours, theirs);
+  const found = pageMerge.mergeBlocks(base, yours, theirs);
+  // What both put in at one place starts with what was written, at the
+  // cursor; into an empty page, that goes on after what was given.
+  const segments = base.trim() === '' ? found.segments : found.segments.map(ownFirst);
+  const merge = { ...found, segments };
   type Pick = { choice: pageMerge.Choice; fit: boolean };
   const picks = new Map<number, Pick>();
   for (const [i, segment] of merge.segments.entries())
@@ -230,6 +239,21 @@ function mergeIn(base: string, yours: string, theirs: string): string {
       picks.set(i, { choice, fit: false });
     }
   }
+}
+
+const TIGHT = new Set<pageMerge.BlockKind>(['item', 'row']);
+
+/** `segment`, where both put blocks in, with those written before those given, unless some are the same. */
+function ownFirst(segment: pageMerge.Segment): pageMerge.Segment {
+  const { from, yours, theirs, taken } = segment;
+  if (from !== 'union' || !taken || taken.length < yours.length + theirs.length) return segment;
+  const [last, first] = [yours.at(-1), theirs[0]];
+  const apart =
+    last?.kind !== 'blank' &&
+    first?.kind !== 'blank' &&
+    !(last && last.kind === first?.kind && TIGHT.has(last.kind));
+  const blank = apart ? pageMerge.blocksOf(last?.text.endsWith('\r\n') ? '\r\n' : '\n') : [];
+  return { ...segment, taken: [...yours, ...blank, ...theirs] };
 }
 
 /** What to take where both changed the same blocks. */

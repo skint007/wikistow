@@ -527,6 +527,38 @@ describe('the page editor', () => {
       await expect.poll(() => m.handle.read()).toBe(`Start\n\n${LONG}\n\nEnd more\n`);
     });
 
+    it.each([
+      [
+        'with more given on its line and after it',
+        `Start more given.\n\n${LONG}\n`,
+        ' more given.',
+      ],
+      ['with paragraphs given after it', `Start\n\n${LONG}\n`, ''],
+    ])('goes on in the word at the cursor, %s', async (_how, given, rest) => {
+      const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+      const go = holdChecks();
+      act(() => m.handle.replace(given));
+      await userEvent.keyboard(' th');
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      await userEvent.keyboard('ere');
+      await expect.poll(() => m.handle.read()).toBe(`Start there${rest}\n\n${LONG}\n`);
+    });
+
+    it.each([
+      ['a paragraph begun', 'hi{Enter}', `Start\n\nhi\n\nthere\n\n${LONG}\n`],
+      ['only Enter pressed', '', `Start\n\nthere\n\n${LONG}\n`],
+    ])('goes on in a new paragraph, %s', async (_how, more, page) => {
+      const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+      const go = holdChecks();
+      act(() => m.handle.replace(`Start\n\n${LONG}\n`));
+      await userEvent.keyboard(`{Enter}${more}`);
+      go();
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      await userEvent.keyboard('there');
+      await expect.poll(() => m.handle.read()).toBe(page);
+    });
+
     it('keeps a word an input method is composing as the text goes in, whole', async () => {
       const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
       const go = holdChecks();

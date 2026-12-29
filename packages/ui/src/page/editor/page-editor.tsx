@@ -449,7 +449,7 @@ export function PageEditor({
     if (!now) return true;
     // Not given any more as it goes in: what the editor shows is the page's.
     given.current = null;
-    if (surface.current?.land?.(now.text) === false) {
+    if (surface.current?.land?.(now.text, now.edited) === false) {
       given.current = now;
       return false;
     }
@@ -656,7 +656,7 @@ export function PageEditor({
       }
       const trying = performance.now();
       const text = bodyNow();
-      const taking = surface.current?.take?.(text) ?? false;
+      const taking = surface.current?.take?.(text, held.edited) ?? false;
       const taken = (mine: number) => {
         tookTake.current = performance.now() - trying;
         lastShown.current = mine;
@@ -847,7 +847,7 @@ export function PageEditor({
     // A block at a time if it can be; else checked whole first.
     const tries = () => {
       if (!mine()) return;
-      const taking = surface.current?.take?.(bodyNow()) ?? false;
+      const taking = surface.current?.take?.(bodyNow(), given.current?.edited) ?? false;
       if (taking === true) return release();
       busy(true);
       if (taking === false) return whole();
