@@ -169,7 +169,7 @@ describe('ticking a task', () => {
     const refused = {
       ok: false,
       reason:
-        'The task “Call” is on the page more than once, and the page changed since it was ticked.',
+        'The task “Call” is on the page more than once, and the page changed since it was checked off.',
     };
 
     it('is refused where the offset may now be another task with that line', () => {
@@ -190,7 +190,7 @@ describe('ticking a task', () => {
       const once = {
         ok: false,
         reason:
-          'The task “Call” was on the page more than once when it was ticked, and the page has changed since.',
+          'The task “Call” was on the page more than once when it was checked off, and the page has changed since.',
       };
       expect(setTask(renamed, mums)).toEqual(once);
       // Mum's gone: Bob's is the only one, elsewhere.

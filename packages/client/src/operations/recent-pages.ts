@@ -34,12 +34,14 @@ export class SessionRecentPages {
   #changes: readonly Change[] = [];
   #now: readonly RecentPage[] = [];
   #closed = false;
+  #ready: boolean;
   readonly #listeners = new Set<() => void>();
   readonly #keptListeners = new Set<() => void>();
 
   constructor(ctx: ClientContext) {
     this.#store = ctx.keptContent?.store ?? null;
     this.#sealer = keptSealer(ctx);
+    this.#ready = this.#store === null;
     onSessionClosed(ctx, () => {
       this.#closed = true;
       this.#listeners.clear();
@@ -53,7 +55,12 @@ export class SessionRecentPages {
     return this.#now;
   }
 
-  /** Call `listener` each time `get` answers something else; returns the way to stop. */
+  /** Whether what this device kept was read, or tried: until then, no pages may only mean not yet. */
+  get ready(): boolean {
+    return this.#ready;
+  }
+
+  /** Call `listener` each time `get` or `ready` answers something else; returns the way to stop. */
   subscribe(listener: () => void): () => void {
     const own = () => listener();
     this.#listeners.add(own);
@@ -77,7 +84,9 @@ export class SessionRecentPages {
         if (!this.#closed) this.#kept = kept;
       })
       .catch(() => {});
-    this.#tell();
+    const first = !this.#ready;
+    this.#ready = true;
+    this.#tell(first);
   }
 
   /** `page` was opened: it is the latest. */
@@ -126,11 +135,12 @@ export class SessionRecentPages {
     if (strict && failed) throw failed;
   }
 
-  #tell(): void {
+  #tell(always = false): void {
     if (this.#closed) return;
     const now = this.#changes.reduce((pages, change) => change(pages), this.#kept);
-    if (JSON.stringify(now) === JSON.stringify(this.#now)) return;
-    this.#now = now;
+    const same = JSON.stringify(now) === JSON.stringify(this.#now);
+    if (same && !always) return;
+    if (!same) this.#now = now;
     for (const listener of [...this.#listeners]) listener();
   }
 }

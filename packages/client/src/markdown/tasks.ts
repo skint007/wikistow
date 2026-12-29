@@ -158,8 +158,8 @@ export function setTask(
       ok: false,
       reason:
         here > 1
-          ? `${named} is on the page more than once, and the page changed since it was ticked.`
-          : `${named} was on the page more than once when it was ticked, and the page has changed since.`,
+          ? `${named} is on the page more than once, and the page changed since it was checked off.`
+          : `${named} was on the page more than once when it was checked off, and the page has changed since.`,
     }) as const;
   const there = items().get(change.offset);
   let task: TaskItem | null = null;

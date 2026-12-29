@@ -26,7 +26,7 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it } from 'vite-plus/test';
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser/context';
 import { connection } from '../src/data/connection.ts';
 import { treeQuery } from '../src/data/queries.ts';
@@ -194,6 +194,18 @@ it('lists every recent page, newest first, until they are cleared', async () => 
   expect(accountSettings(ctx).get().favourites).toEqual([page(pages['Page 6']!, HOME)]);
   button('Clear recent pages').click();
   await expect.poll(rows).toEqual([]);
+  await expect.poll(text).toContain('The pages you open show here.');
+});
+
+it('says recent is empty only once what this device kept was read', async () => {
+  const ready = vi.spyOn(recentPages(ctx), 'ready', 'get').mockReturnValue(false);
+  await mount('recent');
+  await expect.poll(text).toContain('on this device.');
+  expect(text()).not.toContain('The pages you open show here.');
+  ready.mockRestore();
+  await recentPages(ctx).heard();
+  cleanup();
+  await mount('recent');
   await expect.poll(text).toContain('The pages you open show here.');
 });
 

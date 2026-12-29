@@ -16,7 +16,7 @@ export type Version = Awaited<ReturnType<typeof pageOperations.loadHistory>>[num
 const NAMED = 3;
 
 /**
- * A change as History says it: "Ticked 3, unticked 1, changed servings".
+ * A change as History says it: "Checked 3, unchecked 1, changed servings".
  * Each clause has its own words for coming first, so no language's
  * capitals are made in code, and property names stay as written. The
  * phone's words have no plurals: a count is said as a number beside them.

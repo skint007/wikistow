@@ -37,7 +37,7 @@ const refused = (error: Error | null) =>
   error instanceof ApiError && (error.code === 'not-found' || error.code === 'forbidden');
 
 // Trees change under what lists them, which hears of it (`useTreeChanges`).
-// Mounting, as the sidebar does for each space, reads one again once it is a
+// Mounting, as each list's page does, reads one again once it is a
 // minute old, as the search index is. Back online or in view it always is:
 // changes meanwhile weren't heard, and what's kept lacks pages.
 const STALE_MS = 60_000;

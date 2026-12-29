@@ -787,9 +787,9 @@ attachments by page read --json.${PIPES}
   'page history': `Usage: ${PROGRAM} page history PAGE_ID
 
 The published versions, newest first, and who published each. A version
-published by changes made while reading (ticking a task, changing a
+published by changes made while reading (checking off a task, changing a
 property in the reader) says what changed, as WikiStow's history does:
-"Ticked 3, unticked 1". Each version is opened to read that. With --json:
+"Checked 3, unchecked 1". Each version is opened to read that. With --json:
   {"pageId":"...","versions":[{"revisionId":"...","publishedSeq":N,
     "publishedAt":"...","basedOn":"...","publisher":{...},
     "change":{"ticked":N,"unticked":N,"properties":["servings"]}}]}

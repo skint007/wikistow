@@ -240,7 +240,7 @@ describe('a task’s checkbox in the reader', () => {
     const made = applyChanges(swapped, queue);
     expect(made.markdown).toBe(swapped);
     expect(made.dropped.map(({ reason }) => reason)).toEqual([
-      'The task “Call” is on the page more than once, and the page changed since it was ticked.',
+      'The task “Call” is on the page more than once, and the page changed since it was checked off.',
     ]);
     await act(async () => release());
     await expect

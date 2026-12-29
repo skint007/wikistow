@@ -14,6 +14,15 @@ export function useRecentPages(ctx: ClientContext): readonly RecentPage[] {
   );
 }
 
+/** Whether they were read yet: until then, none may only mean not yet. */
+export function useRecentReady(ctx: ClientContext): boolean {
+  const recent = recentPages(ctx);
+  return useSyncExternalStore(
+    useCallback((listener) => recent.subscribe(listener), [recent]),
+    () => recent.ready,
+  );
+}
+
 /** Note `page` as opened, once it is known to open: null until then. */
 export function useNoteOpened(ctx: ClientContext, page: RecentPage | null) {
   const { spaceId, pageId } = page ?? {};

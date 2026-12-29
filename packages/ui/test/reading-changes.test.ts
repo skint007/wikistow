@@ -51,7 +51,7 @@ function tickIn(shown: string, line: string, nth: number): ReadingChange {
 }
 
 const REPEATED =
-  'The task “Call” is on the page more than once, and the page changed since it was ticked.';
+  'The task “Call” is on the page more than once, and the page changed since it was checked off.';
 
 /** `tick` as a flush says it left it out: without the page's text, which mustn't stay with it. */
 function leftOutTick(tick: ReadingChange) {

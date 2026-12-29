@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useAccountSettings } from '../data/account-settings';
 import { useListedNodes, type ListedNode } from '../data/listed-nodes';
-import { useRecentPages } from '../data/recent-pages';
+import { useRecentPages, useRecentReady } from '../data/recent-pages';
 import { errorMessage } from '../errors';
 import { useT } from '../i18n';
 import { shellText } from '../lib/shell-text';
@@ -102,6 +102,7 @@ export function FavoritesPage() {
   const ctx = useClient();
   const nodes = useListedFavourites(ctx);
   const { favourites, change, action } = useFavourites();
+  const { ready } = useAccountSettings(ctx);
   // The row dragged, and the one a drop would go before: null for the end.
   const [dragging, setDragging] = useState<{ id: string; over?: string | null } | null>(null);
   // Said to a screen reader after a move: its row moved, not its focus.
@@ -177,7 +178,7 @@ export function FavoritesPage() {
       description={t('favourites.description')}
       note={
         favourites.length === 0
-          ? t('favourites.empty')
+          ? ready && t('favourites.empty')
           : nodes.length === 0
             ? t('favourites.noneShown')
             : null
@@ -225,6 +226,7 @@ export function RecentPage() {
   const { t } = useT('shell');
   const ctx = useClient();
   const recent = useRecentPages(ctx);
+  const ready = useRecentReady(ctx);
   const nodes = useListedRecent(ctx);
   const { action } = useFavourites();
   const clear = () =>
@@ -236,7 +238,11 @@ export function RecentPage() {
       title={t('recent.title')}
       description={t('recent.description', { count: MAX_RECENT })}
       note={
-        recent.length === 0 ? t('recent.empty') : nodes.length === 0 ? t('recent.noneShown') : null
+        recent.length === 0
+          ? ready && t('recent.empty')
+          : nodes.length === 0
+            ? t('recent.noneShown')
+            : null
       }
       aside={
         recent.length > 0 && (
@@ -281,8 +287,8 @@ function ListPage({
 }: {
   title: string;
   description: string;
-  /** Said when there is nothing to list. */
-  note: string | null;
+  /** Said when there is nothing to list, once that is known. */
+  note: string | false | null;
   /** A control beside the title. */
   aside?: ReactNode;
   children: (labelId: string) => ReactNode;

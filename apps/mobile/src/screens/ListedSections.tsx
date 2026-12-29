@@ -171,11 +171,15 @@ const FEW: Record<List, number> = { favourites: 5, recent: 3 };
 /** What each list has, and what follows one that moved to another space. */
 function useLists(tools: PagesTools) {
   const { ctx, library, words } = tools;
-  const { favourites } = useSyncedSettings(tools);
+  const { favourites, ready } = useSyncedSettings(tools);
   const recent = library.recentPages(ctx);
   const pages = useSyncExternalStore(
     useCallback((listener) => recent.subscribe(listener), [recent]),
     () => recent.get(),
+  );
+  const recentReady = useSyncExternalStore(
+    useCallback((listener) => recent.subscribe(listener), [recent]),
+    () => recent.ready,
   );
   const opened = useMemo(() => recentEntries(pages), [pages]);
   const follow = (from: Favourite, to: Favourite) =>
@@ -190,8 +194,8 @@ function useLists(tools: PagesTools) {
   const clear = () =>
     void recent.clear().catch(() => Alert.alert(words.recent.title, words.trash.failed));
   return {
-    favourites: { entries: favourites, onMoved: follow, clear: undefined },
-    recent: { entries: opened, onMoved: followOpened, clear },
+    favourites: { entries: favourites, onMoved: follow, clear: undefined, ready },
+    recent: { entries: opened, onMoved: followOpened, clear, ready: recentReady },
   };
 }
 
@@ -204,12 +208,23 @@ export function ListedSections({
   open: (listed: ListedRow) => void;
 }) {
   const lists = useLists(tools);
-  return (['favourites', 'recent'] as const).map(
-    (list) =>
-      lists[list].entries.length > 0 && (
-        <Section key={list} tools={tools} list={list} {...lists[list]} open={open} whole={false} />
-      ),
-  );
+  return (['favourites', 'recent'] as const).map((list) => {
+    const { entries, onMoved, clear } = lists[list];
+    return (
+      entries.length > 0 && (
+        <Section
+          key={list}
+          tools={tools}
+          list={list}
+          entries={entries}
+          onMoved={onMoved}
+          clear={clear}
+          open={open}
+          whole={false}
+        />
+      )
+    );
+  });
 }
 
 /** One list whole, as its tile on the Spaces screen opens it. */
@@ -224,7 +239,7 @@ export function ListedScreen({
   const queries = useQueryClient();
   const list = route.name === 'Favourites' ? 'favourites' : 'recent';
   const lists = useLists(tools);
-  const { entries } = lists[list];
+  const { entries, onMoved, clear, ready } = lists[list];
   const [asking, ask] = useAskingFirst(tools.connection);
   const ofList = {
     queryKey: ['tree'],
@@ -256,9 +271,18 @@ export function ListedScreen({
     >
       <OfflineNote />
       {entries.length === 0 ? (
-        <Text style={styles.empty}>{words[list].empty}</Text>
+        // Once that is known: they are read from the phone first.
+        ready && <Text style={styles.empty}>{words[list].empty}</Text>
       ) : (
-        <Section tools={tools} list={list} {...lists[list]} open={open} whole />
+        <Section
+          tools={tools}
+          list={list}
+          entries={entries}
+          onMoved={onMoved}
+          clear={clear}
+          open={open}
+          whole
+        />
       )}
     </ScrollView>
   );

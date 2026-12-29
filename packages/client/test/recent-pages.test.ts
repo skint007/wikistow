@@ -153,3 +153,25 @@ it('follows replaced keys, the pages opened since first', async () => {
   expect(next.get()).toEqual([c, b, a]);
   expect(await content.queue.list()).toHaveLength(1);
 });
+
+it('is ready once what was kept is read, and says so even when there was nothing, or it failed', async () => {
+  for (const fails of [false, true]) {
+    const content = memoryKeptStore();
+    const ctx = await open(content, person());
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const run = content.queueExclusive.bind(content);
+    content.queueExclusive = async (work) => {
+      await promise;
+      if (fails) throw new Error('No room');
+      return run(work);
+    };
+    const recent = recentPages(ctx);
+    const heard = vi.fn();
+    recent.subscribe(heard);
+    expect(recent.ready).toBe(false);
+    resolve();
+    await vi.waitFor(() => expect(recent.ready).toBe(true));
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(recent.get()).toEqual([]);
+  }
+});
