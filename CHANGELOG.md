@@ -4,6 +4,22 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.46.0-beta.3 - 2026-12-29
+
+### Highlights
+
+#### Fixes
+
+- The web app says a new version is ready soon after you come back to it, even if its tab was in view the whole time.
+
+### Changes
+
+#### App
+
+##### Updates
+
+- A browser tab looks for a new version when you click back into its window or open the account menu, and every 10 minutes instead of 30. One in view during a server update could take 30 minutes to say so. (#1802)
+
 ## 0.46.0-beta.2 - 2026-12-29
 
 ### Highlights
