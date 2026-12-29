@@ -141,11 +141,13 @@ type Prepared =
       title: string;
       /**
        * The page's change waiting on this phone, which it opens on: its
-       * version, as the queue counts saves into it, the pages picked for its
-       * links, and why it stopped, if it did. Null if none waits.
+       * version, as the queue counts saves into it, when it was made, the
+       * pages picked for its links, and why it stopped, if it did. Null if
+       * none waits.
        */
       waiting: {
         version: number;
+        at: number;
         picks: [string, string][];
         failure: QueueFailure | null;
       } | null;
@@ -224,6 +226,7 @@ async function prepare(
     title: payload.title,
     waiting: waiting && {
       version: waiting.version,
+      at: waiting.at,
       picks: Object.entries(waiting.picks),
       failure: waiting.failure,
     },
@@ -547,7 +550,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           // confirmed saves into the queue, as it may be about to lock.
           const writer = current.current.library
             .pageWriter(current.current.ctx, () => live(current.current))
-            .draft(draft.ref, { seen: draft.waiting?.version ?? null });
+            .draft(draft.ref, {
+              seen: draft.waiting?.version ?? null,
+              at: draft.waiting?.at ?? null,
+            });
           drafts.current = writer;
           setFailure(draft.waiting?.failure ?? null);
           session.current = new EditSession(
@@ -1483,7 +1489,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const hearQueue = (event: queueOperations.QueueEvent) => {
     if (event.kind === 'landed') {
       if (event.pageId !== pageId) return;
-      session.current?.landed(event.revisionId);
+      const shown = (drafts.current?.showed(event) ?? 'held') === 'held';
+      session.current?.landed(event.revisionId, { shown });
       lookAtQueue();
     } else if (event.kind === 'saved') {
       if (event.entry.id === pageId) setFailure(event.entry.failure);

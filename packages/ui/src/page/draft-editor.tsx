@@ -52,7 +52,7 @@ import { useLiveSource } from './live/use-live-source';
 import { LiveNotes, useReviewing } from './live/live-notes';
 import { peopleQuery } from '../sharing/people';
 import { MergeView } from './merge/merge-view';
-import { openOnlineMerge, openWindowMerge, type OpenedMerge } from './merge/open-merge';
+import { openMerge, type OpenedMerge } from './merge/open-merge';
 import { useNotKept } from '../data/connection';
 import { pageChange, queueQuery } from '../data/offline-changes';
 import { desktop } from '../desktop';
@@ -207,7 +207,7 @@ export function DraftEditor({
 }) {
   const { t } = useT('editor');
   const surface = useRef<EditorSurfaceHandle>(null);
-  const { session, snapshot, conflictWithDevice, shown } = useDraftSession({
+  const { session, snapshot, conflictWithDevice, conflictWithWindow, shown } = useDraftSession({
     ctx,
     page,
     base,
@@ -309,7 +309,7 @@ export function DraftEditor({
   );
 
   const failed = snapshot.status === 'error' ? saveFailure(t, snapshot.saveError) : null;
-  const merging = useMerging(ctx, page, session, conflictWithDevice);
+  const merging = useMerging(ctx, page, session, conflictWithWindow);
   // Merge… when there is something of the person's to merge (ADR 0013,
   // decision 1): unsaved text, or text saved into the page's draft change
   // waiting on this device. Not a move or publish waiting, which holds none.
@@ -401,7 +401,7 @@ export function DraftEditor({
             <p>
               {failed
                 ? failed.message
-                : conflictWithDevice()
+                : conflictWithWindow() && (mine || conflictWithDevice())
                   ? t('draft.conflictDevice')
                   : mine
                     ? t('draft.conflictMine')
@@ -554,8 +554,8 @@ function useMerging(
   ctx: ClientContext,
   page: pageOperations.PageRef,
   session: ReturnType<typeof useDraftSession>['session'],
-  /** Whether theirs is a change another window saved on this device. */
-  conflictWithDevice: () => boolean,
+  /** Whether theirs is what another window of this device wrote, waiting here or landed. */
+  conflictWithWindow: () => boolean,
 ) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<Merging | null>(null);
@@ -565,14 +565,11 @@ function useMerging(
     const mine = ++opening.current;
     const set = (next: Merging) => opening.current === mine && setState(next);
     setState({ status: 'loading' });
-    (conflictWithDevice()
-      ? openWindowMerge(ctx, page, session, queryClient)
-      : openOnlineMerge(ctx, page, session, queryClient)
-    ).then(
+    openMerge(ctx, page, session, queryClient, conflictWithWindow()).then(
       (opened) => set({ status: 'ready', opened }),
       (error: unknown) => set({ status: 'failed', message: errorMessage(error) }),
     );
-  }, [ctx, page, session, queryClient, conflictWithDevice]);
+  }, [ctx, page, session, queryClient, conflictWithWindow]);
   const cancel = useCallback(() => {
     opening.current++;
     setState(null);

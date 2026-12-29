@@ -512,10 +512,12 @@ export class EditSession {
   /**
    * `revisionId`, this draft's change sent from this phone's queue, landed:
    * the next save goes on top of it, its region opened afresh, as the web's
-   * session takes it.
+   * session takes it. Not one with text the editor never showed (`shown`
+   * false), as a tick saved as it opened (#1784): the next save, on the draft
+   * before it, meets it as a conflict, never going over it.
    */
-  landed(revisionId: RevisionId) {
-    if (this.#closed || this.#base.revisionId === revisionId) return;
+  landed(revisionId: RevisionId, { shown = true }: { shown?: boolean } = {}) {
+    if (this.#closed || !shown || this.#base.revisionId === revisionId) return;
     this.#base = { revisionId, region: null, payload: this.#base.payload };
     this.#onDevice = false;
   }

@@ -76,7 +76,10 @@ export function useDraftSession({
   const queryClient = useQueryClient();
   const { editorSaved } = useAppPlugins().runtime;
   const [{ session, drafts, openedAt }] = useState(() => {
-    const drafts = pageWriter(ctx).draft(page, { seen: queued?.version ?? null });
+    const drafts = pageWriter(ctx).draft(page, {
+      seen: queued?.version ?? null,
+      at: queued?.at ?? null,
+    });
     const session = new DraftSession(
       { base, payload, region, theirs: queued?.theirs ?? null, live: queued?.live ?? null },
       appPorts(ctx, page, queryClient, drafts, editorSaved),
@@ -94,7 +97,7 @@ export function useDraftSession({
     const stop = onSent((sent) => {
       if (sent.pageId !== page.pageId) return;
       if (sent.kind === 'recorded') session.own(sent.revisionId, sent.basedOn);
-      else session.landed(sent.revisionId, sent.version);
+      else session.landed(sent.revisionId, sent.version, sent.at);
     });
     session.sentBefore(sentBefore(page.pageId), openedAt);
     session.open();
@@ -171,7 +174,16 @@ export function useDraftSession({
    */
   const shown = useCallback(() => drafts.shown(), [drafts]);
 
-  return { session, snapshot, conflictWithDevice, shown };
+  /**
+   * Whether it is with another window's text either way: waiting here still,
+   * or landed since, which the prompt and Merge… take alike (#1784).
+   */
+  const conflictWithWindow = useCallback(
+    () => drafts.conflictWithDevice() || session.lacksLanded(),
+    [drafts, session],
+  );
+
+  return { session, snapshot, conflictWithDevice, conflictWithWindow, shown };
 }
 
 /** The change waiting on this device that a draft view opens with (`useDraftSession`). */
@@ -252,6 +264,7 @@ export function appPorts(
     markPutIn: (version, live) => drafts.markPutIn(version, live),
     seen: () => drafts.seen(),
     shown: () => drafts.shown(),
+    showed: (change) => drafts.showed(change),
     withdraw: (version) => drafts.withdraw(version),
     // Straight from the server: never the waiting change's base, nor a kept copy (#1155).
     serverHead: async () => (await pageOperations.loadPage(ctx, page.pageId)).heads.draftHead,
@@ -283,7 +296,13 @@ export function appPorts(
         ? { payload: opened.opened.payload, region: opened.region }
         : null;
     },
-    mergedWith: (version) => drafts.mergedWith(version),
+    mergedWith: (version, at) => drafts.mergedWith(version, at),
+    async basedOn(revisionId) {
+      const { record } = await queryClient.fetchQuery(
+        revisionQuery(ctx, page, 'draft', revisionId),
+      );
+      return record.basedOn as RevisionId | null;
+    },
     readLinks: readOpeningLinks,
     uploadAttachment: (file, options) => drafts.attach(file, options),
     letGo: (refs) => void ctx.keptContent?.queue.sent(refs).catch(() => {}),

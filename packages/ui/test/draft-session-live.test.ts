@@ -457,7 +457,9 @@ function session(
       } catch {
         found = null;
       }
-      return waiting || found ? { version: found?.version ?? 1, head: R0, payload } : null;
+      return waiting || found
+        ? { version: found?.version ?? 1, at: found?.at ?? 1, head: R0, payload }
+        : null;
     },
     ...(entry && {
       entryNow: async () => entry,
@@ -561,6 +563,13 @@ function session(
       });
       draft.landed(revisionId);
     },
+    /** Another window's change, which this view never showed, lands as `revisionId`. */
+    landOther: (revisionId: RevisionId, landed: PagePayload) => {
+      ports.showed = () => 'none';
+      landedDrafts.set(revisionId, landed);
+      draft.own(revisionId, R0);
+      draft.landed(revisionId, 5, 1);
+    },
     /** How many landed drafts were looked up. */
     lookups: () => lookups,
     /** The vault locks and opens again: a new epoch. */
@@ -628,6 +637,86 @@ describe('a draft session in a live session', () => {
     await pass(10);
     // Only the session saves while it's live.
     expect(saves).toHaveLength(0);
+  });
+
+  it('leaves what another window sent to the session, and goes on from the head that holds it (#1784)', async () => {
+    const { draft, surface, joins, landOther } = session();
+    await draft.joinLive();
+    const live = joins[0]!;
+    const landed = RevisionId.parse('r-landed');
+    landOther(landed, newPayload({ title: 'Notes', markdown: 'Start.\n\nFrom the other window.' }));
+    await pass(10);
+    expect(surface.text).toBe('Start.');
+    expect(draft.snapshot().status).not.toBe('conflict');
+    // The session folded it in and saved it before it ended.
+    const head = newPayload({ title: 'Notes', markdown: 'Start.\n\nFrom both.' });
+    live.settled = {
+      base: { revisionId: RevisionId.parse('r-session'), payload: head },
+      payload: head,
+      saved: true,
+      mine: false,
+      provisional: false,
+      atHead: true,
+    };
+    live.end({ kind: 'ended', reason: 'access' });
+    await pass(10);
+    expect(surface.text).toBe('Start.\n\nFrom both.');
+    expect(draft.savedRevision()).toBe('r-session');
+  });
+
+  it('leaves what another window sent while a session left settles to what that comes to (#1784)', async () => {
+    const { draft, surface, joins, landOther } = session();
+    await draft.joinLive();
+    const live = joins[0]!;
+    const settled = Promise.withResolvers<void>();
+    live.settling = settled.promise;
+    const head = newPayload({ title: 'Notes', markdown: 'Start.\n\nFrom both.' });
+    live.settled = {
+      base: { revisionId: RevisionId.parse('r-session'), payload: head },
+      payload: head,
+      saved: true,
+      mine: false,
+      provisional: false,
+      atHead: true,
+    };
+    live.end({ kind: 'ended', reason: 'access' });
+    const landed = RevisionId.parse('r-landed');
+    landOther(landed, newPayload({ title: 'Notes', markdown: 'Start.\n\nFrom the other window.' }));
+    await pass(10);
+    expect(surface.text).toBe('Start.');
+    settled.resolve();
+    await pass(10);
+    expect(surface.text).toBe('Start.\n\nFrom both.');
+    expect(draft.savedRevision()).toBe('r-session');
+  });
+
+  it('shows what another window sent once a session left puts it back on the draft before it (#1784)', async () => {
+    for (const typed of [false, true]) {
+      const { draft, surface, joins, landOther, type } = session();
+      await draft.joinLive();
+      const live = joins[0]!;
+      const landed = RevisionId.parse('r-landed');
+      const text = 'Start.\n\nFrom the other window.';
+      landOther(landed, newPayload({ title: 'Notes', markdown: text }));
+      // The head can't be read as it ends, and nothing in the session was the person's.
+      live.settled = {
+        base: null,
+        payload: null,
+        saved: true,
+        mine: false,
+        provisional: false,
+        atHead: false,
+      };
+      live.end({ kind: 'ended', reason: 'access' });
+      if (typed) {
+        await Promise.resolve();
+        type('Start, typed as it was left.');
+      }
+      await pass(10);
+      expect(surface.text).toBe(typed ? 'Start, typed as it was left.' : text);
+      expect(draft.snapshot().status).toBe(typed ? 'conflict' : 'saved');
+      if (!typed) expect(draft.savedRevision()).toBe(landed);
+    }
   });
 
   it('counts only the person’s own typing as unsaved, not others’ (#494)', async () => {
@@ -1490,6 +1579,36 @@ describe('putting typing back from a live session', () => {
     expect(versions?.theirs).toBe('r-head');
     expect(versions?.basePayload?.markdown).toBe('A\n\nB');
     expect(versions?.yours.markdown).toBe('A\n\nB\n\nTheirs\n\nMine');
+  });
+
+  it('settles typing put back from a session from its kept base, where the head is another window’s change (#1784)', async () => {
+    const opened = page('A\n\nB');
+    const { draft, joins, type, landOther } = session(opened);
+    await draft.joinLive();
+    const live = joins[0]!;
+    type('A\n\nB, mine');
+    const landed = RevisionId.parse('r-landed');
+    const theirs = page('A\n\nB, theirs\n\nOnly in the other window');
+    landOther(landed, theirs);
+    // It stops before that is folded in.
+    live.outside = opened;
+    live.head = { revisionId: landed, payload: theirs };
+    live.settled = {
+      base: { revisionId: R0, payload: opened },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: false,
+      atHead: false,
+    };
+    live.end({ kind: 'stopped', why: 'it can’t catch up', saveOver: null, rejoin: false });
+    await pass(10);
+    expect(draft.snapshot().status).toBe('conflict');
+    // Never from the head's own text, as if the person had taken theirs out.
+    for (const refused of [false, true]) expect(await draft.mergesWithWindow(refused)).toBe(false);
+    const versions = await draft.mergeVersions();
+    expect(versions?.theirs).toBe(landed);
+    expect(versions?.basePayload?.markdown).toBe('A\n\nB');
   });
 
   for (const why of ['certain', 'uncertain', 'covered'] as const) {

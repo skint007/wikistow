@@ -33,11 +33,26 @@ const NOTHING = () => said('merge.nothing');
 const NEWER = () => said('merge.newer');
 
 /**
+ * The merge of the conflict on screen: with another window's change
+ * (`withWindow`, as the save it stopped said), or with someone else's draft.
+ */
+export const openMerge = async (
+  ctx: ClientContext,
+  page: pageOperations.PageRef,
+  session: DraftSession,
+  queryClient: QueryClient,
+  withWindow: boolean,
+): Promise<OpenedMerge> =>
+  (await session.mergesWithWindow(withWindow))
+    ? openWindowMerge(ctx, page, session, queryClient)
+    : openOnlineMerge(ctx, page, session, queryClient);
+
+/**
  * A merge with the draft someone else saved. The base is the draft the
  * person's text is based on, which the revision cache opens from this
  * device first when it is kept, as an offline change's base is.
  */
-export async function openOnlineMerge(
+async function openOnlineMerge(
   ctx: ClientContext,
   page: pageOperations.PageRef,
   session: DraftSession,
@@ -48,12 +63,12 @@ export async function openOnlineMerge(
   const open = (revisionId: RevisionId) =>
     queryClient.fetchQuery(revisionQuery(ctx, page, 'draft', revisionId));
   // Typing put back from a live session merges from the base kept beside it.
-  const kept = versions.basePayload;
+  const { kept, basePayload: from } = versions;
   const [base, theirs] = await Promise.all([
-    kept ? null : open(versions.base),
+    from ? null : open(versions.base),
     open(versions.theirs),
   ]);
-  const basePayload = kept ?? (base?.opened.kind === 'current' ? base.opened.payload : null);
+  const basePayload = from ?? (base?.opened.kind === 'current' ? base.opened.payload : null);
   if (!basePayload || theirs.opened.kind !== 'current') throw new CantMerge(NEWER());
   // From a kept base, both sides adding at one place is the person's to settle:
   // what they typed may be in theirs already, so both are never kept unasked.
@@ -66,6 +81,7 @@ export async function openOnlineMerge(
       kind: 'draft',
       revisionId: versions.theirs,
       region: theirs.region,
+      payload: theirsPayload,
       links: pageMerge.linksChosen(basePayload, theirsPayload),
     },
     attachments: [...versions.yours.attachments, ...theirs.opened.payload.attachments],
@@ -76,13 +92,15 @@ export async function openOnlineMerge(
  * A merge with the change another window saved into this device's queue,
  * or with the draft it landed as, if it was sent meanwhile.
  */
-export async function openWindowMerge(
+async function openWindowMerge(
   ctx: ClientContext,
   page: pageOperations.PageRef,
   session: DraftSession,
   queryClient: QueryClient,
 ): Promise<OpenedMerge> {
-  const { base, theirs, yours } = await session.windowMergeVersions();
+  const versions = await session.windowMergeVersions();
+  if (!versions) throw new CantMerge(NEWER());
+  const { base, theirs, yours } = versions;
   if (theirs.kind === 'window')
     return {
       merge: pageMerge.mergePayloads(base, yours, theirs.payload),
@@ -95,7 +113,12 @@ export async function openWindowMerge(
   return {
     merge: pageMerge.mergePayloads(base, yours, landed.opened.payload),
     theirs: { kind: 'window' },
-    over: { kind: 'draft', revisionId: theirs.revisionId, region: landed.region },
+    over: {
+      kind: 'draft',
+      revisionId: theirs.revisionId,
+      region: landed.region,
+      payload: landed.opened.payload,
+    },
     attachments: [...yours.attachments, ...landed.opened.payload.attachments],
   };
 }

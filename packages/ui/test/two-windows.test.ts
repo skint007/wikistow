@@ -1,0 +1,833 @@
+// Two windows of one browser on one page's draft (#1784): two draft sessions
+// over the real draft writer, a model of the queue they share, and a server
+// that takes one draft on top of another. The queue's own rules are tested
+// against a real server in `offline-changes.integration.test.ts`.
+import {
+  createPageWriter,
+  newPayload,
+  OWNER_REGION,
+  PageId,
+  pageMerge,
+  placedWikilinks,
+  RevisionId,
+  SpaceId,
+  type queueOperations,
+  type PagePayload,
+  type ServerWrites,
+} from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
+import { describe, expect, it } from 'vite-plus/test';
+import { DraftSession, type DraftPorts, type MergedOver } from '../src/page/draft-session.ts';
+
+const page = { spaceId: SpaceId.parse('home'), pageId: PageId.parse('plan') };
+const stale = () => new ApiError(409, 'stale-head', 'Changed meanwhile');
+const draft = (markdown: string) => newPayload({ title: 'Plan', markdown });
+const turns = () => new Promise((resolve) => setImmediate(resolve));
+
+type Entry = {
+  kind: 'page';
+  id: PageId;
+  at: number;
+  version: number;
+  basedOn: RevisionId | null;
+  newPage: { revisionId: RevisionId } | null;
+  payload: PagePayload;
+  sending: { revisionId: RevisionId; version: number; payload: PagePayload } | null;
+  failure: { kind: 'conflict' } | null;
+};
+type Told = {
+  kind: 'recorded' | 'landed';
+  revisionId: RevisionId;
+  basedOn?: RevisionId | null;
+  version?: number;
+  at?: number;
+};
+
+/** The device both windows are on, and the server. `made` is a page made here, not sent yet. */
+function device(text = 'Start.', { made = false } = {}) {
+  let ids = 0;
+  const next = () => RevisionId.parse(`r${ids++}`);
+  const first = next();
+  const drafts = new Map<RevisionId, { basedOn: RevisionId | null; payload: PagePayload }>();
+  let clock = 1;
+  const state = {
+    online: true,
+    head: made ? null : (first as RevisionId | null),
+    entry: null as Entry | null,
+  };
+  if (made) {
+    state.entry = {
+      kind: 'page',
+      id: page.pageId,
+      at: clock,
+      version: clock++ * 1000,
+      basedOn: null,
+      newPage: { revisionId: first },
+      payload: draft(text),
+      sending: null,
+      failure: null,
+    };
+  } else drafts.set(first, { basedOn: null, payload: draft(text) });
+
+  // Drafts the server keeps no more, and those whose base was asked for.
+  const removed = new Set<RevisionId>();
+  const walked: RevisionId[] = [];
+  const listeners = new Set<(told: Told) => void>();
+  // What each window hasn't heard yet: a window hears of the queue a moment after.
+  const tell = (told: Told) => listeners.forEach((listener) => listener(told));
+
+  const land = (basedOn: RevisionId | null, payload: PagePayload, revisionId: RevisionId) => {
+    if (basedOn !== state.head) throw stale();
+    drafts.set(revisionId, { basedOn, payload });
+    state.head = revisionId;
+  };
+
+  // As `OfflineQueue.saveDraft`.
+  const queue = {
+    waiting: async () => (state.entry ? [state.entry] : []),
+    entry: async () => state.entry,
+    upload: async () => {},
+    sent: async () => {},
+    async saveDraft(save: {
+      basedOn: RevisionId;
+      payload: PagePayload;
+      seen: number | null;
+      onTop?: boolean;
+    }) {
+      const before = state.entry;
+      if (before && before.version !== save.seen) throw stale();
+      const rebased =
+        before &&
+        !before.newPage &&
+        (save.onTop || before.failure) &&
+        before.basedOn !== save.basedOn;
+      const settled = before?.failure && save.onTop;
+      state.entry = before
+        ? {
+            ...before,
+            payload: save.payload,
+            version: before.version + 1,
+            ...(settled && { failure: null }),
+            ...(rebased && { basedOn: save.basedOn, failure: null, sending: null }),
+          }
+        : {
+            kind: 'page',
+            id: page.pageId,
+            at: clock,
+            version: clock++ * 1000,
+            basedOn: save.basedOn,
+            newPage: null,
+            payload: save.payload,
+            sending: null,
+            failure: null,
+          };
+      return state.entry.version;
+    },
+  };
+  const server = {
+    async saveDraft({ basedOn, payload, revisionId }: Parameters<ServerWrites['saveDraft']>[0]) {
+      land(basedOn, payload, revisionId!);
+      return {
+        revisionId: revisionId!,
+        repaired: false,
+        region: OWNER_REGION,
+        payload,
+        inUse: payload,
+        renamed: [],
+        linksKept: true,
+      };
+    },
+  };
+  const writer = createPageWriter({
+    queue: queue as unknown as queueOperations.OfflineQueue,
+    server: server as unknown as ServerWrites,
+    isOnline: () => state.online,
+  });
+
+  const device = {
+    state,
+    drafts,
+    removed,
+    walked,
+    text: () => (state.head ? drafts.get(state.head)!.payload.markdown : null),
+    /** Another device's save, on the head. */
+    elsewhere(markdown: string) {
+      const revisionId = next();
+      land(state.head, draft(markdown), revisionId);
+      return revisionId;
+    },
+    /** The queue starts sending the change, as it stands. */
+    record() {
+      const { entry } = state;
+      if (!entry || entry.failure || entry.sending) return;
+      const { version, payload, basedOn, newPage } = entry;
+      const sending = { revisionId: newPage?.revisionId ?? next(), version, payload };
+      state.entry = { ...entry, sending };
+      tell({ kind: 'recorded', revisionId: sending.revisionId, basedOn });
+    },
+    /** The server answers it. */
+    answer() {
+      const { entry } = state;
+      if (!entry?.sending) return;
+      const { sending, at } = entry;
+      try {
+        land(entry.basedOn, sending.payload, sending.revisionId);
+      } catch {
+        state.entry = { ...entry, sending: null, failure: { kind: 'conflict' } };
+        return;
+      }
+      state.entry =
+        entry.version === sending.version
+          ? null
+          : { ...entry, basedOn: sending.revisionId, newPage: null, sending: null };
+      const { revisionId, version } = sending;
+      tell({ kind: 'landed', revisionId, version, at });
+    },
+    send() {
+      device.record();
+      device.answer();
+    },
+    /** A publish waiting sends the draft as it stood first: said as it goes, never as landed. */
+    publishDraft() {
+      const { basedOn, payload } = state.entry!;
+      const revisionId = next();
+      tell({ kind: 'recorded', revisionId, basedOn });
+      land(basedOn, payload, revisionId);
+      state.entry = { ...state.entry!, basedOn: revisionId };
+    },
+    /** A window opening the page's draft: its change waiting here, or its head. */
+    window() {
+      const opened = state.entry;
+      const base = opened ? (opened.basedOn ?? opened.newPage!.revisionId) : state.head!;
+      const payload = opened?.payload ?? drafts.get(base)!.payload;
+      const saves = writer.draft(page, {
+        seen: opened?.version ?? null,
+        at: opened?.at ?? null,
+      });
+      const surface = {
+        text: payload.markdown,
+        read: () => surface.text,
+        replace: (markdown: string) => void (surface.text = markdown),
+        focus() {},
+      };
+      const ports: DraftPorts = {
+        saveDraft: (input) => saves.save(input),
+        uploadAttachment: () => Promise.reject(new Error('No files here')),
+        onTopOf: (revisionId) => saves.onTopOf(revisionId),
+        waitingChange: () => saves.waitingChange(),
+        shown: () => saves.shown(),
+        showed: (change) => saves.showed(change),
+        mergedWith: (version, at) => saves.mergedWith(version, at),
+        openDraft: async (revisionId) => drafts.get(revisionId)?.payload ?? null,
+        landedDraft: async (revisionId) => {
+          const landed = drafts.get(revisionId);
+          return landed ? { payload: landed.payload, region: OWNER_REGION } : null;
+        },
+        draftHead: async () => (await saves.waitingHead()) ?? state.head,
+        serverHead: async () => state.head,
+        queueHolds: async (revisionId) =>
+          !state.entry ||
+          state.entry.sending?.revisionId === revisionId ||
+          state.entry.basedOn === revisionId,
+        async basedOn(revisionId) {
+          walked.push(revisionId);
+          const found = drafts.get(revisionId);
+          if (!found || removed.has(revisionId)) throw new ApiError(404, 'not-found', 'Removed');
+          return found.basedOn;
+        },
+        generation: () => 0,
+        epoch: () => 0,
+        tree: () => undefined,
+        linkTargets: () => new Set(),
+        saved: async () => {},
+        overtaken: () => {},
+        readLinks: async (markdown) => placedWikilinks(markdown),
+      };
+      const session = new DraftSession(
+        { base, payload, region: OWNER_REGION },
+        ports,
+        {
+          current: surface,
+        },
+        { quietMs: 60_000, atMostMs: 60_000 },
+      );
+      const hears = (told: Told) => {
+        if (told.kind === 'recorded') session.own(told.revisionId, told.basedOn);
+        else session.landed(told.revisionId, told.version, told.at);
+      };
+      listeners.add(hears);
+      // The page's head as last loaded, looked at again as the status changes (`useDraftSession`).
+      let [loaded, status] = [state.head, session.snapshot().status];
+      session.subscribe(() => {
+        if (session.snapshot().status === status) return;
+        status = session.snapshot().status;
+        void Promise.resolve().then(() => session.noticeHead(loaded));
+      });
+      const window = {
+        session,
+        text: () => surface.text,
+        status: () => session.snapshot().status,
+        /** Hear nothing of the queue until the returned function is called, which says it all. */
+        deaf() {
+          const missed: Told[] = [];
+          const keep = (told: Told) => void missed.push(told);
+          listeners.delete(hears);
+          listeners.add(keep);
+          return () => {
+            listeners.delete(keep);
+            listeners.add(hears);
+            for (const told of missed) hears(told);
+          };
+        },
+        /** The page's heads load again. */
+        async load() {
+          loaded = state.head;
+          session.noticeHead(loaded);
+          await turns();
+        },
+        type(change: (text: string) => string) {
+          surface.text = change(surface.text);
+          session.edit(surface.text);
+        },
+        async save() {
+          await session.flush();
+          await turns();
+        },
+        /** Whether a merge asked the person to choose, which this answers with both. */
+        asked: false,
+        /** Merge…, as `open-merge.ts` opens it: the save, once the person chose. */
+        async merge() {
+          const withWindow = await session.mergesWithWindow(
+            saves.conflictWithDevice() || session.lacksLanded(),
+          );
+          let over: MergedOver;
+          let merge: pageMerge.Merge;
+          if (withWindow) {
+            const versions = (await session.windowMergeVersions())!;
+            const { base, yours, theirs } = versions;
+            over =
+              theirs.kind === 'window'
+                ? theirs
+                : {
+                    ...theirs,
+                    region: OWNER_REGION,
+                    payload: drafts.get(theirs.revisionId)!.payload,
+                  };
+            merge = pageMerge.mergePayloads(base, yours, over.payload);
+          } else {
+            const versions = await session.mergeVersions();
+            // Refused by its own text's landing, heard since: nothing to merge.
+            if (!versions) return () => window.mine();
+            const theirs = drafts.get(versions.theirs)!.payload;
+            over = {
+              kind: 'draft',
+              revisionId: versions.theirs,
+              region: OWNER_REGION,
+              payload: theirs,
+            };
+            merge = pageMerge.mergePayloads(
+              versions.basePayload ?? drafts.get(versions.base)!.payload,
+              versions.yours,
+              theirs,
+            );
+          }
+          if (merge.overlaps.length > 0) window.asked = true;
+          const resolved = pageMerge.resolve(
+            merge,
+            Object.fromEntries(merge.overlaps.map(({ id }) => [id, 'both'])),
+          );
+          if (!resolved.ok) throw new Error('Not merged');
+          return async () => {
+            await session.saveMerged(over, resolved.payload);
+            await turns();
+          };
+        },
+        /** The same, saved as it opens. */
+        async mergeNow() {
+          const save = await window.merge();
+          await save();
+        },
+        mine: async () => {
+          await session.saveMineOnTop();
+          await turns();
+        },
+      };
+      return window;
+    },
+  };
+  return device;
+}
+
+const add = (line: string) => (text: string) => `${text}\n\n${line}`;
+
+describe('two windows on one draft (#1784)', () => {
+  it('shows what the other window typed once it lands, where nothing was typed', async () => {
+    const d = device();
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type(add('From A.'));
+    await a.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(b.text()).toBe('Start.\n\nFrom A.');
+    expect(b.status()).toBe('saved');
+    // It goes on from there, and A shows that in its turn, though B saved to the server.
+    b.type(add('From B.'));
+    await b.save();
+    expect(d.text()).toBe('Start.\n\nFrom A.\n\nFrom B.');
+    expect(a.text()).toBe('Start.\n\nFrom A.');
+  });
+
+  it('meets it as a conflict where something was typed, which a merge settles', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(b.status()).toBe('conflict');
+    expect(b.text()).toBe('Top.\n\nMiddle.\n\nEnd, by B.');
+    await b.mergeNow();
+    expect(b.status()).toBe('saved');
+    expect(d.text()).toBe('Top, by A.\n\nMiddle.\n\nEnd, by B.');
+  });
+
+  it('saves a merge the other window’s change landed under, without asking again', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    await b.save();
+    expect(b.status()).toBe('conflict');
+    const save = await b.merge();
+    d.state.online = true;
+    d.send();
+    await turns();
+    await save();
+    expect(b.status()).toBe('saved');
+    expect(d.text()).toBe('Top, by A.\n\nMiddle.\n\nEnd, by B.');
+  });
+
+  it('asks again where the other window typed on and that landed during the merge, dropping neither', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    await b.save();
+    const save = await b.merge();
+    d.state.online = true;
+    // The change the merge read lands, then a second one on top of it.
+    d.send();
+    d.state.online = false;
+    a.type((text) => text.replace('Middle.', 'Middle, by A.'));
+    await a.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    // Offline again, where nothing but this window can tell it lacks the second.
+    d.state.online = false;
+    await save();
+    // Nothing saved without it, and what was merged stays on screen.
+    expect(b.status()).toBe('conflict');
+    expect(d.state.entry).toBeNull();
+    expect(b.text()).toBe('Top, by A.\n\nMiddle.\n\nEnd, by B.');
+    d.state.online = true;
+    await b.mergeNow();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle, by A.\n\nEnd, by B.');
+  });
+
+  it('merges again from what the last merge read, where it was refused as the other window typed on', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Middle.', 'Middle, by A.'));
+    await a.save();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    d.state.online = true;
+    d.send();
+    await turns();
+    const save = await b.merge();
+    // On top of what the merge read: one part taken out, one typed.
+    d.state.online = false;
+    a.type((text) => text.replace('Middle, by A.\n\n', '').replace('Top.', 'Top, by A.'));
+    await a.save();
+    await save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(b.status()).toBe('saved');
+    expect(d.state.entry?.basedOn).toBe(d.state.head);
+    d.state.online = true;
+    d.send();
+    // B's text is in, and what A took out stays out.
+    expect(d.text()).toBe('Top, by A.\n\nEnd, by B.');
+  });
+
+  it('keeps the draft the other window’s change is on, whatever an earlier merge went on top of', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    d.state.online = true;
+    d.send();
+    await turns();
+    const save = await b.merge();
+    d.state.online = false;
+    a.type((text) => text.replace('Middle.', 'Middle, by A.'));
+    await a.save();
+    await save();
+    // Sent while A types on, so what waits is on a newer draft than B merged with.
+    d.record();
+    a.type((text) => text.replace('Middle, by A.', 'Middle, by A twice.'));
+    await a.save();
+    d.answer();
+    await turns();
+    const head = d.state.head;
+    await b.mergeNow();
+    expect(b.status()).toBe('saved');
+    expect(d.state.entry?.basedOn).toBe(head);
+    d.send();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle, by A twice.\n\nEnd, by B.');
+  });
+
+  it('merges a change on an older draft from that draft, and saves on its own newer one', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b] = [d.window(), d.window()];
+    // B saves to the server, which A hasn't heard of as it goes offline.
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    await b.save();
+    d.state.online = false;
+    // Only the server has what B's save was on.
+    d.removed.add(d.state.head!);
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('Middle.', 'Middle, by B.'));
+    await b.save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(d.state.entry?.basedOn).toBe(d.state.head);
+    d.state.online = true;
+    d.send();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle, by B.\n\nEnd, by B.');
+  });
+
+  it('is a conflict where its own text was saved here before it heard, on the draft before', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    const hear = b.deaf();
+    d.send();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    await b.save();
+    expect(b.status()).toBe('saved');
+    hear();
+    await turns();
+    expect(b.status()).toBe('conflict');
+    expect(b.text()).toBe('Top.\n\nMiddle.\n\nEnd, by B.');
+    d.state.online = true;
+    await b.mergeNow();
+    d.send();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle.\n\nEnd, by B.');
+  });
+
+  it('merges with a version restored over what landed, from the draft before both', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b, c] = [d.window(), d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    d.state.online = true;
+    d.send();
+    d.elsewhere('Top, restored.\n\nMiddle.\n\nEnd.');
+    await turns();
+    await b.load();
+    await c.load();
+    // Never saved over, nor shown as anyone's own.
+    expect(b.status()).toBe('conflict');
+    expect(c.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(b.status()).toBe('saved');
+    expect(d.text()).toBe('Top, restored.\n\nMiddle.\n\nEnd, by B.');
+  });
+
+  it('counts nothing it saved here as shared with theirs once the draft it is on moved past that', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const a = d.window();
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    const b = d.window();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    a.type((text) => text.replace('Top, by A.', 'Top, by A twice.'));
+    await a.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    // B settles with another device's save on top of what landed.
+    d.elsewhere('Top, by A twice.\n\nMiddle.\n\nEnd.\n\nFrom elsewhere.');
+    await b.load();
+    await b.mergeNow();
+    // B's next line is saved here alone, and discarded in another window.
+    d.state.online = false;
+    b.type(add('Kept on screen.'));
+    await b.save();
+    d.state.entry = null;
+    d.state.online = true;
+    d.elsewhere(`${d.text()}\n\nFrom elsewhere again.`);
+    await b.load();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(d.text()).toContain('Kept on screen.');
+    expect(d.text()).toContain('From elsewhere again.');
+    expect(d.text()).toBe(b.text());
+  });
+
+  it('follows a publish’s draft to the change that lands on top of it', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const [a, b, c] = [d.window(), d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    d.state.online = true;
+    d.publishDraft();
+    a.type((text) => text.replace('Middle.', 'Middle, by A.'));
+    await a.save();
+    d.send();
+    await turns();
+    expect(c.text()).toBe('Top, by A.\n\nMiddle, by A.\n\nEnd.');
+    expect(c.status()).toBe('saved');
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle, by A.\n\nEnd, by B.');
+  });
+
+  it('shows what the other window typed in a page made here, once that is made', async () => {
+    const d = device('Start.', { made: true });
+    const [a, b, c] = [d.window(), d.window(), d.window()];
+    a.type(add('From A.'));
+    await a.save();
+    c.type((text) => text.replace('Start.', 'Start, by C.'));
+    d.send();
+    await turns();
+    expect(b.text()).toBe('Start.\n\nFrom A.');
+    expect(b.status()).toBe('saved');
+    expect(c.status()).toBe('conflict');
+    await c.mergeNow();
+    expect(d.text()).toBe('Start, by C.\n\nFrom A.');
+  });
+
+  // The server takes that change, as the draft it is on is the head: no
+  // conflict here would be true once it went (#1817).
+  it('says no conflict in a page made here where its own change waits on the first draft', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.', { made: true });
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    const hear = b.deaf();
+    d.send();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    await b.save();
+    hear();
+    await turns();
+    expect(b.status()).toBe('saved');
+    expect(b.text()).toBe('Top.\n\nMiddle.\n\nEnd, by B.');
+    d.send();
+    await turns();
+    expect(b.status()).toBe('saved');
+    expect(d.text()).toBe(b.text());
+  });
+
+  it('stays saved as it hears late that a draft its merge already holds landed', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    const a = d.window();
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    const b = d.window();
+    a.type((text) => text.replace('Top, by A.', 'Top, by A twice.'));
+    await a.save();
+    const hear = b.deaf();
+    d.send();
+    a.type((text) => text.replace('Middle.', 'Middle, by A.'));
+    await a.save();
+    b.type((text) => text.replace('End.', 'End, by B.'));
+    await b.save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    hear();
+    await turns();
+    expect(b.status()).toBe('saved');
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(b.status()).toBe('saved');
+    expect(d.text()).toBe('Top, by A twice.\n\nMiddle, by A.\n\nEnd, by B.');
+    expect(b.text()).toBe(d.text());
+  });
+
+  it('merges a change on an older draft it never had, though the server removed the drafts before', async () => {
+    const d = device('Top.\n\nMiddle.\n\nEnd.');
+    for (let n = 0; n < 20; n++) d.elsewhere('Top.\n\nMiddle.\n\nEnd.');
+    // What the older draft was on is gone.
+    d.removed.add(d.state.head!);
+    const a = d.window();
+    d.elsewhere('Top.\n\nMiddle.\n\nEnd, elsewhere.');
+    const b = d.window();
+    d.state.online = false;
+    a.type((text) => text.replace('Top.', 'Top, by A.'));
+    await a.save();
+    b.type((text) => text.replace('Middle.', 'Middle, by B.'));
+    await b.save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(b.status()).toBe('saved');
+    // Found a step away, never by walking the page's whole history.
+    expect(d.walked.length).toBeLessThan(4);
+    d.state.online = true;
+    d.send();
+    expect(d.text()).toBe('Top, by A.\n\nMiddle, by B.\n\nEnd, elsewhere.');
+  });
+
+  it('puts its own on top of what landed, and of what the other window typed since, where asked to', async () => {
+    const d = device();
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    a.type(add('From A.'));
+    await a.save();
+    b.type(() => 'Only B.');
+    d.send();
+    await turns();
+    a.type(add('And more.'));
+    await a.save();
+    expect(b.status()).toBe('conflict');
+    await b.mine();
+    expect(b.status()).toBe('saved');
+    d.state.online = true;
+    d.send();
+    expect(d.text()).toBe('Only B.');
+    expect(d.state.entry).toBeNull();
+  });
+
+  // Each window types lines of its own, under its own heading, and takes some
+  // out again, while the queue sends and is answered and the app goes offline
+  // and back, in any order. Once all is settled, as a person would with
+  // Merge…, every line typed is there. That holds however late a window hears
+  // of the queue, and whatever happens while a merge is open (`late`). Where
+  // windows hear at once and a merge is saved as it opens, no line taken out
+  // is back either.
+  it.each([
+    { late: true, what: 'loses no line, however late a window hears and saves its merge' },
+    { late: false, what: 'loses no line and brings none back' },
+  ])('$what', async ({ late }) => {
+    let [conflicts, unasked] = [0, 0];
+    for (let seed = 1; seed <= 300; seed++) {
+      let random = seed;
+      const pick = (below: number) => {
+        random = (random * 48271) % 2147483647;
+        return random % below;
+      };
+      // Every third a page made here, where windows hear at once.
+      const d = device('# One\n\nfirst\n\n# Two\n\nsecond\n\n# Three\n\nthird', {
+        made: !late && seed % 3 === 0,
+      });
+      const windows = ['# One', '# Two', '# Three'].map((heading, index) => ({
+        ...((view) => ({ ...view, view }))(d.window()),
+        heading,
+        index,
+        lines: [] as string[],
+        hear: null as (() => void) | null,
+        saving: null as (() => Promise<void>) | null,
+      }));
+      const [there, gone] = [new Set<string>(), new Set<string>()];
+      const log: string[] = [];
+      let count = 0;
+      const settled = (w: (typeof windows)[number]) =>
+        w.status() !== 'conflict' || d.state.head === null;
+      for (let step = 0; step < 40; step++) {
+        const w = windows[pick(3)]!;
+        const what = pick(13);
+        log.push(`${w.index}:${what}`);
+        // While a merge shows, its editor is under it.
+        if (what < 3 && !w.saving) {
+          const line = `line${count++}`;
+          w.lines.push(line);
+          there.add(line);
+          w.type((text) => text.replace(w.heading, `${w.heading}\n\n${line}`));
+        } else if (what === 3 && !w.saving && w.lines.length > 0) {
+          const [line] = w.lines.splice(pick(w.lines.length), 1);
+          if (w.text().includes(`${line}\n\n`)) {
+            there.delete(line!);
+            gone.add(line!);
+            w.type((text) => text.replace(`${line}\n\n`, ''));
+          }
+        } else if (what < 6) await w.save();
+        else if (what === 6) d.record();
+        else if (what === 7) d.answer();
+        else if (what === 8) d.state.online = !d.state.online;
+        else if (what === 9 && late) {
+          if (w.hear) w.hear();
+          w.hear = w.hear ? null : w.deaf();
+        } else if (what === 12) await w.load();
+        else if (!settled(w) && !w.saving) {
+          conflicts++;
+          w.saving = await w.merge();
+          if (late) continue;
+          await w.saving();
+          w.saving = null;
+        } else if (w.saving) {
+          const save = w.saving;
+          w.saving = null;
+          await save();
+        }
+        await turns();
+      }
+      d.state.online = true;
+      const settledAll = () =>
+        !d.state.entry && windows.every((w) => !w.hear && !w.saving && w.status() === 'saved');
+      for (let round = 0; round < 10 && !settledAll(); round++) {
+        for (const w of windows) {
+          w.hear?.();
+          w.hear = null;
+          await turns();
+          await w.saving?.();
+          w.saving = null;
+          await w.load();
+          if (w.status() !== 'conflict') await w.save();
+          await turns();
+          for (let tries = 0; w.status() === 'conflict' && tries < 5; tries++) {
+            await w.mergeNow();
+          }
+          d.send();
+          await turns();
+        }
+      }
+      const asked = windows.some((w) => w.view.asked);
+      if (!asked) unasked++;
+      const text = d.text()!;
+      const told = `seed ${seed}: ${log.join(' ')}\n${text}`;
+      for (const line of there) expect(text.split('\n'), told).toContain(line);
+      // Both kept, where a merge asked, may have kept one.
+      if (!asked && !late)
+        for (const line of gone) expect(text.split('\n'), told).not.toContain(line);
+      expect(d.state.entry, told).toBeNull();
+      for (const w of windows) expect(w.status(), told).toBe('saved');
+    }
+    // Enough of each for the checks above to mean something.
+    expect(conflicts).toBeGreaterThan(100);
+    expect(unasked).toBeGreaterThan(100);
+  });
+});
