@@ -915,6 +915,26 @@ describe('the page editor', () => {
       expect(m.handle.read()).toBe(`Start\n\n${LONG}\n\nEnd\n`);
     });
 
+    // Whoever holds the page counts it as unsaved from the edit until it hears the text (`onEditing`).
+    it.each([
+      ['undone', '{Enter}{Backspace}'],
+      ['left, the paragraph empty', '{Enter}'],
+    ])('reports the text after an edit that changed nothing: %s', async (_, keys) => {
+      const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
+      const go = holdChecks();
+      const given = `Start\n\n${LONG}\n\nEnd\n`;
+      act(() => m.handle.replace(given));
+      const [heard, edits] = [m.changes.length, m.editing.count];
+      await userEvent.keyboard(keys);
+      expect(m.editing.count).toBeGreaterThan(edits);
+      go();
+      await checkFidelity(LONG);
+      act(() => editor.blur());
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      await expect.poll(() => m.changes.slice(heard)).not.toEqual([]);
+      expect(m.changes.at(-1)).toBe(given);
+    });
+
     it('in split, leaves blank lines typed in the source, the visual side in an empty paragraph', async () => {
       const { m, editor, code } = await inSplit('', '');
       rewrite(code, 'Hello there\n\n');

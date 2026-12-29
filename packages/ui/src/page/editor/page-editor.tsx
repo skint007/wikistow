@@ -1136,8 +1136,10 @@ export function PageEditor({
     ref: attach,
     initial: body.current,
     onChange: (text) => {
-      // While text it's to be given is checked, that has what it reports too.
-      if (given.current !== null) return sayNow();
+      // While text it's to be given is checked, that has what it reports
+      // too. Said even if it's the same, as an edit undone leaves it: the
+      // page counts as unsaved from the edit (`onEditing`) until it's heard.
+      if (given.current !== null) return changed();
       changed(text);
       tellSource(text, surface.current?.editedAt?.());
     },
