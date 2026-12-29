@@ -427,6 +427,27 @@ describe('text given, and what is written meanwhile', () => {
     expect(next.text).toBe('One!?\n\nTwo more\n');
   });
 
+  it('says where a place in what was written is, in a line both have', () => {
+    const text = new GivenText(
+      'New\n\nOpen the app.\n\nIts end, more\n',
+      'Open the app.\n\nIts end\n',
+    );
+    const written = 'Open the approved app.\n\nIts end\n';
+    text.write(written);
+    const place = text.placeOf(written, written.indexOf('app.'));
+    expect(place).toBe(text.text.indexOf('app.'));
+    expect(text.placeOf(written, written.indexOf('Its') + 2)).toBe(text.text.indexOf('Its') + 2);
+    expect(text.placeOf('Another\n', 2)).toBe(null);
+  });
+
+  it('says so on a page whose line breaks are of both kinds', () => {
+    const shown = 'First\n\nOpen the app.\r\n\r\nEnd\r\n';
+    const text = new GivenText(`${shown}\r\nMore\r\n`, shown);
+    const written = shown.replace('the app', 'the approved app');
+    text.write(written);
+    expect(text.placeOf(written, written.indexOf('app.'))).toBe(text.text.indexOf('app.'));
+  });
+
   it('writes nothing while the editor is being made', () => {
     const text = new GivenText('One\n', null);
     expect(text.unshown).toBe(true);

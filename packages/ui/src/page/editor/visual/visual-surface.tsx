@@ -24,7 +24,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { Found } from '../../find/match';
 import type { Hold } from '../hold';
-import type { EditorSurfaceProps, Stays } from '../surface';
+import type { EditEnds, EditorSurfaceProps, Stays } from '../surface';
 import { LinkCompletion } from './completion';
 import { CompletionListbox } from './completion-list';
 import { alerts } from './alerts';
@@ -58,6 +58,7 @@ import { DiagramPreview } from '../../diagram';
 import {
   changeRules,
   editsIn,
+  editsSince,
   EXTERNAL,
   lineBreakKeys,
   linkKeys,
@@ -415,6 +416,8 @@ function Surface({
   const waiting = useRef<(() => void) | null>(null);
   const edited = useRef(false);
   const reported = useRef(-Infinity);
+  // How many edits the source beside it was told the place of (`editedAt`).
+  const asked = useRef(0);
   // The last document given to `onUnfaithful`, which is told once of each.
   const told = useRef<Node | null>(null);
   // Focus, and the place to be shown at, asked for before the editor was made.
@@ -497,6 +500,17 @@ function Surface({
       if (!view || !write || !given || !scroller.current) return null;
       const places = write.places(view.state.doc, endsInLine(given.markdown));
       return { view, places, scroller: scroller.current };
+    },
+    editedAt: (): EditEnds => {
+      const view = viewNow();
+      if (!view) return () => [];
+      const { state } = view;
+      const { count, ends } = editsSince(state, asked.current);
+      asked.current = count;
+      return () => {
+        const placed = ends.length > 0 && view.state === state ? surface.placed() : null;
+        return placed ? ends.map((at) => placed.places.toText(at)) : [];
+      };
     },
     /** Whether the lines from `from` to `to` in the document are just so in the text it's to be given too (`Hold.keeps`). */
     kept: (from: number, to: number): boolean => {
@@ -1101,6 +1115,7 @@ function Surface({
         const view = viewNow();
         return view ? editsIn(view.state) : 0;
       },
+      editedAt: surface.editedAt,
       behind: () => bound.current?.binding.behind ?? false,
       // Text given in a session that has been left is the page's from now
       // on, whatever `body` holds: the binding goes first.
