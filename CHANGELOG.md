@@ -4,6 +4,46 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- A page open in two windows no longer loses what you wrote in one of them: the other shows it, or offers to merge.
+- Move a page out of a folder offline, then delete the folder: if the move couldn't go, the folder is no longer deleted with the page in it. The app says so and leaves the choice to you.
+- Deleting a page and dropping its unsent changes no longer loses the changes and keeps the page if the device's storage fails partway.
+- Folders made offline in two tabs can no longer end up inside each other and never be sent. If yours did, the app offers to move one out.
+- After you replace your keys, a damaged file on a device no longer stops it from keeping pages for offline use. WikiStow goes on without it after a day, and tells you what was lost.
+- A chat assistant left unfinished because WikiStow locked or closed is removed at the next unlock, which says so, and you can use its name again.
+- Uploading a plugin always goes by who you chose sees it, even if that was changed on another device.
+
+### Changes
+
+#### App
+
+##### Editor
+
+- The visual editor's link form stays open while a long text is checked, and follows changes to the text under it, so a link sent from it is no longer lost. (#1593)
+
+##### Offline changes and drafts
+
+- A draft open in another window of the same browser no longer saves over text that window never showed. Merging two windows' changes no longer drops or brings back text when one of them typed on. (#1784)
+- A folder's delete made offline stops where something moved out of it is still inside. What was typed in the folder since goes before a delete tried again. (#1535)
+- **Restore** in the trash no longer waits for a folder's delete that stopped that way. (#1535)
+- **Drop my changes** drops a page's changes and records its delete together, or neither. (#1617)
+- A move that would put a folder made offline inside itself is refused, a loop left by an earlier version can be moved out of, and deleting a folder beside one no longer hangs. (#1547)
+- After you replace your keys, a change made offline, a file or the list of kept pages that can't be read at three unlocks over at least a day is given up, and the app says what it was. A folder's delete that it may matter to stops, so you can look inside first. (#1613)
+
+##### Assistant, plugins and workshop
+
+- A chat assistant whose adding was cut short is taken back at the next unlock, and replacing your keys no longer offers to keep it. (#1419)
+- An edit you approved, then stopped before it was made, no longer comes back as waiting for approval. (#1426)
+- If a plugin is set to **Shared** or **Only me** on the server and the upload dialog showed the other, nothing is uploaded unless you chose it yourself, and the app says what it is set to. (#1444)
+- Clearing the plugin workshop's conversation stops the reply being written. It no longer brings the conversation back, misses a file, or closes a newer conversation. (#1450)
+
+#### Development
+
+- One helper takes the end-to-end tests' screenshots in every size. (#1806)
+
 ## 0.46.0 - 2026-12-29
 
 ### Highlights
