@@ -250,6 +250,9 @@
   },
   "favourites": {
     "title": "Favourites",
+    "description": "Pages and folders you starred, from every space. They follow your account to every device.",
+    "empty": "No favourites yet. To add one, open the … menu of a page or folder and choose Add to favourites.",
+    "noneShown": "None of your favourites can be opened right now.",
     "add": "Add to favourites",
     "remove": "Remove from favourites",
     "moved": "{{name}} is now {{place}} of {{count}} in Favourites.",
@@ -257,10 +260,11 @@
   },
   "recent": {
     "title": "Recent",
+    "description": "The last {{count}} pages you opened on this device.",
+    "empty": "The pages you open show here.",
+    "noneShown": "None of these pages can be opened right now.",
     "clear": "Clear",
-    "clearLabel": "Clear recent pages",
-    "showAll": "Show all {{count}}",
-    "showFewer": "Show fewer"
+    "clearLabel": "Clear recent pages"
   },
   "spaceHeader": {
     "exportSpace": "Export space…",

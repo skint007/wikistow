@@ -54,7 +54,7 @@ import {
   useListedFavourites,
   useListedRecent,
   type ShownNode,
-} from './sidebar-lists';
+} from './listed-pages';
 import { useT } from '../i18n';
 
 type Hit = SearchHit<searchOperations.SearchPage>;

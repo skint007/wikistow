@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import type { DesktopUpdate } from '@wikistow/contracts';
 import {
   Bot,
+  Clock,
   ExternalLink,
   Lock,
   LogOut,
@@ -14,6 +15,7 @@ import {
   Search,
   Settings,
   Shield,
+  Star,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -137,6 +139,25 @@ function OwnRail({ onNavigate, onSpace, onSignOut, onSearch }: RailProps) {
             <Search className="size-4" strokeWidth={1.75} />
             {t('rail.search')}
           </button>
+          {/* Both open offline, so neither waits for the server. */}
+          <Link
+            to="/favourites"
+            onClick={onNavigate}
+            className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none"
+            activeProps={{ className: 'text-primary-ink bg-primary-soft' }}
+          >
+            <Star className="size-4" strokeWidth={1.75} />
+            {t('favourites.title')}
+          </Link>
+          <Link
+            to="/recent"
+            onClick={onNavigate}
+            className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none"
+            activeProps={{ className: 'text-primary-ink bg-primary-soft' }}
+          >
+            <Clock className="size-4" strokeWidth={1.75} />
+            {t('recent.title')}
+          </Link>
           <SharedLinkHere vault={vault} onNavigate={onNavigate} />
           <Link
             to="/trash"

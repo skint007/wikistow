@@ -24,6 +24,8 @@ import { Route as AppSettingsRouteRouteImport } from './routes/_app/settings/rou
 import { Route as AppWhatsNewRouteImport } from './routes/_app/whats-new'
 import { Route as AppVaultIndexRouteImport } from './routes/_app/_vault/index'
 import { Route as AppVaultCommentsRouteImport } from './routes/_app/_vault/comments'
+import { Route as AppVaultFavouritesRouteImport } from './routes/_app/_vault/favourites'
+import { Route as AppVaultRecentRouteImport } from './routes/_app/_vault/recent'
 import { Route as AppVaultSharedRouteImport } from './routes/_app/_vault/shared'
 import { Route as AppVaultTrashRouteImport } from './routes/_app/_vault/trash'
 import { Route as AppVaultWorkshopRouteImport } from './routes/_app/_vault/workshop'
@@ -129,6 +131,16 @@ const AppVaultIndexRoute = AppVaultIndexRouteImport.update({
 const AppVaultCommentsRoute = AppVaultCommentsRouteImport.update({
   id: '/comments',
   path: '/comments',
+  getParentRoute: () => AppVaultRoute,
+} as any)
+const AppVaultFavouritesRoute = AppVaultFavouritesRouteImport.update({
+  id: '/favourites',
+  path: '/favourites',
+  getParentRoute: () => AppVaultRoute,
+} as any)
+const AppVaultRecentRoute = AppVaultRecentRouteImport.update({
+  id: '/recent',
+  path: '/recent',
   getParentRoute: () => AppVaultRoute,
 } as any)
 const AppVaultSharedRoute = AppVaultSharedRouteImport.update({
@@ -316,6 +328,8 @@ export interface FileRoutesByFullPath {
   '/desktop-sign-in': typeof AppDesktopSignInRoute
   '/whats-new': typeof AppWhatsNewRoute
   '/comments': typeof AppVaultCommentsRoute
+  '/favourites': typeof AppVaultFavouritesRoute
+  '/recent': typeof AppVaultRecentRoute
   '/shared': typeof AppVaultSharedRoute
   '/trash': typeof AppVaultTrashRoute
   '/workshop': typeof AppVaultWorkshopRoute
@@ -362,6 +376,8 @@ export interface FileRoutesByTo {
   '/desktop-sign-in': typeof AppDesktopSignInRoute
   '/whats-new': typeof AppWhatsNewRoute
   '/comments': typeof AppVaultCommentsRoute
+  '/favourites': typeof AppVaultFavouritesRoute
+  '/recent': typeof AppVaultRecentRoute
   '/shared': typeof AppVaultSharedRoute
   '/trash': typeof AppVaultTrashRoute
   '/workshop': typeof AppVaultWorkshopRoute
@@ -411,6 +427,8 @@ export interface FileRoutesById {
   '/_app/desktop-sign-in': typeof AppDesktopSignInRoute
   '/_app/whats-new': typeof AppWhatsNewRoute
   '/_app/_vault/comments': typeof AppVaultCommentsRoute
+  '/_app/_vault/favourites': typeof AppVaultFavouritesRoute
+  '/_app/_vault/recent': typeof AppVaultRecentRoute
   '/_app/_vault/shared': typeof AppVaultSharedRoute
   '/_app/_vault/trash': typeof AppVaultTrashRoute
   '/_app/_vault/workshop': typeof AppVaultWorkshopRoute
@@ -462,6 +480,8 @@ export interface FileRouteTypes {
     | '/desktop-sign-in'
     | '/whats-new'
     | '/comments'
+    | '/favourites'
+    | '/recent'
     | '/shared'
     | '/trash'
     | '/workshop'
@@ -508,6 +528,8 @@ export interface FileRouteTypes {
     | '/desktop-sign-in'
     | '/whats-new'
     | '/comments'
+    | '/favourites'
+    | '/recent'
     | '/shared'
     | '/trash'
     | '/workshop'
@@ -556,6 +578,8 @@ export interface FileRouteTypes {
     | '/_app/desktop-sign-in'
     | '/_app/whats-new'
     | '/_app/_vault/comments'
+    | '/_app/_vault/favourites'
+    | '/_app/_vault/recent'
     | '/_app/_vault/shared'
     | '/_app/_vault/trash'
     | '/_app/_vault/workshop'
@@ -708,6 +732,20 @@ declare module '@tanstack/react-router' {
       path: '/comments'
       fullPath: '/comments'
       preLoaderRoute: typeof AppVaultCommentsRouteImport
+      parentRoute: typeof AppVaultRoute
+    }
+    '/_app/_vault/favourites': {
+      id: '/_app/_vault/favourites'
+      path: '/favourites'
+      fullPath: '/favourites'
+      preLoaderRoute: typeof AppVaultFavouritesRouteImport
+      parentRoute: typeof AppVaultRoute
+    }
+    '/_app/_vault/recent': {
+      id: '/_app/_vault/recent'
+      path: '/recent'
+      fullPath: '/recent'
+      preLoaderRoute: typeof AppVaultRecentRouteImport
       parentRoute: typeof AppVaultRoute
     }
     '/_app/_vault/shared': {
@@ -1004,6 +1042,8 @@ const AppVaultSSpaceIdRouteWithChildren =
 
 interface AppVaultRouteChildren {
   AppVaultCommentsRoute: typeof AppVaultCommentsRoute
+  AppVaultFavouritesRoute: typeof AppVaultFavouritesRoute
+  AppVaultRecentRoute: typeof AppVaultRecentRoute
   AppVaultSharedRoute: typeof AppVaultSharedRoute
   AppVaultTrashRoute: typeof AppVaultTrashRoute
   AppVaultWorkshopRoute: typeof AppVaultWorkshopRoute
@@ -1016,6 +1056,8 @@ interface AppVaultRouteChildren {
 
 const AppVaultRouteChildren: AppVaultRouteChildren = {
   AppVaultCommentsRoute: AppVaultCommentsRoute,
+  AppVaultFavouritesRoute: AppVaultFavouritesRoute,
+  AppVaultRecentRoute: AppVaultRecentRoute,
   AppVaultSharedRoute: AppVaultSharedRoute,
   AppVaultTrashRoute: AppVaultTrashRoute,
   AppVaultWorkshopRoute: AppVaultWorkshopRoute,

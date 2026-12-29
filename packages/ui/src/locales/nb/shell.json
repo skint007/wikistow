@@ -250,6 +250,9 @@
   },
   "favourites": {
     "title": "Favoritter",
+    "description": "Sider og mapper du har lagt til i favoritter, fra alle områder. De følger kontoen din til alle enheter.",
+    "empty": "Ingen favoritter ennå. For å legge til en åpner du …-menyen til en side eller mappe og velger Legg til i favoritter.",
+    "noneShown": "Ingen av favorittene dine kan åpnes akkurat nå.",
     "add": "Legg til i favoritter",
     "remove": "Fjern fra favoritter",
     "moved": "{{name}} er nå nummer {{place}} av {{count}} i favorittene.",
@@ -257,10 +260,11 @@
   },
   "recent": {
     "title": "Nylige",
+    "description": "De siste {{count}} sidene du åpnet på denne enheten.",
+    "empty": "Sidene du åpner, vises her.",
+    "noneShown": "Ingen av disse sidene kan åpnes akkurat nå.",
     "clear": "Tøm",
-    "clearLabel": "Tøm nylige sider",
-    "showAll": "Vis alle {{count}}",
-    "showFewer": "Vis færre"
+    "clearLabel": "Tøm nylige sider"
   },
   "spaceHeader": {
     "exportSpace": "Eksporter område…",

@@ -250,6 +250,9 @@
   },
   "favourites": {
     "title": "Favoriten",
+    "description": "Seiten und Ordner aus allen Bereichen, die du als Favoriten gespeichert hast. Sie folgen deinem Konto auf jedes Gerät.",
+    "empty": "Noch keine Favoriten. Öffne das Menü „…“ einer Seite oder eines Ordners und wähle „Zu Favoriten hinzufügen“.",
+    "noneShown": "Keiner deiner Favoriten lässt sich gerade öffnen.",
     "add": "Zu Favoriten hinzufügen",
     "remove": "Aus Favoriten entfernen",
     "moved": "{{name}} ist jetzt {{place}} von {{count}} in den Favoriten.",
@@ -257,10 +260,11 @@
   },
   "recent": {
     "title": "Zuletzt geöffnet",
+    "description": "Die letzten {{count}} Seiten, die du auf diesem Gerät geöffnet hast.",
+    "empty": "Hier erscheinen die Seiten, die du öffnest.",
+    "noneShown": "Keine dieser Seiten lässt sich gerade öffnen.",
     "clear": "Leeren",
-    "clearLabel": "Zuletzt geöffnete Seiten leeren",
-    "showAll": "Alle {{count}} anzeigen",
-    "showFewer": "Weniger anzeigen"
+    "clearLabel": "Zuletzt geöffnete Seiten leeren"
   },
   "spaceHeader": {
     "exportSpace": "Bereich exportieren…",

@@ -79,7 +79,6 @@ import {
 import { useFavourites } from './favourites';
 import { FolderRenameDialog } from './folder-rename';
 import { PageRenameDialog } from './page-rename';
-import { SidebarLists } from './sidebar-lists';
 import { SpaceHeader } from './space-header';
 import { TemplateDialog } from './template-dialog';
 import {
@@ -705,7 +704,6 @@ export function Sidebar({ spaceId, onNavigate }: { spaceId: SpaceId; onNavigate?
         </div>
       )}
       <TodaysNoteButton />
-      <SidebarLists onNavigate={onNavigate} />
       <div className="flex min-h-0 flex-1 flex-col">
         <Replaceable name="space.sidebar" inputs={{ spaceId }} stamp={dataUpdatedAt}>
           <div className="flex min-h-0 flex-1 flex-col gap-3">

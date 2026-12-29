@@ -2086,6 +2086,8 @@
   },
   "favourites": {
     "title": "Favoris",
+    "empty": "Aucun favori pour l’instant. Pour en ajouter un, appuyez longuement sur une page ou un dossier et choisissez Ajouter aux favoris.",
+    "noneShown": "Aucun de vos favoris ne peut être ouvert pour le moment.",
     "add": "Ajouter aux favoris",
     "remove": "Retirer des favoris",
     "moved": "{{name}} est maintenant en position {{place}} sur {{count}} dans les favoris.",
@@ -2094,6 +2096,8 @@
   },
   "recent": {
     "title": "Récentes",
+    "empty": "Les pages que vous ouvrez s’affichent ici.",
+    "noneShown": "Aucune de ces pages ne peut être ouverte pour le moment.",
     "clear": "Effacer",
     "clearLabel": "Effacer les pages récentes",
     "showAll": "Tout afficher ({{count}})",

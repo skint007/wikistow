@@ -548,7 +548,7 @@ export function SearchTab({
                     lately (#1733), which need no index. */}
                 {query.trim() === '' && (
                   <View style={styles.listed}>
-                    <ListedSections tools={tools} open={openListed} foldable={false} />
+                    <ListedSections tools={tools} open={openListed} />
                   </View>
                 )}
                 {indexing?.state !== 'ready' ? (

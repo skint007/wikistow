@@ -1,4 +1,5 @@
 import {
+  MAX_RECENT,
   placeBefore,
   recentEntries,
   recentPages,
@@ -7,11 +8,11 @@ import {
   type Favourite,
   type PageId,
 } from '@wikistow/client';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
-import { ChevronRight } from 'lucide-react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { FileText } from 'lucide-react';
 import { useId, useMemo, useState, type DragEvent, type ReactNode } from 'react';
-import { z } from 'zod';
 import { Name, plainText } from '@/components/name';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useAccountSettings } from '../data/account-settings';
 import { useListedNodes, type ListedNode } from '../data/listed-nodes';
@@ -22,14 +23,14 @@ import { shellText } from '../lib/shell-text';
 import { showNotice } from '../page/undo-notice';
 import { nameOf } from '../sharing/names';
 import { useClient } from '../vault/store';
-import { deviceStore } from './device-store';
 import { followFavourite, useFavourites } from './favourites';
 import { FolderTile } from './folder-look';
 import { folderName, PageRowIcon, pageTitle } from './sidebar';
 import { FolderMenu, FolderMenuItems, RowMenu, type MenuAction } from './tree-menus';
 
-// The sidebar's Favourites and Recent (#1733), above the space's tree: pages
-// and folders of any space, each by its name and look now.
+// Favourites and Recent (#1733), each a page of its own that the rail opens
+// (#1798), and both in search: pages and folders of any space, each by its
+// name and look now.
 
 /** One of them that loaded. */
 export type ShownNode = Exclude<ListedNode, { kind: 'loading' }>;
@@ -93,52 +94,13 @@ export function useListedRecent(ctx: ClientContext, enabled = true) {
   });
 }
 
-const useFolded = deviceStore<{ favourites?: boolean | undefined; recent?: boolean | undefined }>(
-  'wikistow.sidebar-folded.',
-  z.object({ favourites: z.boolean().optional(), recent: z.boolean().optional() }),
-  {},
-);
-
-/** How many recent pages show before **Show all**. */
-const FEW = 5;
-
 const DRAG_TYPE = 'application/x-wikistow-favourite';
 
-/**
- * Favourites, then Recent, each folding away, which this device remembers.
- * With nothing to show in one, it isn't there. Together they take up to 45% of the
- * sidebar, and scroll past that, so the tree keeps its room.
- */
-export function SidebarLists({ onNavigate }: { onNavigate?: (() => void) | undefined }) {
-  const ctx = useClient();
-  const { spaceId } = useParams({ strict: false });
-  const [folded] = useFolded(null);
-  const { favourites } = useAccountSettings(ctx);
-  const recent = useRecentPages(ctx);
-  if (favourites.length === 0 && recent.length === 0) return null;
-  const rows = { here: spaceId, onNavigate };
-  return (
-    <div
-      data-sidebar-lists
-      className="relative -mx-1 flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto px-1 empty:hidden"
-    >
-      {favourites.length > 0 && <Favourites {...rows} folded={folded.favourites ?? false} />}
-      {recent.length > 0 && <Recent {...rows} folded={folded.recent ?? false} />}
-    </div>
-  );
-}
-
-type RowsProps = {
-  /** The space whose sidebar this is: rows of another say which. */
-  here: string | undefined;
-  onNavigate: (() => void) | undefined;
-  folded: boolean;
-};
-
-function Favourites({ here, onNavigate, folded }: RowsProps) {
+/** The person's favourites, in the order they chose, which dragging or a row's menu changes. */
+export function FavouritesPage() {
   const { t } = useT('shell');
   const ctx = useClient();
-  const nodes = useListedFavourites(ctx, !folded);
+  const nodes = useListedFavourites(ctx);
   const { favourites, change, action } = useFavourites();
   // The row dragged, and the one a drop would go before: null for the end.
   const [dragging, setDragging] = useState<{ id: string; over?: string | null } | null>(null);
@@ -209,10 +171,18 @@ function Favourites({ here, onNavigate, folded }: RowsProps) {
         ? 'bottom'
         : null;
 
-  // All of them deleted, say: folded, that isn't known.
-  if (!folded && nodes.length === 0) return null;
   return (
-    <Section title={t('favourites.title')} list="favourites" folded={folded}>
+    <ListPage
+      title={t('favourites.title')}
+      description={t('favourites.description')}
+      note={
+        favourites.length === 0
+          ? t('favourites.empty')
+          : nodes.length === 0
+            ? t('favourites.noneShown')
+            : null
+      }
+    >
       {(label) => (
         <>
           <ul
@@ -224,8 +194,6 @@ function Favourites({ here, onNavigate, folded }: RowsProps) {
               <Row
                 key={node.id}
                 node={node}
-                here={here}
-                onNavigate={onNavigate}
                 actions={node.kind === 'loading' ? [] : actionsOf(node)}
                 line={lineOn(node.id)}
                 dragged={dragging?.id === node.id}
@@ -248,115 +216,96 @@ function Favourites({ here, onNavigate, folded }: RowsProps) {
           </span>
         </>
       )}
-    </Section>
+    </ListPage>
   );
 }
 
-function Recent({ here, onNavigate, folded }: RowsProps) {
+/** The last pages opened on this device, newest first. */
+export function RecentPage() {
   const { t } = useT('shell');
   const ctx = useClient();
-  const nodes = useListedRecent(ctx, !folded);
+  const recent = useRecentPages(ctx);
+  const nodes = useListedRecent(ctx);
   const { action } = useFavourites();
-  const [all, setAll] = useState(false);
   const clear = () =>
     void recentPages(ctx)
       .clear()
       .catch((error: unknown) => showNotice({ ctx, message: errorMessage(error), failed: true }));
-  if (!folded && nodes.length === 0) return null;
   return (
-    <Section
+    <ListPage
       title={t('recent.title')}
-      list="recent"
-      folded={folded}
+      description={t('recent.description', { count: MAX_RECENT })}
+      note={
+        recent.length === 0 ? t('recent.empty') : nodes.length === 0 ? t('recent.noneShown') : null
+      }
       aside={
-        <button
-          type="button"
-          aria-label={t('recent.clearLabel')}
-          onClick={clear}
-          className="rounded-row px-1.5 text-xs font-bold text-muted-foreground opacity-0 group-hover/section:opacity-100 hover:tint hover:text-foreground focus-visible:opacity-100 active:tint-strong pointer-coarse:opacity-100"
-        >
-          {t('recent.clear')}
-        </button>
+        recent.length > 0 && (
+          <Button variant="secondary" aria-label={t('recent.clearLabel')} onClick={clear}>
+            {t('recent.clear')}
+          </Button>
+        )
       }
     >
       {(label) => (
-        <>
-          <ul aria-labelledby={label} className="flex flex-col gap-0.5">
-            {(all ? nodes : nodes.slice(0, FEW)).map((node) => {
-              const star = action({ kind: 'page', id: node.id as PageId, spaceId: node.spaceId });
-              return (
-                <Row
-                  key={node.id}
-                  node={node}
-                  here={here}
-                  onNavigate={onNavigate}
-                  actions={[
-                    {
-                      label: star.label,
-                      kind: 'open',
-                      onSelect: () => void star.toggle(),
-                      destructive: false,
-                    },
-                  ]}
-                />
-              );
-            })}
-          </ul>
-          {nodes.length > FEW && (
-            <button
-              type="button"
-              aria-expanded={all}
-              onClick={() => setAll(!all)}
-              className="self-start rounded-row py-1 pr-2 pl-[18px] text-xs font-bold text-muted-foreground hover:tint hover:text-foreground active:tint-strong"
-            >
-              {all ? t('recent.showFewer') : t('recent.showAll', { count: nodes.length })}
-            </button>
-          )}
-        </>
+        <ul aria-labelledby={label} className="flex flex-col gap-0.5">
+          {nodes.map((node) => {
+            const star = action({ kind: 'page', id: node.id as PageId, spaceId: node.spaceId });
+            return (
+              <Row
+                key={node.id}
+                node={node}
+                actions={[
+                  {
+                    label: star.label,
+                    kind: 'open',
+                    onSelect: () => void star.toggle(),
+                    destructive: false,
+                  },
+                ]}
+              />
+            );
+          })}
+        </ul>
       )}
-    </Section>
+    </ListPage>
   );
 }
 
-/** A section's heading, which folds it, and its rows, not drawn while folded. */
-function Section({
+/** A list's page, laid out as Shared with me's. */
+function ListPage({
   title,
-  list,
-  folded,
+  description,
+  note,
   aside,
   children,
 }: {
   title: string;
-  list: 'favourites' | 'recent';
-  folded: boolean;
-  /** A control beside the heading, while open. */
+  description: string;
+  /** Said when there is nothing to list. */
+  note: string | null;
+  /** A control beside the title. */
   aside?: ReactNode;
   children: (labelId: string) => ReactNode;
 }) {
   const id = useId();
-  const [, setFolded] = useFolded(null);
   return (
-    <section aria-labelledby={id} className="group/section flex flex-col gap-0.5">
-      <div className="flex items-center gap-1">
-        <h2 className="min-w-0 flex-1">
-          <button
-            type="button"
-            id={id}
-            aria-expanded={!folded}
-            onClick={() => setFolded((current) => ({ ...current, [list]: !folded }))}
-            className="flex w-full items-center gap-1 rounded-row py-0.5 pr-1 text-left text-xs font-bold tracking-wide text-muted-foreground uppercase hover:tint hover:text-foreground active:tint-strong"
-          >
-            <ChevronRight
-              aria-hidden
-              className={cn('size-3.5 shrink-0 transition-transform', !folded && 'rotate-90')}
-              strokeWidth={1.75}
-            />
-            <span className="truncate">{title}</span>
-          </button>
-        </h2>
-        {!folded && aside}
+    <section
+      aria-labelledby={id}
+      className="h-full min-h-0 overflow-y-auto rounded-card bg-card shadow-card"
+    >
+      <div className="mx-auto grid w-full max-w-[720px] gap-6 px-11 py-10 max-[899px]:px-[18px] max-[899px]:py-8">
+        <header className="flex items-start gap-4">
+          <div className="grid min-w-0 flex-1 gap-1">
+            <h1 id={id} className="text-[32px] leading-tight font-extrabold">
+              {title}
+            </h1>
+            <p className="text-sm text-muted-foreground">{description}</p>
+          </div>
+          {aside}
+        </header>
+        {note && <p className="text-sm text-muted-foreground">{note}</p>}
+        {children(id)}
       </div>
-      {!folded && children(id)}
     </section>
   );
 }
@@ -366,19 +315,15 @@ type DragProps = Pick<
   'draggable' | 'onDragStart' | 'onDragEnter' | 'onDragOver' | 'onDrop'
 >;
 
-/** A page or folder: a link, its space where that isn't the sidebar's, and its menu, as a tree row's. */
+/** A page or folder: a link, the space it is in, and its menu, as a tree row's. */
 function Row({
   node,
-  here,
-  onNavigate,
   actions,
   drag,
   line = null,
   dragged = false,
 }: {
   node: ListedNode;
-  here: string | undefined;
-  onNavigate: (() => void) | undefined;
   actions: MenuAction[];
   drag?: DragProps;
   /** Where a drop would land: a line on that edge. */
@@ -387,19 +332,15 @@ function Row({
 }) {
   const { t } = useT('shell');
   const navigate = useNavigate();
-  const params = useParams({ strict: false });
   // Its place is held while its space's tree loads, so the rows below don't jump.
-  if (node.kind === 'loading') return <li aria-hidden className="h-8" />;
+  if (node.kind === 'loading') return <li aria-hidden className="h-11" />;
   const name = listedName(node);
   const route = listedRoute(node);
-  const current = (node.kind === 'page' ? params.pageId : params.folderId) === node.id;
+  const plain = node.kind === 'page' && !node.page.emoji && !node.page.icon && !node.page.symbol;
   const open: MenuAction = {
     label: t('treeMenu.open'),
     kind: 'open',
-    onSelect: () => {
-      onNavigate?.();
-      void navigate(route);
-    },
+    onSelect: () => void navigate(route),
     destructive: false,
   };
   const items = [open, ...actions];
@@ -408,29 +349,29 @@ function Row({
       <li
         {...drag}
         className={cn(
-          'group relative flex items-center rounded-row pr-1 text-subtle-foreground hover:tint',
-          // Its row in the tree has the fill.
-          current && 'font-bold text-primary-ink',
+          'group relative -mx-3 flex items-center rounded-row pr-2 hover:tint',
           dragged && 'opacity-50',
         )}
       >
         <Link
           {...route}
-          onClick={onNavigate}
           // The row is what is dragged, not its address.
           draggable={false}
-          aria-current={current ? 'page' : undefined}
-          className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-row py-1 pl-[18px] outline-offset-[-2px]"
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-row py-1.5 pl-3 outline-offset-[-2px]"
         >
-          <ListedIcon node={node} />
-          <span className="min-w-0 flex-1 truncate">
+          <span className="grid size-6 shrink-0 place-items-center text-muted-foreground">
+            {plain ? (
+              <FileText aria-hidden className="size-5" strokeWidth={1.75} />
+            ) : (
+              <ListedIcon node={node} />
+            )}
+          </span>
+          <span className="min-w-0 flex-1 truncate font-bold">
             <Name>{name}</Name>
           </span>
-          {node.spaceId !== here && (
-            <span className="max-w-[40%] shrink-0 truncate text-xs font-normal text-muted-foreground">
-              <Name>{listedPlace(node)}</Name>
-            </span>
-          )}
+          <span className="max-w-[40%] shrink-0 truncate text-sm text-muted-foreground">
+            <Name>{listedPlace(node)}</Name>
+          </span>
         </Link>
         <FolderMenu name={name} actions={items} waiting="none" />
         {line && (

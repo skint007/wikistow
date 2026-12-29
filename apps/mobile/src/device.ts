@@ -308,12 +308,6 @@ export const owedDeclines = new OwedDeclines(secretText(KEYS.declined));
  */
 export const showPropertiesChoice = secretText(KEYS.showProperties);
 
-/** Whether Favourites and Recent show their rows on the Spaces screen: `'0'` once folded there. */
-export const listOpenChoices = {
-  favourites: secretText(KEYS.favouritesOpen),
-  recent: secretText(KEYS.recentOpen),
-};
-
 /**
  * The phone's check that guards a remembered vault key (`unlock.ts`), as
  * the words name it: Face ID or Touch ID on iOS, a fingerprint or a face on
