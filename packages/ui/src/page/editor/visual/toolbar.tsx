@@ -606,7 +606,8 @@ function useHeld(hold: Hold | undefined): boolean {
  * unless the person clicked elsewhere; cancelled, nothing changes. While
  * the editor takes no edit (`hold`), the form stays open, what's typed in
  * it kept, and can't be sent (#1593). As the text changes, it looks again
- * at what it edits, as there may be another link there now, or none.
+ * at what it edits, as there may be another link there now, or none; but
+ * one opened to insert a link still does, beside any that's there now.
  */
 const LinkControl = memo(function LinkControl({
   watch,
@@ -622,13 +623,16 @@ const LinkControl = memo(function LinkControl({
   const backToText = useBackToText(watch);
 
   // Whether it's open now, drawn so yet or not, and its form once it is.
-  const opened = useRef(false);
+  const opened = useRef<LinkTarget['kind'] | null>(null);
+  // Whether the address is the person's, not the link's.
+  const typed = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLInputElement>(null);
 
   const onOpenChange = (open: boolean) => {
     const next = open ? watch.linkTarget() : null;
-    opened.current = next !== null;
+    opened.current = next?.kind ?? null;
+    typed.current = false;
     watch.hold(next);
     setTarget(next);
     setText('');
@@ -638,15 +642,16 @@ const LinkControl = memo(function LinkControl({
   useEffect(() => {
     if (!target) return;
     return watch.onText(() => {
-      const next = opened.current ? watch.linkTarget() : null;
+      const found = opened.current ? watch.linkTarget() : null;
       // Where no link can go now, it can't be sent either (`applies`).
-      if (!next) return;
+      if (!found) return;
+      const at = opened.current === 'cursor' && watch.selection();
+      const next: LinkTarget = at ? { kind: 'cursor', ...at } : found;
       const focused = form.current?.contains(document.activeElement);
       watch.hold(next);
       flushSync(() => {
         setTarget(next);
-        // An address the person hasn't changed is the link's as it is now.
-        setHref((now) => (now === hrefOf(target) ? hrefOf(next) : now));
+        if (!typed.current) setHref(hrefOf(next));
       });
       // What had the focus may be gone, or off, as the form edits something else.
       const { activeElement } = document;
@@ -714,7 +719,10 @@ const LinkControl = memo(function LinkControl({
               ref={field}
               id={`${watch.id}-link-href`}
               value={href}
-              onChange={(event) => setHref(event.target.value)}
+              onChange={(event) => {
+                typed.current = true;
+                setHref(event.target.value);
+              }}
               placeholder="https://example.com"
               spellCheck={false}
             />
