@@ -126,6 +126,7 @@ export {
   QueueClosed,
   PublishSending,
   DropsForGood,
+  InsideItself,
   QueueReadFailed,
   type KeptLive,
   type QueuedPage,

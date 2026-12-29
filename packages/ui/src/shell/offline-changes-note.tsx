@@ -6,6 +6,7 @@ import {
   queueOperations,
   REFUSED_KEY,
   renameYours,
+  stoppedWhy,
   type ClientContext,
   type HeldChanges,
   type PageId,
@@ -27,6 +28,7 @@ import {
 import { ErrorLine, useAction } from '@/components/use-action';
 import { queueChoices, queueQuery } from '../data/offline-changes';
 import { queueOf, spaceOrderQuery, treeQuery } from '../data/queries';
+import { MoveOutDialog } from '../page/move-dialog';
 import { FolderTile, folderLook } from './folder-look';
 import { Trans } from 'react-i18next';
 import { useT } from '../i18n';
@@ -39,6 +41,14 @@ const nameOf = (entry: Entry): string => changeName(entry, shellText('sidebar.un
 
 /** What the note says of a change the server refused as gone or out of reach. */
 const goneText = (entry: Entry): string => shellText(`offlineNote.gone.${goneKey(entry)}`);
+
+/** What the note says of a change that stopped for another reason: this device's own, or the server's. */
+function refusedText(entry: Entry): string {
+  const why = stoppedWhy(entry);
+  if (why) return shellText(`offlineNote.why.${why}`);
+  const reason = entry.failure?.kind === 'refused' ? entry.failure.message : '';
+  return `${shellText(`offlineNote.refused.${REFUSED_KEY[entry.kind]}`)} ${reason}`;
+}
 
 /**
  * Says that changes made offline wait on this device and this session can't
@@ -84,7 +94,8 @@ function HeldChangesNote({ held }: { held: HeldChanges }) {
  * to save, only OK; and changes the server refused, with its reason, only
  * OK for a move or publish, which the person makes again once they've looked,
  * but for a publish whose draft as it stood waits still, with what was typed
- * after behind it, which Try again sends in order (#1117).
+ * after behind it, which Try again sends in order (#1117). A folder made
+ * offline that is inside itself has Move to… in place of Try again (#1547).
  */
 export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const { t } = useT('shell');
@@ -93,6 +104,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const { error, run } = useAction();
   const [saving, setSaving] = useState<queueOperations.QueuedPage | null>(null);
+  const [moving, setMoving] = useState<queueOperations.QueuedFolder | null>(null);
   // Not from a list kept since a read that failed: what it shows may have been
   // typed over, renamed or published again since, and its buttons act on what
   // waits now (#1600). It shows again once the queue is read.
@@ -187,9 +199,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
             <span className="font-bold">
               <Name>{nameOf(entry)}</Name>
             </span>{' '}
-            {entry.failure?.kind === 'gone'
-              ? goneText(entry)
-              : `${t(`offlineNote.refused.${REFUSED_KEY[entry.kind]}`)} ${entry.failure?.kind === 'refused' ? entry.failure.message : ''}`}
+            {entry.failure?.kind === 'gone' ? goneText(entry) : refusedText(entry)}
           </p>
           {nothingLeft(entry) ? (
             <div className="flex flex-wrap gap-2">
@@ -227,13 +237,20 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void act(() => queue.retry(entry))}
-              >
-                {t('offlineNote.tryAgain')}
-              </Button>
+              {/* Inside itself, it would only stop again: moved out, it goes (#1547). */}
+              {stoppedWhy(entry) === 'inLoop' && entry.kind === 'folder' ? (
+                <Button size="sm" variant="outline" onClick={() => setMoving(entry)}>
+                  {t('offlineNote.move')}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void act(() => queue.retry(entry))}
+                >
+                  {t('offlineNote.tryAgain')}
+                </Button>
+              )}
               {entry.kind === 'page' && entry.failure?.kind === 'gone' && order?.homeId && (
                 <Button size="sm" variant="outline" onClick={() => setSaving(entry)}>
                   {t('offlineNote.saveAsNew')}
@@ -256,6 +273,13 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
         </div>
       ))}
       <ErrorLine error={error} />
+      {moving && (
+        <MoveOutDialog
+          spaceId={moving.spaceId}
+          folder={{ id: moving.id, name: nameOf(moving) }}
+          onClose={() => setMoving(null)}
+        />
+      )}
       {saving && order?.homeId && (
         <SaveAsNewDialog
           ctx={ctx}

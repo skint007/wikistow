@@ -658,6 +658,7 @@
     "tryAgain": "Réessayer",
     "copy": "Copier le texte",
     "discard": "Abandonner",
+    "move": "Déplacer vers…",
     "ok": "OK",
     "saveAsNew": "Enregistrer comme nouvelle page dans mon espace",
     "saveAsNewShort": "Enregistrer comme nouvelle page",
@@ -677,6 +678,9 @@
       "move": "Ceci, ou le dossier vers lequel il a été déplacé, a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été déplacé.",
       "publish": "Cette page a été supprimée, ou vous ne pouvez plus la publier : elle n’a donc pas été publiée.",
       "order": "Ce dossier a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été remis en ordre."
+    },
+    "why": {
+      "inLoop": "Ce dossier et un autre qu’il contient ont été déplacés l’un dans l’autre sur cet appareil, aucun des deux ne peut donc être envoyé. Déplacez celui-ci dans un autre dossier pour envoyer les deux."
     },
     "refused": {
       "saved": "N’a pas pu être enregistré.",

@@ -810,6 +810,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       REFUSED_KEY: client.REFUSED_KEY,
       renameYours: client.renameYours,
       stoppedAbove: client.stoppedAbove,
+      stoppedWhy: client.stoppedWhy,
     },
     templates: {
       templatesIn: client.templatesIn,

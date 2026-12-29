@@ -632,6 +632,7 @@
     "tryAgain": "Try again",
     "copy": "Copy text",
     "discard": "Discard",
+    "move": "Move to…",
     "ok": "OK",
     "saveAsNew": "Save as a new page in my space",
     "saveAsNewShort": "Save as a new page",
@@ -651,6 +652,9 @@
       "move": "This, or the folder it was moved to, was deleted, or you lost access to it, while you were offline, so it wasn’t moved.",
       "publish": "This page was deleted, or you can no longer publish it, so it wasn’t published.",
       "order": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t put in order."
+    },
+    "why": {
+      "inLoop": "This folder and one in it were moved into each other on this device, so neither can be sent. Move this one to another folder to send both."
     },
     "refused": {
       "saved": "Couldn’t be saved.",

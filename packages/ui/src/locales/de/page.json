@@ -214,6 +214,7 @@
       "nowhereOffline": "Offline gibt es hier keinen Ort, an den du es verschieben kannst, ohne zu ändern, wer es lesen kann.",
       "nowhereShared": "Hier gibt es keinen Ort, an den du es verschieben kannst. In einem geteilten Ordner kannst du nur innerhalb dieses Ordners verschieben; ein Eigentümer des Bereichs kann überallhin verschieben.",
       "nowhereToMake": "Hier gibt es keinen Ort, an dem du Seiten anlegen kannst. Wähle einen anderen Bereich.",
+      "nowhereToPut": "In diesem Bereich gibt es keinen Ort, an dem du Seiten anlegen kannst, daher kann er nicht verschoben werden.",
       "offline": "Offline wird es nur dorthin verschoben, wo dieselben Personen es lesen können."
     },
     "loadFailed": {

@@ -1179,6 +1179,14 @@ export class DropsForGood extends Error {
   }
 }
 
+/** A move that would put a folder made offline inside itself (#1547). Nothing moved. */
+export class InsideItself extends Error {
+  constructor() {
+    super('It can’t go inside itself, so nothing moved');
+    this.name = 'InsideItself';
+  }
+}
+
 /**
  * A queued Publish whose own request may have gone already, which `discard`
  * doesn't let go of: it may reach readers all the same (#1310).
@@ -2306,11 +2314,21 @@ export class OfflineQueue {
         const parents = new Map<string, FolderId | null>(
           entries.flatMap((entry) => (madeOffline(entry) ? [[entry.id, parentOf(entry)]] : [])),
         );
-        const inside = (at: string | null | undefined): boolean =>
-          at === id || (at != null && inside(parents.get(at)));
+        const inside = (at: string | null) => at !== null && foldersFrom(at, parents).has(id);
         const gone = entries.filter((entry) => madeOffline(entry) && inside(entry.id));
         // What was moved into it goes to the trash with it, as it would online.
-        // Not where the move stopped: it is still where the server has it.
+        // Not where the move stopped: it is still where the server has it. Nor
+        // a folder it is in itself, as two tabs can leave it: that move could
+        // never go, and only it is let go of (#1547).
+        const places = new Map<string, FolderId | null>([
+          ...parents,
+          ...entries.flatMap((entry) =>
+            entry.kind === 'move' && entry.failure === null
+              ? [[entry.id, entry.parentId] as const]
+              : [],
+          ),
+        ]);
+        const around = foldersFrom(id, places);
         const moved = entries.filter(
           (entry): entry is QueuedMove => entry.kind === 'move' && inside(entry.parentId),
         );
@@ -2320,7 +2338,9 @@ export class OfflineQueue {
         // Each delete first, then the move it takes the place of: stopped
         // between them, what was moved in still goes to the trash (#1715).
         const deletes = moved
-          .filter((entry) => entry.failure === null && !trashed.has(entry.id))
+          .filter(
+            (entry) => entry.failure === null && !trashed.has(entry.id) && !around.has(entry.id),
+          )
           .map((entry): Step => {
             const { id, node, name } = entry;
             const at = this.#at();
@@ -2371,7 +2391,9 @@ export class OfflineQueue {
    * (null: the top of the space), within one share (#331). One made offline,
    * and never sent, moves in its own entry. Another waits in its move entry,
    * after the changes made before it, a later move taking the place of an
-   * earlier one.
+   * earlier one. Refused (`InsideItself`) where it would put a folder made
+   * offline inside itself by the moves waiting now, as another tab's: none
+   * of that loop could ever be made (#1547).
    */
   async move({
     spaceId,
@@ -2391,8 +2413,15 @@ export class OfflineQueue {
   }): Promise<void> {
     await this.#store.queueExclusive(async () => {
       const own = await this.#entry(id);
+      if (node === 'folder' && (await this.#wouldLoop(id, parentId))) {
+        throw new InsideItself();
+      }
       // Made here, it is placed as the server places something new.
-      if (own?.kind === 'folder' && !mayHaveLanded(own)) return this.#write({ ...own, parentId });
+      if (own?.kind === 'folder' && !mayHaveLanded(own)) {
+        // Out of a loop it stopped for, it goes.
+        const failure = stoppedInLoop(own) ? null : own.failure;
+        return this.#write({ ...own, parentId, failure });
+      }
       if (own?.kind === 'page' && own.newPage && !mayHaveLanded(own)) {
         return this.#write({ ...own, newPage: { ...own.newPage, parentId } });
       }
@@ -2414,6 +2443,29 @@ export class OfflineQueue {
       });
     });
     this.#emit({ kind: 'changed', spaceId, id });
+  }
+
+  // Whether folder `id` under `parentId` would be inside itself, by what
+  // waits here, in a loop holding a folder made offline. Where the server has
+  // a folder isn't known here, so that ends the walk: the server refuses a
+  // loop through one, whose folders made offline are made all the same.
+  async #wouldLoop(id: PageId | FolderId, parentId: FolderId | null): Promise<boolean> {
+    let made = false;
+    const seen = new Set<string>();
+    for (let at: PageId | FolderId | null | undefined = parentId; at && !seen.has(at);) {
+      seen.add(at);
+      const own = await this.#entry(at);
+      const move = await this.#keyed({ kind: 'move', id: at });
+      made ||= own?.kind === 'folder';
+      if (at === id) return made;
+      at =
+        move?.kind === 'move' && move.failure === null
+          ? move.parentId
+          : own?.kind === 'folder'
+            ? own.parentId
+            : null;
+    }
+    return false;
   }
 
   /**
@@ -3151,6 +3203,14 @@ export class OfflineQueue {
       const publishes = new Map(
         entries.flatMap((entry) => (entry.kind === 'publish' ? [[entry.id, entry]] : [])),
       );
+      // Folders made offline inside each other, as two tabs of an app from
+      // before `move` refused it left them (#1547): none can be made before the
+      // others, so one stops, and the person moves it out.
+      const looped = inLoop(folders);
+      if (looped) {
+        await this.#stop(looped, IN_LOOP, 'parent');
+        continue;
+      }
       // The moves waiting, those of pages held back in this run too (#1543).
       const moving = all.filter((entry) => entry.kind === 'move' && entry.failure === null);
       let next: QueueEntry | undefined;
@@ -4662,6 +4722,12 @@ const MOVES_ACROSS: QueueFailure = {
   message:
     'Moving it there now changes who can read it, so it moves online only. Move it there again once you’re back online.',
 };
+// Why a folder made offline that is inside itself stopped (#1547).
+const IN_LOOP: QueueFailure = {
+  kind: 'refused',
+  message:
+    'This folder and one in it were moved into each other on this device, so neither can be sent. Move this one to another folder.',
+};
 // Why a change brought back waits (`bringBackWiped`, #1720).
 const broughtBack = (entry: QueueEntry): QueueFailure => ({
   kind: 'refused',
@@ -4818,6 +4884,33 @@ export const listedIn = (entry: QueueEntry): FolderId | null | undefined =>
       ? entry.parentId
       : undefined;
 
+// `id` and each folder it is in, by `parents`, each once: a loop ends it.
+function foldersFrom(id: string, parents: ReadonlyMap<string, string | null>): Set<string> {
+  const path = new Set<string>();
+  for (let at: string | null = id; at !== null && !path.has(at); at = parents.get(at) ?? null) {
+    path.add(at);
+  }
+  return path;
+}
+
+/** Whether `entry` is a folder made offline that stopped as it is inside itself, for the person to move out (#1547). */
+export const stoppedInLoop = (entry: QueueEntry): boolean =>
+  entry.kind === 'folder' &&
+  entry.failure?.kind === 'refused' &&
+  entry.failure.message === IN_LOOP.message;
+
+/** The first of `folders`, all made offline, that is inside itself, where none of that loop stopped for it yet. */
+function inLoop(folders: ReadonlyMap<FolderId, QueuedFolder>): QueuedFolder | undefined {
+  const parents = new Map([...folders].map(([id, folder]) => [id, folder.parentId]));
+  return [...folders.values()].find((folder) => {
+    if (folder.failure || folder.parentId === null) return false;
+    const path = foldersFrom(folder.parentId, parents);
+    return (
+      path.has(folder.id) && ![...folders.values()].some((f) => path.has(f.id) && stoppedInLoop(f))
+    );
+  });
+}
+
 /** `later` on top of `earlier`, as saving one rename after the other would leave the folder. */
 function mergeChanges(earlier: FolderChanges, later: FolderChanges): FolderChanges {
   const extensions = { ...earlier.extensions, ...later.extensions };
@@ -4963,8 +5056,8 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     parents.set(entry.id, entry.parentId);
   }
   // Loops left hold no move: folders made here that two tabs moved into each
-  // other, never sent (#1547), or a server's own (A2). What was made in one
-  // isn't listed (below).
+  // other, one of which stops for the person to move out (`IN_LOOP`, #1547),
+  // or a server's own (A2). What was made in one isn't listed (below).
   // In its new place, and where it goes there: where the person put it, or
   // where the server will, at the end of a folder with an order of its own.
   // Folders put in order here: their positions, by node, by folder (null: the top).

@@ -658,6 +658,7 @@
     "tryAgain": "Reintentar",
     "copy": "Copiar texto",
     "discard": "Descartar",
+    "move": "Mover a…",
     "ok": "Aceptar",
     "saveAsNew": "Guardar como página nueva en mi espacio",
     "saveAsNewShort": "Guardar como página nueva",
@@ -677,6 +678,9 @@
       "move": "Esto, o la carpeta a la que se movió, se eliminó, o perdiste el acceso, mientras estabas sin conexión, así que no se movió.",
       "publish": "Esta página se eliminó, o ya no puedes publicarla, así que no se publicó.",
       "order": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se ordenó."
+    },
+    "why": {
+      "inLoop": "Esta carpeta y otra que está dentro se movieron una dentro de la otra en este dispositivo, así que ninguna se puede enviar. Mueve esta a otra carpeta para enviar las dos."
     },
     "refused": {
       "saved": "No se pudo guardar.",

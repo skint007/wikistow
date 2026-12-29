@@ -7,6 +7,7 @@ import { ApiError } from './api/client.ts';
 import { CryptoError } from './errors.ts';
 import { PageTooLarge } from './payload.ts';
 import { CopyKept } from './operations/copies.ts';
+import { InsideItself } from './operations/queue.ts';
 
 /**
  * What to say: one message by its key, or two joined as the language joins
@@ -55,6 +56,8 @@ export function moveSaid(error: unknown, kind: 'folder' | 'page'): MoveSaid {
     return has(MOVE_REFUSED, error.code) ? one(`move.${error.code}`) : OTHER;
   if (error instanceof CryptoError)
     return has(MOVE_STOPPED, error.code) ? one(`moveStopped.${error.code}`) : OTHER;
+  // This device's own refusal, before the move waited here.
+  if (error instanceof InsideItself) return one('copy.moved.binding-mismatch');
   return OTHER;
 }
 

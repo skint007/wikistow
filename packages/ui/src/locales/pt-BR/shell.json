@@ -658,6 +658,7 @@
     "tryAgain": "Tentar de novo",
     "copy": "Copiar texto",
     "discard": "Descartar",
+    "move": "Mover para…",
     "ok": "OK",
     "saveAsNew": "Salvar como nova página no meu espaço",
     "saveAsNewShort": "Salvar como nova página",
@@ -677,6 +678,9 @@
       "move": "Isto, ou a pasta para onde foi movido, foi apagado, ou você perdeu o acesso, enquanto estava offline, então não foi movido.",
       "publish": "Esta página foi apagada, ou você não pode mais publicá-la, então ela não foi publicada.",
       "order": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi ordenada."
+    },
+    "why": {
+      "inLoop": "Esta pasta e outra dentro dela foram movidas uma para dentro da outra neste dispositivo, então nenhuma pode ser enviada. Mova esta para outra pasta para enviar as duas."
     },
     "refused": {
       "saved": "Não foi possível salvar.",

@@ -8,6 +8,7 @@ import {
   heldBehind,
   listedIn,
   renamedMetadata,
+  stoppedInLoop,
   type QueueEntry,
   type QueuedFolder,
   type QueuedPublish,
@@ -51,6 +52,16 @@ export const REFUSED_KEY = {
   publish: 'published',
   order: 'ordered',
 } as const satisfies Record<QueueEntry['kind'], RefusedKey>;
+
+/**
+ * Which words say why this device itself stopped a change, in the person's
+ * language, in place of the queue's own reason: `inLoop`, a folder made
+ * offline that is inside itself, which the person moves out (#1547).
+ */
+export type StoppedWhy = 'inLoop';
+
+export const stoppedWhy = (entry: QueueEntry): StoppedWhy | null =>
+  stoppedInLoop(entry) ? 'inLoop' : null;
 
 /**
  * Whether nothing is left to save of a stopped change, so the person is

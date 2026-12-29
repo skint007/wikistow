@@ -658,6 +658,7 @@
     "tryAgain": "Riprova",
     "copy": "Copia testo",
     "discard": "Scarta",
+    "move": "Sposta in…",
     "ok": "OK",
     "saveAsNew": "Salva come nuova pagina nel mio spazio",
     "saveAsNewShort": "Salva come nuova pagina",
@@ -677,6 +678,9 @@
       "move": "Questo elemento, o la cartella in cui è stato spostato, è stato eliminato, oppure hai perso l’accesso, mentre eri offline, quindi non è stato spostato.",
       "publish": "Questa pagina è stata eliminata, oppure non puoi più pubblicarla, quindi non è stata pubblicata.",
       "order": "Questa cartella è stata eliminata, oppure hai perso l’accesso, mentre eri offline, quindi non è stata ordinata."
+    },
+    "why": {
+      "inLoop": "Questa cartella e una al suo interno sono state spostate l’una dentro l’altra su questo dispositivo, quindi nessuna delle due può essere inviata. Sposta questa in un’altra cartella per inviarle entrambe."
     },
     "refused": {
       "saved": "Impossibile salvare.",

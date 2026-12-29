@@ -632,6 +632,7 @@
     "tryAgain": "Prøv igjen",
     "copy": "Kopier teksten",
     "discard": "Forkast",
+    "move": "Flytt til…",
     "ok": "OK",
     "saveAsNew": "Lagre som ny side i området mitt",
     "saveAsNewShort": "Lagre som ny side",
@@ -651,6 +652,9 @@
       "move": "Dette, eller mappen det ble flyttet til, ble slettet, eller du mistet tilgangen, mens du var frakoblet, så det ble ikke flyttet.",
       "publish": "Denne siden ble slettet, eller du kan ikke lenger publisere den, så den ble ikke publisert.",
       "order": "Denne mappen ble slettet, eller du mistet tilgangen til den, mens du var frakoblet, så den ble ikke sortert."
+    },
+    "why": {
+      "inLoop": "Denne mappen og en mappe i den ble flyttet inn i hverandre på denne enheten, så ingen av dem kan sendes. Flytt denne til en annen mappe for å sende begge."
     },
     "refused": {
       "saved": "Kunne ikke lagres.",

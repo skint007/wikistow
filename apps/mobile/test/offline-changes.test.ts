@@ -6,6 +6,7 @@ import {
   REFUSED_KEY,
   renameYours,
   stoppedAbove,
+  stoppedWhy,
   type queueOperations,
 } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
@@ -23,6 +24,7 @@ const rules = {
   REFUSED_KEY,
   renameYours,
   stoppedAbove,
+  stoppedWhy,
 };
 const changeRows = (shownIn: typeof words, entries: Entry[]) => rowsOf(rules, shownIn, entries);
 const GONE = { kind: 'gone' } as const;
@@ -113,6 +115,22 @@ describe('changeRows', () => {
       stopped: true,
       choices: ['tryAgain', 'discard'],
     });
+  });
+
+  it('offers a folder made here inside itself Move to…, in this language, not Try again (#1547)', () => {
+    // The queue's own reason, in English, as it keeps it.
+    const message =
+      'This folder and one in it were moved into each other on this device, so neither can be sent. Move this one to another folder.';
+    const entries = [folder('f1', 'f2', { kind: 'refused', message }), folder('f2', 'f1')];
+    expect(row(entries, 'f1')).toMatchObject({
+      said: words.offlineChanges.whyInLoop,
+      choices: ['moveOut', 'discard'],
+    });
+    expect(row(entries, 'f2').waitsFor).toContain('Folder f1');
+    const german = wordsFor('de');
+    const [first] = changeRows(german, entries);
+    expect(first?.said).toBe(german.offlineChanges.whyInLoop);
+    expect(german.offlineChanges.whyInLoop).not.toBe(words.offlineChanges.whyInLoop);
   });
 
   it('says what waits behind a stopped folder', () => {

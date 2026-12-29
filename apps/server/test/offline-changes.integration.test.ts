@@ -34,6 +34,7 @@ import {
   serverWrites,
   spaceKeys,
   spaceOperations as spaces,
+  stoppedWhy,
   type ServerWrites,
   trashOperations as trash,
   utf8,
@@ -4753,6 +4754,44 @@ describe('moves and publishes made offline', () => {
       name: 'SendsFirst',
     });
     expect(await queue.entries()).toHaveLength(2);
+  });
+
+  it('leave folders an older app put into each other to be moved out, into a folder shared with the person (#1547)', async () => {
+    const alice = await personWithVault(t);
+    const bob = await personWithVault(t);
+    const { lib } = await shareLibrary(alice, [[bob, 'editor']]);
+    const { spaceId, shared } = lib;
+    const ctx = await openSession(bob.api, bob.vault, { content: memoryKeptStore() });
+    const queue = ctx.keptContent!.queue;
+    const [first, second] = [newId(FolderIdSchema), newId(FolderIdSchema)];
+    const make = (name: string, folderId: FolderId, parentId: FolderId) =>
+      queue.newFolder({ spaceId, parentId, folderId, metadata: newFolderMetadata(name) });
+    await make('First', first, second);
+    await make('Second', second, first);
+    const payload = newPayload({ title: 'Inside', markdown: 'Typed in Second' });
+    const { id: inside } = await queue.newPage({ spaceId, parentId: second, payload });
+    // Beside them, and nothing to do with them.
+    const beside = newId(FolderIdSchema);
+    await make('Beside', beside, shared);
+
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await parentNow(ctx, spaceId, beside)).toBe(shared);
+    // One of the two stops, once, and says so; what is in the loop waits.
+    const stopped = (await queue.entries()).filter((entry) => entry.failure !== null);
+    expect(stopped.map((entry) => entry.id)).toEqual([first]);
+    expect(stoppedWhy(stopped[0]!)).toBe('inLoop');
+    // Tried again as it is, it only stops again.
+    await queue.retry({ kind: 'folder', id: first });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toHaveLength(3);
+
+    // Bob holds only the shared folder, never the top of the space.
+    await queue.move({ spaceId, id: first, node: 'folder', name: 'First', parentId: shared });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await parentNow(ctx, spaceId, first)).toBe(shared);
+    expect(await parentNow(ctx, spaceId, second)).toBe(first);
+    expect(await parentNow(ctx, spaceId, inside)).toBe(second);
   });
 
   it('keep a page moved out of a folder deleted online before the move went (#1306)', async () => {

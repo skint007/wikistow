@@ -632,6 +632,7 @@
     "tryAgain": "Noch einmal versuchen",
     "copy": "Text kopieren",
     "discard": "Verwerfen",
+    "move": "Verschieben nach…",
     "ok": "OK",
     "saveAsNew": "Als neue Seite in meinem Bereich speichern",
     "saveAsNewShort": "Als neue Seite speichern",
@@ -651,6 +652,9 @@
       "move": "Das hier oder der Zielordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde es nicht verschoben.",
       "publish": "Diese Seite wurde gelöscht, oder du kannst sie nicht mehr veröffentlichen, deshalb wurde sie nicht veröffentlicht.",
       "order": "Dieser Ordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde er nicht geordnet."
+    },
+    "why": {
+      "inLoop": "Dieser Ordner und einer darin wurden auf diesem Gerät ineinander verschoben, daher kann keiner von beiden gesendet werden. Verschiebe diesen in einen anderen Ordner, um beide zu senden."
     },
     "refused": {
       "saved": "Konnte nicht gespeichert werden.",
