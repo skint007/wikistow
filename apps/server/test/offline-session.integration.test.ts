@@ -10,9 +10,11 @@ import {
   inlineVaultCrypto,
   keepWrapper,
   KeptMarks,
+  keptOperations,
   keptUnlock,
   keyHash,
   memoryKeptStore,
+  newFolderMetadata,
   newId,
   openKeptSession,
   openSession,
@@ -294,5 +296,50 @@ describe('a session opened offline', () => {
     await keepWrapper(content, await alice.api.call(vaultRoutes.getVault));
     expect(await confirmSession(newer)).toBe('update-app');
     expect((await keptUnlock(content).vault())?.version).toBe(1);
+  });
+});
+
+describe('what the device kept and can’t be read after the keys were replaced (#1613)', () => {
+  it('is given up by the server’s time, whatever the device’s clock says', async () => {
+    const alice = await personWithVault(t);
+    const { id, keyVersion } = alice.vault.identity.public;
+    // The key before this one, which the device kept its changes under.
+    const earlier = generateIdentity({ kind: 'human', id, keyVersion });
+    const content = memoryKeptStore();
+    const { installationId } = alice.ctx;
+    const before = await keptOperations.KeptContent.open(content, {
+      identity: earlier,
+      installationId,
+    });
+    const spaceId = newId(SpaceId);
+    for (const name of ['One', 'Another']) {
+      await before.queue.newFolder({ spaceId, parentId: null, metadata: newFolderMetadata(name) });
+    }
+    const [lost] = await content.queue.list();
+    const read = content.queue.read.bind(content.queue);
+    content.queue.read = async (name) => {
+      if (name === lost!.name) throw new Error('Input/output error');
+      return read(name);
+    };
+    /** Whether a session keeps things here, the server's time `hours` on, or not said. */
+    const keeps = async (hours: number | null) => {
+      const api = createApiClient({
+        fetch: async (url, init) => {
+          const res = await alice.browser.fetch(url, init);
+          if (new URL(url, 'http://app').pathname !== systemRoutes.installation.path) return res;
+          const { now, ...told } = (await res.json()) as { now: string };
+          const later = hours !== null && Date.parse(now) + hours * 60 * 60 * 1000;
+          return Response.json({ ...told, ...(later && { now: new Date(later).toISOString() }) });
+        },
+      });
+      const vault = { ...alice.vault, retired: [earlier] };
+      const ctx = await openSession(api, vault, { content });
+      return ctx.keptContent !== undefined;
+    };
+    expect(await keeps(0)).toBe(false);
+    expect(await keeps(2)).toBe(false);
+    // An older server doesn't say its time: nothing is given up, nor forgotten.
+    expect(await keeps(null)).toBe(false);
+    expect(await keeps(25)).toBe(true);
   });
 });
