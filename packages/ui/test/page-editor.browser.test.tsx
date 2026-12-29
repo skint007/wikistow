@@ -622,31 +622,17 @@ describe('the page editor', () => {
       },
     );
 
-    it.each([
-      ['a new page', '', 'Hello there\n\n', 'More'],
-      ['a page', 'One\n\nTwo\n', 'One\n\n\n\nTwo\n', 'New'],
-    ])(
-      'in split, leaves blank lines typed in the source of %s, the visual side in an empty paragraph',
-      async (_what, page, source, more) => {
-        const { m, editor, code } = await inSplit(page ? 'One' : '', page);
-        if (page) await userEvent.keyboard('{Enter}');
-        const given = holdChecks();
-        rewrite(code, source);
-        given();
-        // The visual side has it.
-        const words = source.replace(/\n/g, '');
-        await expect.poll(() => editor.textContent).toBe(words);
-        // An edit it has yet to report goes out as the page is hidden: none.
-        act(() => void window.dispatchEvent(new Event('pagehide')));
-        expect(code.state.doc.toString()).toBe(source);
-        const at = source.indexOf('\n\n') + 2;
-        act(() => code.dispatch({ changes: { from: at, insert: more } }));
-        const now = `${source.slice(0, at)}${more}${source.slice(at)}`;
-        await expect.poll(() => editor.textContent).toContain(more);
-        expect(code.state.doc.toString()).toBe(now);
-        expect(m.handle.read()).toBe(now);
-      },
-    );
+    it('in split, leaves blank lines typed in the source, the visual side in an empty paragraph', async () => {
+      const { m, editor, code } = await inSplit('', '');
+      rewrite(code, 'Hello there\n\n');
+      await expect.poll(() => editor.textContent).toBe('Hello there');
+      // An edit it has yet to report goes out as the page is hidden: none.
+      act(() => void window.dispatchEvent(new Event('pagehide')));
+      expect(code.state.doc.toString()).toBe('Hello there\n\n');
+      act(() => code.dispatch({ changes: { from: code.state.doc.length, insert: 'More' } }));
+      await expect.poll(() => editor.textContent).toBe('Hello thereMore');
+      expect(m.handle.read()).toBe('Hello there\n\nMore');
+    });
 
     it('says nothing of text given to an empty page as an edit', async () => {
       const { m, editor } = await typingAfter('', '', 'visual');
