@@ -462,6 +462,62 @@ describe('each block of a page both changed', () => {
       '1. a\n2. b\n3. c given\n\n1) b\n2) mine\n3) c\n',
     ],
     [
+      'another list, both markers taken by those beside it',
+      'Top\n\n1. one\n2. two\n\nEnd\n',
+      'Top\n\n1. one\n2. twop\n\n1) q\n\n1. r\n\nEnd\n',
+      'Top\n\n1. zero\n2. one\n3. two\n\nEnd\n',
+      'Top\n\n1. zero\n2. one\n3. two\n\n1) one\n2) twop\n\n1. q\n\n1) r\n\nEnd\n',
+    ],
+    [
+      'an item after code at the page’s edge, which is left as it is',
+      '- Create file:\n```yaml\n- name: a\n```\n- Run\n',
+      '- Create file:\n```yaml\n- name: a\n```\n- Run\n- mine\n',
+      '- Create file:\n```yaml\n- name: a\n```\n- Run\n- Given\n',
+      '- Create file:\n```yaml\n- name: a\n```\n- Run\n- Given\n\n* Create file:\n```yaml\n- name: a\n```\n* Run\n* mine\n',
+    ],
+    [
+      'code in an item, with lines like items in it',
+      '- a\n\n  ```\n  - x\n  ```\n- b\n',
+      '- a\n\n  ```\n  - x\n  ```\n- b\n- mine\n',
+      '- a\n\n  ```\n  - x\n  ```\n- b\n- given\n',
+      '- a\n\n  ```\n  - x\n  ```\n- b\n- given\n\n* a\n\n  ```\n  - x\n  ```\n* b\n* mine\n',
+    ],
+    [
+      'an item, the list made two with a paragraph between',
+      'Top\n\n- a\n- b\n- c\n\nEnd\n',
+      'Top\n\n- a\n\nmine\n\n- b\n- c\n\nEnd\n',
+      'Top\n\n- a\n- b\n- c\n- given\n\nEnd\n',
+      'Top\n\n- a\n- b\n- c\n- given\n\n* a\n\nmine\n\n- b\n- c\n\nEnd\n',
+    ],
+    [
+      'an item, a paragraph written before the list and one in it',
+      'Top\n\n- a\n- b\n',
+      'Top\n\nmine\n\n- a\n- mine too\n- b\n',
+      'Top\n\n- a\n- b\n- given\n',
+      'Top\n\nmine\n\n- a\n- b\n- given\n\n* a\n* mine too\n* b\n',
+    ],
+    [
+      'an item whose text goes on at the page’s edge',
+      '- one\nlong\n- two\nlong\n',
+      '- one\n- mine\n  long\n- two\n  long\n',
+      '- one\nlong\n- two\nlong\n- given\nlong\n',
+      '- one\nlong\n- two\nlong\n- given\nlong\n\n* one\n* mine\n  long\n* two\n  long\n',
+    ],
+    [
+      'an item in a list a little in',
+      ' - a\n - b\n',
+      ' - a\n - mine\n - b\n',
+      ' - a\n - b\n - given\n',
+      ' - a\n - b\n - given\n\n * a\n * mine\n * b\n',
+    ],
+    [
+      'words, one paragraph of an item written and one taken out',
+      '- a\n\n  b\n\n  c\n',
+      '- a\n\n  mine\n\n  b\n',
+      '- a given\n\n  b\n\n  c\n',
+      '- a given\n\n  b\n\n  c\n\n* a\n\n  mine\n\n  b\n',
+    ],
+    [
       'an item taken out, with what was written in it',
       '- a\n- b\n- c\n',
       '- a\n- b\n\n  mine\n- c\n',
@@ -609,6 +665,27 @@ describe('each block of a page both changed', () => {
     ],
   ])('keeps what is written %s', (_where, shown, written, given, page) => {
     expect(merged(shown, written, given)).toBe(page);
+  });
+
+  it('is as given, with nothing written', () => {
+    const given = '<!-- a\n- x -->\n\n- b\n\nEnd\n';
+    expect(merged('b\n', 'b\n', given)).toBe(given);
+    const code = '* a\n```\n- x\n```\n* b\n';
+    expect(merged(code, code.replace('- x', '* x'), code)).toContain('\n* x\n');
+  });
+
+  it.each([
+    ['a link', 'See https://a.test\n', 'See https://a.test now\n', 'See https://a.test/page\n'],
+    ['a number', 'Cost 5\n', 'Cost 5 USD\n', 'Cost 5.50\n'],
+  ])('keeps both versions of a line given more of %s', (_what, shown, written, given) => {
+    expect(merged(shown, written, given)).toBe(`${given}\n${written}`);
+  });
+
+  it('keeps apart what headings with no blank lines around do', () => {
+    const page = (a: string, b: string) => `# A\n${a}\n## B\n${b}\n`;
+    expect(
+      merged(page('One', '- x'), page('One', '- x\n- mine'), page('One', '- x\n- given')),
+    ).toBe(`${page('One', '- x\n- given')}\n* x\n* mine\n`);
   });
 
   it.each([

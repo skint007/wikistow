@@ -107,14 +107,34 @@ export class GivenText {
       }
       return undefined;
     };
+    /**
+     * The version given of the block that `text`, a new one, is a part of, as
+     * where they made one list two: all of theirs goes after it.
+     */
+    const partOf = (text: string, at: number) => {
+      const next = was.findIndex((from, k) => k > at && from >= 0);
+      const [from, one] = [was[next] ?? -1, there[was[next] ?? -1]];
+      const changed = one && now[next] !== old[from] && read(one) !== old[from];
+      const lines = new Set(old[from]?.split('\n'));
+      const has = read({ text })
+        .split('\n')
+        .some((line) => line.trim() !== '' && lines.has(line));
+      return changed && has ? one : undefined;
+    };
+    /** After `one`, or what of theirs is after it already. */
+    const after = (one: Put) => {
+      if (!last || out.indexOf(last) < out.indexOf(one)) last = one;
+    };
     const spots = mine.blocks.map(({ text }, at): Put | undefined => {
       const [from, reads] = [was[at] ?? -1, now[at] ?? ''];
       const one = there[from];
       // Taken out of the text given, and nothing was written in it.
       if (from >= 0 && !one && reads === old[from]) return undefined;
+      const part = from < 0 && partOf(text, at);
+      if (part) after(part);
       let put = one ?? known(reads) ?? putIn(text);
       if (one && reads !== old[from] && reads !== read(one)) {
-        last = one;
+        after(one);
         const same = read(one) === old[from];
         const words = same ? text : withWords(base.blocks[from]?.text ?? '', text, one.text);
         if (words === null) put = putIn(text);
@@ -215,11 +235,16 @@ type Put = {
 function keepApart(out: Put[]): void {
   for (let i = 0; i < out.length; i++) {
     const [put, next] = [out[i] as Put, out[i + 1]];
-    const [before, after] = [out[i - 1], next].map((each) =>
-      each && (put.whole || !each.whole) ? each.text : '',
-    ) as [string, string];
-    const text = apartFrom(put.text, before, after);
+    const last = out[i - 1];
+    // Two given stay as they are, unless what was between them is gone.
+    const beside = put.whole || (last && !last.whole && last.given !== put.given - 1);
+    const text = apartFrom(
+      put.text,
+      beside && last ? last.text : '',
+      next && !next.whole ? next.text : '',
+    );
     if (text !== null) put.text = text;
+    // The next is one given, so this ends.
     else if (next && put.whole) [out[i], out[i + 1], i] = [next, put, i - 1];
   }
 }

@@ -11,10 +11,12 @@ export function withWords(was: string, mine: string, now: string): string | null
   if (old.length !== next.length) return null;
   // One put in and one taken out leave as many, but move those between,
   // whichever numbers they have then.
-  const unnumbered = (lines: string[]) =>
-    lines.map((line) => line.replace(/^([ \t>]*)\d+(?=[.)])/, '$1'));
-  const stayed = matched(unnumbered(old), unnumbered(next));
-  if (old.some((_, i) => stayed.at(i) >= 0 && stayed.at(i) !== i)) return null;
+  const [were, are] = [old, next].map((lines) =>
+    lines.map((line) => line.replace(/^([ \t>]*)\d+(?=[.)])/, '$1')),
+  ) as [string[], string[]];
+  const [before, after] = [new Set(were), new Set(are)];
+  if (were.some((line, i) => line !== are[i] && (after.has(line) || before.has(are[i] ?? ''))))
+    return null;
   const there = linesIn(old, given);
   const changed = old.flatMap((line, i) => (line === next[i] ? [] : [i]));
   const [first, last] = [changed[0] ?? 0, changed.at(-1) ?? 0];
@@ -138,13 +140,10 @@ function wordsIn(old: string, next: string, given: string): string | null {
   if (next.length === head + tail) return given;
   if (old.length !== head + tail) return null;
   const words = next.slice(head, next.length - tail);
-  // But not where they'd make something of what's after them, as `!` an image of a link.
-  const joins = (at: number) => /[!\\\]]$/.test(words) && /^[[(]/.test(given.slice(at));
   const put = (at: number) => given.slice(0, at) + words + given.slice(at);
   const [before, after] = [old.slice(0, head), old.slice(head)];
-  // Beside the same words as it was, or none: never in another, or run on with it.
+  // Beside the same as it was, or a space: never in a word, link or number, or run on with it.
   const fits = (at: number) =>
-    !joins(at) &&
     wordBefore(given, at) === wordBefore(old, head) &&
     wordAfter(given, at) === wordAfter(old, head);
   if (given.startsWith(before) && fits(head)) return put(head);
@@ -154,6 +153,5 @@ function wordsIn(old: string, next: string, given: string): string | null {
 }
 
 const wordBefore = (text: string, at: number) =>
-  /[\p{L}\p{N}\p{M}_]*$/u.exec(text.slice(Math.max(0, at - 100), at))?.[0];
-const wordAfter = (text: string, at: number) =>
-  /^[\p{L}\p{N}\p{M}_]*/u.exec(text.slice(at, at + 100))?.[0];
+  /\S*$/.exec(text.slice(Math.max(0, at - 100), at))?.[0];
+const wordAfter = (text: string, at: number) => /^\S*/.exec(text.slice(at, at + 100))?.[0];

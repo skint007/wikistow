@@ -14,6 +14,8 @@ export type TopBlocks = {
 };
 
 const BLANK = /^\s*$/;
+// A heading is a block, with blank lines around it or not.
+const HEADING = /^#{1,6}(?=\s|$)/;
 // An item of a list that's in nothing, and its marker: a new one is a new list.
 const ITEM = /^(?!([-*])(?:[ \t]*\1){2,}\s*$)(?:([-*+])|\d{1,9}([.)]))(?=\s|$)/;
 // What goes on over blank lines, and what closes each.
@@ -44,8 +46,8 @@ const markerIn = (line: string) => {
 
 /**
  * `text` as its top-level blocks, by its lines alone, as it's cut again with
- * every key. Two with no blank line between, or whose second may be in the
- * first, are one: never is one block two.
+ * every key. Two with no blank line between, but for a heading, or whose
+ * second may be in the first, are one: never is one block two.
  */
 export function topBlocks(text: string): TopBlocks {
   const blocks: { text: string; gap: string }[] = [];
@@ -57,6 +59,8 @@ export function topBlocks(text: string): TopBlocks {
   let within: number | null = null;
   // Whether it may be HTML up to a blank line, where nothing else starts.
   let html = false;
+  // Whether the line before was a heading, whose end it is.
+  let titled = false;
   // What closes the code, math or HTML it's in, or null, each way it may be read.
   let closes: (RegExp | null)[] = [null];
   for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
@@ -71,7 +75,8 @@ export function topBlocks(text: string): TopBlocks {
     const marker = markerIn(line);
     const on =
       now?.gap === '' || /^[ \t]/.test(line) || (marker !== null && lists.includes(marker));
-    if (now && (inside || on)) {
+    const heading = !inside && !html && HEADING.test(line);
+    if (now && !heading && !titled && (inside || on)) {
       now.text += now.gap + line;
       now.gap = '';
     } else {
@@ -79,6 +84,7 @@ export function topBlocks(text: string): TopBlocks {
       blocks.push(now);
       [lists, within, html] = ['', null, false];
     }
+    titled = heading;
     if (!closes.includes(null)) {
       closes = closes.map((each) => (each?.test(line) ? null : each));
       continue;
@@ -113,22 +119,47 @@ export function topBlocks(text: string): TopBlocks {
   return { lead, blocks, open: closes.some((each) => each !== null) };
 }
 
-/** The marker of the list a block that reads `text` starts with, or ends with if `last`; null if none. */
-function markerOf(text: string, last = false): string | null {
-  const line = last ? /(?:^|\n)(?=\S)([^\n]*)(?:\r?\n(?:[ \t][^\n]*)?)*$/.exec(text)?.[1] : text;
-  return markerIn(line ?? '');
+/** Each item line of `text` that's in no other item, and not in code, by where it starts, and its marker. */
+function itemsOf(text: string): { at: number; line: string; marker: string }[] {
+  const found: { at: number; line: string; marker: string }[] = [];
+  let closes: { end: RegExp; within: boolean } | null = null;
+  // How far in an item's own is, at least.
+  let own = 4;
+  let at = 0;
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+    const start = at;
+    at += line.length;
+    // An item's is closed with it.
+    if (closes?.within && /^\S/.test(line)) closes = null;
+    if (closes) {
+      if (closes.end.test(closes.within ? line.trimStart() : line)) closes = null;
+      continue;
+    }
+    const inner = line.trimStart();
+    const [depth, marker] = [line.length - inner.length, markerIn(inner)];
+    if (marker !== null && depth < own) {
+      if (found.length === 0) own = depth + (/^\d/.test(inner) ? 3 : 2);
+      found.push({ at: start, line, marker });
+    }
+    const text = inner.replace(/^(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+/, '');
+    const end = opens(text);
+    if (end) closes = { end, within: depth > 0 || text !== inner };
+  }
+  return found;
 }
 
 /** `text`, its items with the marker `marker`, or `.` or `)` after their numbers, if it's a list. */
 export function markedAs(text: string, marker: string): string {
-  const was = markerOf(text);
-  if (was === null || was === marker) return text;
-  const ordered = '.)'.includes(was);
-  const now = ordered && !'.)'.includes(marker) ? '.' : marker;
-  // Not lines of code in it, which are as far in as it is.
-  return ordered
-    ? text.replace(/^(\d{1,9})[.)](?=\s|$)/gm, `$1${now}`)
-    : text.replace(/^[-*+](?=\s|$)/gm, now);
+  if (markerIn(text.replace(/^ {1,3}/, '')) === null) return text;
+  let marked = '';
+  let from = 0;
+  for (const { at, line, marker: was } of itemsOf(text)) {
+    const ordered = '.)'.includes(was);
+    const now = ordered === '.)'.includes(marker) ? marker : ordered ? '.' : '-';
+    marked += text.slice(from, at) + line.replace(/^( *\d*)[-*+.)]/, `$1${now}`);
+    from = at + line.length;
+  }
+  return marked + text.slice(from);
 }
 
 /**
@@ -137,9 +168,10 @@ export function markedAs(text: string, marker: string): string {
  * lines are between; null if there's no other.
  */
 export function apartFrom(text: string, before: string, after: string): string | null {
-  const marker = markerOf(text);
+  const marker = markerIn(text.replace(/^ {1,3}/, ''));
   if (marker === null) return text;
-  const beside = [markerOf(before, true), markerOf(after)];
+  // Text may go on at the page's edge after its last item: it's in the list still.
+  const beside = [itemsOf(before).at(-1)?.marker, markerIn(after.replace(/^ {1,3}/, ''))];
   if (!beside.includes(marker)) return text;
   const all = '.)'.includes(marker) ? ['.', ')'] : ['-', '*', '+'];
   const other = all.find((each) => !beside.includes(each));

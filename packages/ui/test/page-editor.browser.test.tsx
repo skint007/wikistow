@@ -690,6 +690,63 @@ describe('the page editor', () => {
     );
 
     it.each([
+      ['a list', '- one\n- two\n', '- one\n- two\n- given\n', '* one\n* two\n* mine\n'],
+      [
+        'a task list',
+        '- [ ] one\n- [ ] two\n',
+        '- [ ] one\n- [ ] two\n- [ ] given\n',
+        '* [ ] one\n* [ ] two\n* [ ] mine\n',
+      ],
+      [
+        'a numbered list',
+        '1. one\n2. two\n',
+        '1. one\n2. two\n3. given\n',
+        '1) one\n2) two\n3) mine\n',
+      ],
+      [
+        'a quote',
+        '> one\n>\n> two\n',
+        '> one\n>\n> two\n>\n> given\n',
+        '> one\n>\n> two\n>\n> mine\n',
+      ],
+      ['a paragraph', 'two\n', 'two more\n\ngiven\n', null],
+    ])(
+      'undoes only what was written at the end of %s, given more too',
+      async (_what, list, more, own) => {
+        const { m, editor } = await typingAfter('two', `Top\n\n${list}\nEnd\n`, 'visual');
+        const view = viewOf(editor);
+        act(() => {
+          let at = 0;
+          view.state.doc.descendants((node, pos) => {
+            if (node.text === 'two') at = pos + 3;
+          });
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+        });
+        const go = holdChecks();
+        act(() => m.handle.replace(`Top\n\n${more}\n${LONG}\n\nEnd more\n`));
+        await userEvent.keyboard('{Enter}mine');
+        await expect.poll(() => m.handle.read()).toContain('mine');
+        go();
+        await expect.poll(() => isBusy(editor)).toBe(false);
+        const both = own
+          ? `Top\n\n${more}\n${own}\n${LONG}\n\nEnd more\n`
+          : `Top\n\ntwo more\n\nmine\n\ngiven\n\n${LONG}\n\nEnd more\n`;
+        expect(m.handle.read()).toBe(both);
+        act(() => {
+          while (undo(view.state, view.dispatch));
+        });
+        // Their version is as it was then, if there are two.
+        expect(m.handle.read()).toBe(
+          both.replace(own ? /\n(?:>\n)?[^\n]*mine(?=\n)/ : 'mine\n\n', ''),
+        );
+        act(() => {
+          while (redo(view.state, view.dispatch));
+        });
+        expect(m.handle.read()).toBe(both);
+      },
+    );
+
+    it.each([
       ['a list', '- one\n- two\n', '- one\n- two\n- given\n', '* one!\n* mine\n* two\n'],
       [
         'a quote',

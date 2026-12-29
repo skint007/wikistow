@@ -30,7 +30,7 @@ import { CompletionListbox } from './completion-list';
 import { alerts } from './alerts';
 import { selectedMarkdown } from './at-cursor';
 import { loadSyntaxNodes, visualEditor, visualPlugins } from './config';
-import { planBlocks, replaceIn, replacement, same, type Taken } from './blocks';
+import { planBlocks, replaceIn, replacement, replacementBeside, same, type Taken } from './blocks';
 import {
   BLOCK_TIMED,
   checkFidelity,
@@ -145,15 +145,26 @@ function shownAsRead(
 /**
  * `taken`, read from `markdown`, put in `view` in place of the blocks of
  * `doc` it replaces, changing only what reads differently; and what `write`
- * keeps as each block's source then.
+ * keeps as each block's source then. While the person is writing there
+ * (`beside`), whole blocks go in beside those that stay.
  */
-function putIn(view: EditorView, write: Writer, markdown: string, doc: Node, taken: Taken) {
+function putIn(
+  view: EditorView,
+  write: Writer,
+  markdown: string,
+  doc: Node,
+  taken: Taken,
+  beside: boolean,
+) {
   const { schema } = doc.type;
   const was = schema.topNodeType.create(
     null,
     doc.content.content.slice(taken.first, taken.first + taken.count),
   );
-  const change = replacement(was, schema.topNodeType.create(null, taken.nodes));
+  const change = (beside ? replacementBeside : replacement)(
+    was,
+    schema.topNodeType.create(null, taken.nodes),
+  );
   if (change) {
     let at = 0;
     for (let i = 0; i < taken.first; i++) at += doc.child(i).nodeSize;
@@ -591,7 +602,7 @@ function Surface({
       // A block being composed in waits, if it would change.
       const live = editor.current;
       const next = live?.action((ctx) => ctx.get(parserCtx)(withLf(markdown)));
-      const change = live && next && replacement(docOf(live), next);
+      const change = live && next && (stays ? replacementBeside : replacement)(docOf(live), next);
       if (waits && live && change) {
         const view = live.action((ctx) => ctx.get(editorViewCtx));
         if (change.some((edit) => composingIn(view, edit.from, edit.to))) return 'composing';
@@ -681,7 +692,7 @@ function Surface({
         }
         const back = surface.staying(markdown, stays);
         const doc = now.action((ctx) =>
-          putIn(ctx.get(editorViewCtx), write, markdown, plan.doc, taken),
+          putIn(ctx.get(editorViewCtx), write, markdown, plan.doc, taken, stays !== false),
         );
         text.current = markdown;
         origin.current = { markdown, doc };

@@ -6,6 +6,7 @@ import { withoutEndBreaks } from './config';
 import { mapFromOutside, onlyAt, PLACES, sameButIds, type Places } from './plugins';
 import { BLOCK_TIMED, withLf } from './fidelity';
 import { inText, spansOf, type Span } from './sources';
+import { versions } from '../versions';
 import { wordEnds } from './words';
 
 // Text from outside taken into the visual editor a block at a time (ADR
@@ -263,6 +264,45 @@ export function replacement(doc: Node, next: Node): readonly Edit[] | null {
   // Back in `doc`, each edit ends before the breaks where it ends at them.
   const back = bare.mapping.invert();
   return edits.map((edit) => moved(edit, (at) => back.map(at, -1)));
+}
+
+/**
+ * `replacement`, a top-level block at a time: each that `next` has is left,
+ * or changed on its own, and others are put in whole beside them. So where
+ * the person is writing, undo finds what they wrote as they left it: the
+ * least change of all would put a list given before theirs, that starts the
+ * same, in among theirs.
+ */
+export function replacementBeside(doc: Node, next: Node): readonly Edit[] | null {
+  const [old, now] = [doc.content.content, next.content.content];
+  const [were, are] = [old, now].map((nodes) => nodes.map((node) => node.textContent));
+  const was = versions(were ?? [], are ?? []);
+  const edits: Edit[] = [];
+  let [at, i] = [0, 0];
+  // Those `next` doesn't have, up to the one at `end`.
+  const goOn = (end: number) => {
+    const from = at;
+    for (; i < end; i++) at += old[i]?.nodeSize ?? 0;
+    if (at > from) edits.push({ from, to: at, slice: Slice.empty });
+  };
+  for (const [j, node] of now.entries()) {
+    const one = old[was[j] ?? -1];
+    if (!one) {
+      edits.push({ from: at, to: at, slice: new Slice(Fragment.from(node), 0, 0) });
+      continue;
+    }
+    goOn(was[j] ?? 0);
+    const from = at;
+    const [before, after] = [one, node].map((each) => doc.type.create(null, each)) as [Node, Node];
+    if (!same(one, node))
+      edits.push(
+        ...(replacement(before, after) ?? []).map((edit) => moved(edit, (to) => from + to)),
+      );
+    at += one.nodeSize;
+    i++;
+  }
+  goOn(old.length);
+  return edits.length > 0 ? edits : null;
 }
 
 /**
