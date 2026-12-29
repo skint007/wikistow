@@ -117,7 +117,7 @@ export type WorkshopPreview = {
 export type WorkshopPorts = {
   /** The plugin draft it works on. */
   draftId: string;
-  /** A closed workshop's last save on this draft: what the draft keeps is read after it. */
+  /** A closed workshop's last changes to this draft: the draft is read after them. */
   after?: Promise<void>;
   /**
    * The name of the person who shared the draft (#315), or null for the
@@ -318,6 +318,8 @@ export class WorkshopModel {
   readonly #built = new Map<number, Built>();
   /** The last large upload: the account sends one at a time. */
   #uploading: Promise<unknown> = Promise.resolve();
+  /** Changes to the draft's files on their way to the server. */
+  readonly #changing = new Set<Promise<unknown>>();
   /** Counts stops and unloads: a build or load begun before one is dropped. */
   #generation = 0;
   /** Lists nothing for one refresh, so a version loads afresh. */
@@ -331,7 +333,7 @@ export class WorkshopModel {
    */
   #settings: Record<string, Settings> = {};
   #unwatchSamples: () => void = () => {};
-  /** What the draft keeps is read after this, a closed workshop's last save. */
+  /** The draft is read after this, a closed workshop's last changes to it. */
   readonly #after: Promise<void>;
 
   constructor(ports: WorkshopPorts) {
@@ -406,6 +408,7 @@ export class WorkshopModel {
    */
   async #start() {
     try {
+      await this.#after;
       const params = { draftId: this.draftId };
       const { draft, files } = await this.#api.call(pluginDraftRoutes.getDraft, { params });
       // Fonts and images are read only when it has some, as a server older than them has none.
@@ -413,7 +416,6 @@ export class WorkshopModel {
         draft.files > files.length
           ? (await this.#api.call(pluginDraftRoutes.getDraftBinaryFiles, { params })).files
           : [];
-      await this.#after;
       const kept = await this.#readKept();
       if (this.#state.phase === 'ended') {
         this.#keptRead({ status: 'failed' });
@@ -648,7 +650,9 @@ export class WorkshopModel {
     send: () => Promise<{ draft: pluginDraftRoutes.DraftSummary }>,
     apply: (files: Map<string, string>, binary: Map<string, Uint8Array>) => void,
   ) {
-    const { draft } = await send();
+    const sending = send();
+    this.#changing.add(sending);
+    const { draft } = await sending.finally(() => this.#changing.delete(sending));
     if (this.#state.phase === 'ended') return;
     // From the files as they are now: another change may have landed meanwhile.
     const files = new Map(this.#state.files);
@@ -657,6 +661,11 @@ export class WorkshopModel {
     // A copy's note names the ID it has now, such as one chosen after Publish found its first taken.
     const { copy } = this.#state;
     this.set({ draft, files, binary, copy: copy && (copyOf(draft, files) ?? copy) });
+  }
+
+  /** Settled once no change to the draft's files is on its way, whether or not they landed. */
+  async changesSettled() {
+    while (this.#changing.size > 0) await Promise.allSettled(this.#changing);
   }
 
   /** Build the draft's files into the next version. Null if stopped or unloaded meanwhile. */

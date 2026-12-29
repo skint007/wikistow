@@ -1,5 +1,5 @@
 import { pluginDraftRoutes } from '@wikistow/contracts';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { createAiSession } from '../src/ai.ts';
 import type { ApiClient } from '../src/api/client.ts';
 import { WorkshopChat, WorkshopModel, type WorkshopPreview } from '../src/workshop/index.ts';
@@ -14,11 +14,20 @@ function server() {
   const cleared = new Promise<void>((resolve) => (land = resolve));
   const asked: string[] = [];
   let lost = false;
+  let write!: () => void;
+  const written = new Promise<void>((resolve) => (write = resolve));
+  const draft = { id: 'd', name: 'D', files: 0, updatedAt: '', from: null };
   const api = {
     call: async (route: unknown) => {
+      if (route === pluginDraftRoutes.changeDraft) {
+        asked.push('write');
+        await written;
+        asked.push('written');
+        return { draft };
+      }
       if (route === pluginDraftRoutes.getDraft) {
         asked.push('getDraft');
-        return { draft: { id: 'd', name: 'D', files: 0, updatedAt: '', from: null }, files: [] };
+        return { draft, files: [] };
       }
       if (route === pluginDraftRoutes.getDraftWorkshop) {
         asked.push('getDraftWorkshop');
@@ -38,7 +47,7 @@ function server() {
       throw new Error('Unexpected call');
     },
   } as unknown as ApiClient;
-  return { api, asked, land, lose: (now: boolean) => (lost = now) };
+  return { api, asked, land, write, lose: (now: boolean) => (lost = now) };
 }
 
 const preview: WorkshopPreview = {
@@ -52,7 +61,32 @@ const preview: WorkshopPreview = {
   indexChanged: () => {},
 };
 
-function chatOn(api: ApiClient) {
+/** A model that writes two files in one step, then would say it is done. */
+const writesTwo = () => {
+  const call = (id: string, path: string) => ({
+    type: 'tool-call',
+    call: { id, name: 'write_file', input: { path, content: 'text' } },
+  });
+  const replies = [
+    [call('a', 'src/a.ts'), call('b', 'src/b.ts'), { type: 'finish', reason: 'tool-calls' }],
+    [
+      { type: 'text', text: 'Done' },
+      { type: 'finish', reason: 'stop' },
+    ],
+  ];
+  return () =>
+    Promise.resolve(
+      new Response((replies.shift() ?? []).map((event) => `${JSON.stringify(event)}\n`).join('')),
+    );
+};
+
+/** Long enough for everything that waits on nothing the test holds. */
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function chatOn(
+  api: ApiClient,
+  model: () => Promise<Response> = () => Promise.reject(new Error('No model in this test')),
+) {
   return new WorkshopChat({
     draftId: 'd',
     api,
@@ -73,7 +107,7 @@ function chatOn(api: ApiClient) {
       createAiSession({
         ...options,
         baseUrl: 'http://ai.invalid',
-        fetch: () => Promise.reject(new Error('No model in this test')),
+        fetch: model,
       }),
     reference: () => 'reference',
     readPage: () => Promise.reject(new Error('No pages')),
@@ -108,7 +142,7 @@ describe('WorkshopChat', () => {
     // Left while it clears, and opened again.
     chat.close();
     const again = chatOn(first.api);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await quiet();
     const readsBefore = first.asked.filter((each) => each === 'getDraftWorkshop').length;
     first.land();
     await clearing;
@@ -117,6 +151,66 @@ describe('WorkshopChat', () => {
     // What it keeps is read after the Clear landed, not before.
     expect(order).toContain('getDraftWorkshop');
     expect(first.asked.filter((each) => each === 'getDraftWorkshop').length).toBe(readsBefore + 1);
+    again.close();
+  });
+
+  it('opens after a Clear under way however often the draft was reopened since (#1450)', async () => {
+    const { api, asked, land } = server();
+    const chat = chatOn(api);
+    await chat.workshop.kept;
+    const clearing = chat.clear();
+    chat.close();
+    // Opened and left again before the Clear lands, then opened once more.
+    chatOn(api).close();
+    const again = chatOn(api);
+    await quiet();
+    land();
+    await clearing;
+    await again.workshop.kept;
+    const cleared = asked.indexOf('cleared');
+    expect(asked.lastIndexOf('getDraftWorkshop')).toBeGreaterThan(cleared);
+    // Only the first opening read before it.
+    expect(asked.slice(0, cleared).filter((each) => each === 'getDraftWorkshop')).toHaveLength(1);
+    again.close();
+  });
+
+  it('stops the reply as Clear starts, and waits for a file it was writing (#1450)', async () => {
+    const { api, asked, land, write } = server();
+    const chat = chatOn(api, writesTwo());
+    await chat.workshop.kept;
+    const sending = chat.send('Write them', 'ai.test');
+    await vi.waitFor(() => expect(asked).toContain('write'));
+    land();
+    let done = false;
+    const clearing = chat.clear().then(() => (done = true));
+    expect(chat.session.state().status).toBe('idle');
+    await quiet();
+    // The file on its way may still land, so the draft isn't ready to read.
+    expect(done).toBe(false);
+    write();
+    await Promise.all([clearing, sending]);
+    // The second file was never sent, nor anything of the conversation kept.
+    expect(asked.filter((each) => each === 'write')).toHaveLength(1);
+    expect(asked).not.toContain('put');
+    chat.close();
+  });
+
+  it('reads the draft only once a file the last workshop was writing has landed (#1450)', async () => {
+    const { api, asked, land, write } = server();
+    const chat = chatOn(api, writesTwo());
+    await chat.workshop.kept;
+    const sending = chat.send('Write them', 'ai.test');
+    await vi.waitFor(() => expect(asked).toContain('write'));
+    void chat.clear();
+    chat.close();
+    const again = chatOn(api);
+    land();
+    await quiet();
+    expect(asked.filter((each) => each === 'getDraft')).toHaveLength(1);
+    write();
+    await again.workshop.kept;
+    await sending;
+    expect(asked.lastIndexOf('getDraft')).toBeGreaterThan(asked.indexOf('written'));
     again.close();
   });
 
