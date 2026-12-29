@@ -447,6 +447,18 @@ describe('editing a page on the phone', () => {
     expect(sent[1]?.basedOnRegion).toBeUndefined();
   });
 
+  it('never saves over what landed without its text, as a tick made as it opened (#1784)', async () => {
+    // The server's head is what landed: a save on the draft before it is refused.
+    const { sent, save } = server(() => new ApiError(409, 'stale-head', 'Changed'));
+    const { editing } = session(save);
+    editing.landed('landed-1' as never, { shown: false });
+    editing.edit('# Beds and beans');
+    await editing.flush();
+    expect(sent[0]?.basedOn).toBe('draft-0');
+    expect(editing.status).toBe('conflict');
+    expect(editing.mergeVersions().base.revisionId).toBe('draft-0');
+  });
+
   it('sends nothing once closed', async () => {
     const { sent, save } = server();
     const { editing } = session(save);

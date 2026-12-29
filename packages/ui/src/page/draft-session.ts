@@ -9,6 +9,7 @@ import {
   splitFrontmatter,
   withoutLiveState,
   type AttachmentRef,
+  type DraftWriter,
   type LinkTree,
   type PageId,
   type pageOperations,
@@ -142,8 +143,8 @@ export type DraftPorts = {
   markPutIn?(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's change waiting here this view last saved into or opened, if any. */
   seen?(): number | null;
-  /** The version of that change this view last saved into, opened, or merged with: what it shows holds it. */
-  shown?(): number | null;
+  /** How much of the page's change at `version`, made at `at`, this view showed (`DraftWriter.showed`). */
+  showed?(change: { version: number; at?: number | undefined }): ReturnType<DraftWriter['showed']>;
   /** Withdraw the change at `version`, which a compared draft of the session holds. */
   withdraw?(version: number): Promise<boolean>;
   /** Drop a publish waiting here for the page (#331): whether there was one. */
@@ -169,8 +170,10 @@ export type DraftPorts = {
    * draft moved on by asking. Throws while the server can't be asked.
    */
   serverHead?(): Promise<RevisionId | null>;
-  /** A merge with the waiting change at `version` is saved next (`DraftWriter.mergedWith`). */
-  mergedWith?(version: number): void;
+  /** A merge with the waiting change at `version`, made at `at`, is saved next (`DraftWriter.mergedWith`). */
+  mergedWith?(version: number, at: number): void;
+  /** Whether draft `head` grew from draft `ancestor`; throws while that can't be read. */
+  descends?(head: RevisionId, ancestor: RevisionId): Promise<boolean>;
   /** The revision cache's generation; a region opened in an earlier one may be stale. */
   generation(): number;
   /** The vault's epoch, which a lock moves on. */
@@ -274,6 +277,8 @@ export type MergedOver =
       kind: 'draft';
       revisionId: RevisionId;
       region: Region;
+      /** Its payload: what a merge after this one compares against, if another window typed on. */
+      payload: PagePayload;
       /**
        * The links it chose a page for since the merge's base
        * (`pageMerge.linksChosen`). None for another window's change that
@@ -281,7 +286,13 @@ export type MergedOver =
        */
       links?: ReadonlySet<string>;
     }
-  | ({ kind: 'window' } & WaitingChange);
+  | WindowChange;
+
+/**
+ * Another window's change, as a merge read it, and the draft the merged save
+ * goes on: the one that change is on, or this view's own where that is newer.
+ */
+type WindowChange = { kind: 'window'; onto: RevisionId } & WaitingChange;
 
 /** What the draft view shows. A new object whenever any of it changes. */
 export type DraftSnapshot = {
@@ -334,15 +345,27 @@ export class DraftSession {
   readonly #queued = new Set<RevisionId>();
   // The draft each of them goes on. The server takes one draft on top of
   // another, so what landed on the draft this view builds on, through its
-  // own tries alone, is its only successor (`#behind`, #1235).
+  // own tries alone, is its only successor (`#goesOn`, #1235).
   readonly #sentOn = new Map<RevisionId, RevisionId>();
   // Those that landed without this view's text going on from them: the
   // queue, holding them no more, says nothing of them (`#judgeQueued`).
   readonly #passed = new Set<RevisionId>();
   // How many saves were asked for, so one made while a draft was opened is told from none.
   #saves = 0;
-  // A draft that landed from here without this view's text in it, being opened to be shown.
+  // A draft that landed from here with text this view never showed, being opened to be shown.
   #taking: RevisionId | null = null;
+  // Those that landed so, in order: which of them the text still lacks, its
+  // base says (`#lacking`), as a merge or a live session may take them in (#1784).
+  // `saves` is how many of this session's were answered as it was heard, and
+  // `onBase` that it is the draft the text grew from: a page made here,
+  // whose first draft another window typed on before it went.
+  #unshown: {
+    revisionId: RevisionId;
+    version: number;
+    at: number | undefined;
+    saves: number;
+    onBase: boolean;
+  }[] = [];
   // Each head noticed, counted, so a queue's answer about an older one
   // changes nothing, and the last, judged again as the queue changes.
   #noticed = 0;
@@ -361,9 +384,10 @@ export class DraftSession {
   #tableRegion: Region;
   #content: Content;
   #extensions: PagePayload['extensions'] = {};
-  // Another window's change a merge was saved over, until a save lands: what
-  // a merge with that window's next change compares against, as the merged
-  // text grew from it (ADR 0013, decision 7). Until then, `#payload` is.
+  // What a merge took as theirs, another window's change or a draft, until a
+  // save lands: what a merge with that window's next change compares
+  // against, as both texts grew from it (ADR 0013, decision 7). Until then,
+  // `#payload` is.
   #windowBase: PagePayload | null = null;
   readonly #picks = new Map<string, PageId>();
   // The live session's choices between pages of one title as this view last read them.
@@ -424,6 +448,10 @@ export class DraftSession {
         this.#set({ status: this.#shown(status), saveError });
         // Saved outside a session: join one, so saves from here aren't someone else's to it.
         if (status === 'saved') this.#joinSoon();
+        // Another window's text may have landed while it saved, which this one lacks.
+        if (status !== 'saving' && status !== 'error' && status !== 'too-large') {
+          this.#lookAtLandings();
+        }
       },
       pace,
     );
@@ -939,64 +967,101 @@ export class DraftSession {
       // Once that change's landing is taken, or being opened, one made after it went on top of it.
       const taken = this.#base !== opened || this.#taking !== null;
       const own = openedAt === null || openedAt === at || taken;
-      if (own && version !== undefined && this.#behind(revisionId)) {
-        if (this.#lacks(version)) void this.#take(revisionId);
-        else this.landed(revisionId, version);
+      if (own && version !== undefined && this.#goesOn(revisionId, this.#base)) {
+        this.landed(revisionId, version, at);
       } else this.#passed.add(revisionId);
     }
   }
 
-  // Whether the page's change at `version` is one this view never showed.
-  #lacks(version: number | undefined): boolean {
-    const shown = this.#ports.shown?.();
-    return version !== undefined && shown !== undefined && (shown === null || shown < version);
-  }
-
-  // Whether `revisionId` went on top of the draft this view builds on, with only this device's tries between.
-  #behind(revisionId: RevisionId): boolean {
+  // Whether `revisionId` went on top of `from`, with only this device's tries between.
+  #goesOn(revisionId: RevisionId, from: RevisionId): boolean {
     let at: RevisionId | undefined = revisionId;
     for (let steps = 0; at !== undefined && steps <= this.#sentOn.size; steps++) {
       at = this.#sentOn.get(at);
-      if (at === this.#base) return true;
+      if (at === from) return true;
     }
     return false;
   }
 
-  // The page's change landed as `revisionId` before this view listened, with
-  // text it never showed, as it opened on the draft before it. A view the
-  // person changed nothing in shows it. One they typed in meets it as a
-  // conflict, as its next save would otherwise go on top of text it lacks.
+  // The newest draft that landed from here whose text this view lacks: one
+  // on top of the draft its text grew from, or that draft itself (`onBase`).
+  #lacking(): RevisionId | null {
+    const lacked = this.#unshown.findLast(
+      (landing) =>
+        !this.#shows(landing) &&
+        (landing.revisionId === this.#base
+          ? landing.onBase
+          : this.#goesOn(landing.revisionId, this.#base)),
+    );
+    return lacked?.revisionId ?? null;
+  }
+
+  /** Whether the conflict on screen is with what another window of this device wrote, which landed. */
+  lacksLanded(): boolean {
+    if (this.#theirs === null) return this.#lacking() !== null;
+    return this.#unshown.some(({ revisionId }) => revisionId === this.#theirs);
+  }
+
+  // Look again at what landed without this view showing it, as once a save
+  // is answered or a live session left, which may have taken it in.
+  #lookAtLandings() {
+    const lacking = this.#lacking();
+    if (lacking && lacking !== this.#taking) void this.#take(lacking);
+  }
+
+  // The page's change landed as `revisionId` with text this view never
+  // showed, as another window typed it (#1784), or as it landed before this
+  // view listened (#1235). A view the person changed nothing in shows it.
+  // One they typed in meets it as a conflict, as its next save would
+  // otherwise go on top of text it lacks.
   async #take(revisionId: RevisionId) {
     // The queue holds it no more: only the server says whether it is the head (`#judgeQueued`).
     this.#passed.add(revisionId);
-    if (this.#theirs) return;
-    if (!this.#behind(revisionId)) {
+    // A live session's text comes from its document, which takes the draft
+    // in: looked at again once it is left.
+    if (this.#participant || this.#settling || this.#rejoinHold) return;
+    if (this.#theirs) {
+      // Still another window's, which typed on.
+      if (this.lacksLanded()) this.#theirs = this.#lacking() ?? this.#theirs;
+      return;
+    }
+    if (this.#lacking() !== revisionId) {
       if (this.#lastHead === revisionId) this.noticeHead(revisionId);
       return;
     }
     const epoch = this.#ports.epoch();
     const base = this.#base;
-    // Text saved from here on, or on its way now, isn't in what landed: into
-    // this device's queue it goes on this base, and counts as saved.
-    const saves = this.#saves - Number(this.#saving);
+    // Text saved since it was heard, or on its way then, isn't in what landed:
+    // into this device's queue it goes on this base, and counts as saved.
+    const saves = this.#unshown.find((landing) => landing.revisionId === revisionId)?.saves;
     this.#taking = revisionId;
-    const landed = await this.#ports.landedDraft?.(revisionId).catch(() => null);
+    const [landed, waiting] = await Promise.all([
+      this.#ports.landedDraft?.(revisionId).catch(() => null),
+      this.#ports.waitingChange?.().catch(() => null),
+    ]);
     // Another landed on top meanwhile, which is taken in its place.
     if (this.#taking !== revisionId) return;
     this.#taking = null;
     if (!this.#live || this.#ports.epoch() !== epoch) return;
     if (this.#participant || this.#theirs || this.#base !== base) return;
+    // Judged once the save on its way is answered (`#lookAtLandings`).
+    if (this.#autosave.isSaving()) return;
     this.#pull();
     // Typed, or saved, since the landing was heard.
-    const touched = this.#saving || this.#saves !== saves || !this.#asSaved();
-    if (!landed || touched || this.#autosave.isStopped()) {
+    const touched = this.#saves !== saves || !this.#asSaved();
+    // Or a change waits here that isn't on it, as this view's own saved before
+    // it was heard, on the draft before it: shown, it would leave that out.
+    const head = waiting?.head;
+    const apart = head && head !== revisionId && !this.#goesOn(head, revisionId);
+    if (!landed || touched || apart || this.#autosave.isStopped()) {
       this.#queued.delete(revisionId);
-      return this.#conflictAt(revisionId);
+      this.#theirs = revisionId;
+      return this.#autosave.conflict();
     }
-    this.#base = revisionId;
-    this.#known.add(revisionId);
+    this.#tookIn(revisionId);
     this.#payload = landed.payload;
     this.#tableRegion = landed.region;
+    this.#retireSaved(new Map(this.#picks), linkTableOf(landed.payload));
     // Its table is cut to what its links use before the next save, as one opened is.
     this.#trimming = null;
     this.#region = null;
@@ -1009,6 +1074,22 @@ export class DraftSession {
     this.#set({ ...this.#content, links: this.#table(), status: 'saved' });
     this.#joinTries = 0;
     this.#joinSoon();
+  }
+
+  // This view's text holds the draft `revisionId`, whole, which its next save goes on.
+  #tookIn(revisionId: RevisionId) {
+    this.#goOnFrom(revisionId);
+    this.#unshown = this.#unshown.filter((landing) => landing.revisionId !== revisionId);
+  }
+
+  #goOnFrom(revisionId: RevisionId) {
+    this.#base = revisionId;
+    this.#known.add(revisionId);
+  }
+
+  // Whether this view showed the page's change as it is in `change`.
+  #shows(change: { version: number; at?: number | undefined }): boolean {
+    return (this.#ports.showed?.(change) ?? 'held') === 'held';
   }
 
   // Whether the view holds nothing its last save, or the draft it opened, lacks: a cover saved since counts as saved.
@@ -1025,13 +1106,20 @@ export class DraftSession {
   /**
    * `revisionId`, sent from this device's queue, landed: the next save goes
    * on top of it, as after one of this session's own, its region opened
-   * afresh. `version` is the page's change's as it went.
+   * afresh. `version` is the page's change's as it went, and `at` which
+   * change it was. One whose text this view never showed, as another window
+   * typed it, it shows, or meets as a conflict (`#take`, #1784).
    */
-  landed(revisionId: RevisionId, version?: number) {
-    // On top of one being opened (`#take`): that is what to show instead.
-    if (this.#taking && this.#lacks(version)) return void this.#take(revisionId);
-    this.#known.add(revisionId);
-    this.#base = revisionId;
+  landed(revisionId: RevisionId, version?: number, at?: number) {
+    if (version !== undefined && !this.#shows({ version, at })) {
+      const onBase = revisionId === this.#base;
+      // The draft this view opened from the server, said again: it has that text.
+      if (onBase && this.#ports.showed?.({ version, at }) !== 'older') return;
+      const saves = this.#saves - Number(this.#saving);
+      this.#unshown.push({ revisionId, version, at, saves, onBase });
+      return void this.#take(revisionId);
+    }
+    this.#goOnFrom(revisionId);
     // What comes next grows from what landed, not from a session's base; a
     // change kept from a session was what the view shows, which landed.
     if (this.#keptLive && !this.#participant && this.#autosave.unsaved() === null) {
@@ -1120,10 +1208,15 @@ export class DraftSession {
 
   /** Keep what's on screen, saved on top of the newer draft the prompt was about. */
   async saveMineOnTop() {
-    const target = this.#theirs ?? (await this.#ports.draftHead());
+    const landed = this.lacksLanded() ? this.#lacking() : null;
+    // What another window typed since it landed waits here, and goes too.
+    const change = landed && (await this.#ports.waitingChange?.().catch(() => null));
+    const target =
+      landed && (!change || this.#shows(change))
+        ? landed
+        : ((landed ? null : this.#theirs) ?? (await this.#ports.draftHead()));
     if (target) {
-      this.#base = target;
-      this.#known.add(target);
+      this.#tookIn(target);
       this.#ports.onTopOf?.(target);
     }
     // Their draft may be in another region by now: open it fresh.
@@ -1144,8 +1237,9 @@ export class DraftSession {
    */
   async mergeVersions(): Promise<{
     base: RevisionId;
-    /** The base's text, when it isn't `base`'s: one kept beside typing from a live session. */
+    /** The base's text, when it isn't `base`'s: one kept beside typing from a live session (`kept`), or typed here. */
     basePayload?: PagePayload;
+    kept?: boolean;
     theirs: RevisionId;
     yours: PagePayload;
   } | null> {
@@ -1158,29 +1252,90 @@ export class DraftSession {
     // Typing put back from a live session: its base holds what others typed
     // that this app took in, so only the person's typing counts as theirs.
     const kept = this.#keptLive?.base;
-    return { base, ...(kept && { basePayload: kept }), theirs, yours: this.#current() };
+    const basePayload = kept ?? (await this.#sharedWith(theirs));
+    return {
+      base,
+      ...(basePayload && { basePayload, kept: kept !== undefined }),
+      theirs,
+      yours: this.#current(),
+    };
+  }
+
+  // What this view last saved into a change here or merged with, where
+  // `theirs` grew from it: another window typed on in that change, which
+  // landed. Merged from the draft before it instead, what both windows have
+  // would count as added by each. Null where it isn't so, or can't be told.
+  async #sharedWith(theirs: RevisionId): Promise<PagePayload | null> {
+    const landed = this.#unshown.findLast(
+      (landing) => this.#ports.showed?.(landing) === 'older',
+    )?.revisionId;
+    if (!landed) return null;
+    const change = await this.#ports.waitingChange?.().catch(() => null);
+    // Saved into a change of its own since: that is on the draft before it.
+    if (change && this.#shows(change)) return null;
+    const grew =
+      theirs === landed ||
+      this.#goesOn(theirs, landed) ||
+      (await this.#ports.descends?.(theirs, landed).catch(() => false));
+    return grew ? (this.#windowBase ?? this.#payload) : null;
+  }
+
+  /**
+   * Whether a merge of the conflict on screen is with another window's text:
+   * landed (`lacksLanded`), or waiting here unshown, which comes before a
+   * draft from elsewhere. Merged with that draft instead, the save could only
+   * be refused, or go into that change over text the merge never read.
+   */
+  async mergesWithWindow(): Promise<boolean> {
+    const change = await this.#ports.waitingChange?.();
+    return (!!change && !this.#shows(change)) || this.lacksLanded();
   }
 
   /**
    * What a merge with another window's change reads, when the conflict on
-   * screen is with that change (ADR 0013, decision 2): the payload both
-   * windows' text grew from, as this session last saved or opened it, the
-   * person's own, and theirs: the change as it waits now, or, once it was
-   * sent, the draft it landed as, which this session builds on since.
+   * screen is with that change (ADR 0013, decision 2): the person's own, and
+   * theirs, the change as it waits now, or, once it was sent, the draft it
+   * landed as. And the payload both grew from: what this session last saved,
+   * opened or merged with, or, where the change waiting is on an older draft
+   * than this session's, that draft. Null where theirs or that can't be told.
    */
   async windowMergeVersions(): Promise<{
     base: PagePayload;
-    theirs: ({ kind: 'window' } & WaitingChange) | { kind: 'draft'; revisionId: RevisionId };
+    theirs: WindowChange | { kind: 'draft'; revisionId: RevisionId };
     yours: PagePayload;
-  }> {
+  } | null> {
     await Promise.all(this.#uploads);
     this.#pull();
-    const change = await this.#ports.waitingChange?.();
+    const change = (await this.#ports.waitingChange?.()) ?? null;
+    // Landed on top of a save of the other window's, it is known as the head alone.
+    const landed = this.#lacking() ?? this.#theirs;
+    // This view's own, on the draft that what landed went on too, is no window's to merge with.
+    const own = change !== null && landed !== null && this.#shows(change);
+    const from = change?.head ?? null;
+    const older = from !== null && (own || (await this.#grownPast(from)));
+    const base = older ? await this.#ports.openDraft?.(from) : (this.#windowBase ?? this.#payload);
+    if (!base) return null;
     return {
-      base: this.#windowBase ?? this.#payload,
-      theirs: change ? { kind: 'window', ...change } : { kind: 'draft', revisionId: this.#base },
+      base,
+      theirs:
+        change && !own
+          ? { kind: 'window', ...change, onto: older || !from ? this.#base : from }
+          : { kind: 'draft', revisionId: landed ?? this.#base },
       yours: this.#current(),
     };
+  }
+
+  // Whether this view's text grew from a newer draft than `from`, which a
+  // change waiting here is on. Where neither is known to have grown from the
+  // other it fails, rather than take text one side never had for deleted.
+  async #grownPast(from: RevisionId): Promise<boolean> {
+    const base = this.#base;
+    if (from === base || this.#goesOn(from, base)) return false;
+    if (this.#known.has(from)) return true;
+    const { descends } = this.#ports;
+    if (!descends || (await descends(from, base))) return false;
+    if (await descends(base, from)) return true;
+    throw new DraftConflict();
   }
 
   /**
@@ -1191,7 +1346,8 @@ export class DraftSession {
    * put back to the base's. A link another draft chose a page for since the
    * base keeps that page, as the merge's table has it, over a pick here that
    * no save took in (#1296). If someone saved again meanwhile, it stops at the
-   * conflict as usual, with theirs as read the base.
+   * conflict as usual, with theirs as read the base: so too, saving nothing,
+   * where another window's change landed since with more than the merge read.
    */
   async saveMerged(over: MergedOver, merged: PagePayload) {
     // The merged text grows from theirs, not from a live session's base.
@@ -1203,23 +1359,36 @@ export class DraftSession {
     this.#content = { title, markdown, attachments };
     this.#unreported = false;
     if (this.#live) this.#surface.current?.replace(markdown);
+    this.#windowBase = over.payload;
     if (over.kind === 'draft') {
       for (const key of over.links ?? []) this.#picks.delete(key);
       this.#tableRegion = over.region;
-      this.#base = over.revisionId;
-      this.#known.add(over.revisionId);
+      this.#tookIn(over.revisionId);
       this.#ports.onTopOf?.(over.revisionId);
     } else {
-      // Into that change, at the version read. Its base stays its own, and
-      // the draft it stands for is this session's too.
-      if (over.head) this.#known.add(over.head);
-      this.#windowBase = over.payload;
-      this.#ports.mergedWith?.(over.version);
+      // Into that change, at the version read, which keeps the draft it is
+      // on, unless this view's text grew from a newer one.
+      this.#ports.mergedWith?.(over.version, over.at);
+      if (over.head && over.onto !== over.head) this.#ports.onTopOf?.(over.onto);
+      this.#goOnFrom(over.onto);
+      // Its own draft is in it, whichever change that landed from.
+      this.#unshown = this.#unshown.filter(
+        (landing) => landing.revisionId !== over.head || landing.at === over.at,
+      );
+      // Landed since: the merge holds it, and what landed before it.
+      const landed = this.#unshown.findLast((landing) => this.#shows(landing));
+      if (landed && this.#goesOn(landed.revisionId, this.#base)) this.#goOnFrom(landed.revisionId);
     }
     this.#region = null;
     this.#theirs = null;
     this.#releaseConflictHold();
     this.#set({ title, markdown, attachments, links: this.#table() });
+    // Another window typed on, and that landed too: still a conflict, with the merged text as this one's.
+    const landed = this.#lacking();
+    if (landed) {
+      this.#theirs = landed;
+      return this.#autosave.hold(() => this.#current());
+    }
     this.#autosave.resume();
     this.#schedule();
     await this.#autosave.flush();
@@ -1928,7 +2097,7 @@ export class DraftSession {
     const merged = mergeByBlock(base, ours, current, { addsOverlap: true });
     if (!merged) return 'overlap';
     // This view's from now: what it keeps or saves next goes into that change.
-    if (!holds) this.#ports.mergedWith?.(entry.version);
+    if (!holds) this.#ports.mergedWith?.(entry.version, entry.at);
     // From here the view shows the session's document: what `merged` adds to it is the person's.
     this.#content = {
       title: current.title,
@@ -2003,7 +2172,7 @@ export class DraftSession {
       this.#content = { title, markdown, attachments };
       this.#extensions = over(this.#payload.extensions, held(entry.payload.extensions));
       if (entry.basedOn) this.#base = entry.basedOn;
-      this.#ports.mergedWith?.(entry.version);
+      this.#ports.mergedWith?.(entry.version, entry.at);
       if (this.#live) this.#surface.current?.replace(markdown);
       this.#set({ ...this.#content, links: this.#table() });
     }
@@ -2646,6 +2815,7 @@ export class DraftSession {
     const heard = this.#headHeard;
     this.#headHeard = null;
     if (heard && this.#live) this.noticeHead(heard.head);
+    if (this.#live) this.#lookAtLandings();
   }
 
   /**

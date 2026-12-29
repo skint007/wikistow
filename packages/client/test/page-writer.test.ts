@@ -888,8 +888,63 @@ describe('the page writer', () => {
     // Saved into, or merged with, it is the view's.
     await drafts.save({ basedOn, payload: { ...payload, markdown: 'Mine' } });
     expect(drafts.shown()).toBe(drafts.seen());
-    drafts.mergedWith(41);
+    drafts.mergedWith(41, 1);
     expect(drafts.shown()).toBe(41);
+  });
+
+  it('says how much of a change its view showed, told from one made since (#1784)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    await drafts.save({ basedOn, payload });
+    const own = (await drafts.waitingChange())!;
+    await drafts.save({ basedOn, payload });
+    expect(drafts.showed(own)).toBe('held');
+    expect(drafts.showed({ version: own.version + 1, at: own.at })).toBe('held');
+    // Another window typed on in it.
+    const later = await queue.saveDraft({
+      page,
+      basedOn,
+      region: null,
+      payload,
+      seen: own.version + 1,
+    });
+    expect(drafts.showed({ version: later, at: own.at })).toBe('older');
+
+    // It goes, and the other window makes one of its own: a later version, none of it shown.
+    await queue.discard((await queue.entry(page.pageId))!);
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const next = (await drafts.waitingChange())!;
+    expect(drafts.showed(next)).toBe('none');
+    expect(drafts.showed(own)).toBe('held');
+
+    // Opened on it, or merged with, it is shown, and so is what a save went over.
+    const opened = writer.draft(page, { seen: next.version, at: next.at });
+    expect(opened.showed(next)).toBe('held');
+    drafts.mergedWith(next.version, next.at);
+    expect(drafts.showed(next)).toBe('held');
+    const over = writer.draft(page, { seen: null });
+    await over.waitingHead();
+    expect(over.showed(next)).toBe('none');
+    await over.save({ basedOn, payload });
+    expect(over.showed(next)).toBe('held');
+  });
+
+  it('leaves a change on its draft once merged with, whatever theirs went on top of before (#1784)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn: older, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    drafts.onTopOf(older);
+    const newer = newId(RevisionId);
+    await queue.saveDraft({ page, basedOn: newer, region: null, payload, seen: null });
+    const { version, at } = (await drafts.waitingChange())!;
+    drafts.mergedWith(version, at);
+    await drafts.save({ basedOn: older, payload });
+    expect(await queue.entry(page.pageId)).toMatchObject({ basedOn: newer });
+    // Unless it says so after.
+    drafts.onTopOf(older);
+    await drafts.save({ basedOn: older, payload });
+    expect(await queue.entry(page.pageId)).toMatchObject({ basedOn: older });
   });
 
   it('queues a page whose creation got no answer before its request went as never sent (#1126)', async () => {
