@@ -32,6 +32,7 @@ import {
 import {
   Fragment,
   memo,
+  useCallback,
   useLayoutEffect,
   useRef,
   useState,
@@ -62,6 +63,7 @@ import { ariaShortcut, shortcutLabel } from '@/lib/shortcuts';
 import { isApple } from '@/shell/search-model';
 import { ALERT_ICONS, QUOTE_KINDS } from '../../alert-title';
 import { useT } from '../../../i18n';
+import type { Hold } from '../hold';
 import {
   FORMATS,
   heading,
@@ -570,19 +572,34 @@ const FormatButton = memo(function FormatButton({
   );
 });
 
+/** The address the form opens with for `target`. */
+const hrefOf = (target: LinkTarget | null) => (target?.kind === 'link' ? target.href : '');
+
+const never = () => () => {};
+
+/** Whether the editor takes no edit now (`Hold`). */
+function useHeld(hold: Hold | undefined): boolean {
+  const on = useCallback(() => hold?.on() ?? false, [hold]);
+  return useSyncExternalStore(hold?.subscribe ?? never, on);
+}
+
 /**
  * The link control: pressed in a link, it opens a form to send the link
  * elsewhere or take it off, its text kept; on selected text, to link it;
  * at a cursor, to insert a link with its text. The editor keeps its
  * selection while the form is open, and has the focus again as it closes,
- * unless the person clicked elsewhere; cancelled, nothing changes.
+ * unless the person clicked elsewhere; cancelled, nothing changes. While
+ * the editor takes no edit (`hold`), the form stays open, what's typed in
+ * it kept, and can't be sent; then it looks again at what it edits, as the
+ * text that went in may have another link there, or none (#1593).
  */
 const LinkControl = memo(function LinkControl({
   watch,
+  hold,
   active,
   applies,
   ...focus
-}: Roving & { watch: FormatWatch; active: boolean; applies: boolean }) {
+}: Roving & { watch: FormatWatch; hold: Hold | undefined; active: boolean; applies: boolean }) {
   const [target, setTarget] = useState<LinkTarget | null>(null);
   const [text, setText] = useState('');
   const [href, setHref] = useState('');
@@ -594,9 +611,26 @@ const LinkControl = memo(function LinkControl({
     watch.hold(next);
     setTarget(next);
     setText('');
-    setHref(next?.kind === 'link' ? next.href : '');
+    setHref(hrefOf(next));
   };
+  const held = useHeld(hold);
+  const wasHeld = useRef(held);
+  useLayoutEffect(() => {
+    if (wasHeld.current === held) return;
+    wasHeld.current = held;
+    const next = held || !target ? null : watch.linkTarget();
+    // Where no link can go now, it can't be sent either (`applies`).
+    if (!target || !next) return;
+    watch.hold(next);
+    setTarget(next);
+    // An address the person hasn't changed is the link's as it is now.
+    if (href === hrefOf(target)) setHref(hrefOf(next));
+  }, [held, target, href, watch]);
+  // Off: not `disabled`, which would drop the focus.
+  const takes = applies && !held;
   const done = (command: Command) => {
+    // It may be held since this was drawn.
+    if (!takes || hold?.on()) return;
     onOpenChange(false);
     watch.run(command);
   };
@@ -655,7 +689,13 @@ const LinkControl = memo(function LinkControl({
           </div>
           <div className="flex items-center gap-2">
             {target?.kind === 'link' && target.removable && (
-              <Button type="button" variant="outline" size="sm" onClick={() => done(removeLink)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-disabled={!takes}
+                onClick={() => done(removeLink)}
+              >
                 {t('toolbar.link.remove')}
               </Button>
             )}
@@ -668,7 +708,7 @@ const LinkControl = memo(function LinkControl({
             >
               {t('toolbar.link.cancel')}
             </Button>
-            <Button type="submit" size="sm" disabled={!href.trim()}>
+            <Button type="submit" size="sm" disabled={!href.trim()} aria-disabled={!takes}>
               {target?.kind === 'link' ? t('toolbar.link.save') : t('toolbar.link.add')}
             </Button>
           </div>
@@ -1130,11 +1170,14 @@ const TableControl = memo(function TableControl({
  */
 export function FormatToolbar({
   watch,
+  hold,
   attachments,
   onComment,
   plugins,
 }: {
   watch: FormatWatch;
+  /** When the editor takes no edit. */
+  hold?: Hold | undefined;
   attachments: readonly AttachmentRef[];
   onComment?: ((quote: QuoteText) => Promise<void>) | null | undefined;
   plugins?: ReactNode;
@@ -1249,6 +1292,7 @@ export function FormatToolbar({
       <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-5" />
       <LinkControl
         watch={watch}
+        hold={hold}
         active={status?.link.active ?? false}
         applies={status?.link.applies ?? false}
         tabbable={current === 'link'}

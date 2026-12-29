@@ -15,6 +15,7 @@ import type {
   LinkAssist,
 } from '../src/page/editor/surface.ts';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
+import { pollActing } from './acting.ts';
 import { viewOf } from './editor-view.ts';
 import { openVault, PAGE_REF } from './page-view.ts';
 
@@ -442,6 +443,61 @@ describe('the page editor', () => {
     await expect.poll(() => note(m)).toContain('on hold');
     expect(isBusy(editor)).toBe(false);
   });
+
+  // The toolbar's link form, which the editor's box doesn't hold.
+  const linkForm = () => document.querySelector<HTMLFormElement>('[role=dialog] form');
+  const linkButton = (name: string) =>
+    [...(linkForm()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === name);
+  const linkOff = (name: string) => linkButton(name)?.ariaDisabled === 'true';
+  const linkField = () => linkForm()?.querySelector<HTMLInputElement>('input[id$=link-href]');
+  const openLinkForm = (m: Mounted) =>
+    act(async () => m.container.querySelector<HTMLElement>('[aria-label="Link"]')?.click());
+
+  it('keeps the link form open while long text given is checked, to be sent after (#1593)', async () => {
+    const { m, editor } = await typingAfter('Start', 'Start\n', 'visual');
+    await openLinkForm(m);
+    await act(async () => linkField()?.focus());
+    await act(async () => userEvent.keyboard('example.com'));
+    expect(linkOff('Add link')).toBe(false);
+    await act(async () => m.handle.replace(`Start\n\n${LONG}\n`));
+    expect(isBusy(editor)).toBe(true);
+    expect(linkOff('Add link')).toBe(true);
+    // Enter sends nothing either.
+    await act(async () => userEvent.keyboard('{Enter}'));
+    expect(linkField()?.value).toBe('example.com');
+    await pollActing(() => linkOff('Add link')).toBe(false);
+    expect(isBusy(editor)).toBe(false);
+    expect(linkField()?.value).toBe('example.com');
+    await act(async () => userEvent.keyboard('{Enter}'));
+    expect(linkForm()).toBe(null);
+    await expect
+      .poll(() => m.handle.read())
+      .toBe(`Start[example.com](https://example.com)\n\n${LONG}\n`);
+  });
+
+  it.each([
+    ['shows its address if none was typed', '', 'https://new.test/', 'https://new.test/'],
+    ['keeps the address typed', 'typed.test', 'typed.test', 'https://typed.test'],
+  ])(
+    'looks again at which link the form edits once text given is in, and %s (#1593)',
+    async (_what, typed, shown, sent) => {
+      const { m } = await typingAfter('Start', 'Start\n', 'visual');
+      await openLinkForm(m);
+      if (typed) {
+        await act(async () => linkField()?.focus());
+        await act(async () => userEvent.keyboard(typed));
+      }
+      // The same words, a link now.
+      await act(async () => m.handle.replace(`${LONG}\n\n[Start](https://new.test/)\n`));
+      expect(linkOff('Add link')).toBe(true);
+      await pollActing(() => !!linkButton('Save') && !linkOff('Save'), { timeout: 5_000 }).toBe(
+        true,
+      );
+      expect(linkField()?.value).toBe(shown);
+      await act(async () => linkButton('Save')?.click());
+      expect(m.handle.read()).toBe(`${LONG}\n\n[Start](${sent})\n`);
+    },
+  );
 
   it('counts files being added as pending until their links are in', async () => {
     let finish = () => {};
