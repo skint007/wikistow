@@ -70,18 +70,27 @@ export const stoppedWhy = (entry: QueueEntry): StoppedWhy | null =>
   stoppedInLoop(entry) ? 'inLoop' : stoppedForMove(entry);
 
 /** Which words say what this device went on without, as it couldn't be read for good (#1613). */
-export type LostKey = 'pages' | 'file' | 'unknown' | QueueEntry['kind'];
+export type LostKey =
+  | 'pages'
+  | 'file'
+  | 'unknown'
+  | QueueEntry['kind']
+  /** For a page or folder this device has no name of. */
+  | `${QueueEntry['kind']}Unnamed`;
 
 /**
  * Which words say `lost`, with the name of its page, folder or space, empty
  * for one untitled, and for a file its own.
  */
-export const lostWords = ({ what }: Lost): { key: LostKey; name: string; file: string } =>
-  what.kind === 'file'
-    ? { key: 'file', name: what.page, file: what.name }
-    : what.kind === 'change' && what.change
-      ? { key: what.change.kind, name: what.change.name, file: '' }
-      : { key: what.kind === 'pages' ? 'pages' : 'unknown', name: '', file: '' };
+export function lostWords({ what }: Lost): { key: LostKey; name: string; file: string } {
+  if (what.kind === 'file') return { key: 'file', name: what.page, file: what.name };
+  if (what.kind === 'pages') return { key: 'pages', name: '', file: '' };
+  if (!what.change) return { key: 'unknown', name: '', file: '' };
+  const { kind, name } = what.change;
+  return name === null
+    ? { key: `${kind}Unnamed`, name: '', file: '' }
+    : { key: kind, name, file: '' };
+}
 
 /**
  * Whether nothing is left to save of a stopped change, so the person is

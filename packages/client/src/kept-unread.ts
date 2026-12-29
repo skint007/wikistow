@@ -60,6 +60,9 @@ export class UnreadCount {
     { listed, prefix = '' }: { listed: ReadonlySet<string>; prefix?: string },
   ): Promise<UnreadCount> {
     const [name, voided] = [prefix + sealer.name(what), prefix + sealer.name(`${what} void`)];
+    // In the same step as the names, so it throws where the keys were wiped by
+    // then: by wrong names the note would be missed, and outlast this run (#1693).
+    const empty = sealer.seal(voided, utf8('{}'));
     const from = (seen: Unread) => new UnreadCount(items, sealer, name, seen);
     let opened: Uint8Array | null = null;
     if (listed.has(name)) {
@@ -67,7 +70,7 @@ export class UnreadCount {
       try {
         await items.remove([name]);
       } catch {
-        if (!listed.has(voided)) await items.write(voided, sealer.seal(voided, utf8('{}')));
+        if (!listed.has(voided)) await items.write(voided, empty);
         return from({});
       }
       opened = sealed && sealer.open(name, sealed);
@@ -89,11 +92,14 @@ export class UnreadCount {
    * good. Each is tried once more first (`reads`): one that reads now was
    * held for a moment, and counts from the start again. The rest are noted
    * for the runs to come, before the caller lets go of any, so a run cut
-   * short goes on where it was. One noted by a clock set back since starts afresh.
+   * short goes on where it was. `now` is the server's time: a device's clock
+   * may be wrong by days, and an item held for an hour would then be given
+   * up. Null where the server doesn't say: what was counted stays as it was,
+   * and nothing is given up. One noted by a clock set back since starts afresh.
    */
   async raise(
     names: readonly string[],
-    { now, reads }: { now: number; reads: (name: string) => Promise<unknown> },
+    { now, reads }: { now: number | null; reads: (name: string) => Promise<unknown> },
   ): Promise<boolean> {
     const unread: Unread = {};
     for (const name of names) {
@@ -103,7 +109,9 @@ export class UnreadCount {
       );
       if (read) continue;
       const before = this.#seen[name];
-      if (!before || before.since > now || before.last > now) {
+      if (now === null) {
+        if (before) unread[name] = before;
+      } else if (!before || before.since > now || before.last > now) {
         unread[name] = { since: now, last: now, tries: 1 };
       } else if (now - before.last < APART_MS) unread[name] = before;
       else unread[name] = { since: before.since, last: now, tries: before.tries + 1 };
@@ -114,6 +122,7 @@ export class UnreadCount {
     const sealed = this.#sealer.seal(this.#name, utf8(JSON.stringify(unread)));
     await this.#items.write(this.#name, sealed).catch(() => {});
     return (
+      now !== null &&
       counts.length === names.length &&
       counts.every(({ since, tries }) => tries >= TRIES && now - since >= FOR_MS)
     );

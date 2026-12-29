@@ -697,6 +697,13 @@
       "move": "Le déplacement de « <1/> ». Si l’élément n’est pas où vous le voulez, déplacez-le à nouveau.",
       "publish": "La publication de « <1/> ». Relisez la page, puis publiez-la à nouveau.",
       "order": "L’ordre que vous avez donné hors ligne à « <1/> ».",
+      "pageUnnamed": "Ce que vous avez écrit hors ligne dans une page dont cet appareil n’a pas le titre.",
+      "folderUnnamed": "Un dossier que vous avez créé hors ligne.",
+      "renameUnnamed": "Le nouveau nom ou la nouvelle apparence donnés hors ligne à un dossier.",
+      "deleteUnnamed": "La suppression d’une page ou d’un dossier. Si l’élément est encore là, supprimez-le à nouveau.",
+      "moveUnnamed": "Le déplacement d’une page ou d’un dossier. Si un élément n’est pas où vous l’aviez mis, déplacez-le à nouveau.",
+      "publishUnnamed": "La publication d’une page. Si son dernier brouillon n’est pas publié, publiez-la à nouveau.",
+      "orderUnnamed": "L’ordre que vous avez donné hors ligne à un dossier.",
       "file": "Le fichier « <2/> », ajouté hors ligne à « <1/> »."
     },
     "refused": {

@@ -671,6 +671,13 @@
       "move": "Flyttingen av «<1/>». Hvis den ikke er der du vil ha den, flytt den igjen.",
       "publish": "Publiseringen av «<1/>». Se over siden, og publiser den igjen.",
       "order": "Rekkefølgen du ga «<1/>» frakoblet.",
+      "pageUnnamed": "Det du skrev frakoblet på en side som denne enheten ikke har tittelen på.",
+      "folderUnnamed": "En mappe du laget frakoblet.",
+      "renameUnnamed": "Det nye navnet eller utseendet du ga en mappe frakoblet.",
+      "deleteUnnamed": "Slettingen av en side eller mappe. Hvis den fortsatt er der, slett den igjen.",
+      "moveUnnamed": "Flyttingen av en side eller mappe. Hvis noe ikke er der du la det, flytt det igjen.",
+      "publishUnnamed": "Publiseringen av en side. Hvis det siste utkastet ikke er publisert, publiser siden igjen.",
+      "orderUnnamed": "Rekkefølgen du ga en mappe frakoblet.",
       "file": "Filen «<2/>», som du la til frakoblet i «<1/>»."
     },
     "refused": {

@@ -178,7 +178,7 @@ describe('a change that can never be read, with others to move', () => {
     expect(entries.map((entry) => entry.kind)).toEqual(['folder', 'delete']);
     expect(stoppedWhy(of('delete')!)).toBe('mayHoldLost');
     // The device keeps the page's place, but no version of it, so no title.
-    expect(lost).toEqual([{ kind: 'change', change: null }]);
+    expect(lost).toEqual([{ kind: 'change', change: { kind: 'move', name: null } }]);
     expect((await d.store.queue.list()).some((item) => d.bad.has(item.name))).toBe(false);
   });
 
@@ -258,7 +258,81 @@ describe('a change that can never be read, with others to move', () => {
   });
 });
 
+describe('the time what can’t be read is counted by', () => {
+  it('gives nothing up where the server doesn’t say its time, and counts on once it does', async () => {
+    const d = await device();
+    d.bad.add(await d.nameOf(() => moved(d)));
+    await deleted(d, d.folderId);
+    const untold = () =>
+      keptOperations.sealKeptAgain(d.store, { ...d.who, now: null }).then(
+        () => true,
+        () => false,
+      );
+    for (let n = 0; n < 5; n += 1) expect(await untold()).toBe(false);
+    expect(await d.unlocks([0, 1])).toEqual([false, false]);
+    expect(await untold()).toBe(false);
+    expect(await d.unlock(24)).toBe(true);
+  });
+});
+
 describe('what goes with a change', () => {
+  it('loses no file a run cut short had copied already', async () => {
+    const d = await device();
+    const file = await d.queue.attach(d.page, {
+      name: 'map.png',
+      mediaType: 'image/png',
+      bytes: utf8('A map'),
+    });
+    const [blob] = (await d.store.queue.list()).filter((item) => item.name.startsWith('b'));
+    await d.queue.saveDraft({
+      page: d.page,
+      basedOn: newId(RevisionId),
+      region: { kind: 'owner' },
+      payload: { ...newPayload({ title: 'Mine', markdown: 'Typed' }), attachments: [file] },
+      seen: null,
+    });
+    // Closed as the change itself is to be written, its file copied.
+    const write = d.store.queue.write;
+    d.store.queue.write = async (name, sealed) =>
+      name.startsWith('e') ? Promise.reject(new Error('Closed')) : write(name, sealed);
+    expect(await d.unlock(0)).toBe(false);
+    d.store.queue.write = write;
+    d.bad.add(blob!.name);
+    expect(await d.unlock(1)).toBe(true);
+    const { queue } = await open(d.store, d.second);
+    expect(await queue.blob(file.blobHash)).not.toBeNull();
+    expect(await queue.lostItems()).toEqual([]);
+  });
+
+  it('knows no region still where the page’s change stays under the earlier key', async () => {
+    const d = await device();
+    await d.queue.newPage({
+      spaceId: d.spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'New', markdown: 'New words' }),
+    });
+    const [entry] = await d.queue.entries();
+    const from = sealerOf(d.first);
+    const name = `r${from.name(`queued made in ${entry!.id}`)}`;
+    const made = utf8(JSON.stringify({ at: entry!.at, region: { kind: 'owner' } }));
+    await d.store.queue.write(name, from.seal(name, made));
+    // Another change of the page waits under the new key: this one stays as it is.
+    const to = sealerOf(d.second);
+    const there = `e${to.name(`queued ${entry!.id}`)}`;
+    const newer = { ...entry!, at: entry!.at + 1 };
+    await d.store.queue.write(there, to.seal(there, utf8(JSON.stringify(newer))));
+    d.bad.add(name);
+    const write = d.store.queue.write;
+    // Written over whole, the disk can read it again.
+    d.store.queue.write = async (item, sealed) => {
+      await write(item, sealed);
+      d.bad.delete(item);
+    };
+    expect(await d.unlocks(UNLOCKS)).toEqual([false, false, true]);
+    const kept = from.open(name, (await d.store.queue.read(name))!);
+    expect(JSON.parse(new TextDecoder().decode(kept!))).toEqual({ at: entry!.at, region: null });
+  });
+
   it('sends the change without a file that can never be read, and names it', async () => {
     const d = await device();
     const file = await d.queue.attach(d.page, {
@@ -341,6 +415,31 @@ describe('the index of the kept pages under an earlier key', () => {
     expect((await open(d.store, d.second)).spaceIds()).toEqual([d.spaceId]);
   });
 
+  it('goes on with its count where the keys are wiped as the indexes go', async () => {
+    const d = await device();
+    const third = d.next(3);
+    const later = await open(d.store, d.second);
+    await later.keepList({ spaces: [], order: { homeId: null, spaceIds: [] }, shared: [] });
+    d.bad.add(indexOf(d.second));
+    const who = { identity: third, installationId, retired: [d.first, d.second] };
+    for (const hours of [0, 1]) expect(await d.unlock(hours, who)).toBe(false);
+    const wiped = [d.first, d.second, third].map((key) => ({
+      ...key,
+      boxSecretKey: key.boxSecretKey.slice(),
+    }));
+    const [first, second, now] = wiped as [PrivateIdentity, PrivateIdentity, PrivateIdentity];
+    const remove = d.store.items.remove;
+    d.store.items.remove = async (names) => {
+      await remove(names);
+      if (names.includes(indexOf(d.first))) for (const key of wiped) key.boxSecretKey.fill(0);
+    };
+    const locked = { identity: now, installationId, retired: [first, second] };
+    expect(await d.unlock(24, locked)).toBe(false);
+    d.store.items.remove = remove;
+    expect(await d.unlock(25, who)).toBe(true);
+    expect(await keptOperations.keptUnderEarlierKeys(d.store, who)).toBe(false);
+  });
+
   it('never brings back what an older one, left by an earlier run, still names', async () => {
     const d = await device();
     const third = d.next(3);
@@ -420,6 +519,46 @@ describe('an app closed at any write', () => {
 });
 
 describe('what is told as lost', () => {
+  for (const lostOne of ['a change', 'the index'] as const) {
+    it(`isn’t, once a run after one cut short reads it: ${lostOne}`, async () => {
+      const d = await device();
+      const name = await d.nameOf(() => moved(d));
+      const [bad, items] =
+        lostOne === 'a change'
+          ? ([name, d.store.queue] as const)
+          : ([sealerOf(d.first).name('index'), d.store.items] as const);
+      d.bad.add(bad);
+      await d.unlocks([0, 1]);
+      const remove = items.remove;
+      items.remove = async (names) =>
+        names.includes(bad) ? Promise.reject(new Error('Closed')) : remove(names);
+      expect(await d.unlock(24)).toBe(false);
+      items.remove = remove;
+      expect((await d.now()).lost).toHaveLength(1);
+      d.bad.clear();
+      expect(await d.unlock(25)).toBe(true);
+      const { of, lost } = await d.now();
+      expect(lost).toEqual([]);
+      expect(of('move')).toMatchObject({ failure: null });
+      expect((await open(d.store, d.second)).spaceIds()).toEqual([d.spaceId]);
+    });
+  }
+
+  it('is sealed again though another can’t be read then', async () => {
+    const d = await device();
+    const names = [
+      await d.nameOf(() => moved(d)),
+      await d.nameOf(() => moved(d, newId(PageId), 'Porto')),
+    ];
+    for (const name of names) d.bad.add(name);
+    await d.unlocks(UNLOCKS);
+    const [one] = (await d.store.queue.list()).filter((item) => item.name.startsWith('x'));
+    d.bad.add(one!.name);
+    const third = d.next(3);
+    await d.unlock(30, { identity: third, installationId, retired: [d.first, d.second] });
+    expect((await d.now(third)).lost).toHaveLength(1);
+  });
+
   it('stays until dismissed, and is sealed again under the next keys', async () => {
     const d = await device();
     d.bad.add(await d.nameOf(() => moved(d)));

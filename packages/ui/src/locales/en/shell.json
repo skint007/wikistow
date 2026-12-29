@@ -671,6 +671,13 @@
       "move": "Moving “<1/>”. If it isn’t where you want it, move it again.",
       "publish": "Publishing “<1/>”. Look it over, then publish it again.",
       "order": "The order you put “<1/>” in offline.",
+      "pageUnnamed": "What you wrote offline in a page this device has no title for.",
+      "folderUnnamed": "A folder you made offline.",
+      "renameUnnamed": "The new name or look you gave a folder offline.",
+      "deleteUnnamed": "Deleting a page or folder. If it’s still there, delete it again.",
+      "moveUnnamed": "Moving a page or folder. If something isn’t where you put it, move it again.",
+      "publishUnnamed": "Publishing a page. If its last draft isn’t published, publish it again.",
+      "orderUnnamed": "The order you put a folder in offline.",
       "file": "The file “<2/>”, which you added offline to “<1/>”."
     },
     "refused": {

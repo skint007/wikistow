@@ -292,6 +292,9 @@ describe('what this phone went on without (#1613)', () => {
     expect(said({ kind: 'change', change: { kind: 'move', name: '' } })).toContain(
       'Moving “Untitled”',
     );
+    expect(said({ kind: 'change', change: { kind: 'move', name: null } })).toContain(
+      'Moving a page or folder.',
+    );
     expect(said({ kind: 'change', change: null })).toContain('can’t tell which page or folder');
     expect(said({ kind: 'file', name: 'map.png', page: 'Lisbon' })).toBe(
       'The file “map.png”, which you added offline to “Lisbon”.',

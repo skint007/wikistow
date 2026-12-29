@@ -30,7 +30,7 @@ import {
   type KeptStore,
 } from '../kept-store.ts';
 import { requireKeys } from '../device-seal.ts';
-import { noteLost } from '../kept-lost.ts';
+import { foundAgain, noteLost } from '../kept-lost.ts';
 import { UnreadCount } from '../kept-unread.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
@@ -254,11 +254,11 @@ export async function keptUnderEarlierKeys(
   return (await pagesUnderEarlier(store, names, { installationId, retired })) !== null;
 }
 
-// The notes of what couldn't be read as the pages were to be sealed again
-// (`UnreadCount`), beside the pages, so a queue that can't be read or
-// written doesn't lose count; not named by the index, they go with the
-// first `collect` after.
-const UNREAD_CHANGES = 'unread changes';
+// The notes of an index, and of a queue, that couldn't be read or listed as
+// the pages were to be sealed again (`UnreadCount`), beside the pages; not
+// named by the index, they go with the first `collect` after. What the queue
+// holds has its own, beside it (`sealQueueAgain`).
+const UNREAD_LISTING = 'unread changes';
 const UNREAD_INDEX = 'unread index';
 
 /**
@@ -289,15 +289,15 @@ async function pagesUnderEarlier(
     installationId,
     retired,
   }: { installationId: InstallationId; retired: readonly PrivateIdentity[] },
-): Promise<{ from: KeptSealer; unread: string | null } | null> {
+): Promise<{ from: KeptSealer; index: string; unread: string | null } | null> {
   for (const key of [...retired].reverse()) {
     const from = keptSealer({ identity: key, installationId });
     const name = from.name(INDEX);
     if (!listed.has(name)) continue;
     // Listed and read as missing is a failed read too.
     const sealed = await store.items.read(name).catch(() => null);
-    if (!sealed) return { from, unread: name };
-    if (from.open(name, sealed)) return { from, unread: null };
+    if (!sealed) return { from, index: name, unread: name };
+    if (from.open(name, sealed)) return { from, index: name, unread: null };
   }
   return null;
 }
@@ -388,12 +388,13 @@ export async function sealKeptAgain(
     identity,
     installationId,
     retired,
-    now = Date.now(),
+    now = null,
   }: {
     identity: PrivateIdentity;
     installationId: InstallationId;
     retired: readonly PrivateIdentity[];
-    now?: number;
+    /** The server's time (`UnreadCount`), or null if it doesn't say: nothing is given up then. */
+    now?: number | null;
   },
 ): Promise<void> {
   if (retired.length === 0) return;
@@ -420,18 +421,33 @@ export async function sealKeptAgain(
       pages = await pagesUnderEarlier(store, listed, { installationId, retired });
       requireAll();
       const unread = pages?.unread;
+      // Worked out while the keys are whole.
+      const indexes = retired.map((key) =>
+        keptSealer({ identity: key, installationId }).name(INDEX),
+      );
+      requireAll();
       if (unread) {
         const reads = (name: string) => readListed(store.items, name);
-        if (!(await count.raise([unread], { now, reads }))) throw new KeptReadFailed();
+        if (!(await count.raise([unread], { now, reads })) || now === null) {
+          throw new KeptReadFailed();
+        }
         const lost = { item: unread, at: now, what: { kind: 'pages' as const } };
         await store.queueExclusive(() => noteLost(store, to, [lost]));
         // Oldest first: none is left that could take the place of a newer one.
-        for (const key of retired) {
-          const name = keptSealer({ identity: key, installationId }).name(INDEX);
+        for (const name of indexes) {
           if (listed.delete(name)) await store.items.remove([name]);
         }
         await count.forget();
         pages = null;
+      } else if (pages) {
+        // One an earlier run gave up, cut short before it went, is there after all.
+        const { index } = pages;
+        await store
+          .queueExclusive(async () => {
+            const queued = new Set((await store.queue.list()).map((item) => item.name));
+            await foundAgain(store, to, [index], queued);
+          })
+          .catch(() => {});
       }
     }
     requireAll();
@@ -440,7 +456,7 @@ export async function sealKeptAgain(
     const wiped = wipedSealer({ identity, installationId });
     const found = new Set<string>();
     const count = strict
-      ? await UnreadCount.take(store.items, to, UNREAD_CHANGES, { listed })
+      ? await UnreadCount.take(store.items, to, UNREAD_LISTING, { listed })
       : null;
     const earlier = [...retired]
       .reverse()
@@ -455,7 +471,6 @@ export async function sealKeptAgain(
         strict,
         wiped,
         found,
-        count,
         kept: () => keptNodes(store, pages?.from ?? to),
         now,
       }),

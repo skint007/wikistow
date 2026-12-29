@@ -34,7 +34,14 @@ import {
   type KeptStore,
   type Sender,
 } from '../kept-store.ts';
-import { dismissLost, noteLost, readLost, sealLostAgain, type Lost } from '../kept-lost.ts';
+import {
+  dismissLost,
+  foundAgain,
+  noteLost,
+  readLost,
+  sealLostAgain,
+  type Lost,
+} from '../kept-lost.ts';
 import { sealRecentAgain } from '../kept-recent.ts';
 import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
 import { UnreadCount } from '../kept-unread.ts';
@@ -583,8 +590,7 @@ export type KnownNode = {
  *   other change moves;
  * - it is removed last.
  *
- * `count` counts what can't be read, or, not given, a note beside the queue
- * does. `kept` lists the pages and folders kept here, to tell what a
+ * `now` is the server's time, by which that is counted. `kept` lists the pages and folders kept here, to tell what a
  * change given up was for. Each change read that was sealed with wiped
  * keys (`wiped`) is noted in `found`, for `bringBackWiped`: looking for them
  * so reads nothing more.
@@ -597,7 +603,6 @@ export async function sealQueueAgain(
     strict,
     wiped,
     found,
-    count,
     kept,
     now,
   }: {
@@ -606,9 +611,8 @@ export async function sealQueueAgain(
     strict: boolean;
     wiped: Pick<KeptSealer, 'open'>;
     found: Set<string>;
-    count: UnreadCount | null;
     kept: () => Promise<readonly KnownNode[]>;
-    now: number;
+    now: number | null;
   },
 ): Promise<string[]> {
   const items = strict ? await listOrFail(store.queue).catch(() => null) : await store.queue.list();
@@ -624,8 +628,7 @@ export async function sealQueueAgain(
     await sealLostAgain(store, { from, to }, listed).catch(() => {});
   }
   // Before anything it counts is read.
-  const unreadCount =
-    count ?? (await UnreadCount.take(store.queue, to, 'unread', { listed, prefix: UNREAD }));
+  const count = await UnreadCount.take(store.queue, to, 'unread', { listed, prefix: UNREAD });
   type Moving = {
     name: string;
     from: KeptSealer;
@@ -695,6 +698,15 @@ export async function sealQueueAgain(
       if (unread.has(old)) continue;
       const page = parsed.success ? nameIn(parsed.data) : '';
       const blob = await look(old, { kind: 'file', name: ref.name, page });
+      // Copied under `to` already, by a run that stopped before its change moved: nothing is lost.
+      const copy = blob === undefined && blobNameOf(to, ref.blobHash);
+      if (copy && listed.has(copy)) {
+        const there = await store.queue.read(copy).catch(() => null);
+        if (there && to.open(copy, there)) {
+          unread.delete(old);
+          named.push(old);
+        }
+      }
       if (!blob) continue;
       named.push(old);
       // One that doesn't open is damaged: the change moves without it.
@@ -747,14 +759,17 @@ export async function sealQueueAgain(
     lostMoves.some((move) => !move || (move.spaceId === entry.spaceId && move.id !== entry.id));
   // What goes in the end: all that couldn't be read, but for what a change moved here takes the place of.
   const gone = new Set<string>();
+  // What an earlier run gave up, cut short before it went.
+  const read = [...moving.flatMap(({ name, files: named }) => [name, ...named])];
+  await foundAgain(store, to, read, listed).catch(() => {});
   if (unread.size > 0) {
-    const forGood = await unreadCount.raise([...unread.keys()], { now, reads: readNow });
+    const forGood = await count.raise([...unread.keys()], { now, reads: readNow });
     // With changes to move and something that couldn't be read, the run stops, and
     // the session keeps nothing there (`sealKeptAgain`), so no change moves
     // without one it goes with, and none is hidden. So it does while the
     // pages would move without a change that may be based on one (`strict`).
     if (!forGood && (strict || moving.length > 0)) throw failed;
-    if (!forGood) return [...unread.keys()];
+    if (!forGood || now === null) return [...unread.keys()];
     const known = [
       ...[...moving.flatMap(({ entry }) => entry ?? []), ...there].flatMap(knownFrom),
       // Any that can't be read now only leaves a change without a name.
@@ -770,7 +785,7 @@ export async function sealQueueAgain(
       }
       const change = lostChange(item, known, [to, ...earlier]);
       const name = change && (await change.name());
-      const told = change && name !== null ? { kind: change.kind, name } : null;
+      const told = change && { kind: change.kind, name };
       lost.push({ item, at: now, what: { kind: 'change', change: told } });
       if (!change || change.kind === 'move') lostMoves.push(change);
     }
@@ -782,10 +797,10 @@ export async function sealQueueAgain(
     }
   }
   const moved = new Set<string>();
-  for (const { name, entry, renamed, files: named, doubt, made, ...read } of moving) {
+  for (const { name, from, entry, renamed, files: named, doubt, made, ...as } of moving) {
     const plaintext = stopsFor(entry)
       ? utf8(JSON.stringify({ ...entry, failure: MAY_HOLD_LOST }))
-      : read.plaintext;
+      : as.plaintext;
     // Under `to` before its entry, so the entry never moves without it,
     // with the bases one there already marks, as one an interrupted run
     // copied, or a session under `to` wrote, so none is lost.
@@ -829,6 +844,18 @@ export async function sealQueueAgain(
         for (const old of named) moved.add(old);
         if (doubt) moved.add(doubt.old);
       }
+      if (!same && !replaces) {
+        // It stays under its own key, and so does what is given up beside it,
+        // as none known (#1170) and as in doubt: missing, they would count as none kept.
+        for (const beside of [
+          made && { name: made.old, plaintext: utf8(JSON.stringify(made.kept)) },
+          doubt && { name: doubt.old, plaintext: doubt.plaintext },
+        ]) {
+          if (!beside || !gone.has(beside.name)) continue;
+          await store.queue.write(beside.name, from.seal(beside.name, beside.plaintext));
+          gone.delete(beside.name);
+        }
+      }
       if (!replaces) continue;
     }
     for (const old of named) {
@@ -855,7 +882,7 @@ export async function sealQueueAgain(
   if (unread.size > 0) {
     // Nothing goes by them any more.
     await store.queue.remove([...gone]);
-    await unreadCount.forget();
+    await count.forget();
   }
   for (const from of earlier) {
     // Files held for what outlives a session (`hold`), which no change names

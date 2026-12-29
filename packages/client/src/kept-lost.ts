@@ -21,14 +21,14 @@ const Lost = z.object({
     z.object({ kind: z.literal('file'), name: z.string(), page: z.string() }),
     /**
      * A change made offline: which kind, and the name of its page, folder or
-     * space; null where nothing on the device tells what it was for.
+     * space, null where the device has none; null where nothing on it tells what it was for.
      */
     z.object({
       kind: z.literal('change'),
       change: z
         .object({
           kind: z.enum(['page', 'folder', 'rename', 'delete', 'move', 'publish', 'order']),
-          name: z.string(),
+          name: z.string().nullable(),
         })
         .nullable(),
     }),
@@ -75,6 +75,18 @@ export async function readLost(store: Queue, sealer: KeptSealer): Promise<Lost[]
   return lost.filter((each) => each !== null).sort((a, b) => a.at - b.at);
 }
 
+/** Of `items`, read after all, as a run cut short left them: nothing of them was lost. `listed` is what the queue holds. */
+export async function foundAgain(
+  store: Queue,
+  sealer: KeptSealer,
+  items: readonly string[],
+  listed: ReadonlySet<string>,
+) {
+  if (![...listed].some((name) => name.startsWith(LOST))) return;
+  const told = items.map((item) => nameOf(sealer, item)).filter((name) => listed.has(name));
+  if (told.length > 0) await store.queue.remove(told);
+}
+
 /** The person saw `lost`. One noted again since stays. */
 export async function dismissLost(store: Queue, sealer: KeptSealer, lost: readonly Lost[]) {
   for (const { item, at } of lost) {
@@ -95,7 +107,8 @@ export async function sealLostAgain(
   listed: ReadonlySet<string>,
 ): Promise<void> {
   for (const old of [...listed].filter((name) => name.startsWith(LOST))) {
-    const sealed = await store.queue.read(old);
+    // One that can't be read now holds up no other, and waits for a later unlock.
+    const sealed = await store.queue.read(old).catch(() => null);
     const lost = sealed && opened(from, old, sealed);
     if (!lost) continue;
     await noteLost(store, to, [lost]);

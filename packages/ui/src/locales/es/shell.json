@@ -697,6 +697,13 @@
       "move": "El cambio de lugar de «<1/>». Si no está donde quieres, muévelo de nuevo.",
       "publish": "La publicación de «<1/>». Revísala y publícala de nuevo.",
       "order": "El orden que le diste a «<1/>» sin conexión.",
+      "pageUnnamed": "Lo que escribiste sin conexión en una página cuyo título no tiene este dispositivo.",
+      "folderUnnamed": "Una carpeta que creaste sin conexión.",
+      "renameUnnamed": "El nombre o aspecto nuevo que le diste a una carpeta sin conexión.",
+      "deleteUnnamed": "La eliminación de una página o carpeta. Si sigue ahí, elimínala de nuevo.",
+      "moveUnnamed": "El cambio de lugar de una página o carpeta. Si algo no está donde lo pusiste, muévelo de nuevo.",
+      "publishUnnamed": "La publicación de una página. Si su último borrador no está publicado, publícala de nuevo.",
+      "orderUnnamed": "El orden que le diste a una carpeta sin conexión.",
       "file": "El archivo «<2/>», que añadiste sin conexión a «<1/>»."
     },
     "refused": {

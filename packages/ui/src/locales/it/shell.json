@@ -697,6 +697,13 @@
       "move": "Lo spostamento di “<1/>”. Se non è dove lo vuoi, sposta di nuovo.",
       "publish": "La pubblicazione di “<1/>”. Rivedi la pagina, poi pubblicala di nuovo.",
       "order": "L’ordine che hai dato offline a “<1/>”.",
+      "pageUnnamed": "Ciò che hai scritto offline in una pagina di cui questo dispositivo non ha il titolo.",
+      "folderUnnamed": "Una cartella che hai creato offline.",
+      "renameUnnamed": "Il nuovo nome o aspetto che hai dato offline a una cartella.",
+      "deleteUnnamed": "L’eliminazione di una pagina o cartella. Se c’è ancora, elimina di nuovo.",
+      "moveUnnamed": "Lo spostamento di una pagina o cartella. Se qualcosa non è dove l’hai messo, sposta di nuovo.",
+      "publishUnnamed": "La pubblicazione di una pagina. Se la sua ultima bozza non è pubblicata, pubblicala di nuovo.",
+      "orderUnnamed": "L’ordine che hai dato offline a una cartella.",
       "file": "Il file “<2/>”, che hai aggiunto offline a “<1/>”."
     },
     "refused": {
