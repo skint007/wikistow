@@ -126,12 +126,16 @@ export class GivenText {
     const yours = part(next, from, next.length - (old.length - to));
     // Much given beside a little written in: only its start is merged with,
     // so what was written stays there, not after all of it.
-    const short = Math.max(was.length, yours.length) <= MOST_MERGED;
-    const near = theirs.length <= MOST_MERGED ? theirs : short ? startOf(theirs) : null;
+    const short =
+      Math.max(was.length, yours.length) <= MOST_MERGED && part(old, from, head).length < NEAR / 2;
+    const whole = theirs.length <= MOST_MERGED;
+    const near = whole ? theirs : short ? startOf(theirs) : null;
     const rest = theirs.slice(near?.length ?? theirs.length);
     const both =
-      (short && near !== null ? mergeIn(was, yours, near, this.#lineBreak) : null) ??
-      this.#beside(old, next, near ?? theirs, head, tail);
+      (near !== null && Math.max(was.length, yours.length) <= MOST_MERGED
+        ? mergeIn(was, yours, near, this.#lineBreak)
+        : null) ??
+      this.#beside(old, next, near ?? theirs, head, tail, rest !== '' || last < given.length);
     // Apart from the rest, as its start was.
     const apart = rest === '' || /(?:^|\n)\r?\n$/.test(both) ? '' : this.#lineBreak;
     const merged = both + (both === '' ? '' : apart) + rest;
@@ -174,13 +178,15 @@ export class GivenText {
   }
 
   // For a stretch too long to read as someone types, or whose blocks don't
-  // go together: `theirs`, then the blocks written in, whole, if anything was.
+  // go together: `theirs`, then the blocks written in, whole, if anything
+  // was, apart from what comes after them if the page `goesOn`.
   #beside(
     old: readonly string[],
     next: readonly string[],
     theirs: string,
     head: number,
     tail: number,
+    goesOn: boolean,
   ): string {
     const starts = startLines(old, this.#starts);
     const from = starts.findLast((at) => at <= head) ?? 0;
@@ -198,8 +204,7 @@ export class GivenText {
     const ending = (text: string, breaks: number) =>
       text.replace(/[\r\n]*$/, '') + this.#lineBreak.repeat(breaks);
     // At the page's end, as the text given ends.
-    const breaks =
-      to < old.length || theirs.length < this.#given.length ? 2 : /\n$/.test(this.#given) ? 1 : 0;
+    const breaks = goesOn ? 2 : /\n$/.test(this.#given) ? 1 : 0;
     return (theirs.trim() === '' ? '' : ending(theirs, 2)) + ending(own.join(''), breaks);
   }
 
@@ -395,7 +400,10 @@ function ownFirst(segment: pageMerge.Segment): pageMerge.Segment {
 
 /**
  * `segments`, with blocks written after one the text given changed, and put
- * more after, right after that one, not after all that was put there.
+ * more after, right after that one, not after all that was put there. Only
+ * where that's certain: a paragraph or heading of the page's own, which has
+ * its words still and more, and more such blocks after it, so nothing given
+ * is parted from what it's in.
  */
 function beside(segments: readonly pageMerge.Segment[]): pageMerge.Segment[] {
   const out: pageMerge.Segment[] = [];
@@ -411,10 +419,12 @@ function beside(segments: readonly pageMerge.Segment[]): pageMerge.Segment[] {
     const [was, more] = solid(given.base);
     const at =
       given.from === 'theirs' && own?.from === 'yours' && was && !more && !solid(own.base).length
-        ? given.theirs.findIndex((block) => alike(was, block))
+        ? given.theirs.findIndex((block) => grown(was, block))
         : -1;
     const rest = given.theirs.slice(at + 1);
-    if (!own || at < 0 || !solid(rest).length || !solid(own.yours).length) {
+    const [after] = solid(rest);
+    const apart = !!after && ownBlock(after) && !!own && solid(own.yours).every(ownBlock);
+    if (!own || at < 0 || !apart || !solid(own.yours).length) {
       out.push(given);
       continue;
     }
@@ -440,6 +450,21 @@ function beside(segments: readonly pageMerge.Segment[]): pageMerge.Segment[] {
     i++;
   }
   return out;
+}
+
+/** Whether `block` is one of the page's own, in no list, quote or table. */
+const ownBlock = ({ kind, place }: pageMerge.Block) =>
+  place.length === 0 && kind !== 'item' && kind !== 'row';
+
+/** Whether `now` is the paragraph or heading `was` with more words before or after its own. */
+function grown(was: pageMerge.Block, now: pageMerge.Block): boolean {
+  const heading = was.kind === 'heading' && now.kind === 'heading';
+  if (!ownBlock(was) || !ownBlock(now) || !(heading || (isParagraph(was) && isParagraph(now))))
+    return false;
+  const [old, given] = [was.text.trimEnd(), now.text.trimEnd()];
+  const first = given.startsWith(old) && wordAfter(given, old.length) === '';
+  const start = given.length - old.length;
+  return first || (given.endsWith(old) && wordBefore(given, start) === '');
 }
 
 /** Which of `base`'s blocks each of `side`'s is, just so or changed, if any. */

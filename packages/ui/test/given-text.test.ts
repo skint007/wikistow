@@ -194,6 +194,62 @@ describe('text given, and what is written meanwhile', () => {
     expect(merged('See\n', 'See!\n', 'See[photo](https://a.test)\n')).not.toContain('![');
   });
 
+  // What its tenth round found, of putting blocks beside the one they were written after.
+  it.each([
+    [
+      'after an item given a second paragraph',
+      '- aa\n- bb\n- cc\n',
+      '- aa\n- bb\n- mine\n- cc\n',
+      '- aa\n- bb more\n\n  second para\n- cc\n',
+      '- aa\n- bb more\n\n  second para\n- mine\n- cc\n',
+    ],
+    [
+      'after an item given one under it',
+      '- aa\n- bb\n- cc\n',
+      '- aa\n- bb\n- mine\n- cc\n',
+      '- aa\n- bb more\n  - child\n- cc\n',
+      '- aa\n- bb more\n  - child\n- mine\n- cc\n',
+    ],
+    [
+      'after a quote given a second paragraph',
+      '> qq\n\nEnd\n',
+      '> qq\n\nmine\n\nEnd\n',
+      '> qq more\n>\n> second\n\nEnd\n',
+      '> qq more\n>\n> second\n\nmine\n\nEnd\n',
+    ],
+    [
+      'after a list whose last item was changed, and given more',
+      '- a\n- b\n',
+      '- a\n- b\n\nmine\n',
+      '- a\n- b more\n- c new\n',
+      '- a\n- b more\n- c new\n\nmine\n',
+    ],
+    [
+      'after a paragraph given another before it',
+      'Start\n\nEnd\n',
+      'Start\n\nmine\n\nEnd\n',
+      'Intro\n\nStart more\n\nEnd\n',
+      'Intro\n\nStart more\n\nmine\n\nEnd\n',
+    ],
+    [
+      'after a paragraph given others either side of it',
+      'Start\n\nEnd\n',
+      'Start\n\nmine\n\nEnd\n',
+      'Intro\n\nStart more\n\nLater\n\nEnd\n',
+      'Intro\n\nStart more\n\nmine\n\nLater\n\nEnd\n',
+    ],
+  ])('puts what is written %s in its place', (_where, shown, written, given, page) => {
+    expect(merged(shown, written, given)).toBe(page);
+  });
+
+  it('ends the page as the text given does', () => {
+    const shown = 'Top\n\nOld one\n\nOld two\n';
+    const given = `Top\n\n${'Anew. '.repeat(4_000)}\n\nNew two`;
+    const page = merged(shown, 'Top\n\nOld one mine\n\nOld two\n', given);
+    expect(page).toContain('Old one mine');
+    expect(page).not.toMatch(/\n$/);
+  });
+
   // Far more than is read again as someone types.
   const PARAGRAPHS = Array.from({ length: 1_500 }, (_, i) => `Given paragraph number ${i}.`);
   const FENCED = ['```', ...PARAGRAPHS.slice(0, 5), '```', '', ...PARAGRAPHS];
@@ -494,6 +550,42 @@ describe('text given, and what is written meanwhile', () => {
         const under = piped.filter((each) => /^\| *-+ *\|$/.test(each));
         expect(rows(parseMarkdown(text.text)), said).toBe(piped.length - under.length);
         expect(text.text, said).not.toMatch(/[^\n|]+\|\s*-{3,}|-{3,} *\|\|/);
+      }
+    });
+
+    it('has all that was given, in order, and nothing put into it but what was written', () => {
+      for (let run = 0; run < 600; run++) {
+        const kinds = ['text', 'items', 'nested', 'quote', 'table', 'code'] as const;
+        const units = Array.from({ length: 1 + next(4) }, (): Unit => {
+          const { lines } = unit();
+          return { kind: kinds[next(6)] ?? 'text', lines };
+        });
+        const wrote = counting('W');
+        const mine = units.map((each) => ({ ...each, lines: [...each.lines] }));
+        for (let i = 1 + next(2); i > 0; i--) {
+          const at = next(mine.length + 1);
+          const list = mine[at];
+          if (list?.kind === 'items') list.lines.splice(next(list.lines.length + 1), 0, wrote());
+          else mine.splice(at, 0, { kind: 'text', lines: [wrote()] });
+        }
+        const shown = page(units);
+        const theirs = changed(units, counting('G'));
+        const many =
+          run % 20 ? [] : PARAGRAPHS.map((each): Unit => ({ kind: 'text', lines: [each] }));
+        theirs.splice(next(theirs.length + 1), 0, ...many);
+        const given = page(theirs);
+        const text = new GivenText(given, shown, startsOf(shown));
+        text.write(page(mine));
+        const without = text.text.split('\n').filter((each) => !/W\d+W/.test(each));
+        const lines = (all: readonly string[]) => all.filter((each) => each.trim() !== '');
+        const said = JSON.stringify({ shown, written: page(mine), given, text: text.text });
+        // Alone, or with the old version of what was written in put in at one
+        // place, where that was changed.
+        const [found, whole] = [lines(without), lines(given.split('\n'))];
+        const start = whole.findIndex((each, k) => each !== found[k]);
+        const alike = start < 0 ? whole.length : start;
+        const rest = whole.slice(alike);
+        expect(rest.length ? found.slice(-rest.length) : [], said.slice(0, 4_000)).toEqual(rest);
       }
     });
 
