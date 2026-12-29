@@ -4,6 +4,77 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.46.0 - 2026-12-29
+
+### Highlights
+
+#### Features
+
+- Daily notes: **Today's note** opens the page for today in a folder you choose, and makes it first if there is none, on the web, desktop and phone, offline too.
+- Favorites and recent pages: star the pages and folders you use most, and get back to the ones you opened lately. Each list has its own page, under Search on the left or in a tile above your spaces on the phone, and search shows both. Favorites follow you to every device.
+- The web app says when a new version is ready and offers to reload. It saves your changes first, and never reloads by itself.
+- Switching between the source and visual editors keeps your place: the cursor or selection, and the line you were looking at.
+- Expand the editor to fill the window, without the banner, title and sidebar.
+
+#### Fixes
+
+- The editor stays open when the network drops just after you open a page.
+- If a device can't save your latest contacts, unlocking it offline opens only your own pages until you're back online, instead of trusting a key you may have declined.
+- Opening a page while its offline changes are being sent no longer shows your own changes as someone else's.
+- Merging your changes keeps the page someone else chose for a link, and query tables and Linked from follow a link you picked while offline.
+- Merging two versions that together have too many files says so at once, on the phone too, and how to make room.
+
+#### UI polish
+
+- The app's English is now American English, in menus, messages and emails.
+
+### Changes
+
+#### App
+
+##### Daily notes, favorites and recent pages
+
+- **Today's note**, in the sidebar, the command palette and the phone's New tab, with a folder and an optional template that follow your account, encrypted. Daily notes link to the day before and after. (#1734)
+- Star pages and folders from their menus or the command palette, and put them in order. **Favorites** and **Recent**, the last 20 pages you opened, have pages of their own: in the bar on the left under **Search** on the web and desktop, and in two tiles above your spaces on the phone. Search lists both before you type. Favorites follow your account, encrypted; recent pages stay on the device. (#1733, #1798, #1799)
+
+##### Updates
+
+- A browser tab left open over an update shows "A new version of WikiStow is ready" with **Reload**, also in the account menu. It looks when you come back to the tab or its window or open the account menu, and every 10 minutes. If something can't be saved, it says so and doesn't reload. (#1753, #1802)
+
+##### Editor
+
+- **Source**, **Split** and **Visual** open where you were in the page, with the same text selected and the editor ready to type in, on the web, desktop and phone. (#1763)
+- **Expand** at the top right of a draft's editor, or **Expand editor** in the command palette, makes it fill the window. **Shrink** puts it back. (#1764)
+
+##### Drafts and merges
+
+- A draft's editor is no longer replaced by "This page isn’t kept on this device", or another error, when loading the page again fails. What you typed next was lost. (#1794)
+- The draft view no longer shows a change this device just sent as a conflict. (#1235)
+- Joining a live session no longer takes a change waiting on this device for the page's saved draft when the change can't be read just then. (#1233)
+- Saving a merge no longer puts your own choice of page for a link over the one the other version chose. (#1296)
+- A page picked for a link in a draft waiting on this device counts at once in query tables and Linked from. (#1301)
+- A merge that would keep more files than a page can have says how many there are and what to do before you choose anything, instead of failing as it saves. (#1291)
+
+##### Sharing and keys
+
+- An offline unlock no longer goes by older contacts and plugin choices, with nothing said, after the device couldn't save the newest. (#1560)
+- Search on the web and desktop stops finding pages by a declined key as soon as another device's decline arrives. (#1559)
+- Plugins no longer get a page in search when its author's key was declined on another device while they searched. (#1557)
+- **Share public link…** no longer offers a link that was turned off while the tab was in the background and the dialog was still loading. (#1587)
+
+##### Unlocking and settings
+
+- If you leave Settings, or You on the phone, before a passphrase change ends, the locked screen and Sign out tell you what came of it, also when WikiStow can't tell whether it changed. (#1323)
+- If the connection drops while you change your vault passphrase, or set a new one after recovery, WikiStow no longer says it didn't change when it did, as Android could send the change twice. (#1774)
+
+##### Language
+
+- English text uses American spelling and words: Favorites, Color, Canceled, and "check" for "tick". Dates in the server's emails and on public pages read like "December 5, 2026". (#1800)
+
+#### CLI
+
+- Messages and `page history` use American English too, such as "Checked 3, unchecked 1". Error codes and `--json` output are unchanged. (#1800)
+
 ## 0.46.0-beta.3 - 2026-12-29
 
 ### Highlights
