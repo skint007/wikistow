@@ -112,9 +112,9 @@ const control = (label: string) => {
   return found;
 };
 
-/** Choose `item` in the colour menu's group `group` (Highlight, or Text colour). */
+/** Choose `item` in the colour menu's group `group` (Highlight, or Text color). */
 async function choose(group: string, item: string) {
-  await userEvent.click(control('Highlight and text colour'));
+  await userEvent.click(control('Highlight and text color'));
   await expect
     .poll(() => document.querySelector(`[role="group"][aria-label="${group}"]`))
     .not.toBeNull();
@@ -361,7 +361,7 @@ describe('highlights and colours in the visual editor', () => {
     await choose('Highlight', 'Red');
     await reported(m, 'Pick one <mark data-color="red">word</mark> here.\n');
     select(m, 'word');
-    await choose('Text colour', 'Blue');
+    await choose('Text color', 'Blue');
     await reported(
       m,
       'Pick one <span data-color="blue"><mark data-color="red">word</mark></span> here.\n',
@@ -370,7 +370,7 @@ describe('highlights and colours in the visual editor', () => {
     await choose('Highlight', 'No highlight');
     await reported(m, 'Pick one <span data-color="blue">word</span> here.\n');
     select(m, 'word');
-    await choose('Text colour', 'Default');
+    await choose('Text color', 'Default');
     await reported(m, 'Pick one word here.\n');
     expect(m.unfaithful).toEqual([]);
   });
@@ -378,13 +378,13 @@ describe('highlights and colours in the visual editor', () => {
   it('give what’s typed next a colour at a cursor, and none in code', async () => {
     const m = await mount('Start\n\n```\ncode\n```\n');
     select(m, 'Start', true);
-    await choose('Text colour', 'Green');
+    await choose('Text color', 'Green');
     await userEvent.keyboard(' green');
     // A colour's HTML holds the space typed in it, as `**` couldn't.
     await reported(m, 'Start<span data-color="green"> green</span>\n\n```\ncode\n```\n');
     select(m, 'code');
     expect(control('Highlight').getAttribute('aria-disabled')).toBe('true');
-    await userEvent.click(control('Highlight and text colour'));
+    await userEvent.click(control('Highlight and text color'));
     await expect.poll(() => document.querySelectorAll('[role="menuitemradio"]').length).toBe(15);
     for (const item of document.querySelectorAll('[role="menuitemradio"]'))
       expect(item.getAttribute('aria-disabled'), item.textContent ?? '').toBe('true');

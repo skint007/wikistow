@@ -31,7 +31,7 @@ import { userEvent } from 'vite-plus/test/browser/context';
 import { connection } from '../src/data/connection.ts';
 import { treeQuery } from '../src/data/queries.ts';
 import type { Tree } from '../src/sharing/names.ts';
-import { FavouritesPage, RecentPage } from '../src/shell/listed-pages.tsx';
+import { FavoritesPage, RecentPage } from '../src/shell/listed-pages.tsx';
 import { vaultStore } from '../src/vault/store.ts';
 import { testSession } from './session.ts';
 
@@ -107,13 +107,13 @@ const seed = (spaceId: SpaceId, tree: Tree) =>
   queryClient.setQueryData(treeQuery(ctx, spaceId).queryKey, tree as never);
 
 /** The page `at`, in an app that also has a page's and a folder's addresses. */
-async function mount(at: 'favourites' | 'recent' = 'favourites') {
+async function mount(at: 'favorites' | 'recent' = 'favorites') {
   const rootRoute = createRootRoute({ component: Outlet });
   const route = (path: string, component: () => ReactNode) =>
     createRoute({ getParentRoute: () => rootRoute, path, component });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      route('/favourites', FavouritesPage),
+      route('/favorites', FavoritesPage),
       route('/recent', RecentPage),
       route('/s/$spaceId/p/$pageId', () => null),
       route('/s/$spaceId/f/$folderId', () => null),
@@ -137,8 +137,8 @@ async function mount(at: 'favourites' | 'recent' = 'favourites') {
 
 const rows = () => [...document.querySelectorAll('li a')].map((row) => row.textContent);
 const text = () => document.querySelector('section')?.textContent ?? '';
-const NO_FAVOURITES = 'No favourites yet.';
-const NONE_OPEN = 'None of your favourites can be opened right now.';
+const NO_FAVORITES = 'No favorites yet.';
+const NONE_OPEN = 'None of your favorites can be opened right now.';
 const button = (label: string) => {
   const found = [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(
     (each) => (each.getAttribute('aria-label') ?? each.textContent) === label,
@@ -167,11 +167,11 @@ it('lists favourites of any space as they are now, and says how to add one with 
   seed(HOME, treeOf('Home', { Bread: BREAD }, { Recipes: RECIPES }));
   seed(WORK, treeOf('Work', { Plan: PLAN }));
   const router = await mount();
-  await expect.poll(text).toContain(NO_FAVOURITES);
+  await expect.poll(text).toContain(NO_FAVORITES);
   await star(page(PLAN, WORK));
   await star({ kind: 'folder', id: RECIPES, spaceId: HOME });
   await expect.poll(rows).toEqual(['PlanWork', '⭐RecipesHome']);
-  expect(text()).not.toContain(NO_FAVOURITES);
+  expect(text()).not.toContain(NO_FAVORITES);
   // Renamed, by anyone.
   seed(WORK, treeOf('Work', { 'Plan B': PLAN }));
   await expect.poll(rows).toEqual(['Plan BWork', '⭐RecipesHome']);
@@ -190,7 +190,7 @@ it('lists every recent page, newest first, until they are cleared', async () => 
   for (const id of Object.values(pages))
     await recentPages(ctx).opened({ spaceId: HOME, pageId: id });
   await expect.poll(rows).toEqual([6, 5, 4, 3, 2, 1, 0].map((i) => `Page ${i}Home`));
-  await choose('Page 6', 'Add to favourites');
+  await choose('Page 6', 'Add to favorites');
   expect(accountSettings(ctx).get().favourites).toEqual([page(pages['Page 6']!, HOME)]);
   button('Clear recent pages').click();
   await expect.poll(rows).toEqual([]);
@@ -213,14 +213,14 @@ it('moves a favourite from the keyboard, keeps the focus on its row, and says wh
       .favourites.map(({ id }) => id),
   ).toEqual([NOTES, BREAD, gone]);
   expect(document.querySelector('[role="status"]')?.textContent).toBe(
-    'Notes is now 1 of 2 in Favourites.',
+    'Notes is now 1 of 2 in Favorites.',
   );
   await expect
     .poll(() => document.activeElement?.getAttribute('aria-label'))
     .toBe('Actions for Notes');
   await choose('Notes', 'Move down');
   await expect.poll(rows).toEqual(['BreadHome', 'NotesHome']);
-  await choose('Notes', 'Remove from favourites');
+  await choose('Notes', 'Remove from favorites');
   await expect.poll(rows).toEqual(['BreadHome']);
 });
 

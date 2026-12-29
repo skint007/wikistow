@@ -8,7 +8,7 @@
       "forbidden": "You can’t move it there, so nothing moved. You need to be able to edit where it is and where it goes, and only an owner of the space moves things into or out of a shared folder.",
       "share-nesting": "A shared folder can’t go inside another shared folder, so nothing moved.",
       "too-deep": "That would put something more than 256 folders deep, so nothing moved.",
-      "not-found": "That page or folder, or where it was going, isn’t there any more.",
+      "not-found": "That page or folder, or where it was going, isn’t there anymore.",
       "binding-mismatch": "The server turned the move down as not matching what is there, so nothing moved. Try again."
     },
     "moveTooBig": {
@@ -45,7 +45,7 @@
         "stale-head": "Something in it changed while it was going, so nothing was copied.",
         "permission-version": "Who has access changed while you were looking, so nothing was copied.",
         "key-version": "The keys where it was going changed meanwhile, so nothing was copied.",
-        "not-found": "That page or folder, or where it was going, isn’t there any more, so nothing was copied.",
+        "not-found": "That page or folder, or where it was going, isn’t there anymore, so nothing was copied.",
         "binding-mismatch": "It can’t go inside itself, so nothing was copied.",
         "too-deep": "That would put something more than 256 folders deep, so nothing was copied.",
         "page-limit": "That would make more pages than your account may have, so nothing was copied.",
@@ -61,7 +61,7 @@
         "stale-head": "Something in it changed while it was going, so nothing moved.",
         "permission-version": "Who has access changed while you were looking, so nothing moved.",
         "key-version": "The keys where it was going changed meanwhile, so nothing moved.",
-        "not-found": "That page or folder, or where it was going, isn’t there any more, so nothing moved.",
+        "not-found": "That page or folder, or where it was going, isn’t there anymore, so nothing moved.",
         "binding-mismatch": "It can’t go inside itself, so nothing moved.",
         "too-deep": "That would put something more than 256 folders deep, so nothing moved.",
         "page-limit": "That would make more pages than your account may have, so nothing moved.",
@@ -77,7 +77,7 @@
         "stale-head": "Something in it changed while it was going, so it can’t be copied there.",
         "permission-version": "Who has access changed while you were looking, so it can’t be copied there.",
         "key-version": "The keys where it was going changed meanwhile, so it can’t be copied there.",
-        "not-found": "That page or folder, or where it was going, isn’t there any more, so it can’t be copied there.",
+        "not-found": "That page or folder, or where it was going, isn’t there anymore, so it can’t be copied there.",
         "binding-mismatch": "It can’t go inside itself, so it can’t be copied there.",
         "too-deep": "That would put something more than 256 folders deep, so it can’t be copied there.",
         "page-limit": "That would make more pages than your account may have, so it can’t be copied there.",
@@ -92,7 +92,7 @@
         "stale-head": "Something in it changed while it was going, so it can’t be moved there.",
         "permission-version": "Who has access changed while you were looking, so it can’t be moved there.",
         "key-version": "The keys where it was going changed meanwhile, so it can’t be moved there.",
-        "not-found": "That page or folder, or where it was going, isn’t there any more, so it can’t be moved there.",
+        "not-found": "That page or folder, or where it was going, isn’t there anymore, so it can’t be moved there.",
         "binding-mismatch": "It can’t go inside itself, so it can’t be moved there.",
         "too-deep": "That would put something more than 256 folders deep, so it can’t be moved there.",
         "page-limit": "That would make more pages than your account may have, so it can’t be moved there.",
@@ -126,14 +126,14 @@
       "stale-head": "Someone published or unpublished this page since you opened it, so nothing changed. Look again.",
       "permission-version": "Who has access to this page changed since you opened it, so nothing changed. Look again.",
       "forbidden": "Only someone who can publish here can unpublish this page.",
-      "not-found": "This page isn’t there any more."
+      "not-found": "This page isn’t there anymore."
     },
     "publication": {
       "stale-head": "Someone published this page there since you looked, so nothing was published. Look again.",
       "permission-version": "Who can read it there changed since you looked, so nothing was published. Look again.",
       "key-version": "The folder’s keys there changed while you were looking. Try again.",
       "forbidden": "You can’t publish it there, so nothing was published. You need to be able to publish where it goes, and to send a draft, or a version readers here no longer see, you need to be able to publish this page too.",
-      "not-found": "This version, or where it was going, isn’t there any more, or you can no longer read it. Look again.",
+      "not-found": "This version, or where it was going, isn’t there anymore, or you can no longer read it. Look again.",
       "too-deep": "That would put the page more than 256 folders deep, so nothing was published.",
       "storage-full": "Your storage is full, so nothing was published. Free up some space, or ask your administrator for more.",
       "missing-blob": "An attachment didn’t arrive, so nothing was published. Try again.",
@@ -146,13 +146,13 @@
     },
     "end": {
       "forbidden": "Only someone who can publish this page can end its copies, and you no longer can, so nothing changed.",
-      "not-found": "This page isn’t there any more, or you can no longer see it."
+      "not-found": "This page isn’t there anymore, or you can no longer see it."
     },
     "detach": {
       "stale-head": "This page was detached or changed meanwhile, so nothing changed. Look again.",
       "permission-version": "Who has access to this page changed since you opened it, so nothing changed. Look again.",
       "forbidden": "Only someone who can publish here can detach this page.",
-      "not-found": "This page isn’t published from another page any more."
+      "not-found": "This page isn’t published from another page anymore."
     },
     "uploadBusy": "The server is busy with other uploads, so this one didn’t go. Wait a moment and try again.",
     "publicLink": {
@@ -308,7 +308,7 @@
     "copying": "Copying “<name/>”…",
     "ownerDeletes": "Only an owner of <space/> can delete the copy.",
     "ownerMoves": "Only an owner of <space/> can move it out again.",
-    "gone": "That page or folder isn’t there any more.",
+    "gone": "That page or folder isn’t there anymore.",
     "cantMoveNow": "It can’t move there now.",
     "trashed": "Moved “<name/>” to the trash.",
     "puttingBack": "Putting it back…",
@@ -374,7 +374,7 @@
     "elsewhere": {
       "label": "Already published there",
       "heading": "This page is already published in <space/>, somewhere you can’t publish.",
-      "note": "You can end that copy’s link to this page, then publish it there. The copy stays where it is, as a page of its own, and its readers keep it. It just isn’t updated from this page any more.",
+      "note": "You can end that copy’s link to this page, then publish it there. The copy stays where it is, as a page of its own, and its readers keep it. It just isn’t updated from this page anymore.",
       "ending": "Ending…",
       "end": "End the existing copy there"
     },
@@ -404,7 +404,7 @@
     "checking": "Checking for a public link…",
     "unchecked": "Couldn’t check whether this page has a public link. {{why}}",
     "tryAgain": "Try again",
-    "unpublished": "This page isn’t published any more, so it has no public link. Publish it to share it again.",
+    "unpublished": "This page isn’t published anymore, so it has no public link. Publish it to share it again.",
     "close": "Close",
     "cancel": "Cancel",
     "share": {
@@ -471,7 +471,7 @@
       "live": "It gets the versions published to it from this page.",
       "blocked": "Somewhere there you can’t publish, so it doesn’t say which page it is."
     },
-    "confirmEnd": "End this copy? It stays there as a page of its own, and its readers keep it. This page won’t update it any more, and publishing this page there again makes a new page.",
+    "confirmEnd": "End this copy? It stays there as a page of its own, and its readers keep it. This page won’t update it anymore, and publishing this page there again makes a new page.",
     "ending": "Ending…",
     "endIt": "End it",
     "keepIt": "Keep it",
@@ -531,16 +531,16 @@
   "detach": {
     "title": "Detach “<name/>” from its source?",
     "description": "It becomes a page of its own here, which you and the other editors can change.",
-    "note": "Its draft starts from its latest published version. Nobody can publish to it from the page it came from any more; publishing that page here again makes a new page. Readers keep seeing what is published now, still labelled with where it came from, until someone publishes the draft.",
+    "note": "Its draft starts from its latest published version. Nobody can publish to it from the page it came from anymore; publishing that page here again makes a new page. Readers keep seeing what is published now, still labeled with where it came from, until someone publishes the draft.",
     "cancel": "Cancel",
     "button": "Detach"
   },
   "history": {
     "change": {
-      "ticked_one": "ticked {{count}}",
-      "ticked_other": "ticked {{count}}",
-      "unticked_one": "unticked {{count}}",
-      "unticked_other": "unticked {{count}}",
+      "ticked_one": "checked {{count}}",
+      "ticked_other": "checked {{count}}",
+      "unticked_one": "unchecked {{count}}",
+      "unticked_other": "unchecked {{count}}",
       "more_one": "{{count}} more",
       "more_other": "{{count}} more",
       "list": "{{items}} and {{last}}",
@@ -548,10 +548,10 @@
       "changed": "changed {{names}}",
       "whileReading": "Changed while reading",
       "first": {
-        "ticked_one": "Ticked {{count}}",
-        "ticked_other": "Ticked {{count}}",
-        "unticked_one": "Unticked {{count}}",
-        "unticked_other": "Unticked {{count}}",
+        "ticked_one": "Checked {{count}}",
+        "ticked_other": "Checked {{count}}",
+        "unticked_one": "Unchecked {{count}}",
+        "unticked_other": "Unchecked {{count}}",
         "changed": "Changed {{names}}"
       }
     },
@@ -715,11 +715,11 @@
     "hint": {
       "publicLink": "This page has a public link: open the draft to change it",
       "copy": "This page is a copy of another page, so it can’t be changed here",
-      "older": "This is an older version. Open the latest to tick this",
-      "pinned": "Open the latest version to tick this",
-      "cantPublish": "Open the draft to tick this: you can’t publish this page",
-      "draftChanges": "Open the draft to tick this: it has unpublished changes",
-      "draftRestored": "Open the draft to tick this: it was restored, and this app can’t confirm it matches what readers see"
+      "older": "This is an older version. Open the latest to check this off",
+      "pinned": "Open the latest version to check this off",
+      "cantPublish": "Open the draft to check this off: you can’t publish this page",
+      "draftChanges": "Open the draft to check this off: it has unpublished changes",
+      "draftRestored": "Open the draft to check this off: it was restored, and this app can’t confirm it matches what readers see"
     },
     "cantChange": "{{key}} couldn’t be changed: {{reason}}",
     "notice": {

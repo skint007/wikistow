@@ -70,7 +70,7 @@
     },
     "avatar": {
       "name": "Avatar",
-      "explanation": "A picture, or your initial on a colour. Anyone with the picture’s link can see it.",
+      "explanation": "A picture, or your initial on a color. Anyone with the picture’s link can see it.",
       "words": "photo profile image"
     },
     "email": {
@@ -425,7 +425,7 @@
     "description": "For when your keys may have leaked: new keys, a new passphrase and a new recovery key.",
     "locked": "Unlock your vault first. If you lost your passphrase, use your recovery key.",
     "listChanged": "Something changed on another device, such as an agent enrolled. Check the list, and try again.",
-    "agentRevoked": "An agent you ticked was revoked meanwhile. Check the list, and try again.",
+    "agentRevoked": "An agent you selected was revoked meanwhile. Check the list, and try again.",
     "off": "This server doesn’t let anyone replace their keys now.",
     "reused": "Choose a passphrase you haven’t used for your vault.",
     "alreadySent": "New keys were already sent. Close this and open it again to see how that went.",
@@ -438,7 +438,7 @@
       "legend": "Agents to keep",
       "loading": "Loading your agents…",
       "none": "You have no agents to keep.",
-      "check": "Every agent you don’t tick is revoked. Before you tick one, run <code>wikistow whoami</code> on its computer and check it prints the same ID: someone holding your earlier keys could have named their own agent after one of yours.",
+      "check": "Every agent you don’t select is revoked. Before you select one, run <code>wikistow whoami</code> on its computer and check it prints the same ID: someone holding your earlier keys could have named their own agent after one of yours.",
       "enrolled": "<name/>, enrolled {{day}}",
       "others": "These are revoked: WikiStow runs them, or your contacts don’t list them.",
       "chat": "The agents WikiStow runs for the page chat are revoked, and made again when you next use it."
@@ -662,15 +662,15 @@
     "refused": {
       "not-found": "No agent is waiting with that code. Check it against the CLI, or start again there: codes last ten minutes.",
       "rate-limited": "Too many wrong codes for now. Wait ten minutes, then try again.",
-      "enrollment-state": "This enrollment has moved on: it expired, was cancelled, or was already approved. Start again in the CLI.",
+      "enrollment-state": "This enrollment has moved on: it expired, was canceled, or was already approved. Start again in the CLI.",
       "duplicate": "Another of your agents has that name. Pick another.",
       "forbidden": "You can’t give an agent more access than you have there.",
       "binding-mismatch": "The server turned this enrollment down as not matching, so nothing changed. Start again in the CLI."
     },
     "stopped": {
-      "binding-mismatch": "This enrollment can’t be approved any more: it expired or was refused. Start again in the CLI.",
+      "binding-mismatch": "This enrollment can’t be approved anymore: it expired or was refused. Start again in the CLI.",
       "fingerprint-mismatch": "The agent’s keys changed since the fingerprint was shown, so nothing was approved. Start again in the CLI.",
-      "wrong-recipient": "That agent isn’t on your list any more. Look at the list again.",
+      "wrong-recipient": "That agent isn’t on your list anymore. Look at the list again.",
       "region-mismatch": "This folder became a share, or stopped being one, while you were working. Pick it again."
     },
     "partlyDone_one": "The agent is approved, but one folder couldn’t be added: {{error}} Add it again on the Agents page.",
@@ -748,7 +748,7 @@
       "note": "Its credential stops working at once: from its next request, it can’t read, save or publish anything here. This can’t be undone; to use that computer again, enroll a new agent.",
       "revokedNote": "Its credential no longer works, and your apps won’t give it keys again.",
       "folders": "Folders it could read",
-      "keysBefore": "It keeps the keys it already has, so whatever it could read until now may still be on that computer. Afterwards, you can give these folders new keys, so it can’t read anything saved from then on:",
+      "keysBefore": "It keeps the keys it already has, so whatever it could read until now may still be on that computer. Afterward, you can give these folders new keys, so it can’t read anything saved from then on:",
       "keysAfter": "It keeps the keys it already has, so whatever it could read until now may still be on that computer. New keys for these folders keep it out of anything saved from now on:",
       "revoking": "Revoking…",
       "done": "Done",
@@ -868,7 +868,7 @@
       "noFolders": "WikiStow couldn’t load your folders.",
       "noChoice": "The clip wasn’t saved: no folder was chosen.",
       "folderGone": "That folder is gone, or you can’t add pages to it. Choose another.",
-      "notAllowed": "You can’t add pages to that folder any more. Choose another.",
+      "notAllowed": "You can’t add pages to that folder anymore. Choose another.",
       "failed": "WikiStow couldn’t save the clip. Try again.",
       "unreadable": "WikiStow couldn’t read this clip.",
       "properties": "This clip’s address or tags can’t be written as its properties.",
@@ -887,9 +887,9 @@
     },
     "choose": {
       "title": "Where should “{{title}}” go?",
-      "description": "The folder it was clipped to is gone, or you can’t add pages to it any more.",
+      "description": "The folder it was clipped to is gone, or you can’t add pages to it anymore.",
       "pageGone": "Its page, made before the screenshot went in, is in the trash or no longer yours to change. Its folder may have been shared since, so choose where to make it again.",
-      "refused": "WikiStow couldn’t add the page to the folder you chose. It may be gone, or you may not be able to add pages to it any more. Choose another.",
+      "refused": "WikiStow couldn’t add the page to the folder you chose. It may be gone, or you may not be able to add pages to it anymore. Choose another.",
       "find": "Find a folder",
       "folders": "Folders",
       "noMatch": "No folder you can add pages to matches.",

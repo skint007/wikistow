@@ -46,7 +46,7 @@ export const MAX_FAVOURITES = 200;
 /** Adding one more than `MAX_FAVOURITES`: nothing changed. */
 export class FavouritesFull extends Error {
   constructor() {
-    super(`There are ${MAX_FAVOURITES} favourites already`);
+    super(`There are ${MAX_FAVOURITES} favorites already`);
     this.name = 'FavouritesFull';
   }
 }

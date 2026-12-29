@@ -97,7 +97,7 @@ export function useListedRecent(ctx: ClientContext, enabled = true) {
 const DRAG_TYPE = 'application/x-wikistow-favourite';
 
 /** The person's favourites, in the order they chose, which dragging or a row's menu changes. */
-export function FavouritesPage() {
+export function FavoritesPage() {
   const { t } = useT('shell');
   const ctx = useClient();
   const nodes = useListedFavourites(ctx);

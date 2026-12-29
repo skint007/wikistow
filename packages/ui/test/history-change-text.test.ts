@@ -10,7 +10,7 @@ describe('changeText', () => {
   it('says a change while reading as before, in English', () => {
     const t = i18n.getFixedT('en', 'page');
     expect(changeText(t, { ticked: 3, unticked: 1, properties: ['servings'] })).toBe(
-      'Ticked 3, unticked 1, changed servings',
+      'Checked 3, unchecked 1, changed servings',
     );
     expect(changeText(t, { ticked: 0, unticked: 0, properties: ['a', 'b', 'c', 'd', 'e'] })).toBe(
       'Changed a, b, c and 2 more',

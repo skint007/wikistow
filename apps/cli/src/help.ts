@@ -266,7 +266,7 @@ before the finish cancels it (exit 1, code "cancelled"). If the finish's
 answer is lost, the CLI sends the finish again, which is answered as the
 first was; if no answer comes at all, the copy may have been made
 (outcomeUnknown). If the server stays too busy to finish it, the copy is
-cancelled and nothing is made (exit 1, code "busy"): copy again later,
+canceled and nothing is made (exit 1, code "busy"): copy again later,
 with the same --idempotency-key if it had one, or a new one if that is
 refused as "unfinished".
 
@@ -593,7 +593,7 @@ holds as written. encrypted counts the export's encrypted items.
   'folder rename': `Usage: ${PROGRAM} folder rename FOLDER_ID --name NAME
 
 Give a folder this agent may edit a new name: its share and its person
-must both allow editing there. Its emoji, colour and image stay as they
+must both allow editing there. Its emoji, color and image stay as they
 are. NAME is trimmed, and must be 1 to 200 characters. A folder may share
 its name with another beside it. The name it has already changes nothing,
 and "renamed" is false. If someone changes the folder's name or look

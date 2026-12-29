@@ -126,7 +126,7 @@ export function askSecret(
       for (const char of chunk.toString('utf8')) {
         if (char === '\r' || char === '\n') return done();
         if (char === '\u0003' || char === '\u0004') {
-          return done(new CliError('cancelled', 'Cancelled'));
+          return done(new CliError('cancelled', 'Canceled'));
         }
         if (char === '\u007f' || char === '\b') typed = typed.replace(/[\s\S]$/u, '');
         else typed += char;

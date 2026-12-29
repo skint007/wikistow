@@ -193,12 +193,12 @@ test('ticking tasks while reading publishes them together, only for those who ma
     await expect(box(owner, 'milk')).toBeDisabled();
     await expect(box(owner, 'milk')).toHaveAttribute(
       'data-hint',
-      'Open the draft to tick this: it has unpublished changes',
+      'Open the draft to check this off: it has unpublished changes',
     );
     await owner.mouse.move(10, 10);
     await box(owner, 'milk').hover();
     await expect(owner.locator('[data-slot="tooltip-content"]')).toHaveText(
-      'Open the draft to tick this: it has unpublished changes',
+      'Open the draft to check this off: it has unpublished changes',
     );
     await expect(owner.getByText('Published v2')).toBeVisible();
   });

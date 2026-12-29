@@ -7,9 +7,9 @@ const words = wordsFor('en');
 describe('what a change while reading says', () => {
   it('names its clauses in order, the first with its capital', () => {
     expect(changeLabel(words, { ticked: 3, unticked: 1, properties: ['servings'] })).toBe(
-      'Ticked 3, unticked 1, changed servings',
+      'Checked 3, unchecked 1, changed servings',
     );
-    expect(changeLabel(words, { ticked: 0, unticked: 2, properties: [] })).toBe('Unticked 2');
+    expect(changeLabel(words, { ticked: 0, unticked: 2, properties: [] })).toBe('Unchecked 2');
     expect(changeLabel(words, { ticked: 0, unticked: 0, properties: ['a', 'b'] })).toBe(
       'Changed a and b',
     );

@@ -420,7 +420,7 @@ async function signIn(input: unknown): Promise<void> {
   }
   const run = ++signInRun;
   await checkServer(origin);
-  if (run !== signInRun) throw new SignInError('Signing in was cancelled.');
+  if (run !== signInRun) throw new SignInError('Signing in was canceled.');
   const { verifier, challenge } = newVerifier();
   pending?.done({ ok: false, message: 'Another sign-in started.' });
   const result = new Promise<DesktopResult<void>>((resolve) => {
@@ -929,7 +929,7 @@ void app.whenReady().then(async () => {
   handle('signIn', (origin) => signIn(origin));
   handle('cancelSignIn', async () => {
     signInRun += 1;
-    pending?.done({ ok: false, message: 'Signing in was cancelled.' });
+    pending?.done({ ok: false, message: 'Signing in was canceled.' });
   });
   handle('signedOut', signedOut);
   handle('signOutHere', signOutHere);

@@ -141,7 +141,7 @@ function OwnRail({ onNavigate, onSpace, onSignOut, onSearch }: RailProps) {
           </button>
           {/* Both open offline, so neither waits for the server. */}
           <Link
-            to="/favourites"
+            to="/favorites"
             onClick={onNavigate}
             className="flex w-14 flex-col items-center gap-1 rounded-control py-1.5 text-center text-[10px] leading-tight font-bold break-words hyphens-auto text-subtle-foreground hover:tint active:tint-strong aria-[current=page]:hover:bg-none aria-[current=page]:active:bg-none"
             activeProps={{ className: 'text-primary-ink bg-primary-soft' }}

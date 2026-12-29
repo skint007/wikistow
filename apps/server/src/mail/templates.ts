@@ -100,10 +100,10 @@ export const emailChangedMail = (to: string, newEmail: string, origin: string): 
     reason: "You got this email because this was the account's address until the change.",
   });
 
-/** When, in UTC: `Saturday, 5 December 2026 at 21:14 UTC`. */
+/** When, in UTC: `Saturday, December 5, 2026 at 21:14 UTC`. */
 function utcWhen(at: Date): string {
   const utc = { timeZone: 'UTC' } as const;
-  const day = at.toLocaleDateString('en-GB', {
+  const day = at.toLocaleDateString('en-US', {
     ...utc,
     weekday: 'long',
     day: 'numeric',
@@ -118,7 +118,7 @@ const MADE_IT = "If you made this change, there's nothing more to do. You can si
 const SIGN_IN_LABEL = 'Open the sign-in page';
 const ACCOUNT_ADDRESS = "You got this email because this is the account's address.";
 
-/** Says when, in UTC (`Saturday, 5 December 2026 at 21:14 UTC`), and how; links only to sign-in. */
+/** Says when, in UTC (`Saturday, December 5, 2026 at 21:14 UTC`), and how; links only to sign-in. */
 export const passwordChangedMail = (
   to: string,
   signInUrl: string,
@@ -252,7 +252,7 @@ export const signInChangedMail = (
     link: { url: signInUrl, label: SIGN_IN_LABEL },
     aside: [
       "If you didn't, someone else may be able to sign in to your account. Sign in, then in " +
-        "Settings → Sign-in remove any passkey you don't recognise and change your password.",
+        "Settings → Sign-in remove any passkey you don't recognize and change your password.",
       'Ask your WikiStow administrator for help.',
     ],
     reason: ACCOUNT_ADDRESS,

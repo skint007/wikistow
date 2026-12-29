@@ -99,13 +99,13 @@ it('opens a form under its row that says what the setting is for', async () => {
 
 it('says who can see a picture about to be saved, in the row itself, until it is dropped', async () => {
   await draw(<AvatarSettings />);
-  expect(state('avatar')).toBe('Your initial on a colour');
+  expect(state('avatar')).toBe('Your initial on a color');
   const input = field('Avatar image') as HTMLInputElement;
   await userEvent.upload(input, new File([PNG], 'me.png', { type: 'image/png' }));
   await expect.poll(() => state('avatar')).toMatch(/anyone with its link can see it/);
   expect(button('Save avatar').checkVisibility()).toBe(true);
   await userEvent.click(button('Cancel'));
-  expect(state('avatar')).toBe('Your initial on a colour');
+  expect(state('avatar')).toBe('Your initial on a color');
   expect(button('Save avatar')).toBeUndefined();
 });
 

@@ -173,7 +173,7 @@ export function setTask(
         ok: false,
         reason:
           found.length === 0
-            ? `${named} isn’t on the page any more.`
+            ? `${named} isn’t on the page anymore.`
             : `${named} is on the page more than once now.`,
       };
     }

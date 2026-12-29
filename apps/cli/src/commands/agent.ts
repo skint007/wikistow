@@ -235,7 +235,7 @@ export async function enroll(
   const answer = await io.readLine();
   if (answer?.trim() !== 'yes') {
     await cancel();
-    throw new CliError('cancelled', 'Enrollment cancelled; nothing was enrolled');
+    throw new CliError('cancelled', 'Enrollment canceled; nothing was enrolled');
   }
   await agentEnrollment.confirmEnrollment(api, pending, claimer);
   out.note('Confirmed. Waiting for approval…');

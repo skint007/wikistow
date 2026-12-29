@@ -460,7 +460,7 @@ test('tasks ticked offline wait on this device and publish once back online', as
   await expect(offline).toBeVisible();
   await tree.getByRole('treeitem', { name: /^Shopping/ }).click();
   const box = (name: string) => page.getByRole('checkbox', { name, exact: true });
-  const waits = page.getByText('What you ticked waits to be sent');
+  const waits = page.getByText('What you checked off waits to be sent');
   const saving = page.getByText('Saving your changes on this device…');
 
   await test.step('ticked and unticked again before they pause, nothing waits', async () => {
@@ -522,7 +522,7 @@ test('tasks ticked offline wait on this device and publish once back online', as
   // History says what was ticked, as for ticks published online (#700).
   await page.getByRole('button', { name: 'History' }).click();
   const history = page.getByRole('dialog', { name: 'History' });
-  await expect(history.getByText('Ticked 2')).toBeVisible();
+  await expect(history.getByText('Checked 2')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(history).toBeHidden();
 

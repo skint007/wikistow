@@ -178,25 +178,25 @@ describe('who may change a page while reading it', () => {
     expect(rights({ view: 'draft', revision: 'd1' })).toEqual({ allowed: false, hint: null });
     expect(rights({ viewer: { role: 'editor', canPublish: false } })).toEqual({
       allowed: false,
-      hint: 'Open the draft to tick this: you can’t publish this page',
+      hint: 'Open the draft to check this off: you can’t publish this page',
     });
     expect(rights({ heads: { ...heads, draftChanges: true } })).toEqual({
       allowed: false,
-      hint: 'Open the draft to tick this: it has unpublished changes',
+      hint: 'Open the draft to check this off: it has unpublished changes',
     });
     // A discard left the draft as the publication, on the server's word only
     // (#978): still refused, as a tick would publish the whole draft, but
     // without saying it has changes the page no longer shows.
     expect(rights({ heads: { ...heads, draftChanges: true, draftRestored: true } })).toEqual({
       allowed: false,
-      hint: 'Open the draft to tick this: it was restored, and this app can’t confirm it matches what readers see',
+      hint: 'Open the draft to check this off: it was restored, and this app can’t confirm it matches what readers see',
     });
     expect(rights({ heads: { ...heads, draftRestored: true } })).toEqual({ allowed: true });
     expect(rights({ revision: 'p0' })).toMatchObject({ allowed: false, hint: /older version/ });
     // Named by the address, it stays that version once a tick publishes.
     expect(rights({ pinned: true })).toEqual({
       allowed: false,
-      hint: 'Open the latest version to tick this',
+      hint: 'Open the latest version to check this off',
     });
     // A public link a publish would end without asking, or links not yet known.
     expect(rights({ publicLink: true })).toEqual({ allowed: false, hint: publicLinkHint() });
@@ -244,7 +244,7 @@ describe('changes made in a page’s Markdown', () => {
     const { markdown, dropped } = applyChanges('---\nnotes: |\n  a\n---\n- [ ] milk\n', changes);
     expect(markdown).toBe('---\nnotes: |\n  a\n---\n- [ ] milk\n');
     expect(dropped.map(({ reason }) => reason)).toEqual([
-      'The task “bread” isn’t on the page any more.',
+      'The task “bread” isn’t on the page anymore.',
       expect.stringMatching(/^notes couldn’t be changed: /),
     ]);
   });
@@ -424,7 +424,7 @@ describe('a flush', () => {
     expect(flushed.dropped).toEqual([
       {
         change: { kind: 'task', offset: 0, line: 'jam', checked: true },
-        reason: 'The task “jam” isn’t on the page any more.',
+        reason: 'The task “jam” isn’t on the page anymore.',
       },
     ]);
   });
@@ -843,12 +843,12 @@ describe('what the queue says', () => {
         ...state,
         last: {
           outcome: 'in-draft',
-          dropped: [{ change: tick('a'), reason: 'The task “a” isn’t on the page any more.' }],
+          dropped: [{ change: tick('a'), reason: 'The task “a” isn’t on the page anymore.' }],
         },
       }),
     ).toEqual([
       'Your change went into the draft: publish it to show it.',
-      'A change was left out. The task “a” isn’t on the page any more.',
+      'A change was left out. The task “a” isn’t on the page anymore.',
     ]);
     expect(readingNotices({ ...state, last: null })).toEqual([]);
   });
@@ -902,7 +902,7 @@ describe('an offline draft made only of ticks (#695)', () => {
     const fenced = '```\nxxxxxx\n- [ ] bread\n```\n';
     expect(applyChanges(fenced, [bread])).toEqual({
       markdown: fenced,
-      dropped: [{ change: bread, reason: 'The task “bread” isn’t on the page any more.' }],
+      dropped: [{ change: bread, reason: 'The task “bread” isn’t on the page anymore.' }],
     });
   });
 });

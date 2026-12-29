@@ -169,11 +169,11 @@ describe('a task’s checkbox in the reader', () => {
   it('stays disabled where this person can’t change the page, with a hint when there’s a reason', async () => {
     const hinted = await render(PAGE, {
       allowed: false,
-      hint: 'Open the draft to tick this: it has unpublished changes',
+      hint: 'Open the draft to check this off: it has unpublished changes',
     });
     expect(hinted.box('milk').disabled).toBe(true);
     expect(hinted.box('milk').getAttribute('data-hint')).toBe(
-      'Open the draft to tick this: it has unpublished changes',
+      'Open the draft to check this off: it has unpublished changes',
     );
     await act(async () => hinted.box('milk').click());
     expect(hinted.changes).toEqual([]);

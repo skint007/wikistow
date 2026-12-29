@@ -1130,8 +1130,8 @@ test('capture highlights and colours: in the reader, the visual editor, its colo
   await shoot('visual', page);
   // The cursor in a highlight, and the colour menu open beside the Highlight button.
   await visual.getByText('plenty of organic matter').click();
-  await page.getByRole('button', { name: 'Highlight and text colour' }).click();
-  await expect(page.getByRole('group', { name: 'Text colour' })).toBeVisible();
+  await page.getByRole('button', { name: 'Highlight and text color' }).click();
+  await expect(page.getByRole('group', { name: 'Text color' })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });
   await shoot('visual-menu', page);
   await page.keyboard.press('Escape');

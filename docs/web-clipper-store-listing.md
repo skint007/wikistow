@@ -13,7 +13,7 @@ The first version of each is uploaded by hand, **before any release whose deskto
 | Support site | https://github.com/skint007/wikistow/issues |
 | Support email | Scott's support address |
 | Privacy policy | https://github.com/skint007/wikistow/blob/main/docs/web-clipper-privacy.md |
-| Licence | MIT |
+| License | MIT |
 | Language | English, with the ten other languages the extension speaks |
 
 The extension's name and short description come from its manifest in the browser's language (`apps/clipper/src/_locales`). The long description and the captions in those languages are in [the listings in other languages](web-clipper-store-listing-languages.md), to paste into each dashboard's listing for that language.
@@ -69,7 +69,7 @@ In the [Developer Dashboard](https://chrome.google.com/webstore/devconsole), **A
 | Field | Value |
 | --- | --- |
 | Description | The long description above |
-| Category | **Workflow & Planning**: "help users perform their tasks more efficiently" ([categories](https://developer.chrome.com/docs/webstore/best-practices)). There is no Productivity category any more. |
+| Category | **Workflow & Planning**: "help users perform their tasks more efficiently" ([categories](https://developer.chrome.com/docs/webstore/best-practices)). There is no Productivity category anymore. |
 | Language | English |
 | Store icon | `store-icon.png`: 128 by 128, the artwork 96 by 96 inside, as [images](https://developer.chrome.com/docs/webstore/images) asks |
 | Screenshots | The four above. At least one, at most five, 1280 by 800 or 640 by 400, full bleed with square corners |
@@ -138,7 +138,7 @@ This add-on's first uploads went in **On your own**, so it has unlisted versions
 | Support email | Scott's support address |
 | Support website | https://github.com/skint007/wikistow/issues |
 | Homepage | https://github.com/skint007/wikistow |
-| Licence | MIT |
+| License | MIT |
 | Privacy policy | Yes, as it sends data outside the browser. Paste the text of `docs/web-clipper-privacy.md`, with its link above |
 | Screenshots | The four above. 1280 by 800 is the largest Mozilla shows, at 1.6 to 1 ([an appealing listing](https://extensionworkshop.com/documentation/develop/create-an-appealing-listing/)). They go in the **Edit Product Page**'s media section, which, with **View Product Page**, appears only once the add-on has a listed version: add them then. A version uploaded **On your own** is unlisted, with no license, and can't be made listed |
 | Icon | From the manifest |

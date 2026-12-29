@@ -162,13 +162,13 @@ describe('emails', () => {
 
     it('says what changed and when, in UTC, and what to do if it was someone else', () => {
       expect(signInChangedMail(TO, URL_, { kind: 'two-factor-off', at }, ORIGIN).text).toBe(
-        'Two-factor sign-in was turned off for your WikiStow account on Saturday, 5 December ' +
+        'Two-factor sign-in was turned off for your WikiStow account on Saturday, December 5, ' +
           '2026 at 21:14 UTC. Signing in with the password no longer needs a code, and the ' +
           'backup codes no longer work.\n\n' +
           "If you made this change, there's nothing more to do. You can sign in here:\n\n" +
           `${URL_}\n\n` +
           "If you didn't, someone else may be able to sign in to your account. Sign in, then " +
-          "in Settings → Sign-in remove any passkey you don't recognise and change your " +
+          "in Settings → Sign-in remove any passkey you don't recognize and change your " +
           'password.\n\n' +
           'Ask your WikiStow administrator for help.\n\n' +
           `Sent by the WikiStow at ${ORIGIN}. You got this email because this is the ` +

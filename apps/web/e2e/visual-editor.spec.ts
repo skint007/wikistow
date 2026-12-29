@@ -193,7 +193,7 @@ test('tables are made and reshaped in the visual editor, by pointer and by keys'
     await expect(visual(page).locator('tr').nth(1)).toContainText('Peas');
     await caretAtEndOf(visual(page).getByText('June', { exact: true }));
     await bar.getByRole('button', { name: 'Align column' }).click();
-    await page.getByRole('menuitemradio', { name: 'Centre' }).click();
+    await page.getByRole('menuitemradio', { name: 'Center' }).click();
     await expect(visual(page).locator('td.text-center')).toHaveCount(2);
   });
 
