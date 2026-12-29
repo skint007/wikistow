@@ -7,6 +7,7 @@ import {
   newPage,
   PASSPHRASE,
   saveStatus,
+  sourceOf,
   waitForSave,
 } from './vault';
 
@@ -18,6 +19,12 @@ async function secondTab(context: BrowserContext, page: Page) {
   await other.getByRole('button', { name: 'Unlock' }).click();
   return other;
 }
+
+/** What a tab's draft view shows, and says: a conflict, or old text with nothing said, read apart in a failure. */
+const shownIn = async (page: Page) => ({
+  text: await sourceOf(page),
+  said: await page.getByRole('alert').allInnerTexts(),
+});
 
 /**
  * One draft open in two tabs (#1784). What one tab wrote offline goes to
@@ -48,7 +55,7 @@ test('a tab shows what another wrote once it lands, or merges with it, never sav
   await expect(saveStatus(page)).toHaveText('Saved on this device', { timeout: 15_000 });
   await expectSource(other, base);
   await context.setOffline(false);
-  await expectSource(other, first);
+  await expect.poll(() => shownIn(other), { timeout: 15_000 }).toEqual({ text: first, said: [] });
   await waitForSave(page);
 
   // Typed in both, offline: the second to save stops, its text as typed.

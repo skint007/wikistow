@@ -246,6 +246,7 @@
     "noAttachments": "None. Files are encrypted before they leave this device.",
     "remove": "Remove {{name}}",
     "conflictError": "Someone else changed this draft. Choose which to keep first.",
+    "notShownYet": "You changed this page in another window. Once that shows here, try again.",
     "uploading": "Files are still uploading. Publish once they’re in.",
     "notSaved": "The draft could not be saved",
     "tooLargeFirst": "{{why}} Make it shorter first.",

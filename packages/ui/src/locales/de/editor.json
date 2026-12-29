@@ -246,6 +246,7 @@
     "noAttachments": "Keine. Dateien werden verschlüsselt, bevor sie dieses Gerät verlassen.",
     "remove": "{{name}} entfernen",
     "conflictError": "Jemand anderes hat diesen Entwurf geändert. Wähle zuerst, welchen du behältst.",
+    "notShownYet": "Du hast diese Seite in einem anderen Fenster geändert. Versuche es noch einmal, sobald das hier erscheint.",
     "uploading": "Dateien werden noch hochgeladen. Veröffentliche, sobald sie da sind.",
     "notSaved": "Der Entwurf konnte nicht gespeichert werden",
     "tooLargeFirst": "{{why}} Kürze die Seite zuerst.",

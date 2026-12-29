@@ -5,6 +5,7 @@ import {
   newPayload,
   OWNER_REGION,
   PageId,
+  PageTooLarge,
   pageMerge,
   placedWikilinks,
   RevisionId,
@@ -602,6 +603,110 @@ describe('a draft session', () => {
       await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
       expect(s.surface.text).toBe('Mine, kept here.');
       expect(await s.draft.mergeVersions()).toMatchObject({ base: R0, theirs: sent });
+    });
+
+    it('waits for one being opened as something acts on the page, and goes on with it shown (#1825)', async () => {
+      const s = opening(null);
+      const opens = Promise.withResolvers<void>();
+      s.ports.landedDraft = async () => {
+        await opens.promise;
+        return { payload: opened('As it landed.'), region: OWNER_REGION };
+      };
+      s.draft.own(sent, R0);
+      s.draft.landed(sent, 5, 1);
+      const acted = s.draft.saveOrThrow().then(() => s.surface.text);
+      await turns();
+      expect(s.draft.snapshot().status).toBe('saved');
+      opens.resolve();
+      expect(await acted).toBe('As it landed.');
+    });
+
+    it('names a conflict at once, though a landing before it is still being opened (#1825)', async () => {
+      const s = opening(null);
+      s.ports.landedDraft = () => new Promise(() => {});
+      s.draft.own(sent, R0);
+      s.draft.landed(sent, 5, 1);
+      s.draft.noticeHead(RevisionId.parse('r-other'));
+      expect(s.draft.snapshot().status).toBe('conflict');
+      // Another lands, which the conflict takes in without opening it.
+      const last = RevisionId.parse('r-last');
+      s.draft.own(last, sent);
+      s.draft.landed(last, 9, 2);
+      await expect(s.draft.saveOrThrow()).rejects.toThrow('Choose which to keep first.');
+    });
+
+    it('says why a save failed before that a landing isn’t shown (#1825)', async () => {
+      const s = opening(null);
+      const opens = Promise.withResolvers<void>();
+      s.ports.landedDraft = async () => {
+        await opens.promise;
+        return { payload: opened('As it landed.'), region: OWNER_REGION };
+      };
+      const stored = Promise.withResolvers<void>();
+      s.ports.saveDraft = async () => {
+        await stored.promise;
+        throw new PageTooLarge('payload', 3_000_000, 2_000_000);
+      };
+      s.draft.own(sent, R0);
+      s.draft.landed(sent, 5, 1);
+      type(s, 'Far too long.');
+      const saving = s.draft.flush();
+      await turns();
+      opens.resolve();
+      await turns();
+      stored.resolve();
+      await saving;
+      expect(s.draft.snapshot().status).toBe('too-large');
+      await expect(s.draft.saveOrThrow()).rejects.toThrow('Make it shorter first.');
+    });
+
+    it('tries again once for all that landed while it waited (#1825)', async () => {
+      const s = opening(null);
+      const waits: PromiseWithResolvers<void>[] = [];
+      s.ports.landedDraft = async () => {
+        waits.push(Promise.withResolvers());
+        return { again: waits.at(-1)!.promise };
+      };
+      let on = R0;
+      for (const [index, id] of ['r-one', 'r-two', 'r-three'].entries()) {
+        s.draft.own(RevisionId.parse(id), on);
+        s.draft.landed(RevisionId.parse(id), 5 + index, 1 + index);
+        on = RevisionId.parse(id);
+        await turns();
+      }
+      expect(waits).toHaveLength(3);
+      // Those of the first two are over with: only the last one's counts.
+      waits[0]!.resolve();
+      waits[1]!.resolve();
+      await turns();
+      expect(waits).toHaveLength(3);
+      waits[2]!.resolve();
+      await turns();
+      expect(waits).toHaveLength(4);
+    });
+
+    it('meets it as a conflict where it can’t be opened for good, and tries no more once closed (#1825)', async () => {
+      const refused = opening(null);
+      refused.ports.landedDraft = async () => null;
+      refused.draft.own(sent, R0);
+      refused.draft.landed(sent, 5, 1);
+      await vi.waitFor(() => expect(refused.draft.snapshot().status).toBe('conflict'));
+
+      const closed = opening(null);
+      const again = Promise.withResolvers<void>();
+      let tries = 0;
+      closed.ports.landedDraft = async () => {
+        tries++;
+        return { again: again.promise };
+      };
+      closed.draft.own(sent, R0);
+      closed.draft.landed(sent, 5, 1);
+      await turns();
+      expect(closed.draft.snapshot().status).toBe('saved');
+      closed.draft.close();
+      again.resolve();
+      await turns();
+      expect(tries).toBe(1);
     });
 
     it('shows it in a view whose cover was changed and saved before', async () => {

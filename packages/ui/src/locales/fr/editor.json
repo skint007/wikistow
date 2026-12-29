@@ -249,6 +249,7 @@
     "noAttachments": "Aucune. Les fichiers sont chiffrés avant de quitter cet appareil.",
     "remove": "Retirer {{name}}",
     "conflictError": "Quelqu’un d’autre a modifié ce brouillon. Choisissez d’abord lequel garder.",
+    "notShownYet": "Vous avez modifié cette page dans une autre fenêtre. Réessayez une fois que cela s’affiche ici.",
     "uploading": "Des fichiers sont encore en cours de téléversement. Publiez une fois qu’ils sont arrivés.",
     "notSaved": "Le brouillon n’a pas pu être enregistré",
     "tooLargeFirst": "{{why}} Raccourcissez-la d’abord.",

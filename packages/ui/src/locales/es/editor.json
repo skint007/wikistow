@@ -249,6 +249,7 @@
     "noAttachments": "Ninguno. Los archivos se cifran antes de salir de este dispositivo.",
     "remove": "Quitar {{name}}",
     "conflictError": "Otra persona cambió este borrador. Elige primero cuál conservar.",
+    "notShownYet": "Cambiaste esta página en otra ventana. Cuando el cambio aparezca aquí, inténtalo de nuevo.",
     "uploading": "Todavía se están subiendo archivos. Publica cuando hayan terminado.",
     "notSaved": "No se pudo guardar el borrador",
     "tooLargeFirst": "{{why}} Acórtala primero.",
