@@ -15,6 +15,7 @@ import {
   NewVersionNotice,
   newVersionStore,
   reloadForNewVersion,
+  lookForNewVersion,
   watchForNewVersion,
 } from '../src/shell/new-version.tsx';
 import { whileOpening } from '../src/vault/other-tabs.ts';
@@ -481,9 +482,8 @@ it('says so once another build takes over, found as the tab is looked at again',
   expect(ready()).toBe(false);
   const asked = registration.update.mock.calls.length;
   deploy('/assets/two.js');
-  document.dispatchEvent(new Event('visibilitychange'));
+  vi.advanceTimersByTime(60_000);
   expect(registration.update).toHaveBeenCalledTimes(asked);
-  vi.setSystemTime(Date.now() + 60_000);
   document.dispatchEvent(new Event('visibilitychange'));
   expect(registration.update).toHaveBeenCalledTimes(asked + 1);
   await settled();
@@ -498,6 +498,31 @@ it('asks every so often in a tab nobody touches', async () => {
   const { registration, begin } = worker('/assets/one.js');
   begin('/assets/one.js');
   const asked = registration.update.mock.calls.length;
-  vi.advanceTimersByTime(30 * 60_000);
+  vi.advanceTimersByTime(10 * 60_000);
   expect(registration.update).toHaveBeenCalledTimes(asked + 1);
+});
+
+it('asks as the window is gone back to and as the account menu opens, once a minute at most, but never drops one', () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'setTimeout', 'clearTimeout'] });
+  const { registration, begin } = worker('/assets/one.js');
+  begin('/assets/one.js');
+  const asked = registration.update.mock.calls.length;
+  for (const look of [() => window.dispatchEvent(new Event('focus')), lookForNewVersion]) {
+    const before = registration.update.mock.calls.length;
+    vi.advanceTimersByTime(20_000);
+    // Too soon after the last: put off until the minute is up, and only once.
+    look();
+    look();
+    expect(registration.update).toHaveBeenCalledTimes(before);
+    vi.advanceTimersByTime(39_999);
+    expect(registration.update).toHaveBeenCalledTimes(before);
+    vi.advanceTimersByTime(1);
+    expect(registration.update).toHaveBeenCalledTimes(before + 1);
+    // Long after it: at once.
+    vi.advanceTimersByTime(90_000);
+    expect(registration.update).toHaveBeenCalledTimes(before + 1);
+    look();
+    expect(registration.update).toHaveBeenCalledTimes(before + 2);
+  }
+  expect(registration.update).toHaveBeenCalledTimes(asked + 4);
 });

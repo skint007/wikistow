@@ -54,7 +54,12 @@ import { desktop, desktopServerQuery, desktopUpdateQuery, linkHint } from '../de
 import { changesNotSent, forgetKept, signOutWarning } from '../data/kept-store';
 import { connection } from '../data/connection';
 import { useNeedsConnection } from './availability';
-import { NewVersionText, reloadForNewVersion, useNewVersion } from './new-version';
+import {
+  lookForNewVersion,
+  NewVersionText,
+  reloadForNewVersion,
+  useNewVersion,
+} from './new-version';
 import { useStartMove } from '../page/move-dialog';
 import { showNotice, whileUnderway } from '../page/undo-notice';
 import { copying, NODE_DRAG_TYPE, nodeDrag, type DraggedNode } from './node-drag';
@@ -752,7 +757,7 @@ function AccountMenu({
   if (!me) return null;
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => open && lookForNewVersion()}>
       {/* Relative, so a mark can sit on the avatar's corner without being clipped. */}
       <DropdownMenuTrigger
         aria-label={updated ? t('account.labelUpdate') : t('account.label')}
