@@ -338,8 +338,9 @@ describe('the page editor', () => {
     initial: string,
     mode: 'split' | 'visual',
     live: LiveSource | null = null,
+    onFiles?: EditorSurfaceProps['onFiles'],
   ) => {
-    const m = mount(initial, mode, live);
+    const m = mount(initial, mode, live, onFiles);
     await expect.poll(() => !!visual(m) && (mode === 'visual' || !!sourceView(m))).toBe(true);
     const editor = visual(m);
     if (!editor) throw new Error('No visual editor');
@@ -609,6 +610,89 @@ describe('the page editor', () => {
         expect(m.handle.read()).toBe(page);
       },
     );
+
+    describe('with a paragraph just begun', () => {
+      const given = `Start\n\n${LONG}\n\nEnd\n`;
+      /** Enter pressed after `Start` while `given` is checked, which is done once this is. */
+      const begun = async (onFiles?: EditorSurfaceProps['onFiles']) => {
+        const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual', null, onFiles);
+        const go = holdChecks();
+        act(() => m.handle.replace(given));
+        await userEvent.keyboard('{Enter}');
+        return { m, editor, go };
+      };
+      const landed = (editor: HTMLElement) =>
+        expect.poll(() => isBusy(editor), { timeout: 5_000 }).toBe(false);
+
+      it('waits while a menu of the toolbar is open, whose style it then has', async () => {
+        const { m, editor, go } = await begun();
+        go();
+        await checkFidelity(LONG);
+        const style = m.container.querySelector<HTMLElement>('[data-control=heading]');
+        // By keys: the pointer left over an editor drawn next would turn to it.
+        await act(async () => {
+          style?.focus();
+          await userEvent.keyboard('{Enter}');
+        });
+        // Longer than it takes to look again (`COMPOSING_MS`): that it hasn't
+        // gone in has no signal.
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        expect(isBusy(editor)).toBe(true);
+        const chosen = () => document.activeElement?.textContent ?? '';
+        for (let i = 0; i < 9 && !chosen().startsWith('Heading 2'); i++)
+          await act(async () => userEvent.keyboard('{ArrowDown}'));
+        expect(chosen()).toMatch(/^Heading 2/);
+        await act(async () => userEvent.keyboard('{Enter}'));
+        await act(async () => userEvent.keyboard('there'));
+        await landed(editor);
+        expect(m.handle.read()).toMatch(/^Start\n\n## there\n\nx+\n\nEnd\n$/);
+      });
+
+      it.each([
+        ['a file uploading into it', LINK],
+        ['a long paste checked for it', 'y'.repeat(1_200)],
+      ])('waits for %s, the person gone elsewhere', async (_what, put) => {
+        let place = (_markdown: string) => false;
+        const { m, editor, go } = await begun((_files, given) => {
+          place = given;
+          return new Promise<void>(() => {});
+        });
+        go();
+        await checkFidelity(LONG);
+        const pasted = holdChecks();
+        if (put === LINK) {
+          const data = new DataTransfer();
+          data.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
+          act(() => {
+            editor.dispatchEvent(
+              new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+            );
+          });
+        } else pasteIn(editor, put);
+        act(() => editor.blur());
+        // Longer than it takes to look again (`COMPOSING_MS`): that it hasn't
+        // gone in has no signal.
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        expect(isBusy(editor)).toBe(true);
+        pasted();
+        if (put === LINK) act(() => expect(place(LINK)).toBe(true));
+        await landed(editor);
+        expect(m.handle.read()).toBe(`Start\n\n${put}\n\n${LONG}\n\nEnd\n`);
+      });
+    });
+
+    it('waits for the first letter of a line just begun', async () => {
+      const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');
+      const go = holdChecks();
+      act(() => m.handle.replace(`Start\n\n${LONG}\n\nEnd\n`));
+      await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+      go();
+      await checkFidelity(LONG);
+      expect(isBusy(editor)).toBe(true);
+      await userEvent.keyboard('b');
+      await expect.poll(() => isBusy(editor)).toBe(false);
+      expect(m.handle.read()).toBe(`Start\\\nb\n\n${LONG}\n\nEnd\n`);
+    });
 
     it('goes in once the person leaves a paragraph just begun', async () => {
       const { m, editor } = await typingAfter('Start', 'Start\n\nEnd\n', 'visual');

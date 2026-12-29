@@ -973,6 +973,8 @@ export type Insert = (markdown: string) => void;
 /** `Hold`, as pastes and files ask it, with `keeps` asked of places in the document. */
 export type PasteHold = Pick<Hold, 'refuses' | 'lost'> & {
   keeps(from: number, to: number): boolean;
+  /** Given, once the editor's made, what says where in a document text being checked and files uploading are to go. */
+  waiting(places: (doc: Node) => number[]): void;
 };
 
 /**
@@ -1020,6 +1022,11 @@ export const pasting = (
     const held = new Set<WeakMap<Node, Held>>();
     const selections = new Set<WeakMap<Node, Pending>>();
     let destroyed = false;
+    hold?.waiting((doc) => [
+      ...[...spots].flatMap((spot) => spot.get(doc) ?? []),
+      ...[...held].flatMap((spot) => spot.get(doc)?.ranges.map(({ from }) => from) ?? []),
+      ...[...selections].flatMap((spot) => spot.get(doc)?.place?.head ?? []),
+    ]);
     // The last drop: ProseMirror takes in what it brings before it decides
     // whether it's a move, which `copies` then says as it will.
     let dropped: DragEvent | null = null;

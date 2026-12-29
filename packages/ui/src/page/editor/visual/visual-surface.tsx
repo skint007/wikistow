@@ -191,6 +191,21 @@ function composingIn(view: EditorView, from: number, to: number): boolean {
 // Whether nothing has the focus, so it's free to be taken.
 const nothingFocused = () => !document.activeElement || document.activeElement === document.body;
 
+/**
+ * Whether `$at` is in an empty paragraph, as after Enter, or at the end of
+ * one that ends with a line break, as after Shift+Enter: neither is in the
+ * page's Markdown. An empty list item or cell is.
+ */
+function justBegun($at: ResolvedPos): boolean {
+  const { parent } = $at;
+  if (parent.type.name !== 'paragraph') return false;
+  if (parent.content.size > 0)
+    return $at.pos === $at.end() && $at.nodeBefore?.type.name === 'hardbreak';
+  for (let depth = $at.depth - 1; depth > 0; depth--)
+    if ($at.node(depth).type.name !== 'blockquote') return false;
+  return true;
+}
+
 // How often the person's caret goes out, at most (ADR 0015 decision 7).
 const CURSOR_MS = 100;
 
@@ -381,6 +396,8 @@ function Surface({
   const writer = useRef<Writer | null>(null);
   // How a plugin's Markdown goes in at the cursor, once the editor's made (`pasting`).
   const inserting = useRef<Insert | null>(null);
+  // Where text being checked and files uploading are to go in a document.
+  const placing = useRef<((doc: Node) => number[]) | null>(null);
   const origin = useRef<{ markdown: string; doc: Node } | null>(null);
   // Work waiting for idle time, whether an edit is yet to be reported, and
   // when the last was.
@@ -501,22 +518,22 @@ function Surface({
       const place = stays && selection instanceof TextSelection ? surface.place() : null;
       return place && (() => surface.showAt(place, () => false));
     },
-    /** Whether the cursor is in an empty paragraph, as after Enter, which Markdown hasn't. */
-    begun: (): boolean => {
-      const { $head, empty } = viewNow()?.state.selection ?? {};
-      if (!empty || !$head || $head.parent.type.name !== 'paragraph') return false;
-      if ($head.parent.content.size > 0) return false;
-      // An empty list item or cell is written.
-      for (let depth = $head.depth - 1; depth > 0; depth--)
-        if ($head.node(depth).type.name !== 'blockquote') return false;
-      return true;
-    },
     /**
-     * Whether text may go in now, the person writing here: not while they're
-     * in a paragraph just begun, which would go, until they write in it or
-     * leave the editor.
+     * Whether text may go in now, the person writing here. Not while they're
+     * in a paragraph or line just begun, which would go (`justBegun`), until
+     * they write in it or leave the editor, its toolbar and what that opens
+     * included; nor while text or files of theirs are on their way into one.
      */
-    ready: (): boolean => !surface.begun() || !viewNow()?.hasFocus(),
+    ready: (): boolean => {
+      const view = viewNow();
+      if (!view) return true;
+      const { doc, selection } = view.state;
+      if (placing.current?.(doc).some((at) => justBegun(doc.resolve(at)))) return false;
+      if (!selection.empty || !justBegun(selection.$head)) return true;
+      const bar = document.getElementById(format.id);
+      const here = scroller.current?.parentElement?.contains(document.activeElement);
+      return !here && !bar?.querySelector('[aria-expanded=true]');
+    },
     /** Show it where `place` says: once it's made, if it isn't yet. */
     showAt: (place: EditorPlace, focus: () => boolean) => {
       const placed = surface.placed();
@@ -625,7 +642,7 @@ function Surface({
       const write = writer.current;
       const given = origin.current;
       // A paragraph just begun would go: `land` waits for what's written in it.
-      const begun = () => !!stays && surface.begun();
+      const begun = () => !!stays && !surface.ready();
       if (!live || !write || !given || begun()) return false;
       const holds = surface.read();
       const mine = ++changes.current;
@@ -952,6 +969,7 @@ function Surface({
             refuses: () => latest.current.hold?.refuses() ?? false,
             lost: (markdown) => latest.current.hold?.lost(markdown),
             keeps: (from, to) => surface.kept(from, to),
+            waiting: (places) => void (placing.current = places),
           },
         ),
         ...changeRules,
