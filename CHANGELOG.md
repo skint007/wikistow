@@ -4,6 +4,40 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.46.0-beta.2 - 2026-12-29
+
+### Highlights
+
+#### Fixes
+
+- The editor stays open when the network drops just after you open a page.
+
+#### UI polish
+
+- Favourites are now called Favorites. Favorites and Recent moved out of the pages sidebar: each has its own page, under Search on the left, and a tile above your spaces on the phone.
+- The app's English is now American English, in menus, messages and emails.
+
+### Changes
+
+#### App
+
+##### Favorites and recent pages
+
+- **Favorites** and **Recent** are in the bar on the left on the web and desktop, under **Search**, each opening a page of its own. The sidebar above the folder tree has neither. (#1798)
+- On the phone, two tiles above your spaces open them, in place of the lists there. (#1799)
+
+##### Drafts and merges
+
+- A draft's editor is no longer replaced by "This page isn’t kept on this device", or another error, when loading the page again fails. What you typed next was lost. (#1794)
+
+##### Language
+
+- English text uses American spelling and words: Favorites, Color, Canceled, and "check" for "tick". Dates in the server's emails and on public pages read like "December 5, 2026". (#1800)
+
+#### CLI
+
+- Messages and `page history` use American English too, such as "Checked 3, unchecked 1". Error codes and `--json` output are unchanged. (#1800)
+
 ## 0.46.0-beta.1 - 2026-12-28
 
 ### Highlights
