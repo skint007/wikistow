@@ -251,7 +251,18 @@ export async function keptUnderEarlierKeys(
   if (!listed) return true;
   const names = new Set(listed.map((item) => item.name));
   if (index === 'unread' && names.has(current.name(INDEX))) return false;
-  return (await pagesUnderEarlier(store, names, { installationId, retired })) !== null;
+  // An unlock offline that reads the index ends its count, as a run does: one
+  // that can't read it, not knowing the server's time, leaves it as it was.
+  const count = await UnreadCount.take(store.items, current, UNREAD_INDEX, {
+    listed: names,
+  }).catch(() => null);
+  if (!count) return true;
+  const pages = await pagesUnderEarlier(store, names, { installationId, retired });
+  if (pages?.unread) {
+    const reads = (name: string) => readListed(store.items, name);
+    await count.raise([pages.unread], { now: null, reads });
+  }
+  return pages !== null;
 }
 
 // The notes of an index, and of a queue, that couldn't be read or listed as

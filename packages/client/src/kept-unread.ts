@@ -23,7 +23,7 @@ type Unread = z.output<typeof UnreadJson>;
 const TRIES = 3;
 const FOR_MS = 24 * 60 * 60 * 1000;
 // Counted once in this long, so tabs or windows unlocking together, or one
-// unlocked again at once, count as one.
+// unlocked again at once, count as one, whichever asked the server first.
 const APART_MS = 60 * 60 * 1000;
 
 /**
@@ -92,14 +92,21 @@ export class UnreadCount {
    * good. Each is tried once more first (`reads`): one that reads now was
    * held for a moment, and counts from the start again. The rest are noted
    * for the runs to come, before the caller lets go of any, so a run cut
-   * short goes on where it was. `now` is the server's time: a device's clock
-   * may be wrong by days, and an item held for an hour would then be given
-   * up. Null where the server doesn't say: what was counted stays as it was,
-   * and nothing is given up. One noted by a clock set back since starts afresh.
+   * short goes on where it was. With `stops` false, as where the session
+   * opens all the same and may read them itself, they are noted only once
+   * they can't be read for good: no count outlasts such a session. `now` is
+   * the server's time: a device's clock may be wrong by days, and an item
+   * held for an hour would then be given up. Null where that isn't known:
+   * what was counted stays as it was, and nothing is given up. One noted by
+   * a clock set back since starts afresh.
    */
   async raise(
     names: readonly string[],
-    { now, reads }: { now: number | null; reads: (name: string) => Promise<unknown> },
+    {
+      now,
+      reads,
+      stops = true,
+    }: { now: number | null; reads: (name: string) => Promise<unknown>; stops?: boolean },
   ): Promise<boolean> {
     const unread: Unread = {};
     for (const name of names) {
@@ -111,21 +118,22 @@ export class UnreadCount {
       const before = this.#seen[name];
       if (now === null) {
         if (before) unread[name] = before;
-      } else if (!before || before.since > now || before.last > now) {
+      } else if (!before || before.last - now >= APART_MS) {
         unread[name] = { since: now, last: now, tries: 1 };
       } else if (now - before.last < APART_MS) unread[name] = before;
       else unread[name] = { since: before.since, last: now, tries: before.tries + 1 };
     }
     const counts = Object.values(unread);
     if (counts.length === 0) return false;
+    const forGood =
+      now !== null &&
+      counts.length === names.length &&
+      counts.every(({ since, tries }) => tries >= TRIES && now - since >= FOR_MS);
+    if (!stops && !forGood) return false;
     // Best effort: one not kept only counts from the start again.
     const sealed = this.#sealer.seal(this.#name, utf8(JSON.stringify(unread)));
     await this.#items.write(this.#name, sealed).catch(() => {});
-    return (
-      now !== null &&
-      counts.length === names.length &&
-      counts.every(({ since, tries }) => tries >= TRIES && now - since >= FOR_MS)
-    );
+    return forGood;
   }
 
   /** Once what was counted is gone from the device. Best effort: `take` drops one left. */

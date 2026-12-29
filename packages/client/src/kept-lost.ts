@@ -99,12 +99,13 @@ export async function dismissLost(store: Queue, sealer: KeptSealer, lost: readon
 
 /**
  * Seal what was lost under `from`, one of the person's earlier keys, again
- * under `to`, their current key (section 4.6). `listed` is what the queue holds.
+ * under `to`, their current key (section 4.6). `listed` is what the queue
+ * holds, and takes the new names in.
  */
 export async function sealLostAgain(
   store: Queue,
   { from, to }: { from: KeptSealer; to: KeptSealer },
-  listed: ReadonlySet<string>,
+  listed: Set<string>,
 ): Promise<void> {
   for (const old of [...listed].filter((name) => name.startsWith(LOST))) {
     // One that can't be read now holds up no other, and waits for a later unlock.
@@ -112,6 +113,7 @@ export async function sealLostAgain(
     const lost = sealed && opened(from, old, sealed);
     if (!lost) continue;
     await noteLost(store, to, [lost]);
+    listed.add(nameOf(to, lost.item));
     await store.queue.remove([old]);
   }
 }

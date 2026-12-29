@@ -222,6 +222,26 @@ describe('a change that can never be read, with others to move', () => {
     expect(of('move')).toMatchObject({ failure: null });
   });
 
+  it('stops a delete of the same folder that stays under the earlier key too', async () => {
+    const d = await device();
+    const name = await d.nameOf(() => moved(d));
+    await deleted(d, d.folderId);
+    // Another, made under the new key, as by a tab open beside an older one.
+    const [, own] = await d.queue.entries();
+    const to = sealerOf(d.second);
+    const there = `e${to.name(`queued delete ${d.folderId}`)}`;
+    const other = utf8(JSON.stringify({ ...own!, at: own!.at + 1 }));
+    await d.store.queue.write(there, to.seal(there, other));
+    d.bad.add(name);
+    expect(await d.unlocks(UNLOCKS)).toEqual([false, false, true]);
+    const stopped = async () => stoppedWhy((await d.now()).of('delete')!);
+    expect(await stopped()).toBe('mayHoldLost');
+    const after = await open(d.store, d.second);
+    await after.queue.discard({ kind: 'delete', id: d.folderId });
+    expect(await d.unlock(30)).toBe(true);
+    expect(await stopped()).toBe('mayHoldLost');
+  });
+
   it('counts where no page is kept, beside the queue', async () => {
     const d = await device({ kept: false });
     d.bad.add(await d.nameOf(() => moved(d)));
@@ -258,7 +278,46 @@ describe('a change that can never be read, with others to move', () => {
   });
 });
 
+describe('a session that opens all the same', () => {
+  it('leaves no count of a change it read meanwhile', async () => {
+    const d = await device();
+    await typed(d);
+    expect(await d.unlock(0)).toBe(true);
+    const [entry] = (await d.store.queue.list()).filter((item) => item.name.startsWith('e'));
+    let head = (await d.now()).entries[0]!;
+    for (const hours of [1, 11, 25, 60, 90]) {
+      // Held for a moment as each session opens, with nothing left to move.
+      d.bad.add(entry!.name);
+      expect(await d.unlock(hours)).toBe(true);
+      d.bad.clear();
+      const { queue } = await open(d.store, d.second);
+      if (head.kind !== 'page') throw new Error('Not the page’s change');
+      await queue.saveDraft({
+        page: d.page,
+        basedOn: head.basedOn!,
+        region: { kind: 'owner' },
+        payload: newPayload({ title: `Edit ${hours}`, markdown: 'More' }),
+        seen: head.version,
+      });
+      head = (await d.now()).entries[0]!;
+      expect(head).toMatchObject({ payload: { title: `Edit ${hours}` } });
+    }
+    expect((await d.now()).lost).toEqual([]);
+  });
+});
+
 describe('the time what can’t be read is counted by', () => {
+  it('counts on where two tabs asked the server in the other order', async () => {
+    const d = await device();
+    d.bad.add(await d.nameOf(() => moved(d)));
+    await typed(d);
+    const crossed = 20 / HOUR;
+    for (const hours of [0, 1]) {
+      expect(await d.unlocks([hours + crossed, hours])).toEqual([false, false]);
+    }
+    expect(await d.unlock(24 + crossed)).toBe(true);
+  });
+
   it('gives nothing up where the server doesn’t say its time, and counts on once it does', async () => {
     const d = await device();
     d.bad.add(await d.nameOf(() => moved(d)));
@@ -415,6 +474,18 @@ describe('the index of the kept pages under an earlier key', () => {
     expect((await open(d.store, d.second)).spaceIds()).toEqual([d.spaceId]);
   });
 
+  it('ends its count as an offline unlock reads it, and leaves it as one can’t', async () => {
+    for (const readsOffline of [true, false]) {
+      const d = await device();
+      d.bad.add(indexOf(d.first));
+      await d.unlocks([0, 1]);
+      if (readsOffline) d.bad.clear();
+      expect(await keptOperations.keptUnderEarlierKeys(d.store, d.who)).toBe(true);
+      d.bad.add(indexOf(d.first));
+      expect(await d.unlock(24)).toBe(!readsOffline);
+    }
+  });
+
   it('goes on with its count where the keys are wiped as the indexes go', async () => {
     const d = await device();
     const third = d.next(3);
@@ -543,6 +614,25 @@ describe('what is told as lost', () => {
       expect((await open(d.store, d.second)).spaceIds()).toEqual([d.spaceId]);
     });
   }
+
+  it('isn’t, once read after the keys were replaced again', async () => {
+    const d = await device();
+    const name = await d.nameOf(() => moved(d));
+    d.bad.add(name);
+    await d.unlocks([0, 1]);
+    const { remove } = d.store.queue;
+    d.store.queue.remove = async (names) =>
+      names.includes(name) ? Promise.reject(new Error('Closed')) : remove(names);
+    expect(await d.unlock(24)).toBe(false);
+    d.store.queue.remove = remove;
+    d.bad.clear();
+    const third = d.next(3);
+    const who = { identity: third, installationId, retired: [d.first, d.second] };
+    expect(await d.unlock(25, who)).toBe(true);
+    const { of, lost } = await d.now(third);
+    expect(of('move')).toMatchObject({ failure: null });
+    expect(lost).toEqual([]);
+  });
 
   it('is sealed again though another can’t be read then', async () => {
     const d = await device();

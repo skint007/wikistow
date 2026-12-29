@@ -763,12 +763,14 @@ export async function sealQueueAgain(
   const read = [...moving.flatMap(({ name, files: named }) => [name, ...named])];
   await foundAgain(store, to, read, listed).catch(() => {});
   if (unread.size > 0) {
-    const forGood = await count.raise([...unread.keys()], { now, reads: readNow });
+    // Else the session opens, and reads what it can of the queue itself.
+    const stops = strict || moving.length > 0;
+    const forGood = await count.raise([...unread.keys()], { now, reads: readNow, stops });
     // With changes to move and something that couldn't be read, the run stops, and
     // the session keeps nothing there (`sealKeptAgain`), so no change moves
     // without one it goes with, and none is hidden. So it does while the
     // pages would move without a change that may be based on one (`strict`).
-    if (!forGood && (strict || moving.length > 0)) throw failed;
+    if (!forGood && stops) throw failed;
     if (!forGood || now === null) return [...unread.keys()];
     const known = [
       ...[...moving.flatMap(({ entry }) => entry ?? []), ...there].flatMap(knownFrom),
@@ -845,8 +847,9 @@ export async function sealQueueAgain(
         if (doubt) moved.add(doubt.old);
       }
       if (!same && !replaces) {
-        // It stays under its own key, and so does what is given up beside it,
+        // It stays under its own key, a delete stopped too, and so does what is given up beside it,
         // as none known (#1170) and as in doubt: missing, they would count as none kept.
+        if (stopsFor(entry)) await store.queue.write(name, from.seal(name, plaintext));
         for (const beside of [
           made && { name: made.old, plaintext: utf8(JSON.stringify(made.kept)) },
           doubt && { name: doubt.old, plaintext: doubt.plaintext },
