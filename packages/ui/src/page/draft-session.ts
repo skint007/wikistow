@@ -391,9 +391,6 @@ export class DraftSession {
   // against, as both texts grew from it (ADR 0013, decision 7). Until then,
   // `#payload` is.
   #windowBase: PagePayload | null = null;
-  // What this session's text was as it made a change of its own in this
-  // device's queue, rather than saving into one: what that change grew from.
-  #madeFrom: PagePayload | null = null;
   readonly #picks = new Map<string, PageId>();
   // The live session's choices between pages of one title as this view last read them.
   #shared = new Map<string, string>();
@@ -717,8 +714,6 @@ export class DraftSession {
     const previous = this.#region;
     const tree = this.#ports.tree();
     const basedOn = this.#base;
-    const grewFrom = this.#windowBase ?? this.#payload;
-    const wasIn = this.#ports.shown?.() ?? null;
     const sent = new Map(this.#picks);
     let saved: {
       revisionId: RevisionId;
@@ -748,10 +743,6 @@ export class DraftSession {
       if (revisionId !== basedOn) {
         this.#keptLive = null;
         this.#putBack = null;
-        this.#madeFrom = null;
-      } else if (wasIn === null || this.#ports.shown?.() !== wasIn + 1) {
-        // Each save into a change is one version later: this one made its own.
-        this.#madeFrom = grewFrom;
       }
       this.#known.add(revisionId);
       this.#windowBase = null;
@@ -996,12 +987,15 @@ export class DraftSession {
 
   // The newest draft that landed from here whose text this view lacks: one
   // on top of the draft its text grew from, or that draft itself (`onBase`).
+  // Not that one where this view has saved into, or merged with, a change made
+  // since: a merge holds it, and a change of its own on a page's first draft,
+  // which keeps its ID as it lands, the server takes as it is (#1817).
   #lacking(): RevisionId | null {
     const lacked = this.#unshown.findLast(
       (landing) =>
         !this.#shows(landing) &&
         (landing.revisionId === this.#base
-          ? landing.onBase
+          ? landing.onBase && (this.#ports.shown?.() ?? 0) <= landing.version
           : this.#goesOn(landing.revisionId, this.#base)),
     );
     return lacked?.revisionId ?? null;
@@ -1322,14 +1316,7 @@ export class DraftSession {
     const own = change !== null && landed !== null && this.#shows(change);
     const from = change?.head ?? null;
     const older = from !== null && (own || (await this.#grownPast(from)));
-    // On the first draft of a page made here, which landed under the ID that
-    // change was already on, the draft of that ID isn't what it grew from.
-    const base =
-      own && from === landed
-        ? this.#madeFrom
-        : older
-          ? await this.#ports.openDraft?.(from)
-          : (this.#windowBase ?? this.#payload);
+    const base = older ? await this.#ports.openDraft?.(from) : (this.#windowBase ?? this.#payload);
     if (!base) return null;
     return {
       base,
