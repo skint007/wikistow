@@ -26,7 +26,7 @@ export type WorkshopChatWords = {
 export type WorkshopChatPorts = {
   draftId: string;
   api: ApiClient;
-  /** The workshop on the draft, read after `after`, the last save of one that closed on it. */
+  /** The workshop on the draft, read after `after`, the last changes of those that closed on it. */
   workshop: (after: Promise<void> | undefined) => WorkshopModel;
   /** The AI conversation, through the session's server. */
   openSession: (options: AiSessionOptions) => AiSession;
@@ -68,7 +68,10 @@ const encoder = new TextEncoder();
 
 const stale = (error: unknown) => error instanceof ApiError && error.code === 'stale-head';
 
-/** Each draft's last save from a workshop that closed, which one opening on it reads after. */
+/**
+ * What workshops that closed on each draft still had on its way (a save, a
+ * Clear, a file), which one opening on it reads after.
+ */
 const closing = new Map<string, Promise<void>>();
 
 /**
@@ -117,14 +120,17 @@ export class WorkshopChat {
   #saving: Promise<void> = Promise.resolve();
   /** Closed, or clearing: nothing more is kept. */
   #done = false;
+  /** What this one's draft was read after. */
+  readonly #after: Promise<void> | undefined;
 
   constructor(ports: WorkshopChatPorts) {
     this.#api = ports.api;
     this.#words = ports.words;
     this.#errorMessage = ports.errorMessage;
     this.#readPage = ports.readPage;
-    // Read after the last workshop on this draft here kept its own, as it closed.
-    const workshop = ports.workshop(closing.get(ports.draftId));
+    // Read after the workshops that closed on this draft here are done with it.
+    this.#after = closing.get(ports.draftId);
+    const workshop = ports.workshop(this.#after);
     this.workshop = workshop;
     const tools = workshopTools({
       files: () => workshop.files(),
@@ -373,7 +379,9 @@ export class WorkshopChat {
 
   /**
    * Forget what the draft keeps of this workshop, for **Clear conversation**:
-   * nothing more is kept here. The caller then opens the draft afresh.
+   * the reply under way stops, and nothing more is kept here. It waits for
+   * the files on their way as it starts. The caller then closes this and
+   * opens the draft afresh.
    */
   async clear() {
     if (this.#clearing) return this.#clearing;
@@ -394,6 +402,8 @@ export class WorkshopChat {
   async #clear() {
     this.#done = true;
     clearTimeout(this.#timer);
+    if (this.session.state().status === 'running') this.stop();
+    await this.workshop.changesSettled();
     await this.#saving;
     // Whatever is kept, read here or not, so the next workshop starts afresh.
     const { status } = this.#keeping;
@@ -404,6 +414,8 @@ export class WorkshopChat {
       });
     } catch (error) {
       this.#done = false;
+      // What was said since the last save, the reply stopped above included.
+      this.#changed();
       throw error;
     }
   }
@@ -430,15 +442,20 @@ export class WorkshopChat {
    */
   close() {
     if (!this.#done) this.#keep();
-    // The next workshop on the draft reads after this one's last save, and
-    // after a Clear under way, which it would otherwise read from before.
-    const clearing = this.#clearing?.catch(() => {});
-    closing.set(
-      this.workshop.draftId,
-      clearing ? Promise.all([this.#saving, clearing]).then(() => {}) : this.#saving,
-    );
     this.#done = true;
     this.session.close();
+    // The next workshop on the draft reads after this one's last save, a file
+    // it was writing and a Clear under way, and after what this one waited
+    // for, which may not be done either.
+    closing.set(
+      this.workshop.draftId,
+      Promise.allSettled([
+        this.#after,
+        this.#saving,
+        this.#clearing,
+        this.workshop.changesSettled(),
+      ]).then(() => {}),
+    );
     this.workshop.end();
   }
 }
