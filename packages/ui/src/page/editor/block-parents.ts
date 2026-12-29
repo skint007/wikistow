@@ -1,4 +1,4 @@
-import type { Nodes, Parents as ParentNodes } from 'mdast';
+import type { Nodes, Parents as ParentNodes, Root } from 'mdast';
 import { pageMerge } from '@wikistow/client';
 import { parseMarkdown } from '@wikistow/client/markdown';
 
@@ -7,6 +7,8 @@ type Block = pageMerge.Block;
 /** One list, item, quote, footnote or table of a text, which its blocks are in. */
 export type Holder = {
   readonly kind: 'list' | 'item' | 'quote' | 'footnote' | 'table';
+  /** What a footnote is known by. */
+  readonly label?: string;
   /** The one it's the same as in another version of the text, if any. */
   as: Holder | null;
 };
@@ -30,33 +32,46 @@ export function sameAs(holder: Holder): Holder {
   return at;
 }
 
-/** The words of a block, without what makes it an item, a row or code. */
-const wordsOf = (text: string) =>
+/** The words of a block that reads `text`, without what makes it an item, a footnote, a row or code. */
+export const wordsOf = (text: string) =>
   text
-    .replace(/^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t])?|\[\^[^\]\n]*\]:)/, '')
-    .replace(/[-|:`$#>\s]+/g, ' ')
+    .replace(
+      /^[ \t>]*(?:(?:[-*+]|\d+[.)])(?:[ \t]+(?:\[[ xX]\](?=\s))?|(?=\r?\n|$))|\[\^[^\]\n]*\]:)/,
+      '',
+    )
+    .replace(/[-|:`~$#>\s]+/g, ' ')
     .trim();
 
-/** Whether a block that reads `text` has all of `words`, another's, side by side. */
-export function has(text: string, words: string): boolean {
-  const all = wordsOf(words);
-  return all !== '' && ` ${wordsOf(text)} `.includes(` ${all} `);
-}
+/** Whether `words` have all of `others`, side by side. */
+export const has = (words: string, others: string) =>
+  others !== '' && ` ${words} `.includes(` ${others} `);
 
 /**
- * Whether `a` and `b` say much the same: one has the other's words, or most
- * of the shorter is in the other, at its start and end. Else one was put in
- * for the other, and what was in that isn't in this.
+ * Whether the words of two blocks say much the same: one has the other's, or
+ * most of the shorter are in the other, at its start and end. Else one was put
+ * in for the other, and what was in that isn't in this.
  */
-export function akin(a: string, b: string): boolean {
-  if (has(a, b) || has(b, a)) return true;
-  const [one, two] = [wordsOf(a), wordsOf(b)];
+export function akin(one: string, two: string): boolean {
+  if (has(one, two) || has(two, one)) return true;
   const shorter = Math.min(one.length, two.length);
   let head = 0;
   while (head < shorter && one[head] === two[head]) head++;
   let tail = 0;
   while (tail < shorter - head && one.at(-1 - tail) === two.at(-1 - tail)) tail++;
   return head + tail >= (shorter * 2) / 3;
+}
+
+// The texts last read: as someone types, only one of the versions changes.
+const read = new Map<string, Root>();
+function treeOf(text: string): Root {
+  const tree = read.get(text) ?? parseMarkdown(text);
+  read.delete(text);
+  read.set(text, tree);
+  for (const [old] of read) {
+    if (read.size <= 4) break;
+    read.delete(old);
+  }
+  return tree;
 }
 
 /** What each of `blocks`, a whole text's, is in. */
@@ -78,14 +93,15 @@ function placesOf(blocks: readonly Block[]): Map<Block, Place> {
       else if (child.type === 'listItem' && child.children.length === 0) add(child, within('item'));
       else if (child.type === 'listItem') visit(child, within('item'));
       else if (child.type === 'blockquote') visit(child, within('quote'));
-      else if (child.type === 'footnoteDefinition') visit(child, within('footnote'));
+      else if (child.type === 'footnoteDefinition')
+        visit(child, [...around, { kind: 'footnote', label: child.identifier, as: null }]);
       else if (child.type === 'table') {
         const table = within('table');
         for (const row of child.children) add(row, table);
       } else add(child, around);
     }
   };
-  visit(parseMarkdown(text), []);
+  visit(treeOf(text), []);
   const places = new Map<Block, Place>();
   let at = 0;
   for (const block of blocks) {
@@ -109,7 +125,17 @@ export class Parents {
 
   /** Of `base`, and the two versions made from it. */
   constructor(base: readonly Block[], yours: readonly Block[], theirs: readonly Block[]) {
-    this.#places = new Map([...placesOf(base), ...placesOf(yours), ...placesOf(theirs)]);
+    // Those that stay as they are last, so they're the ones kept (`treeOf`).
+    this.#places = new Map([...placesOf(yours), ...placesOf(base), ...placesOf(theirs)]);
+    // A footnote is the one its label says, whatever it reads.
+    const labels = new Map<string, Holder>();
+    for (const place of this.#places.values())
+      for (const holder of place.in) {
+        if (holder.label === undefined || holder.as) continue;
+        const one = labels.get(holder.label);
+        if (!one) labels.set(holder.label, holder);
+        else if (one !== holder) holder.as = one;
+      }
     for (const block of [...yours, ...theirs]) {
       if (block.kind === 'blank') continue;
       const alike = this.#byKey.get(block.key);
@@ -136,7 +162,8 @@ export class Parents {
       const first = i >= a.in.length - a.starts && i >= b.in.length - b.starts;
       const [one, two] = [sameAs(holder), sameAs(other)];
       const same =
-        ((first || SPLIT.has(holder.kind)) && akin(block.text, now.text)) ||
+        ((first || SPLIT.has(holder.kind)) && akin(wordsOf(block.text), wordsOf(now.text))) ||
+        (holder.kind === 'footnote' && holder.label === other.label) ||
         (holder.kind === 'table' && block.key === now.key);
       if (same && one !== two) two.as = one;
     }

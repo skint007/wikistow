@@ -215,7 +215,11 @@ function random(from: number) {
             : letter === 'W' && next(2)
               ? textOf(letter)
               : node(letter, deep);
-      const what = next(8);
+      const what = next(9);
+      if (what === 8 && head && 'lines' in here) {
+        here.lines = [''];
+        continue;
+      }
       if (what < 2) all.splice(at + 1, 0, beside());
       else if (what === 2 && !head && !(parent.kind === 'table' && at === 0)) all.splice(at, 1);
       else if (what === 3 && !head && parent.kind !== 'table') all.splice(at, 0, beside());
@@ -236,6 +240,19 @@ function random(from: number) {
         else if (what === 7) all.splice(at + 1, 0, textOf(letter));
       } else if (here.kind === 'item') here.children.push(node(letter, 2));
     }
+    // An empty item is written only where nothing is in it, or right over it.
+    const filled = (nodes: readonly Any[], under: boolean) => {
+      for (const [i, each] of nodes.entries()) {
+        const [first] = 'children' in each ? each.children : [];
+        if (each.kind === 'item' && first && 'lines' in first) {
+          const bare = first.lines[0]?.trim() === '';
+          if (bare && (each.children.length > 1 || (under && i === 0)))
+            first.lines = [words(letter)];
+          else first.lines[0] = first.lines[0]?.trimStart() ?? '';
+        }
+        if ('children' in each) filled(each.children, under || each.kind === 'item');
+      }
+    };
     // No quote, list or table with nothing in it is left.
     const prune = (nodes: Any[]): Any[] =>
       nodes.filter((each) => {
@@ -245,13 +262,14 @@ function random(from: number) {
         return left.length > 0;
       });
     out.children = prune(out.children) as Node[];
+    filled(out.children, false);
     return out;
   };
   return { page, changed };
 }
 
-/** What's wrong with the merge of a page made from `seed`, if anything. */
-function wrongAt(seed: number): { wrong: string; said: string } | null {
+/** What's wrong with the merge of a page made from `seed`, if anything; `twice` is told if some of it is there twice. */
+function wrongAt(seed: number, twice?: () => void): { wrong: string; said: string } | null {
   const { page, changed } = random(seed);
   const shown = page();
   const [mine, theirs] = [changed(shown, 'W'), changed(shown, 'G')];
@@ -278,6 +296,7 @@ function wrongAt(seed: number): { wrong: string; said: string } | null {
   for (const mark of [...inGiven.keys(), ...inMine.keys()])
     if (!all.has(mark) && (!mark.startsWith('b') || (inGiven.has(mark) && inMine.has(mark))))
       return { wrong: `${mark} is gone`, said };
+  if (all.size < (text.text.match(MARK)?.length ?? 0)) twice?.();
   const wrong = misplaced(text.text, sides);
   return wrong ? { wrong, said } : null;
 }
@@ -384,14 +403,52 @@ describe('each block of a page both changed', () => {
       '- a\n- c\n',
       '- a\n- b\n\n  mine\n- c\n',
     ],
+    [
+      'an item, one indented and emptied before it',
+      '1. one\n2. two\n   - x\n',
+      '1. one\n   1. two\n      - x\n2.\n',
+      '1. one\n2. two\n   - x\n3. given\n',
+      '1. one\n   1. two\n      - x\n2.\n3. given\n',
+    ],
+    [
+      'more in an item’s quote, and before it',
+      '- Step one\n\n  > q\n\nEnd\n',
+      '- Step\n\n  > q\n  >\n  > mine\n\nEnd\n',
+      '- Step one more\n\n  > q\n  >\n  > given\n\nEnd\n',
+      '- Step one more\n\n  > q\n  >\n  > mine\n  >\n  > given\n\nEnd\n',
+    ],
+    [
+      'more in an item’s quote, others after it',
+      '- one\n- two\n  > said\n- three\n- four\n',
+      '- one\n- two\n  > said\n  >\n  > mine\n- three\n- four\n',
+      '- one\n- two\n  > said\n  >\n  > given\n- three\n- four\n',
+      '- one\n- two\n  > said\n  >\n  > mine\n  >\n  > given\n- three\n- four\n',
+    ],
+    [
+      'a paragraph before it, and a word put right',
+      'Buy white pant today\n',
+      'Buy white pant today\n\nmine\n',
+      'top\n\nBuy white paint today\n',
+      'top\n\nBuy white paint today\n\nmine\n',
+    ],
+    [
+      'a footnote anew',
+      '[^1]: See the old report\n',
+      '[^1]: See the old report\n\n    mine\n',
+      '[^1]: Read chapter two\n',
+      '[^1]: Read chapter two\n\n    mine\n',
+    ],
   ])('is in what it was, given %s', (_what, shown, written, given, page) => {
     expect(merged(shown, written, given)).toBe(page);
   });
 
   it('stays in the item, quote, footnote or table it was in', () => {
+    // Both versions of what can't go together are kept, but that's seldom.
+    let twice = 0;
     for (let seed = 1; seed <= 1_500; seed++) {
-      const found = wrongAt(seed);
+      const found = wrongAt(seed, () => twice++);
       expect(found?.wrong, `seed ${seed}${found?.said}`).toBeUndefined();
     }
+    expect(twice).toBeLessThan(1_500 * 0.08);
   });
 });

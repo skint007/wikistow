@@ -1,7 +1,16 @@
 import { pageMerge } from '@wikistow/client';
 import { parseMarkdown } from '@wikistow/client/markdown';
 import { diffArrays } from 'diff';
-import { akin, has, Parents, sameAs, SPLIT, type Holder, type Place } from './block-parents.ts';
+import {
+  akin,
+  has,
+  Parents,
+  sameAs,
+  SPLIT,
+  wordsOf,
+  type Holder,
+  type Place,
+} from './block-parents.ts';
 
 /**
  * Text the visual editor is to be given, which its check still holds back,
@@ -160,7 +169,7 @@ export class GivenText {
       this.#beside(old, next, near ?? theirs, head, tail, rest !== '' || last < given.length);
     // Apart from the rest, as its start was.
     const apart = rest === '' || /(?:^|\n)\r?\n$/.test(both) ? '' : this.#lineBreak;
-    const merged = both + (both === '' ? '' : apart) + rest;
+    const merged = parted(both + (both === '' ? '' : apart) + rest, theirs, given[last]);
     return part(given, 0, first) + merged + part(given, last, given.length);
   }
 
@@ -216,7 +225,7 @@ export class GivenText {
     tail: number,
     goesOn: boolean,
   ): string {
-    const starts = startLines(old, this.#starts);
+    const starts = [0, ...cutsIn(old, this.#starts)];
     // From the block written in: the one before, if it was put in at its end.
     const put = next.slice(head, next.length - tail).find((line) => line.trim() !== '') ?? '';
     const under = /^[ \t>]/.test(put);
@@ -257,8 +266,20 @@ export class GivenText {
 
 // The most of a page, in characters, read again as someone types in it.
 const MOST_MERGED = 20_000;
-// And the most of its lines that may differ: more takes a third of a second.
-const MOST_CHANGED = 1_000;
+// And the most of its lines that may differ, as it takes longer the more do.
+const MOST_CHANGED = 800;
+
+/**
+ * `merged`, put in for `given`, with a blank line before `next`, the line after
+ * it, if it'd read on into that: not if it ends as that did, or both are items'.
+ */
+function parted(merged: string, given: string, next = ''): string {
+  const last = linesOf(merged).at(-1) ?? '';
+  if (last.trim() === '' || next.trim() === '' || last === linesOf(given).at(-1)) return merged;
+  if (/^(?:[ \t]|[-*+][ \t]|\d+[.)][ \t])/.test(last) && /^(?:[-*+]|\d+[.)])\s/.test(next))
+    return merged;
+  return merged + (last.endsWith('\r\n') ? '\r\n' : '\n');
+}
 
 // How much of a long text is read to find where its first blocks end.
 const NEAR = 4_000;
@@ -296,7 +317,8 @@ function sameShape(old: readonly string[], next: readonly string[]): boolean {
     old.length === next.length &&
     old.every((line, i) => {
       const now = next[i] ?? '';
-      return line.trim() !== '' && shape(line) === shape(now) && akin(line, now);
+      const [was, is] = [wordsOf(line), wordsOf(now)];
+      return was !== '' && is !== '' && shape(line) === shape(now) && akin(was, is);
     })
   );
 }
@@ -521,25 +543,28 @@ function counterparts(base: readonly pageMerge.Block[], side: readonly pageMerge
       i += count;
     } else if (added) {
       const put = side.slice(j, j + count);
-      // Those that have all its words still, then others of its kind between them.
-      const was = new Map<number, number>();
-      let from = 0;
-      for (const [at, block] of put.entries()) {
-        const one = gone.findIndex(
-          (k, n) => n >= from && alike(base[k], block) && has(block.text, base[k]?.text ?? ''),
-        );
-        if (one < 0) continue;
-        was.set(at, one);
-        from = one + 1;
+      const [olds, news] = [gone.map((k) => base[k]), put].map((blocks) =>
+        blocks.map((block) => wordsOf(block?.text ?? '')),
+      ) as [string[], string[]];
+      // Those that have all its words still, then most of them, then any of
+      // its kind, each between those found before.
+      const was: (number | undefined)[] = put.map(() => undefined);
+      for (const fits of [has, akin, () => true]) {
+        const ends: number[] = [];
+        for (let at = put.length - 1, to = gone.length; at >= 0; at--) {
+          ends[at] = to;
+          to = was[at] ?? to;
+        }
+        let from = 0;
+        for (const [at, block] of put.entries()) {
+          for (let n = from; was[at] === undefined && n < (ends[at] ?? 0); n++)
+            if (alike(base[gone[n] ?? -1], block) && fits(news[at] ?? '', olds[n] ?? ''))
+              was[at] = n;
+          from = (was[at] ?? from - 1) + 1;
+        }
       }
-      from = 0;
-      for (const [at, block] of put.entries()) {
-        const to = [...was].find(([other]) => other > at)?.[1] ?? gone.length;
-        const one =
-          was.get(at) ?? gone.findIndex((k, n) => n >= from && n < to && alike(base[k], block));
-        if (one >= 0) from = one + 1;
-        found.push({ block, was: gone[one] ?? null, same: false });
-      }
+      for (const [at, block] of put.entries())
+        found.push({ block, was: gone[was[at] ?? -1] ?? null, same: false });
       j += count;
       gone = [];
     } else {
@@ -553,7 +578,9 @@ function counterparts(base: readonly pageMerge.Block[], side: readonly pageMerge
 
 /** Whether `a` and `b` are blocks of a kind, in the same lists and quotes. */
 const alike = (a: pageMerge.Block | undefined, b: pageMerge.Block) =>
-  a?.kind === b.kind && JSON.stringify(a.place) === JSON.stringify(b.place);
+  a?.kind === b.kind &&
+  a.place.length === b.place.length &&
+  (a.place.length === 0 || JSON.stringify(a.place) === JSON.stringify(b.place));
 
 /**
  * A stretch both changed, after the block `before`: the blocks given, and
@@ -644,6 +671,12 @@ function combined(
     } else {
       const text = there ? within(from, block, there.block) : null;
       if (there && text !== null) {
+        replaced.add(was as number);
+        if (text === there.block.text) {
+          both(there.block, block, there.block, from);
+          last = there.block;
+          continue;
+        }
         const words = { ...there.block, text };
         out[out.indexOf(there.block)] = words;
         both(words, block, there.block, from);
@@ -681,7 +714,7 @@ function combined(
   ]);
   // From the last, so what starts an item or table goes only once the rest has.
   for (const [was, { block, same }] of [...now].toReversed()) {
-    if (!same || kept.has(was)) continue;
+    if (!same || kept.has(was) || !out.includes(block)) continue;
     const needed = starts(places.get(block) as Place).some(
       (holder) => !SPLIT.has(holder.kind) && (held.get(holder) ?? 0) > 1,
     );
@@ -758,7 +791,9 @@ function combined(
     const alone = inQuotes.some((many) => many !== quotes.length);
     const under = first.kind === 'item' && /^[ \t>]*(?:[-*+]|1[.)])/.test(next.text);
     if (next.kind === 'item' && !alone && (under || lists(first) >= lists(next))) return [];
-    return pageMerge.blocksOf(quotes.map(() => '>').join(' ') + lineBreak);
+    // In the quotes both are in, as far in as the next is.
+    const quoted = new RegExp(`^(?:[ \\t]*>){${quotes.length}}`).exec(next.text)?.[0];
+    return pageMerge.blocksOf((quoted ?? quotes.map(() => '>').join(' ')) + lineBreak);
   };
   const blocks = put.flatMap((each, i) => [
     ...(each.block ? [each.block] : []),
@@ -802,7 +837,7 @@ function wordsIn(old: string, next: string, given: string, start = false): strin
   while (tail < shorter - head && old[old.length - 1 - tail] === next[next.length - 1 - tail])
     tail++;
   if (next.length === head + tail) return given;
-  if (old.length !== head + tail || !akin(old, given)) return null;
+  if (old.length !== head + tail || !akin(wordsOf(old), wordsOf(given))) return null;
   const words = next.slice(head, next.length - tail);
   // But not where they'd make something of what's after them, as `!` an image of a link.
   const joins = (at: number) => /[!\\\]]$/.test(words) && /^[[(]/.test(given.slice(at));
