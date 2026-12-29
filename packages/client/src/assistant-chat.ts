@@ -31,7 +31,7 @@ export type ProposalItem = {
    * same IDs, so the ID alone doesn't say which call it was.
    */
   step: number | null;
-  /** `merging` while **Merge…** is open for it. A cancelled merge leaves it pending. */
+  /** `merging` while **Merge…** is open for it. A cancelled merge leaves it pending, or dropped after a Stop. */
   state:
     | 'pending'
     | 'applying'
@@ -159,6 +159,8 @@ export class AssistantChat {
   // What the person decided since their last message, for the model to hear with the next.
   #notes: string[] = [];
   #stopping = false;
+  // Proposals being applied as Stop cut their step short: dropped if nothing comes of it.
+  readonly #unheard = new Set<number>();
   // Each running tool call, by its own signal, which aborts when the call
   // ends or its reply stops: a proposal belongs to the call whose signal it gives.
   readonly #calls = new WeakMap<AbortSignal, { id: string; step: number }>();
@@ -424,7 +426,8 @@ export class AssistantChat {
     session.stop();
     // Stopping mid-step answers that step's calls as never run, adding
     // their answers last, so the model never hears of a proposal one of
-    // them made: it is dropped. Answers already sent stay as they were.
+    // them made: it is dropped, or once its approval comes back cancelled if
+    // it is being applied (`approve`). Answers already sent stay as they were.
     const { messages } = session.state();
     const last = messages.at(-1);
     const unheard = new Set(
@@ -433,14 +436,14 @@ export class AssistantChat {
     // The reply those answers answer: only its calls' proposals go.
     const step = messages.length - 2;
     this.#set({
-      proposals: this.#state.proposals.map((item) =>
-        item.state === 'pending' &&
-        item.step === step &&
-        item.callId !== null &&
-        unheard.has(item.callId)
-          ? { ...item, state: 'dropped' }
-          : item,
-      ),
+      proposals: this.#state.proposals.map((item) => {
+        if (item.step !== step || item.callId === null || !unheard.has(item.callId)) return item;
+        if (item.state === 'pending') return { ...item, state: 'dropped' };
+        if (item.state === 'applying' || item.state === 'merging') {
+          this.#unheard.add(item.proposal.id);
+        }
+        return item;
+      }),
     });
   }
 
@@ -488,8 +491,10 @@ export class AssistantChat {
             });
         if (applied.status === 'cancelled') {
           // Nothing was written: it waits to be approved again, unless the agent went
-          // meanwhile. The rest of the batch waits too, as Stop is out of reach behind Merge….
-          this.#update(id, { state: this.#state.phase === 'revoked' ? 'dropped' : 'pending' });
+          // meanwhile, or Stop cut its step short and the model never heard of it (#1426).
+          // The rest of the batch waits too, as Stop is out of reach behind Merge….
+          const gone = this.#state.phase === 'revoked' || this.#unheard.has(id);
+          this.#update(id, { state: gone ? 'dropped' : 'pending' });
           break;
         }
         if (applied.status === 'revoked' || (applied.status === 'refused' && !this.#live())) {
