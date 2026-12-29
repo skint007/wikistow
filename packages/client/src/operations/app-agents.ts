@@ -235,7 +235,7 @@ export async function abandonLocalEnrollment(
   const agentId = claim.agent.id;
   try {
     const adding = addingIn(ctx, agentId);
-    if (adding) return void (await takeBack(ctx, adding, { here, now }));
+    if (adding) return await takeBack(ctx, adding, { here, now });
     await rejectEnrollment(ctx, claim, now).catch(() => {});
     const made = (await listAgents(ctx)).some(
       (agent) => agent.agentId === agentId && agent.revokedAt === null,
@@ -261,15 +261,21 @@ const addingIn = (ctx: ClientContext, agentId: string) =>
  * and revoked on the server, which ends its token and grants as revoking
  * any agent does. Turned down first, as an approval still on its way is
  * then refused, or was made by the time it is revoked. Its note goes last,
- * so what fails on the way is tried again. Answers false for one the record
- * says was added after all, which stays, unless `evenAdded`: the app that
- * added it couldn't tell, and told the person it failed.
+ * so what fails on the way is tried again. `onRevoked` hears once it is
+ * gone, though that last write may still fail. One the record says was added
+ * after all stays, unless `evenAdded`: the app that added it couldn't tell,
+ * and told the person it failed.
  */
 async function takeBack(
   ctx: ClientContext,
   adding: AddingAppAgent,
-  { here, now, evenAdded = false }: { here: AddingHere; now: () => Date; evenAdded?: boolean },
-): Promise<boolean> {
+  {
+    here,
+    now,
+    evenAdded = false,
+    onRevoked,
+  }: { here: AddingHere; now: () => Date; evenAdded?: boolean; onRevoked?: () => void },
+): Promise<void> {
   const agentId = adding.agentId;
   const revokedIn = ({ shared }: ClientContext['contacts']['book']['payloads']) =>
     shared.revokedAgents.some((entry) => entry.agentId === agentId);
@@ -278,10 +284,7 @@ async function takeBack(
     await saveContacts(
       ctx,
       evenAdded
-        ? [
-            { kind: 'revoke-agent', agentId, revokedAt },
-            { kind: 'adding-app-agent', adding, evenRevoked: true },
-          ]
+        ? [{ kind: 'undo-app-agent', adding, revokedAt }]
         : [{ kind: 'revoke-adding', agentId, revokedAt }],
       {
         holds: (payloads) =>
@@ -290,15 +293,14 @@ async function takeBack(
       },
     );
   }
-  const revoked = revokedIn(ctx.contacts.book.payloads);
-  if (revoked) {
+  if (revokedIn(ctx.contacts.book.payloads)) {
     const { enrollmentId } = adding;
     await unlessOver(ctx.api.call(agentRoutes.rejectEnrollment, { params: { enrollmentId } }));
     await unlessOver(ctx.api.call(agentRoutes.revokeAgent, { params: { agentId } }));
+    onRevoked?.();
     await saveContacts(ctx, [{ kind: 'forget-adding', agentId }]);
   }
   here.forget(agentId);
-  return revoked;
 }
 
 // An enrollment decided already, or an agent never made or revoked before, is over all the same.
@@ -312,8 +314,10 @@ async function unlessOver(call: Promise<unknown>): Promise<void> {
   }
 }
 
-/** The names of those each session took back, so asking again in it still says so. */
-const takenBack = new WeakMap<ClientContext['contacts'], string[]>();
+/** Those each session took back, by agent ID, with their names: asking again in it still says so. */
+const takenBack = new WeakMap<ClientContext['contacts'], Map<string, string>>();
+/** Each session's last run, which the next waits for. */
+const removing = new WeakMap<ClientContext['contacts'], Promise<unknown>>();
 
 /**
  * At every unlock, before the other work on this person's agents
@@ -322,27 +326,44 @@ const takenBack = new WeakMap<ClientContext['contacts'], string[]>();
  * names. One being added now, in another tab or on another device, stays
  * (`AddingHere.stopped`), as does one that was added after all. What fails,
  * as offline, is left for a later unlock. Answers the names of those this
- * session took back, for the app to tell the person.
+ * session took back, for the app to tell the person. A session runs it once
+ * at a time.
  */
-export async function removeUnfinishedAgents(
+export function removeUnfinishedAgents(
   ctx: ClientContext,
   now: () => Date = () => new Date(),
   here: AddingHere = unnoted,
 ): Promise<readonly string[]> {
-  const names = takenBack.get(ctx.contacts) ?? [];
+  const before = removing.get(ctx.contacts) ?? Promise.resolve();
+  const run = before.then(() => removeNoted(ctx, now, here));
+  // One that can't be done never holds up the next.
+  removing.set(
+    ctx.contacts,
+    run.catch(() => {}),
+  );
+  return run;
+}
+
+async function removeNoted(
+  ctx: ClientContext,
+  now: () => Date,
+  here: AddingHere,
+): Promise<readonly string[]> {
+  const names = takenBack.get(ctx.contacts) ?? new Map<string, string>();
   takenBack.set(ctx.contacts, names);
-  if (ctx.agent) return names;
+  if (ctx.agent) return [];
   const { shared, private: own } = ctx.contacts.book.payloads;
   for (const adding of addingAppAgents(own)) {
     if (!(await here.stopped(adding, now()))) continue;
     const agent = shared.agents.find((each) => each.enrollment.agent.id === adding.agentId);
+    const onRevoked = () => agent && names.set(adding.agentId, agent.label.name);
     try {
-      if ((await takeBack(ctx, adding, { here, now })) && agent) names.push(agent.label.name);
+      await takeBack(ctx, adding, { here, now, onRevoked });
     } catch {
       // Still noted in the record: a later unlock tries again.
     }
   }
-  return [...names];
+  return [...names.values()];
 }
 
 /**

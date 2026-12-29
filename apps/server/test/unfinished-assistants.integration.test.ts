@@ -174,39 +174,57 @@ describe('an assistant left unfinished', () => {
     expect(adding(now)).toEqual([]);
   });
 
-  const steps: [string, RouteDef, number][] = [
-    ['its record', contactsRoutes.putContacts, 1],
-    ['turning it down', agentRoutes.rejectEnrollment, 1],
-    ['revoking it', agentRoutes.revokeAgent, 1],
-    ['the last write', contactsRoutes.putContacts, 2],
-  ];
-  it.each(steps)('is tried again at a later unlock when %s fails', async (_what, route, at) => {
+  it('is named once by runs that overlap in a session', async () => {
     const alice = await personWithVault(t);
     const phone = device();
     const { approve } = await begin(alice.ctx, phone.tab());
     await approve();
     closeSession(alice.ctx);
-    let calls = 0;
-    const offline = lyingServer(
-      await next(alice),
-      new Map([
-        [
-          route,
-          async (input, send) => {
-            if (++calls === at) throw lost;
-            return send(input);
-          },
-        ],
-      ]),
-    );
-    expect(await remove(offline.ctx, phone.tab())).toEqual([]);
-    expect(calls).toBe(at);
     const ctx = await next(alice);
-    expect(adding(ctx)).toHaveLength(1);
-    expect(await remove(ctx, phone.tab())).toEqual(['Helper']);
-    expect(adding(await next(alice))).toEqual([]);
-    expect((await listed(alice))[0]?.revokedAt).not.toBeNull();
+    const tab = phone.tab();
+    expect(await Promise.all([remove(ctx, tab), remove(ctx, tab)])).toEqual([
+      ['Helper'],
+      ['Helper'],
+    ]);
   });
+
+  // What the person hears in the session it fails in: gone from the server, it is taken back.
+  const steps: [string, RouteDef, number, string[]][] = [
+    ['its record', contactsRoutes.putContacts, 1, []],
+    ['turning it down', agentRoutes.rejectEnrollment, 1, []],
+    ['revoking it', agentRoutes.revokeAgent, 1, []],
+    ['the last write', contactsRoutes.putContacts, 2, ['Helper']],
+  ];
+  it.each(steps)(
+    'is tried again at a later unlock when %s fails',
+    async (_what, route, at, heard) => {
+      const alice = await personWithVault(t);
+      const phone = device();
+      const { approve } = await begin(alice.ctx, phone.tab());
+      await approve();
+      closeSession(alice.ctx);
+      let calls = 0;
+      const offline = lyingServer(
+        await next(alice),
+        new Map([
+          [
+            route,
+            async (input, send) => {
+              if (++calls === at) throw lost;
+              return send(input);
+            },
+          ],
+        ]),
+      );
+      expect(await remove(offline.ctx, phone.tab())).toEqual(heard);
+      expect(calls).toBe(at);
+      const ctx = await next(alice);
+      expect(adding(ctx)).toHaveLength(1);
+      expect(await remove(ctx, phone.tab())).toEqual(['Helper']);
+      expect(adding(await next(alice))).toEqual([]);
+      expect((await listed(alice))[0]?.revokedAt).not.toBeNull();
+    },
+  );
 
   it('is noted again when the write that keeps its keys may have landed, and it can’t be revoked', async () => {
     const alice = await personWithVault(t);
@@ -269,6 +287,35 @@ describe('an assistant left unfinished', () => {
     // What this session still had queued goes with its next write.
     await saveContacts(ctx);
     expect(adding(await next(alice))).toEqual([]);
+  });
+
+  it('isn’t noted again by an app that couldn’t finish it, once another tab took it back', async () => {
+    const alice = await personWithVault(t);
+    const laptop = device();
+    let writes = 0;
+    const { ctx } = lyingServer(
+      alice.ctx,
+      new Map([
+        [
+          contactsRoutes.putContacts,
+          async (input, send) => {
+            // Offline from when its keys are kept, for the write that undoes it too.
+            if (++writes === 2 || writes === 3) throw lost;
+            return send(input);
+          },
+        ],
+      ]),
+    );
+    const { approve, enrollment } = await begin(ctx, laptop.tab());
+    await approve();
+    await expect(appAgentOperations.finishLocalEnrollment(ctx, enrollment)).rejects.toBeDefined();
+    expect(writes).toBe(3);
+    expect(await remove(await next(alice), laptop.tab())).toEqual(['Helper']);
+    // Back online, what it had queued goes.
+    await saveContacts(ctx);
+    const now = await next(alice);
+    expect(adding(now)).toEqual([]);
+    expect(listAppAgents(now.contacts.book.payloads)).toEqual([]);
   });
 
   it('is no agent to keep as the person replaces their keys', async () => {
