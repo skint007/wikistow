@@ -29,13 +29,14 @@ const ME = {
   session: { createdAt: '2026-12-30T00:00:00.000Z' },
   identity: { id: '018f3f0a-0000-7000-8000-000000000002', keyVersion: 1 },
 };
+const steps = vi.hoisted(() => ({ session: async (): Promise<object> => ({}) }));
 // The person's vault, opened with any recovery key, and a session that asks no server.
 vi.mock('@wikistow/client', async (original) => {
   const client = await original<typeof import('@wikistow/client')>();
   const { vaultRoutes } = await import('@wikistow/contracts');
   return {
     ...client,
-    openSession: async () => ({}),
+    openSession: () => steps.session(),
     closeSession: () => {},
     keepWrapper: async () => {},
     replaceKeysOperations: { ...client.replaceKeysOperations, judgeUnlock: () => 'ok' },
@@ -81,6 +82,7 @@ const cleanups: (() => void)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   passphraseOutcome.settled(SAM);
+  steps.session = async () => ({});
   vaultStore.lock();
   vi.restoreAllMocks();
   await forgetKept();
@@ -160,6 +162,50 @@ it('says the new passphrase may already work, keeps that, and saves it again fro
   await expect.poll(() => vaultStore.get().status).toBe('unlocked');
   // They know which passphrase it is now.
   expect(said()).toBeNull();
+});
+
+it('goes on saying so beside what stops the next try', async () => {
+  let reads = 0;
+  const { container, submit } = await recovering({
+    read: async () => {
+      if (++reads > 1) throw lost();
+      return {};
+    },
+    write: async () => {
+      throw lost();
+    },
+  });
+  await submit();
+  await expect.poll(() => container.querySelectorAll('[role=alert]').length).toBe(1);
+  // Offline still: this one doesn't get as far as the change.
+  await submit();
+  await expect.poll(() => container.querySelectorAll('[role=alert]').length).toBe(2);
+  expect(container.textContent).toContain('it may already open your vault');
+  expect(said()).toBe('unknown');
+});
+
+it('goes to the unlock page, which says it changed, where the vault can’t open after', async () => {
+  steps.session = async () => Promise.reject(lost());
+  const { container, submit } = await recovering({ write: async () => ({ version: 2 }) });
+  await submit();
+  await expect.poll(() => container.textContent).toContain('Unlock page');
+  expect(said()).toBe('changed');
+});
+
+it('says it changed to a lock that waited for it, though the vault opened meanwhile', async () => {
+  let answer = (_: object) => {};
+  const { submit } = await recovering({
+    write: () => new Promise((resolve) => (answer = resolve)),
+  });
+  await submit();
+  await expect.poll(said).toBe('unknown');
+  // As a sign-out does.
+  const locking = vaultStore.requestLock();
+  await act(async () => {
+    answer({ version: 2 });
+    await locking;
+  });
+  expect(said()).toBe('changed');
 });
 
 it('keeps that nobody can tell from when it goes, for a page left or loaded again meanwhile', async () => {

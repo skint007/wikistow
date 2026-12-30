@@ -132,6 +132,9 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
   const askToUnlock = useAskToUnlock(vault);
   const withReauth = useReauth();
   const [error, setError] = useState<string | null>(null);
+  // A try's answer was lost, so its passphrase may open the vault: said until one lands,
+  // beside whatever stops the next (#1788).
+  const [unsure, setUnsure] = useState(false);
   const [busy, setBusy] = useState(false);
   const gone = useSyncExternalStore(
     vaultStore.subscribe,
@@ -169,7 +172,7 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
           ),
         );
         saved = true;
-        // Nothing is kept: a later change, or another account, may be here by now.
+        // No wrapper is kept: a later change, or another account, may be here by now.
         if (wiped()) return;
         // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
         await whileKeptBy(vault.accountId, () => keepChangedWrapper(changed));
@@ -179,18 +182,20 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
         if (wiped()) return closeSession(ctx);
         vaultStore.unlock(ctx, vault);
         opened = true;
-        passphraseOutcome.settled(vault.accountId);
+        // They are in, unless a lock waits for this, which then says it.
+        passphraseOutcome.seen();
         await whileKeptBy(vault.accountId, () => keepAnchor(vault.identity.public)).catch(() => {});
       });
       if (opened) await navigate({ to: '/' });
       else if (saved) await askToUnlock();
     } catch (caught) {
-      // Its answer was lost, so the new passphrase may open the vault: said here, where it can be
-      // sent again, and by the unlock page, for whoever leaves (#1788).
       const unknown = caught instanceof PassphraseUnknown;
-      // Wiped keys say the vault changed elsewhere, which it didn't.
-      if (opened || !wiped()) setError(unknown ? t('vaultRecover.unknown') : vaultMessage(caught));
-      else if (saved || unknown) await askToUnlock();
+      // Changed, though the vault didn't open after: the unlock page says so, and with what to
+      // unlock. So it does of one nobody can tell, where the keys to send it again are gone:
+      // wiped keys say the vault changed elsewhere, which it didn't.
+      if ((saved && !opened) || (unknown && wiped())) await askToUnlock();
+      else if (unknown) setUnsure(true);
+      else if (opened || !wiped()) setError(vaultMessage(caught));
     } finally {
       over();
       setBusy(false);
@@ -200,6 +205,7 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
     <AuthCard title={t('vaultRecover.newTitle')} description={t('vaultRecover.newDescription')}>
       <form onSubmit={submitData(submit)} className="grid gap-4">
         <PassphraseFields />
+        {unsure && <FormMessage>{t('vaultRecover.unknown')}</FormMessage>}
         {error && <FormMessage>{error}</FormMessage>}
         <Button type="submit" disabled={busy}>
           {busy ? t('vaultRecover.saving') : t('vaultRecover.save')}
