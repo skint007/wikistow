@@ -3,27 +3,21 @@ packages:
   - packages/*
   - examples/plugins/*
 
-# drizzle-kit loads TypeScript schema files through esbuild. Electron's
-# install script downloads the binary the desktop app's tests run.
-onlyBuiltDependencies:
-  - electron
-  - esbuild
-
 overrides:
-  '@esbuild-kit/core-utils>esbuild': 0.25.12
-  # And addons-linter pins semver 7.8.5 itself. Drop this once web-ext brings
-  # addons-linter 10.17 or newer, which asks for 7.8.6.
-  'addons-linter>semver': 7.8.6
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vitest: 5.1.2
+  'vite@8': 8.3.7
+  # The browser tests run in the Playwright 1.63 image, with its browsers.
+  playwright: 1.63.0
   # Security fixes their parents' ranges don't reach yet: remark-math's
   # micromark extension asks for KaTeX 0.16, and drizzle-kit's loader
   # (@esbuild-kit, no longer maintained) for esbuild 0.18. Both take the
   # copy the rest of the tree already has.
   'micromark-extension-math>katex': 0.18.10
-  # The browser tests run in the Playwright 1.63 image, with its browsers.
-  playwright: 1.63.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
-  'vite@8': 8.3.7
-  vitest: 5.1.2
+  '@esbuild-kit/core-utils>esbuild': 0.25.12
+  # And addons-linter pins semver 7.8.5 itself. Drop this once web-ext brings
+  # addons-linter 10.17 or newer, which asks for 7.8.6.
+  'addons-linter>semver': 7.8.6
 
 # postgres.js 3.4 (3.4.11 too) gets a session that Postgres ends wrong. It
 # stops the process when that happens mid-transaction, by writing the rollback
@@ -49,3 +43,9 @@ patchedDependencies:
 peerDependencyRules:
   allowedVersions:
     vite: '*'
+
+# drizzle-kit loads TypeScript schema files through esbuild. Electron's
+# install script downloads the binary the desktop app's tests run.
+onlyBuiltDependencies:
+  - electron
+  - esbuild

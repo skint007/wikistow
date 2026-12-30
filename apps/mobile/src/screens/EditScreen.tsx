@@ -853,7 +853,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const readAll = useCallback(
     // `settled`: work under way goes in first, as for a plugin's change
     // (#1270); `pastes`, only a long paste still being checked, as recovery
-    // reads it (#1395), not files being added, which may take minutes.
+    // (#1395), Lock and Sign out read it, not files being added, which may
+    // take minutes.
     (settled: boolean | 'pastes' = false) =>
       new Promise<Said | null>((resolve) => {
         if (!readied.current) return resolve(null);
@@ -867,7 +868,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     [post],
   );
   const readText = useCallback(
-    async (settled = false) => (await readAll(settled))?.markdown ?? null,
+    async (settled: boolean | 'pastes' = false) => (await readAll(settled))?.markdown ?? null,
     [readAll],
   );
   // What the editor's page said of a plugin's change (`revise`), by its number.
@@ -913,7 +914,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
    * what it holds may not be saved, whatever the session says.
    */
   const settle = useCallback(
-    async (hurry = false, settled = false): Promise<boolean> => {
+    async (hurry = false, settled: boolean | 'pastes' = false): Promise<boolean> => {
       const editing = session.current;
       if (!editing) return true;
       // Files being added first: their links then go in before the text is read.
@@ -1071,7 +1072,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       editorOpened(
         (registered.current = {
           settle: async () => {
-            answered.current = await settle(true);
+            // A long paste still being checked goes in first: the text read
+            // without it would count as saved, and the paste would be lost.
+            answered.current = await settle(true, 'pastes');
           },
           // A merge open is the person's choices, not saved anywhere yet.
           unsaved: () =>
