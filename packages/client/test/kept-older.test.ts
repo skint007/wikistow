@@ -33,13 +33,15 @@ it('goes on with what was noted of a page only where its new base goes on from t
   ];
   await noteOlder(store, mine, { pageId, base: second, older: [first], newer: null });
   await noteOlder(store, mine, { pageId, base: fourth, older: [third, second], newer: null });
-  expect(await readOlder(store, mine)).toEqual([
-    { pageId, base: fourth, older: [third, second, first], newer: null },
-  ]);
+  const reached = { pageId, base: fourth, older: [third, second, first], newer: null };
+  const start = { pageId, base: second, older: [first], newer: null };
+  expect(await readOlder(store, mine)).toEqual([reached, start]);
   // Of a base whose place after the last isn't known, only what is.
   await noteOlder(store, mine, { pageId, base: other, older: [before], newer: null });
   expect(await readOlder(store, mine)).toEqual([
     { pageId, base: other, older: [before], newer: null },
+    reached,
+    start,
   ]);
 });
 
@@ -71,20 +73,23 @@ it('notes the newest drafts of each page, sealed, and lets go of them with the k
   expect(await store.queue.list()).toEqual([]);
 });
 
-it('keeps a newer draft noted for as long as the change is on that base', async () => {
+it('keeps a newer draft noted of a base, which a change put on top of it goes on from', async () => {
   const store = memoryKeptStore();
   const mine = sealer();
   const pageId = newId(PageId);
   const [first, second, theirs] = drafts(3) as [RevisionId, RevisionId, RevisionId];
-  await noteOlder(store, mine, { pageId, base: second, older: [first], newer: theirs });
+  const told = { pageId, base: second, older: [first], newer: theirs };
+  await noteOlder(store, mine, told);
   // Noted again by a session that knows less.
   await noteOlder(store, mine, { pageId, base: second, older: [], newer: null });
-  expect(await readOlder(store, mine)).toEqual([
-    { pageId, base: second, older: [first], newer: theirs },
-  ]);
-  // Merged with: the change goes on from it now.
-  await noteOlder(store, mine, { pageId, base: theirs, older: [second], newer: null });
+  expect(await readOlder(store, mine)).toEqual([told]);
+  // Saved on top of theirs, which was never opened here.
+  await noteOlder(store, mine, { pageId, base: theirs, older: [], newer: null });
   expect(await readOlder(store, mine)).toEqual([
     { pageId, base: theirs, older: [second, first], newer: null },
+    told,
   ]);
+  // Nothing known of a page's base is nothing noted.
+  await noteOlder(store, mine, { pageId: newId(PageId), base: first, older: [], newer: null });
+  expect(await readOlder(store, mine)).toHaveLength(2);
 });

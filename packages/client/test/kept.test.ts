@@ -2878,24 +2878,40 @@ describe('a draft kept from before the last saves (#1844)', () => {
     expect(await on(await session(identity, store))).toBe(unknown);
   });
 
-  it('never hides a draft the server named, though neither kept nor opened here', async () => {
+  it('never hides a draft the server named while the change waited, though neither kept nor opened here', async () => {
     const { identity, store, ctx, page, save } = await keptPage();
     const mine = await save('Mine', ctx);
     const on = async (reading: ClientContext, base = mine) =>
       (await keptOperations.keptPageInfoOn(reading, page.pageId, base)).heads.draftHead;
-    // Named as the page was loaded, then saved over from here: no news.
-    ctx.keptContent?.served(page, mine);
-    const next = await save('Mine too', ctx);
-    await ctx.keptContent?.noteBase(page, next, ctx.revisions);
-    expect(await on(ctx, next)).toBe(next);
-    expect(await on(await session(identity, store), next)).toBe(next);
+    await ctx.keptContent?.noteBase(page, mine, ctx.revisions, mine);
+    expect(await on(ctx)).toBe(mine);
     // Two of theirs, so nothing here links the last to that base.
     await save('Theirs', null);
-    const theirs = await save('Theirs again', ctx);
-    ctx.keptContent?.served(page, theirs);
-    expect(await on(ctx, next)).toBe(theirs);
-    await ctx.keptContent?.noteBase(page, next, ctx.revisions);
-    expect(await on(await session(identity, store), next)).toBe(theirs);
+    const theirs = await save('Theirs again', null);
+    await ctx.keptContent?.noteBase(page, mine, ctx.revisions, theirs);
+    // A slower answer, asked for before theirs, takes nothing back.
+    await ctx.keptContent?.noteBase(page, mine, ctx.revisions, mine);
+    for (const reading of [ctx, await session(identity, store)]) {
+      expect(await on(reading)).toBe(theirs);
+    }
+    // Saved on top of theirs: what was kept, and that change's old base, are older.
+    await ctx.keptContent?.noteBase(page, theirs, ctx.revisions);
+    for (const reading of [ctx, await session(identity, store)]) {
+      expect(await on(reading, theirs)).toBe(theirs);
+    }
+  });
+
+  it('is the page’s draft where the device kept what others saved, of which it opened only the last', async () => {
+    const { identity, store, ctx, page, save, keep } = await keptPage();
+    await save('Theirs', null);
+    await save('Theirs again', null);
+    const last = await save('Theirs once more', ctx);
+    await keep();
+    await ctx.keptContent?.noteBase(page, last, ctx.revisions);
+    for (const reading of [ctx, await session(identity, store)]) {
+      const { heads } = await keptOperations.keptPageInfoOn(reading, page.pageId, last);
+      expect(heads.draftHead).toBe(last);
+    }
   });
 
   it('stays the page’s draft where nothing says that the change goes on from it', async () => {

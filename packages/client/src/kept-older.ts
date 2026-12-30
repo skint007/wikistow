@@ -1,10 +1,11 @@
 // Where the base of a change waiting on this device stands among its page's
-// drafts (#1844): those it goes on from, and one known to be newer: one sealed item beside the queue of changes made offline, as the
-// pages opened lately are (`kept-recent.ts`). What's kept of a page may be
-// from before its last saves, as the keeper follows them a little later. The
-// revision cache tells such a draft from someone else's newer one, but is
-// gone once the app loads again, and another window has its own. The server
-// takes each draft on top of the one before, so what is noted stays true.
+// drafts (#1844): those it goes on from, and one known to be saved since. One
+// sealed item beside the queue of changes made offline, as the pages opened
+// lately are (`kept-recent.ts`). What's kept of a page may be from before its
+// last saves, as the keeper follows them a little later. The revision cache
+// tells such a draft from someone else's newer one, but is gone once the app
+// loads again, and another window has its own. The server takes each draft on
+// top of the one before, so what is noted stays true.
 // The queue never reads it, and signing out deletes it with the rest.
 // Everything that writes here holds `queueExclusive`.
 import { PageId, RevisionId } from '@wikistow/contracts';
@@ -16,8 +17,8 @@ import type { KeptSealer, KeptStore } from './kept-store.ts';
 /** What the item's name starts with, as no other item's in the queue does. */
 const OLDER = 'o';
 
-/** How many pages are noted, the latest first, and how many drafts of each. */
-const MAX_PAGES = 50;
+/** How many bases are noted, the latest first, and how many drafts of each. */
+const MAX_NOTES = 50;
 export const MAX_OLDER = 64;
 
 const OlderDrafts = z.object({
@@ -26,12 +27,12 @@ const OlderDrafts = z.object({
   base: RevisionId,
   /** Those it goes on from, the newest first. */
   older: z.array(RevisionId),
-  /** One someone else saved since, as the server named it or it was opened here, if any. */
+  /** One saved since, on top of it, if any is known. */
   newer: RevisionId.nullable(),
 });
 export type OlderDrafts = z.infer<typeof OlderDrafts>;
 
-const Noted = z.object({ pages: z.array(OlderDrafts) });
+const Noted = z.object({ drafts: z.array(OlderDrafts) });
 
 type Queue = Pick<KeptStore, 'queue'>;
 
@@ -44,29 +45,35 @@ export async function readOlder(store: Queue, sealer: KeptSealer): Promise<Older
   const plaintext = sealed && sealer.open(name, sealed);
   if (!plaintext) return [];
   try {
-    return Noted.parse(JSON.parse(decodeUtf8(plaintext, 'older drafts'))).pages;
+    return Noted.parse(JSON.parse(decodeUtf8(plaintext, 'older drafts'))).drafts;
   } catch {
     return [];
   }
 }
 
-/** Note `note` in place of what was noted of its page, which it goes on with where it reaches that base. */
+/**
+ * Note `note` beside what was noted of its base before, and of the page's
+ * earlier bases, where this one goes on from them: all they go on from is
+ * older than it too. Nothing where there is nothing to say.
+ */
 export async function noteOlder(store: Queue, sealer: KeptSealer, note: OlderDrafts) {
-  const pages = await readOlder(store, sealer);
-  const before = pages.find(({ pageId }) => pageId === note.pageId);
-  const reached = before && (before.base === note.base || note.older.includes(before.base));
-  const all = [...new Set([...note.older, ...(reached ? before.older : [])])];
-  const older = all.slice(0, MAX_OLDER);
-  const same = before?.base === note.base ? before : null;
-  const news = [note.newer, same?.newer].find((draft) => draft && !all.includes(draft));
-  const newer = news ?? null;
+  const { pageId, base } = note;
+  const noted = await readOlder(store, sealer);
+  const same = noted.find((each) => each.pageId === pageId && each.base === base);
+  const all = new Set([...note.older, ...(same?.older ?? [])]);
+  for (const before of noted) {
+    if (before === same || before.pageId !== pageId) continue;
+    if (!all.has(before.base) && before.newer !== base) continue;
+    for (const draft of [before.base, ...before.older]) all.add(draft);
+  }
+  const older = [...all].slice(0, MAX_OLDER);
+  const newer = same?.newer ?? note.newer;
+  if (older.length === 0 && !newer) return;
   if (same && same.newer === newer && same.older.join() === older.join()) return;
-  const next = [
-    { ...note, older, newer },
-    ...pages.filter(({ pageId }) => pageId !== note.pageId),
-  ].slice(0, MAX_PAGES);
+  const others = noted.filter((each) => each !== same);
+  const drafts = [{ pageId, base, older, newer }, ...others].slice(0, MAX_NOTES);
   const name = olderName(sealer);
-  await store.queue.write(name, sealer.seal(name, utf8(JSON.stringify({ pages: next }))));
+  await store.queue.write(name, sealer.seal(name, utf8(JSON.stringify({ drafts }))));
 }
 
 /**

@@ -777,8 +777,6 @@ export class KeptContent {
   // Blobs the reader downloaded that no kept version names yet, for the
   // keeper to keep, so they aren't downloaded twice. Memory only.
   #recent = new Map<string, Uint8Array>();
-  // The draft of each page as the server named it last, in this session.
-  readonly #served = new Map<PageId, RevisionId>();
   #recentBytes = 0;
   // Whether the index, or a space it names, couldn't be read when last tried,
   // so what's in memory may lack what the store still keeps.
@@ -929,33 +927,33 @@ export class KeptContent {
   }
 
   /**
-   * The server named `head` as the draft of `page` now, for `noteBase` and
-   * `headOn`: what's kept may not follow before the app goes offline.
-   */
-  served(page: PageRef, head: RevisionId | null): void {
-    if (head) this.#served.set(page.pageId, head);
-  }
-
-  /**
    * Note where `base`, which a change of `page` waiting here is on, stands
-   * among the page's drafts, as far as this session knows (`headOn`, #1844):
-   * those it goes on from, and one someone else saved since.
+   * among the page's drafts (`headOn`, #1844): those it goes on from, and one
+   * saved since, as far as this session knows, or `named`, the head the
+   * server answered when asked while the change waited. Its base was a draft
+   * on the server by then, so any other head was saved after it. An answer
+   * asked for before says nothing: it may be the older one.
    */
-  async noteBase(page: PageRef, base: RevisionId, revisions: RevisionCache): Promise<void> {
+  async noteBase(
+    page: PageRef,
+    base: RevisionId,
+    revisions: RevisionCache,
+    named: RevisionId | null = null,
+  ): Promise<void> {
     const older = revisions.olderDrafts(page, base, MAX_OLDER);
-    const newer = this.#newerThan(page, base, older, [], revisions);
-    if ((older.length === 0 && !newer) || this.#closed) return;
-    const note = { pageId: page.pageId, base, older, newer };
+    const newest = named && named !== base ? named : revisions.newestDraft(page, base);
+    const newer = newest === base ? null : newest;
+    if (this.#closed) return;
     await this.store.queueExclusive(async () => {
-      if (!this.#closed) await noteOlder(this.store, this.#sealer, note);
+      if (this.#closed) return;
+      await noteOlder(this.store, this.#sealer, { pageId: page.pageId, base, older, newer });
     });
   }
 
   /**
    * The draft of `page` for a change waiting here on `base`, where `draft` is
-   * the one kept: `base`, if all that is known are drafts it goes on from,
-   * kept or named before it was saved. Else the one that isn't known to be
-   * older, as someone else may have saved it since: the draft view tells it.
+   * the one kept: `base`, if that is all, or `draft` is known to be older.
+   * Else one saved since, or that may be: the draft view tells it.
    */
   async headOn(
     page: PageRef,
@@ -966,25 +964,9 @@ export class KeptContent {
     const notes = await readOlder(this.store, this.#sealer).catch(() => []);
     const noted = notes.find((each) => each.pageId === page.pageId && each.base === base);
     const older = [...revisions.olderDrafts(page, base, MAX_OLDER), ...(noted?.older ?? [])];
-    const known = [draft, ...(noted?.newer ? [noted.newer] : [])];
-    return this.#newerThan(page, base, older, known, revisions) ?? base;
-  }
-
-  // The first of `known`, the head the server named last, and `base`, each
-  // followed as far as this session knows, that is neither `base` nor `older`.
-  #newerThan(
-    page: PageRef,
-    base: RevisionId,
-    older: readonly RevisionId[],
-    known: readonly RevisionId[],
-    revisions: RevisionCache,
-  ): RevisionId | null {
-    const served = this.#served.get(page.pageId);
-    return (
-      [...known, ...(served ? [served] : []), base]
-        .map((draft) => revisions.newestDraft(page, draft))
-        .find((draft) => draft !== base && !older.includes(draft)) ?? null
-    );
+    // Each followed as far as this session knows.
+    const known = [draft, noted?.newer ?? base, base].map((at) => revisions.newestDraft(page, at));
+    return known.find((at) => at !== base && !older.includes(at)) ?? base;
   }
 
   /**
@@ -1752,7 +1734,7 @@ const headsWith = (heads: Heads, draftHead: RevisionId | null): Heads =>
  * `keptPageInfo` for a page with a change waiting here on `basedOn`: a draft
  * kept from before that base is no news to the change, so the page's draft is
  * the base then (#1844). One someone else saved since, or that may be, stays,
- * whether it is kept or the server only named it (`KeptContent.headOn`).
+ * whether it is kept or the server only named it (`KeptContent.noteBase`).
  */
 export async function keptPageInfoOn(
   ctx: ClientContext,

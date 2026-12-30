@@ -220,10 +220,13 @@ export async function loadPageInfo(ctx: ClientContext, pageId: PageId) {
     async () => {
       // With whether a discard left the draft as the publication, for the page to say (#945).
       const info = await pageOperations.loadPage(ctx, pageId, { restored: true });
-      const page = { spaceId: info.spaceId, pageId };
-      ctx.keptContent?.served(page, info.heads.draftHead);
-      // Offline next, and loaded again, what someone else saved is still told (#1844).
-      if (basedOn) void ctx.keptContent?.noteBase(page, basedOn, ctx.revisions).catch(() => {});
+      // Asked for as a change waits here: offline next, what someone else saved since is still told (#1844).
+      if (basedOn) {
+        const page = { spaceId: info.spaceId, pageId };
+        void ctx.keptContent
+          ?.noteBase(page, basedOn, ctx.revisions, info.heads.draftHead)
+          .catch(() => {});
+      }
       return info;
     },
     () =>
