@@ -966,7 +966,7 @@ export class DraftSession {
     if (!head || this.#known.has(head) || this.#saving) return;
     // Offline, what the device kept from before this app's last saves (#1844).
     this.#older = this.#ports.isOlder?.(head, this.#base) ? head : null;
-    if (this.#older) return;
+    if (this.#older) return void this.#judgeOlder(head, noticed);
     // Being opened, or to be once it can: `#take` says what it is.
     if (head === this.#taking || (head === this.#toTake?.revisionId && this.#waitsToTake())) return;
     if (this.#queued.has(head) && this.#ports.queueHolds) {
@@ -1011,15 +1011,13 @@ export class DraftSession {
   queueChanged() {
     const head = this.#lastHead;
     if (!head || this.#known.has(head)) return;
-    if (this.#queued.has(head)) return this.noticeHead(head);
-    if (this.#older !== head) return;
-    this.noticeHead(head);
-    if (this.#older === head) void this.#judgeOlder(head, this.#noticed);
+    if (this.#queued.has(head) || this.#older === head) this.noticeHead(head);
   }
 
   // `head`, an older draft than the one the page's change is on, still stands
   // for a newer one once that change came back refused for it, as another tab
-  // that sent it knows and this one may not.
+  // that sent it knows and this one may not. Looked at each time the head is
+  // noticed, as typing or a save on its way leaves an answer for the next.
   async #judgeOlder(head: RevisionId, noticed: number) {
     const epoch = this.#ports.epoch();
     const entry = await this.#ports.entryNow?.().catch(() => null);

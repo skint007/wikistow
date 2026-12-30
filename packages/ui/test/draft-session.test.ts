@@ -404,6 +404,44 @@ describe('a draft session', () => {
       });
     }
 
+    for (const meanwhile of ['typed on', 'saving'] as const) {
+      it(`is told once its change came back refused to another tab, ${meanwhile} as that was looked at (#1844)`, async () => {
+        const answers: (() => void)[] = [];
+        let release = () => {};
+        const s = session(opened(), async (input) => {
+          await new Promise<void>((resolve) => (release = resolve));
+          return input.payload;
+        });
+        const kept = RevisionId.parse('r-kept');
+        s.ports.isOlder = () => true;
+        s.ports.entryNow = () =>
+          new Promise((resolve) =>
+            answers.push(() => resolve({ failure: { kind: 'conflict' } } as never)),
+          );
+        // As the draft view does: the head is noticed again as the status changes.
+        let { status } = s.draft.snapshot();
+        s.draft.subscribe(() => {
+          if (s.draft.snapshot().status === status) return;
+          ({ status } = s.draft.snapshot());
+          queueMicrotask(() => s.draft.noticeHead(kept));
+        });
+        s.draft.open();
+        s.draft.noticeHead(kept);
+        if (meanwhile === 'saving') type(s, 'Mine.');
+        const flushed = meanwhile === 'saving' ? s.draft.flush() : null;
+        s.draft.queueChanged();
+        if (meanwhile === 'typed on') type(s, 'Mine.');
+        await vi.waitFor(() => expect(answers.length).toBeGreaterThan(0));
+        for (const answer of answers.splice(0)) answer();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        release();
+        await flushed;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        for (const answer of answers.splice(0)) answer();
+        await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      });
+    }
+
     it('is not a try the queue recorded while it holds it, and is a conflict once it doesn’t (#1155)', async () => {
       const s = session();
       const recorded = RevisionId.parse('r-queued');
