@@ -2249,7 +2249,12 @@ describe('after replacing keys (section 4.6)', () => {
       const { queue } = d.before.keptContent!;
       const change = await queue.entry(a.pageId);
       if (change?.kind !== 'page') throw new Error('expected the change');
-      await queue.publish({ page, title: 'Mine', draftHead: null, version: change.version });
+      await queue.publish({
+        page,
+        title: 'Mine',
+        draftHead: a.draft.revisionId,
+        version: change.version,
+      });
       expect(await d.unlock(0)).toBe(true);
       const after = await keepAll(d);
       expect((await after.queue.entries()).map((entry) => entry.kind).sort()).toEqual([
