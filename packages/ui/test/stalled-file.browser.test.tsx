@@ -1,6 +1,7 @@
-// A file of the keeper's or the queue's that stops moving, or whose vault
-// locks, is given up, so the tab's turn at keeping pages or sending changes
-// goes back (#1700).
+// A file of the keeper's or the queue's that stops moving, or a change of the
+// queue's that is never answered (#1747), is given up, as either is once the
+// vault locks, so the tab's turn at keeping pages or sending changes goes back
+// (#1700).
 import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { ANSWER_WAIT_HEADER, pageRoutes } from '@wikistow/contracts';
@@ -25,7 +26,25 @@ const upload = (to = turnApi) =>
     new Uint8Array(3),
     pageRoutes.BlobUploadResult,
   );
+const save = (from = turnApi) =>
+  from.call(pageRoutes.saveDraft, { params: { pageId: 'seed' }, body: {} } as never);
 const MINUTE = 60_000;
+
+/** `fetch` for a server that never answers; `asked` counts the requests, `givenUp` those ended. */
+function silentServer() {
+  const seen = { asked: 0, givenUp: 0 };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(
+    (_input, init) =>
+      new Promise((_resolve, reject) => {
+        seen.asked += 1;
+        init?.signal?.addEventListener('abort', () => {
+          seen.givenUp += 1;
+          reject(init.signal?.reason);
+        });
+      }),
+  );
+  return seen;
+}
 
 /** A server that sends a file's headers, then a part each time `more` is called. */
 function slowServer() {
@@ -179,6 +198,42 @@ it('gives up files on their way as the vault locks, and stays online', async () 
   sent[1]!.answers(201, { hash: 'a'.repeat(43), size: 3 });
   await next.catch(() => {});
   expect(sent[1]!.aborted).toBe(false);
+});
+
+it('gives up a change of the queue’s that is never answered, after a long wait, and stays online (#1747)', async () => {
+  vi.useFakeTimers();
+  const seen = silentServer();
+  const change = save().catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(5 * MINUTE - 1_000);
+  expect(seen).toEqual({ asked: 1, givenUp: 0 });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(seen).toEqual({ asked: 1, givenUp: 1 });
+  // As an answer lost, which the queue takes up under the IDs it recorded.
+  expect(await change).toBeInstanceOf(ApiError);
+  expect(await change).toMatchObject(given);
+  expect(connection.get().online).toBe(true);
+});
+
+it('gives up a change of the queue’s as the vault locks, and stays online (#1747)', async () => {
+  const seen = silentServer();
+  const change = save().catch((e: unknown) => e);
+  await vi.waitFor(() => expect(seen.asked).toBe(1));
+  vaultStore.lock();
+  await vi.waitFor(() => expect(seen.givenUp).toBe(1));
+  expect(await change).toMatchObject(given);
+  expect(connection.get().online).toBe(true);
+});
+
+it('keeps a save a person made waiting for its answer, however long, and as the vault locks (#1747)', async () => {
+  vi.useFakeTimers();
+  const seen = silentServer();
+  const saved = save(api).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(60 * MINUTE);
+  vaultStore.lock();
+  expect(seen).toEqual({ asked: 1, givenUp: 0 });
+  // Offline gives it up, as ever.
+  connection.lost();
+  expect(await saved).toMatchObject(given);
 });
 
 it('gives up nothing a person asked for, however long it is held back, nor as the vault locks', async () => {

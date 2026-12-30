@@ -9,6 +9,7 @@ import {
   type KeptLive,
   type PageId,
   type PagePayload,
+  type QueuedPage,
   type Region,
   type RevisionId,
 } from '@wikistow/client';
@@ -83,7 +84,14 @@ export function useDraftSession({
       at: queued?.at ?? null,
     });
     const session = new DraftSession(
-      { base, payload, region, theirs: queued?.theirs ?? null, live: queued?.live ?? null },
+      {
+        base,
+        payload,
+        region,
+        theirs: queued?.theirs ?? null,
+        live: queued?.live ?? null,
+        picks: queued?.picks ?? {},
+      },
       appPorts(ctx, page, queryClient, drafts, editorSaved),
       surface,
     );
@@ -195,6 +203,8 @@ export type Queued = {
   at: number;
   theirs: RevisionId | null;
   sending: RevisionId | null;
+  /** The pages picked for its links, by key, which no saved table holds yet (`QueuedPage.picks`). */
+  picks: QueuedPage['picks'];
   /** Made from a live session's document: its base's text, which Merge… starts from. */
   live?: KeptLive | null;
 };

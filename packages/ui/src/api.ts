@@ -15,6 +15,7 @@ import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, sendWatched, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { changeKeptMe, keptMe, meKeeper } from './data/kept-store';
+import { overHttp2 } from './data/over-http2';
 import { desktop } from './desktop';
 import { signedInAs } from './vault/account-switch';
 import { vaultStore } from './vault/store';
@@ -25,15 +26,18 @@ import { vaultStore } from './vault/store';
 // or more, and one that sent its headers can stall too. A large answer on a
 // slow link takes as long as it needs while its parts keep coming. The reads
 // before the vault opens, and the probe, wait less. Writes, and downloads of
-// attachments, keep no deadline here, but for those below.
+// attachments, keep no deadline here, but for those below. Over HTTP/1.1 a
+// read waits on while files come (`heldBack`).
 const READ_MS = 10_000;
 // A file of the keeper's or of the queue's (`turnApi`) holds the tab's turn at
 // keeping pages or at sending changes, so one that stops moving is given up
 // (#1700), however long it takes while it moves. An upload waits longer: its
 // last bytes may still be in the system's buffers, or a proxy's, which tells
-// the browser nothing.
+// the browser nothing. So does any other change the queue sends (#1747), whose
+// answer is all that tells of it: the largest, a page of `MAX_PAYLOAD_BYTES`,
+// is sent well within this at a few KB a second.
 const DOWNLOAD_MS = 60_000;
-const UPLOAD_MS = 5 * 60_000;
+const WRITE_MS = 5 * 60_000;
 const BEFORE_VAULT_MS = 5_000;
 const BEFORE_VAULT = new Set<string>([
   accountRoutes.me.path,
@@ -72,23 +76,47 @@ connection.subscribe(() => {
   writes.clear();
 });
 
-// The files of `turnApi` on their way, given up as the vault locks, or another
-// session takes the open one's place, as when the person's keys are replaced.
-let files = new AbortController();
+// The files and changes of `turnApi` on their way, given up as the vault locks,
+// or another session takes the open one's place, as when the person's keys are
+// replaced.
+let turns = new AbortController();
 let session: unknown = null;
 vaultStore.subscribe(() => {
   const vault = vaultStore.get();
   const before = session;
   session = vault.status === 'unlocked' ? vault.ctx : null;
   if (session !== null && session === before) return;
-  files.abort(new DOMException('The vault locked', 'AbortError'));
-  files = new AbortController();
+  turns.abort(new DOMException('The vault locked', 'AbortError'));
+  turns = new AbortController();
 });
+
+// Reads waiting for their headers, each starting its wait again as a part of
+// a file comes: over HTTP/1.1 a browser has six connections to a server, and
+// a page's images may hold them all, but it doesn't say that it holds a read
+// back meanwhile (#1750). Files that come say the server answers, and once
+// they stop, a read waits no longer than ever.
+const heldBack = new Set<() => void>();
+const besideFiles: NonNullable<Wait['send']> = (url, init, moved) => {
+  heldBack.add(moved);
+  return fetch(url, init).finally(() => heldBack.delete(moved));
+};
+
+/**
+ * Whether the browser may hold a read back until a file ends: not over HTTP/2,
+ * nor in the desktop app, whose main process sends each at once, and gives a
+ * read up a moment after its wait. Only while the vault is open, as an unlock
+ * goes on from what's kept rather than wait for the files of the page left
+ * open before, and online, as whoever asks for a check of the server waits for
+ * that alone.
+ */
+const holdsBack = () =>
+  !desktop && vaultStore.get().status === 'unlocked' && connection.get().online && !overHttp2();
 
 /**
  * `fetch`, giving up on a read with no answer in time, and on a write once
  * offline. `told` hears whether the server answered (`fetchWithin`). With
- * `turn`, it gives up a file that stops moving, or whose vault locks, too.
+ * `turn`, it gives up a file that stops moving, a write not answered in a long
+ * while, and either once the vault locks, too.
  */
 async function withDeadline(
   url: string,
@@ -100,26 +128,28 @@ async function withDeadline(
   const reading = reads(path, init);
   // Bytes, as only a file's upload sends (`ApiClient.upload`).
   const uploading = turn && init.body instanceof Uint8Array;
-  const file = uploading || (turn && path.startsWith(BLOBS));
+  const blob = path.startsWith(BLOBS);
+  // What holds the turn for as long as it takes: a file, or a change sent.
+  const holding = turn && (blob || !reading);
   // The desktop app takes an upload whole and sends it on itself, so its page
   // can't tell whether one moves.
   const watching = uploading && !desktop;
   const ms = !reading
-    ? watching
-      ? UPLOAD_MS
+    ? turn && (watching || !uploading)
+      ? WRITE_MS
       : null
     : BEFORE_VAULT.has(path) || path.startsWith(BEFORE_VAULT_PREFIX)
       ? BEFORE_VAULT_MS
-      : path.startsWith(BLOBS)
-        ? file
+      : blob
+        ? holding
           ? DOWNLOAD_MS
           : null
         : READ_MS;
   // The desktop app sends the request on itself, and isn't told when a page
   // gives one up: this says how long the page waits.
   let sent = init;
-  if (file) {
-    const { signal } = files;
+  if (holding) {
+    const { signal } = turns;
     sent = { ...init, signal: init.signal ? AbortSignal.any([init.signal, signal]) : signal };
   }
   if (reading && ms !== null) {
@@ -133,10 +163,15 @@ async function withDeadline(
   return fetchWithin(url, sent, {
     ms,
     stop,
-    // Other requests may well be answered: a file alone doesn't take the app offline.
-    quiet: file,
+    // Other requests may well be answered: one of these alone doesn't take the app offline.
+    quiet: holding,
     ...(watching && { send: sendWatched }),
+    ...(reading && !blob && holdsBack() && { send: besideFiles }),
     ...told,
+    progressed: () => {
+      told.progressed?.();
+      if (blob) for (const again of heldBack) again();
+    },
     settled: () => writes.delete(stop),
   });
 }
@@ -238,9 +273,12 @@ export const api = createApiClient({ fetch: inMeTurn(connected) });
 /**
  * The same, for work that holds a turn the browser's other tabs wait for, as
  * the keeper and the queue's sending do: a file that stops moving is given
- * up, and so is any as the vault locks (#1700). Not for what a person asked
- * for, which goes on as long as it takes, and may be held back a while, as a
- * page's many images are by a browser with six connections to a server.
+ * up, and so is a change never answered (#1747), and any of either as the vault
+ * locks (#1700). A change given up may have landed: the queue takes it for one
+ * whose answer was lost, and sends it again under the IDs it recorded. Not for
+ * what a person asked for, which goes on as long as it takes, and may be held
+ * back a while, as a page's many images are by a browser with six connections
+ * to a server.
  */
 export const turnApi = createApiClient({
   fetch: inMeTurn((url, init) => connected(url, init, true)),

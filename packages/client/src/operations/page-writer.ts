@@ -137,6 +137,8 @@ export type DraftWriter = {
     liveInDoubt?: boolean;
     /** Kept stopped as a conflict, sent only once the person merges it. */
     stopped?: boolean;
+    /** The pages picked for its links that no saved table holds yet, kept beside it. */
+    linkChoices?: ReadonlyMap<string, PageId>;
   }): Promise<number>;
   /**
    * A file for the draft, as `PageWriter.attach` takes it; to the server at
@@ -180,7 +182,8 @@ export type DraftWriter = {
   /**
    * The page's draft change waiting on this device as it is now, for a
    * merge with another window's (ADR 0013, decision 2): its version, the
-   * draft it stands for (as `waitingHead`), and its payload. Null if it has none.
+   * draft it stands for (as `waitingHead`), its payload, and the pages picked
+   * for its links. Null if it has none.
    */
   waitingChange(): Promise<WaitingChange | null>;
   /**
@@ -200,6 +203,8 @@ export type WaitingChange = {
   at: number;
   head: RevisionId | null;
   payload: PagePayload;
+  /** The pages picked for its links, by key (`QueuedPage.picks`). */
+  picks: QueuedPage['picks'];
   /** Made from a live session's document: what is kept beside it. */
   live?: KeptLive | null;
 };
@@ -602,7 +607,7 @@ export function createPageWriter({
             return asTyped(input);
           }
         },
-        async keep({ basedOn, region, payload, live, liveInDoubt, stopped }) {
+        async keep({ basedOn, region, payload, live, liveInDoubt, stopped, linkChoices }) {
           if (!queue) throw new Error('This device keeps no changes');
           // As any save into it: one another tab or window saved into since is theirs (`stale-head`).
           const version = await queue.saveDraft({
@@ -615,6 +620,7 @@ export function createPageWriter({
             live,
             ...(liveInDoubt !== undefined && { liveInDoubt }),
             ...(stopped !== undefined && { stopped }),
+            ...(linkChoices && { linkChoices }),
           });
           await savedAs(version);
           return version;
@@ -658,8 +664,8 @@ export function createPageWriter({
           const entry = await queue?.entry(page.pageId);
           if (entry?.kind !== 'page') return null;
           const head = entry.basedOn ?? entry.newPage?.revisionId ?? null;
-          const { version, at, payload, live = null } = entry;
-          return { version, at, head, payload, live };
+          const { version, at, payload, picks, live = null } = entry;
+          return { version, at, head, payload, picks, live };
         },
         mergedWith(version, at) {
           show(version, at);

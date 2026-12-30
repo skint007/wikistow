@@ -31,7 +31,7 @@ import { errorMessage } from '../errors';
 import { i18n, useT } from '../i18n';
 import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { vaultMessage } from '../vault/messages';
-import { tellKeysReplaced } from '../data/kept-store';
+import { tellKeysReplaced, whileKeptBy } from '../data/kept-store';
 import { keepAnchor, keepChangedWrapper, keepSentRotation, startSession } from '../vault/open';
 import { passphraseOutcome } from '../vault/passphrase-outcome';
 import { forgetKeptUnlock, PLAIN, useVault, vaultStore, zeroVault } from '../vault/store';
@@ -513,6 +513,7 @@ async function sendAndFinish(
   queryClient: ReturnType<typeof useQueryClient>,
 ): Promise<Outcome> {
   const { prepared, epoch, password } = held;
+  const { accountId } = prepared.vault;
   // Kept until a definite answer, so a reload meanwhile knows the
   // statement as this device's own (#764).
   await keepSentRotation(replaceKeys.rotationHash(prepared.request.rotation)).catch(() => {});
@@ -559,26 +560,28 @@ async function sendAndFinish(
   }
   // It landed: the device keeps what follows from it, while the same
   // account is signed in here, even if the vault locked meanwhile.
-  landedFor = prepared.vault.accountId;
+  landedFor = accountId;
   try {
     // The old vault key opens nothing served now: a remembered unlock goes,
     // whoever is signed in, so nothing reopens the old vault on its own.
     await forgetKeptUnlock();
     // Asked afresh: another tab may have signed in as someone else meanwhile.
     const me = await api.call(accountRoutes.me).catch(() => null);
-    if (me?.account.id === prepared.vault.accountId) {
-      await keepAnchor(prepared.vault.identity.public);
-      await keepSentRotation(null).catch(() => {});
+    // They may yet, between any two of these: each is kept only over what is
+    // this account's (#1737).
+    if (me?.account.id === accountId) {
+      await whileKeptBy(accountId, () => keepAnchor(prepared.vault.identity.public));
+      await whileKeptBy(accountId, () => keepSentRotation(null)).catch(() => {});
       // The new vault as served, kept for unlocking offline if it is this
       // rotation's, at the version served. Without an answer, the next
       // online unlock keeps it.
       const served = await api.call(vaultRoutes.getVault).catch(() => null);
       if (served && sameKeyring(served.wrapper, prepared.request.wrapper)) {
-        await keepChangedWrapper(served);
+        await whileKeptBy(accountId, () => keepChangedWrapper(served));
       }
     }
     // An earlier passphrase change says nothing of the new vault (#1323).
-    passphraseOutcome.settled(prepared.vault.accountId);
+    passphraseOutcome.settled(accountId);
     // The browser's other tabs hold the old keys: they lock, now the anchor moved.
     tellKeysReplaced();
     if (vaultStore.epoch() !== epoch) throw new LockedMeanwhile();
@@ -595,7 +598,7 @@ async function sendAndFinish(
     // Only now, so a panel opened again meanwhile waited for this send.
     if (pending === held) pending = null;
   } catch {
-    passphraseOutcome.settled(prepared.vault.accountId);
+    passphraseOutcome.settled(accountId);
     // The browser's other tabs hold the old keys whatever failed here.
     tellKeysReplaced();
     // The old keys open nothing the server takes now: this tab locks too.

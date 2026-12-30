@@ -249,6 +249,24 @@ describe('merging a pending change into a newer record (section 8.6)', () => {
     ).toHaveLength(2);
   });
 
+  it('gives an agent approved again the name and shares chosen last (#1816)', () => {
+    const extra = generateIdentity({ kind: 'agent', installationId, ownerId: owner.public.id });
+    const first = ownAgent(extra, 'Desktop');
+    const once = applyContactsChange(newer, { kind: 'enroll', agent: first });
+    const named = { ...first, label: { ...first.label, name: 'Tablet' }, shares: [] };
+    const again = applyContactsChange(once, { kind: 'enroll', agent: named });
+    expect(again.shared.agents).toEqual([...newer.shared.agents, named]);
+    const agentId = extra.public.id;
+    const revoke = { kind: 'revoke-agent' as const, agentId, revokedAt: verifiedAt };
+    // One that may never have been recorded: revoked only where it is listed.
+    expect(applyContactsChange(newer, { ...revoke, ifListed: true })).toBe(newer);
+    const revokedNow = applyContactsChange(once, { ...revoke, ifListed: true });
+    expect(revokedNow.shared.revokedAgents.map((r) => r.agentId)).toContain(agentId);
+    expect(() => applyContactsChange(revokedNow, { kind: 'enroll', agent: named })).toThrow(
+      conflictCode,
+    );
+  });
+
   it('replaces a confirmed key and its label', () => {
     const pinned = applyContactsChange(newer, { kind: 'pin', pin, label: friendLabel });
     const rotated = generateIdentity({ id: friend.public.id, kind: 'human', keyVersion: 2 });

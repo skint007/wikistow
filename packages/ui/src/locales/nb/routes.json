@@ -134,7 +134,8 @@
     "newTitle": "Velg en ny passordfrase",
     "newDescription": "Ikke kontopassordet ditt: Det blir spurt etter for å sikre at de to er forskjellige. Gjenopprettingsnøkkelen din virker fortsatt også. Når du lagrer, logges du av de andre enhetene dine.",
     "saving": "Lagrer…",
-    "save": "Lagre passordfrase"
+    "save": "Lagre passordfrase",
+    "unknown": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Bli på denne siden, og lagre den på nytt når du er på nett igjen. Hvis du går herfra, prøv den nye passordfrasen først: Den åpner kanskje hvelvet ditt allerede."
   },
   "vaultUnlock": {
     "title": "Lås opp hvelvet ditt",

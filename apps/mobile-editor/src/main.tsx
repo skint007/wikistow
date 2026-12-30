@@ -17,7 +17,9 @@ import '@wikistow/ui/styles.css';
 import './keyboard.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { beforeRead } from './before-read';
 import {
   imageUrl,
   listen,
@@ -66,6 +68,26 @@ import { PluginsContext } from '@/plugins/runtime';
 import { editorPlugins, useEditorToolbar } from './plugins/editor-plugins';
 import { MergeOnly, type MergeOnlyMessage } from './merge-only';
 import { SentIndex } from './sent-index';
+
+/**
+ * Take the focus from the field that has it, which says its edit as it
+ * loses it, with all that follows in the page done once this returns: a
+ * hidden page's own turn may never come (`beforeRead`). True if it was in a
+ * plugin's frame, whose edit comes as a message later.
+ */
+const leaveField = (): boolean => {
+  const focused = document.activeElement;
+  // The editors' own is within a shadow root, whose host the page names.
+  let inner = focused;
+  while (inner?.shadowRoot?.activeElement) inner = inner.shadowRoot.activeElement;
+  flushSync(() => {
+    if (focused instanceof HTMLElement) focused.blur();
+  });
+  return inner instanceof HTMLIFrameElement;
+};
+
+/** Frames left whose last edit the page hasn't had a turn to hear (`beforeRead`). */
+const framesLeft = new PendingWork();
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -456,31 +478,13 @@ function Editor({
     () =>
       listen((message) => {
         if (message.type !== 'read') return;
-        const blur = () => {
-          const focused = document.activeElement;
-          if (focused instanceof HTMLElement) focused.blur();
-        };
-        const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
-        blur();
         void (async () => {
-          await turn();
-          // For a plugin's change (#1270): a long paste still being checked
-          // goes in first, as for a merge, so the text read holds it.
-          if (message.settled === 'pastes') {
-            // Recovery's: a paste still being checked, never files being
-            // added, which may take minutes.
-            while (pastes.pending()) {
-              await pastes.settled();
-              blur();
-              await turn();
-            }
-          } else if (message.settled) {
-            for (let handle = surface.current; handle?.pending?.(); handle = surface.current) {
-              await handle.settled?.();
-              blur();
-              await turn();
-            }
-          }
+          await beforeRead(message.settled, {
+            leaveField,
+            frames: framesLeft,
+            pastes,
+            all: () => surface.current,
+          });
           const markdown = surface.current?.read() ?? opening.markdown;
           send({
             type: 'text',

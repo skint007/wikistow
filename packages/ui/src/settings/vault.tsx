@@ -1,6 +1,5 @@
 import { changeVaultPassphrase, type ClientContext, type UnlockedVault } from '@wikistow/client';
-import { ApiError, outcomeUnknown, type ApiClient } from '@wikistow/client/api';
-import { vaultRoutes } from '@wikistow/contracts';
+import { ApiError } from '@wikistow/client/api';
 import { useQuery } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useEffect, useRef, useState } from 'react';
@@ -9,8 +8,9 @@ import { FormMessage } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
 import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
-import { api, meQuery } from '../api';
+import { meQuery } from '../api';
 import { useReauth } from '../auth/reauth';
+import { whileKeptBy } from '../data/kept-store';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
 import { useT } from '../i18n';
@@ -18,7 +18,14 @@ import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { IDLE_DELAYS, idleLockDelay, useIdleLockDelay } from '../vault/idle-lock';
 import { vaultMessage } from '../vault/messages';
 import { keepChangedWrapper, rememberOpenVault } from '../vault/open';
-import { onceUsed, passphraseOutcome, usePassphraseOutcome } from '../vault/passphrase-outcome';
+import {
+  onceUsed,
+  passphraseOutcome,
+  PassphraseUnknown,
+  sendPassphraseChange,
+  usePassphraseOutcome,
+  vaultMoved,
+} from '../vault/passphrase-outcome';
 import { useVault } from '../vault/store';
 import { forgetInBrowser, useRememberedInBrowser } from '../vault/tab-unlock';
 import { workerVaultCrypto } from '../vault/worker-crypto';
@@ -118,9 +125,6 @@ export function ChangePassphrase() {
   );
 }
 
-const vaultMoved = (caught: unknown) =>
-  caught instanceof ApiError && caught.code === 'stale-vault-version';
-
 /** What a failed change says. Nothing changed in any of these. */
 function failure(t: TFunction<'settings'>, caught: unknown): string {
   if (caught instanceof Refused) return caught.message;
@@ -168,46 +172,26 @@ function PassphraseForm() {
     const { accountId } = unlocked;
     const passphrase = await readPassphrase(form);
     if ('error' in passphrase) throw new Refused(passphrase.error);
-    // Whether the change itself went out, rather than only the read before it.
-    let sent = false;
-    let refused = () => {};
-    const tracked: ApiClient = {
-      ...api,
-      call: ((route, input) => {
-        if ((route as unknown) !== vaultRoutes.replaceVault) return api.call(route, input as never);
-        sent = true;
-        const write = passphraseOutcome.writing(accountId);
-        written(write.over);
-        refused = write.refused;
-        return api.call(route, input as never).catch((caught: unknown) => {
-          // Refused, it changed nothing: a lock needn't wait on, as for a recent sign-in asked for now.
-          // But a vault that moved may have moved by this very change, sent twice on its way:
-          // `changeVaultPassphrase` reads it to tell (#1774).
-          if (!outcomeUnknown(caught) && !vaultMoved(caught)) write.refused();
-          throw caught;
-        });
-      }) as ApiClient['call'],
-    };
-    const changed = await withReauth(() => {
+    const changed = await withReauth(() =>
       // Each try on its own: a first one refused for a recent sign-in sent nothing that stuck.
-      sent = false;
-      return changeVaultPassphrase({
-        api: tracked,
-        crypto: workerVaultCrypto,
-        vault: unlocked,
-        passphrase: passphrase.value,
-      });
-    }).catch(async (caught: unknown) => {
+      sendPassphraseChange(
+        accountId,
+        (tracked) =>
+          changeVaultPassphrase({
+            api: tracked,
+            crypto: workerVaultCrypto,
+            vault: unlocked,
+            passphrase: passphrase.value,
+          }),
+        written,
+      ),
+    ).catch(async (caught: unknown) => {
       // The server may have changed it and lost only its answer: a copy
       // remembered here would no longer open, so it goes as after a change.
       // Offline, an unlock takes the wrapper kept here, which is the old one,
       // so locking to find out could lock the person out: sending it again
       // once back online is safe, whichever way it went.
-      if (!sent || !outcomeUnknown(caught)) {
-        refused();
-        throw caught;
-      }
-      passphraseOutcome.landed(accountId, 'unknown');
+      if (!(caught instanceof PassphraseUnknown)) throw caught;
       const forgot =
         !desktop &&
         remembered &&
@@ -220,13 +204,13 @@ function PassphraseForm() {
       );
     });
     // From here the passphrase is changed, whatever this device manages next.
-    passphraseOutcome.landed(accountId, 'changed');
     // A session opened offline compares the vault's version once the server
     // answers: this change is this device's own.
     if (ctx.unconfirmed) ctx.unconfirmed.vaultVersion = changed.version;
     // Unlocking offline takes the new passphrase from now on (ADR 0009,
     // decision 5); failing that, the next check with the server keeps it.
-    await keepChangedWrapper(changed).catch(() => {});
+    // Someone else may have signed in since it was sent (#1737).
+    await whileKeptBy(accountId, () => keepChangedWrapper(changed)).catch(() => {});
     if (desktop) return t('vault.passphrase.changed');
     // A browser remembering the unlock asks for the new passphrase next visit.
     // Its copy names the old version, so it would no longer open anyway.

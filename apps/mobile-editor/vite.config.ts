@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { meaningModule } from '../web/meaning.ts';
 import { workshopLibrary } from '../web/workshop-library.ts';
+import { scriptsOf, withoutNul, withoutPreloads } from './src/built-text';
 import { splitPalettes } from './src/plugins/shadow-tokens';
 
 /** What the one-file step reads of the build's output. */
@@ -217,9 +218,7 @@ const oneFile = {
         // Never `</script` inside the script itself. The build leaves its
         // preload placeholder where a lazy module was, though in one chunk
         // there is nothing else to preload.
-        const code = file.code
-          .replaceAll('__VITE_PRELOAD__', 'void 0')
-          .replaceAll('</script', '<\\/script');
+        const code = withoutPreloads(file.code).replaceAll('</script', '<\\/script');
         html = html.replace(tag, () => `<script type="module">${code}</script>`);
       } else if (name.endsWith('.css')) {
         const tag = new RegExp(`<link rel="stylesheet" crossorigin href="[^"]*${escape(name)}">`);
@@ -232,6 +231,38 @@ const oneFile = {
       delete bundle[name];
     }
     page.source = html;
+  },
+};
+
+/**
+ * Every page and script the phone loads, last, once `oneFile` and the
+ * plugins that build the others are done: with no NUL in it (`withoutNul`),
+ * and each script's grammar read once, so one the phone couldn't read,
+ * which would leave its page blank, fails the build instead. The Markdown
+ * worker, text inside the editor's script, isn't read apart.
+ */
+const readable = {
+  name: 'wikistow-readable',
+  enforce: 'post' as const,
+  async generateBundle(_options: unknown, bundle: Bundle) {
+    const { parseAst } = await import('vite-plus');
+    for (const [name, file] of Object.entries(bundle)) {
+      if (file.type !== 'asset' || typeof file.source !== 'string') continue;
+      file.source = withoutNul(file.source);
+      const scripts = name.endsWith('.html')
+        ? scriptsOf(file.source)
+        : name === WORKSHOP_REFERENCE
+          ? []
+          : [{ code: file.source, module: name === PLUGIN_FRAME }];
+      if (name.endsWith('.html') && scripts.length === 0) throw new Error(`${name} has no script`);
+      for (const { code, module } of scripts) {
+        try {
+          parseAst(code, { sourceType: module ? 'module' : 'script' });
+        } catch (error) {
+          throw new Error(`A script of ${name} can't be read`, { cause: error });
+        }
+      }
+    }
   },
 };
 
@@ -558,7 +589,7 @@ const meaningPage = {
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; form-action 'none'; frame-src 'none'" />
     <title>WikiStow search by meaning</title>
     ${script(`window.WIKISTOW_ORT = ${JSON.stringify(wasm)};`)}
-    ${script(chunk.code.replaceAll('__VITE_PRELOAD__', 'void 0'), true)}
+    ${script(withoutPreloads(chunk.code), true)}
   </head>
   <body></body>
 </html>
@@ -656,7 +687,7 @@ const readerPlugins = {
     this.emitFile({
       type: 'asset',
       fileName: READER_PLUGINS,
-      source: chunk.code.replaceAll('__VITE_PRELOAD__', 'void 0'),
+      source: withoutPreloads(chunk.code),
     });
   },
 };
@@ -679,6 +710,7 @@ export default {
     workshopReference,
     meaningPage,
     oneFile,
+    readable,
   ],
   define: {
     // Never framed: the editor's diagrams are drawn in the app's frame (`editorDiagrams`).

@@ -135,7 +135,8 @@
     "newTitle": "Escolha uma nova frase secreta",
     "newDescription": "Não a senha da sua conta: ela é pedida para garantir que as duas sejam diferentes. Sua chave de recuperação também continua funcionando. Salvar encerra sua sessão nos outros dispositivos.",
     "saving": "Salvando…",
-    "save": "Salvar frase secreta"
+    "save": "Salvar frase secreta",
+    "unknown": "O servidor não respondeu, então o WikiStow não sabe se sua frase secreta foi alterada. Fique nesta página e, quando voltar a ficar online, salve-a de novo. Se você sair, tente primeiro a nova frase secreta: ela talvez já abra seu cofre."
   },
   "vaultUnlock": {
     "title": "Desbloqueie seu cofre",

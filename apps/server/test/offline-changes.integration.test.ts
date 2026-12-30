@@ -7515,6 +7515,93 @@ describe('a device whose storage fails for now', () => {
     };
   };
 
+  // The queue can't be listed, as the desktop's folder for a moment, whose
+  // `list` then answers as if it were empty, until the returned undo.
+  const failListing = (store: ReturnType<typeof memoryKeptStore>): (() => void) => {
+    const { queue } = store;
+    const { list, listOrFail } = queue;
+    queue.list = async () => [];
+    queue.listOrFail = async () => {
+      throw new Error('EBUSY');
+    };
+    return () => void Object.assign(queue, { list, listOrFail });
+  };
+
+  it('ends a send as one to try again when the queue can’t be listed (#1740)', async () => {
+    const { ctx, store, queue, page, based, draft, payload } = await device();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('typed offline'),
+      seen: null,
+    });
+    const listed = failListing(store);
+    expect(await queue.send(ctx)).toBe('offline');
+    listed();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await draft()).markdown).toBe('typed offline');
+  });
+
+  it('sends no folder’s delete while what waits beside it can’t be listed (#1740)', async () => {
+    const { ctx, person, store, queue, spaceId, page, old, tree } = await stoppedInOld();
+    await queue.retry({ kind: 'delete', id: old });
+    // Listed as the send starts, but not once the server's tree was read.
+    let listed = () => {};
+    const unlisted: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          if (new URL(url, 'http://app').pathname === tree) listed = failListing(store);
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(unlisted)).toBe('offline');
+    listed();
+    // The page moved out of it, whose move was refused, is there still.
+    const { folders, pages: there } = await ctx.api.call(structureRoutes.tree, {
+      params: { spaceId },
+    });
+    expect(folders.map((folder) => folder.id)).toContain(old);
+    expect(there.find((node) => node.id === page.pageId)?.parentId).toBe(old);
+    expect(await queue.waitingNow(old)).toMatchObject([{ kind: 'delete', failure: null }]);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(stoppedWhy((await queue.waitingNow(old))[0]!)).toBe('stillInside');
+  });
+
+  it('sends a page made offline again, with its file, when noting where it goes failed (#1741)', async () => {
+    const { ctx, store, queue, spaceId, attach, draft } = await device();
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Packing', markdown: 'socks' }),
+    });
+    const at = { spaceId, pageId: made.id };
+    await queue.saveDraft({
+      page: at,
+      basedOn: made.newPage!.revisionId,
+      region: null,
+      payload: { ...made.payload, attachments: [await attach('list.txt')] },
+      seen: made.version,
+    });
+    // The region its page goes in, kept beside it before its request, fails once.
+    const write = store.queue.write.bind(store.queue);
+    let failed = 0;
+    store.queue.write = async (name, sealed) => {
+      if (name.startsWith('r') && failed++ === 0) throw new Error('I/O error');
+      return write(name, sealed);
+    };
+    expect(await queue.send(ctx)).toBe('offline');
+    expect(failed).toBe(1);
+    // Never asked for, so it waits as if never tried.
+    expect(await queue.entries()).toMatchObject([{ failure: null, sending: null }]);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments.map((file) => file.name)).toEqual(['list.txt']);
+  });
+
   it('lands a queued draft though its file fails to go, and says so (#1070)', async () => {
     const { ctx, store, queue, page, based, head, draft, payload, attach } = await device();
     const before = await names(store);

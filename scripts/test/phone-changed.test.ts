@@ -38,6 +38,7 @@ describe('the changes the phone app is checked for before they merge', () => {
       'apps/mobile/App.tsx',
       'apps/mobile-editor/src/main.tsx',
       'packages/sodium-native/cpp/sodium.cpp',
+      'patches/react-native-webview@14.0.1.patch',
       '.github/workflows/ci.yml',
       'scripts/phone-changed.ts',
     ])

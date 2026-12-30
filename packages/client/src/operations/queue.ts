@@ -1681,8 +1681,8 @@ export class OfflineQueue {
   // creation's request goes unless what is kept beside it holds for it,
   // written in the same turn that checks it is still that try: one made,
   // made again, or let go of since, as by another tab that found it never
-  // went, is withdrawn, unsent (`TryWithdrawn`). One that can't be read for
-  // now throws, so the request waits.
+  // went, is withdrawn, unsent (`TryWithdrawn`). One that can't be read or
+  // written for now throws, so the request waits.
   async #sealedIn(entry: QueuedPage, region: Region, fresh: boolean) {
     await this.#sendTurn(async () => {
       const current = await this.#page(entry.id);
@@ -1693,9 +1693,15 @@ export class OfflineQueue {
         current.sending.revisionId === entry.sending?.revisionId;
       if (!still) throw new TryWithdrawn();
       const kept = await this.#keptMadeIn(current);
-      if (kept === null) return this.#keepMadeIn(current, fresh ? region : null);
+      // One this device couldn't write waits, unsent, for the next send, as
+      // one it couldn't read: it is no refusal of the server's (#1741).
+      const keep = (to: Region | null) =>
+        this.#keepMadeIn(current, to).catch((error: unknown) => {
+          throw new QueueReadFailed({ cause: error });
+        });
+      if (kept === null) return keep(fresh ? region : null);
       if (kept !== 'damaged' && (kept.region === null || sameRegion(kept.region, region))) return;
-      await this.#keepMadeIn(current, null);
+      await keep(null);
     });
   }
 
@@ -2198,7 +2204,7 @@ export class OfflineQueue {
             before.live?.putIn && {
               live: {
                 base: before.payload,
-                typed: before.payload,
+                typed: asPicked(before),
                 sessionId: before.live.putIn.sessionId,
                 joinId: before.live.putIn.joinId,
                 baseSeq: before.live.putIn.seq,
@@ -2898,6 +2904,11 @@ export class OfflineQueue {
     await items.write(name, this.#sealer.seal(name, blob));
   }
 
+  /** Keep a file a queued change names, for one the version it is based on doesn't hold (`sealKeptAgain`, #1819). */
+  async keepFile(blobHash: string, blob: Uint8Array): Promise<void> {
+    if (!(await this.blob(blobHash))) await this.#keepBlob(blobHash, blob);
+  }
+
   /** A file added offline, as the server will serve it, or null if the queue doesn't hold it. */
   async blob(blobHash: string): Promise<Uint8Array | null> {
     const name = this.#blobName(blobHash);
@@ -3461,7 +3472,9 @@ export class OfflineQueue {
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
-      const all = await this.#entries();
+      // A queue that can't be listed for now ends the send as one to try
+      // again, never as an empty one, with all of it gone (#1740).
+      const all = await this.entriesNow();
       const entries = all.filter((entry) => !holding.has(entry.id) || entry.kind === 'folder');
       const folders = new Map(
         entries.flatMap((entry) => (entry.kind === 'folder' ? [[entry.id, entry]] : [])),
@@ -3832,7 +3845,7 @@ export class OfflineQueue {
     const decided = await this.#sendTurn(async () => {
       const current = await this.#keyed(entry);
       if (current?.kind !== 'delete' || current.failure || current.at !== entry.at) return null;
-      const now = await this.#entries();
+      const now = await this.entriesNow();
       if (now.some((other) => deleteWaitsFor(entry, other))) return null;
       // One that stopped since: the tree read may be from before.
       if (mayKeep(entry, now).some((move) => !looked.has(`${move.id} ${move.at}`))) return null;
@@ -5028,8 +5041,8 @@ const lookAgainIn = (error: unknown): number =>
  * or 5xx) or unreadable, as a proxy's own page or JSON whatever its status,
  * the app stays online, so the send asks to go again `later`: `'offline'`,
  * for no answer or a session that ended, waits for the connection or the
- * next session, though the browser's sender looks again after a while if the
- * app stays online all the same (#1614).
+ * next session, though the app's sender looks again after a while if it stays
+ * online all the same (#1614, #1739).
  */
 function unsaid(error: unknown): 'offline' | { later: number } | null {
   const garbled = error instanceof ApiError && error.code === 'unreadable-response';

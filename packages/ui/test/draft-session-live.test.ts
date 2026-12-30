@@ -462,7 +462,13 @@ function session(
         found = null;
       }
       return waiting || found
-        ? { version: found?.version ?? 1, at: found?.at ?? 1, head: R0, payload }
+        ? {
+            version: found?.version ?? 1,
+            at: found?.at ?? 1,
+            head: R0,
+            payload,
+            picks: found?.picks ?? {},
+          }
         : null;
     },
     ...(entry && {
@@ -528,13 +534,19 @@ function session(
   };
   const draft = new DraftSession(
     // Opened on the change waiting here, as the page opens one, when the view saw it.
-    { base: R0, payload, region: OWNER_REGION, live: seen === null ? null : (entry?.live ?? null) },
+    {
+      base: R0,
+      payload,
+      region: OWNER_REGION,
+      ...(seen !== null && { live: entry?.live ?? null, picks: entry?.picks ?? {} }),
+    },
     ports,
     { current: surface },
     { quietMs: 10, atMostMs: 10, clock },
   );
   return {
     draft,
+    ports,
     surface,
     saves,
     joins,
@@ -2422,5 +2434,197 @@ describe('publishing in a live session', () => {
     const { draft, noJoining } = session();
     noJoining();
     expect(draft.pressLive()).toBeNull();
+  });
+});
+
+describe('the page picked for a link in a change waiting here, and live sessions (#1765)', () => {
+  const home = PageId.parse('p-home');
+  const away = PageId.parse('p-away');
+  const targets = [home, away];
+  const text = 'See [[Notes]].';
+  const linked = (pageId: PageId, markdown = text): PagePayload => ({
+    ...page(markdown),
+    extensions: { [LINKS_NAMESPACE]: { format: 1, links: [{ key: 'notes', pageId }] } },
+  });
+  const choice = (live: FakeParticipant | undefined) => live?.document.map('links').get('notes');
+  /** A change waiting here, made offline with no session, that picks `home`. */
+  const offline = (base = page(text)): QueuedPage => ({
+    ...waitingEntry(base, base),
+    live: null,
+    picks: { notes: home },
+  });
+  const open = (entry: QueuedPage, shared = page(text), more = {}) =>
+    session(entry.payload, shared, { entry, targets, readsLinks: true, ...more });
+
+  it('goes into the session joined, whose saver alone saves from then on', async () => {
+    const { draft, joins } = open(offline());
+    await draft.joinLive();
+    expect(choice(joins[0])).toBe(JSON.stringify(home));
+    expect(draft.snapshot().links.get('notes')).toBe(home);
+  });
+
+  it('goes in with the change of another tab, gone since, which this view never showed', async () => {
+    const entry = { ...offline(), payload: page(`${text} More.`) };
+    const s = session(page(text), page(text), {
+      entry,
+      seen: null,
+      targets,
+      readsLinks: true,
+    });
+    // The version the change was made on.
+    s.ports.openDraft = async () => page(text);
+    await s.draft.joinLive();
+    expect(s.joins[0]?.document.text('body').toJSON()).toBe(`${text} More.`);
+    expect(choice(s.joins[0])).toBe(JSON.stringify(home));
+  });
+
+  it('gives way to the page someone chose there meanwhile, never sent again', async () => {
+    const { draft, joins, saves } = open(offline(), linked(away));
+    await draft.joinLive();
+    expect(choice(joins[0])).toBeUndefined();
+    expect(draft.snapshot().links.get('notes')).toBe(away);
+    joins[0]!.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    draft.edit(`${text} More.`);
+    await draft.flush();
+    expect(saves.length).toBeGreaterThan(0);
+    expect(saves.every((save) => !save.linkChoices?.has('notes'))).toBe(true);
+  });
+
+  it('goes in over the page the link opened in the version it was made on', async () => {
+    const { draft, joins } = open(offline(linked(away)), linked(away));
+    await draft.joinLive();
+    expect(choice(joins[0])).toBe(JSON.stringify(home));
+  });
+
+  it('isn’t put in again where the session took it and dropped it since, as a restore does', async () => {
+    const entry = offline();
+    const putIn = {
+      sessionId: LiveSessionId.parse('session-1'),
+      joinId: JoinId.parse('earlier-join'),
+      seq: 2,
+    };
+    const kept = waitingEntry(page(text), page(text)).live!;
+    const { draft, joins } = open({ ...entry, live: { ...kept, putIn } }, page(text), {
+      placed: () => 2,
+    });
+    await draft.joinLive();
+    expect(joins[0]?.closed).toBe(false);
+    expect(choice(joins[0])).toBeUndefined();
+    expect(draft.snapshot().links.has('notes')).toBe(false);
+  });
+
+  it('is kept beside what a session left unsaved, and is new to that session only if made since', async () => {
+    const { draft, joins, kept } = session(page(text), page(text), { targets, readsLinks: true });
+    await draft.joinLive();
+    expect(draft.chooseLink('notes', home)).toBe(true);
+    expect(await draft.keepOnDevice()).toBe(true);
+    expect(kept.at(-1)?.linkChoices).toEqual(new Map([['notes', home]]));
+    expect(linkTableOf(kept.at(-1)!.live.typed).get('notes')).toBe(home);
+    // Once the head's table holds it, it needs no keeping.
+    joins[0]!.currentPayload = () => linked(home);
+    draft.edit(`${text} More.`);
+    expect(await draft.keepOnDevice()).toBe(true);
+    expect(kept.at(-1)?.linkChoices).toBeUndefined();
+  });
+
+  it('isn’t kept from a session that saved it, to go over a page chosen in a later one', async () => {
+    const { draft, joins, kept } = session(page(text), page(text), { targets, readsLinks: true });
+    await draft.joinLive();
+    const first = joins[0]!;
+    expect(draft.chooseLink('notes', home)).toBe(true);
+    // Saved by the session, then it ends.
+    first.headNow = linked(home);
+    first.settled = {
+      base: { revisionId: RevisionId.parse('r-saved'), payload: linked(home) },
+      payload: linked(home),
+      saved: true,
+      mine: true,
+      provisional: false,
+      atHead: true,
+    };
+    first.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    await draft.joinLive();
+    const second = joins[1]!;
+    // A restore there: the head's table alone says so.
+    second.headNow = linked(away);
+    second.set({ head: RevisionId.parse('r-restored') });
+    expect(draft.snapshot().links.get('notes')).toBe(away);
+    draft.edit(`${text} More.`);
+    expect(await draft.keepOnDevice()).toBe(true);
+    expect(kept.at(-1)?.linkChoices).toBeUndefined();
+  });
+
+  it('stays where a session ends with its head unread, though the draft joined had the same page', async () => {
+    const { draft, joins, saves } = session(linked(home), linked(home), {
+      targets,
+      readsLinks: true,
+    });
+    await draft.joinLive();
+    const live = joins[0]!;
+    // Someone chose another page, and the person picked the first one again.
+    live.headNow = linked(away);
+    live.theirLinks({ notes: away });
+    expect(draft.chooseLink('notes', home)).toBe(true);
+    const theirs = { revisionId: RevisionId.parse('r-theirs'), payload: linked(away) };
+    live.headGone = true;
+    live.settled = {
+      base: theirs,
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: true,
+      atHead: false,
+    };
+    live.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    expect(draft.snapshot().status).toBe('conflict');
+    await draft.saveMerged(
+      { kind: 'draft', ...theirs, region: OWNER_REGION, links: new Set() },
+      linked(away),
+    );
+    expect(saves.at(-1)?.linkChoices).toEqual(new Map([['notes', home]]));
+  });
+
+  it('shows with the change where it overlaps the session, for Merge…', async () => {
+    const entry = {
+      ...offline(),
+      payload: page(`${text} Mine.`),
+      basedOn: RevisionId.parse('r-old'),
+    };
+    const { draft, ports, saves } = session(page(text), page(`${text} Theirs.`), {
+      entry,
+      seen: null,
+      targets,
+      readsLinks: true,
+    });
+    ports.openDraft = async () => page(text);
+    await draft.joinLive();
+    expect(draft.snapshot().status).toBe('conflict');
+    expect(draft.snapshot().links.get('notes')).toBe(home);
+    await draft.saveMineOnTop();
+    expect(saves.at(-1)?.linkChoices).toEqual(new Map([['notes', home]]));
+  });
+
+  it('shows again with a change still kept when a join with nothing new lapses', async () => {
+    const entry = offline();
+    const { draft, joins } = open(entry);
+    await draft.joinLive();
+    const live = joins[0]!;
+    live.holds = false;
+    // Its choice went with a restore, which the change that still waits knows nothing of.
+    live.theirLinks({ notes: null });
+    live.settled = {
+      base: { revisionId: R0, payload: page(text) },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: false,
+      provisional: false,
+      atHead: true,
+    };
+    live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(10);
+    expect(draft.snapshot().links.get('notes')).toBe(home);
   });
 });

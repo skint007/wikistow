@@ -4,6 +4,45 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- On the phone, **Lock vault** no longer says a saved page isn't saved while its editor is open in another tab, and the vault locks when idle with an editor open.
+- Adding a chat assistant or an agent again after losing your connection works, and no longer blocks sharing until you lock your vault.
+- Changes made offline no longer sit unsent when one tab never gets an answer, or when the desktop app or the phone can't read them for a moment.
+- A page full of images on a slow connection no longer makes the app say it's offline.
+- A page you pick for a link while offline stays picked when you open the draft again.
+- If your connection drops while you save a new passphrase after recovering your vault, WikiStow tells you that the new one may already work.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- A change made offline that gets no answer is given up after 5 minutes, or when the vault locks, and sent again, so it no longer keeps the browser's other tabs from sending theirs. (#1747)
+- A send that can't list the changes waiting on the device tries again, and no longer deletes a folder by such a listing. (#1740)
+- A page made offline no longer stops with a storage error when one write on the device fails as it is sent. It goes with the next try. (#1741)
+- On the web, the page picked for a link in a draft waiting on this device is kept when the draft is opened again, merged with another window's, or taken into a live session. (#1765)
+- Without HTTP/2, images that are still loading no longer take the app offline. (#1750)
+
+##### Phone
+
+- **Lock vault** and **Lock when idle** hear from an editor open in another tab, and Lock and Sign out wait for a long paste still being checked. (#1749)
+- A change made offline is sent again within half a minute when the phone's storage fails as it is sent, instead of waiting for the next change or connection. (#1739)
+
+##### Vault, keys and agents
+
+- An agent whose enrollment failed is no longer sent again with the next change to your contacts, where it blocked every later one. If it was recorded after all, it is taken back. (#1816)
+- After you replace your keys, one kept page or image that can't be read no longer stops this device from keeping pages for offline use. It goes on without it after three unlocks over a day, and fetches it again. (#1819)
+- A passphrase change or **Replace my keys** that finishes after someone else signs in in another tab no longer stops that person from unlocking offline. (#1737)
+- Recovery on the web says when it can't tell whether your new passphrase was saved, and so does the unlock page after it. (#1788)
+
+#### Development
+
+- The build of the phone's page editor fails if a script in it can't be read. (#1843)
+
 ## 0.47.0 - 2026-12-30
 
 ### Highlights
