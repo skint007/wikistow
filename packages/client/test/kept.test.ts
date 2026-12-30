@@ -135,6 +135,11 @@ function fakeServer(identity: PrivateIdentity) {
       trees.set(spaceId, pages);
       return { pageId, published, draft };
     },
+    /** An old version the server let go of, with its image. */
+    forget({ revisionId, blobHash }: { revisionId: RevisionId; blobHash: string }) {
+      versions.delete(revisionId);
+      blobs.delete(blobHash);
+    },
     /** A new draft of the page. */
     saveDraft(spaceId: SpaceId, pageId: PageId, text: string) {
       const page = trees.get(spaceId)?.find((p) => p.id === pageId);
@@ -167,12 +172,19 @@ function fakeServer(identity: PrivateIdentity) {
           agentActivity: null,
         };
       },
-      async versions(spaceId: SpaceId, wanted: ReadonlyMap<RevisionId, unknown>) {
+      async versions(
+        spaceId: SpaceId,
+        wanted: ReadonlyMap<RevisionId, { pageId: PageId; audience: Audience }>,
+      ) {
         asked.versions += wanted.size;
         const found = new Map<RevisionId, () => OpenedRevision>();
-        for (const id of wanted.keys()) {
+        for (const [id, { audience }] of wanted) {
           const opened = versions.get(id);
-          if (opened?.record.spaceId === spaceId) found.set(id, () => structuredClone(opened));
+          if (opened?.record.spaceId !== spaceId) continue;
+          found.set(id, () => {
+            if (opened.record.audience !== audience) throw new Error('Another audience');
+            return structuredClone(opened);
+          });
         }
         return found;
       },
@@ -857,7 +869,7 @@ describe('keeping pages for offline', () => {
         );
       },
       // As a build before times kept them: none, which offline doesn't ask for.
-      versions: async (id: SpaceId, wanted: ReadonlyMap<RevisionId, unknown>) =>
+      versions: async (id: SpaceId, wanted: Parameters<typeof server.source.versions>[1]) =>
         new Map(
           [...(await server.source.versions(id, wanted))].map(([revisionId, open]) => [
             revisionId,
@@ -1931,12 +1943,28 @@ describe('after replacing keys (section 4.6)', () => {
       audience: 'draft' as const,
       revisionId: page.draft.revisionId,
     });
-    const keepAll = async (d: Replaced) => {
+    const keepAll = async (d: Replaced, scope: 'every' | 'opened' = 'every') => {
       const ctx = await session(d.second, d.store);
       d.server.asked.versions = 0;
       d.server.asked.blobs = 0;
-      await keptOperations.keep(ctx, { scope: 'every', source: d.server.source });
+      await keptOperations.keep(ctx, { scope, source: d.server.source });
       return ctx.keptContent!;
+    };
+    /** A change typed offline to page `a`, with the picture it had, on top of its draft. */
+    const typeInto = async (d: Replaced) => {
+      const { a } = d.pages;
+      const page = { spaceId: d.spaces.one, pageId: a.pageId };
+      const base = await d.before.keptContent!.version(versionOf(a, page.spaceId));
+      if (base?.opened.kind !== 'current') throw new Error('expected the base');
+      const { payload } = base.opened;
+      await d.before.keptContent!.queue.saveDraft({
+        page,
+        basedOn: a.draft.revisionId,
+        region: { kind: 'owner' },
+        payload: { ...payload, markdown: `${payload.markdown} Typed offline` },
+        seen: null,
+      });
+      return page;
     };
 
     it('is given up with every other such one, and kept afresh', async () => {
@@ -2080,6 +2108,76 @@ describe('after replacing keys (section 4.6)', () => {
         expect(done.hasVersion(a.draft.revisionId)).toBe(!savedSince);
       },
     );
+
+    it.each(['given up', 'damaged'])(
+      'brings along what a queued change needs where the space’s tree is %s (#1819)',
+      async (how) => {
+        const d = await replaced();
+        const { a } = d.pages;
+        const page = await typeInto(d);
+        const tree = `space ${page.spaceId}`;
+        if (how === 'damaged') await d.store.items.write(d.name(tree), utf8('damaged'));
+        else d.damage(tree);
+        const unlocks = [];
+        for (const hours of [0, 1, 24]) unlocks.push(await d.unlock(hours));
+        expect(unlocks.at(-1)).toBe(true);
+        // Someone saved since, and the server let go of the draft it is based on.
+        d.server.saveDraft(page.spaceId, a.pageId, 'theirs');
+        d.server.forget(a.draft);
+        // With only the pages opened here, too.
+        for (const scope of ['opened', 'every'] as const) {
+          const after = await keepAll(d, scope);
+          expect(await after.version(versionOf(a, page.spaceId))).toBeDefined();
+          expect(await after.blob(a.draft.blobHash)).not.toBeNull();
+        }
+      },
+    );
+
+    it.each(['given up', 'damaged'])(
+      'keeps the pictures of a queued change whose base is %s (#1819)',
+      async (how) => {
+        const d = await replaced();
+        const { a } = d.pages;
+        const page = await typeInto(d);
+        const base = `version ${a.draft.revisionId}`;
+        if (how === 'damaged') await d.store.items.write(d.name(base), utf8('damaged'));
+        else d.damage(base);
+        for (const hours of [0, 1, 24]) await d.unlock(hours);
+        d.server.saveDraft(page.spaceId, a.pageId, 'theirs');
+        d.server.forget(a.draft);
+        const after = await keepAll(d);
+        const asked = d.server.asked.versions;
+        const { here, missing } = await after.queue.filesHere(
+          { keptContent: after } as ClientContext,
+          (await after.queue.entry(a.pageId)) as Parameters<typeof after.queue.filesHere>[1],
+        );
+        expect([...here.keys()]).toEqual([a.draft.blobHash]);
+        expect(missing).toEqual([]);
+        // The server doesn't have the base: it is asked for once in a session.
+        const ctx = await session(d.second, d.store);
+        d.server.asked.versions = 0;
+        for (const _ of [1, 2])
+          await keptOperations.keep(ctx, { scope: 'every', source: d.server.source });
+        expect([asked, d.server.asked.versions]).toEqual([2, 1]);
+        // The picture goes with the change.
+        await after.queue.discard({ kind: 'page', id: a.pageId });
+        expect(await after.queue.blob(a.draft.blobHash)).toBeNull();
+      },
+    );
+
+    it('fetches the base of a queued change to a page not kept otherwise (#1819)', async () => {
+      const d = await replaced();
+      const { a, b } = d.pages;
+      const page = await typeInto(d);
+      // Its tree, base and picture all lost, and which pages were opened here with them.
+      d.damage(`space ${page.spaceId}`);
+      d.damage(`version ${a.draft.revisionId}`);
+      for (const hours of [0, 1, 24]) await d.unlock(hours);
+      const after = await keepAll(d, 'opened');
+      expect(await after.version(versionOf(a, page.spaceId))).toBeDefined();
+      expect(after.hasVersion(b.draft.revisionId)).toBe(false);
+      expect(after.hasVersion(a.published.revisionId)).toBe(false);
+    });
 
     it('ends the same wherever the run that goes on without it is cut short', async () => {
       let ended = false;

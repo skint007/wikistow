@@ -2898,6 +2898,11 @@ export class OfflineQueue {
     await items.write(name, this.#sealer.seal(name, blob));
   }
 
+  /** Keep a file a queued change names, for one no kept version names any more (`sealKeptAgain`, #1819). */
+  async keepFile(blobHash: string, blob: Uint8Array): Promise<void> {
+    if (!(await this.blob(blobHash))) await this.#keepBlob(blobHash, blob);
+  }
+
   /** A file added offline, as the server will serve it, or null if the queue doesn't hold it. */
   async blob(blobHash: string): Promise<Uint8Array | null> {
     const name = this.#blobName(blobHash);
