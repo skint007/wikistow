@@ -23,7 +23,14 @@ function sender(...ends: (Sent | Error)[]) {
       return () => (askAgain = () => {});
     },
   });
-  return { send, stop, saved: () => heard({ kind: 'saved' }), askAgain: () => askAgain() };
+  return {
+    send,
+    stop,
+    saved: () => heard({ kind: 'saved' }),
+    changed: () => heard({ kind: 'changed' }),
+    putBack: () => heard({ kind: 'changed', putBack: true }),
+    askAgain: () => askAgain(),
+  };
 }
 
 const passed = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -100,5 +107,26 @@ describe('sending the changes made offline', () => {
     expect(send).toHaveBeenCalledTimes(2);
     await passed(1);
     expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  // As a proxy's error does, which leaves the app online.
+  it('waits as long after a send that put a publish back, unanswered (#1856)', async () => {
+    const { send, putBack, changed } = sender();
+    await passed(0);
+    send.mockImplementation(async () => {
+      putBack();
+      return 'offline';
+    });
+    changed();
+    await passed(SEND_AFTER_MS);
+    expect(send).toHaveBeenCalledTimes(2);
+    await passed(BUSY_MS - 1);
+    expect(send).toHaveBeenCalledTimes(2);
+    await passed(1);
+    expect(send).toHaveBeenCalledTimes(3);
+    // A change the person makes meanwhile goes as soon as any other.
+    changed();
+    await passed(SEND_AFTER_MS);
+    expect(send).toHaveBeenCalledTimes(4);
   });
 });

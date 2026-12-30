@@ -8,11 +8,15 @@ import { sendLaterDeadline } from '@wikistow/client/send-later';
 export const SEND_AFTER_MS = 1_000;
 export const BUSY_MS = 30_000;
 
+// What sending reads of the queue's events.
+type Heard = Pick<queueOperations.QueueEvent, 'kind'> &
+  Pick<Extract<queueOperations.QueueEvent, { kind: 'changed' }>, 'putBack'>;
+
 /** What sending the changes made offline needs of the queue and the connection. */
 export type Sending = {
   send(): ReturnType<queueOperations.OfflineQueue['send']>;
   /** Hear of what changes in the queue, until the returned function is called. */
-  subscribe(heard: (event: Pick<queueOperations.QueueEvent, 'kind'>) => void): () => void;
+  subscribe(heard: (event: Heard) => void): () => void;
   /** Hear when to ask again for what the server failed (`Connection.onAskAgain`), until the returned function is called. */
   onAskAgain(again: () => void): () => void;
 };
@@ -75,7 +79,8 @@ export function sendWhileOnline({ send: sendQueue, subscribe, onAskAgain }: Send
   };
   void send();
   const stop = subscribe((event) => {
-    if (event.kind === 'saved' || event.kind === 'changed') later();
+    // Not one put back as it was by a send that got no answer, as on the web: `send` says when to try that again (#1856).
+    if (event.kind === 'saved' || (event.kind === 'changed' && !event.putBack)) later();
   });
   const stopAgain = onAskAgain(() => later(0));
   return () => {
