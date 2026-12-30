@@ -846,6 +846,7 @@ function PageBody({
             version: change.version,
             at: change.at,
             sending: change.sending?.revisionId ?? null,
+            picks: change.picks,
             live: change.live ?? null,
             // Someone saved since it was based: it opens as the conflict it came back as.
             // One kept from a live session merges from its kept base, the head unchanged too.

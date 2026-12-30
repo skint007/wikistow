@@ -4,6 +4,8 @@
 // against a real server in `offline-changes.integration.test.ts`.
 import {
   createPageWriter,
+  linksInUse,
+  linkTableOf,
   newPayload,
   OWNER_REGION,
   PageId,
@@ -14,6 +16,7 @@ import {
   type queueOperations,
   type PagePayload,
   type ServerWrites,
+  withLinkPicks,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
@@ -34,6 +37,7 @@ type Entry = {
   payload: PagePayload;
   sending: { revisionId: RevisionId; version: number; payload: PagePayload } | null;
   failure: { kind: 'conflict' } | null;
+  picks: Record<string, PageId>;
 };
 type Told = {
   kind: 'recorded' | 'landed';
@@ -66,6 +70,7 @@ function device(text = 'Start.', { made = false } = {}) {
       payload: draft(text),
       sending: null,
       failure: null,
+      picks: {},
     };
   } else drafts.set(first, { basedOn: null, payload: draft(text) });
 
@@ -93,7 +98,9 @@ function device(text = 'Start.', { made = false } = {}) {
       payload: PagePayload;
       seen: number | null;
       onTop?: boolean;
+      linkChoices?: ReadonlyMap<string, PageId>;
     }) {
+      const picks = Object.fromEntries(save.linkChoices ?? []);
       const before = state.entry;
       if (before && before.version !== save.seen) throw stale();
       const rebased =
@@ -106,6 +113,7 @@ function device(text = 'Start.', { made = false } = {}) {
         ? {
             ...before,
             payload: save.payload,
+            picks,
             version: before.version + 1,
             ...(settled && { failure: null }),
             ...(rebased && { basedOn: save.basedOn, failure: null, sending: null }),
@@ -120,12 +128,15 @@ function device(text = 'Start.', { made = false } = {}) {
             payload: save.payload,
             sending: null,
             failure: null,
+            picks,
           };
       return state.entry.version;
     },
   };
   const server = {
-    async saveDraft({ basedOn, payload, revisionId }: Parameters<ServerWrites['saveDraft']>[0]) {
+    async saveDraft(save: Parameters<ServerWrites['saveDraft']>[0]) {
+      const { basedOn, revisionId, linkChoices = new Map<string, PageId>() } = save;
+      const payload = await linksInUse(withLinkPicks(save.payload, linkChoices));
       land(basedOn, payload, revisionId!);
       return {
         revisionId: revisionId!,
@@ -150,6 +161,8 @@ function device(text = 'Start.', { made = false } = {}) {
     removed,
     walked,
     text: () => (state.head ? drafts.get(state.head)!.payload.markdown : null),
+    /** The page `[[Twin]]` opens in the draft on the server. */
+    twin: () => (state.head ? linkTableOf(drafts.get(state.head)!.payload).get('twin') : null),
     /** Another device's save, on the head. */
     elsewhere(markdown: string) {
       const revisionId = next();
@@ -171,7 +184,8 @@ function device(text = 'Start.', { made = false } = {}) {
       if (!entry?.sending) return;
       const { sending, at } = entry;
       try {
-        land(entry.basedOn, sending.payload, sending.revisionId);
+        const picks = new Map(Object.entries(entry.picks));
+        land(entry.basedOn, withLinkPicks(sending.payload, picks), sending.revisionId);
       } catch {
         state.entry = { ...entry, sending: null, failure: { kind: 'conflict' } };
         return;
@@ -239,13 +253,13 @@ function device(text = 'Start.', { made = false } = {}) {
         generation: () => 0,
         epoch: () => 0,
         tree: () => undefined,
-        linkTargets: () => new Set(),
+        linkTargets: () => new Set([twin1, twin2, twin3]),
         saved: async () => {},
         overtaken: () => {},
         readLinks: async (markdown) => placedWikilinks(markdown),
       };
       const session = new DraftSession(
-        { base, payload, region: OWNER_REGION },
+        { base, payload, region: OWNER_REGION, picks: opened?.picks ?? {} },
         ports,
         {
           current: surface,
@@ -322,6 +336,8 @@ function device(text = 'Start.', { made = false } = {}) {
                     ...theirs,
                     region: OWNER_REGION,
                     payload: drafts.get(theirs.revisionId)!.payload,
+                    links: pageMerge.linksChosen(base, drafts.get(theirs.revisionId)!.payload),
+                    window: true,
                   };
             merge = pageMerge.mergePayloads(base, yours, over.payload);
           } else {
@@ -367,6 +383,13 @@ function device(text = 'Start.', { made = false } = {}) {
   };
   return device;
 }
+
+// Three pages of one title, which `[[Twin]]` may open.
+const [twin1, twin2, twin3] = ['t1', 't2', 't3'].map((id) => PageId.parse(id)) as [
+  PageId,
+  PageId,
+  PageId,
+];
 
 const add = (line: string) => (text: string) => `${text}\n\n${line}`;
 
@@ -937,5 +960,120 @@ describe('two windows on one draft (#1784)', () => {
     // Enough of each for the checks above to mean something.
     expect(conflicts).toBeGreaterThan(100);
     expect(unasked).toBeGreaterThan(100);
+  });
+});
+
+describe('the page picked for a link in a change waiting here (#1765)', () => {
+  /** A change waiting here whose `[[Twin]]` was picked to open the second page of that title. */
+  const picked = async () => {
+    const d = device('See [[Twin]].');
+    d.state.online = false;
+    const a = d.window();
+    a.session.chooseLink('twin', twin2);
+    await a.save();
+    expect(d.state.entry?.picks).toEqual({ twin: twin2 });
+    return { d, a };
+  };
+
+  it('is shown as its draft opens again, kept by the next save, and sent', async () => {
+    const { d, a } = await picked();
+    a.session.close();
+    const again = d.window();
+    expect(again.session.snapshot().links.get('twin')).toBe(twin2);
+    again.type(add('More.'));
+    await again.save();
+    expect(d.state.entry?.picks).toEqual({ twin: twin2 });
+    // Once more, as after a reload.
+    const reloaded = d.window();
+    reloaded.type(add('And more.'));
+    await reloaded.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.twin()).toBe(twin2);
+    // The table holds it now: no later save sends it.
+    reloaded.type(add('Online.'));
+    await reloaded.save();
+    expect(d.twin()).toBe(twin2);
+  });
+
+  it('goes once its link was taken out of the text', async () => {
+    const { d, a } = await picked();
+    a.type(() => 'No link.');
+    await a.save();
+    const again = d.window();
+    again.type(add('More.'));
+    await again.save();
+    expect(d.state.entry?.picks).toEqual({});
+  });
+
+  it('gives way, untouched, to the page another window picked since, once that lands', async () => {
+    const { d } = await picked();
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin3);
+    await b.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(c.session.snapshot().links.get('twin')).toBe(twin3);
+    c.type(add('From C.'));
+    await c.save();
+    expect(d.twin()).toBe(twin3);
+  });
+
+  for (const lands of [false, true]) {
+    const when = lands ? 'landed' : 'waits here';
+    it(`gives way in a merge to the page another window picked since, which ${when}`, async () => {
+      const { d } = await picked();
+      const [b, c] = [d.window(), d.window()];
+      b.session.chooseLink('twin', twin3);
+      await b.save();
+      c.type(add('From C.'));
+      if (lands) {
+        d.state.online = true;
+        d.send();
+        await turns();
+      }
+      await c.save();
+      expect(c.status()).toBe('conflict');
+      await c.mergeNow();
+      d.state.online = true;
+      d.send();
+      await turns();
+      expect(d.text()).toBe('See [[Twin]].\n\nFrom C.');
+      expect(d.twin()).toBe(twin3);
+    });
+
+    it(`stays in a merge, picked in the window that merges, over another’s, which ${when}`, async () => {
+      const { d } = await picked();
+      const [b, c] = [d.window(), d.window()];
+      b.session.chooseLink('twin', twin1);
+      await b.save();
+      c.session.chooseLink('twin', twin3);
+      if (lands) {
+        d.state.online = true;
+        d.send();
+        await turns();
+      }
+      await c.save();
+      await c.mergeNow();
+      d.state.online = true;
+      d.send();
+      await turns();
+      expect(d.twin()).toBe(twin3);
+    });
+  }
+
+  it('comes along in a merge by a window that opened the draft before it was made', async () => {
+    const d = device('See [[Twin]].');
+    d.state.online = false;
+    const [a, b] = [d.window(), d.window()];
+    a.session.chooseLink('twin', twin2);
+    await a.save();
+    b.type(add('From B.'));
+    await b.save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    expect(d.state.entry?.picks).toEqual({ twin: twin2 });
   });
 });
