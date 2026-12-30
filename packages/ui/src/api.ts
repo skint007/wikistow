@@ -15,6 +15,7 @@ import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, sendWatched, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { changeKeptMe, keptMe, meKeeper } from './data/kept-store';
+import { overHttp2 } from './data/over-http2';
 import { desktop } from './desktop';
 import { signedInAs } from './vault/account-switch';
 import { vaultStore } from './vault/store';
@@ -101,22 +102,15 @@ const besideFiles: NonNullable<Wait['send']> = (url, init, moved) => {
 };
 
 /**
- * Whether the browser may hold a read back until a file ends: not over HTTP/2
- * or 3, as an earlier API request went, nor in the desktop app, whose main
- * process sends each at once, and gives a read up a moment after its wait. The
- * page's own load doesn't say which: the service worker answers it. Only while
- * the vault is open: an unlock goes on from what's kept rather than wait for
- * the files of the page left open before.
+ * Whether the browser may hold a read back until a file ends: not over HTTP/2,
+ * nor in the desktop app, whose main process sends each at once, and gives a
+ * read up a moment after its wait. Only while the vault is open, as an unlock
+ * goes on from what's kept rather than wait for the files of the page left
+ * open before, and online, as whoever asks for a check of the server waits for
+ * that alone.
  */
-function holdsBack(): boolean {
-  if (desktop || vaultStore.get().status !== 'unlocked') return false;
-  const sent = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
-  const api = sent.find(
-    ({ name, nextHopProtocol }) =>
-      nextHopProtocol !== '' && new URL(name).pathname.startsWith('/api/'),
-  );
-  return !/^h[23]/.test(api?.nextHopProtocol ?? '');
-}
+const holdsBack = () =>
+  !desktop && vaultStore.get().status === 'unlocked' && connection.get().online && !overHttp2();
 
 /**
  * `fetch`, giving up on a read with no answer in time, and on a write once

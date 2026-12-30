@@ -306,8 +306,8 @@ function openOver(protocol: string) {
   vi.spyOn(performance, 'getEntriesByType').mockImplementation((type) =>
     type === 'resource'
       ? ([
-          { name: 'https://wiki.example/assets/app.js', nextHopProtocol: '' },
-          { name: 'https://wiki.example/api/me', nextHopProtocol: protocol },
+          { name: `${location.origin}/assets/app.js`, nextHopProtocol: '' },
+          { name: `${location.origin}/api/me`, nextHopProtocol: protocol },
         ] as PerformanceResourceTiming[])
       : ([{ nextHopProtocol: '' }] as PerformanceNavigationTiming[]),
   );
@@ -364,3 +364,19 @@ for (const [why, protocol, locked] of [
     expect(await read).toMatchObject({ status: 0, code: 'network' });
   });
 }
+
+it('asks whether the server is back no longer than ever while images come', async () => {
+  vi.useFakeTimers();
+  openOver('http/1.1');
+  const { more } = onlyFiles();
+  void api.download(BLOB).catch(() => {});
+  await vi.advanceTimersByTimeAsync(0);
+  connection.lost();
+  // As Try again and Sign out do, which wait for it.
+  let checked = false;
+  void connection.check().then(() => (checked = true));
+  await vi.advanceTimersByTimeAsync(4_000);
+  more();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(checked).toBe(true);
+});
