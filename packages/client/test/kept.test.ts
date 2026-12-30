@@ -1871,6 +1871,246 @@ describe('after replacing keys (section 4.6)', () => {
     });
   });
 
+  describe('a kept page or image that can’t be read (#1819)', () => {
+    const HOUR = 60 * 60 * 1000;
+    const START = Date.parse('2026-12-30T08:00:00.000Z');
+
+    /** Two spaces kept under the first key, of two pages and one, and the keys replaced since. */
+    async function replaced() {
+      const first = person();
+      const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });
+      const server = fakeServer(first);
+      const [one, two] = [newId(SpaceId), newId(SpaceId)];
+      const pages = {
+        a: server.addPage(one, 'a'),
+        b: server.addPage(one, 'b'),
+        c: server.addPage(two, 'c'),
+      };
+      const store = memoryKeptStore();
+      const before = await session(first, store);
+      await keptOperations.keep(before, { scope: 'every', source: server.source });
+      const from = keptSealer({ identity: first, installationId });
+      const bad = new Set<string>();
+      const read = store.items.read.bind(store.items);
+      const reads: string[] = [];
+      store.items.read = async (name) => {
+        reads.push(name);
+        if (bad.has(name)) throw new Error('Input/output error');
+        return read(name);
+      };
+      const who = { identity: second, installationId, retired: [first] };
+      /** An unlock `hours` after the first: whether the session keeps things here then. */
+      const unlock = (hours: number | null, on = store) =>
+        keptOperations
+          .sealKeptAgain(on, { ...who, now: hours === null ? null : START + hours * HOUR })
+          .then(
+            () => true,
+            () => false,
+          );
+      return {
+        first,
+        second,
+        server,
+        store,
+        before,
+        spaces: { one, two },
+        pages,
+        reads,
+        unlock,
+        /** The item kept as `what` can't be read from now on. */
+        damage: (what: string) => void bad.add(from.name(what)),
+        mend: () => bad.clear(),
+        items: async () => (await store.items.list()).map((item) => item.name).sort(),
+        name: (what: string) => from.name(what),
+      };
+    }
+    type Replaced = Awaited<ReturnType<typeof replaced>>;
+    const versionOf = (page: Replaced['pages']['a'], spaceId: SpaceId) => ({
+      spaceId,
+      pageId: page.pageId,
+      audience: 'draft' as const,
+      revisionId: page.draft.revisionId,
+    });
+    const keepAll = async (d: Replaced) => {
+      const ctx = await session(d.second, d.store);
+      d.server.asked.versions = 0;
+      d.server.asked.blobs = 0;
+      await keptOperations.keep(ctx, { scope: 'every', source: d.server.source });
+      return ctx.keptContent!;
+    };
+
+    it('is given up with every other such one, and kept afresh', async () => {
+      const d = await replaced();
+      const { a, b, c } = d.pages;
+      d.damage(`version ${a.draft.revisionId}`);
+      d.damage(`blob ${b.published.blobHash}`);
+      d.damage(`space ${d.spaces.two}`);
+      expect(await d.unlock(0)).toBe(false);
+      expect(await d.unlock(1)).toBe(false);
+      expect(await d.unlock(23)).toBe(false);
+      expect(await d.unlock(24)).toBe(true);
+      const kept = await keptOperations.KeptContent.open(d.store, {
+        identity: d.second,
+        installationId,
+      });
+      // The rest came along, and what didn't isn't taken for kept.
+      expect(kept.spaceIds()).toEqual([d.spaces.one]);
+      expect(kept.hasVersion(a.draft.revisionId)).toBe(false);
+      expect(kept.hasBlob(b.published.blobHash)).toBe(false);
+      expect(await kept.version(versionOf(b, d.spaces.one))).toBeDefined();
+      expect(await kept.queue.lostItems()).toEqual([]);
+      kept.close();
+      // Only what is lost is asked for again: a version with its image, an image, and a space
+      // of one page, whose two versions have one each.
+      const after = await keepAll(d);
+      expect(d.server.asked).toEqual({ versions: 3, blobs: 4 });
+      for (const [page, spaceId] of [
+        [a, d.spaces.one],
+        [b, d.spaces.one],
+        [c, d.spaces.two],
+      ] as const) {
+        expect(await after.version(versionOf(page, spaceId))).toBeDefined();
+        for (const { blobHash } of [page.draft, page.published])
+          expect(await after.blob(blobHash)).not.toBeNull();
+      }
+      // Nothing is left under the earlier key.
+      const names = await d.items();
+      expect(names).not.toContain(d.name(`version ${a.draft.revisionId}`));
+      expect(names).toHaveLength(1 + 2 + 6 + 6);
+    });
+
+    it('is waited for while it may be held for a moment', async () => {
+      const d = await replaced();
+      const what = `version ${d.pages.a.draft.revisionId}`;
+      d.damage(what);
+      expect(await d.unlock(0)).toBe(false);
+      expect(await d.unlock(12)).toBe(false);
+      // Read at an unlock another item stopped: counted from the start again.
+      d.mend();
+      d.damage(`blob ${d.pages.b.draft.blobHash}`);
+      expect(await d.unlock(24)).toBe(false);
+      d.mend();
+      d.damage(what);
+      expect(await d.unlock(25)).toBe(false);
+      expect(await d.unlock(48)).toBe(false);
+      d.mend();
+      expect(await d.unlock(50)).toBe(true);
+      const after = await keepAll(d);
+      expect(d.server.asked).toEqual({ versions: 0, blobs: 0 });
+      expect(after.hasVersion(d.pages.a.draft.revisionId)).toBe(true);
+    });
+
+    it('is waited for while the server doesn’t say its time', async () => {
+      const d = await replaced();
+      d.damage(`space ${d.spaces.one}`);
+      for (const _ of [0, 1, 2, 3]) expect(await d.unlock(null)).toBe(false);
+      for (const hours of [0, 1]) expect(await d.unlock(hours)).toBe(false);
+      expect(await d.unlock(null)).toBe(false);
+      expect(await d.unlock(24)).toBe(true);
+    });
+
+    it.each(['opens', 'keeps its pages current'])(
+      'counts from the start again once a tab under the earlier key %s',
+      async (how) => {
+        const d = await replaced();
+        d.damage(`version ${d.pages.a.draft.revisionId}`);
+        expect(await d.unlock(0)).toBe(false);
+        expect(await d.unlock(12)).toBe(false);
+        if (how === 'opens') await session(d.first, d.store);
+        else await d.before.keptContent!.reload();
+        expect(await d.unlock(24)).toBe(false);
+        expect(await d.unlock(36)).toBe(false);
+        expect(await d.unlock(48)).toBe(true);
+      },
+    );
+
+    it('writes nothing again after the first it can’t read, until it goes on without it', async () => {
+      const d = await replaced();
+      d.damage(`space ${d.spaces.one}`);
+      const before = await d.items();
+      expect(await d.unlock(0)).toBe(false);
+      // Only the note of what it counts, though every item was read.
+      expect(await d.items()).toHaveLength(before.length + 1);
+      expect(d.reads).toContain(d.name(`blob ${d.pages.c.published.blobHash}`));
+    });
+
+    it('is kept afresh where it is damaged or gone, too', async () => {
+      const d = await replaced();
+      const { a, b } = d.pages;
+      await d.store.items.write(d.name(`version ${a.draft.revisionId}`), utf8('damaged'));
+      await d.store.items.remove([d.name(`blob ${b.draft.blobHash}`)]);
+      expect(await d.unlock(0)).toBe(true);
+      const after = await keepAll(d);
+      // The version with its image, and the image.
+      expect(d.server.asked).toEqual({ versions: 1, blobs: 2 });
+      expect(await after.version(versionOf(a, d.spaces.one))).toBeDefined();
+      expect(await after.blob(b.draft.blobHash)).not.toBeNull();
+    });
+
+    it.each([true, false])(
+      'is kept afresh as the version a queued change is based on, though someone saved since: %s',
+      async (savedSince) => {
+        const d = await replaced();
+        const { a } = d.pages;
+        const page = { spaceId: d.spaces.one, pageId: a.pageId };
+        await d.before.keptContent!.queue.saveDraft({
+          page,
+          basedOn: a.draft.revisionId,
+          region: { kind: 'owner' },
+          payload: newPayload({ title: 'Mine', markdown: 'Typed offline' }),
+          seen: null,
+        });
+        if (savedSince) d.server.saveDraft(page.spaceId, a.pageId, 'theirs');
+        d.damage(`version ${a.draft.revisionId}`);
+        for (const hours of [0, 1]) expect(await d.unlock(hours)).toBe(false);
+        expect(await d.unlock(24)).toBe(true);
+        const after = await keepAll(d);
+        // The change is there as typed, with what a merge needs.
+        expect(await after.queue.entry(a.pageId)).toMatchObject({
+          basedOn: a.draft.revisionId,
+          payload: { markdown: 'Typed offline' },
+        });
+        expect(await after.version(versionOf(a, page.spaceId))).toBeDefined();
+        expect(await after.blob(a.draft.blobHash)).not.toBeNull();
+        // It stays for as long as the change does.
+        const again = await keepAll(d);
+        expect(d.server.asked).toEqual({ versions: 0, blobs: 0 });
+        await again.queue.discard({ kind: 'page', id: a.pageId });
+        const done = await keepAll(d);
+        expect(done.hasVersion(a.draft.revisionId)).toBe(!savedSince);
+      },
+    );
+
+    it('ends the same wherever the run that goes on without it is cut short', async () => {
+      for (let at = 1; ; at++) {
+        const d = await replaced();
+        const { a, b } = d.pages;
+        d.damage(`version ${a.draft.revisionId}`);
+        d.damage(`blob ${b.draft.blobHash}`);
+        for (const hours of [0, 1]) await d.unlock(hours);
+        let changes = 0;
+        const cut =
+          <T extends unknown[]>(work: (...args: T) => Promise<void>) =>
+          async (...args: T) => {
+            if (++changes >= at) throw new Error('The app closed');
+            return work(...args);
+          };
+        const { write, remove } = d.store.items;
+        d.store.items.write = cut(write.bind(d.store.items));
+        d.store.items.remove = cut(remove.bind(d.store.items));
+        const whole = await d.unlock(24);
+        Object.assign(d.store.items, { write, remove });
+        if (!whole) for (const hours of [26, 28, 52]) if (await d.unlock(hours)) break;
+        const after = await keepAll(d);
+        for (const page of [a, b]) {
+          expect(await after.version(versionOf(page, d.spaces.one)), `cut at ${at}`).toBeDefined();
+          expect(await after.blob(page.draft.blobHash), `cut at ${at}`).not.toBeNull();
+        }
+        if (whole && changes < at) break;
+      }
+    });
+  });
+
   it('loses nothing when the keys are wiped at any step of sealing it again (#1693)', async () => {
     const first = person();
     const second = generateIdentity({ kind: 'human', id: first.public.id, keyVersion: 2 });

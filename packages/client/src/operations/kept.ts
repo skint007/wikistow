@@ -268,6 +268,10 @@ export async function keptUnderEarlierKeys(
 // holds has its own, beside it (`sealQueueAgain`).
 const UNREAD_LISTING = 'unread changes';
 const UNREAD_INDEX = 'unread index';
+// So the note of what an index names (#1819), whose own name starts with
+// this, for a session under any key to know it by (`KeptContent`).
+const UNREAD_PAGES = 'unread pages';
+const UNREAD_PAGES_PREFIX = 'unread-';
 
 /**
  * How the index under `sealer`'s key reads: it opens, is damaged, or gave
@@ -380,7 +384,12 @@ async function keptNodes(store: KeptStore, sealer: KeptSealer): Promise<KnownNod
  * person to see (`noteLost`, #1613): a part of the queue by
  * `sealQueueAgain`; the earlier index, before the queue is looked at, with
  * every older one, whose pages may have been taken away since. The pages are
- * then kept afresh.
+ * then kept afresh. So is a space's tree, a version or a file the index
+ * names, given up last (#1819): it is the server's, so nothing is said, and
+ * what is left of it is taken off the lists that name it, as is one damaged
+ * or gone, or the keeper would take it for kept. A run that couldn't read
+ * one goes on to read all the others before it stops, so they are counted
+ * together.
  * The keys may be wiped at any step, as by a lock or leaving the unlock page.
  * No seal works from then on (`KeysWiped`), so each old item may go only
  * after its new one was sealed, or opened, later than all that was read for
@@ -460,6 +469,14 @@ export async function sealKeptAgain(
     }
     requireAll();
     const strict = pages !== null;
+    // Taken before anything the index names is read, and not by a run the
+    // queue stops first, which reads none of it and so counts neither way.
+    let taken: UnreadCount | null = null;
+    const countPages = async () =>
+      (taken ??= await UnreadCount.take(store.items, to, UNREAD_PAGES, {
+        listed,
+        prefix: UNREAD_PAGES_PREFIX,
+      }));
     // The changes sealed with wiped keys the queue holds.
     const wiped = wipedSealer({ identity, installationId });
     const found = new Set<string>();
@@ -479,7 +496,10 @@ export async function sealKeptAgain(
         strict,
         wiped,
         found,
-        kept: () => keptNodes(store, pages?.from ?? to),
+        kept: async () => {
+          if (pages) await countPages();
+          return keptNodes(store, pages?.from ?? to);
+        },
         now,
       }),
     );
@@ -519,33 +539,104 @@ export async function sealKeptAgain(
       };
       const index = await read(INDEX);
       if (!index.plaintext) continue;
-      // An index this app can't read is sealed again as it is, with nothing it names.
-      const kept = json(index.plaintext, KeptIndexJson);
-      const items: string[] = [];
-      for (const spaceId of kept?.spaces ?? []) {
-        const space = json((await read(spaceItem(spaceId))).plaintext, KeptSpaceJson);
-        items.push(spaceItem(spaceId));
-        for (const page of space?.pages ?? []) {
-          for (const version of page.versions) {
-            items.push(versionItem(version.id), ...version.blobs.map(blobItem));
-          }
+      const count = await countPages();
+      const unread: string[] = [];
+      // As `read`, or 'unread' for one that can't be read now, noted to be counted.
+      const readOrNote = async (what: string) => {
+        try {
+          return await read(what);
+        } catch {
+          unread.push(from.name(what));
+          return 'unread' as const;
         }
-      }
+      };
       const old: string[] = [index.name];
-      for (const what of new Set(items)) {
-        const { name, plaintext } = await read(what);
-        if (!plaintext) continue;
+      const move = async (what: string, { name, plaintext }: Awaited<ReturnType<typeof read>>) => {
+        // Damaged, or gone: left behind, and off the lists below.
+        if (!plaintext) return;
         const renamed = to.name(what);
         await store.items.write(renamed, to.seal(renamed, plaintext));
         old.push(name);
+        moved.add(what);
+      };
+      const moved = new Set<string>();
+      // An index this app can't read is sealed again as it is, with nothing it names.
+      const kept = json(index.plaintext, KeptIndexJson);
+      const spaces: { what: string; name: string; plaintext: Uint8Array }[] = [];
+      const items = new Set<string>();
+      for (const spaceId of kept?.spaces ?? []) {
+        const what = spaceItem(spaceId);
+        const space = await readOrNote(what);
+        if (space === 'unread' || !space.plaintext) continue;
+        spaces.push({ what, name: space.name, plaintext: space.plaintext });
+        for (const page of json(space.plaintext, KeptSpaceJson)?.pages ?? []) {
+          for (const version of page.versions) {
+            items.add(versionItem(version.id));
+            for (const blobHash of version.blobs) items.add(blobItem(blobHash));
+          }
+        }
+      }
+      const later: string[] = [];
+      for (const what of items) {
+        const item = await readOrNote(what);
+        if (item === 'unread') continue;
+        // Once one can't be read this run most likely stops: the rest is only
+        // read, to be counted, and not written again at every unlock till then.
+        if (unread.length > 0) later.push(what);
+        else await move(what, item);
+      }
+      if (unread.length > 0) {
+        // Wiped meanwhile, it can't tell what it read.
+        requireAll();
+        const reads = (name: string) => readListed(store.items, name);
+        if (!(await count.raise(unread, { now, reads }))) throw new KeptReadFailed();
+        for (const what of later) await move(what, await read(what));
+      }
+      // What didn't open for keys wiped by then isn't damaged.
+      requireAll();
+      for (const { what, name, plaintext } of spaces) {
+        await move(what, { name, plaintext: withOnly(moved, plaintext) });
       }
       const renamed = to.name(INDEX);
       await store.items.write(renamed, to.seal(renamed, index.plaintext));
       await store.items.remove(old);
+      // Left there, they are named by nothing, and go with the next `collect`.
+      if (unread.length > 0) await store.items.remove(unread).catch(() => {});
+      await count.forget();
       return;
     }
   });
 }
+
+/**
+ * A kept space's item with only the versions and files among `moved`: one
+ * listed but not there would count as kept, and never be kept again. As it
+ * is where all are, or where this app can't read it.
+ */
+function withOnly(moved: ReadonlySet<string>, plaintext: Uint8Array): Uint8Array {
+  const json: unknown = (() => {
+    try {
+      return JSON.parse(decodeUtf8(plaintext, 'kept item'));
+    } catch {
+      return null;
+    }
+  })();
+  const space = KeptSpaceJson.safeParse(json);
+  if (!space.success) return plaintext;
+  let left = false;
+  const has = (what: string) => {
+    if (!moved.has(what)) left = true;
+    return moved.has(what);
+  };
+  const pages = space.data.pages.map((page) => ({
+    ...page,
+    versions: page.versions
+      .filter((version) => has(versionItem(version.id)))
+      .map((version) => ({ ...version, blobs: version.blobs.filter((b) => has(blobItem(b))) })),
+  }));
+  return left ? utf8(JSON.stringify({ ...(json as object), pages })) : plaintext;
+}
+
 const keptSpaceOf = ({ listedAt, tree, pages }: z.output<typeof KeptSpaceJson>): KeptSpace => ({
   listedAt,
   tree,
@@ -611,6 +702,7 @@ export class KeptContent {
     who: { identity: PrivateIdentity; installationId: InstallationId },
   ): Promise<KeptContent> {
     const kept = new KeptContent(store, keptSealer(who), who.installationId);
+    await kept.#uncount();
     const { list, spaces } = await kept.#load();
     kept.#take(list, spaces);
     // Before anything is written: files no queued change names, long enough (#1049).
@@ -624,6 +716,7 @@ export class KeptContent {
    * `KeptReadFailed`, and what's in memory stays as it was.
    */
   async reload(): Promise<void> {
+    await this.#uncount();
     const { list, spaces, failures } = await this.#load();
     for (const failed of failures.values()) throw failed;
     this.#take(list, spaces);
@@ -644,6 +737,20 @@ export class KeptContent {
     this.#take(list, spaces);
     const own = failures.get(spaceItem(spaceId));
     if (own) throw own;
+  }
+
+  // What the pages' sealing again couldn't read (`sealKeptAgain`) counts from
+  // the start: this session may read any of it, now or later, as in a tab
+  // still under the earlier key (#1819).
+  async #uncount() {
+    try {
+      const notes = (await this.store.items.list())
+        .map((item) => item.name)
+        .filter((name) => name.startsWith(UNREAD_PAGES_PREFIX));
+      if (notes.length > 0) await this.store.items.remove(notes);
+    } catch {
+      // It counts on at worst: what is given up is kept afresh.
+    }
   }
 
   // The index and each space it names, as the store has them, and by item
@@ -1243,7 +1350,10 @@ async function letGoOf(kept: KeptContent, spaceId: SpaceId, needed: KeptPage[]) 
   await kept.keepSpace(spaceId, { listedAt: new Date().toISOString(), tree, pages });
 }
 
-/** Each of `pages`' heads kept, those not kept yet opened and kept with their images. */
+/**
+ * Each of `pages`' heads kept, those not kept yet opened and kept with their
+ * images, and so the version a queued change is based on, if it isn't kept.
+ */
 async function keepPages(
   kept: KeptContent,
   source: KeeperSource,
@@ -1251,11 +1361,19 @@ async function keepPages(
   pages: KeptTree['pages'],
   live: () => void,
 ): Promise<Omit<KeptPage, 'opened'>[]> {
+  const bases = await kept.queue.bases(pages.map((page) => page.id));
+  live();
   const heads = (page: KeptTree['pages'][number]) => {
     const found: [RevisionId, Audience][] = [];
     if (page.publishedHead) found.push([page.publishedHead, 'published']);
     if (page.draftHead && page.draftHead !== page.publishedHead) {
       found.push([page.draftHead, 'draft']);
+    }
+    // What a draft waiting here is based on, where this device lost it
+    // (#1819): the server lets go of an old draft in time, and a merge needs it.
+    const base = bases.get(page.id);
+    if (base && base !== 'unread' && !found.some(([id]) => id === base) && !kept.hasVersion(base)) {
+      found.push([base, 'draft']);
     }
     return found;
   };
