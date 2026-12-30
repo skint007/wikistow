@@ -1307,6 +1307,28 @@ describe('typing from a live session kept here', () => {
     ]);
   });
 
+  it('keeps the pages picked for its links beside it, and with what the session took once put in (#1765)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    const live = liveOf({ payload });
+    const picked = newId(PageId);
+    const linkChoices = new Map([['plan', picked]]);
+    const version = await drafts.keep({ basedOn, region: null, payload, live, linkChoices });
+    expect(await queue.entry(page.pageId)).toMatchObject({ picks: { plan: picked } });
+    expect(await drafts.waitingChange()).toMatchObject({ picks: { plan: picked } });
+    await queue.markPutIn(page.pageId, version, {
+      ...live,
+      putIn: { sessionId: live.sessionId, joinId: JoinId.parse('join-2'), seq: 4 },
+    });
+    // Picked again since, outside the session: that one is new to it.
+    const again = new Map([['plan', newId(PageId)]]);
+    await drafts.save({ basedOn, payload, linkChoices: again });
+    const after = (await queue.entryNow(page.pageId))!;
+    expect(after.picks).toEqual(Object.fromEntries(again));
+    expect(linkTableOf(after.live!.typed)).toEqual(linkChoices);
+  });
+
   it('keeps the entry’s own base marked when a write of a later one fails (#1199)', async () => {
     const { writer, queue, kept } = await writerOn('offline');
     const { page, basedOn, payload } = pageOnServer();
