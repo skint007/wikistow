@@ -215,12 +215,20 @@ export async function loadPageInfo(ctx: ClientContext, pageId: PageId) {
     .catch(() => null);
   const made = entry?.kind === 'page' && queueOperations.queuedPageInfo(entry);
   if (made) return made;
+  const basedOn = entry?.kind === 'page' ? entry.basedOn : null;
   return orKept(
-    // With whether a discard left the draft as the publication, for the page to say (#945).
-    () => pageOperations.loadPage(ctx, pageId, { restored: true }),
+    async () => {
+      // With whether a discard left the draft as the publication, for the page to say (#945).
+      const info = await pageOperations.loadPage(ctx, pageId, { restored: true });
+      const page = { spaceId: info.spaceId, pageId };
+      ctx.keptContent?.served(page, info.heads.draftHead);
+      // Offline next, and loaded again, what someone else saved is still told (#1844).
+      if (basedOn) void ctx.keptContent?.noteBase(page, basedOn, ctx.revisions).catch(() => {});
+      return info;
+    },
     () =>
-      entry?.kind === 'page' && entry.basedOn
-        ? keptOperations.keptPageInfoOn(ctx, pageId, entry.basedOn)
+      basedOn
+        ? keptOperations.keptPageInfoOn(ctx, pageId, basedOn)
         : keptOperations.keptPageInfo(ctx, pageId),
   );
 }

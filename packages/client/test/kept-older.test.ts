@@ -31,14 +31,16 @@ it('goes on with what was noted of a page only where its new base goes on from t
     RevisionId,
     RevisionId,
   ];
-  await noteOlder(store, mine, { pageId, base: second, older: [first] });
-  await noteOlder(store, mine, { pageId, base: fourth, older: [third, second] });
+  await noteOlder(store, mine, { pageId, base: second, older: [first], newer: null });
+  await noteOlder(store, mine, { pageId, base: fourth, older: [third, second], newer: null });
   expect(await readOlder(store, mine)).toEqual([
-    { pageId, base: fourth, older: [third, second, first] },
+    { pageId, base: fourth, older: [third, second, first], newer: null },
   ]);
   // Of a base whose place after the last isn't known, only what is.
-  await noteOlder(store, mine, { pageId, base: other, older: [before] });
-  expect(await readOlder(store, mine)).toEqual([{ pageId, base: other, older: [before] }]);
+  await noteOlder(store, mine, { pageId, base: other, older: [before], newer: null });
+  expect(await readOlder(store, mine)).toEqual([
+    { pageId, base: other, older: [before], newer: null },
+  ]);
 });
 
 it('notes the newest drafts of each page, sealed, and lets go of them with the key', async () => {
@@ -46,9 +48,9 @@ it('notes the newest drafts of each page, sealed, and lets go of them with the k
   const mine = sealer();
   const pageId = newId(PageId);
   const [base, ...older] = drafts(MAX_OLDER + 5) as [RevisionId, ...RevisionId[]];
-  await noteOlder(store, mine, { pageId, base, older });
+  await noteOlder(store, mine, { pageId, base, older, newer: null });
   expect(await readOlder(store, mine)).toEqual([
-    { pageId, base, older: older.slice(0, MAX_OLDER) },
+    { pageId, base, older: older.slice(0, MAX_OLDER), newer: null },
   ]);
   const items = await store.queue.list();
   const sealed = JSON.stringify(
@@ -67,4 +69,22 @@ it('notes the newest drafts of each page, sealed, and lets go of them with the k
   expect(await store.queue.list()).toHaveLength(1);
   await dropOlder(store, mine, listed);
   expect(await store.queue.list()).toEqual([]);
+});
+
+it('keeps a newer draft noted for as long as the change is on that base', async () => {
+  const store = memoryKeptStore();
+  const mine = sealer();
+  const pageId = newId(PageId);
+  const [first, second, theirs] = drafts(3) as [RevisionId, RevisionId, RevisionId];
+  await noteOlder(store, mine, { pageId, base: second, older: [first], newer: theirs });
+  // Noted again by a session that knows less.
+  await noteOlder(store, mine, { pageId, base: second, older: [], newer: null });
+  expect(await readOlder(store, mine)).toEqual([
+    { pageId, base: second, older: [first], newer: theirs },
+  ]);
+  // Merged with: the change goes on from it now.
+  await noteOlder(store, mine, { pageId, base: theirs, older: [second], newer: null });
+  expect(await readOlder(store, mine)).toEqual([
+    { pageId, base: theirs, older: [second, first], newer: null },
+  ]);
 });

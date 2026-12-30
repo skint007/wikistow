@@ -2878,6 +2878,26 @@ describe('a draft kept from before the last saves (#1844)', () => {
     expect(await on(await session(identity, store))).toBe(unknown);
   });
 
+  it('never hides a draft the server named, though neither kept nor opened here', async () => {
+    const { identity, store, ctx, page, save } = await keptPage();
+    const mine = await save('Mine', ctx);
+    const on = async (reading: ClientContext, base = mine) =>
+      (await keptOperations.keptPageInfoOn(reading, page.pageId, base)).heads.draftHead;
+    // Named as the page was loaded, then saved over from here: no news.
+    ctx.keptContent?.served(page, mine);
+    const next = await save('Mine too', ctx);
+    await ctx.keptContent?.noteBase(page, next, ctx.revisions);
+    expect(await on(ctx, next)).toBe(next);
+    expect(await on(await session(identity, store), next)).toBe(next);
+    // Two of theirs, so nothing here links the last to that base.
+    await save('Theirs', null);
+    const theirs = await save('Theirs again', ctx);
+    ctx.keptContent?.served(page, theirs);
+    expect(await on(ctx, next)).toBe(theirs);
+    await ctx.keptContent?.noteBase(page, next, ctx.revisions);
+    expect(await on(await session(identity, store), next)).toBe(theirs);
+  });
+
   it('stays the page’s draft where nothing says that the change goes on from it', async () => {
     const { identity, store, ctx, page, first, save } = await keptPage();
     const second = await save('Second', null);

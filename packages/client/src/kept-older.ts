@@ -1,5 +1,5 @@
-// Which drafts the base of a change waiting on this device goes on from
-// (#1844): one sealed item beside the queue of changes made offline, as the
+// Where the base of a change waiting on this device stands among its page's
+// drafts (#1844): those it goes on from, and one known to be newer: one sealed item beside the queue of changes made offline, as the
 // pages opened lately are (`kept-recent.ts`). What's kept of a page may be
 // from before its last saves, as the keeper follows them a little later. The
 // revision cache tells such a draft from someone else's newer one, but is
@@ -26,6 +26,8 @@ const OlderDrafts = z.object({
   base: RevisionId,
   /** Those it goes on from, the newest first. */
   older: z.array(RevisionId),
+  /** One someone else saved since, as the server named it or it was opened here, if any. */
+  newer: RevisionId.nullable(),
 });
 export type OlderDrafts = z.infer<typeof OlderDrafts>;
 
@@ -55,11 +57,14 @@ export async function noteOlder(store: Queue, sealer: KeptSealer, note: OlderDra
   const reached = before && (before.base === note.base || note.older.includes(before.base));
   const all = [...new Set([...note.older, ...(reached ? before.older : [])])];
   const older = all.slice(0, MAX_OLDER);
-  if (before?.base === note.base && before.older.join() === older.join()) return;
-  const next = [{ ...note, older }, ...pages.filter(({ pageId }) => pageId !== note.pageId)].slice(
-    0,
-    MAX_PAGES,
-  );
+  const same = before?.base === note.base ? before : null;
+  const news = [note.newer, same?.newer].find((draft) => draft && !all.includes(draft));
+  const newer = news ?? null;
+  if (same && same.newer === newer && same.older.join() === older.join()) return;
+  const next = [
+    { ...note, older, newer },
+    ...pages.filter(({ pageId }) => pageId !== note.pageId),
+  ].slice(0, MAX_PAGES);
   const name = olderName(sealer);
   await store.queue.write(name, sealer.seal(name, utf8(JSON.stringify({ pages: next }))));
 }

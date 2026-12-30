@@ -99,31 +99,50 @@ test('a draft opened again offline goes on from its last saves, not kept yet', a
   await expect(page.getByRole('region', { name: 'Changes made offline' })).toBeHidden();
 });
 
-/** The other way round: what someone else saved, known before going offline, is told offline too. */
-test('a draft someone else saved, kept before going offline, is still a conflict', async ({
-  page,
-  context,
-  freshPage,
-  admin,
-}) => {
-  test.setTimeout(120_000);
-  const { email } = await memberWithVault(page, admin);
-  await keptNotes(page, 'One.');
-  const other = await sameAccountElsewhere(freshPage, email, page.url());
-  await expectSource(other, 'One.');
-  await context.setOffline(true);
-  await typeOffline(page, 'One. Mine.');
-  await fillSource(other, 'One. Theirs.');
-  await waitForSave(other);
+/**
+ * The other way round: what someone else saved, told while online, is told
+ * again offline, though the device kept neither their draft nor the one the
+ * change waiting here is on. Whether the server refused that change
+ * (`refused`), or never answered it, so only the page's head told.
+ */
+for (const refused of [true, false]) {
+  test(`a draft someone else saved is still a conflict once offline again, the change waiting here ${refused ? 'refused' : 'not answered'}`, async ({
+    page,
+    context,
+    freshPage,
+    admin,
+  }) => {
+    test.setTimeout(120_000);
+    const { email } = await memberWithVault(page, admin);
+    await keptNotes(page, 'One.');
+    await holdKeeper(page);
+    await fillSource(page, 'One. Two.');
+    await waitForSave(page);
+    const other = await sameAccountElsewhere(freshPage, email, page.url());
+    await expectSource(other, 'One. Two.');
+    await context.setOffline(true);
+    await typeOffline(page, 'One. Two. Mine.');
+    // Two drafts, so this device can't tell that the last goes on from its own.
+    for (const text of ['One. Two. Theirs.', 'One. Two. Theirs too.']) {
+      await fillSource(other, text);
+      await waitForSave(other);
+    }
+    // As a proxy's error, which leaves the app online.
+    if (!refused) {
+      await page.route('**/api/pages/*/drafts', (route) =>
+        route.fulfill({ status: 502, json: { error: 'Bad gateway' } }),
+      );
+    }
 
-  await context.setOffline(false);
-  const note = page.getByRole('region', { name: 'Changes made offline' });
-  await expect(note).toBeVisible({ timeout: 30_000 });
-  await page.reload();
-  await expect(page.getByRole('alert')).toContainText('Your changes are not saved yet');
-  await expect(page.locator('html')).toHaveAttribute('data-keeping', 'done', { timeout: 30_000 });
-  await context.setOffline(true);
-  await page.reload();
-  await expectSource(page, 'One. Mine.');
-  await expect(page.getByRole('alert')).toContainText('Your changes are not saved yet');
-});
+    await context.setOffline(false);
+    const conflict = page.getByText('Not saved: someone else changed this draft');
+    await expect(conflict).toBeVisible({ timeout: 30_000 });
+    await context.setOffline(true);
+    await awayAndBack(page);
+    await expectSource(page, 'One. Two. Mine.');
+    await expect(conflict).toBeVisible();
+    await page.reload();
+    await expectSource(page, 'One. Two. Mine.');
+    await expect(conflict).toBeVisible();
+  });
+}

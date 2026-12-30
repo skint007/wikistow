@@ -848,13 +848,10 @@ function PageBody({
             sending: change.sending?.revisionId ?? null,
             picks: change.picks,
             live: change.live ?? null,
-            // Someone saved since it was based: it opens as the conflict it came back as.
+            // Someone saved since it was based: it opens as the conflict it came back as,
+            // whatever draft is kept here (#1844), as it isn't sent until settled.
             // One kept from a live session merges from its kept base, the head unchanged too.
-            theirs:
-              change.failure?.kind === 'conflict' &&
-              (info.heads.draftHead !== change.basedOn || change.live)
-                ? info.heads.draftHead
-                : null,
+            theirs: change.failure?.kind === 'conflict' ? info.heads.draftHead : null,
           },
         }
       : // Never the one before it, which shows while a newer one opens.

@@ -59,15 +59,15 @@ export class RevisionCache {
 
   /**
    * The drafts of the page that `draft` goes on from, the newest first, as
-   * far as this session wrote or opened each: up to `until`, and `most`.
+   * far as this session wrote or opened each, and at most `most`.
    */
   olderDrafts(
     page: { spaceId: SpaceId; pageId: PageId },
     draft: RevisionId,
-    { until, most }: { until: RevisionId | null; most: number },
+    most: number,
   ): RevisionId[] {
     const older: RevisionId[] = [];
-    for (let at = draft; at !== until && older.length < most;) {
+    for (let at = draft; older.length < most;) {
       const record = this.#entries.get(at)?.revision.record;
       if (record?.audience !== 'draft' || !record.basedOn) break;
       if (record.spaceId !== page.spaceId || record.pageId !== page.pageId) break;
