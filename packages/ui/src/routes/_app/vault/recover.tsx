@@ -27,7 +27,11 @@ import {
   startSession,
 } from '../../../vault/open';
 import { whileOpening } from '../../../vault/other-tabs';
-import { passphraseOutcome } from '../../../vault/passphrase-outcome';
+import {
+  passphraseOutcome,
+  PassphraseUnknown,
+  sendPassphraseChange,
+} from '../../../vault/passphrase-outcome';
 import { vaultStore } from '../../../vault/store';
 import { forgetInBrowser } from '../../../vault/tab-unlock';
 import { workerVaultCrypto } from '../../../vault/worker-crypto';
@@ -143,6 +147,7 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
     const wiped = () => !vaultStore.isStaged(vault);
     let saved = false;
     let opened = false;
+    let over = () => {};
     try {
       const passphrase = await readPassphrase(form);
       if ('error' in passphrase) return setError(passphrase.error);
@@ -151,12 +156,17 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
         await notSigningOut();
         if (wiped()) return;
         const changed = await withReauth(() =>
-          changeVaultPassphrase({
-            api,
-            crypto: workerVaultCrypto,
-            vault,
-            passphrase: passphrase.value,
-          }),
+          sendPassphraseChange(
+            vault.accountId,
+            (tracked) =>
+              changeVaultPassphrase({
+                api: tracked,
+                crypto: workerVaultCrypto,
+                vault,
+                passphrase: passphrase.value,
+              }),
+            (end) => (over = end),
+          ),
         );
         saved = true;
         // Nothing is kept: a later change, or another account, may be here by now.
@@ -175,10 +185,14 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
       if (opened) await navigate({ to: '/' });
       else if (saved) await askToUnlock();
     } catch (caught) {
+      // Its answer was lost, so the new passphrase may open the vault: said here, where it can be
+      // sent again, and by the unlock page, for whoever leaves (#1788).
+      const unknown = caught instanceof PassphraseUnknown;
       // Wiped keys say the vault changed elsewhere, which it didn't.
-      if (opened || !wiped()) setError(vaultMessage(caught));
-      else if (saved) await askToUnlock();
+      if (opened || !wiped()) setError(unknown ? t('vaultRecover.unknown') : vaultMessage(caught));
+      else if (saved || unknown) await askToUnlock();
     } finally {
+      over();
       setBusy(false);
     }
   }

@@ -1,4 +1,7 @@
+import { ApiError, outcomeUnknown, type ApiClient } from '@wikistow/client/api';
+import { vaultRoutes } from '@wikistow/contracts';
 import { z } from 'zod';
+import { api } from '../api';
 import { keptValue } from '../shell/kept-value';
 import { ACTIVITY, idleTooLong } from './idle-lock';
 import { vaultStore } from './store';
@@ -98,6 +101,65 @@ export const passphraseOutcome = {
     };
   },
 };
+
+/** The server's word that the vault isn't at the version a change was made for. */
+export const vaultMoved = (caught: unknown) =>
+  caught instanceof ApiError && caught.code === 'stale-vault-version';
+
+/** A passphrase change went out and nobody can tell whether it landed: it is kept as `unknown`. */
+export class PassphraseUnknown extends Error {
+  constructor() {
+    super('The passphrase change got no answer');
+    this.name = 'PassphraseUnknown';
+  }
+}
+
+/**
+ * One try of a passphrase change for `accountId`, in Settings or recovery:
+ * `change` makes it through the API it is given, and what it came to is kept
+ * until the person knows (`passphraseOutcome`). Throws `PassphraseUnknown` if
+ * its write went out and got no clear answer, and any other failure as it is:
+ * that changed nothing. `written` is told as the write goes, with what says
+ * it is over, which a lock waits for: the caller calls it once done.
+ */
+export async function sendPassphraseChange<T>(
+  accountId: string,
+  change: (tracked: ApiClient) => Promise<T>,
+  written: (over: () => void) => void,
+): Promise<T> {
+  // Whether the change itself went out, rather than only the read before it.
+  let sent = false;
+  let refused = () => {};
+  const tracked: ApiClient = {
+    ...api,
+    call: ((route, input) => {
+      if ((route as unknown) !== vaultRoutes.replaceVault) return api.call(route, input as never);
+      sent = true;
+      const write = passphraseOutcome.writing(accountId);
+      written(write.over);
+      refused = write.refused;
+      return api.call(route, input as never).catch((caught: unknown) => {
+        // Refused, it changed nothing: a lock needn't wait on, as for a recent sign-in asked for now.
+        // But a vault that moved may have moved by this very change, sent twice on its way:
+        // `changeVaultPassphrase` reads it to tell (#1774).
+        if (!outcomeUnknown(caught) && !vaultMoved(caught)) write.refused();
+        throw caught;
+      });
+    }) as ApiClient['call'],
+  };
+  try {
+    const changed = await change(tracked);
+    passphraseOutcome.landed(accountId, 'changed');
+    return changed;
+  } catch (caught) {
+    if (!sent || !outcomeUnknown(caught)) {
+      refused();
+      throw caught;
+    }
+    passphraseOutcome.landed(accountId, 'unknown');
+    throw new PassphraseUnknown();
+  }
+}
 
 export const usePassphraseOutcome = (accountId: string | undefined) => of(kept.use(), accountId);
 

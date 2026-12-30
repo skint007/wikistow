@@ -134,7 +134,8 @@
     "newTitle": "Choose a new passphrase",
     "newDescription": "Not your account password: it’s asked for to make sure the two differ. Your recovery key still works too. Saving it signs you out on your other devices.",
     "saving": "Saving…",
-    "save": "Save passphrase"
+    "save": "Save passphrase",
+    "unknown": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Stay on this page, and once you’re back online, save it again. If you leave, try the new passphrase first: it may already open your vault."
   },
   "vaultUnlock": {
     "title": "Unlock your vault",

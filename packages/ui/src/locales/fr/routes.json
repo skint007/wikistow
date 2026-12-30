@@ -135,7 +135,8 @@
     "newTitle": "Choisissez une nouvelle phrase secrète",
     "newDescription": "Pas le mot de passe de votre compte : il est demandé pour vérifier que les deux diffèrent. Votre clé de récupération fonctionne toujours aussi. L’enregistrer vous déconnecte sur vos autres appareils.",
     "saving": "Enregistrement…",
-    "save": "Enregistrer la phrase secrète"
+    "save": "Enregistrer la phrase secrète",
+    "unknown": "Le serveur n’a pas répondu, donc WikiStow ne peut pas savoir si votre phrase secrète a changé. Restez sur cette page et, une fois de nouveau en ligne, enregistrez-la encore. Si vous partez, essayez d’abord la nouvelle phrase secrète : elle ouvre peut-être déjà votre coffre."
   },
   "vaultUnlock": {
     "title": "Déverrouiller votre coffre",
