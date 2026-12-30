@@ -11,6 +11,7 @@ import { Picker } from '@/components/ui/picker';
 import { Switch } from '@/components/ui/switch';
 import { api, meQuery } from '../api';
 import { useReauth } from '../auth/reauth';
+import { whileKeptBy } from '../data/kept-store';
 import { desktop } from '../desktop';
 import { errorMessage } from '../errors';
 import { useT } from '../i18n';
@@ -226,7 +227,8 @@ function PassphraseForm() {
     if (ctx.unconfirmed) ctx.unconfirmed.vaultVersion = changed.version;
     // Unlocking offline takes the new passphrase from now on (ADR 0009,
     // decision 5); failing that, the next check with the server keeps it.
-    await keepChangedWrapper(changed).catch(() => {});
+    // Someone else may have signed in since it was sent (#1737).
+    await whileKeptBy(accountId, () => keepChangedWrapper(changed)).catch(() => {});
     if (desktop) return t('vault.passphrase.changed');
     // A browser remembering the unlock asks for the new passphrase next visit.
     // Its copy names the old version, so it would no longer open anyway.
