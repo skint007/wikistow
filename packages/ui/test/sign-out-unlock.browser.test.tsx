@@ -501,6 +501,8 @@ it.each(['never', 'before the anchor', 'before the wrapper'])(
       new CryptoError('decrypt-failed', 'Another passphrase'),
     );
     let sent = false;
+    // As the last request goes: who is signed in is read again after, which lets go of what's kept.
+    let anchor: string | null = null;
     vi.spyOn(api, 'call').mockImplementation(async (route) => {
       // Each answer was Sam's when the server gave it; Alex then signs in elsewhere.
       if ((route as unknown) === accountRoutes.me) {
@@ -508,6 +510,7 @@ it.each(['never', 'before the anchor', 'before the wrapper'])(
         return ME as never;
       }
       if ((route as unknown) === vaultRoutes.getVault) {
+        if (sent) anchor = await anchorKept();
         if (sent && when === 'before the wrapper') await signedInElsewhere();
         return { wrapper: ROTATED, version: 2 } as never;
       }
@@ -527,7 +530,7 @@ it.each(['never', 'before the anchor', 'before the wrapper'])(
     await submit(container);
     await expect.poll(() => container.textContent).toContain('Your keys are replaced');
     expect(pages.keep).toHaveBeenCalledTimes(when === 'never' ? 1 : 0);
-    expect(await anchorKept()).toBe(when === 'never' ? pages.keys[0]!.identity.public.id : null);
+    expect(anchor).toBe(when === 'before the anchor' ? null : pages.keys[0]!.identity.public.id);
   },
 );
 
