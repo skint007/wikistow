@@ -1681,8 +1681,8 @@ export class OfflineQueue {
   // creation's request goes unless what is kept beside it holds for it,
   // written in the same turn that checks it is still that try: one made,
   // made again, or let go of since, as by another tab that found it never
-  // went, is withdrawn, unsent (`TryWithdrawn`). One that can't be read for
-  // now throws, so the request waits.
+  // went, is withdrawn, unsent (`TryWithdrawn`). One that can't be read or
+  // written for now throws, so the request waits.
   async #sealedIn(entry: QueuedPage, region: Region, fresh: boolean) {
     await this.#sendTurn(async () => {
       const current = await this.#page(entry.id);
@@ -1693,9 +1693,15 @@ export class OfflineQueue {
         current.sending.revisionId === entry.sending?.revisionId;
       if (!still) throw new TryWithdrawn();
       const kept = await this.#keptMadeIn(current);
-      if (kept === null) return this.#keepMadeIn(current, fresh ? region : null);
+      // One this device couldn't write waits, unsent, for the next send, as
+      // one it couldn't read: it is no refusal of the server's (#1741).
+      const keep = (to: Region | null) =>
+        this.#keepMadeIn(current, to).catch((error: unknown) => {
+          throw new QueueReadFailed({ cause: error });
+        });
+      if (kept === null) return keep(fresh ? region : null);
       if (kept !== 'damaged' && (kept.region === null || sameRegion(kept.region, region))) return;
-      await this.#keepMadeIn(current, null);
+      await keep(null);
     });
   }
 
