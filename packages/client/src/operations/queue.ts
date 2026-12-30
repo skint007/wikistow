@@ -3461,7 +3461,9 @@ export class OfflineQueue {
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
-      const all = await this.#entries();
+      // A queue that can't be listed for now ends the send as one to try
+      // again, never as an empty one, with all of it gone (#1740).
+      const all = await this.entriesNow();
       const entries = all.filter((entry) => !holding.has(entry.id) || entry.kind === 'folder');
       const folders = new Map(
         entries.flatMap((entry) => (entry.kind === 'folder' ? [[entry.id, entry]] : [])),
@@ -3832,7 +3834,7 @@ export class OfflineQueue {
     const decided = await this.#sendTurn(async () => {
       const current = await this.#keyed(entry);
       if (current?.kind !== 'delete' || current.failure || current.at !== entry.at) return null;
-      const now = await this.#entries();
+      const now = await this.entriesNow();
       if (now.some((other) => deleteWaitsFor(entry, other))) return null;
       // One that stopped since: the tree read may be from before.
       if (mayKeep(entry, now).some((move) => !looked.has(`${move.id} ${move.at}`))) return null;
