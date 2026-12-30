@@ -4,6 +4,8 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.48.0-beta.1 - 2026-12-30
+
 ### Highlights
 
 #### Fixes
@@ -41,6 +43,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### Development
 
+- Vite+ is 1.12.0, node-forge 1.5.0 and minimatch 11.0.27. (#1839)
 - The build of the phone's page editor fails if a script in it can't be read. (#1843)
 
 ## 0.47.0 - 2026-12-30
