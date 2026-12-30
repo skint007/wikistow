@@ -4,7 +4,7 @@ import { sendLaterDeadline } from '@wikistow/client/send-later';
 
 // As the web's sending (`useOfflineChanges`): a change waits this long after
 // it was saved, so a run of saves goes as one; another sender, or a send that
-// failed on this phone, waits longer.
+// failed on this phone or got no answer, waits longer.
 export const SEND_AFTER_MS = 1_000;
 export const BUSY_MS = 30_000;
 
@@ -43,14 +43,17 @@ export function sendWhileOnline({ send: sendQueue, subscribe, onAskAgain }: Send
         again = false;
         // The queue answers a send before its deadline itself (#1134).
         deadline.clear();
-        // `'offline'` waits for the connection, which whoever started this follows.
         const sent = await sendQueue().catch(() => 'failed' as const);
         if (ended) return;
         if (sent === 'busy') later(BUSY_MS);
         // Failed on this phone, as on a write its storage refused for a
-        // moment, which nothing else tells of (#1739). Not later than for a
-        // change saved meanwhile.
-        if (sent === 'failed' && !again && timer === undefined) later(BUSY_MS);
+        // moment, which nothing else tells of (#1739). The queue ends a send
+        // as `'offline'` for some of those too, and for no answer while the
+        // app stays online; going offline ends all this. Not later than for
+        // a change saved meanwhile.
+        if ((sent === 'offline' || sent === 'failed') && !again && timer === undefined) {
+          later(BUSY_MS);
+        }
         // Past the server's limit: what is left goes once it has passed,
         // whatever was saved meanwhile.
         if (typeof sent === 'object') {

@@ -69,12 +69,26 @@ describe('sending the changes made offline', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves a send that got no answer to the connection', async () => {
-    const { send, askAgain } = sender('offline');
-    await passed(10 * BUSY_MS);
+  // The queue ends a send so when a read of the phone's storage failed for a
+  // moment, or a request got no answer, while the app stayed online.
+  it('sends again after a send that ended as offline while the app is online (#1739)', async () => {
+    const { send } = sender('offline');
+    await passed(BUSY_MS - 1);
     expect(send).toHaveBeenCalledTimes(1);
+    await passed(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    await passed(10 * BUSY_MS);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends nothing once the app went offline, which ends it, and sooner when the server is asked again', async () => {
+    const { send, stop, askAgain } = sender('offline', 'offline');
+    await passed(0);
     askAgain();
     await passed(0);
+    expect(send).toHaveBeenCalledTimes(2);
+    stop();
+    await passed(10 * BUSY_MS);
     expect(send).toHaveBeenCalledTimes(2);
   });
 
