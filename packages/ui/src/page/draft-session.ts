@@ -303,7 +303,12 @@ export type MergedOver =
  * Another window's change, as a merge read it, and the draft the merged save
  * goes on: the one that change is on, or this view's own where that is newer.
  */
-type WindowChange = { kind: 'window'; onto: RevisionId } & WaitingChange;
+type WindowChange = {
+  kind: 'window';
+  onto: RevisionId;
+  /** The links its table has a page chosen for since the merge's base, beside its `picks`. */
+  links: ReadonlySet<string>;
+} & WaitingChange;
 
 /** What the draft view shows. A new object whenever any of it changes. */
 export type DraftSnapshot = {
@@ -740,6 +745,18 @@ export class DraftSession {
     }
   }
 
+  /**
+   * `payload`, a text this view held, with the picks a waiting change came
+   * with in its table: what another window's choices since are told against,
+   * one back to the page the link opened before among them.
+   */
+  #withBrought(payload: PagePayload): PagePayload {
+    return withLinkPicks(
+      payload,
+      new Map([...this.#picks].filter(([key]) => this.#broughtPicks.has(key))),
+    );
+  }
+
   /** Drop the picks a waiting change came with for `links`, which another window chose a page for since. */
   #dropBrought(links: ReadonlySet<string>) {
     for (const key of links) if (this.#broughtPicks.has(key)) this.#picks.delete(key);
@@ -1147,7 +1164,7 @@ export class DraftSession {
       return this.#autosave.conflict();
     }
     this.#tookIn(revisionId);
-    this.#dropBrought(pageMerge.linksChosen(this.#payload, landed.payload));
+    this.#dropBrought(pageMerge.linksChosen(this.#withBrought(this.#payload), landed.payload));
     this.#payload = landed.payload;
     this.#tableRegion = landed.region;
     this.#retireSaved(new Map(this.#picks), linkTableOf(landed.payload));
@@ -1408,8 +1425,11 @@ export class DraftSession {
     const base = older ? await this.#ports.openDraft?.(from) : (this.#windowBase ?? this.#payload);
     if (!base) return null;
     const yours = this.#current();
+    // Both windows had the picks this one was brought, unless theirs grew from the draft before them.
+    const shared = older ? base : this.#withBrought(base);
     if (!change || own) {
-      return { base, theirs: { kind: 'draft', revisionId: landed ?? this.#base }, yours };
+      const theirs = { kind: 'draft', revisionId: landed ?? this.#base } as const;
+      return { base: shared, theirs, yours };
     }
     // Not its picks for links this view's saved table chose a page for since: those are this one's own.
     const chosen = pageMerge.linksChosen(base, yours);
@@ -1417,7 +1437,8 @@ export class DraftSession {
       Object.entries(change.picks).filter(([key]) => !chosen.has(key)),
     );
     const onto = older || !from ? this.#base : from;
-    return { base, theirs: { kind: 'window', ...change, picks, onto }, yours };
+    const links = pageMerge.linksChosen(shared, change.payload);
+    return { base: shared, theirs: { kind: 'window', ...change, picks, links, onto }, yours };
   }
 
   // Whether this view's text grew from a newer draft than `from`, which a
@@ -1493,6 +1514,7 @@ export class DraftSession {
       // Into that change, at the version read, which keeps the draft it is
       // on, unless this view's text grew from a newer one.
       this.#ports.mergedWith?.(over.version, over.at);
+      this.#dropBrought(over.links);
       this.#bringPicks(over.picks, { ownFirst: true });
       if (over.head && over.onto !== over.head) this.#ports.onTopOf?.(over.onto);
       this.#goOnFrom(over.onto);
@@ -2861,6 +2883,9 @@ export class DraftSession {
       }
       return false;
     } finally {
+      // Those the draft it goes on from holds need no sending: kept, one
+      // would go over a page chosen in a later session (#969).
+      this.#retireSaved(new Map(this.#picks), linkTableOf(this.#payload));
       this.#settling = null;
       release();
       const heard = this.#headHeard;

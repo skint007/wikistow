@@ -2528,6 +2528,34 @@ describe('the page picked for a link in a change waiting here, and live sessions
     expect(kept.at(-1)?.linkChoices).toBeUndefined();
   });
 
+  it('isn’t kept from a session that saved it, to go over a page chosen in a later one', async () => {
+    const { draft, joins, kept } = session(page(text), page(text), { targets, readsLinks: true });
+    await draft.joinLive();
+    const first = joins[0]!;
+    expect(draft.chooseLink('notes', home)).toBe(true);
+    // Saved by the session, then it ends.
+    first.headNow = linked(home);
+    first.settled = {
+      base: { revisionId: RevisionId.parse('r-saved'), payload: linked(home) },
+      payload: linked(home),
+      saved: true,
+      mine: true,
+      provisional: false,
+      atHead: true,
+    };
+    first.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    await draft.joinLive();
+    const second = joins[1]!;
+    // A restore there: the head's table alone says so.
+    second.headNow = linked(away);
+    second.set({ head: RevisionId.parse('r-restored') });
+    expect(draft.snapshot().links.get('notes')).toBe(away);
+    draft.edit(`${text} More.`);
+    expect(await draft.keepOnDevice()).toBe(true);
+    expect(kept.at(-1)?.linkChoices).toBeUndefined();
+  });
+
   it('shows with the change where it overlaps the session, for Merge…', async () => {
     const entry = {
       ...offline(),

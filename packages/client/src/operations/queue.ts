@@ -2197,7 +2197,7 @@ export class OfflineQueue {
             live === undefined &&
             before.live?.putIn && {
               live: {
-                base: asPicked(before),
+                base: before.payload,
                 typed: asPicked(before),
                 sessionId: before.live.putIn.sessionId,
                 joinId: before.live.putIn.joinId,

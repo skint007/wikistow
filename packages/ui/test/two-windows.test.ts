@@ -48,7 +48,7 @@ type Told = {
 };
 
 /** The device both windows are on, and the server. `made` is a page made here, not sent yet. */
-function device(text = 'Start.', { made = false } = {}) {
+function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?: PageId } = {}) {
   let ids = 0;
   const next = () => RevisionId.parse(`r${ids++}`);
   const first = next();
@@ -72,7 +72,11 @@ function device(text = 'Start.', { made = false } = {}) {
       failure: null,
       picks: {},
     };
-  } else drafts.set(first, { basedOn: null, payload: draft(text) });
+  } else {
+    // `twin`: the page its saved table has `[[Twin]]` open.
+    const links = new Map(twin ? [['twin', twin]] : []);
+    drafts.set(first, { basedOn: null, payload: withLinkPicks(draft(text), links) });
+  }
 
   // Drafts the server keeps no more, and those whose base was asked for.
   const removed = new Set<RevisionId>();
@@ -164,9 +168,10 @@ function device(text = 'Start.', { made = false } = {}) {
     /** The page `[[Twin]]` opens in the draft on the server. */
     twin: () => (state.head ? linkTableOf(drafts.get(state.head)!.payload).get('twin') : null),
     /** Another device's save, on the head. */
-    elsewhere(markdown: string) {
+    elsewhere(markdown: string, twin?: PageId) {
       const revisionId = next();
-      land(state.head, draft(markdown), revisionId);
+      const links = new Map(twin ? [['twin', twin]] : []);
+      land(state.head, withLinkPicks(draft(markdown), links), revisionId);
       return revisionId;
     },
     /** The queue starts sending the change, as it stands. */
@@ -965,8 +970,8 @@ describe('two windows on one draft (#1784)', () => {
 
 describe('the page picked for a link in a change waiting here (#1765)', () => {
   /** A change waiting here whose `[[Twin]]` was picked to open the second page of that title. */
-  const picked = async () => {
-    const d = device('See [[Twin]].');
+  const picked = async (twin?: PageId) => {
+    const d = device('See [[Twin]].', twin && { twin });
     d.state.online = false;
     const a = d.window();
     a.session.chooseLink('twin', twin2);
@@ -1063,6 +1068,68 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
       expect(d.twin()).toBe(twin3);
     });
   }
+
+  it('gives way, untouched, to the page the link opened before, picked back in another window', async () => {
+    const { d } = await picked(twin1);
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin1);
+    await b.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(c.session.snapshot().links.get('twin')).toBe(twin1);
+    c.type(add('From C.'));
+    await c.save();
+    expect(d.twin()).toBe(twin1);
+  });
+
+  it('gives way in a merge to the page the link opened before, picked back and landed', async () => {
+    const { d } = await picked(twin1);
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin1);
+    await b.save();
+    c.type(add('From C.'));
+    d.state.online = true;
+    d.send();
+    await turns();
+    await c.mergeNow();
+    expect(d.twin()).toBe(twin1);
+  });
+
+  it('gives way in a merge to a page picked since, which the waiting change’s table holds by now', async () => {
+    const { d } = await picked();
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin3);
+    await b.save();
+    c.type(add('From C.'));
+    d.state.online = true;
+    d.send();
+    await turns();
+    d.state.online = false;
+    b.type(add('More from B.'));
+    await b.save();
+    await c.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('More from B.');
+    expect(d.text()).toContain('From C.');
+    expect(d.twin()).toBe(twin3);
+  });
+
+  it('stays in a merge with a draft made without it, which only carried the old page on', async () => {
+    const { d } = await picked(twin1);
+    const c = d.window();
+    d.elsewhere('See [[Twin]].\n\nFrom elsewhere.', twin1);
+    d.state.online = true;
+    d.send();
+    await c.load();
+    await c.mergeNow();
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From elsewhere.');
+    expect(d.twin()).toBe(twin2);
+  });
 
   it('comes along in a merge by a window that opened the draft before it was made', async () => {
     const d = device('See [[Twin]].');
