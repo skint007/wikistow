@@ -374,9 +374,35 @@ describe('a draft session', () => {
       const s = session();
       s.ports.isOlder = (head) => head === 'r-kept';
       s.draft.noticeHead(RevisionId.parse('r-kept'));
+      expect(s.draft.snapshot().status).toBe('saved');
       s.draft.noticeHead(RevisionId.parse('r-theirs'));
       expect(s.draft.snapshot().status).toBe('conflict');
     });
+
+    for (const [who, hears] of [
+      ['this tab', true],
+      ['another tab', false],
+    ] as const) {
+      it(`is told once the change waiting here came back refused, sent by ${who}, the page not loaded since (#1844)`, async () => {
+        const s = session();
+        const kept = RevisionId.parse('r-kept');
+        let older = true;
+        let failure: { kind: 'conflict' } | null = null;
+        s.ports.isOlder = () => older;
+        s.ports.entryNow = async () => ({ failure }) as never;
+        s.draft.open();
+        s.draft.noticeHead(kept);
+        // Any other change to the queue, as a save into it, is no news.
+        s.draft.queueChanged();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(s.draft.snapshot().status).toBe('saved');
+        // Its own request named theirs; another tab's says only that it stopped.
+        if (hears) older = false;
+        else failure = { kind: 'conflict' };
+        s.draft.queueChanged();
+        await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      });
+    }
 
     it('is not a try the queue recorded while it holds it, and is a conflict once it doesn’t (#1155)', async () => {
       const s = session();

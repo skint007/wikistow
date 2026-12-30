@@ -9,6 +9,8 @@ import {
   moveOperations as moves,
   openAgentSession,
   ownerOperations as owners,
+  newId,
+  PageId,
   pageOperations as pages,
   RevisionId,
   sharingOperations as sharing,
@@ -125,16 +127,28 @@ describe('enrolling an agent', () => {
     const everything = JSON.stringify(await t.db.execute(sql`select * from contacts_records`));
     expect(everything).not.toContain(agent?.secret.boxSecretKey);
     expect(everything).not.toContain(agent?.secret.token.split('.')[1]);
+    const [page, first, mine] = [newId(PageId), newId(RevisionId), newId(RevisionId)];
     // It works as its own agent, sending the app's origin as a browser does.
     const ctx = await appAgentOperations.openAppAgent(person.ctx, local.claim.agent.id, {
       fetch: (url, init) => {
         const headers = new Headers(init.headers);
         headers.set('origin', t.config.publicOrigin);
+        if (url.endsWith(`/${page}`)) {
+          const detail = { draftHead: 'theirs' };
+          const error = { code: 'stale-head', message: 'Saved since', detail };
+          return Promise.resolve(Response.json({ error }, { status: 409 }));
+        }
         return cliFetch(t)(url, { ...init, headers });
       },
     });
     expect(ctx.agent?.entry.label.name).toBe('helper');
     expect(await sharing.sharedWithMe(ctx)).toEqual([]);
+    // The person's session hears of the drafts its requests name (#1844).
+    const order = person.ctx.draftOrder!;
+    order.sending(page, { revisionId: mine, basedOn: first })(true);
+    expect(order.isOlder(page, first, mine)).toBe(true);
+    expect(await rejection(pages.loadPage(ctx, page))).toBe('stale-head');
+    expect(order.isOlder(page, first, mine)).toBe(false);
   });
 
   it('lets a lookup code be claimed once, by one person', async () => {

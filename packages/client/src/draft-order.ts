@@ -1,4 +1,5 @@
 import {
+  importRoutes,
   liveRoutes,
   pageRoutes,
   structureRoutes,
@@ -108,6 +109,9 @@ export class DraftOrder {
       } else if (route === structureRoutes.tree) {
         const { pages } = answer as AnswerOf<typeof structureRoutes.tree>;
         for (const page of pages) this.named(page.id, page.draftHead);
+      } else if (route === importRoutes.batch) {
+        const { pages } = answer as AnswerOf<typeof importRoutes.batch>;
+        for (const page of pages) this.named(page.pageId, page.draftHead);
       }
       return answer;
     };

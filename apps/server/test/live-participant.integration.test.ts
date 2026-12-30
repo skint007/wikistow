@@ -1223,3 +1223,21 @@ describe('a save from outside on an older session draft, the stream breaking (#1
     }
   }, 120_000);
 });
+
+it('has the session hear from the stream of a draft someone else saved (#1844)', async () => {
+  const { owner, editor, page } = await sharedPage(t);
+  const { revisionId: first } = await draftOf(owner.ctx, page);
+  // The owner's app saves, on top of the draft both opened.
+  const mine = await join(owner, page);
+  type(mine, ' mine');
+  await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+  const saved = mine.status().checked;
+  const { draftOrder } = owner.ctx;
+  expect(draftOrder!.isOlder(page.pageId, first, saved)).toBe(true);
+  // The editor's own save, which only the owner's stream says.
+  const theirs = await join(editor, page);
+  type(theirs, ' theirs');
+  expect(await theirs.saveNow()).toBe(true);
+  await expect.poll(() => mine.status().head).toBe(theirs.status().head);
+  expect(draftOrder!.isOlder(page.pageId, first, saved)).toBe(false);
+});

@@ -394,6 +394,8 @@ export class DraftSession {
   // changes nothing, and the last, judged again as the queue changes.
   #noticed = 0;
   #lastHead: RevisionId | null = null;
+  /** That head, while it is passed over as older than this draft's own (`isOlder`). */
+  #older: RevisionId | null = null;
   #theirs: RevisionId | null = null;
   #saving = false;
   // Settles once the save on its way is answered.
@@ -963,7 +965,8 @@ export class DraftSession {
     // A save in flight may already be the head before its answer arrives.
     if (!head || this.#known.has(head) || this.#saving) return;
     // Offline, what the device kept from before this app's last saves (#1844).
-    if (this.#ports.isOlder?.(head, this.#base)) return;
+    this.#older = this.#ports.isOlder?.(head, this.#base) ? head : null;
+    if (this.#older) return;
     // Being opened, or to be once it can: `#take` says what it is.
     if (head === this.#taking || (head === this.#toTake?.revisionId && this.#waitsToTake())) return;
     if (this.#queued.has(head) && this.#ports.queueHolds) {
@@ -1001,11 +1004,28 @@ export class DraftSession {
 
   /**
    * The queue changed for this page, as another window saved, discarded or
-   * sent its change: a head it held as this session's own is judged again.
+   * sent its change: a head it held as this session's own is judged again,
+   * and so is one passed over as older, as what was sent may have been
+   * refused for a newer draft (#1844).
    */
   queueChanged() {
     const head = this.#lastHead;
-    if (head && this.#queued.has(head) && !this.#known.has(head)) this.noticeHead(head);
+    if (!head || this.#known.has(head)) return;
+    if (this.#queued.has(head)) return this.noticeHead(head);
+    if (this.#older !== head) return;
+    this.noticeHead(head);
+    if (this.#older === head) void this.#judgeOlder(head, this.#noticed);
+  }
+
+  // `head`, an older draft than the one the page's change is on, still stands
+  // for a newer one once that change came back refused for it, as another tab
+  // that sent it knows and this one may not.
+  async #judgeOlder(head: RevisionId, noticed: number) {
+    const epoch = this.#ports.epoch();
+    const entry = await this.#ports.entryNow?.().catch(() => null);
+    if (entry?.failure?.kind !== 'conflict' || !this.#live) return;
+    if (noticed !== this.#noticed || this.#ports.epoch() !== epoch) return;
+    if (!this.#participant && !this.#settling && !this.#rejoinHold) this.#conflictAt(head);
   }
 
   #conflictAt(head: RevisionId) {

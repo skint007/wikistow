@@ -1,4 +1,4 @@
-import { liveRoutes, pageRoutes, structureRoutes } from '@wikistow/contracts';
+import { importRoutes, liveRoutes, pageRoutes, structureRoutes } from '@wikistow/contracts';
 import { expect, describe, it } from 'vite-plus/test';
 import { ApiError, DraftOrder, PageId, RevisionId, SpaceId, type ApiClient } from '../src/index.ts';
 
@@ -32,6 +32,7 @@ function world() {
     }
     if (route === pageRoutes.getPage) return { pageId, heads: { draftHead: head } };
     if (route === liveRoutes.getLive) return { open: null, ended: null, draftHead: head };
+    if (route === importRoutes.batch) return { folders: [], pages: [{ pageId, draftHead: head }] };
     return { pages: [{ id: pageId, draftHead: head }] };
   };
   const api = order.following({
@@ -60,6 +61,7 @@ function world() {
     theirs: (name: string) => void take(id(name), head),
     load: () => call(pageRoutes.getPage, { params: { pageId } }),
     list: () => call(structureRoutes.tree, { params: { spaceId } }),
+    batch: () => call(importRoutes.batch, { params: { spaceId } }),
     live: () => call(liveRoutes.getLive, { params: { pageId } }),
     /** What is asked during `asking` is answered, and every answer lost. */
     async losing(asking: () => Promise<unknown>) {
@@ -111,7 +113,7 @@ describe('which drafts are older than one this session saved (#1844)', () => {
     expect(new DraftOrder().isOlder(pageId, id('first'), id('one'))).toBe(false);
   });
 
-  for (const how of ['load', 'list', 'live'] as const) {
+  for (const how of ['load', 'list', 'live', 'batch'] as const) {
     it(`calls nothing older once the server named someone else’s draft (${how})`, async () => {
       const w = world();
       await w.save('one', 'first');

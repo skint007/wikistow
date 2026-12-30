@@ -392,7 +392,9 @@ export async function openAppAgent(
   const entry = payloads.shared.agents.find((agent) => agent.enrollment.agent.id === agentId);
   const secret = appAgentSecrets(payloads.private).find((s) => s.agentId === agentId);
   if (!entry || !secret) throw new CryptoError('wrong-recipient', 'This app runs no such agent');
-  return openAgentSession(createApiClient({ ...connection, token: secret.token }), {
+  const api = createApiClient({ ...connection, token: secret.token });
+  // What it saves, the person's own session hears of (#1844).
+  return openAgentSession(ctx.draftOrder?.following(api) ?? api, {
     identity: appAgentIdentity(entry, secret),
     person: ctx.identity.public,
     mark: ctx.contacts.book.mark,
