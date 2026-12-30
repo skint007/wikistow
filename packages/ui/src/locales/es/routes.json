@@ -135,7 +135,8 @@
     "newTitle": "Elige una nueva frase de contraseña",
     "newDescription": "No es la contraseña de tu cuenta: se pide para asegurarse de que las dos son distintas. Tu clave de recuperación también sigue funcionando. Al guardarla se cierra tu sesión en tus otros dispositivos.",
     "saving": "Guardando…",
-    "save": "Guardar frase de contraseña"
+    "save": "Guardar frase de contraseña",
+    "unknown": "El servidor no respondió, así que WikiStow no sabe si tu frase de contraseña cambió. Quédate en esta página y, cuando vuelvas a estar en línea, guárdala de nuevo. Si te vas, prueba primero la frase de contraseña nueva: puede que ya abra tu bóveda."
   },
   "vaultUnlock": {
     "title": "Desbloquea tu bóveda",

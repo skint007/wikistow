@@ -147,6 +147,7 @@ const { workerVaultCrypto } = await import('../src/vault/worker-crypto.ts');
 const { useSignOut } = await import('../src/shell/rail.tsx');
 const { noLongerOpens, restoreInTab, unlockWith } = await import('../src/vault/open.ts');
 const { signedOutElsewhere } = await import('../src/vault/other-tabs.ts');
+const { passphraseOutcome } = await import('../src/vault/passphrase-outcome.ts');
 const { rememberInTab } = await import('../src/vault/tab-unlock.ts');
 const { vaultMessage } = await import('../src/vault/messages.ts');
 const { vaultStore } = await import('../src/vault/store.ts');
@@ -156,6 +157,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
+  // What a passphrase change came to, which a sign-out says first.
+  passphraseOutcome.settled(SAM);
   vaultStore.lock();
   pages.beforeSession = async () => {};
   pages.served = async () => ({ wrapper: { format: 1 }, version: 1, keptAt: 1 });

@@ -135,7 +135,8 @@
     "newTitle": "Scegli una nuova passphrase",
     "newDescription": "Non la password del tuo account: viene chiesta per assicurarsi che le due siano diverse. Anche la tua chiave di recupero continua a funzionare. Salvarla ti disconnette sugli altri dispositivi.",
     "saving": "Salvataggio…",
-    "save": "Salva passphrase"
+    "save": "Salva passphrase",
+    "unknown": "Il server non ha risposto, quindi WikiStow non sa se la passphrase è cambiata. Resta su questa pagina e, quando sei di nuovo online, salvala ancora. Se esci, prova prima la nuova passphrase: potrebbe già aprire la tua cassaforte."
   },
   "vaultUnlock": {
     "title": "Sblocca la tua cassaforte",

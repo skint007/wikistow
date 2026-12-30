@@ -134,7 +134,8 @@
     "newTitle": "Neue Passphrase wählen",
     "newDescription": "Nicht dein Kontopasswort: Es wird abgefragt, um sicherzugehen, dass die beiden verschieden sind. Dein Wiederherstellungsschlüssel funktioniert weiterhin. Beim Speichern wirst du auf deinen anderen Geräten abgemeldet.",
     "saving": "Wird gespeichert…",
-    "save": "Passphrase speichern"
+    "save": "Passphrase speichern",
+    "unknown": "Der Server hat nicht geantwortet, daher weiß WikiStow nicht, ob deine Passphrase geändert wurde. Bleib auf dieser Seite und speichere sie erneut, sobald du wieder online bist. Wenn du die Seite verlässt, versuche zuerst die neue Passphrase: Sie öffnet deinen Tresor vielleicht schon."
   },
   "vaultUnlock": {
     "title": "Tresor entsperren",
