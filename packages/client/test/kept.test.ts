@@ -2082,7 +2082,9 @@ describe('after replacing keys (section 4.6)', () => {
     );
 
     it('ends the same wherever the run that goes on without it is cut short', async () => {
-      for (let at = 1; ; at++) {
+      let ended = false;
+      // Well past the changes one run makes, so a run that never goes on ends the test.
+      for (let at = 1; !ended && at < 100; at++) {
         const d = await replaced();
         const { a, b } = d.pages;
         d.damage(`version ${a.draft.revisionId}`);
@@ -2106,8 +2108,9 @@ describe('after replacing keys (section 4.6)', () => {
           expect(await after.version(versionOf(page, d.spaces.one)), `cut at ${at}`).toBeDefined();
           expect(await after.blob(page.draft.blobHash), `cut at ${at}`).not.toBeNull();
         }
-        if (whole && changes < at) break;
+        ended = whole && changes < at;
       }
+      expect(ended).toBe(true);
     });
   });
 
