@@ -591,6 +591,68 @@ describe('an assistant added again after a lost connection', () => {
     },
   );
 
+  it('leaves an agent as it was approved, when only the answer was lost', async () => {
+    const alice = await personWithVault(t);
+    let approvals = 0;
+    const { ctx } = lyingServer(
+      alice.ctx,
+      new Map([
+        [
+          agentRoutes.approveEnrollment,
+          async (input, send) => {
+            const answer = await send(input);
+            if (++approvals === 1) throw lost;
+            return answer;
+          },
+        ],
+      ]),
+    );
+    const claim = await confirmedClaim(ctx);
+    await expect(approveAs(ctx, claim, 'Helper')).rejects.toBe(lost);
+    await expect(approveAs(ctx, claim, 'Other')).rejects.toMatchObject({
+      code: 'enrollment-state',
+    });
+    const { shared } = (await next(alice)).contacts.book.payloads;
+    expect(shared.agents.map((agent) => agent.label.name)).toEqual(['Helper']);
+    expect(shared.revokedAgents).toEqual([]);
+    expect((await listed(alice)).map((agent) => agent.name)).toEqual(['Helper']);
+  });
+
+  it('says a code turned down offline has ended, when it is approved after all', async () => {
+    const alice = await personWithVault(t);
+    const { ctx, back } = dropping(alice.ctx, true);
+    const claim = await confirmedClaim(ctx);
+    await expect(approveAs(ctx, claim, 'Helper')).rejects.toBe(lost);
+    await agentOperations.rejectEnrollment(ctx, claim).catch(() => {});
+    back();
+    await expect(approveAs(ctx, claim, 'Helper')).rejects.toMatchObject({
+      code: 'binding-mismatch',
+    });
+    expect(await listed(alice)).toEqual([]);
+  });
+
+  it('frees a revoked agent’s name with a later try, whatever became of the first', async () => {
+    const alice = await personWithVault(t);
+    const old = await confirmedClaim(alice.ctx);
+    await approveAs(alice.ctx, old, 'Helper');
+    await agentOperations.revokeAgent(alice.ctx, old.agent.id);
+    // The write that renames it is the one that doesn't arrive.
+    const { ctx, back } = dropping(alice.ctx, false);
+    const claim = await confirmedClaim(ctx);
+    const as = (name: string) =>
+      approveAs(ctx, claim, 'Helper', [], { agentId: old.agent.id, name });
+    await expect(as('Helper (revoked)')).rejects.toBe(lost);
+    back();
+    // Another device renamed it meanwhile: no rename left waiting may stop every write.
+    await agentOperations.renameAgent(await next(alice), old.agent.id, 'Helper (old)');
+    await expect(as('Helper (revoked)')).rejects.toBeDefined();
+    await saveContacts(ctx, [acceptIn(newId(SpaceId))]);
+    await approveAs(ctx, claim, 'Helper');
+    expect(ctx.contacts.pending).toEqual([]);
+    const { shared } = (await next(alice)).contacts.book.payloads;
+    expect(shared.agents.map((agent) => agent.label.name)).toEqual(['Helper (old)', 'Helper']);
+  });
+
   it('leaves what else waits in the queue', async () => {
     const alice = await personWithVault(t);
     const { ctx, back } = dropping(alice.ctx, false);

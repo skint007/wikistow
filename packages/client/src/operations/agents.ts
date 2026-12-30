@@ -184,6 +184,9 @@ export async function approveEnrollment(
   if (now().getTime() >= claim.deadline.getTime()) {
     throw new CryptoError('binding-mismatch', 'The enrollment has expired; start again');
   }
+  // What an earlier try left waiting, as taking its agent back, goes first,
+  // so the names below are as the newest record has them (#1816).
+  if (ctx.contacts.pending.length > 0) await saveContacts(ctx);
   // A refusal that ended this enrollment put its agent in `revokedAgents`;
   // approving it now would make an agent nothing is ever sealed to.
   if (
@@ -193,9 +196,6 @@ export async function approveEnrollment(
   ) {
     throw new CryptoError('binding-mismatch', 'This enrollment was refused; start again');
   }
-  // What an earlier try left waiting, as taking its agent back, goes first,
-  // so the names below are as the newest record has them (#1816).
-  if (ctx.contacts.pending.length > 0) await saveContacts(ctx);
   const known = await listAgents(ctx);
   // An approval whose answer was lost: made already, with what it was given.
   if (known.some((agent) => agent.agentId === claim.agent.id)) {
