@@ -385,7 +385,8 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
             heldBack ||= isHeld;
             return isHeld;
           };
-          // Its files are given up once they stop moving, or as the vault
+          // Its files are given up once they stop moving, and its changes
+          // once not answered in a long while (#1747), or as the vault
           // locks, so the browser's other tabs can send (#1700).
           const sent = await queue
             .send({ ...ctx, api: turnApi }, { read: readWikilinks, held })

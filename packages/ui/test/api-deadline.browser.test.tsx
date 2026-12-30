@@ -1,3 +1,4 @@
+import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import {
   accountRoutes,
@@ -9,8 +10,10 @@ import {
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
+import { vaultStore } from '../src/vault/store.ts';
 
 afterEach(() => {
+  vaultStore.lock();
   connection.heard();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -276,4 +279,104 @@ it('gives up a write waiting offline for the server to answer once its caller gi
   // At once, the probe still waiting, and never sent.
   expect(probeEnded).toBe(false);
   expect(asked).toEqual(['/api/installation']);
+});
+
+/** A server that sends a file part by part, as `more` says, and nothing else, as while the browser holds other requests back. */
+function onlyFiles() {
+  let file!: ReadableStreamDefaultController<Uint8Array>;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (!(input as string).includes(BLOB)) return silent(input, init);
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          file = controller;
+        },
+      }),
+    );
+  });
+  return { more: () => file.enqueue(new Uint8Array(2)) };
+}
+const BLOB = pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', 'abc');
+
+/**
+ * An open vault, whose earlier API request went by `protocol`. The browser
+ * says nothing of how the page itself came, as the service worker answered it.
+ */
+function openOver(protocol: string) {
+  vi.spyOn(performance, 'getEntriesByType').mockImplementation((type) =>
+    type === 'resource'
+      ? ([
+          { name: `${location.origin}/assets/app.js`, nextHopProtocol: '' },
+          { name: `${location.origin}/api/me`, nextHopProtocol: protocol },
+        ] as PerformanceResourceTiming[])
+      : ([{ nextHopProtocol: '' }] as PerformanceNavigationTiming[]),
+  );
+  const key = () => new Uint8Array(32);
+  const vault = {
+    accountId: 'sam',
+    vaultKey: key(),
+    identity: { boxSecretKey: key(), signSecretKey: key() },
+    retired: [],
+  };
+  const ctx = { keyring: { wipe: () => {} }, revisions: { close: () => {} }, spaces: new Map() };
+  vaultStore.unlock(ctx as unknown as ClientContext, vault as unknown as UnlockedVault);
+}
+
+// Over HTTP/1.1 a browser has six connections to a server, and says nothing
+// of a request it holds back until one is free (#1750).
+it('stays online while a page’s images hold a read back, and notices as soon once they stop', async () => {
+  vi.useFakeTimers();
+  openOver('http/1.1');
+  const { more } = onlyFiles();
+  void api.download(BLOB).catch(() => {});
+  await vi.advanceTimersByTimeAsync(0);
+  const read = api.call(pluginRoutes.privatePlugins).catch((e: unknown) => e);
+  for (let part = 0; part < 6; part += 1) {
+    await vi.advanceTimersByTimeAsync(9_000);
+    more();
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  expect(connection.get().online).toBe(true);
+  // The server is gone: nothing more comes.
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(connection.get().online).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await read).toMatchObject({ status: 0, code: 'network' });
+  expect(connection.get().online).toBe(false);
+});
+
+for (const [why, protocol, locked] of [
+  ['where the browser holds none back, as over HTTP/2', 'h2', false],
+  ['once the vault locked, as an unlock goes on from what is kept', 'http/1.1', true],
+] as const) {
+  it(`waits no longer for a read beside images ${why}`, async () => {
+    vi.useFakeTimers();
+    openOver(protocol);
+    const { more } = onlyFiles();
+    void api.download(BLOB).catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    if (locked) vaultStore.lock();
+    const read = api.call(pluginRoutes.privatePlugins).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(9_000);
+    more();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(connection.get().online).toBe(false);
+    expect(await read).toMatchObject({ status: 0, code: 'network' });
+  });
+}
+
+it('asks whether the server is back no longer than ever while images come', async () => {
+  vi.useFakeTimers();
+  openOver('http/1.1');
+  const { more } = onlyFiles();
+  void api.download(BLOB).catch(() => {});
+  await vi.advanceTimersByTimeAsync(0);
+  connection.lost();
+  // As Try again and Sign out do, which wait for it.
+  let checked = false;
+  void connection.check().then(() => (checked = true));
+  await vi.advanceTimersByTimeAsync(4_000);
+  more();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(checked).toBe(true);
 });
