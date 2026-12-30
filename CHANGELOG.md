@@ -4,6 +4,26 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.48.0-beta.2 - 2026-12-30
+
+### Highlights
+
+#### Fixes
+
+- Offline, a page you just edited no longer says someone else changed it when you open it again.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- Offline, a draft opened again soon after an online save no longer asks you to settle a conflict with your own earlier save. After reloading the app offline, or in another tab, it still can. (#1844)
+
+##### Phone
+
+- A **Publish** the server fails to answer is tried again after about 30 seconds, not every second. (#1856)
+
 ## 0.48.0-beta.1 - 2026-12-30
 
 ### Highlights
