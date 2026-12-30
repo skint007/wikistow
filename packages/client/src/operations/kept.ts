@@ -392,7 +392,8 @@ async function keptNodes(store: KeptStore, sealer: KeptSealer): Promise<KnownNod
  * one goes on to read all the others before it stops, so they are counted
  * together. What a queued change needs of them, the version it is based on
  * and the files it names, comes along whatever became of the list or the
- * version that named it: the server may not have it any more.
+ * version that named it, but for the index itself: the server may not have
+ * it any more.
  * The keys may be wiped at any step, as by a lock or leaving the unlock page.
  * No seal works from then on (`KeysWiped`), so each old item may go only
  * after its new one was sealed, or opened, later than all that was read for
@@ -614,10 +615,11 @@ export async function sealKeptAgain(
       }
       // What didn't open for keys wiped by then isn't damaged.
       requireAll();
-      const named = new Set<string>();
+      // Each version kept, with the files kept of it.
+      const holds = new Map<RevisionId, readonly string[]>();
       for (const { what, name, plaintext } of spaces) {
         const left = withOnly(moved, plaintext);
-        for (const blobHash of left.blobs) named.add(blobHash);
+        for (const { id, blobs } of left.versions) holds.set(id, blobs);
         await move(what, { name, plaintext: left.plaintext });
       }
       // A space whose list is lost keeps the versions changes are based on,
@@ -630,7 +632,7 @@ export async function sealKeptAgain(
           const files = version && filesIn(version.payload);
           if (!files) continue;
           const blobs = files.files.filter((blobHash) => moved.has(blobItem(blobHash)));
-          for (const blobHash of blobs) named.add(blobHash);
+          holds.set(basedOn, blobs);
           // Opened on this device, as it was typed in there.
           const versions = [{ id: basedOn, ...files, blobs }];
           pages.push({ pageId: page.pageId, opened: true, versions });
@@ -640,9 +642,14 @@ export async function sealKeptAgain(
         const renamed = to.name(spaceItem(spaceId));
         await store.items.write(renamed, to.seal(renamed, utf8(JSON.stringify(space))));
       }
-      // Files a change names that no version kept does now: beside the change, until it is resolved.
-      for (const blobHash of new Set(needs.flatMap((need) => need.files))) {
-        if (named.has(blobHash) || !moved.has(blobItem(blobHash))) continue;
+      // Files a change names that its base doesn't hold now: beside the change, until it is
+      // resolved. Any other version holding one may go before then.
+      const beside = needs.flatMap(({ basedOn, files }) => {
+        const held = basedOn ? holds.get(basedOn) : undefined;
+        return files.filter((blobHash) => !held?.includes(blobHash));
+      });
+      for (const blobHash of new Set(beside)) {
+        if (!moved.has(blobItem(blobHash))) continue;
         const { plaintext } = await read(blobItem(blobHash));
         if (plaintext) await store.queueExclusive(() => queue.keepFile(blobHash, plaintext));
       }
@@ -692,12 +699,12 @@ const noTree = (): KeptTree => ({
 /**
  * A kept space's item with only the versions and files among `moved`: one
  * listed but not there would count as kept, and never be kept again. As it
- * is where all are, or where this app can't read it. With the files it names then.
+ * is where all are, or where this app can't read it. With the versions it lists then.
  */
 function withOnly(
   moved: ReadonlySet<string>,
   plaintext: Uint8Array,
-): { plaintext: Uint8Array; blobs: string[] } {
+): { plaintext: Uint8Array; versions: KeptVersion[] } {
   const json: unknown = (() => {
     try {
       return JSON.parse(decodeUtf8(plaintext, 'kept item'));
@@ -706,7 +713,7 @@ function withOnly(
     }
   })();
   const space = KeptSpaceJson.safeParse(json);
-  if (!space.success) return { plaintext, blobs: [] };
+  if (!space.success) return { plaintext, versions: [] };
   let left = false;
   const has = (what: string) => {
     if (!moved.has(what)) left = true;
@@ -718,9 +725,9 @@ function withOnly(
       .filter((version) => has(versionItem(version.id)))
       .map((version) => ({ ...version, blobs: version.blobs.filter((b) => has(blobItem(b))) })),
   }));
-  const blobs = pages.flatMap((page) => page.versions.flatMap((version) => version.blobs));
-  if (!left) return { plaintext, blobs };
-  return { plaintext: utf8(JSON.stringify({ ...(json as object), pages })), blobs };
+  const versions = pages.flatMap((page) => page.versions);
+  if (!left) return { plaintext, versions };
+  return { plaintext: utf8(JSON.stringify({ ...(json as object), pages })), versions };
 }
 
 const keptSpaceOf = ({ listedAt, tree, pages }: z.output<typeof KeptSpaceJson>): KeptSpace => ({
@@ -1400,7 +1407,7 @@ export async function keep(
       // What a draft waiting here is based on, where this device lost it
       // (#1819), of a page out of scope too: the server lets go of an old
       // draft in time, and a merge needs it.
-      const bases = await lostBases(kept, tree.pages);
+      const bases = await lostBases(kept, spaceId, tree.pages);
       live();
       const scoped = new Set(inScope);
       const keeping = [
@@ -1451,14 +1458,20 @@ async function letGoOf(kept: KeptContent, spaceId: SpaceId, needed: KeptPage[]) 
 // The bases the server didn't have, by the session that asked: it isn't asked again there.
 const notServed = new WeakMap<KeptContent, Set<RevisionId>>();
 
-/** The version each queued draft of `pages` is based on, where it isn't kept and may be asked for. */
+/**
+ * The version each queued draft of `pages` is based on, where it isn't kept
+ * and may be asked for, or an image of it isn't.
+ */
 async function lostBases(
   kept: KeptContent,
+  spaceId: SpaceId,
   pages: KeptTree['pages'],
 ): Promise<Map<PageId, RevisionId>> {
   const lost = new Map<PageId, RevisionId>();
   for (const [pageId, base] of await kept.queue.bases(pages.map((page) => page.id))) {
-    if (base === 'unread' || kept.hasVersion(base) || notServed.get(kept)?.has(base)) continue;
+    if (base === 'unread' || notServed.get(kept)?.has(base)) continue;
+    const version = kept.page(spaceId, pageId)?.versions.find(({ id }) => id === base);
+    if (version?.images.every((blobHash) => version.blobs.includes(blobHash))) continue;
     lost.set(pageId, base);
   }
   return lost;
@@ -1509,7 +1522,7 @@ async function keepPages(
     opened.set(revisionId, { id: revisionId, ...filesOf(version.opened.payload) });
   }
   for (const base of bases.values()) {
-    if (!wanted.has(base) || opened.has(base)) continue;
+    if (!wanted.has(base) || fetched.has(base)) continue;
     notServed.set(kept, (notServed.get(kept) ?? new Set()).add(base));
   }
   const keeping: (Omit<KeptPage, 'opened'> & { inScope: boolean })[] = [];

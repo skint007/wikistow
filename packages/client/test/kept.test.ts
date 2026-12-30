@@ -141,10 +141,13 @@ function fakeServer(identity: PrivateIdentity) {
       blobs.delete(blobHash);
     },
     /** A new draft of the page. */
-    saveDraft(spaceId: SpaceId, pageId: PageId, text: string) {
+    saveDraft(spaceId: SpaceId, pageId: PageId, text: string, picture?: string) {
       const page = trees.get(spaceId)?.find((p) => p.id === pageId);
       if (!page) throw new Error('No such page');
       page.draftHead = version(spaceId, pageId, 'draft', text).revisionId;
+      const saved = versions.get(page.draftHead)?.opened;
+      const [ref] = saved?.kind === 'current' ? saved.payload.attachments : [];
+      if (ref && picture) ref.blobHash = picture;
       return page.draftHead;
     },
     source: {
@@ -2164,6 +2167,80 @@ describe('after replacing keys (section 4.6)', () => {
         expect(await after.queue.blob(a.draft.blobHash)).toBeNull();
       },
     );
+
+    it('keeps a queued change’s picture though a later draft kept has it too (#1819)', async () => {
+      const d = await replaced();
+      const { a } = d.pages;
+      const page = await typeInto(d);
+      // Someone saved since, keeping the picture, and this device kept that beside the base.
+      d.server.saveDraft(page.spaceId, a.pageId, 'theirs', a.draft.blobHash);
+      await keptOperations.keep(d.before, { scope: 'every', source: d.server.source });
+      await d.store.items.write(d.name(`version ${a.draft.revisionId}`), utf8('damaged'));
+      expect(await d.unlock(0)).toBe(true);
+      // They took it out, and the server let go of the version the change is based on.
+      d.server.saveDraft(page.spaceId, a.pageId, 'theirs again');
+      d.server.forget(a.draft);
+      const after = await keepAll(d);
+      expect(await after.blob(a.draft.blobHash)).not.toBeNull();
+    });
+
+    it.each(['the base with it', 'only the picture'])(
+      'asks again for a picture of a queued change’s base that didn’t come: %s lost (#1819)',
+      async (lost) => {
+        const d = await replaced();
+        const { a } = d.pages;
+        const page = await typeInto(d);
+        d.server.saveDraft(page.spaceId, a.pageId, 'theirs');
+        const gone = [`blob ${a.draft.blobHash}`];
+        if (lost === 'the base with it') gone.push(`version ${a.draft.revisionId}`);
+        await d.store.items.remove(gone.map(d.name));
+        expect(await d.unlock(0)).toBe(true);
+        const ctx = await session(d.second, d.store);
+        let answers = false;
+        const source = {
+          ...d.server.source,
+          blob: async (blobHash: string) => {
+            if (blobHash === a.draft.blobHash && !answers) throw new Error('No answer');
+            return d.server.source.blob(blobHash);
+          },
+        };
+        await keptOperations.keep(ctx, { scope: 'every', source });
+        expect(await ctx.keptContent!.blob(a.draft.blobHash)).toBeNull();
+        answers = true;
+        await keptOperations.keep(ctx, { scope: 'every', source });
+        expect(await ctx.keptContent!.blob(a.draft.blobHash)).not.toBeNull();
+        expect(await ctx.keptContent!.version(versionOf(a, page.spaceId))).toBeDefined();
+      },
+    );
+
+    it('asks again for a base that didn’t open for the moment (#1819)', async () => {
+      const d = await replaced();
+      const { a } = d.pages;
+      const page = await typeInto(d);
+      d.server.saveDraft(page.spaceId, a.pageId, 'theirs');
+      await d.store.items.remove([d.name(`version ${a.draft.revisionId}`)]);
+      await d.unlock(0);
+      const ctx = await session(d.second, d.store);
+      const closed: Parameters<typeof keptOperations.keep>[1]['source'] = {
+        ...d.server.source,
+        versions: async (spaceId, wanted) => {
+          const found = await d.server.source.versions(spaceId, wanted);
+          return new Map(
+            [...found].map(([id, open]) => [
+              id,
+              id === a.draft.revisionId
+                ? () => {
+                    throw new Error('Not for now');
+                  }
+                : open,
+            ]),
+          );
+        },
+      };
+      await keptOperations.keep(ctx, { scope: 'every', source: closed });
+      await keptOperations.keep(ctx, { scope: 'every', source: d.server.source });
+      expect(await ctx.keptContent!.version(versionOf(a, page.spaceId))).toBeDefined();
+    });
 
     it('fetches the base of a queued change to a page not kept otherwise (#1819)', async () => {
       const d = await replaced();
