@@ -24,6 +24,10 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 - A **Publish** the server fails to answer is tried again after about 30 seconds, not every second. (#1856)
 
+#### Releases and packaging
+
+- Electron 44.13.4, with fixes from Chromium. (#1873)
+
 ## 0.48.0-beta.1 - 2026-12-30
 
 ### Highlights
