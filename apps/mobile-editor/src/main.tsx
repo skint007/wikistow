@@ -72,13 +72,22 @@ import { SentIndex } from './sent-index';
 /**
  * Take the focus from the field that has it, which says its edit as it
  * loses it, with all that follows in the page done once this returns: a
- * hidden page's own turn may never come (`beforeRead`).
+ * hidden page's own turn may never come (`beforeRead`). True if it was in a
+ * plugin's frame, whose edit comes as a message later.
  */
-const leaveField = () =>
+const leaveField = (): boolean => {
+  const focused = document.activeElement;
+  // The editors' own is within a shadow root, whose host the page names.
+  let inner = focused;
+  while (inner?.shadowRoot?.activeElement) inner = inner.shadowRoot.activeElement;
   flushSync(() => {
-    const focused = document.activeElement;
     if (focused instanceof HTMLElement) focused.blur();
   });
+  return inner instanceof HTMLIFrameElement;
+};
+
+/** Frames left whose last edit the page hasn't had a turn to hear (`beforeRead`). */
+const framesLeft = new PendingWork();
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -470,7 +479,12 @@ function Editor({
       listen((message) => {
         if (message.type !== 'read') return;
         void (async () => {
-          await beforeRead(message.settled, { leaveField, pastes, all: () => surface.current });
+          await beforeRead(message.settled, {
+            leaveField,
+            frames: framesLeft,
+            pastes,
+            all: () => surface.current,
+          });
           const markdown = surface.current?.read() ?? opening.markdown;
           send({
             type: 'text',

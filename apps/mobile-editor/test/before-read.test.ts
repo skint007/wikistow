@@ -18,20 +18,30 @@ describe('what goes in before the app reads the editor', () => {
   it.each([false, 'pastes', true] as const)(
     'needs no timer with no work under way (%s), as in a page hidden for minutes (#1749)',
     async (settled) => {
-      const leaveField = vi.fn();
+      const leaveField = vi.fn(() => false);
       const work = new PendingWork();
-      const done = beforeRead(settled, { leaveField, pastes: work, all: () => work });
+      const done = beforeRead(settled, {
+        leaveField,
+        frames: new PendingWork(),
+        pastes: work,
+        all: () => work,
+      });
       expect(leaveField).toHaveBeenCalledTimes(1);
       expect(await endsFrozen(done)).toBe(true);
     },
   );
 
   it('waits for a paste being checked, and leaves the field again after', async () => {
-    const leaveField = vi.fn();
+    const leaveField = vi.fn(() => false);
     const pastes = new PendingWork();
     let checked = () => {};
     pastes.add(new Promise<void>((resolve) => (checked = resolve)));
-    const done = beforeRead('pastes', { leaveField, pastes, all: () => null });
+    const done = beforeRead('pastes', {
+      leaveField,
+      frames: new PendingWork(),
+      pastes,
+      all: () => null,
+    });
     expect(await endsFrozen(done)).toBe(false);
     checked();
     await vi.runAllTimersAsync();
@@ -42,8 +52,30 @@ describe('what goes in before the app reads the editor', () => {
   it('waits for pastes alone, not for files being added, unless asked for all', async () => {
     const files = new PendingWork();
     files.add(new Promise(() => {}));
-    const given = { leaveField: () => {}, pastes: new PendingWork(), all: () => files };
+    const given = {
+      leaveField: () => false,
+      frames: new PendingWork(),
+      pastes: new PendingWork(),
+      all: () => files,
+    };
     expect(await endsFrozen(beforeRead('pastes', given))).toBe(true);
     expect(await endsFrozen(beforeRead(true, given))).toBe(false);
   });
+
+  it.each([false, 'pastes', true] as const)(
+    'waits for what a plugin’s frame says as it is left (%s), a read asked after too',
+    async (settled) => {
+      const idle = new PendingWork();
+      // The frame has the focus for the first read alone.
+      const leaveField = vi.fn(() => false).mockReturnValueOnce(true);
+      const given = { leaveField, frames: new PendingWork(), pastes: idle, all: () => idle };
+      const first = beforeRead(settled, given);
+      expect(await endsFrozen(first)).toBe(false);
+      const second = beforeRead(settled, given);
+      expect(await endsFrozen(second)).toBe(false);
+      await vi.runAllTimersAsync();
+      await Promise.all([first, second]);
+      expect(await endsFrozen(beforeRead(settled, given))).toBe(true);
+    },
+  );
 });
