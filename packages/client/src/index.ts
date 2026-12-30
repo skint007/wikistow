@@ -66,6 +66,7 @@ export * from './plugin-pages.ts';
 export * from './regions.ts';
 export * from './restore.ts';
 export * from './revision.ts';
+export * from './draft-order.ts';
 export * from './revision-cache.ts';
 export * from './rotation.ts';
 export * from './meaning.ts';

@@ -344,6 +344,40 @@ describe('a draft session', () => {
       );
     });
 
+    it('is not a draft known to be older than the one its saves go on, and is any other (#1844)', async () => {
+      const s = session();
+      // What the device kept is from before the draft this view opened on.
+      const kept = RevisionId.parse('r-kept');
+      const asked: [RevisionId, RevisionId][] = [];
+      let older = true;
+      s.ports.isOlder = (head, base) => {
+        asked.push([head, base]);
+        return older && head === kept;
+      };
+      s.draft.noticeHead(kept);
+      type(s, 'Mine.');
+      await s.draft.flush();
+      s.draft.noticeHead(kept);
+      expect(s.draft.snapshot().status).toBe('saved');
+      // Against the draft its next save goes on, as that moves on.
+      expect(asked).toEqual([
+        [kept, 'r0'],
+        [kept, 'r1'],
+      ]);
+      // Someone else's draft heard of meanwhile: the same head counts again.
+      older = false;
+      s.draft.noticeHead(kept);
+      expect(s.draft.snapshot().status).toBe('conflict');
+    });
+
+    it('is a draft saved elsewhere, whatever was older before it (#1844)', () => {
+      const s = session();
+      s.ports.isOlder = (head) => head === 'r-kept';
+      s.draft.noticeHead(RevisionId.parse('r-kept'));
+      s.draft.noticeHead(RevisionId.parse('r-theirs'));
+      expect(s.draft.snapshot().status).toBe('conflict');
+    });
+
     it('is not a try the queue recorded while it holds it, and is a conflict once it doesn’t (#1155)', async () => {
       const s = session();
       const recorded = RevisionId.parse('r-queued');

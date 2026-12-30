@@ -163,6 +163,11 @@ export type DraftPorts = {
   landedDraft?(
     revisionId: RevisionId,
   ): Promise<{ payload: PagePayload; region: Region } | { again: Promise<void> } | null>;
+  /**
+   * Whether draft `head` is known to be older than `base`, a draft this
+   * session of the app saved on top of it (`DraftOrder.isOlder`, #1844).
+   */
+  isOlder?(head: RevisionId, base: RevisionId): boolean;
   /** The page's draft head as the server has it now. */
   draftHead(): Promise<RevisionId | null>;
   /** The person chose to save theirs on top of `revisionId` (Save mine on top). */
@@ -957,6 +962,8 @@ export class DraftSession {
     }
     // A save in flight may already be the head before its answer arrives.
     if (!head || this.#known.has(head) || this.#saving) return;
+    // Offline, what the device kept from before this app's last saves (#1844).
+    if (this.#ports.isOlder?.(head, this.#base)) return;
     // Being opened, or to be once it can: `#take` says what it is.
     if (head === this.#taking || (head === this.#toTake?.revisionId && this.#waitsToTake())) return;
     if (this.#queued.has(head) && this.#ports.queueHolds) {

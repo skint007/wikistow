@@ -14,6 +14,7 @@ import {
   type ContactsPayloads,
   type OwnAgent,
 } from '../contacts.ts';
+import { DraftOrder } from '../draft-order.ts';
 import { CryptoError } from '../errors.ts';
 import { FolderKeyring } from '../folder-keys.ts';
 import {
@@ -63,6 +64,12 @@ export type ClientContext = {
   keyring: FolderKeyring;
   /** Opened revisions in memory only, dropped when access changes or the session locks. */
   revisions: RevisionCache;
+  /**
+   * Which drafts are older than one this session saved (#1844), as `api`
+   * hears it from the server. Absent where nothing waits on the device, as
+   * for an agent.
+   */
+  draftOrder?: DraftOrder;
   /**
    * The No going back marks (section 6.8): kept between sessions where the
    * device keeps them (`kept`), else for one session.
@@ -235,8 +242,10 @@ async function sessionFrom(
     await keptUnlock(content)
       .keepInstallationId(installationId)
       .catch(() => {});
+  const draftOrder = new DraftOrder();
   return {
-    api,
+    api: draftOrder.following(api),
+    draftOrder,
     installationId,
     identity: vault.identity,
     trust,
@@ -298,8 +307,10 @@ export async function openKeptSession(
     trust.goByOwn([vault.identity.public.id, ...agents]);
   }
   const keptContent = await KeptContent.open(content, { identity: vault.identity, installationId });
+  const draftOrder = new DraftOrder();
   return {
-    api,
+    api: draftOrder.following(api),
+    draftOrder,
     installationId,
     identity: vault.identity,
     trust,
