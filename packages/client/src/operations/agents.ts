@@ -160,7 +160,9 @@ type ResolvedPick = {
  * A name another of this person's agents has is `duplicate` before
  * anything is written. If the server refuses the approval after the record
  * lists the agent, the agent is recorded as revoked, so the record never
- * keeps a live agent that doesn't exist.
+ * keeps a live agent that doesn't exist. If the write that lists it fails,
+ * it may have landed all the same: approving again is safe, with the same
+ * name and picks or others, and so is giving up (`mayBeRecorded`).
  */
 export async function approveEnrollment(
   ctx: ClientContext,
@@ -182,6 +184,9 @@ export async function approveEnrollment(
   if (now().getTime() >= claim.deadline.getTime()) {
     throw new CryptoError('binding-mismatch', 'The enrollment has expired; start again');
   }
+  // What an earlier try left waiting, as taking its agent back, goes first,
+  // so the names below are as the newest record has them (#1816).
+  if (ctx.contacts.pending.length > 0) await saveContacts(ctx);
   // A refusal that ended this enrollment put its agent in `revokedAgents`;
   // approving it now would make an agent nothing is ever sealed to.
   if (
@@ -191,15 +196,18 @@ export async function approveEnrollment(
   ) {
     throw new CryptoError('binding-mismatch', 'This enrollment was refused; start again');
   }
+  const known = await listAgents(ctx);
+  // An approval whose answer was lost: made already, with what it was given.
+  if (known.some((agent) => agent.agentId === claim.agent.id)) {
+    throw new ApiError(409, 'enrollment-state', 'The enrollment was approved already');
+  }
   // Approving the same enrollment again (a retry) isn't another agent.
   const other = (agentId: string) => agentId !== claim.agent.id;
   if (
     ctx.contacts.book.payloads.shared.agents.some(
       (agent) => other(agent.enrollment.agent.id) && agent.label.name === name,
     ) ||
-    (await listAgents(ctx)).some(
-      (agent) => other(agent.agentId) && agent.revokedAt === null && agent.name === name,
-    )
+    known.some((agent) => agent.revokedAt === null && agent.name === name)
   ) {
     throw new ApiError(409, 'duplicate', 'Another of your agents has that name');
   }
@@ -230,9 +238,15 @@ export async function approveEnrollment(
         },
       ]
     : [];
-  await saveContacts(ctx, [{ kind: 'enroll', agent }, ...adding], {
-    holds: (payloads) => holdsShares(payloads, enrollment.agent.id, agent.shares),
-  });
+  try {
+    await saveContacts(ctx, [{ kind: 'enroll', agent }, ...adding], {
+      holds: (payloads) => holdsShares(payloads, enrollment.agent.id, agent.shares),
+    });
+  } catch (error) {
+    unsure(ctx).add(enrollment.agent.id);
+    throw error;
+  }
+  unsure(ctx).delete(enrollment.agent.id);
   try {
     const envelopes: FolderKeyEnvelope[] = [];
     for (const pick of resolved) envelopes.push(...(await sealPick(ctx, enrollment.agent, pick)));
@@ -687,6 +701,24 @@ export async function renameAgent(
   });
 }
 
+/** Each session's agents whose enrolling write failed, so it may have landed or not. */
+const unsureOf = new WeakMap<ClientContext['contacts'], Set<string>>();
+const unsure = (ctx: ClientContext): Set<string> => {
+  const known = unsureOf.get(ctx.contacts) ?? new Set();
+  unsureOf.set(ctx.contacts, known);
+  return known;
+};
+
+/**
+ * Whether the write that enrolls `agentId` failed in this session, which
+ * then can't tell whether the newest record lists it (#1816). It was never
+ * approved: that follows the write. Giving up on it writes that it is taken
+ * back if it is listed, which also makes the server refuse the first write
+ * should that still be on its way.
+ */
+export const mayBeRecorded = (ctx: ClientContext, agentId: IdentityId): boolean =>
+  unsure(ctx).has(agentId);
+
 // Refusals after which this enrollment can never be approved, and keys
 // this app couldn't seal, so nothing was sent. Any other refusal (a sign-in
 // to repeat, a limit, a pick that changed meanwhile) may pass on a retry of
@@ -705,7 +737,9 @@ const endsEnrollment = (error: unknown): boolean =>
  * server doesn't know was never made, so it goes into `revokedAgents`
  * rather than stay a live entry that holds its name and is sealed to. One
  * the server knows was approved before (a retry) and stays, as does
- * anything the record doesn't list live. Best effort: what ended the
+ * anything the record doesn't list live. Where this session can't tell
+ * whether the record lists it (`mayBeRecorded`), it is revoked if it does,
+ * with a later write if this one fails. Best effort: what ended the
  * enrollment is what the caller reports.
  */
 export async function forgetUnmade(
@@ -714,10 +748,14 @@ export async function forgetUnmade(
   now: () => Date = () => new Date(),
 ): Promise<void> {
   const { shared } = ctx.contacts.book.payloads;
-  if (
-    !shared.agents.some((agent) => agent.enrollment.agent.id === agentId) ||
-    shared.revokedAgents.some((revoked) => revoked.agentId === agentId)
-  ) {
+  const listed = shared.agents.some((agent) => agent.enrollment.agent.id === agentId);
+  if (shared.revokedAgents.some((revoked) => revoked.agentId === agentId)) return;
+  if (!listed) {
+    if (!mayBeRecorded(ctx, agentId)) return;
+    const revokedAt = now().toISOString();
+    await saveContacts(ctx, [{ kind: 'revoke-agent', agentId, revokedAt, ifListed: true }]).catch(
+      () => {},
+    );
     return;
   }
   try {

@@ -524,9 +524,11 @@ const writing = new WeakMap<ClientContext['contacts'], Promise<unknown>>();
  * and `changes`, as the next version of the contacts record (section 8.6).
  * With `holds` the write is confirmed (`writeContacts`); with `confirm`, it
  * is confirmed to hold every change it wrote. If it fails, its plugin
- * changes (`PluginChange`) are dropped, as the person was told they failed
- * (#1386). The others stay queued for the next write, unless their caller
- * takes them out (`follow.ts`).
+ * changes (`PluginChange`), and those that enroll or rename an agent, are
+ * dropped, as the person was told they failed (#1386): trying again makes
+ * them afresh, and an enrollment left here would conflict with that one for
+ * good (#1816). The others stay queued for the next write, unless their
+ * caller takes them out (`follow.ts`).
  *
  * A pin the record already holds at other keys, as when another device saw
  * the person first, can never be written: it is dropped, the trust store
@@ -716,7 +718,7 @@ async function writeQueued(
           : null;
       if (!kept) {
         ctx.contacts.pending = [
-          ...all.filter((change) => !isPluginChange(change)),
+          ...all.filter((change) => !isMadeAfresh(change)),
           ...ctx.contacts.pending,
         ];
         throw error;
@@ -726,10 +728,13 @@ async function writeQueued(
   }
 }
 
-const isPluginChange = (change: ContactsChange) =>
+const isMadeAfresh = (change: ContactsChange) =>
   change.kind === 'plugin-approve' ||
   change.kind === 'plugin-change' ||
-  change.kind === 'plugin-remove';
+  change.kind === 'plugin-remove' ||
+  change.kind === 'enroll' ||
+  change.kind === 'adding-app-agent' ||
+  change.kind === 'rename-agent';
 
 // The changes left once every pin the stored record disagrees with is
 // dropped, with the book and trust store reloaded from that record; or

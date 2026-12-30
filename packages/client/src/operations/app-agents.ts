@@ -25,6 +25,7 @@ import {
 import {
   claimEnrollment,
   listAgents,
+  mayBeRecorded,
   rejectEnrollment,
   revokeAgent,
   type Claim,
@@ -225,7 +226,9 @@ export async function finishLocalEnrollment(
  * Give up on an enrollment this app was making for itself, when approving
  * it failed: turn it down, and if the server made the agent anyway (its
  * answer was lost), revoke it, since this app no longer holds its keys. If
- * that fails too, as offline, a later unlock does it.
+ * the write that enrolls it failed, it may have landed or not: it is taken
+ * back if the record lists it (#1816). If any of that fails too, as
+ * offline, the session's next write or a later unlock does it.
  */
 export async function abandonLocalEnrollment(
   ctx: ClientContext,
@@ -236,16 +239,21 @@ export async function abandonLocalEnrollment(
   try {
     const adding = addingIn(ctx, agentId);
     if (adding) return await takeBack(ctx, adding, { here, now });
+    if (mayBeRecorded(ctx, agentId)) {
+      const { enrollmentId } = claim;
+      // Nothing was sent to approve it yet, so this may go first, whatever the record says.
+      await ctx.api
+        .call(agentRoutes.rejectEnrollment, { params: { enrollmentId } })
+        .catch(() => {});
+      const noted = { agentId, enrollmentId, startedAt: now().toISOString() };
+      return await takeBack(ctx, noted, { here, now });
+    }
     await rejectEnrollment(ctx, claim, now).catch(() => {});
     const made = (await listAgents(ctx)).some(
       (agent) => agent.agentId === agentId && agent.revokedAt === null,
     );
     if (made) await revokeAgent(ctx, agentId, now);
-    // A write that enrolls it may still wait to be sent (`saveContacts`): noted, for a later unlock.
-    const waits = ctx.contacts.pending.some(
-      (change) => change.kind === 'adding-app-agent' && change.adding.agentId === agentId,
-    );
-    if (!waits) here.forget(agentId);
+    here.forget(agentId);
   } finally {
     end();
   }

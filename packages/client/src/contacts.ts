@@ -654,9 +654,14 @@ export type ContactsChange =
   /** A label renamed: the last write stands, and a label gone meanwhile stays gone. */
   | { kind: 'relabel'; id: string; keyHash: string; label: Pick<Label, 'name' | 'email'> }
   | { kind: 'unpin'; id: string; keyHash: string; removedAt: string }
+  /**
+   * An agent the person approved. Approving it again, as after an answer
+   * that was lost, gives it the name and shares chosen last (#1816).
+   */
   | { kind: 'enroll'; agent: OwnAgent }
   | { kind: 'rename-agent'; agentId: string; name: string; replaced: string }
-  | { kind: 'revoke-agent'; agentId: string; revokedAt: string }
+  /** With `ifListed`, for one that may never have been recorded: nothing where the record doesn't list it. */
+  | { kind: 'revoke-agent'; agentId: string; revokedAt: string; ifListed?: true }
   /**
    * An agent this person's app runs: its secrets, in the private payload
    * (`APP_AGENTS_NAMESPACE`). It is added then, so no longer noted as being
@@ -874,11 +879,22 @@ export function applyContactsChange(
     }
     case 'enroll': {
       const agentId = change.agent.enrollment.agent.id;
-      if (shared.agents.some((agent) => agent.enrollment.agent.id === agentId)) return base;
-      if (shared.agents.some((agent) => agent.label.name === change.agent.label.name)) {
+      const { label, shares } = change.agent;
+      const index = shared.agents.findIndex((agent) => agent.enrollment.agent.id === agentId);
+      if (shared.agents.some((agent, i) => i !== index && agent.label.name === label.name)) {
         throw conflict('Another agent has this name; rename this one');
       }
-      return { shared: { ...shared, agents: [...shared.agents, change.agent] }, private: own };
+      const current = shared.agents[index];
+      if (!current) {
+        return { shared: { ...shared, agents: [...shared.agents, change.agent] }, private: own };
+      }
+      if (shared.revokedAgents.some((entry) => entry.agentId === agentId)) {
+        throw conflict('This agent was revoked');
+      }
+      return {
+        shared: { ...shared, agents: shared.agents.with(index, { ...current, label, shares }) },
+        private: own,
+      };
     }
     case 'rename-agent': {
       const index = shared.agents.findIndex(
@@ -897,6 +913,8 @@ export function applyContactsChange(
     }
     case 'revoke-agent': {
       if (shared.revokedAgents.some((entry) => entry.agentId === change.agentId)) return base;
+      const listed = shared.agents.some((agent) => agent.enrollment.agent.id === change.agentId);
+      if (change.ifListed && !listed) return base;
       const entry = { agentId: AgentId.parse(change.agentId), revokedAt: change.revokedAt };
       return {
         shared: { ...shared, revokedAgents: [...shared.revokedAgents, entry] },
