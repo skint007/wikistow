@@ -101,15 +101,21 @@ const besideFiles: NonNullable<Wait['send']> = (url, init, moved) => {
 };
 
 /**
- * Whether the browser may hold a request back until another ends: not over
- * HTTP/2 or 3, which the page itself came by if the server has them, nor in
- * the desktop app, whose main process sends each at once, and gives a read up
- * a moment after its wait.
+ * Whether the browser may hold a read back until a file ends: not over HTTP/2
+ * or 3, as an earlier API request went, nor in the desktop app, whose main
+ * process sends each at once, and gives a read up a moment after its wait. The
+ * page's own load doesn't say which: the service worker answers it. Only while
+ * the vault is open: an unlock goes on from what's kept rather than wait for
+ * the files of the page left open before.
  */
 function holdsBack(): boolean {
-  if (desktop) return false;
-  const [page] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-  return !/^h[23]/.test(page?.nextHopProtocol ?? '');
+  if (desktop || vaultStore.get().status !== 'unlocked') return false;
+  const sent = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+  const api = sent.find(
+    ({ name, nextHopProtocol }) =>
+      nextHopProtocol !== '' && new URL(name).pathname.startsWith('/api/'),
+  );
+  return !/^h[23]/.test(api?.nextHopProtocol ?? '');
 }
 
 /**

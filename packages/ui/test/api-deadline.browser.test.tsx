@@ -1,3 +1,4 @@
+import type { ClientContext, UnlockedVault } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import {
   accountRoutes,
@@ -9,8 +10,10 @@ import {
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
+import { vaultStore } from '../src/vault/store.ts';
 
 afterEach(() => {
+  vaultStore.lock();
   connection.heard();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -295,17 +298,35 @@ function onlyFiles() {
 }
 const BLOB = pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', 'abc');
 
-/** How the page itself came, as the browser tells it. */
-const pageCameBy = (nextHopProtocol: string) =>
-  vi
-    .spyOn(performance, 'getEntriesByType')
-    .mockReturnValue([{ nextHopProtocol } as PerformanceNavigationTiming]);
+/**
+ * An open vault, whose earlier API request went by `protocol`. The browser
+ * says nothing of how the page itself came, as the service worker answered it.
+ */
+function openOver(protocol: string) {
+  vi.spyOn(performance, 'getEntriesByType').mockImplementation((type) =>
+    type === 'resource'
+      ? ([
+          { name: 'https://wiki.example/assets/app.js', nextHopProtocol: '' },
+          { name: 'https://wiki.example/api/me', nextHopProtocol: protocol },
+        ] as PerformanceResourceTiming[])
+      : ([{ nextHopProtocol: '' }] as PerformanceNavigationTiming[]),
+  );
+  const key = () => new Uint8Array(32);
+  const vault = {
+    accountId: 'sam',
+    vaultKey: key(),
+    identity: { boxSecretKey: key(), signSecretKey: key() },
+    retired: [],
+  };
+  const ctx = { keyring: { wipe: () => {} }, revisions: { close: () => {} }, spaces: new Map() };
+  vaultStore.unlock(ctx as unknown as ClientContext, vault as unknown as UnlockedVault);
+}
 
 // Over HTTP/1.1 a browser has six connections to a server, and says nothing
 // of a request it holds back until one is free (#1750).
 it('stays online while a page’s images hold a read back, and notices as soon once they stop', async () => {
   vi.useFakeTimers();
-  pageCameBy('http/1.1');
+  openOver('http/1.1');
   const { more } = onlyFiles();
   void api.download(BLOB).catch(() => {});
   await vi.advanceTimersByTimeAsync(0);
@@ -324,16 +345,22 @@ it('stays online while a page’s images hold a read back, and notices as soon o
   expect(connection.get().online).toBe(false);
 });
 
-it('waits no longer for a read beside images where the browser holds none back, as over HTTP/2', async () => {
-  vi.useFakeTimers();
-  pageCameBy('h2');
-  const { more } = onlyFiles();
-  void api.download(BLOB).catch(() => {});
-  await vi.advanceTimersByTimeAsync(0);
-  const read = api.call(pluginRoutes.privatePlugins).catch((e: unknown) => e);
-  await vi.advanceTimersByTimeAsync(9_000);
-  more();
-  await vi.advanceTimersByTimeAsync(1_000);
-  expect(await read).toMatchObject({ status: 0, code: 'network' });
-  expect(connection.get().online).toBe(false);
-});
+for (const [why, protocol, locked] of [
+  ['where the browser holds none back, as over HTTP/2', 'h2', false],
+  ['once the vault locked, as an unlock goes on from what is kept', 'http/1.1', true],
+] as const) {
+  it(`waits no longer for a read beside images ${why}`, async () => {
+    vi.useFakeTimers();
+    openOver(protocol);
+    const { more } = onlyFiles();
+    void api.download(BLOB).catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    if (locked) vaultStore.lock();
+    const read = api.call(pluginRoutes.privatePlugins).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(9_000);
+    more();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(connection.get().online).toBe(false);
+    expect(await read).toMatchObject({ status: 0, code: 'network' });
+  });
+}
