@@ -2242,6 +2242,24 @@ describe('after replacing keys (section 4.6)', () => {
       expect(await ctx.keptContent!.version(versionOf(a, page.spaceId))).toBeDefined();
     });
 
+    it('copies no picture of a waiting publish that its change’s base holds (#1819)', async () => {
+      const d = await replaced();
+      const { a } = d.pages;
+      const page = await typeInto(d);
+      const { queue } = d.before.keptContent!;
+      const change = await queue.entry(a.pageId);
+      if (change?.kind !== 'page') throw new Error('expected the change');
+      await queue.publish({ page, title: 'Mine', draftHead: null, version: change.version });
+      expect(await d.unlock(0)).toBe(true);
+      const after = await keepAll(d);
+      expect((await after.queue.entries()).map((entry) => entry.kind).sort()).toEqual([
+        'page',
+        'publish',
+      ]);
+      expect(await after.queue.held(change.payload.attachments)).toEqual([]);
+      expect(await after.blob(a.draft.blobHash)).not.toBeNull();
+    });
+
     it('fetches the base of a queued change to a page not kept otherwise (#1819)', async () => {
       const d = await replaced();
       const { a, b } = d.pages;

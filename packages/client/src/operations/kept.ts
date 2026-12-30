@@ -568,12 +568,11 @@ export async function sealKeptAgain(
       const kept = json(index.plaintext, KeptIndexJson);
       const queue = new OfflineQueue(store, to, installationId);
       // A queue that can't be listed for good says nothing of what it needs.
-      const needs = (
-        await queue.entriesNow().catch((error: unknown) => {
-          if (unreadQueued.includes(LISTING)) return [];
-          throw error;
-        })
-      ).flatMap(needOf);
+      const queued = await queue.entriesNow().catch((error: unknown) => {
+        if (unreadQueued.includes(LISTING)) return [];
+        throw error;
+      });
+      const needs = queued.flatMap((entry) => needOf(entry, queued));
       requireAll();
       const spaces: { what: string; name: string; plaintext: Uint8Array }[] = [];
       const lost: SpaceId[] = [];
@@ -665,7 +664,7 @@ export async function sealKeptAgain(
 
 /** What a queued change needs of what is kept: the version it is based on, and the files it names. */
 type Need = { page: PageRef | null; basedOn: RevisionId | null; files: string[] };
-function needOf(entry: QueueEntry): Need[] {
+function needOf(entry: QueueEntry, queued: readonly QueueEntry[]): Need[] {
   if (entry.kind === 'page') {
     const { spaceId, id: pageId, basedOn, payload, sending } = entry;
     const files = [payload, ...(sending ? [sending.payload] : [])].flatMap(
@@ -674,7 +673,10 @@ function needOf(entry: QueueEntry): Need[] {
     return [{ page: { spaceId, pageId }, basedOn, files }];
   }
   if (entry.kind !== 'publish' || !entry.draft) return [];
-  return [{ page: null, basedOn: null, files: filesOf(entry.draft.payload).files }];
+  // Sent only while its page's own change waits, whose base is held as long.
+  const change = queued.find((each) => each.kind === 'page' && each.id === entry.id);
+  const basedOn = change?.kind === 'page' ? change.basedOn : null;
+  return [{ page: null, basedOn, files: filesOf(entry.draft.payload).files }];
 }
 
 // The files a kept version lists, or null where this app can't read it.

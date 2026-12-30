@@ -2898,7 +2898,7 @@ export class OfflineQueue {
     await items.write(name, this.#sealer.seal(name, blob));
   }
 
-  /** Keep a file a queued change names, for one no kept version names any more (`sealKeptAgain`, #1819). */
+  /** Keep a file a queued change names, for one the version it is based on doesn't hold (`sealKeptAgain`, #1819). */
   async keepFile(blobHash: string, blob: Uint8Array): Promise<void> {
     if (!(await this.blob(blobHash))) await this.#keepBlob(blobHash, blob);
   }
