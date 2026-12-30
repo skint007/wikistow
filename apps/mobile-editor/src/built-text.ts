@@ -4,7 +4,8 @@
  * first NUL, so a page would load only up to there. The minifier writes
  * the `\0` of a template literal as the character itself, so it is written
  * as an escape again, which means the same in a string, a template literal
- * and a regular expression.
+ * and a regular expression, but not in `String.raw` or after a backslash,
+ * where the minifier has written none.
  */
 export const withoutNul = (built: string): string => built.replaceAll('\0', '\\x00');
 

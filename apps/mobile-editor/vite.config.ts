@@ -237,8 +237,9 @@ const oneFile = {
 /**
  * Every page and script the phone loads, last, once `oneFile` and the
  * plugins that build the others are done: with no NUL in it (`withoutNul`),
- * and each script read once, so one the phone couldn't run, which would
- * leave its page blank, fails the build instead.
+ * and each script's grammar read once, so one the phone couldn't read,
+ * which would leave its page blank, fails the build instead. The Markdown
+ * worker, text inside the editor's script, isn't read apart.
  */
 const readable = {
   name: 'wikistow-readable',
