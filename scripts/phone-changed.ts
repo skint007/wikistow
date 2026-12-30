@@ -16,6 +16,8 @@ export const PHONE = [
   'apps/mobile-editor/',
   // Its C++, which nothing but the job compiles.
   'packages/sodium-native/',
+  // Its web view's among them, which only the job compiles.
+  'patches/',
   '.github/workflows/ci.yml',
   'scripts/phone-changed.ts',
 ] as const;

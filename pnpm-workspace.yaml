@@ -3,21 +3,27 @@ packages:
   - packages/*
   - examples/plugins/*
 
+# drizzle-kit loads TypeScript schema files through esbuild. Electron's
+# install script downloads the binary the desktop app's tests run.
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+
 overrides:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
-  vitest: 5.1.2
-  'vite@8': 8.3.7
-  # The browser tests run in the Playwright 1.63 image, with its browsers.
-  playwright: 1.63.0
+  '@esbuild-kit/core-utils>esbuild': 0.25.12
+  # And addons-linter pins semver 7.8.5 itself. Drop this once web-ext brings
+  # addons-linter 10.17 or newer, which asks for 7.8.6.
+  'addons-linter>semver': 7.8.6
   # Security fixes their parents' ranges don't reach yet: remark-math's
   # micromark extension asks for KaTeX 0.16, and drizzle-kit's loader
   # (@esbuild-kit, no longer maintained) for esbuild 0.18. Both take the
   # copy the rest of the tree already has.
   'micromark-extension-math>katex': 0.18.10
-  '@esbuild-kit/core-utils>esbuild': 0.25.12
-  # And addons-linter pins semver 7.8.5 itself. Drop this once web-ext brings
-  # addons-linter 10.17 or newer, which asks for 7.8.6.
-  'addons-linter>semver': 7.8.6
+  # The browser tests run in the Playwright 1.63 image, with its browsers.
+  playwright: 1.63.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  'vite@8': 8.3.7
+  vitest: 5.1.2
 
 # postgres.js 3.4 (3.4.11 too) gets a session that Postgres ends wrong. It
 # stops the process when that happens mid-transaction, by writing the rollback
@@ -29,16 +35,17 @@ overrides:
 # postgres.js 4 fixes them too, but it is a rewrite under the whole database
 # layer. The patch names the exact version, so pnpm refuses to install a new
 # one until the patch is remade or dropped.
+#
+# react-native-webview 14 (17.2 too) gives the app what a page says through
+# the view's own queue, which Android holds while the view isn't in a window.
+# So the phone heard an editor in a hidden tab only once its tab was back,
+# and Lock took what it held for unsaved (#1749). The patch uses the main
+# thread's queue. The app's own checks hold it (`HiddenPageCheck.tsx`).
 patchedDependencies:
   postgres@3.4.9: patches/postgres@3.4.9.patch
+  react-native-webview@14.0.1: patches/react-native-webview@14.0.1.patch
 
 # The vite alias above reports its own version (1.0.0), which trips Vite peer ranges.
 peerDependencyRules:
   allowedVersions:
     vite: '*'
-
-# drizzle-kit loads TypeScript schema files through esbuild. Electron's
-# install script downloads the binary the desktop app's tests run.
-onlyBuiltDependencies:
-  - electron
-  - esbuild

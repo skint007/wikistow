@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text } from 'react-native';
 import { runChecks } from '../checks';
 import { MeaningHost } from '../meaning-host';
 import { ready } from '../sodium';
+import { HiddenPageCheck } from './HiddenPageCheck';
 import { MeaningPageView } from './MeaningPageView';
 
 /** What the log's lines start with, so a script can pick them out. */
@@ -25,6 +26,8 @@ export function ChecksScreen({ meaning = false }: { meaning?: boolean }) {
       }),
   );
 
+  const [hiddenPage] = useState(() => Promise.withResolvers<string | null>());
+
   useEffect(() => {
     const report = (line: string) => {
       // The device's log is how a script reads what the checks found.
@@ -41,12 +44,13 @@ export function ChecksScreen({ meaning = false }: { meaning?: boolean }) {
         })
         .catch((error: unknown) => report(`meaning FAILED: ${String(error)}`))
         .finally(() => report('done'));
-    } else void runChecks(report);
-  }, [host, meaning]);
+    } else void runChecks(report, hiddenPage.promise);
+  }, [host, meaning, hiddenPage]);
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <MeaningPageView host={host} />
+      {!meaning && <HiddenPageCheck onResult={hiddenPage.resolve} />}
       {lines.map((line, index) => (
         <Text key={index} style={line.includes('FAILED') ? styles.failed : styles.line}>
           {line}

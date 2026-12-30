@@ -1,0 +1,51 @@
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+index 80c68034b193a47bedb56ca527352de9548e8ac6..69f76dbcd17380d7c3042d2736dc340b73beb58e 100644
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java
+@@ -3,6 +3,8 @@ package com.reactnativecommunity.webview;
+ import android.annotation.SuppressLint;
+ import android.graphics.Rect;
+ import android.net.Uri;
++import android.os.Handler;
++import android.os.Looper;
+ import android.text.TextUtils;
+ import android.view.ActionMode;
+ import android.view.Menu;
+@@ -67,6 +69,10 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+     protected boolean injectedJavaScriptBeforeContentLoadedForMainFrameOnly = true;
+ 
+     protected boolean messagingEnabled = false;
++    // Patched (WikiStow #1749): what the page says goes through the main
++    // thread's own queue. A view's (`post`) keeps it until the view is in a
++    // window, so a page in a hidden tab was heard only once its tab was back.
++    private final Handler mMessages = new Handler(Looper.getMainLooper());
+     protected @Nullable
+     String messagingModuleName;
+     protected @Nullable
+@@ -330,7 +336,7 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+ 
+         if (mRNCWebViewClient != null) {
+             WebView webView = this;
+-            webView.post(new Runnable() {
++            mMessages.post(new Runnable() {
+                 @Override
+                 public void run() {
+                     if (mRNCWebViewClient == null) {
+@@ -416,6 +422,8 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+ 
+     @Override
+     public void destroy() {
++        // Patched (WikiStow #1749): nothing is said for a page that is gone.
++        mMessages.removeCallbacksAndMessages(null);
+         if (mWebChromeClient != null) {
+             mWebChromeClient.onHideCustomView();
+         }
+@@ -446,7 +454,7 @@ public class RNCWebView extends WebView implements LifecycleEventListener {
+         public void postMessage(String message) {
+             if (mWebView.getMessagingEnabled()) {
+                 // Post to main thread because `mWebView.getUrl()` requires to be executed on main.
+-                mWebView.post(() -> mWebView.onMessage(message, mWebView.getUrl()));
++                mMessages.post(() -> mWebView.onMessage(message, mWebView.getUrl()));
+             } else {
+                 FLog.w(TAG, "ReactNativeWebView.postMessage method was called but messaging is disabled. Pass an onMessage handler to the WebView.");
+             }
