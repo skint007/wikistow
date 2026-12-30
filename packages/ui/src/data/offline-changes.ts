@@ -388,8 +388,11 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
           // Its files are given up once they stop moving, and its changes
           // once not answered in a long while (#1747), or as the vault
           // locks, so the browser's other tabs can send (#1700).
+          // What it saves, and any newer draft that refuses it, the session
+          // hears of as from its own requests (#1844).
+          const api = ctx.draftOrder?.following(turnApi) ?? turnApi;
           const sent = await queue
-            .send({ ...ctx, api: turnApi }, { read: readWikilinks, held })
+            .send({ ...ctx, api }, { read: readWikilinks, held })
             .catch(() => 'failed' as const);
           if (ended) return;
           // Another tab or window is sending: try again later, in case it closes.

@@ -3212,6 +3212,7 @@ export class LiveParticipant {
   }
 
   #setHead(head: RevisionId | null): void {
+    this.#ports.ctx.draftOrder?.named(this.#ports.page.pageId, head);
     if (head === this.#head) {
       this.#staleSince = null;
       return;

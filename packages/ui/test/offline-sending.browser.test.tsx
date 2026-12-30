@@ -1,4 +1,12 @@
-import { PageId, type ClientContext, type queueOperations } from '@wikistow/client';
+import {
+  DraftOrder,
+  PageId,
+  pageOperations,
+  RevisionId,
+  type ClientContext,
+  type queueOperations,
+} from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -26,7 +34,10 @@ afterEach(async () => {
 type Listener = (event: queueOperations.QueueEvent) => void;
 
 /** The app sending a queue whose one change is to `pageId`, each send ending as `outcome`, or failing with it; `sends` says of each whether it was held back. */
-async function sending(outcome: queueOperations.SendOutcome | Error = 'sent') {
+async function sending(
+  outcome: queueOperations.SendOutcome | Error = 'sent',
+  session: Partial<ClientContext> = {},
+) {
   const sends: ('held' | 'went')[] = [];
   const listeners = new Set<Listener>();
   // What happens during the next send.
@@ -45,7 +56,7 @@ async function sending(outcome: queueOperations.SendOutcome | Error = 'sent') {
       return outcome;
     }),
   };
-  const ctx = { keptContent: { queue } } as unknown as ClientContext;
+  const ctx = { ...session, keptContent: { queue } } as unknown as ClientContext;
   function App() {
     useOfflineChanges(ctx, true);
     return null;
@@ -195,4 +206,21 @@ it('sends with the requests that give a stalled file up (#1700)', async () => {
   const { send } = await sending();
   await vi.waitFor(() => expect(send).toHaveBeenCalled());
   expect(send.mock.calls[0]![0]).toMatchObject({ api: turnApi });
+});
+
+it('has the session hear of the drafts its queue’s requests name (#1844)', async () => {
+  const [mine, base] = [RevisionId.parse('r-mine'), RevisionId.parse('r-base')];
+  const draftOrder = new DraftOrder();
+  draftOrder.sending(pageId, { revisionId: mine, basedOn: base })(true);
+  expect(draftOrder.isOlder(pageId, base, mine)).toBe(true);
+  const { send } = await sending('sent', { draftOrder });
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  const call = vi
+    .spyOn(turnApi, 'call')
+    .mockRejectedValue(new ApiError(409, 'stale-head', 'Saved since', { draftHead: 'r-theirs' }));
+  await expect(
+    pageOperations.loadPage(send.mock.calls[0]![0] as ClientContext, pageId),
+  ).rejects.toThrow('Saved since');
+  call.mockRestore();
+  expect(draftOrder.isOlder(pageId, base, mine)).toBe(false);
 });

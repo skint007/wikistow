@@ -325,6 +325,7 @@ export function appPorts(
     readLinks: readOpeningLinks,
     uploadAttachment: (file, options) => drafts.attach(file, options),
     letGo: (refs) => void ctx.keptContent?.queue.sent(refs).catch(() => {}),
+    isOlder: (head, base) => ctx.draftOrder?.isOlder(page.pageId, head, base) ?? false,
     // After a conflict with a change another window saved, this one's goes on top of it.
     draftHead: async () =>
       (await drafts.waitingHead()) ??

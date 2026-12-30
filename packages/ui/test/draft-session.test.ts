@@ -344,6 +344,104 @@ describe('a draft session', () => {
       );
     });
 
+    it('is not a draft known to be older than the one its saves go on, and is any other (#1844)', async () => {
+      const s = session();
+      // What the device kept is from before the draft this view opened on.
+      const kept = RevisionId.parse('r-kept');
+      const asked: [RevisionId, RevisionId][] = [];
+      let older = true;
+      s.ports.isOlder = (head, base) => {
+        asked.push([head, base]);
+        return older && head === kept;
+      };
+      s.draft.noticeHead(kept);
+      type(s, 'Mine.');
+      await s.draft.flush();
+      s.draft.noticeHead(kept);
+      expect(s.draft.snapshot().status).toBe('saved');
+      // Against the draft its next save goes on, as that moves on.
+      expect(asked).toEqual([
+        [kept, 'r0'],
+        [kept, 'r1'],
+      ]);
+      // Someone else's draft heard of meanwhile: the same head counts again.
+      older = false;
+      s.draft.noticeHead(kept);
+      expect(s.draft.snapshot().status).toBe('conflict');
+    });
+
+    it('is a draft saved elsewhere, whatever was older before it (#1844)', () => {
+      const s = session();
+      s.ports.isOlder = (head) => head === 'r-kept';
+      s.draft.noticeHead(RevisionId.parse('r-kept'));
+      expect(s.draft.snapshot().status).toBe('saved');
+      s.draft.noticeHead(RevisionId.parse('r-theirs'));
+      expect(s.draft.snapshot().status).toBe('conflict');
+    });
+
+    for (const [who, hears] of [
+      ['this tab', true],
+      ['another tab', false],
+    ] as const) {
+      it(`is told once the change waiting here came back refused, sent by ${who}, the page not loaded since (#1844)`, async () => {
+        const s = session();
+        const kept = RevisionId.parse('r-kept');
+        let older = true;
+        let failure: { kind: 'conflict' } | null = null;
+        s.ports.isOlder = () => older;
+        s.ports.entryNow = async () => ({ failure }) as never;
+        s.draft.open();
+        s.draft.noticeHead(kept);
+        // Any other change to the queue, as a save into it, is no news.
+        s.draft.queueChanged();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(s.draft.snapshot().status).toBe('saved');
+        // Its own request named theirs; another tab's says only that it stopped.
+        if (hears) older = false;
+        else failure = { kind: 'conflict' };
+        s.draft.queueChanged();
+        await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      });
+    }
+
+    for (const meanwhile of ['typed on', 'saving'] as const) {
+      it(`is told once its change came back refused to another tab, ${meanwhile} as that was looked at (#1844)`, async () => {
+        const answers: (() => void)[] = [];
+        let release = () => {};
+        const s = session(opened(), async (input) => {
+          await new Promise<void>((resolve) => (release = resolve));
+          return input.payload;
+        });
+        const kept = RevisionId.parse('r-kept');
+        s.ports.isOlder = () => true;
+        s.ports.entryNow = () =>
+          new Promise((resolve) =>
+            answers.push(() => resolve({ failure: { kind: 'conflict' } } as never)),
+          );
+        // As the draft view does: the head is noticed again as the status changes.
+        let { status } = s.draft.snapshot();
+        s.draft.subscribe(() => {
+          if (s.draft.snapshot().status === status) return;
+          ({ status } = s.draft.snapshot());
+          queueMicrotask(() => s.draft.noticeHead(kept));
+        });
+        s.draft.open();
+        s.draft.noticeHead(kept);
+        if (meanwhile === 'saving') type(s, 'Mine.');
+        const flushed = meanwhile === 'saving' ? s.draft.flush() : null;
+        s.draft.queueChanged();
+        if (meanwhile === 'typed on') type(s, 'Mine.');
+        await vi.waitFor(() => expect(answers.length).toBeGreaterThan(0));
+        for (const answer of answers.splice(0)) answer();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        release();
+        await flushed;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        for (const answer of answers.splice(0)) answer();
+        await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      });
+    }
+
     it('is not a try the queue recorded while it holds it, and is a conflict once it doesn’t (#1155)', async () => {
       const s = session();
       const recorded = RevisionId.parse('r-queued');
