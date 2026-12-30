@@ -267,7 +267,7 @@ if grep -q FAILED <<<"$log"; then
 fi
 # Each of these has to have run, not only not failed.
 for needed in "native calls: " "passphrase key in " "hashed 1 MiB in " "vectors made " \
-  "shared library: " "sign-in: "; do
+  "shared library: " "sign-in: " "hidden page: heard"; do
   grep -q "^$TAG $needed" <<<"$log" || {
     echo "No line for \"$needed\"" >&2
     exit 1

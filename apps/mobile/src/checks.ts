@@ -278,9 +278,12 @@ async function folders(report: Report): Promise<void> {
   }
 }
 
-export async function runChecks(report: Report): Promise<void> {
+/** `hiddenPage` says what kept a page in a hidden tab from being heard, or null (`HiddenPageCheck.tsx`). */
+export async function runChecks(report: Report, hiddenPage: Promise<string | null>): Promise<void> {
   engine(report);
   await folders(report);
+  const unheard = await hiddenPage;
+  report(unheard === null ? 'hidden page: heard' : `hidden page FAILED: ${unheard}`);
   // The client library calls libsodium as it loads, so libsodium comes first.
   const sodium = await encryption(report);
   if (sodium) {
