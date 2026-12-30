@@ -599,9 +599,8 @@ export async function sealKeptAgain(
       }
       const renamed = to.name(INDEX);
       await store.items.write(renamed, to.seal(renamed, index.plaintext));
+      // What was left behind is named by nothing now, and goes with the next `collect`.
       await store.items.remove(old);
-      // Left there, they are named by nothing, and go with the next `collect`.
-      if (unread.length > 0) await store.items.remove(unread).catch(() => {});
       await count.forget();
       return;
     }
