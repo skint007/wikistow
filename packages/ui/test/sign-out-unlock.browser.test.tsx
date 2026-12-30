@@ -32,6 +32,12 @@ const ME = {
   session: { createdAt: '2026-12-27T00:00:00.000Z' },
   identity: null,
 };
+/** The vault a rotation makes, as the server serves it once it landed. */
+const ROTATED = vi.hoisted(() => ({
+  format: 1,
+  accountId: SAM,
+  keyring: { nonce: 'new', ciphertext: 'new' },
+}));
 const pages = vi.hoisted(() => ({
   /** Setup's vault registered. */
   register: vi.fn(async () => {}),
@@ -80,11 +86,28 @@ vi.mock('@wikistow/client', async (original) => {
     inlineVaultCrypto: { ...client.inlineVaultCrypto, unlock: async () => vault() },
     openSession: async () => {
       await pages.beforeSession();
-      return {};
+      return { identity: { public: { keyVersion: 1 } }, contacts: { book: { mark: null } } };
     },
     closeSession: () => {},
     keepWrapper: pages.keep,
-    replaceKeysOperations: { ...client.replaceKeysOperations, judgeUnlock: () => 'ok' },
+    replaceKeysOperations: {
+      ...client.replaceKeysOperations,
+      judgeUnlock: () => 'ok',
+      keepableAgents: async () => [],
+      prepareRotation: async () => ({
+        vault: await vault(),
+        recoveryKey: 'AAAA',
+        request: { rotation: {}, wrapper: ROTATED },
+      }),
+      rotationHash: () => 'hash',
+      sendRotation: async () => {},
+    },
+    contactsOperations: {
+      ...client.contactsOperations,
+      readContacts: async () => ({ payloads: {} }),
+    },
+    agentOperations: { ...client.agentOperations, listAgents: async () => [] },
+    rotatedShareOperations: { ...client.rotatedShareOperations, ownedSpaces: async () => [] },
     // The pages' steps, whatever is typed in them.
     confirmNewPassphrase: async () => ({ value: 'a passphrase' }),
     prepareVault: async ({ accountId }: { accountId: string }) => ({
@@ -108,7 +131,8 @@ vi.mock('@wikistow/client', async (original) => {
   };
 });
 const client = await import('@wikistow/client');
-const { meQuery } = await import('../src/api.ts');
+const { accountRoutes, vaultRoutes } = await import('@wikistow/contracts');
+const { api, installationQuery, meQuery } = await import('../src/api.ts');
 const { ReauthProvider } = await import('../src/auth/reauth.tsx');
 const { connection } = await import('../src/data/connection.ts');
 const { openUnlessSigningOut } = await import('../src/auth/signing-out.ts');
@@ -116,6 +140,10 @@ const { forgetKept, keptMe, keptStore, meKeeper } = await import('../src/data/ke
 const { signedInAs } = await import('../src/vault/account-switch.ts');
 const { Route: Recover } = await import('../src/routes/_app/vault/recover.tsx');
 const { Route: Setup } = await import('../src/routes/_app/vault/setup.tsx');
+const { ReplaceKeys } = await import('../src/settings/replace-keys.tsx');
+const { OneOpen, SettingsCard } = await import('../src/settings/rows.tsx');
+const { ChangePassphrase } = await import('../src/settings/vault.tsx');
+const { workerVaultCrypto } = await import('../src/vault/worker-crypto.ts');
 const { useSignOut } = await import('../src/shell/rail.tsx');
 const { noLongerOpens, restoreInTab, unlockWith } = await import('../src/vault/open.ts');
 const { signedOutElsewhere } = await import('../src/vault/other-tabs.ts');
@@ -434,6 +462,77 @@ async function submit(container: HTMLElement) {
   for (const input of form.querySelectorAll('input')) input.value = 'AAAA';
   await act(async () => form.requestSubmit());
 }
+
+const button = (container: HTMLElement, name: string) =>
+  [...container.querySelectorAll('button')].find(
+    (each) => (each.getAttribute('aria-label') ?? each.textContent) === name,
+  )!;
+
+it.each([false, true])(
+  'keeps a changed passphrase’s wrapper, unless someone else signed in as it was sent (#1737): %s',
+  async (elsewhere) => {
+    const { container } = await mount(() => (
+      <OneOpen>
+        <SettingsCard>
+          <ChangePassphrase />
+        </SettingsCard>
+      </OneOpen>
+    ));
+    await act(async () => void (await unlock()));
+    await act(async () => button(container, 'Change passphrase').click());
+    pages.keep.mockClear();
+    pages.beforeRewrap.mockImplementationOnce(async () => {
+      // In another tab, which this one hasn't heard.
+      if (elsewhere) await signedInElsewhere();
+    });
+    await submit(container);
+    await expect.poll(() => container.textContent).toContain('Your passphrase is changed');
+    expect(pages.keep).toHaveBeenCalledTimes(elsewhere ? 0 : 1);
+  },
+);
+
+it.each(['never', 'before the anchor', 'before the wrapper'])(
+  'keeps what follows replaced keys, unless someone else signs in: %s (#1737)',
+  async (when) => {
+    const { container, queries } = await mount(ReplaceKeys);
+    queries.setQueryData(installationQuery.queryKey, { identityRotation: true } as never);
+    await act(async () => void (await unlock()));
+    vi.spyOn(workerVaultCrypto, 'unlock').mockRejectedValue(
+      new CryptoError('decrypt-failed', 'Another passphrase'),
+    );
+    let sent = false;
+    // As the last request goes: who is signed in is read again after, which lets go of what's kept.
+    let anchor: string | null = null;
+    vi.spyOn(api, 'call').mockImplementation(async (route) => {
+      // Each answer was Sam's when the server gave it; Alex then signs in elsewhere.
+      if ((route as unknown) === accountRoutes.me) {
+        if (sent && when === 'before the anchor') await signedInElsewhere();
+        return ME as never;
+      }
+      if ((route as unknown) === vaultRoutes.getVault) {
+        if (sent) anchor = await anchorKept();
+        if (sent && when === 'before the wrapper') await signedInElsewhere();
+        return { wrapper: ROTATED, version: 2 } as never;
+      }
+      return {} as never;
+    });
+    await act(async () => button(container, 'Start replace my keys').click());
+    const form = () => container.querySelector('form');
+    await expect
+      .poll(() => form()?.querySelector<HTMLButtonElement>('[type=submit]')?.disabled)
+      .toBe(false);
+    await submit(container);
+    await expect
+      .poll(() => container.querySelector('[data-testid=rotation-recovery-key]'))
+      .not.toBeNull();
+    pages.keep.mockClear();
+    sent = true;
+    await submit(container);
+    await expect.poll(() => container.textContent).toContain('Your keys are replaced');
+    expect(pages.keep).toHaveBeenCalledTimes(when === 'never' ? 1 : 0);
+    expect(anchor).toBe(when === 'before the anchor' ? null : pages.keys[0]!.identity.public.id);
+  },
+);
 
 it('registers no vault while another tab signs out', async () => {
   const { container } = await mount(Setup.options.component as ComponentType);
