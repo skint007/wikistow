@@ -2811,3 +2811,79 @@ describe('after replacing keys (section 4.6)', () => {
     expect(await items()).toEqual(now);
   });
 });
+
+// The keeper follows a save a little later, so what's kept of a page may be
+// from before the last ones as the app goes offline.
+describe('a draft kept from before the last saves (#1844)', () => {
+  /** A page kept at its first draft, and `save`, which makes the next on top of the last, kept or not. */
+  async function keptPage() {
+    const identity = person();
+    const store = memoryKeptStore();
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const { pageId, draft } = server.addPage(spaceId, 'First');
+    const ctx = await session(identity, store);
+    const keep = () => keptOperations.keep(ctx, { scope: 'every', source: server.source });
+    await keep();
+    let last = draft.revisionId;
+    // Saved, as the revision cache of whoever wrote or opened it holds it (`into`).
+    const save = async (text: string, into: ClientContext | null) => {
+      const basedOn = last;
+      last = server.saveDraft(spaceId, pageId, text);
+      const wanted = new Map([[last, { pageId, audience: 'draft' as const }]]);
+      const saved = (await server.source.versions(spaceId, wanted)).get(last)!();
+      into?.revisions.put({ ...saved, record: { ...saved.record, basedOn } });
+      return last;
+    };
+    const page = { spaceId, pageId };
+    return { identity, store, ctx, page, first: draft.revisionId, save, keep };
+  }
+
+  it('is followed to the last this session saved, which opens with no server', async () => {
+    const { ctx, page, save } = await keptPage();
+    await save('Second', ctx);
+    const third = await save('Third', ctx);
+    const { heads } = keptOperations.keptPageInfo(ctx, page.pageId);
+    expect(heads).toMatchObject({ draftHead: third, draftChanges: true });
+    const { opened } = await pageOperations.openRevisionOf(ctx, page, 'draft', third);
+    expect(opened.kind === 'current' && opened.payload.title).toBe(`Third ${SECRET}`);
+  });
+
+  it('is no news to a change waiting on a later one, in a session that saved neither', async () => {
+    const { identity, store, ctx, page, first, save } = await keptPage();
+    await save('Second', ctx);
+    const third = await save('Third', ctx);
+    await ctx.keptContent?.noteBase(page, third, ctx.revisions);
+    const later = await session(identity, store);
+    expect(keptOperations.keptPageInfo(later, page.pageId).heads.draftHead).toBe(first);
+    const { heads } = await keptOperations.keptPageInfoOn(later, page.pageId, third);
+    expect(heads.draftHead).toBe(third);
+  });
+
+  it('never hides a draft someone else saved since, kept or only opened here', async () => {
+    const { identity, store, ctx, page, save, keep } = await keptPage();
+    const mine = await save('Mine', ctx);
+    await ctx.keptContent?.noteBase(page, mine, ctx.revisions);
+    const on = async (reading: ClientContext) =>
+      (await keptOperations.keptPageInfoOn(reading, page.pageId, mine)).heads.draftHead;
+    // Opened by this session, then kept, where another session knows only that.
+    const theirs = await save('Theirs', ctx);
+    expect(await on(ctx)).toBe(theirs);
+    await keep();
+    expect(await on(await session(identity, store))).toBe(theirs);
+    // And one whose place among the drafts isn't known.
+    const unknown = await save('Theirs again', null);
+    await keep();
+    expect(await on(ctx)).toBe(unknown);
+    expect(await on(await session(identity, store))).toBe(unknown);
+  });
+
+  it('stays the page’s draft where nothing says that the change goes on from it', async () => {
+    const { identity, store, ctx, page, first, save } = await keptPage();
+    const second = await save('Second', null);
+    await ctx.keptContent?.noteBase(page, second, ctx.revisions);
+    const later = await session(identity, store);
+    const { heads } = await keptOperations.keptPageInfoOn(later, page.pageId, second);
+    expect(heads.draftHead).toBe(first);
+  });
+});

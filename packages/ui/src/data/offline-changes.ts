@@ -281,6 +281,26 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
 }
 
 /**
+ * Note what the draft a page's change waits on goes on from, as this session
+ * knows it (`KeptContent.noteBase`, #1844): opened offline from what was kept
+ * before that draft, after loading again or in another window, the page's
+ * older draft isn't taken for someone else's save. Best effort: without it,
+ * the draft view asks, as for any draft it doesn't know.
+ */
+async function noteBase(ctx: ClientContext, event: queueOperations.QueueEvent) {
+  const kept = ctx.keptContent;
+  if (!kept) return;
+  let entry: queueOperations.QueueEntry | null = null;
+  if (event.kind === 'saved') entry = event.entry;
+  // What was typed since goes on from what landed, and a publish's draft that landed only says `changed`.
+  else if (event.kind === 'landed') entry = await kept.queue.entry(event.pageId);
+  else if (event.kind === 'changed') entry = await kept.queue.entry(PageId.parse(event.id));
+  if (entry?.kind !== 'page' || !entry.basedOn) return;
+  const page = { spaceId: entry.spaceId, pageId: entry.id };
+  await kept.noteBase(page, entry.basedOn, ctx.revisions);
+}
+
+/**
  * Until the returned function is called, lay the changes waiting on this
  * device over the trees on screen that loaded while those couldn't be
  * listed (`changesUnread`, #1625, `followUnreadChanges`).
@@ -341,6 +361,7 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     }
     const stop = queue.subscribe((event) => {
       if (event.kind === 'changed' || event.kind === 'saved') persist();
+      void noteBase(ctx, event).catch(() => {});
       const sent = told(event);
       followQueue(queryClient, ctx, sent);
       channel?.postMessage(sent);

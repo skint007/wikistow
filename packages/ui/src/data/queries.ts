@@ -218,7 +218,10 @@ export async function loadPageInfo(ctx: ClientContext, pageId: PageId) {
   return orKept(
     // With whether a discard left the draft as the publication, for the page to say (#945).
     () => pageOperations.loadPage(ctx, pageId, { restored: true }),
-    () => keptOperations.keptPageInfo(ctx, pageId),
+    () =>
+      entry?.kind === 'page' && entry.basedOn
+        ? keptOperations.keptPageInfoOn(ctx, pageId, entry.basedOn)
+        : keptOperations.keptPageInfo(ctx, pageId),
   );
 }
 

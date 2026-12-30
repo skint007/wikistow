@@ -42,6 +42,7 @@ import {
   sealLostAgain,
   type Lost,
 } from '../kept-lost.ts';
+import { dropOlder } from '../kept-older.ts';
 import { sealRecentAgain } from '../kept-recent.ts';
 import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
 import { UnreadCount } from '../kept-unread.ts';
@@ -626,6 +627,7 @@ export async function sealQueueAgain(
     // So are the pages opened here lately, and what was lost and not dismissed.
     await sealRecentAgain(store, { from, to }, listed).catch(() => {});
     await sealLostAgain(store, { from, to }, listed).catch(() => {});
+    await dropOlder(store, from, listed).catch(() => {});
   }
   // Before anything it counts is read.
   const count = await UnreadCount.take(store.queue, to, 'unread', { listed, prefix: UNREAD });

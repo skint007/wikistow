@@ -31,9 +31,11 @@ import {
 } from '../kept-store.ts';
 import { requireKeys } from '../device-seal.ts';
 import { foundAgain, noteLost } from '../kept-lost.ts';
+import { MAX_OLDER, noteOlder, readOlder } from '../kept-older.ts';
 import { UnreadCount } from '../kept-unread.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
+import type { RevisionCache } from '../revision-cache.ts';
 import { fetchRevisions, pageLabels, type PageRef, type Wanted } from './pages.ts';
 import {
   bringBackWiped,
@@ -925,6 +927,30 @@ export class KeptContent {
   }
 
   /**
+   * Note the drafts that `base`, which a change of `page` waiting here is on,
+   * goes on from, as `revisions` knows them (`goesOnFrom`, #1844): where
+   * what's kept of the page isn't `base` already.
+   */
+  async noteBase(page: PageRef, base: RevisionId, revisions: RevisionCache): Promise<void> {
+    const listed = this.space(page.spaceId)?.tree.pages.find(({ id }) => id === page.pageId);
+    const until = listed?.draftHead ?? null;
+    const older = revisions.olderDrafts(page, base, { until, most: MAX_OLDER });
+    if (older.length === 0 || this.#closed) return;
+    const note = { pageId: page.pageId, base, older };
+    await this.store.queueExclusive(async () => {
+      if (!this.#closed) await noteOlder(this.store, this.#sealer, note);
+    });
+  }
+
+  /** Whether `base` is noted to go on from `draft` (`noteBase`); not where that can't be read for now. */
+  async goesOnFrom(pageId: PageId, base: RevisionId, draft: RevisionId): Promise<boolean> {
+    const noted = await readOlder(this.store, this.#sealer).catch(() => []);
+    return noted.some(
+      (each) => each.pageId === pageId && each.base === base && each.older.includes(draft),
+    );
+  }
+
+  /**
    * A kept version, opened, if it is the one wanted: of that space, page and
    * audience. Its region and key version are as it was last opened, so a
    * write still opens its base fresh. Undefined if it isn't kept.
@@ -1621,8 +1647,10 @@ export function notKeptIn(ctx: ClientContext, spaceId: SpaceId): Set<PageId> {
  * What opening a kept page says of it (`loadPage`), worked out from its
  * space's tree as kept: its heads, and this person's role there, as the
  * server works it out: the nearest share at or above the page, else the
- * space's own. What only the server knows (how many versions were
- * published, an agent's edit) is left at nothing.
+ * space's own. Its draft is the newest this session wrote or opened that
+ * goes on from the one kept, as the keeper follows a save a little later
+ * (#1844). What only the server knows (how many versions were published, an
+ * agent's edit) is left at nothing.
  */
 export function keptPageInfo(
   ctx: ClientContext,
@@ -1643,6 +1671,8 @@ export function keptPageInfo(
     }
     grant ??= tree.shares.find((share) => share.rootId === null) ?? tree.space ?? undefined;
     if (!grant) continue;
+    const draftHead =
+      page.draftHead && ctx.revisions.newestDraft({ spaceId, pageId }, page.draftHead);
     return {
       pageId,
       spaceId,
@@ -1650,17 +1680,52 @@ export function keptPageInfo(
       permissionVersion: page.permissionVersion,
       role: grant.role,
       canPublish: grant.canPublish,
-      heads: {
-        draftHead: page.draftHead,
-        publishedHead: page.publishedHead,
-        publishedCount: 0,
-        draftChanges: page.draftChanges,
-        // Known only to the session that listed it, as it isn't written (`keepSpace`).
-        ...(page.draftRestored !== undefined && { draftRestored: page.draftRestored }),
-      },
+      heads: headsWith(
+        {
+          draftHead: page.draftHead,
+          publishedHead: page.publishedHead,
+          publishedCount: 0,
+          draftChanges: page.draftChanges,
+          // Known only to the session that listed it, as it isn't written (`keepSpace`).
+          ...(page.draftRestored !== undefined && { draftRestored: page.draftRestored }),
+        },
+        draftHead,
+      ),
       agentEdit: null,
       readerHistoryFrom: null,
     };
   }
   throw new NotKept();
+}
+
+type Heads = z.output<typeof pageRoutes.PageInfo>['heads'];
+
+/** `heads` with the newer draft `draftHead`, unpublished as far as is known here. */
+const headsWith = (heads: Heads, draftHead: RevisionId | null): Heads =>
+  draftHead === heads.draftHead
+    ? heads
+    : {
+        ...heads,
+        draftHead,
+        draftChanges: true,
+        ...(heads.draftRestored !== undefined && { draftRestored: false }),
+      };
+
+/**
+ * `keptPageInfo` for a page with a change waiting here on `basedOn`: a draft
+ * kept from before that base is no news to the change, so the page's draft is
+ * the base then, or a newer one this session knows (#1844). Any other draft
+ * stays, as one someone else saved since, which the draft view must tell.
+ */
+export async function keptPageInfoOn(
+  ctx: ClientContext,
+  pageId: PageId,
+  basedOn: RevisionId,
+): Promise<z.output<typeof pageRoutes.PageInfo>> {
+  const info = keptPageInfo(ctx, pageId);
+  const { draftHead } = info.heads;
+  if (!draftHead || draftHead === basedOn) return info;
+  if (!(await ctx.keptContent?.goesOnFrom(pageId, basedOn, draftHead))) return info;
+  const newest = ctx.revisions.newestDraft({ spaceId: info.spaceId, pageId }, basedOn);
+  return { ...info, heads: headsWith(info.heads, newest) };
 }
