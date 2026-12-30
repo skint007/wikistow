@@ -409,9 +409,13 @@ export class DraftSession {
   // `#payload` is.
   #windowBase: PagePayload | null = null;
   readonly #picks = new Map<string, PageId>();
-  // Those of them that came with a change waiting here, by key, rather than
-  // being made in this view: another window's later choice replaces them.
-  readonly #broughtPicks = new Set<string>();
+  // Those of them made in this view, by key. The others came with a change
+  // waiting here, and another window's later choice replaces them.
+  readonly #ownPicks = new Set<string>();
+  // The picks kept beside the text this view's grew from, whose table lacks
+  // them: with them in it, that text's table tells what others chose since.
+  // None once that text is a draft the server has, which worked them in.
+  #basePicks: ReadonlyMap<string, PageId> = new Map();
   // The live session's choices between pages of one title as this view last read them.
   #shared = new Map<string, string>();
   // Work still uploading, which saving waits for: files attached here, which
@@ -513,7 +517,7 @@ export class DraftSession {
     // Read once, for both.
     let reading: ReturnType<ReadWikilinks> | null = null;
     const read: ReadWikilinks = (markdown) => (reading ??= this.#ports.readLinks(markdown));
-    const brought = new Map([...this.#picks].filter(([key]) => this.#broughtPicks.has(key)));
+    const brought = new Map([...this.#picks].filter(([key]) => !this.#ownPicks.has(key)));
     const picked = withLinkPicks(withoutLinkTable(trimmed), brought);
     const trimming = Promise.all([
       linksInUse(trimmed, read),
@@ -526,7 +530,7 @@ export class DraftSession {
       if (this.#payload === trimmed) this.#payload = inUse;
       const used = linkTableOf(pickedInUse);
       for (const key of brought.keys()) {
-        if (!used.has(key) && this.#broughtPicks.has(key)) this.#picks.delete(key);
+        if (!used.has(key) && !this.#ownPicks.has(key)) this.#picks.delete(key);
       }
       this.#set({ links: this.#table() });
     });
@@ -707,7 +711,7 @@ export class DraftSession {
   chooseLink(key: string, pageId: PageId): boolean {
     if (!this.linkTargets()?.has(pageId)) return false;
     this.#picks.set(key, pageId);
-    this.#broughtPicks.delete(key);
+    this.#ownPicks.add(key);
     this.#participant?.change({
       entries: [{ root: 'links', key, value: JSON.stringify(pageId) }],
     });
@@ -738,28 +742,26 @@ export class DraftSession {
    * in a merge with another window's change.
    */
   #bringPicks(picks: QueuedPage['picks'], { ownFirst = false } = {}) {
-    for (const [key, pageId] of Object.entries(picks)) {
-      if (ownFirst && this.#picks.has(key) && !this.#broughtPicks.has(key)) continue;
+    this.#basePicks = new Map(Object.entries(picks));
+    for (const [key, pageId] of this.#basePicks) {
+      if (ownFirst && this.#picks.has(key) && this.#ownPicks.has(key)) continue;
       this.#picks.set(key, pageId);
-      this.#broughtPicks.add(key);
+      this.#ownPicks.delete(key);
     }
   }
 
   /**
-   * `payload`, a text this view held, with the picks a waiting change came
-   * with in its table: what another window's choices since are told against,
-   * one back to the page the link opened before among them.
+   * The text this view's grew from, with the picks kept beside it in its
+   * table: what choices made elsewhere since are told against, one back to
+   * the page the link opened before among them.
    */
-  #withBrought(payload: PagePayload): PagePayload {
-    return withLinkPicks(
-      payload,
-      new Map([...this.#picks].filter(([key]) => this.#broughtPicks.has(key))),
-    );
+  #sharedText(): PagePayload {
+    return withLinkPicks(this.#windowBase ?? this.#payload, this.#basePicks);
   }
 
   /** Drop the picks a waiting change came with for `links`, which another window chose a page for since. */
   #dropBrought(links: ReadonlySet<string>) {
-    for (const key of links) if (this.#broughtPicks.has(key)) this.#picks.delete(key);
+    for (const key of links) if (!this.#ownPicks.has(key)) this.#picks.delete(key);
   }
 
   /** The picks to keep beside `payload` on this device: those its table doesn't hold. */
@@ -779,6 +781,15 @@ export class DraftSession {
     for (const [key, pageId] of sent) {
       if (this.#picks.get(key) === pageId && saved.get(key) === pageId) this.#picks.delete(key);
     }
+  }
+
+  /**
+   * Drop the picks that the draft head this view goes on from, as a session
+   * left, holds: sent again from here, one would go over a page chosen in a
+   * later session (#969).
+   */
+  #retireHeld() {
+    this.#retireSaved(new Map(this.#picks), linkTableOf(this.#payload));
   }
 
   async #save(next: PagePayload) {
@@ -836,6 +847,8 @@ export class DraftSession {
       const renamed = written.markdown !== next.markdown;
       const shown = !renamed || this.#content.markdown === next.markdown;
       this.#payload = shown ? inUse : next;
+      // Beside it still, in this device's queue, or not in the table it goes on with.
+      this.#basePicks = revisionId === basedOn || !shown ? sent : new Map();
       this.#retireSaved(sent, linkTableOf(this.#payload));
       if (shown) this.#tableRegion = region;
       if (renamed && shown && this.#live) {
@@ -1164,8 +1177,9 @@ export class DraftSession {
       return this.#autosave.conflict();
     }
     this.#tookIn(revisionId);
-    this.#dropBrought(pageMerge.linksChosen(this.#withBrought(this.#payload), landed.payload));
+    this.#dropBrought(pageMerge.linksChosen(this.#sharedText(), landed.payload));
     this.#payload = landed.payload;
+    this.#basePicks = new Map();
     this.#tableRegion = landed.region;
     this.#retireSaved(new Map(this.#picks), linkTableOf(landed.payload));
     // Its table is cut to what its links use before the next save, as one opened is.
@@ -1381,7 +1395,7 @@ export class DraftSession {
       theirs === from ||
       this.#goesOn(theirs, from) ||
       (await this.#olderOf(theirs, from).catch(() => null)) === from;
-    return grew ? (this.#windowBase ?? this.#payload) : null;
+    return grew ? this.#sharedText() : null;
   }
 
   /**
@@ -1422,23 +1436,21 @@ export class DraftSession {
     const own = change !== null && landed !== null && this.#shows(change);
     const from = change?.head ?? null;
     const older = from !== null && (own || (await this.#grownPast(from)));
-    const base = older ? await this.#ports.openDraft?.(from) : (this.#windowBase ?? this.#payload);
+    const base = older ? await this.#ports.openDraft?.(from) : this.#sharedText();
     if (!base) return null;
     const yours = this.#current();
-    // Both windows had the picks this one was brought, unless theirs grew from the draft before them.
-    const shared = older ? base : this.#withBrought(base);
     if (!change || own) {
-      const theirs = { kind: 'draft', revisionId: landed ?? this.#base } as const;
-      return { base: shared, theirs, yours };
+      return { base, theirs: { kind: 'draft', revisionId: landed ?? this.#base }, yours };
     }
     // Not its picks for links this view's saved table chose a page for since: those are this one's own.
-    const chosen = pageMerge.linksChosen(base, yours);
+    const before = older ? base : (this.#windowBase ?? this.#payload);
+    const chosen = pageMerge.linksChosen(before, yours);
     const picks = Object.fromEntries(
       Object.entries(change.picks).filter(([key]) => !chosen.has(key)),
     );
     const onto = older || !from ? this.#base : from;
-    const links = pageMerge.linksChosen(shared, change.payload);
-    return { base: shared, theirs: { kind: 'window', ...change, picks, links, onto }, yours };
+    const links = pageMerge.linksChosen(base, change.payload);
+    return { base, theirs: { kind: 'window', ...change, picks, links, onto }, yours };
   }
 
   // Whether this view's text grew from a newer draft than `from`, which a
@@ -1507,6 +1519,7 @@ export class DraftSession {
       const links = over.links ?? new Set<string>();
       if (over.window) this.#dropBrought(links);
       else for (const key of links) this.#picks.delete(key);
+      this.#basePicks = new Map();
       this.#tableRegion = over.region;
       this.#tookIn(over.revisionId);
       this.#ports.onTopOf?.(over.revisionId);
@@ -2095,6 +2108,7 @@ export class DraftSession {
       this.#base = caught.revisionId;
       this.#known.add(caught.revisionId);
       this.#payload = caught.payload;
+      this.#basePicks = new Map();
       const { title, markdown, attachments } = caught.payload;
       this.#content = { title, markdown, attachments };
       this.#extensions = {};
@@ -2792,6 +2806,8 @@ export class DraftSession {
           this.#base = back.base;
           this.#known.add(back.base);
           this.#payload = back.payload;
+          this.#basePicks = new Map();
+          if (head) this.#retireHeld();
           this.#content = back.content;
           this.#extensions = back.extensions;
           this.#region = null;
@@ -2840,6 +2856,7 @@ export class DraftSession {
         // Merge…, from the base kept beside it.
         this.#base = before.base;
         this.#payload = before.payload;
+        this.#basePicks = new Map();
         this.#extensions = over(before.payload.extensions, this.#extensions);
         this.#region = null;
         this.#theirs = settled.base?.revisionId ?? participant.status().head;
@@ -2859,6 +2876,8 @@ export class DraftSession {
         this.#base = base.revisionId;
         this.#known.add(base.revisionId);
         this.#payload = base.payload;
+        this.#basePicks = new Map();
+        if (head) this.#retireHeld();
         this.#region = null;
         // A change waiting here, kept or put in, goes on top of it too.
         this.#ports.onTopOf?.(base.revisionId);
@@ -2883,9 +2902,6 @@ export class DraftSession {
       }
       return false;
     } finally {
-      // Those the draft it goes on from holds need no sending: kept, one
-      // would go over a page chosen in a later session (#969).
-      this.#retireSaved(new Map(this.#picks), linkTableOf(this.#payload));
       this.#settling = null;
       release();
       const heard = this.#headHeard;
@@ -2924,6 +2940,8 @@ export class DraftSession {
     this.#known.add(head.revisionId);
     const merged = uncertain ? null : mergeByBlock(base, ours, head.payload, { addsOverlap: true });
     this.#payload = head.payload;
+    this.#basePicks = new Map();
+    this.#retireHeld();
     this.#region = null;
     if (!merged) {
       // Where it overlaps the head: Merge… from the kept base, the person's text as it is.
@@ -3037,6 +3055,7 @@ export class DraftSession {
       this.#base = checked.revisionId;
       this.#known.add(checked.revisionId);
       this.#payload = checked.payload;
+      this.#basePicks = new Map(this.#picks);
       this.#region = null;
     }
     // Read again now: typing while it was kept goes into the change too.

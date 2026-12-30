@@ -2556,6 +2556,37 @@ describe('the page picked for a link in a change waiting here, and live sessions
     expect(kept.at(-1)?.linkChoices).toBeUndefined();
   });
 
+  it('stays where a session ends with its head unread, though the draft joined had the same page', async () => {
+    const { draft, joins, saves } = session(linked(home), linked(home), {
+      targets,
+      readsLinks: true,
+    });
+    await draft.joinLive();
+    const live = joins[0]!;
+    // Someone chose another page, and the person picked the first one again.
+    live.headNow = linked(away);
+    live.theirLinks({ notes: away });
+    expect(draft.chooseLink('notes', home)).toBe(true);
+    const theirs = { revisionId: RevisionId.parse('r-theirs'), payload: linked(away) };
+    live.headGone = true;
+    live.settled = {
+      base: theirs,
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: true,
+      atHead: false,
+    };
+    live.end({ kind: 'ended', reason: 'ended' });
+    await pass(10);
+    expect(draft.snapshot().status).toBe('conflict');
+    await draft.saveMerged(
+      { kind: 'draft', ...theirs, region: OWNER_REGION, links: new Set() },
+      linked(away),
+    );
+    expect(saves.at(-1)?.linkChoices).toEqual(new Map([['notes', home]]));
+  });
+
   it('shows with the change where it overlaps the session, for Merge…', async () => {
     const entry = {
       ...offline(),

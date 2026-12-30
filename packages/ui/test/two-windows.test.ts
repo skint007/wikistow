@@ -350,17 +350,15 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
             // Refused by its own text's landing, heard since: nothing to merge.
             if (!versions) return () => window.mine();
             const theirs = drafts.get(versions.theirs)!.payload;
+            const base = versions.basePayload ?? drafts.get(versions.base)!.payload;
             over = {
               kind: 'draft',
               revisionId: versions.theirs,
               region: OWNER_REGION,
               payload: theirs,
+              links: pageMerge.linksChosen(base, theirs),
             };
-            merge = pageMerge.mergePayloads(
-              versions.basePayload ?? drafts.get(versions.base)!.payload,
-              versions.yours,
-              theirs,
-            );
+            merge = pageMerge.mergePayloads(base, versions.yours, theirs);
           }
           if (merge.overlaps.length > 0) window.asked = true;
           const resolved = pageMerge.resolve(
@@ -1117,6 +1115,44 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
     expect(d.twin()).toBe(twin3);
   });
 
+  /** What landed, and a save on top of it, met as the page's head alone. */
+  const savedOn = async (
+    d: ReturnType<typeof device>,
+    b: ReturnType<ReturnType<typeof device>['window']>,
+    c: typeof b,
+  ) => {
+    d.state.online = true;
+    d.send();
+    await turns();
+    b.type(add('More from B.'));
+    await b.save();
+    await c.load();
+    await c.mergeNow();
+    expect(d.text()).toContain('More from B.');
+    expect(d.text()).toContain('From C.');
+  };
+
+  it('gives way to the page picked back, where the other window saved again once it landed', async () => {
+    const { d } = await picked(twin1);
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin1);
+    await b.save();
+    c.type(add('From C.'));
+    await savedOn(d, b, c);
+    expect(d.twin()).toBe(twin1);
+  });
+
+  it('stays, picked here, where the other window only carried the earlier pick on', async () => {
+    const { d } = await picked(twin1);
+    const [b, c] = [d.window(), d.window()];
+    b.type(add('From B.'));
+    await b.save();
+    c.type(add('From C.'));
+    c.session.chooseLink('twin', twin3);
+    await savedOn(d, b, c);
+    expect(d.twin()).toBe(twin3);
+  });
+
   it('stays in a merge with a draft made without it, which only carried the old page on', async () => {
     const { d } = await picked(twin1);
     const c = d.window();
@@ -1143,4 +1179,78 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
     await b.mergeNow();
     expect(d.state.entry?.picks).toEqual({ twin: twin2 });
   });
+
+  // In any order, the last pick made is the one sent. Seeds up to 100: #108
+  // finds the merge that takes an entry the other side only carried on (#1852).
+  for (const twin of [undefined, twin1]) {
+    for (const picker of ['b', 'c'] as const) {
+      const saved = twin ? 'opened another page' : 'opened none';
+      it(`is the last one made in window ${picker}, in random orders, where the link ${saved}`, async () => {
+        for (let seed = 1; seed <= 100; seed++) {
+          let random = seed;
+          const pick = (below: number) => {
+            random = (random * 48271) % 2147483647;
+            return random % below;
+          };
+          pick(2);
+          pick(2);
+          const { d, a } = await picked(twin);
+          a.session.close();
+          const windows = { b: d.window(), c: d.window() };
+          const { b, c } = windows;
+          const save = async (window: typeof b) => {
+            await window.save();
+            if (window.status() === 'conflict') await window.mergeNow();
+          };
+          const send = async () => {
+            d.state.online = true;
+            d.send();
+            await turns();
+          };
+          let last = twin2;
+          let picks = 0;
+          const log: string[] = [];
+          for (let step = 0; step < 10; step++) {
+            const next = pick(10);
+            if (next <= 1 && picks < 2) {
+              picks++;
+              last = [twin1, twin2, twin3][pick(3)]!;
+              const saves = pick(2) === 1;
+              log.push(`${picker} picks ${last}${saves ? ', saved' : ''}`);
+              windows[picker].session.chooseLink('twin', last);
+              if (saves) await save(windows[picker]);
+            } else if (next <= 3) {
+              log.push('b types, saved');
+              b.type(add(`B${step}.`));
+              await save(b);
+            } else if (next <= 5) {
+              const saves = pick(3) === 0;
+              log.push(`c types${saves ? ', saved' : ''}`);
+              c.type(add(`C${step}.`));
+              if (saves) await save(c);
+            } else if (next <= 7) {
+              log.push('sent');
+              await send();
+            } else if (next === 8) {
+              log.push('offline');
+              d.state.online = false;
+            } else if (d.state.online) {
+              log.push('heads load');
+              await b.load();
+              await c.load();
+            }
+          }
+          for (let round = 0; round < 4; round++) {
+            await send();
+            for (const window of [b, c]) {
+              await window.load();
+              await save(window);
+            }
+          }
+          await send();
+          expect(d.twin(), `seed ${seed}: ${log.join('; ')}`).toBe(last);
+        }
+      });
+    }
+  }
 });
