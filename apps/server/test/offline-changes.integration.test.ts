@@ -7081,12 +7081,26 @@ describe('moves and publishes made offline', () => {
         outcome: 'on-device',
         dropped: [],
       });
-      expect(await tick('eggs', { heads })).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(await tick('eggs', { version, heads })).toEqual({ outcome: 'on-device', dropped: [] });
       expect(await queue.send(ctx)).toBe('sent');
       expect(await queue.entries()).toEqual([]);
       expect((await published(ctx, page))?.markdown).toBe(text.replaceAll('[ ]', '[x]'));
     },
   );
+
+  // The draft another tab saved, which this one can't open offline yet.
+  it('keep a tick, or say it is left out, where another tab sent the one before (#1920)', async () => {
+    const { ctx, queue, page, version, before, tick } = await queuedTick();
+    expect(await queue.send(ctx)).toBe('sent');
+    const openDraft = (at: RevisionId) =>
+      at === before.draftHead
+        ? pages.openRevisionOf(ctx, page, 'draft', at)
+        : Promise.reject(new ApiError(0, 'network', 'No answer'));
+    const flushed = await tick('bread', { version, openDraft });
+    expect(flushed?.dropped.map(({ reason }) => reason)).toEqual(['elsewhere']);
+    // Made before this tab showed the first: kept, and met as a conflict to merge.
+    expect(await tick('bread', { openDraft })).toEqual({ outcome: 'on-device', dropped: [] });
+  });
 
   it.each([true, false])(
     'keep a tick as the one before and its publish land just as it is saved, online: %s (#1920)',

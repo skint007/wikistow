@@ -46,12 +46,12 @@ import { sealRecentAgain } from '../kept-recent.ts';
 import { sealSettingsAgain } from '../kept-settings.ts';
 import { UnreadCount } from '../kept-unread.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
-import { ticksPublished, type TicksPublished } from '../own-moves.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { countQueued, QUEUED_CHANGE as ENTRY } from '../queued-names.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
 import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
+import { TicksSent, type TicksPublished } from '../ticks-sent.ts';
 import { FirstLanded, firstLandedName } from './first-landed.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
@@ -390,7 +390,7 @@ export type QueueEvent =
   | { kind: 'saved'; entry: QueuedPage }
   | { kind: 'changed'; spaceId: SpaceId; id: PageId | FolderId | SpaceId; putBack?: true }
   | { kind: 'sent'; spaceId: SpaceId }
-  /** A publish of ticks landed: the person's own, in every tab (`ticksPublished`, #1920). */
+  /** A publish of ticks landed: the person's own, in every tab (`ticksSent`, #1920). */
   | ({ kind: 'ticked'; spaceId: SpaceId; pageId: PageId } & TicksPublished)
   | { kind: 'discarded'; spaceId: SpaceId; pageId: PageId }
   /** A try about to go, told again before each request under its ID, on `basedOn`: null for a new page's. */
@@ -1567,6 +1567,8 @@ export class OfflineQueue {
   >();
   /** Which version of its change each page made here was made with (#1817). */
   readonly firstLanded: FirstLanded;
+  /** What was published of the person's ticks since the vault opened (#1920). */
+  readonly ticksSent = new TicksSent();
   #closed = false;
   // Aborted as the queue closes, which ends a wait for the rate limit.
   readonly #closing = new AbortController();
@@ -4205,7 +4207,7 @@ export class OfflineQueue {
         over: [entry.publishedOn, ...(entry.orOn ?? [])],
         version: went?.landed === draftHead ? went.version : null,
       };
-      ticksPublished(published);
+      this.ticksSent.add(published);
       this.#emit({ kind: 'ticked', spaceId: entry.spaceId, ...published });
     }
     await this.#sendTurn(async () => {

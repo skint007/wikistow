@@ -1147,6 +1147,7 @@ export class KeptContent {
 
   /** The server was restored from a backup: a head may have gone back, so no draft is known to be newer. */
   async forgetLanded(): Promise<void> {
+    this.queue.ticksSent.clear();
     await this.#landed.clear();
   }
 
