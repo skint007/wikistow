@@ -4,7 +4,7 @@
 // (`RecoveryScreen`): Android drops an alert raised while the app is left,
 // and whatever waited for its answer would wait for good.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { themed } from '../theme';
 import type { Words } from '../words';
 import { Button, Centered } from './parts';
@@ -28,6 +28,8 @@ export function useSaid(): { saying: Saying | null; say: Say } {
             resolve();
           },
         };
+        // A field under it lets go of the keyboard, which would cover the button.
+        Keyboard.dismiss();
         setAll((now) => [...now, mine]);
       }),
     [],

@@ -190,7 +190,12 @@ export default function App() {
       // The same account signed in to again as its session ended: that screen is over.
       if (from && handle.current && from.stores.slot !== next.stores.slot) {
         const left = await handle.current.leave(covered);
-        if (left === 'over') heading.current = { from, to: next };
+        const after = showingNow.current;
+        const still = after.screen === 'account' && after.open === from;
+        if (left === 'over' && still) heading.current = { from, to: next };
+        // Its sign-out was done before this heard of it.
+        if (left === 'over' && after.screen === 'sign-in')
+          await showAccount(next, (shown) => shown.screen === 'sign-in');
         if (left !== 'left') return left;
       }
       await showAccount(next, (shown) =>
@@ -202,6 +207,9 @@ export default function App() {
   );
   // Chosen too late for `signedOut` to see, it opens over the sign-in screen that shows.
   useEffect(() => {
+    // Another account shows: it is that one's to leave from here on.
+    if (showing.screen === 'account' && heading.current?.from !== showing.open)
+      heading.current = null;
     if (showing.screen !== 'sign-in' || !heading.current) return;
     const { slot } = heading.current.to.stores;
     heading.current = null;
