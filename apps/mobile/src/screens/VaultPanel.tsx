@@ -78,7 +78,7 @@ import {
 } from './VaultForms';
 import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
-import { askToDrop } from './ask-to-drop';
+import { useAskToDrop } from './ask-to-drop';
 import { keepEditsBeforeLock, settleEdits, type Wanted } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
 import { Hint, Notice as NoticeLine, SwitchRow } from './settings-parts';
@@ -441,6 +441,7 @@ export function VaultPanel({
   const unlocked = useRef<Unlocked | null>(null);
   const library = useRef<VaultLibrary | null>(null);
   const gone = useRef(false);
+  const askToDrop = useAskToDrop();
   // Whose vault a pick is made in (#1378): this panel's account, on its server.
   const pickAccount = useRef<PickAccount>({ server: session.server, accountId });
   pickAccount.current = { server: session.server, accountId };

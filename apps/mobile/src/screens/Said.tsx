@@ -1,8 +1,9 @@
 // What the app's root says before it goes on (#1866), such as why another
-// account opens: over everything, until the person answers. A screen of the
+// account opens: over everything but a question, until the person answers. A screen of the
 // app's own, not a system alert, as the text to recover is
-// (`RecoveryScreen`): Android drops an alert raised while the app is left,
-// and whatever waited for its answer would wait for good.
+// (`RecoveryScreen`), and a question (`QuestionScreen`): an alert raised
+// while the app is left can be lost (`questions.ts`), and whatever waited
+// for its answer would wait for good.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { themed } from '../theme';

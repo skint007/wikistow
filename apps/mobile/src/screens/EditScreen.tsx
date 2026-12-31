@@ -42,6 +42,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
 import { editorPageFor } from '../editor-page';
+import { useAskToDrop } from './ask-to-drop';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
 import { coverMark, picks } from '../held-picks';
@@ -1118,25 +1119,29 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // Taken away, it stays until what it held is copied or discarded
   // (`released`, then `free`), as the recovery asks.
   const guarding = prepared?.kind === 'draft' && !free;
+  // One at a time: Back pressed again while it saves or asks asks nothing more.
+  const leavingNow = useRef(false);
+  const askToDrop = useAskToDrop();
   usePreventRemove(guarding, ({ data }) => {
-    if (withdrawn) return;
-    void settle().then((spoke) => {
+    if (withdrawn || leavingNow.current) return;
+    leavingNow.current = true;
+    void (async () => {
+      const spoke = await settle();
       // Taken away, or signed out, meanwhile: the recovery decides.
-      if (latched.current || (registered.current && beingKept(registered.current))) return;
-      const leave = () => navigation.dispatch(data.action);
+      const decided = () =>
+        latched.current || (registered.current !== null && beingKept(registered.current));
+      if (decided()) return;
       // A merge open is the person's choices, not saved anywhere yet.
-      if (spoke && (session.current?.done ?? true) && mergePhase.current !== 'open') return leave();
-      Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
-        { text: words.edit.cancel, style: 'cancel', onPress: resume },
-        {
-          text: words.edit.discard,
-          style: 'destructive',
-          onPress: () => {
-            session.current?.close();
-            leave();
-          },
-        },
-      ]);
+      const saved = spoke && (session.current?.done ?? true) && mergePhase.current !== 'open';
+      if (!saved) {
+        const drop = await askToDrop(words, words.edit.leaveUnsaved);
+        if (decided()) return;
+        if (!drop) return resume();
+        session.current?.close();
+      }
+      navigation.dispatch(data.action);
+    })().finally(() => {
+      leavingNow.current = false;
     });
   });
   // What was saved shows on the page once it is back. A page load still
