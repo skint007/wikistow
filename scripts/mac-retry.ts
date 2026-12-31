@@ -21,6 +21,11 @@ export const LAST_TRY = 11;
 /** How long our Mac has to take a job, with none running. It looks every 30 seconds, and its VM starts in one minute. */
 export const TAKE_MS = 5 * 60_000;
 const LOOK_MS = 20_000;
+/** How often a failing API is asked again, and for how long. */
+const AGAIN_MS = 10_000;
+const PATIENCE_MS = 40_000;
+/** For how long when nothing else would look after the run: as its jobs, this one may take a while. */
+const ALONE_MS = 30 * 60_000;
 /** How long a run may take to end once it is cancelled. */
 const END_MS = 5 * 60_000;
 
@@ -63,14 +68,15 @@ export type Hub = {
   say: (text: string) => void;
 };
 
-/** What `ask` answers, asked again a few times: GitHub's API fails now and then. */
-async function patiently<T>(hub: Hub, ask: () => T): Promise<T> {
-  for (let left = 4; ; left--) {
+/** What `ask` answers, asked again for a while: GitHub's API fails now and then. */
+async function patiently<T>(hub: Hub, ask: () => T, patience = PATIENCE_MS): Promise<T> {
+  const until = hub.now() + patience;
+  for (;;) {
     try {
       return ask();
     } catch (error) {
-      if (left === 0) throw error;
-      await hub.wait(10_000);
+      if (hub.now() >= until) throw error;
+      await hub.wait(AGAIN_MS);
     }
   }
 }
@@ -137,30 +143,39 @@ async function unwanted(hub: Hub, run: Run): Promise<string | null> {
 }
 
 /** Starts the run's next try with `paths`, the first of them GitHub doesn't refuse. */
-async function start(hub: Hub, run: Run, paths: string[]) {
-  await patiently(hub, () => {
-    for (const [at, path] of paths.entries()) {
-      try {
-        return hub.post(path);
-      } catch (error) {
-        // Its answer was lost on the way, or someone was quicker.
-        if (readRun(hub, run.id).run_attempt > run.run_attempt) return;
-        if (!(error instanceof Refused) || at === paths.length - 1) throw error;
+async function start(hub: Hub, run: Run, paths: string[], patience?: number) {
+  await patiently(
+    hub,
+    () => {
+      for (const [at, path] of paths.entries()) {
+        try {
+          return hub.post(path);
+        } catch (error) {
+          // Its answer was lost on the way, or someone was quicker.
+          if (readRun(hub, run.id).run_attempt > run.run_attempt) return;
+          if (!(error instanceof Refused) || at === paths.length - 1) throw error;
+        }
       }
-    }
-  });
+    },
+    patience,
+  );
 }
 
 /** Tries the run's failed jobs again, and sees our Mac take them if it is asked. */
-async function again(hub: Hub, run: Run, jobs: Job[]) {
-  await start(hub, run, [
-    `actions/runs/${run.id}/rerun-failed-jobs`,
-    // If GitHub counts none of them as failed, one of them by itself: the end
-    // of that try brings this back for the next.
-    ...unfinished(jobs)
-      .slice(0, 1)
-      .map((job) => `actions/jobs/${job.id}/rerun`),
-  ]);
+async function again(hub: Hub, run: Run, jobs: Job[], patience?: number) {
+  await start(
+    hub,
+    run,
+    [
+      `actions/runs/${run.id}/rerun-failed-jobs`,
+      // If GitHub counts none of them as failed, one of them by itself: the end
+      // of that try brings this back for the next.
+      ...unfinished(jobs)
+        .slice(0, 1)
+        .map((job) => `actions/jobs/${job.id}/rerun`),
+    ],
+    patience,
+  );
   const attempt = run.run_attempt + 1;
   hub.say(`Try ${attempt} asks for ${asksOurs(attempt) ? 'our Mac' : 'GitHub’s Macs'}.`);
   if (asksOurs(attempt)) await watch(hub, run.id, attempt);
@@ -199,14 +214,25 @@ async function watch(hub: Hub, id: number, attempt: number): Promise<void> {
   }
 }
 
+/**
+ * Cancels a try our Mac didn't take, and starts the next. Until that is
+ * there nothing else looks after the run, so it asks for as long as it can.
+ */
 async function backToGitHub(hub: Hub, run: Run) {
-  await patiently(hub, () => {
-    try {
-      hub.post(`actions/runs/${run.id}/cancel`);
-    } catch (error) {
-      if (readRun(hub, run.id).status !== 'completed') throw error;
-    }
-  });
+  const cancel = (how: 'cancel' | 'force-cancel') =>
+    patiently(
+      hub,
+      () => {
+        try {
+          hub.post(`actions/runs/${run.id}/${how}`);
+        } catch (error) {
+          // Refused, as it ended by itself just then.
+          if (readRun(hub, run.id).status !== 'completed') throw error;
+        }
+      },
+      ALONE_MS,
+    );
+  await cancel('cancel');
   let by = hub.now() + END_MS;
   let forced = false;
   let now = run;
@@ -215,16 +241,17 @@ async function backToGitHub(hub: Hub, run: Run) {
       if (forced) throw new Error(`Run ${run.id} didn’t end when cancelled.`);
       // As when our Mac took a job just then, and went to sleep with it.
       forced = true;
+      await cancel('force-cancel');
       by = hub.now() + END_MS;
-      await patiently(hub, () => hub.post(`actions/runs/${run.id}/force-cancel`));
     }
     await hub.wait(5000);
-    now = await patiently(hub, () => readRun(hub, run.id));
-    if (now.run_attempt !== run.run_attempt) return hub.say('It was tried again meanwhile.');
+    now = await patiently(hub, () => readRun(hub, run.id), ALONE_MS);
+    if (now.run_attempt > run.run_attempt) return hub.say('It was tried again meanwhile.');
   }
   if (now.conclusion === 'success') return hub.say('It passed after all.');
   // Even if main has moved on: a run cancelled here is always tried once more.
-  await again(hub, now, await patiently(hub, () => readJobs(hub, now.id, now.run_attempt)));
+  const jobs = await patiently(hub, () => readJobs(hub, now.id, now.run_attempt), ALONE_MS);
+  await again(hub, now, jobs, ALONE_MS);
 }
 
 /** After the try `attempt` of the run `id` ended without passing. */
@@ -237,7 +264,11 @@ export async function retry(hub: Hub, id: number, attempt: number) {
   // Tried again by hand meanwhile: that try's own end is looked at next.
   if (run.run_attempt !== attempt || run.status !== 'completed')
     return hub.say('It is being tried again already.');
-  const moved = await unwanted(hub, run);
+  // Nor one that failed on our Mac: only GitHub's can tell what it was.
+  const onOurs = jobs.some(
+    (job) => job.conclusion === 'failure' && job.labels.includes(ourLabel(run.id)),
+  );
+  const moved = onOurs ? null : await unwanted(hub, run);
   if (moved) return hub.say(moved);
   hub.say('There was no Mac for it.');
   await again(hub, run, jobs);

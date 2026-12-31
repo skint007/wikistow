@@ -238,6 +238,30 @@ describe('a run GitHub had no Mac for', () => {
     expect(then.posts).toEqual([RERUN, `actions/jobs/${left.id}/rerun`]);
   });
 
+  test('is not left waiting when GitHub’s API is down for minutes as our Mac takes none', async () => {
+    for (const [after, posts] of [
+      [RERUN, 12],
+      [CANCEL, 12],
+    ] as const) {
+      const at = github({ jobs: noMac(), next: waiting });
+      const { post } = at.hub;
+      at.hub.post = (path) => {
+        post(path);
+        if (path === after && at.posts.filter((each) => each === after).length === 1)
+          at.failing.posts = posts;
+      };
+      await retry(at.hub, ID, 1);
+      expect(at.run, after).toMatchObject({ run_attempt: 3, status: 'queued' });
+    }
+  });
+
+  test('has what failed on our Mac tried on GitHub’s though main has moved on', async () => {
+    const left = job('macos-app (arm64)', 'failure', { labels: [ourLabel(ID)] });
+    const at = github({ jobs: [left], attempt: 2, main: 'b'.repeat(40), next: waiting });
+    await retry(at.hub, ID, 2);
+    expect(at.posts).toEqual([RERUN]);
+  });
+
   test('is watched though GitHub shows the try before at first', async () => {
     const at = github({ jobs: noMac(), next: waiting });
     at.failing.stale = 2;
@@ -262,6 +286,18 @@ describe('a run GitHub had no Mac for', () => {
     at.failing.cancels = 1;
     await retry(at.hub, ID, 1);
     expect(at.posts).toEqual([RERUN, CANCEL, `actions/runs/${ID}/force-cancel`, RERUN]);
+
+    const ended = github({ jobs: noMac(), next: waiting });
+    ended.failing.cancels = 1;
+    const { post } = ended.hub;
+    ended.hub.post = (path) => {
+      // GitHub ended it by itself in the moment before.
+      if (path.endsWith('/force-cancel'))
+        Object.assign(ended.run, { status: 'completed', conclusion: 'cancelled' });
+      post(path);
+    };
+    await retry(ended.hub, ID, 1);
+    expect(ended.run).toMatchObject({ run_attempt: 3, status: 'queued' });
   });
 
   test('is tried again though GitHub’s API fails now and then', async () => {
