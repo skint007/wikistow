@@ -2121,7 +2121,9 @@ export class OfflineQueue {
       const waiting = await this.#publish(save.page.pageId);
       if (
         (before?.version ?? null) !== save.seen ||
-        (waiting && (!waiting.publishedOn || (waiting.draft?.version ?? null) !== save.seen))
+        (waiting && (!waiting.publishedOn || (waiting.draft?.version ?? null) !== save.seen)) ||
+        // In place of a publish waiting alone (`orOn`) only while that waits, or was sent (#1913).
+        (publish && !before && !publish.orOn?.length && !waiting !== !publish.orOn)
       ) {
         throw new ApiError(409, 'stale-head', 'This page was changed in another window');
       }
