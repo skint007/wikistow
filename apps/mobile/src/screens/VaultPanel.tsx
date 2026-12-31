@@ -80,7 +80,7 @@ import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
 import { useAskToDrop } from './ask-to-drop';
 import { ticksPublishing } from '../reading-ticks';
-import { keepEditsBeforeLock, settleEdits, type Wanted } from '../unsaved';
+import { keepEditsBeforeLock, lockUnlessStayed, settleEdits, type Wanted } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
 import { awayTimer } from '../../modules/wikistow-page';
 import { Hint, Notice as NoticeLine, SwitchRow } from './settings-parts';
@@ -1695,9 +1695,12 @@ export function VaultPanel({
     if (notice === 'setUp' || notice === 'setUpElsewhere') return words.vaultSetup[notice];
     return words.unlock[notice];
   };
-  /** Lock by hand, saying the same whether **Lock vault** or another account asked for it. */
+  /** Lock by hand, saying the same whether **Lock vault** or another account asked for it. False if the person stays. */
   const lockAsked = () =>
-    lockWhenQuiet((wanted) => settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)));
+    lockUnlessStayed(
+      (ask) => lockWhenQuiet((wanted) => settleEdits(wanted, ask)),
+      () => askToDrop(words, words.edit.lockUnsaved),
+    );
   useImperativeHandle(locks, () => ({
     open: () => unlocked.current !== null,
     now: async () => {
