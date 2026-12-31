@@ -4,6 +4,61 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.50.0 - 2026-12-31
+
+### Highlights
+
+#### Features
+
+- In the desktop app, sign in to several accounts, on one server or more, and switch between them in the account menu. Each keeps its own settings, offline pages and unsent changes.
+
+#### Fixes
+
+- On Android, **Lock when you leave the app** locks the vault as you leave, with a page open in the editor too, once your text is saved.
+- On Android, **Lock when you leave the app** now locks within seconds even when the server doesn't answer. What you were writing is kept on the phone and sent later.
+- On Android, with **Lock when you leave the app** on, a file you choose in a page's editor is no longer lost. It's added once you unlock.
+- Offline, a page you just edited opens on your last save, even after you load the app again.
+- Offline, **Lock vault** no longer takes many seconds while a page is open in the editor.
+- On the phone, a long paste is no longer lost if you leave the editor before it shows.
+- On the phone, **Lock vault** and **Sign out** no longer get stuck if you leave the app before they ask about unsaved changes.
+
+### Changes
+
+#### App
+
+##### Several accounts
+
+- Added: several accounts in the desktop app, with **Add an account** in the account menu. (#1883)
+- In the desktop app, signing in to another account no longer deletes the pages and unsent changes kept for the first. (#1883)
+- In the desktop app, signing out also deletes that account's settings on this computer. (#1883)
+- From version 0.1.5, the web clipper says which account a clip goes to when the desktop app has several. (#1883)
+
+##### Offline changes and drafts
+
+- Loading the app offline right after a save no longer shows the page's text from before it, and what you type next no longer comes back as a conflict with yourself. (#1868)
+- On the desktop, a change made offline no longer stops for a missing file when the file couldn't be read for a moment. (#1840)
+- Locking the vault, signing out or switching accounts while offline no longer takes up to 25 seconds when the open page has a change that isn't on the server yet. (#1896)
+- After an offline spell, **New comments** no longer leaves out a comment on a page this device didn't keep. (#1785)
+
+##### Editor
+
+- A page you pick for a link in one window is no longer replaced by an earlier pick from another window. (#1858)
+- Merging with another window's change no longer puts a link back to its old page where that window never chose it. (#1852)
+
+##### Phone
+
+- On Android, **Lock when you leave the app** no longer waits until you come back when an editor is open. (#1855)
+- Leaving the editor, and **Save as a new page**, wait for a long paste still being checked. (#1859)
+- A question about unsaved text, on **Lock vault**, **Sign out**, a switch of accounts or leaving the editor, is still there when you come back to the app. (#1878)
+- With **Lock when you leave the app** on, files chosen on Android with **Attach files** or **Upload a file** are kept while the vault locks, and added at the end of the page after you unlock. (#1891)
+- A photo or file chosen before the vault locks is kept if it locks again before you use it. (#1891)
+- On Android, a save the server never answers no longer keeps the vault open after you leave the app. A task being published, or a change to your keys, still can for longer. (#1910)
+- A task ticked just as the connection stalls comes back as someone else's change less often. (#1910)
+
+##### Vault, keys and agents
+
+- In a browser two people share, an offline unlock that was still being checked no longer leaves the next person's passphrase refused offline. (#1846)
+
 ## 0.50.0-beta.2 - 2026-12-31
 
 ### Highlights
