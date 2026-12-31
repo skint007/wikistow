@@ -819,9 +819,10 @@ async function noteAccount(store: KeptStore, account: KeptAccount, kept: KeptAcc
     if (desktop) throw new Error('What is kept here is another account’s');
     // The browser's other tabs are the other person's still.
     tellTabs(`${SIGNED_IN} ${THIS_TAB} ${account.id}`);
-    await store.clear();
-    // So does the unlock this browser remembers for them.
+    // The unlock this browser remembers for them goes too, and first: once
+    // cleared, nothing says whose it was.
     await forgetInTab(kept.id).catch(() => {});
+    await store.clear();
   }
   if (kept?.id !== account.id || kept.name !== account.name) {
     await store.keepAccount({ id: account.id, name: account.name });

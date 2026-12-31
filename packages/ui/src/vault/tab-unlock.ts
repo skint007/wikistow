@@ -188,12 +188,31 @@ function keptIn(storage: () => Storage) {
   }
 }
 
-/** Whose unlocks this tab and this browser keep now. */
-export const unlocksKeptFor = (): string[] => [
-  ...new Set(
-    [() => sessionStorage, () => localStorage].flatMap((each) => keptIn(each)?.accountId ?? []),
-  ),
-];
+/**
+ * Whose unlocks this browser keeps now, a tab's own only it can read among
+ * them, closed and opened again maybe: each has its wrapping key here.
+ */
+export async function unlocksKeptFor(): Promise<string[]> {
+  const copies = [() => sessionStorage, () => localStorage].flatMap(
+    (each) => keptIn(each)?.accountId ?? [],
+  );
+  const names = await keyNames().catch(() => []);
+  const keyed = names.flatMap((name) => {
+    // The shared key names nobody, and goes with any account's.
+    if (name === SHARED_KEY) return [''];
+    return typeof name === 'string' && name.startsWith(wrappingKeyOf(''))
+      ? [name.slice(wrappingKeyOf('').length)]
+      : [];
+  });
+  return [...new Set([...copies, ...keyed])];
+}
+
+// The wrapping keys' names, without making the database to ask where the browser can list them.
+async function keyNames(): Promise<IDBValidKey[]> {
+  const databases = await indexedDB.databases?.();
+  if (databases && !databases.some(({ name }) => name === DATABASE)) return [];
+  return withStore('readonly', (store) => store.getAllKeys());
+}
 
 // Drop what `storage` keeps of `accountId`'s, but for a copy newer than `upTo`; whether one stays.
 function drop(storage: Storage, accountId: string, upTo = Infinity): boolean {

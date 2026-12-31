@@ -161,8 +161,8 @@ export async function forgetKeptUnlock(accountId: string | null, upTo?: number):
  * As who is signed in is asked: what forgets the unlocks kept by then, once
  * the answer is nobody. One kept since is of whoever signed in meanwhile.
  */
-export function unlocksKept(): () => Promise<void> {
-  const accounts = desktop ? [null] : unlocksKeptFor();
+export async function unlocksKept(): Promise<() => Promise<void>> {
+  const accounts = desktop ? [null] : await unlocksKeptFor();
   return async () => {
     for (const accountId of accounts) await forgetKeptUnlock(accountId);
   };

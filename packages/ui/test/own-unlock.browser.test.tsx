@@ -35,6 +35,12 @@ const session = () =>
     spaces: new Map(),
   }) as unknown as ClientContext;
 
+const done = <T,>(req: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
 const refused = (status: number, code: string) =>
   Response.json({ error: { code, message: 'No' } }, { status });
 
@@ -76,6 +82,8 @@ const settled = () => forgetInBrowser('nobody');
 
 const cleanups: (() => void)[] = [];
 beforeEach(async () => {
+  // What other files' tests left: one browser runs them in turn.
+  await done(indexedDB.deleteDatabase('wikistow-vault'));
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const { pathname } = new URL(
       input instanceof Request ? input.url : String(input),
@@ -210,6 +218,17 @@ it('forgets the unlock kept once nobody is signed in', async () => {
   expect(await rememberedFor(SAM)).toBeUndefined();
 });
 
+it('forgets the unlock a closed tab kept once nobody is signed in', async () => {
+  await rememberInTab(SAM, new Uint8Array(32));
+  const closed = sessionStorage.getItem('wikistow.vault')!;
+  sessionStorage.clear();
+  server.set('/api/me', () => refused(401, 'unauthenticated'));
+  expect(await askWho()).toBeNull();
+  // Sam signs in again, and opens the closed tab again, which brings its copy back.
+  sessionStorage.setItem('wikistow.vault', closed);
+  expect(await rememberedInTab(SAM)).toBeNull();
+});
+
 it('forgets the unlock of the one before as someone else signs in', async () => {
   await rememberInBrowser(SAM, new Uint8Array(32), 1);
   server.set('/api/me', () => me(ALEX));
@@ -226,6 +245,33 @@ it('remembers nothing over the next person’s', async () => {
   });
   await rememberOpenVault(vault);
   expect(await rememberedFor(ALEX)).toBe(4);
+});
+
+it('remembers nothing once the vault locked while that waited its turn', async () => {
+  const { vault, wrapper } = vaultFor(SAM);
+  vaultStore.unlock(session(), vault);
+  server.set('/api/vault', () => Response.json({ wrapper, version: 1 }));
+  // Another tab has the turn in which what's kept changes hands.
+  const turn = Promise.withResolvers<void>();
+  const held = navigator.locks.request('wikistow-kept-account', () => turn.promise);
+  const waiting = async () =>
+    (await navigator.locks.query()).pending?.some(({ name }) => name === 'wikistow-kept-account');
+  const remembering = rememberOpenVault(vault);
+  await expect.poll(waiting).toBe(true);
+  vaultStore.lock();
+  turn.resolve();
+  await Promise.all([held, remembering]);
+  expect(await rememberedFor(SAM)).toBeUndefined();
+});
+
+it('remembers a session not confirmed yet at the version it unlocked against', async () => {
+  const { vault, wrapper } = vaultFor(SAM);
+  const ctx = Object.assign(session(), { unconfirmed: { vaultVersion: 1 } });
+  vaultStore.unlock(ctx, vault);
+  // The passphrase was changed since, which its check is about to find.
+  server.set('/api/vault', () => Response.json({ wrapper, version: 2 }));
+  await rememberOpenVault(vault);
+  expect(await rememberedFor(SAM)).toBe(1);
 });
 
 it('forgets its own everywhere on a lock, and leaves no database behind', async () => {
@@ -246,11 +292,6 @@ it('forgets its own everywhere on a lock, and leaves no database behind', async 
 });
 
 it('opens an unlock kept before each account had a wrapping key of its own', async () => {
-  const done = <T,>(req: IDBRequest<T>) =>
-    new Promise<T>((resolve, reject) => {
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
   await rememberInBrowser(SAM, new Uint8Array(32).fill(5), 3);
   const db = await done(indexedDB.open('wikistow-vault', 1));
   const keys = () => db.transaction('keys', 'readwrite').objectStore('keys');

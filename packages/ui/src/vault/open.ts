@@ -321,19 +321,24 @@ let restoring: Promise<void> | null = null;
  */
 export async function rememberOpenVault(vault: UnlockedVault) {
   const started = vaultStore.epoch();
+  // Not confirmed yet, the version it unlocked against: the one served may be
+  // from after a passphrase change its check is about to find.
+  const now = vaultStore.get();
+  const unlockedAt = now.status === 'unlocked' ? now.ctx.unconfirmed?.vaultVersion : undefined;
   // Offline, the version of the wrapper kept (ADR 0009, decision 5).
-  const { version } = await api.call(vaultRoutes.getVault).catch(async (error: unknown) => {
-    const content = noAnswer(error) ? await keptContent() : null;
-    const kept = content && (await keptUnlock(content).vault());
-    if (!kept) throw error;
-    return kept;
+  const served = () =>
+    api.call(vaultRoutes.getVault).catch(async (error: unknown) => {
+      const content = noAnswer(error) ? await keptContent() : null;
+      const kept = content && (await keptUnlock(content).vault());
+      if (!kept) throw error;
+      return kept;
+    });
+  const version = unlockedAt ?? (await served()).version;
+  // Never over the unlock of someone who signed in in another tab meanwhile (#1918).
+  await whileKeptBy(vault.accountId, async () => {
+    if (vaultStore.epoch() !== started) return;
+    await rememberInBrowser(vault.accountId, vault.vaultKey, version);
   });
-  if (vaultStore.epoch() === started) {
-    // Never over the unlock of someone who signed in in another tab meanwhile (#1918).
-    await whileKeptBy(vault.accountId, () =>
-      rememberInBrowser(vault.accountId, vault.vaultKey, version),
-    );
-  }
 }
 
 /**

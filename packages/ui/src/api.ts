@@ -338,8 +338,7 @@ export const meQuery = queryOptions({
     // (#929, #951).
     const asking = ++asked;
     const last = () => asking === asked;
-    const forgetUnlocks = unlocksKept();
-    const keep = await meKeeper();
+    const [keep, forgetUnlocks] = await Promise.all([meKeeper(), unlocksKept()]);
     try {
       const me = await api.call(accountRoutes.me);
       if (!last()) return me;
