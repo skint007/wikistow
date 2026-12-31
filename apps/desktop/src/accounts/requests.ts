@@ -3,7 +3,7 @@
 // however late they come, and only there.
 import { accountRoutes } from '@wikistow/contracts';
 import { z } from 'zod';
-import { cookiesAfter, forward, sameSession } from '../forward.ts';
+import { cookiesAfter, forward, hasSession, sameSession } from '../forward.ts';
 import type { About, DesktopAccount } from './account.ts';
 
 const ME = accountRoutes.me.path;
@@ -106,7 +106,8 @@ export function accountRequests({ endOnServer }: SenderOptions) {
     const current = () => sameSession(account.cookie(), sentWith);
     if (answer.status === 401 || answer.status === 403) {
       const refusal = await answer.text();
-      if (saysSignedOut(refusal) && current()) account.answered(false);
+      // One sent with no session, as its file couldn't be read, says nothing of it.
+      if (hasSession(sentWith) && current() && saysSignedOut(refusal)) account.answered(false);
       return new Response(refusal, { status: answer.status, headers: answer.headers });
     }
     if (!answer.ok) return answer;

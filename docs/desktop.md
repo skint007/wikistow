@@ -327,7 +327,7 @@ Everything the app keeps is one account's or the computer's own (#1883). An acco
 | What | Where | Whose |
 | --- | --- | --- |
 | Session and server cookies, remembered vault key | `secrets.json`, sealed by the keyring | Account |
-| Server, and whose account it is (ID, name, email) | `config.json`, unencrypted | Account |
+| Server, whose account it is (ID, name, email), when it was added, and whether its server ended its session | `config.json`, unencrypted | Account |
 | Pages, unsent changes and the rest of the offline files | The files [above](#the-keyring) | Account |
 | Copies of the library plugins it approved, and its workshop's previews | `library-plugins`, `workshop` | Account |
 | Settings on this computer (**Keep for offline**, **Search by meaning**, **Lock when idle**, plugin theme, shortcuts), column widths, folder layouts, places clipped to last | Its pages' `localStorage` | Account |

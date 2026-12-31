@@ -555,6 +555,29 @@ describe('signing out', () => {
     expect((await start(userData)).accounts.at(sam.slot)!.hasSession()).toBe(true);
   });
 
+  it('takes a refusal of a request with no session for nothing', async () => {
+    const userData = await newFolder();
+    const first = await start(userData);
+    await first.signIn(HOME, SAM, 'sam');
+    await first.accounts.settled();
+    // Its session's file can't be read for now, so its pages ask with none.
+    const secrets = join(userData, 'secrets.json');
+    const was = await readFile(secrets);
+    await rm(secrets);
+    await mkdir(secrets);
+    const { accounts } = await start(userData);
+    const refusal = { error: { code: 'unauthenticated', message: 'Sign in first' } };
+    await accountRequests({ endOnServer: () => {} })(
+      accounts.start(),
+      new Request('app://wikistow/api/me'),
+      async () => Response.json(refusal, { status: 401 }),
+    );
+    await accounts.settled();
+    await rm(secrets, { recursive: true });
+    await writeFile(secrets, was);
+    expect((await start(userData)).accounts.start().hasSession()).toBe(true);
+  });
+
   it('opens the last used of those signed in, or the sign-in page with none', async () => {
     const { accounts, signIn } = await start(await newFolder());
     const sam = await signIn(HOME, SAM, 'sam');
