@@ -7543,10 +7543,38 @@ describe('a device whose storage fails for now', () => {
     expect((await draft()).markdown).toBe('typed offline');
   });
 
+  // Its files can't be read, or the queue listed, from as its next try is
+  // recorded, right as they are about to go up, until the returned undo.
+  const failFiles = (
+    { store, queue }: Pick<Awaited<ReturnType<typeof device>>, 'store' | 'queue'>,
+    fails: 'listing' | 'read',
+    only: (name: string) => boolean = () => true,
+  ) => {
+    const { read } = store.queue;
+    let listed = () => {};
+    const stop = queue.subscribe((event) => {
+      if (event.kind !== 'recorded') return;
+      stop();
+      if (fails === 'listing') listed = failListing(store);
+      else {
+        store.queue.read = async (name) => {
+          if (name.startsWith('b') && only(name)) throw new Error('EBUSY');
+          return read(name);
+        };
+      }
+    });
+    return () => {
+      stop();
+      listed();
+      store.queue.read = read;
+    };
+  };
+
   for (const kind of ['page', 'publish'] as const) {
     for (const fails of ['listing', 'read'] as const) {
       it(`waits, unstopped, when a file’s ${fails} fails as a ${kind} goes (#1840)`, async () => {
-        const { ctx, store, queue, page, based, draft, payload, attach } = await device();
+        const made = await device();
+        const { ctx, queue, page, based, draft, payload, attach } = made;
         const ref = await attach('map.txt');
         const version = await queue.saveDraft({
           page,
@@ -7565,26 +7593,12 @@ describe('a device whose storage fails for now', () => {
             seen: version,
           });
         }
-        // Once, right as its files are about to go up, as while another program holds it.
-        const { read } = store.queue;
-        let undo = () => {};
-        const stop = queue.subscribe((event) => {
-          if (event.kind !== 'recorded') return;
-          stop();
-          if (fails === 'listing') undo = failListing(store);
-          else {
-            store.queue.read = async (name) => {
-              if (name.startsWith('b')) throw new Error('EBUSY');
-              return read(name);
-            };
-            undo = () => void (store.queue.read = read);
-          }
-        });
+        const undo = failFiles(made, fails);
         expect(await queue.send(ctx)).toBe('offline');
         undo();
         const entries = await queue.entries();
-        expect(entries.map((entry) => entry.failure)).toEqual(entries.map(() => null));
-        expect(entries).not.toEqual([]);
+        expect(entries).toHaveLength(kind === 'publish' ? 2 : 1);
+        expect(entries).toMatchObject(entries.map(() => ({ failure: null, sending: null })));
         expect((await draft()).markdown).toBe('first words');
         expect(await queue.send(ctx)).toBe('sent');
         expect(await queue.entries()).toEqual([]);
@@ -7592,6 +7606,48 @@ describe('a device whose storage fails for now', () => {
       });
     }
   }
+
+  it('holds back no other change for a file that can’t be read, nor its own if the server has it (#1840)', async () => {
+    const made = await device();
+    const { ctx, store, queue, spaceId, page, based, head, draft, payload, attach } = made;
+    const pageId = await pages.createPage(ctx, {
+      spaceId,
+      parentId: null,
+      title: 'Other',
+      markdown: 'theirs',
+    });
+    const other = { spaceId, pageId };
+    const before = await names(store);
+    const unread = await attach('map.txt');
+    const damaged = new Set(await added(store, before));
+    const readable = await attach('list.txt');
+    const save = async (at: pages.PageRef, basedOn: RevisionId, markdown: string) =>
+      queue.saveDraft({
+        page: at,
+        basedOn,
+        region: null,
+        payload: { ...payload(markdown), attachments: at === page ? [unread, readable] : [] },
+        seen: null,
+      });
+    await save(page, based, 'with a map');
+    await save(other, (await head(other))!, 'typed after');
+    const undo = failFiles(made, 'read', (name) => damaged.has(name));
+
+    // The server lacks the file: its change waits, and the one behind it goes.
+    expect(await queue.send(ctx)).toBe('offline');
+    expect((await draft(other)).markdown).toBe('typed after');
+    expect(await queue.entries()).toMatchObject([{ id: page.pageId, failure: null }]);
+
+    // The server has it, as one uploaded when it was added: the change goes.
+    undo();
+    await pages.uploadBlob(ctx, page, 'draft', (await queue.blob(unread.blobHash))!);
+    store.queue.read = ((read) => async (name: string) => {
+      if (damaged.has(name)) throw new Error('I/O error');
+      return read(name);
+    })(store.queue.read);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await draft()).attachments.map((file) => file.name)).toEqual(['map.txt', 'list.txt']);
+  });
 
   it('sends no folder’s delete while what waits beside it can’t be listed (#1740)', async () => {
     const { ctx, person, store, queue, spaceId, page, old, tree } = await stoppedInOld();

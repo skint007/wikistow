@@ -688,6 +688,8 @@ describe('the page writer', () => {
       const { queue, kept } = await writerOn('online');
       const { page, basedOn, payload } = pageOnServer();
       const ref = await queue.attach(page, file);
+      const [unread] = (await kept.store.queue.list()).map((item) => item.name);
+      const later = await queue.attach(page, { ...file, bytes: new Uint8Array([4]) });
       const { list, read } = kept.store.queue;
       // As the desktop's folder while another program holds it.
       if (fails === 'listing') {
@@ -697,7 +699,7 @@ describe('the page writer', () => {
         };
       } else {
         kept.store.queue.read = async (name) => {
-          if (name.startsWith('b')) throw new Error('EBUSY');
+          if (name === unread) throw new Error('EBUSY');
           return read(name);
         };
       }
@@ -715,7 +717,7 @@ describe('the page writer', () => {
       const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
         seen: null,
       });
-      const save = { basedOn, payload: { ...payload, attachments: [ref] } };
+      const save = { basedOn, payload: { ...payload, attachments: [ref, later] } };
 
       // The server lacks it: told as what it is, to try again, and nothing is queued.
       await expect(drafts.save(save)).rejects.toBeInstanceOf(QueueReadFailed);
@@ -723,7 +725,8 @@ describe('the page writer', () => {
       has = true;
       await drafts.save(save);
       expect(saves).toHaveLength(1);
-      expect(uploads).toBe(0);
+      // Those that can be read go up all the same.
+      expect(uploads).toBe(fails === 'read' ? 1 : 0);
       Object.assign(kept.store.queue, { list, read, listOrFail: undefined });
       expect(await queue.entryNow(page.pageId)).toBeNull();
     });
