@@ -387,7 +387,7 @@ function Editor({
   const mergeDialog = useRef<HTMLDialogElement | null>(null);
   const [mergeOpening, setMergeOpening] = useState(false);
   // A long paste being checked, apart from files being added, for a read
-  // that waits for pastes alone (recovery's, #1395).
+  // that waits for pastes alone (recovery's, #1395, and leaving's, #1859).
   const [pastes] = useState(() => new PendingWork());
   // What was typed in the open merge's Edit… (`onTyped`), which a `read` says.
   const typed = useRef<{ place: string; text: string }[]>([]);

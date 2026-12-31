@@ -87,8 +87,8 @@ export type ToEditor =
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
   /**
    * `settled`: work under way goes in first, files being added too; or with
-   * `pastes`, only a long paste still being checked, as recovery, Lock and
-   * Sign out read it.
+   * `pastes`, only a long paste still being checked, as whatever saves or
+   * keeps all of the text reads it: leaving, Lock, Sign out and recovery.
    */
   | { type: 'read'; id: number; settled?: boolean | 'pastes' }
   /** Take no edits while `on`, as while leaving saves what was said. */
