@@ -2,6 +2,7 @@ import { confirmSession, CryptoError, type ClientContext } from '@wikistow/clien
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PROBE_MS, useConnection } from '../data/connection';
+import { whileKeptBy } from '../data/kept-store';
 import { checkKeptKeys } from './open';
 import { PLAIN, useVault, vaultStore } from './store';
 
@@ -34,7 +35,8 @@ export function useConfirmSession() {
     let retry: ReturnType<typeof setTimeout> | undefined;
     // Of what others wrote, it showed no titles till now (#1560).
     const { byOwnOnly } = ctx.trust;
-    void confirmSession(ctx)
+    // Someone else may sign in in another tab before the server answers (#1846).
+    void confirmSession(ctx, { whileKeptBy })
       .then(async (outcome) => {
         if (outcome === 'confirmed' && byOwnOnly)
           for (const kind of ['tree', 'trash'])
