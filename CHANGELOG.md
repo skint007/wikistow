@@ -4,6 +4,47 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.51.0 - 2026-12-31
+
+### Highlights
+
+#### Fixes
+
+- On the phone, tasks you check off while the connection stalls are all kept and published.
+- Saving a change made offline as a new page no longer loses a file this device can't read at that moment.
+- Typing in two windows on a page made offline no longer loses one window's text as the page is saved.
+- The desktop app no longer opens now and then with its default theme and settings, as if yours were gone.
+- Changing your passphrase in one tab while another is waiting for the server no longer leaves the old one unlocking offline.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- When a page is gone and you save your waiting change as a new page, a file that can't be read just then stops it. The app says nothing was saved and to try again. Before, the page was made without the file, and the file was deleted. (#1884)
+- A page made offline and open in two windows no longer loses what one typed when the other saves just as the page reaches the server. The second window offers **Merge…** instead. (#1817)
+- Leaving a live session no longer hides a change waiting on the device that can't be read just then, which could take your words out of the page as it joined again. (#1772)
+
+##### Phone
+
+- A task checked off while the one before it was still being published is no longer lost, and your own change no longer comes back as someone else's. On Android, that publish no longer keeps the vault open after you leave the app. (#1913)
+- On Android, a passphrase change the server hasn't answered no longer keeps the vault open after you leave the app. The locked screen says to try the new passphrase, then the old one. (#1911)
+- **Cancel** on the question about unsaved text no longer switches accounts when the vault locked meanwhile. (#1904)
+
+##### Desktop app
+
+- The app no longer opens with its default theme and settings when the computer is busy. (#1915)
+
+##### Vault, keys and agents
+
+- When someone else signs in in another tab, a slow check in your old tab no longer locks their vault or makes the browser forget their unlock. (#1885)
+- A slow answer from the server no longer puts back the vault as it was before a passphrase change made in another tab. Offline, the old passphrase then opened the vault and the new one was refused. (#1886)
+
+#### Releases and packaging
+
+- The Mac jobs of `main` and of releases run on the project's own Mac when GitHub has none free, and a release's are tried again by themselves. (#1917)
+
 ## 0.51.0-beta.1 - 2026-12-31
 
 ### Highlights
