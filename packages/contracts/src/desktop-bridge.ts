@@ -368,9 +368,10 @@ export type DesktopBridge = {
   accounts(): Promise<DesktopAccount[]>;
   /**
    * Show another account's pages in place of these. The pages save and ask
-   * first, as for a lock; one with something typed since stays.
+   * first, as for a lock; one with something typed since stays, unless
+   * `anyway`, as its person chose to lose it.
    */
-  openAccount(slot: string): Promise<AccountOpening>;
+  openAccount(slot: string, anyway: boolean): Promise<AccountOpening>;
   /**
    * Sign in through the system browser, as `signIn`, to one more account,
    * with these pages left as they are. Answers with the account signed in

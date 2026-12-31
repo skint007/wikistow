@@ -306,15 +306,22 @@ describe('signing in', () => {
     expect(again.accounts.at(kim.slot)?.cookie()).toBe(token('kim'));
     expect(again.accounts.at(kim.slot)?.checked()).toBe(true);
     expect(again.accounts.at('nobody-here')).toBeNull();
-    // Listed in the order they were added, with what waits in each.
-    const names = again.accounts.all().map((each) => [each.server(), each.about()?.name]);
-    expect(names).toEqual([
-      [HOME, 'Sam'],
-      [WORK, 'Sam'],
-      [HOME, 'Kim'],
-    ]);
-    const waiting = await Promise.all(again.accounts.all().map((each) => each.notSent()));
+    const waiting = await Promise.all(
+      [FIRST, work.slot, kim.slot].map((slot) => again.accounts.at(slot)!.notSent()),
+    );
     expect(waiting).toEqual([1, 0, 1]);
+  });
+
+  it('lists them in the order they were added, though their folders have random names', async () => {
+    const userData = await newFolder();
+    const { accounts, signIn } = await start(userData);
+    const added: string[] = [];
+    for (let n = 0; n < 7; n++) {
+      const about = { id: `id${n}`, name: `N${n}`, email: '' };
+      added.push((await signIn(HOME, about, `s${n}`)).slot);
+    }
+    await accounts.settled();
+    expect((await start(userData)).accounts.all().map(({ slot }) => slot)).toEqual(added);
   });
 
   it('updates an account already here, ending the session it had', async () => {
@@ -521,6 +528,24 @@ describe('signing out', () => {
     expect(sam.cookie()).toBeNull();
     // And none of its requests go any more.
     expect((await toServer(sam, new Request('app://wikistow/api/pages'), never)).status).toBe(401);
+  });
+
+  it('takes the server’s word that a session is over, and a proxy’s for nothing', async () => {
+    const { accounts, signIn } = await start(await newFolder());
+    const sam = await signIn(HOME, SAM, 'sam');
+    const kim = await signIn(HOME, KIM, 'kim');
+    const toServer = accountRequests({ endOnServer: () => {} });
+    const me = (answer: Response) =>
+      toServer(sam, new Request('app://wikistow/api/me'), async () => answer);
+    const refusal = { error: { code: 'unauthenticated', message: 'Sign in first' } };
+    await me(new Response('Password, please', { status: 401 }));
+    expect(sam.hasSession()).toBe(true);
+    expect((await me(Response.json(refusal, { status: 401 }))).status).toBe(401);
+    expect(sam.hasSession()).toBe(false);
+    expect(accounts.after(kim)).toBe(accounts.nobody);
+    // Signed in again, it is one of them once more.
+    await signIn(HOME, SAM, 'again');
+    expect(sam.hasSession()).toBe(true);
   });
 
   it('opens the last used of those signed in, or the sign-in page with none', async () => {

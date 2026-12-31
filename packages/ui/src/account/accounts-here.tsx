@@ -23,6 +23,8 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
+import { meQuery } from '../api';
+import { signOutMarked } from '../auth/signing-out';
 import { desktop } from '../desktop';
 import { useT } from '../i18n';
 import { formatLocale } from '../i18n/format';
@@ -73,22 +75,43 @@ export const addAnAccount = () => dialog.set({ kind: 'add' });
 /** How often a page that was typed in as it was left saves again before the person is told. */
 const TRIES = 3;
 
+/** Whether these pages are being left for another account's, which nothing else may end meanwhile. */
+export const switchingAccounts = (): boolean => switching.get() !== null;
+
+/** How leaving went, for pages that are still here: `signing-out` where a sign-out needs them. */
+type Left = 'stayed' | 'signing-out' | AccountOpening;
+
 /**
  * Leave for `slot`'s pages as a lock does: once what is being sent has
- * been, every editor has saved, or its question is answered. The vault
- * stays open until the window has left, so a page that keeps it is as it
- * was. The remembered unlock stays too: it is how this account opens again.
+ * been, every editor has saved, or its question is answered. What a lock
+ * lets go of without a word, as an unsent comment, is asked about too: a
+ * switch is less plainly the end of it. The vault stays open until the
+ * window has left, so a page that keeps it is as it was. The remembered
+ * unlock stays too: it is how this account opens again.
  */
-async function leaveFor(slot: string): Promise<'stayed' | AccountOpening> {
+async function leaveFor(slot: string): Promise<Left> {
   // Loaded for a switch alone: it reaches much of the app.
-  const { leftToFinish } = await import('../shell/new-version');
+  const { leftToFinish, lostByLeaving } = await import('../shell/new-version');
   for (let tries = 0; tries < TRIES; tries++) {
-    if (!(await leftToFinish()) && !window.confirm(shellText('accounts.unfinished')))
-      return 'stayed';
-    const asked: { answer: 'stayed' | AccountOpening } = { answer: 'stayed' };
-    await vaultStore.requestLock(undefined, {
+    const finished = await leftToFinish();
+    // Told to go on over what would be lost: the window then leaves whatever its page says.
+    let anyway = false;
+    const ask = (question: string) => {
+      const yes = window.confirm(question);
+      anyway ||= yes;
+      return yes;
+    };
+    const asked: { answer: Left } = { answer: 'stayed' };
+    await vaultStore.requestLock(ask, {
       goOn: async () => {
-        asked.answer = (await desktop?.openAccount(slot)) ?? 'unread';
+        const loses = !finished || (!anyway && (await lostByLeaving()));
+        if (loses && !ask(shellText('accounts.unfinished'))) return false;
+        // Its end deletes what these pages keep, so they stay for it.
+        if (signOutMarked()) {
+          asked.answer = 'signing-out';
+          return false;
+        }
+        asked.answer = (await desktop?.openAccount(slot, anyway)) ?? 'unread';
         return false;
       },
     });
@@ -113,8 +136,9 @@ export async function switchTo(account: DesktopAccount): Promise<'stayed' | 'lef
     const answer = await leaveFor(account.slot);
     if (answer === 'stayed') return 'stayed';
     if (answer !== 'opened') {
-      const said = answer === 'held' ? 'accounts.held' : 'accounts.cantOpen';
-      dialog.set({ kind: 'said', title: accountName(account), text: shellText(said) });
+      const said = { held: 'held', 'signing-out': 'leaving', unread: 'cantOpen' } as const;
+      const text = shellText(`accounts.${said[answer]}`);
+      dialog.set({ kind: 'said', title: accountName(account), text });
     }
     return 'left';
   } catch {
@@ -262,7 +286,7 @@ export function SignedOutHere() {
   const { t } = useT('shell');
   const { data = [] } = useQuery(accountsHereQuery);
   const account = data.find(({ open }) => open);
-  if (!account?.name) return null;
+  if (!account?.name || account.state !== 'signed-out') return null;
   const waiting = linesOf({ ...account, state: 'signed-in' }).said;
   return (
     <div className="grid gap-2 text-sm">
@@ -322,7 +346,8 @@ function Dialogs() {
       <Switching />
       <Dialog open={shown !== null} onOpenChange={(open) => !open && close()}>
         {shown && (
-          <DialogContent>
+          // A click back into the app from the browser isn't giving up.
+          <DialogContent closesOnBackdrop={shown.kind !== 'add'}>
             {shown.kind === 'add' ? (
               <AddAccount onDone={close} />
             ) : (
@@ -401,6 +426,8 @@ function AddAccount({ onDone }: { onDone: () => void }) {
     const name = accountName(account);
     // The browser was signed in as the one open: said, as nothing else shows it.
     if (account.open) {
+      // Its session had ended meanwhile, and these pages with it: they start afresh.
+      if (queryClient.getQueryData(meQuery.queryKey) === null) return location.assign('/');
       dialog.set({
         kind: 'said',
         title: t('accounts.already', { name }),

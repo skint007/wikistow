@@ -45,7 +45,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import { AccountItems, OpenServer } from '../account/accounts-here';
+import { AccountItems, OpenServer, switchingAccounts } from '../account/accounts-here';
 import { meQuery } from '../api';
 import { runCommand } from '../commands/command';
 import { lockVault, requirementsHere } from '../commands/ui-commands';
@@ -702,6 +702,8 @@ export function useSignOut() {
   // showing the sign-in page over it. `next` is where whoever signs in goes.
   const signOut = useCallback(
     async (next?: string) => {
+      // These pages are being left for another account's.
+      if (switchingAccounts()) return;
       setFailed(null);
       // Offline, the desktop app offers to sign out on this computer instead
       // (ADR 0009, decision 10); a browser's Sign out waits (`AccountMenu`).
@@ -729,6 +731,7 @@ export function useSignOut() {
     [leave, signedIn],
   );
   const signOutHere = useCallback(async () => {
+    if (switchingAccounts()) return;
     // With the server gone, what is typed is saved on this device, and counted.
     // One that takes requests and never answers them can't hold this up.
     const question = () => shellText('account.signOutUnsaved');

@@ -15,6 +15,7 @@ const bridge = vi.hoisted(() => {
 });
 const { AccountDialogs, addAnAccount, OtherAccounts, SignedOutHere } =
   await import('../src/account/accounts-here.tsx');
+const { whileSigningOut } = await import('../src/auth/signing-out.ts');
 const { vaultStore } = await import('../src/vault/store.ts');
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -50,7 +51,7 @@ async function mount(
   signedOut = false,
 ) {
   const calls = {
-    openAccount: vi.fn(async (_slot: string) => answers.shift() ?? 'opened'),
+    openAccount: vi.fn(async (_slot: string, _anyway: boolean) => answers.shift() ?? 'opened'),
     addAccount: vi.fn((_server: string): Promise<DesktopAccount> => new Promise(() => {})),
     cancelSignIn: vi.fn(async () => {}),
     removeAccount: vi.fn(async (_slot: string) => true),
@@ -119,7 +120,7 @@ it('saves before it leaves, again for what is typed meanwhile, and keeps the rem
   const open = vaultStore.epoch();
   await press(/Switch to Kim/);
   await expect.poll(() => order).toEqual(['saved', 'left', 'saved', 'left']);
-  expect(openAccount).toHaveBeenLastCalledWith('a1');
+  expect(openAccount).toHaveBeenLastCalledWith('a1', false);
   // The window leaves with the vault open; these pages, still here in a test, never locked it.
   expect(vaultStore.epoch()).toBe(open);
   expect(forgetVault).not.toHaveBeenCalled();
@@ -141,6 +142,52 @@ it('stays where it was when the person says no, or it still isn’t saved', asyn
   expect(openAccount).toHaveBeenCalledTimes(3);
   expect(vaultStore.epoch()).toBe(open);
   await press(/^Close$/);
+});
+
+it('leaves over what a person chose to lose, asked once', async () => {
+  const { openAccount } = await mount([SAM, KIM]);
+  cleanups.push(vaultStore.guardLock(async (ask) => ask('Lose it?')));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  await press(/Switch to Kim/);
+  // The page still holds what isn't saved, so the window is told to leave anyway.
+  await expect.poll(() => openAccount.mock.calls).toEqual([['a1', true]]);
+  expect(confirm.mock.calls).toEqual([['Lose it?']]);
+});
+
+it('asks about what a lock lets go of without a word', async () => {
+  const { openAccount } = await mount([SAM, KIM]);
+  // As a comment typed and not sent: its guard lets the lock go on.
+  cleanups.push(
+    vaultStore.guardLock(
+      async () => true,
+      () => true,
+    ),
+  );
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  await press(/Switch to Kim/);
+  await expect.poll(() => confirm.mock.calls.length).toBe(1);
+  expect(confirm.mock.calls[0]?.[0]).toContain('such as a comment');
+  expect(openAccount).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  await press(/Switch to Kim/);
+  await expect.poll(() => openAccount.mock.calls).toEqual([['a1', true]]);
+});
+
+it('waits for a sign-out to be over, whose end needs these pages', async () => {
+  const { openAccount } = await mount([SAM, KIM]);
+  let over = () => {};
+  const signingOut = whileSigningOut(async ({ begin }) => {
+    await begin();
+    await new Promise<void>((resolve) => (over = resolve));
+  });
+  await press(/Switch to Kim/);
+  await expect.poll(shown).toContain('WikiStow is signing out');
+  expect(openAccount).not.toHaveBeenCalled();
+  await press(/^Close$/);
+  over();
+  await signingOut;
+  await press(/Switch to Kim/);
+  await expect.poll(() => openAccount.mock.calls.length).toBe(1);
 });
 
 it('says why an account can’t be read, and removes it only when told to', async () => {
@@ -187,7 +234,7 @@ it('adds an account and switches to it, and gives up with nothing changed', asyn
   await act(async () => addAnAccount());
   await type('https://work.example.com');
   await press(/Sign in with your browser/);
-  await expect.poll(() => openAccount.mock.calls).toEqual([['a9']]);
+  await expect.poll(() => openAccount.mock.calls).toEqual([['a9', false]]);
 });
 
 it('says on its own sign-in page what a signed-out account still has here', async () => {

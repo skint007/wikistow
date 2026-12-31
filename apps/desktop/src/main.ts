@@ -156,10 +156,14 @@ let pending: {
   redeeming: boolean;
   /** It is for one more account, so the pages that asked stay as they are. */
   adding: boolean;
+  /** The document it was asked in, counted by `documents`: with it gone, nobody waits for it. */
+  asked: number;
   done: (result: DesktopResult<DesktopAccount>) => void;
 } | null = null;
 /** Counts sign-ins started and cancelled, so a slow check can tell it was overtaken. */
 let signInRun = 0;
+/** Counts the documents the window showed. */
+let documents = 0;
 let window: BrowserWindow | null = null;
 const plugins = desktopPlugins(app.getPath('userData'));
 const endOnServer = (server: string, cookie: string) => void signOutSession(server, cookie);
@@ -306,6 +310,10 @@ async function show(account: DesktopAccount, forced = false): Promise<boolean> {
 
 /** The window's document changed: whose it is, from its address. */
 function shown(contents: WebContents, address: string) {
+  documents += 1;
+  // A sign-in the last document waited for is given up with it, but for one
+  // whose link came already (`linkArrived`).
+  if (pending && !pending.redeeming) cancelSignIn();
   // A workshop's previews last as long as the page that made them.
   for (const account of accounts.all()) void of(account).workshop.clear();
   const next = accounts.at(appHost(address) ?? '');
@@ -356,14 +364,18 @@ async function listed(account: DesktopAccount, asking: DesktopAccount): Promise<
   };
 }
 
-/** Show the account in `slot` in place of the pages of `asking`, if they let go. */
-async function openAccount(asking: DesktopAccount, slot: unknown): Promise<AccountOpening> {
+/** Show the account in `slot` in place of the pages of `asking`, if they let go, or `anyway`. */
+async function openAccount(
+  asking: DesktopAccount,
+  slot: unknown,
+  anyway: unknown,
+): Promise<AccountOpening> {
   await accounts.readAgain();
   const next = accounts.at(z.string().parse(slot));
   if (!next?.server()) return 'unread';
   // Asked by pages the window already left.
   if (asking !== open) return 'held';
-  return (await show(next)) ? 'opened' : 'held';
+  return (await show(next, anyway === true)) ? 'opened' : 'held';
 }
 
 /** Delete what the account in `slot` keeps here, and end its session on its server. */
@@ -460,6 +472,12 @@ function handle<K extends keyof DesktopBridge>(
   });
 }
 
+/** Stop waiting for the browser; a link that comes back later is ignored. */
+function cancelSignIn() {
+  signInRun += 1;
+  pending?.done({ ok: false, message: 'Signing in was canceled.' });
+}
+
 /** A browser sign-in, and the account it was to. Settles when its link comes back, or it times out. */
 async function signIn(input: unknown, adding = false): Promise<DesktopAccount> {
   const origin = typeof input === 'string' ? serverOrigin(input) : null;
@@ -467,6 +485,7 @@ async function signIn(input: unknown, adding = false): Promise<DesktopAccount> {
     throw new SignInError('Enter the server’s address, such as https://wiki.example.com.');
   }
   const run = ++signInRun;
+  const asked = documents;
   await checkServer(origin);
   if (run !== signInRun) throw new SignInError('Signing in was canceled.');
   const { verifier, challenge } = newVerifier();
@@ -477,6 +496,7 @@ async function signIn(input: unknown, adding = false): Promise<DesktopAccount> {
       verifier,
       redeeming: false,
       adding,
+      asked,
       done: (outcome: DesktopResult<DesktopAccount>) => {
         clearTimeout(timer);
         if (pending === waiting) pending = null;
@@ -533,8 +553,10 @@ async function linkArrived(link: string) {
       (placed) => adding && placed === open,
     );
     // The page that asked goes on as this account's, or this account's pages
-    // open. For one more, the pages save first (`openAccount`).
-    if (account !== open && !adding) await show(account, true);
+    // open, unless the person left it for another's meanwhile. For one more,
+    // the pages save first (`openAccount`).
+    const waits = waiting.asked === documents;
+    if (account !== open && !adding && waits) await show(account, true);
     waiting.done({ ok: true, value: account });
   } catch (error) {
     failed(error instanceof AccountUnread ? words.accounts.unread : 'Something went wrong.');
@@ -1011,10 +1033,7 @@ void app.whenReady().then(async () => {
   handle('openAccount', openAccount);
   handle('addAccount', async (account, origin) => listed(await signIn(origin, true), account));
   handle('removeAccount', (_account, slot) => removeAccount(slot));
-  handle('cancelSignIn', async () => {
-    signInRun += 1;
-    pending?.done({ ok: false, message: 'Signing in was canceled.' });
-  });
+  handle('cancelSignIn', async () => cancelSignIn());
   // Each settles once other pages show, if they were the account's own.
   handle('signedOut', async (account) => {
     await signOutHere(account, account.server());

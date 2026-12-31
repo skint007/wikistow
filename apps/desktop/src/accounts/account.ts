@@ -100,6 +100,8 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
    * signed in to moments before the update.
    */
   let checked = false;
+  /** Its server said there is no such session: kept until a new one, but it is signed out. */
+  let refused = false;
   /** Signed out of: nothing is written, sent or answered from here on. */
   let gone = folder === null;
   /** Some of its files couldn't be read at the start, for now. */
@@ -195,7 +197,11 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
     },
     cookie: () => cookie,
     /** Whether it is signed in, as far as this computer knows. */
-    hasSession: () => hasSession(cookie),
+    hasSession: () => hasSession(cookie) && !refused,
+    /** The server's word on the session held: it knows it, or doesn't. */
+    answered(known: boolean) {
+      refused = !known;
+    },
     checked: () => checked,
     gone: () => gone,
     unread: () => unread,
@@ -253,6 +259,7 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
       about = whose;
       since ??= now;
       cookie = next;
+      refused = false;
       checked = true;
       unread = false;
       sessionUnread = false;

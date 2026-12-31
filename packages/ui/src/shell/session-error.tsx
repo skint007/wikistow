@@ -3,6 +3,7 @@ import { useRouter, type ErrorComponentProps } from '@tanstack/react-router';
 import { useState } from 'react';
 import { AuthCard } from '@/components/layout/auth-card';
 import { Button } from '@/components/ui/button';
+import { OtherAccounts } from '../account/accounts-here';
 import { serverTrouble } from '../api';
 import { desktop, desktopServerQuery } from '../desktop';
 import { errorMessage } from '../errors';
@@ -56,6 +57,7 @@ export function SessionError({ error }: ErrorComponentProps) {
         {/* Only for the server's trouble: anything else isn't a reason to leave it. */}
         {trouble && signOutHere && <SignOutHere signOutHere={signOutHere} />}
       </div>
+      <OtherAccounts />
     </AuthCard>
   );
 }

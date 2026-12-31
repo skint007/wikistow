@@ -22,6 +22,17 @@ export function whoseIn(text: string): About | null {
   }
 }
 
+/** Whether a refusal is WikiStow's own word that it knows no such session, and not a proxy's. */
+function saysSignedOut(text: string): boolean {
+  try {
+    const answer: unknown = JSON.parse(text);
+    return Refusal.parse(answer).error.code === 'unauthenticated';
+  } catch {
+    return false;
+  }
+}
+const Refusal = z.object({ error: z.object({ code: z.string() }) });
+
 /** What the pages are told of a request with no session: they ask for a sign-in. */
 export const signInFirst = () =>
   Response.json({ error: { code: 'unauthenticated', message: 'Sign in first' } }, { status: 401 });
@@ -91,6 +102,13 @@ export function accountRequests({ endOnServer }: SenderOptions) {
     const origin = account.server();
     const sentWith = account.cookie();
     const answer = await pass(account, request, send);
+    // The session held now, and not one a sign-in replaced meanwhile.
+    const current = () => sameSession(account.cookie(), sentWith);
+    if (answer.status === 401) {
+      const refusal = await answer.text();
+      if (saysSignedOut(refusal) && current()) account.answered(false);
+      return new Response(refusal, { status: 401, headers: answer.headers });
+    }
     if (!answer.ok) return answer;
     const text = await answer.text();
     const whose = whoseIn(text);
@@ -98,11 +116,12 @@ export function accountRequests({ endOnServer }: SenderOptions) {
       const mine = await account.whoseNow();
       if (mine && mine.id !== whose.id) {
         // Of a session that a sign-in replaced since: asked again with that one.
-        if (!sameSession(account.cookie(), sentWith)) return me(account, request, send);
+        if (!current()) return me(account, request, send);
         if (origin && sentWith) endOnServer(origin, sentWith);
         account.endSession();
         return signInFirst();
       }
+      if (current()) account.answered(true);
       account.noted(whose);
     }
     return new Response(text, { status: answer.status, headers: answer.headers });

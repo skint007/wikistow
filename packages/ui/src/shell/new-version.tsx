@@ -172,6 +172,17 @@ const quiet = (): Promise<boolean> =>
 /** `quiet`, for as long as leaving these pages waits for it: false where something didn't finish. */
 export const leftToFinish = (): Promise<boolean> => inTime(quiet()).catch(() => false);
 
+/**
+ * Whether leaving these pages now would lose something a lock's questions
+ * don't ask about: an unsent comment, or a conversation with an assistant.
+ * A plugin workshop's is kept with its draft first.
+ */
+export async function lostByLeaving(): Promise<boolean> {
+  const { chat } = chatStore.get();
+  if (chat && 'workshop' in chat) await inTime(chat.keepNow()).catch(() => false);
+  return vaultStore.unsaved() || chatLost() !== null;
+}
+
 /** Whether `quiet` has nothing to wait for now. */
 const quietNow = (): Promise<boolean> =>
   Promise.race([

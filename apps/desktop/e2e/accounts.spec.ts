@@ -9,6 +9,7 @@ import {
   catchBrowser,
   launch,
   newProfile,
+  openLink,
   signInThroughBrowser,
   type Desktop,
 } from './desktop';
@@ -157,6 +158,10 @@ test('keeps an account’s unsent changes as another signs in, and nothing cross
     return kept;
   }, kimsPages);
   expect(left).toBe(JSON.stringify([kimsPages, 0]));
+  // Sam is listed as signed out, with the change waiting, and has a sign-in page of their own.
+  const sams = window.getByRole('button', { name: /^Switch to Sam.*, Signed out, .*not sent: 1$/ });
+  await sams.click();
+  await expect(window.getByText(/is signed out here/)).toBeVisible();
   expect(await window.evaluate(() => localStorage.getItem('wikistow.test'))).toBe('Sam’s');
 
   // Sam's change goes once Sam signs in again, through another launch.
@@ -224,6 +229,17 @@ test('adds an account, switches between them, and opens on the last used', async
     await expect(adding.getByText('Finish signing in in your browser.')).toBeVisible();
     await adding.getByRole('button', { name: 'Close' }).click();
     await expect(window.getByText('Beans and stock.')).toBeVisible();
+    // Left waiting by a reload, it is given up too: its link signs nobody in.
+    await (await accountRow(window, /^Add an account/)).click();
+    const opened = await catchBrowser(desktop);
+    await adding.getByLabel('Server').fill(baseURL ?? '');
+    await adding.getByRole('button', { name: 'Sign in with your browser' }).click();
+    await kims.goto(await opened());
+    await window.reload();
+    await expect(window.getByText('Beans and stock.')).toBeVisible();
+    await kims.getByRole('button', { name: 'Sign in to the desktop app' }).click();
+    const link = kims.getByTestId('desktop-link');
+    await openLink(desktop, (await link.getAttribute('href')) ?? '');
     expect(await readdir(join(profile, 'accounts')).catch(() => [])).toEqual([]);
   });
 
