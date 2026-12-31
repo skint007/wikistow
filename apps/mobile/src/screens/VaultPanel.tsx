@@ -1646,15 +1646,18 @@ export function VaultPanel({
         if (setupHeld.current || openingKey.current) endSetup();
         return true;
       },
-      // A key change sent keeps its whole deadline, as its answer is the only
-      // word of which passphrase opens the vault; so does a publish of ticks.
       away: awayTimer
         ? {
             timer: awayTimer,
-            giveUp: () =>
-              connection.giveUp({
-                overdue: (changes.current?.writing() ?? false) || ticksPublishing(),
-              }),
+            giveUp: () => {
+              // Never a publish of ticks, nor anything while one is on its way:
+              // with the app away and offline, ticks made since would be left
+              // out of the queue, which go to the server once it is back.
+              if (ticksPublishing()) return;
+              // A key change sent keeps its whole deadline: its answer is the
+              // only word of which passphrase opens the vault.
+              connection.giveUp({ overdue: changes.current?.writing() ?? false });
+            },
           }
         : undefined,
     });

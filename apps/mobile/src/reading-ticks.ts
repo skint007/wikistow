@@ -174,9 +174,8 @@ export function readingNotices(
 let publishesSent = 0;
 
 /**
- * Whether a publish of ticks is on its way: a lock as the app is left
- * leaves it its whole deadline (#1910), as given up sooner, one that landed
- * would more often come back as a conflict with the person's own ticks.
+ * Whether a publish of ticks is on its way: a lock as the app is left waits
+ * for it as it always did, however long (#1910).
  */
 export const ticksPublishing = (): boolean => publishesSent > 0;
 

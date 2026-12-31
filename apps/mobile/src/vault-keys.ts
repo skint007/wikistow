@@ -141,7 +141,7 @@ export class AutoLock {
   /**
    * While the app is away and a lock settles, the server is given up each
    * `AWAY_WAIT_MS`: more than once, as a key change or a publish of
-   * ticks sent keeps its own deadline, and what follows may wait again.
+   * ticks on its way isn't ended so, and what follows may wait again.
    */
   #limit() {
     this.#unlimit();
