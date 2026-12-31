@@ -63,7 +63,7 @@ export function phone() {
     /** Writes and clears left before the app is closed: those after never happen. */
     left: Infinity,
     /** Reads that fail, by what they read. */
-    unreadable: (_: string) => false,
+    unreadable: (_name: string): boolean => false,
   };
 
   /** One write or clear, unless the app was closed before it. */
