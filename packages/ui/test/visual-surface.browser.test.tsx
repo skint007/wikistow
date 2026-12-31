@@ -1,7 +1,7 @@
 import { splitFrontmatter, type AttachmentRef, type LinkablePage } from '@wikistow/client';
 import { readBody } from '@wikistow/client/reader';
 import { joinBackward } from '@milkdown/kit/prose/commands';
-import { closeHistory, undo } from '@milkdown/kit/prose/history';
+import { closeHistory, redo, undo } from '@milkdown/kit/prose/history';
 import { Fragment, Mark, Slice, type Node } from '@milkdown/kit/prose/model';
 import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
@@ -2414,6 +2414,97 @@ describe('the visual surface', () => {
             await take(m, 'foo\n\n***\n\nnew\n\nbar\n');
             act(() => void undo(view.state, view.dispatch));
             expect(m.handle.read()).toBe('foonew\n\nbar\n');
+          });
+        });
+
+        describe('undone, once the page was given text over what they changed (#1822)', () => {
+          const LONG = `Long ${'words '.repeat(300)}end.`;
+          const selected = (m: Mounted, from: number, to = from) =>
+            act(() => {
+              const view = viewOf(m.dom);
+              view.dispatch(
+                view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)),
+              );
+            });
+          const back = (m: Mounted, command = undo) =>
+            act(() => void command(viewOf(m.dom).state, viewOf(m.dom).dispatch));
+          const open = async (body: string) => {
+            const m = await mount(body);
+            m.dom.focus();
+            return m;
+          };
+
+          it.each([
+            ['typed over', 'other'],
+            ['took out', '{Backspace}'],
+          ])('keeps a paragraph whose words they %s', async (_what, keys) => {
+            const m = await open('Start one\n\nEnd\n');
+            const from = at(m, 'Start one') + (keys === 'other' ? 0 : 6);
+            selected(m, from, at(m, 'Start one') + 9);
+            await userEvent.keyboard(keys);
+            const given = `Start one given\n\n${LONG}\n\nEnd\n`;
+            act(() => m.handle.replace(given));
+            await expect.poll(() => m.handle.read()).toBe(given);
+            back(m);
+            expect(m.handle.read()).toBe(given);
+            back(m, redo);
+            expect(m.handle.read()).toBe(given);
+          });
+
+          it.each([
+            ['a heading', '## Given'],
+            ['a list', '- given\n- more'],
+          ])('keeps %s given right after a paragraph they ended', async (_what, block) => {
+            const m = await open('Start\n\nEnd\n');
+            selected(m, at(m, 'Start') + 5);
+            await userEvent.keyboard('{Enter}');
+            const given = `Start\n\n${block}\n\n${LONG}\n\nEnd\n`;
+            act(() => m.handle.replace(given));
+            await expect.poll(() => m.handle.read()).toBe(given);
+            back(m);
+            expect(m.handle.read()).toBe(given);
+          });
+
+          it('gives back what they took out beside what was given, where that lacks it', async () => {
+            const m = await open('One mine\n\nTwo mine\n\nEnd\n');
+            selected(m, at(m, 'One mine'), at(m, 'Two mine') + 8);
+            await type('typed words');
+            await take(m, 'typed given words\n\nEnd\n');
+            back(m);
+            const now = m.handle.read()!;
+            expect(now).toContain('given');
+            expect(now).toContain('One mine\n\nTwo mine\n');
+          });
+
+          it('keeps what was given once they took it out and put it back', async () => {
+            const m = await open('Start\n\nEnd\n');
+            selected(m, at(m, 'Start') + 5);
+            await type(' typed words');
+            await take(m, 'Start typed given words\n\nEnd\n');
+            act(() => viewOf(m.dom).dispatch(closeHistory(viewOf(m.dom).state.tr)));
+            const from = at(m, 'typed given words') + 6;
+            selected(m, from, from + 6);
+            await userEvent.keyboard('{Backspace}');
+            expect(m.handle.read()).toBe('Start typed words\n\nEnd\n');
+            back(m);
+            expect(m.handle.read()).toBe('Start typed given words\n\nEnd\n');
+            back(m);
+            expect(m.handle.read()).toContain('given');
+          });
+
+          it('undoes what they wrote and took out in a paragraph given before', async () => {
+            const m = await open('End\n');
+            await take(m, 'Given words\n\nEnd\n');
+            selected(m, at(m, 'Given words') + 11);
+            await type(' typed');
+            expect(m.handle.read()).toBe('Given words typed\n\nEnd\n');
+            back(m);
+            expect(m.handle.read()).toBe('Given words\n\nEnd\n');
+            selected(m, at(m, 'Given words') + 5, at(m, 'Given words') + 11);
+            await userEvent.keyboard('{Backspace}');
+            expect(m.handle.read()).toBe('Given\n\nEnd\n');
+            back(m);
+            expect(m.handle.read()).toBe('Given words\n\nEnd\n');
           });
         });
 

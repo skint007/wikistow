@@ -11,7 +11,7 @@ import type { MilkdownPlugin } from '@milkdown/kit/ctx';
 import { history } from '@milkdown/kit/plugin/history';
 import type { Mark, Node } from '@milkdown/kit/prose/model';
 import { Transform } from '@milkdown/kit/prose/transform';
-import type { EditorProps } from '@milkdown/kit/prose/view';
+import type { EditorProps, EditorView } from '@milkdown/kit/prose/view';
 import {
   commonmark,
   remarkPreserveEmptyLinePlugin,
@@ -30,6 +30,7 @@ import { inertHost, type VisualHost } from './host';
 import { isLiteral } from './literals';
 import { HIGHLIGHT, highlightEditorNode, TEXT_COLOR } from './highlight-marks';
 import { gapShown, leaveLastBlock, ownSteps } from './plugins';
+import { applyKeeping, givenNoted } from './undo-keeps';
 import { pluginInlineNode } from './plugin-inline';
 import { readAlone } from './read-alone';
 import { meaningOf } from './reader-fidelity';
@@ -733,6 +734,7 @@ export function visualPlugins(host: VisualHost, nodes: readonly SyntaxNode[]): M
     history,
     gapShown,
     ownSteps,
+    givenNoted,
     serializeWritable,
     readingSpans,
     ...schemaChanges,
@@ -771,7 +773,13 @@ export function visualEditor({
           handlers: { ...kept, text, link, image, listItem, blockquote, root: whole },
         };
       });
-      if (view) ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, ...view }));
+      ctx.update(editorViewOptionsCtx, (prev) => ({
+        ...prev,
+        dispatchTransaction(this: EditorView, tr) {
+          this.updateState(applyKeeping(this.state, tr));
+        },
+        ...view,
+      }));
     })
     .use([...plugins]);
 }
