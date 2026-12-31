@@ -120,6 +120,69 @@ describe('a draft saved before the keeper followed it (#1868)', () => {
     });
   }
 
+  it('gives way to a draft the app’s own agent saved on top', async () => {
+    const { ctx, person, first, save, again } = await keptPage();
+    const one = await save('one', first);
+    // The agent asks through the person's order of drafts, with a session of its own.
+    const { keptContent: _none, draftOrder, ...agent } = ctx;
+    await save('its own', one, {
+      ...agent,
+      api: draftOrder!.following(person.api, { others: true }),
+    });
+    expect((await again()).head).toBe(first);
+  });
+
+  it('is known from a tree though it landed as what is kept was read again', async () => {
+    const { ctx, store, page, first, save, other, again } = await keptPage();
+    const list = store.items.list.bind(store.items);
+    let one: RevisionId | null = null;
+    store.items.list = async () => {
+      const listed = await list();
+      store.items.list = list;
+      one = await save('one', first);
+      return listed;
+    };
+    await ctx.keptContent!.reload();
+    await save('theirs', one!, other);
+    await spaces.loadTree(ctx, page.spaceId);
+    expect((await again()).head).toBe(first);
+  });
+
+  it('is never put back by a slower answer to an older save', async () => {
+    const { ctx, page, first, save, again } = await keptPage();
+    const one = await save('one', first);
+    const older = await pages.openRevisionOf(ctx, page, 'draft', one);
+    const two = await save('two', one);
+    if (older.opened.kind !== 'current') throw new Error('Not readable');
+    await ctx.keptContent!.draftLanded({ ...older, opened: older.opened }, first);
+    expect((await again()).head).toBe(two);
+  });
+
+  for (const fails of ['read', 'reads as missing', 'remove'] as const) {
+    it(`counts as none once a newer draft was named, though letting go of it fails for now (${fails})`, async () => {
+      const { ctx, store, page, first, save, other, landed } = await keptPage();
+      const one = await save('one', first);
+      const theirs = await save('theirs', one, other);
+      const { read, remove } = store.items;
+      const failing = async () => {
+        if (fails === 'reads as missing') return null;
+        throw new Error('EBUSY');
+      };
+      Object.assign(store.items, fails === 'remove' ? { remove: failing } : { read: failing });
+      await pages.loadPage(ctx, page.pageId);
+      const shown = async () =>
+        (await keptOperations.keptPageNow(ctx, page.pageId)).heads.draftHead;
+      expect(await shown()).toBe(first);
+      Object.assign(store.items, { read, remove });
+      expect(await shown()).toBe(first);
+      // Named again, it goes.
+      await pages.loadPage(ctx, page.pageId);
+      await expect.poll(landed).toBe(0);
+      expect(await shown()).toBe(first);
+      expect(theirs).not.toBe(one);
+    });
+  }
+
   it('stands under a change waiting on it, but not one refused', async () => {
     const { person, ctx, page, first, save, other, again, payload } = await keptPage();
     const one = await save('one', first);

@@ -98,8 +98,12 @@ export class DraftOrder {
     };
   }
 
-  /** `api`, noting here each draft it saves and each draft head its answers name. */
-  following(api: ApiClient): ApiClient {
+  /**
+   * `api`, noting here each draft it saves and each draft head its answers
+   * name. `others`: it saves as someone else, as the app's agent does, so
+   * this session never has the draft as its own last save (#1868).
+   */
+  following(api: ApiClient, { others = false }: { others?: boolean } = {}): ApiClient {
     const call = async (...args: Parameters<ApiClient['call']>) => {
       const [route, input, options] = args as [unknown, unknown, CallOptions | undefined];
       const pageId = (input as { params?: { pageId?: PageId } } | undefined)?.params?.pageId;
@@ -122,7 +126,8 @@ export class DraftOrder {
         throw error;
       }
       if (answered) {
-        const { replayed } = answer as AnswerOf<typeof pageRoutes.saveDraft>;
+        const { replayed, revisionId } = answer as AnswerOf<typeof pageRoutes.saveDraft>;
+        if (others && pageId) this.#heard(pageId, revisionId, { listed: false });
         // Under a key of its own, an earlier request's answer comes back as it was.
         answered(!replayed && options?.idempotencyKey === undefined);
       } else if (route === pageRoutes.getPage) {

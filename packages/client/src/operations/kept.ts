@@ -834,6 +834,7 @@ export class KeptContent {
   ): Promise<KeptContent> {
     const kept = new KeptContent(store, keptSealer(who), who.installationId);
     await kept.#uncount();
+    await kept.#landed.load();
     const { list, spaces } = await kept.#load();
     kept.#take(list, spaces);
     // Before anything is written: files no queued change names, long enough (#1049).
@@ -848,6 +849,7 @@ export class KeptContent {
    */
   async reload(): Promise<void> {
     await this.#uncount();
+    await this.#landed.load();
     const { list, spaces, failures } = await this.#load();
     for (const failed of failures.values()) throw failed;
     this.#take(list, spaces);
@@ -870,15 +872,14 @@ export class KeptContent {
     if (own) throw own;
   }
 
-  // Which drafts landed are kept is learned from the same listing. What the
-  // pages' sealing again couldn't read (`sealKeptAgain`) counts from the
-  // start: this session may read any of it, now or later, as in a tab
+  // What the pages' sealing again couldn't read (`sealKeptAgain`) counts from
+  // the start: this session may read any of it, now or later, as in a tab
   // still under the earlier key (#1819).
   async #uncount() {
     try {
-      const names = (await this.store.items.list()).map((item) => item.name);
-      await this.#landed.load(names);
-      const notes = names.filter((name) => name.startsWith(UNREAD_PAGES_PREFIX));
+      const notes = (await this.store.items.list())
+        .map((item) => item.name)
+        .filter((name) => name.startsWith(UNREAD_PAGES_PREFIX));
       if (notes.length > 0) await this.store.items.remove(notes);
     } catch {
       // It counts on at worst: what is given up is kept afresh.

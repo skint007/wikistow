@@ -17,6 +17,7 @@ const LandedJson = z.strictObject({
   version: z.unknown(),
 });
 export type LandedDraft = z.output<typeof LandedJson>;
+type Known = Map<PageId, Pick<LandedDraft, 'id' | 'older'>>;
 
 /**
  * The draft of each page this device saved last, kept as the server took it
@@ -39,7 +40,10 @@ export class LandedDrafts {
   readonly #turn = inTurn();
   // Those this session knows of: what a tree's answer or a list asks of many
   // pages goes by these, never by a read for each.
-  #known = new Map<PageId, RevisionId>();
+  #known: Known = new Map();
+  // Pages the server named another head of, whose item couldn't be let go of
+  // for now: it counts as none till a newer one takes its place.
+  readonly #over = new Set<PageId>();
   #closed = false;
 
   constructor(items: KeptItems, sealer: KeptSealer) {
@@ -62,8 +66,8 @@ export class LandedDrafts {
   }
 
   async #read(pageId: PageId): Promise<LandedDraft | null> {
-    const landed = await this.#open(this.#name(pageId));
-    if (landed) this.#known.set(pageId, landed.id);
+    const landed = this.#over.has(pageId) ? null : await this.#open(this.#name(pageId));
+    if (landed) this.#known.set(pageId, { id: landed.id, older: landed.older });
     else this.#known.delete(pageId);
     return landed;
   }
@@ -73,14 +77,16 @@ export class LandedDrafts {
     return this.#turn(async () => (this.#closed ? null : work())).catch(() => null);
   }
 
-  /** Learn which there are, of the items `names`, as what's kept is read. */
-  async load(names: readonly string[]): Promise<void> {
+  /** Learn which there are, as what's kept is read, listed in turn with their writes. */
+  async load(): Promise<void> {
     await this.#inTurn(async () => {
-      const known = new Map<PageId, RevisionId>();
-      for (const name of names) {
+      const known: Known = new Map();
+      for (const { name } of await this.#items.list()) {
         if (!name.startsWith(LANDED_PREFIX)) continue;
         const landed = await this.#open(name).catch(() => null);
-        if (landed) known.set(landed.pageId, landed.id);
+        if (landed && !this.#over.has(landed.pageId)) {
+          known.set(landed.pageId, { id: landed.id, older: landed.older });
+        }
       }
       this.#known = known;
     });
@@ -94,6 +100,8 @@ export class LandedDrafts {
     await this.#inTurn(async () => {
       // On top of another of its own, all that one goes on from is older too.
       const before = await this.#read(pageId).catch(() => null);
+      // Another tab saved on top of this one, and was answered first.
+      if (before?.older.includes(id)) return;
       const older = [...(before?.id === basedOn ? before.older : []), basedOn];
       const landed = { spaceId, pageId, id, older, version };
       const name = this.#name(pageId);
@@ -101,7 +109,8 @@ export class LandedDrafts {
       const sealed = this.#sealer.seal(name, utf8(JSON.stringify(landed)));
       if (this.#closed) return;
       await this.#items.write(name, sealed);
-      this.#known.set(pageId, id);
+      this.#known.set(pageId, { id: landed.id, older: landed.older });
+      this.#over.delete(pageId);
     });
   }
 
@@ -113,10 +122,22 @@ export class LandedDrafts {
   heard(pageId: PageId, head: RevisionId, { listed = false }: { listed?: boolean } = {}): void {
     if (this.#closed || (listed && !this.#known.has(pageId))) return;
     void this.#inTurn(async () => {
-      const landed = await this.#read(pageId);
-      if (!landed || landed.id === head || landed.older.includes(head)) return;
-      this.#known.delete(pageId);
-      await this.#items.remove([this.#name(pageId)]);
+      const covers = (landed: Pick<LandedDraft, 'id' | 'older'>) =>
+        landed.id === head || landed.older.includes(head);
+      // A live session names its head with each line: read again only where it may matter.
+      const known = this.#known.get(pageId);
+      if (known && covers(known)) return;
+      const over = this.#over.has(pageId);
+      // Counted as none until it is known to be, or is gone.
+      this.#over.add(pageId);
+      const landed = await this.#open(this.#name(pageId));
+      // One known of that reads as missing may be a read that failed, as some stores answer it.
+      if (known && !landed) return;
+      if (landed && (over || !covers(landed))) {
+        this.#known.delete(pageId);
+        await this.#items.remove([this.#name(pageId)]);
+      }
+      this.#over.delete(pageId);
     });
   }
 
@@ -127,7 +148,7 @@ export class LandedDrafts {
 
   /** Whether this session knows `revisionId` to be one. */
   holds(revisionId: RevisionId): boolean {
-    return [...this.#known.values()].includes(revisionId);
+    return [...this.#known.values()].some(({ id }) => id === revisionId);
   }
 
   /** The page's, or null if there is none, or it can't be read for now. */
@@ -154,11 +175,13 @@ export class LandedDrafts {
         } catch {
           continue;
         }
-        const head = landed && listed(landed);
+        const head = landed && !this.#over.has(landed.pageId) && listed(landed);
         if (landed && head && landed.older.includes(head)) continue;
         if (this.#closed) return;
         await this.#items.remove([name]);
-        if (landed) this.#known.delete(landed.pageId);
+        if (!landed) continue;
+        this.#known.delete(landed.pageId);
+        this.#over.delete(landed.pageId);
       }
     });
   }
