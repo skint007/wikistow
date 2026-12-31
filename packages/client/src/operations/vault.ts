@@ -8,7 +8,7 @@ import {
 } from '@wikistow/contracts';
 import { ApiError, noAnswer, type ApiClient } from '../api/client.ts';
 import type { KeptStore } from '../kept-store.ts';
-import { keptUnlock } from '../kept-unlock.ts';
+import { keptUnlock, type KeptVault } from '../kept-unlock.ts';
 import { generateIdentity, sameKeys, type PrivateIdentity } from '../identity.ts';
 import { IdentityId, newId } from '../ids.ts';
 import {
@@ -129,15 +129,17 @@ export async function openVault({
  * kept in `kept` for unlocking offline (unless `keep` is false, for a caller
  * that keeps it once it opened), or, when the server doesn't answer,
  * the one kept, with when it was kept (`keptAt`). With none kept, the
- * server's failure stands.
+ * server's failure stands. A served one comes with what was kept as the
+ * server was asked (`before`), for `keepWrapper`.
  */
 export async function vaultWrapper(
   api: ApiClient,
   kept: KeptStore | null,
   { keep = true }: { keep?: boolean } = {},
-): Promise<{ wrapper: ServedVaultWrapper; version: number; keptAt: string | null }> {
+): Promise<Served & { keptAt: string | null }> {
+  const before = kept && (await keptUnlock(kept).vaultBefore());
   try {
-    const served = await api.call(vaultRoutes.getVault);
+    const served: Served = { ...(await api.call(vaultRoutes.getVault)), before };
     if (kept && keep) await keepWrapper(kept, served);
     return { ...served, keptAt: null };
   } catch (error) {
@@ -147,20 +149,43 @@ export async function vaultWrapper(
   }
 }
 
+/** A wrapper as the server answered, with what the device kept as it was asked, if it looked. */
+type Served = {
+  wrapper: ServedVaultWrapper;
+  version: number;
+  before?: KeptVault | null | undefined;
+};
+
 /**
  * Keep the wrapper the server serves now, for unlocking offline. Failing
  * only means an older one stays, as it does for a format this version
  * doesn't unlock, which would only ask to update offline too.
+ *
+ * With `before`, what the device kept as the server was asked, a slow answer
+ * never takes the place of a newer wrapper kept since, as after a passphrase
+ * change in another tab: offline, the old passphrase would open the vault
+ * again, and the new one wouldn't (#1886). A lower version alone says
+ * nothing: a server restored from a backup serves one in good faith, and as
+ * nothing was kept since it was asked, it is kept, so the passphrase the
+ * server now has opens the vault offline too.
  */
 export async function keepWrapper(
   kept: KeptStore,
-  { wrapper, version }: { wrapper: ServedVaultWrapper; version: number },
+  { wrapper, version, before }: Served,
 ): Promise<void> {
   if (!unlocks(wrapper)) return;
+  if (before !== undefined) {
+    const now = await keptUnlock(kept).vault();
+    if (now && now.version > version && !sameKept(now, before)) return;
+  }
   return keptUnlock(kept)
     .keepVault({ wrapper, version, keptAt: new Date().toISOString() })
     .catch(() => {});
 }
+
+// Whether two are one wrapper kept, whenever each was: kept again, it is no newer.
+const sameKept = (a: KeptVault, b: KeptVault | null): boolean =>
+  a.version === b?.version && JSON.stringify(a.wrapper) === JSON.stringify(b.wrapper);
 
 /**
  * Set a new passphrase, for example right after unlocking with the recovery
@@ -168,6 +193,8 @@ export async function keepWrapper(
  * Returns the new wrapper and its version, which a device keeps to unlock
  * offline. `stale-vault-version` means the vault holds another change, not
  * this one; whether this one landed can't be told on `outcomeUnknown`.
+ * `keptNow` reads what the device keeps, for `keepWrapper` to tell a later
+ * change, kept while this one's answer was on its way (`before`).
  */
 export async function changeVaultPassphrase({
   api,
@@ -175,13 +202,15 @@ export async function changeVaultPassphrase({
   vault,
   passphrase,
   kdf,
+  keptNow,
 }: {
   api: ApiClient;
   crypto: VaultCrypto;
   vault: UnlockedVault;
   passphrase: string;
   kdf?: KdfParams;
-}): Promise<{ wrapper: VaultWrapper; version: number }> {
+  keptNow?: () => Promise<KeptVault | null | undefined>;
+}): Promise<{ wrapper: VaultWrapper; version: number; before?: KeptVault | null | undefined }> {
   // The vault key as it is now, before anything waits: a lock meanwhile
   // zeroes the open vault's, and a wrap of zeroes would replace the
   // passphrase with one that opens nothing. A worker reads its input only
@@ -189,6 +218,7 @@ export async function changeVaultPassphrase({
   const vaultKey = vault.vaultKey.slice();
   const held = { ...vault, vaultKey };
   try {
+    const before = await keptNow?.();
     const { wrapper, version } = await api.call(vaultRoutes.getVault);
     // Only over the vault this one is: after keys were replaced meanwhile, a
     // passphrase wrap of this vault's key beside the new keyring would open
@@ -210,7 +240,7 @@ export async function changeVaultPassphrase({
         if (!landed) throw error;
         return landed;
       });
-    return { wrapper: next, version: replaced.version };
+    return { wrapper: next, version: replaced.version, before };
   } finally {
     vaultKey.fill(0);
   }

@@ -46,7 +46,10 @@ export const SentRotation = z.strictObject({ statementHash: z.string().min(1).ma
 export type SentRotation = z.infer<typeof SentRotation>;
 
 async function read<T>(store: KeptStore, name: string, schema: z.ZodType<T, unknown>) {
-  const bytes = await store.unlock.read(name).catch(() => null);
+  return parsed(await store.unlock.read(name).catch(() => null), schema);
+}
+
+function parsed<T>(bytes: Uint8Array | null, schema: z.ZodType<T, unknown>): T | null {
   if (!bytes) return null;
   try {
     return schema.parse(JSON.parse(decodeUtf8(bytes, 'kept item')));
@@ -65,6 +68,16 @@ export const keptUnlock = (store: KeptStore) => ({
   /** After the server said the session ended: an offline start goes no further. */
   forgetMe: () => store.unlock.remove('me'),
   vault: () => read(store, 'vault', KeptVault),
+  /**
+   * The same, read before the server is asked for one (`keepWrapper`'s
+   * `before`): undefined where it can't be read for now, never null, which
+   * would have the one kept count as kept since.
+   */
+  vaultBefore: () =>
+    store.unlock.read('vault').then(
+      (bytes) => parsed(bytes, KeptVault),
+      () => undefined,
+    ),
   keepVault: (vault: KeptVault) => write(store, 'vault', vault),
   installationId: async () => (await read(store, 'installation', Installation))?.installationId,
   keepInstallationId: (installationId: InstallationId) =>

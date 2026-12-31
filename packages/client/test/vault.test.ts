@@ -24,6 +24,7 @@ import {
   ServedVaultWrapper,
   toBase64,
   UNLOCKED_FORMATS,
+  vaultWrapper,
   unlockVault,
   utf8,
   type PrivateIdentity,
@@ -374,6 +375,126 @@ describe('format 2 vaults (section 4.6)', () => {
         createRotatedVault({ accountId, identity: third, retired, passphrase, kdf: FAST_KDF }),
       ).toThrow(code('malformed'));
     }
+  });
+});
+
+describe('the wrapper kept to unlock offline, with a slow answer (#1886)', () => {
+  const accountId = newId(AccountId);
+  const identity = generateIdentity({ id: newId(IdentityId), kind: 'human' });
+  const made = createVault({ accountId, identity, passphrase: 'the first', kdf: FAST_KDF });
+  const changedTo = (passphrase: string, from: ServedVaultWrapper = made.wrapper) =>
+    changePassphrase({ vault: made.vault, wrapper: from, passphrase, kdf: FAST_KDF });
+  const first = { wrapper: made.wrapper as ServedVaultWrapper, version: 1 };
+  const second = { wrapper: changedTo('the second') as ServedVaultWrapper, version: 2 };
+
+  /** A device keeping `kept`, and a server that answers with `served`, once told to. */
+  async function device(kept: typeof first | null, served: typeof first) {
+    const store = memoryKeptStore();
+    if (kept) await keepWrapper(store, kept);
+    let answer = () => {};
+    const asked = Promise.withResolvers<void>();
+    const api = {
+      call: async () => {
+        asked.resolve();
+        await new Promise<void>((resolve) => (answer = resolve));
+        return served;
+      },
+    } as unknown as ApiClient;
+    /** Which passphrase opens the vault offline. */
+    const opensWith = async () => {
+      const now = await keptUnlock(store).vault();
+      return ['the first', 'the second', 'the third'].filter((passphrase) => {
+        try {
+          unlockVault({ wrapper: now?.wrapper, secret: { kind: 'passphrase', passphrase } });
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    };
+    /** Ask, do `meanwhile` before the answer comes, and keep the answer. */
+    const ask = async (meanwhile: () => Promise<void> = async () => {}) => {
+      const answered = vaultWrapper(api, store, { keep: false });
+      await asked.promise;
+      await meanwhile();
+      answer();
+      await keepWrapper(store, await answered);
+    };
+    return { store, ask, opensWith };
+  }
+
+  it.each([
+    ['', first],
+    [' where none was kept', null],
+  ])('stays the one from a passphrase change since it was asked%s', async (_, kept) => {
+    const { store, ask, opensWith } = await device(kept, first);
+    await ask(() => keepWrapper(store, second));
+    expect(await opensWith()).toEqual(['the second']);
+  });
+
+  it('is a restored server’s, though its version is lower', async () => {
+    const { ask, opensWith } = await device(second, first);
+    await ask();
+    expect(await opensWith()).toEqual(['the first']);
+  });
+
+  it('is a restored server’s, though another tab kept the one before it again meanwhile', async () => {
+    const { store, ask, opensWith } = await device(second, first);
+    await ask(async () => {
+      await keepWrapper(store, second);
+    });
+    expect(await opensWith()).toEqual(['the first']);
+  });
+
+  it('stays the one from a passphrase change on a restored server, at the version kept before it', async () => {
+    const { store, ask, opensWith } = await device(second, first);
+    const third = { wrapper: changedTo('the third') as ServedVaultWrapper, version: 2 };
+    await ask(() => keepWrapper(store, third));
+    expect(await opensWith()).toEqual(['the third']);
+  });
+
+  it('is a restored server’s, though the one kept couldn’t be read as it was asked', async () => {
+    const { store, ask, opensWith } = await device(second, first);
+    const read = store.unlock.read.bind(store.unlock);
+    store.unlock.read = async () => {
+      store.unlock.read = read;
+      throw new Error('I/O error');
+    };
+    await ask();
+    expect(await opensWith()).toEqual(['the first']);
+  });
+
+  it('is the newer one served, whatever was kept meanwhile', async () => {
+    const { store, ask, opensWith } = await device(null, second);
+    await ask(() => keepWrapper(store, first));
+    expect(await opensWith()).toEqual(['the second']);
+  });
+
+  it('stays the one from a later change than one whose own answer is slow', async () => {
+    const store = memoryKeptStore();
+    await keepWrapper(store, first);
+    let stored = first;
+    const api = {
+      call: async (route: { method: string }, input?: { body: { wrapper: VaultWrapper } }) => {
+        if (route.method === 'GET') return stored;
+        stored = { wrapper: input!.body.wrapper, version: stored.version + 1 };
+        const answer = { version: stored.version };
+        // Another tab changes it again, and keeps that, before this answer comes.
+        await keepWrapper(store, { wrapper: changedTo('the third', stored.wrapper), version: 3 });
+        return answer;
+      },
+    } as unknown as ApiClient;
+    const changed = await changeVaultPassphrase({
+      api,
+      crypto: inlineVaultCrypto,
+      vault: made.vault,
+      passphrase: 'the second',
+      kdf: FAST_KDF,
+      keptNow: () => keptUnlock(store).vault(),
+    });
+    expect(changed.version).toBe(2);
+    await keepWrapper(store, changed);
+    expect((await keptUnlock(store).vault())?.version).toBe(3);
   });
 });
 
