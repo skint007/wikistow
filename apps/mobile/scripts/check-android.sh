@@ -254,8 +254,12 @@ done
 # answer while it is away (#1855). Nothing brings it back, so a page heard
 # only then never says so, and the line is missing.
 if [ -n "$finished" ]; then
-  device shell input keyevent KEYCODE_HOME
+  quick shell input keyevent KEYCODE_HOME || true
   for _ in $(seq 1 15); do
+    if ! present; then
+      gone=yes
+      break
+    fi
     log=$(printf '%s\n%s\n' "$log" "$(lines)" | awk 'NF && !seen[$0]++')
     ! grep -q "^$TAG away page" <<<"$log" || break
     sleep 1
