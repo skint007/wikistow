@@ -6,6 +6,7 @@ import {
   AWAY_WAIT_MS,
   KeyChanges,
   LockedMeanwhile,
+  movedNotice,
   NO_AUTO_LOCK,
   OpenKeyChanges,
   passphraseFailure,
@@ -585,6 +586,23 @@ describe('a key change and the locks', () => {
     expect(await changes.send(async (writing) => (writing(), 'x'))).toBe('x');
     open.use(null);
     expect(open.busy()).toBe(false);
+  });
+});
+
+describe('what the locked screen says once the vault an offline unlock opened has moved', () => {
+  it('blames another device only where this phone sent no change itself (#1936)', () => {
+    expect(movedNotice('same', false)).toBe('changedElsewhere');
+    expect(movedNotice(null, false)).toBe('changedElsewhere');
+    // A passphrase change it had no answer to, and keys it replaced itself.
+    expect(movedNotice('same', true)).toBe('lockedChanged');
+    expect(movedNotice(null, true)).toBe('lockedChanged');
+    expect(movedNotice('replacedHere', false)).toBe('lockedReplaced');
+    expect(movedNotice('replacedHere', true)).toBe('lockedReplaced');
+  });
+
+  it('warns of keys put in place of its own, whatever this phone sent', () => {
+    expect(movedNotice('substituted', false)).toBe('keysRollback');
+    expect(movedNotice('substituted', true)).toBe('keysRollback');
   });
 });
 

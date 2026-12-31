@@ -8,6 +8,7 @@ import type { ApiClient } from '@wikistow/client/api';
 import { ApiError, outcomeUnknown } from '@wikistow/client/api';
 import { accountRoutes, vaultRoutes } from '@wikistow/contracts';
 import type { SecretText } from './session';
+import type { KeysNews } from './unlock';
 
 /** The delays the setting offers, in minutes, as the web's (`IDLE_DELAYS`). */
 export const IDLE_DELAYS = [5, 15, 30, 60] as const;
@@ -244,6 +245,23 @@ export async function sendPassphraseChange<T>(
     if (sent && outcomeUnknown(error)) return { outcome: 'unknown' };
     throw error;
   }
+}
+
+/**
+ * What the locked screen says once the server showed that the vault an
+ * offline unlock opened has moved since. Another device is named only where
+ * this phone sent no change itself: a passphrase change it had no answer to
+ * (`cantTell`), or keys it replaced (`news`), is most likely what moved it
+ * (#1936). Should another device have changed the passphrase after all, what
+ * is said then still holds: it changed, and the old one opens nothing.
+ */
+export function movedNotice(
+  news: KeysNews,
+  cantTell: boolean,
+): 'keysRollback' | 'lockedReplaced' | 'lockedChanged' | 'changedElsewhere' {
+  if (news === 'substituted') return 'keysRollback';
+  if (news === 'replacedHere') return 'lockedReplaced';
+  return cantTell ? 'lockedChanged' : 'changedElsewhere';
 }
 
 /** A key change wasn't sent: the vault it was for locked, or began to. */

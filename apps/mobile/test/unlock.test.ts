@@ -1052,7 +1052,7 @@ describe('opening with what the phone kept', () => {
     await keepSentRotation(tools, 'statement');
     replaced = true;
     // Not asked who replaced the keys: the anchor moves to them, and what was sent is forgotten.
-    expect(await checkKept(SESSION, tools)).toBe('same');
+    expect(await checkKept(SESSION, tools)).toBe('replacedHere');
     const anchor = await keptUnlock(kept.content).anchor();
     expect(anchor?.anchor).toEqual(newer);
     expect(anchor?.successor).toBeNull();
@@ -1221,7 +1221,7 @@ describe('opening with what the phone kept', () => {
     it('opens offline with the passphrase of the vault it kept, and leaves the anchor at the new keys', async () => {
       const { land, online, offline, kept, next, started } = await replacedHere();
       land();
-      expect(await checkKept(SESSION, online)).toBe('same');
+      expect(await checkKept(SESSION, online)).toBe('replacedHere');
       // The new passphrase is told to use the one from before, which opens it.
       expect(await open(SESSION, passphrase(NEW), offline)).toMatchObject({
         problem: 'keptRefused',
@@ -1279,8 +1279,11 @@ describe('opening with what the phone kept', () => {
       const { land, online, offline } = await replacedHere();
       land();
       await checkKept(SESSION, online);
+      // Said until then, as after the app was closed meanwhile.
+      expect(await checkKept(SESSION, online)).toBe('replacedHere');
       expect((await open(SESSION, passphrase(NEW), online)).ok).toBe(true);
       expect(await open(SESSION, passphrase(), offline)).toMatchObject({ problem: 'keptRefused' });
+      expect(await checkKept(SESSION, online)).toBe('same');
     });
 
     it('keeps the old vault while the new keys’ first session gets no answer', async () => {

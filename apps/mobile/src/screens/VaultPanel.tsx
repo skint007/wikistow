@@ -44,6 +44,7 @@ import {
   servedVault,
   zeroVault,
   type KeptForUnlock,
+  type KeysNews,
   type KeyStores,
   type Marker,
   type RememberedResult,
@@ -59,6 +60,7 @@ import {
   NO_AUTO_LOCK,
   type OpenKeyChanges,
   passphraseFailure,
+  movedNotice,
   readAutoLock,
   sendPassphraseChange,
   verifyPassword,
@@ -633,9 +635,11 @@ export function VaultPanel({
             ? { notice: warning }
             : served.keptAt
               ? { notice: 'offline' as const }
-              : notice
-                ? { notice }
-                : {}),
+              : news === 'replacedHere'
+                ? { notice: 'lockedReplaced' as const }
+                : notice
+                  ? { notice }
+                  : {}),
         });
       else if (served.problem === 'unreachable' || served.problem === 'failed')
         setState({ kind: 'stopped', problem: served.problem });
@@ -788,13 +792,17 @@ export function VaultPanel({
       forgetting = false,
       first,
     }: {
-      notice?: Notice;
+      /** What the locked screen says: worked out from what `first` found, where that decides it. */
+      notice?: Notice | ((news: KeysNews) => Notice);
       forgetting?: boolean;
       /** Done before the passphrase is asked for, while the panel says it is checking. */
-      first?: () => Promise<unknown>;
+      first?: () => Promise<KeysNews>;
     } = {}) => {
       const mine = ++step.current;
-      lockedWith.current = notice && KEY_CHANGE_NOTICES.has(notice) ? notice : null;
+      const noted = (now: Notice | undefined) => {
+        lockedWith.current = now && KEY_CHANGE_NOTICES.has(now) ? now : null;
+      };
+      noted(typeof notice === 'function' ? undefined : notice);
       dropKeys();
       setPassphrase('');
       // The open app goes at once, while the phone is asked what it can check.
@@ -802,7 +810,7 @@ export function VaultPanel({
       // Counted before the wait: a key kept or forgotten meanwhile, as by a
       // later sign-in, isn't this panel's to forget.
       const since = keyChanges(tools.stores);
-      const news = await first?.().catch(() => null);
+      const news = (await first?.().catch(() => null)) ?? null;
       // Keys replaced elsewhere keep the remembered key, as the web does,
       // until the person says whether it was them; keys put in their place
       // keep it too.
@@ -816,7 +824,13 @@ export function VaultPanel({
       if (gone.current || mine !== step.current) return;
       setCheck(found);
       if (news === 'replaced') return setState({ kind: 'replaced', remembered: marker });
-      const said = news === 'substituted' ? 'keysRollback' : notice;
+      const said =
+        typeof notice === 'function'
+          ? notice(news)
+          : news === 'substituted'
+            ? 'keysRollback'
+            : notice;
+      if (typeof notice === 'function') noted(said);
       setState({ kind: 'locked', remembered: marker, busy: false, ...(said && { notice: said }) });
     },
     [tools, session, accountId, dropKeys],
@@ -861,13 +875,16 @@ export function VaultPanel({
           // open after a rotation elsewhere (`checkKept`).
           await keepEditsBeforeLock(current);
           if (!current()) return;
-          await lockNow({
-            forgetting: true,
-            notice: outcome === 'passphrase-changed' ? 'changedElsewhere' : 'otherInstallation',
-            ...(outcome === 'passphrase-changed' && {
+          if (outcome === 'passphrase-changed') {
+            // The vault moved, so whether it did is known now (#1936).
+            const mayBeOurs = cantTell.current;
+            cantTell.current = false;
+            await lockNow({
+              forgetting: true,
+              notice: (news) => movedNotice(news, mayBeOurs),
               first: () => checkKept(session, { send, library: vaultLib, ...keeping() }),
-            }),
-          });
+            });
+          } else await lockNow({ forgetting: true, notice: 'otherInstallation' });
         }
       })
       .catch((error: unknown) => {
@@ -1536,7 +1553,7 @@ export function VaultPanel({
                   if (gone.current) return;
                   await lockNow({
                     notice: held.password ? 'replacedPassword' : 'lockedReplaced',
-                    first: after,
+                    first: () => after().then(() => null),
                   });
                 },
                 keepRotated: async () => {

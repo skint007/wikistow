@@ -626,7 +626,11 @@ export async function checkKept(
       before,
     );
     if (followed === 'substituted') return 'substituted';
-    return followed?.kept.successor ? 'replaced' : 'same';
+    if (!followed) return 'same';
+    if (followed.kept.successor) return 'replaced';
+    // Its own, taken just now or before, with no session on them yet.
+    const own = await unlock.replacedKeys();
+    return own && lib.sameKeys(own.to, followed.kept.anchor) ? 'replacedHere' : 'same';
   } catch {
     // Without a clear answer, what the phone noted before stands.
     return before?.successor ? 'replaced' : null;
@@ -744,10 +748,11 @@ export async function keptKeysNews({
 /**
  * What the directory says of the keys the phone last unlocked with: the
  * same; replaced, by a chain from them, so the new passphrase is needed;
- * substituted, without one, which may be an attack; or null for nothing
- * to say, as with nothing kept or no answer.
+ * substituted, without one, which may be an attack; replaced here, by this
+ * phone, which hasn't opened a session with the new ones yet; or null for
+ * nothing to say, as with nothing kept or no answer.
  */
-export type KeysNews = 'same' | 'replaced' | 'substituted' | null;
+export type KeysNews = 'same' | 'replaced' | 'substituted' | 'replacedHere' | null;
 
 /**
  * For the first session with the keys this phone replaced its own with, or
