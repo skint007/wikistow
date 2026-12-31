@@ -3,7 +3,14 @@
 // edited outside one does (`offline-own-draft.spec.ts`). Runs in the `live`
 // project, whose server answers over HTTP/2, which browsers need to join.
 import { expect, test } from './fixtures';
-import { expectSource, memberWithVault, newPage, saveStatus, waitForSave } from './vault';
+import {
+  expectSource,
+  holdKeeper,
+  memberWithVault,
+  newPage,
+  saveStatus,
+  waitForSave,
+} from './vault';
 
 test('a page edited live opens again offline with no conflict with its own saves', async ({
   page,
@@ -23,16 +30,7 @@ test('a page edited live opens again offline with no conflict with its own saves
   };
   await type('One.');
   await waitForSave(page);
-  // Has the keeper's turn from now on, so what's kept stays as it is.
-  await page.evaluate(
-    () =>
-      new Promise<void>((held) => {
-        void navigator.locks.request('wikistow-kept', () => {
-          held();
-          return new Promise(() => {});
-        });
-      }),
-  );
+  await holdKeeper(page);
   await type(' Two.');
   await waitForSave(page);
   await type(' Three.');
