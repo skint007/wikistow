@@ -39,6 +39,7 @@ export function wordsFor(language: string): Words {
     menu: { ...en.menu, ...catalog.menu },
     context: { ...en.context, ...catalog.context },
     clip: { ...en.clip, ...catalog.clip },
+    accounts: { ...en.accounts, ...catalog.accounts },
   };
 }
 

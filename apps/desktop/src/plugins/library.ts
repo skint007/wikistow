@@ -20,8 +20,8 @@ const Approved = z
   .array(z.strictObject({ id: PluginId, hash: pluginRoutes.PluginHash, enabled: z.boolean() }))
   .max(500);
 
-/** A GET of `path` on the server, with the app's session. */
-export type Upstream = (path: string) => Promise<Response>;
+/** A GET of `path` on the server, with the account's session, given up as `signal` aborts. */
+export type Upstream = (path: string, signal: AbortSignal) => Promise<Response>;
 
 /** A problem the pages say beside the plugin in Settings, in place of the error behind it. */
 class NotInstalled extends Error {
@@ -34,7 +34,9 @@ class NotInstalled extends Error {
 
 /**
  * The library plugins the account approved, as copies on this computer
- * (ADR 0002), in `<data>/library-plugins/<id>/<hash>/`. The pages say
+ * (ADR 0002), in `<data>/library-plugins/<id>/<hash>/`, where `data` is
+ * the account's own folder, so matching one account's never deletes
+ * another's (#1883). The pages say
  * which are approved, since the approvals are encrypted; a copy is
  * downloaded through the app's session, from the library's own file route,
  * and kept only if every file hashes to the approved hash, so the server
@@ -48,9 +50,11 @@ export function libraryPlugins(data: string, upstream: Upstream) {
   /** What the last sync holds and serves. */
   let held: InstalledPlugin[] = [];
   let running: Promise<unknown> = Promise.resolve();
+  /** Signed out of: downloads are given up, and none starts. */
+  const ended = new AbortController();
 
   const get = async (path: string) => {
-    const response = await upstream(path);
+    const response = await upstream(path, ended.signal);
     if (response.ok) return response;
     await response.body?.cancel();
     throw new NotInstalled('not-downloaded');
@@ -124,6 +128,7 @@ export function libraryPlugins(data: string, upstream: Upstream) {
   }
 
   async function sync(input: unknown): Promise<LibraryCopies> {
+    ended.signal.throwIfAborted();
     const approved = Approved.parse(input);
     await prune(approved);
     // Listed once, only if something needs downloading, naming the approved
@@ -161,6 +166,18 @@ export function libraryPlugins(data: string, upstream: Upstream) {
     /** Match the copies here to `approved` (`LibraryApproval[]`), one sync at a time. */
     sync(approved: unknown): Promise<LibraryCopies> {
       const next = running.then(() => sync(approved));
+      running = next.catch(() => {});
+      return next;
+    },
+
+    /** Delete every copy for good, as the account is signed out of, giving up any being made. */
+    end(): Promise<void> {
+      ended.abort();
+      held = [];
+      const next = running.then(async () => {
+        await rm(staging, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
+      });
       running = next.catch(() => {});
       return next;
     },

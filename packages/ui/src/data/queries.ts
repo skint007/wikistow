@@ -199,7 +199,7 @@ export const movedQuery = (ctx: ClientContext, old: { spaceId: SpaceId; nodeId: 
 
 /**
  * What opening a page says of it; offline, worked out from its kept space
- * (`keptPageInfo`), and for a page made offline, from its change until it
+ * (`keptPageNow`), and for a page made offline, from its change until it
  * is made (`queuedPageInfo`).
  */
 export const pageQuery = (ctx: ClientContext, pageId: PageId) =>
@@ -218,7 +218,7 @@ export async function loadPageInfo(ctx: ClientContext, pageId: PageId) {
   return orKept(
     // With whether a discard left the draft as the publication, for the page to say (#945).
     () => pageOperations.loadPage(ctx, pageId, { restored: true }),
-    () => keptOperations.keptPageInfo(ctx, pageId),
+    () => keptOperations.keptPageNow(ctx, pageId),
   );
 }
 

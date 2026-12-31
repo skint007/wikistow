@@ -2,9 +2,11 @@
 // is bundled on its own as CommonJS and may only use `electron`.
 import {
   DESKTOP_CHANNELS,
+  SHOWN_LOOK,
   type ClipRequest,
   type DesktopBridge,
   type DesktopResult,
+  type ShownLook,
   type WindowState,
 } from '@wikistow/contracts/desktop-bridge';
 import { contextBridge, ipcRenderer } from 'electron';
@@ -19,6 +21,10 @@ const bridge: DesktopBridge = {
   server: () => call(DESKTOP_CHANNELS.server),
   signIn: (origin) => call(DESKTOP_CHANNELS.signIn, origin),
   cancelSignIn: () => call(DESKTOP_CHANNELS.cancelSignIn),
+  accounts: () => call(DESKTOP_CHANNELS.accounts),
+  openAccount: (slot, anyway) => call(DESKTOP_CHANNELS.openAccount, slot, anyway),
+  addAccount: (origin) => call(DESKTOP_CHANNELS.addAccount, origin),
+  removeAccount: (slot) => call(DESKTOP_CHANNELS.removeAccount, slot),
   signedOut: () => call(DESKTOP_CHANNELS.signedOut),
   signOutHere: () => call(DESKTOP_CHANNELS.signOutHere),
   secureStorage: () => call(DESKTOP_CHANNELS.secureStorage),
@@ -39,7 +45,6 @@ const bridge: DesktopBridge = {
   dropKeptItems: (folder, names) => call(DESKTOP_CHANNELS.dropKeptItems, folder, names),
   keptAccount: () => call(DESKTOP_CHANNELS.keptAccount),
   keepKeptAccount: (account) => call(DESKTOP_CHANNELS.keepKeptAccount, account),
-  clearKept: () => call(DESKTOP_CHANNELS.clearKept),
   plugins: () => call(DESKTOP_CHANNELS.plugins),
   pickPlugin: (kind) => call(DESKTOP_CHANNELS.pickPlugin, kind),
   approvePlugin: (token) => call(DESKTOP_CHANNELS.approvePlugin, token),
@@ -91,3 +96,17 @@ const bridge: DesktopBridge = {
 };
 
 contextBridge.exposeInMainWorld('wikistowDesktop', bridge);
+
+// Before the page's first script reads them: pages of an account new here, or
+// the sign-in page's, start as the last ones looked (`ShownLook`).
+try {
+  if (location.host === SHOWN_LOOK.signIn || localStorage.getItem(SHOWN_LOOK.theme) === null) {
+    const look = ipcRenderer.sendSync(SHOWN_LOOK.channel) as ShownLook | null;
+    for (const key of ['theme', 'language'] as const) {
+      const value = look?.[key];
+      if (value) localStorage.setItem(SHOWN_LOOK[key], value);
+    }
+  }
+} catch {
+  // They start in the computer's palette and language.
+}

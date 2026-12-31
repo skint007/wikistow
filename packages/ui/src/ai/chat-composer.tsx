@@ -185,6 +185,7 @@ export function ChatComposer({
       vaultStore.guardLock(
         async () => true,
         () => typed.current.trim() !== '',
+        { silent: true },
       ),
     [],
   );

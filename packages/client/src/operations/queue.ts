@@ -43,10 +43,11 @@ import {
   type Lost,
 } from '../kept-lost.ts';
 import { sealRecentAgain } from '../kept-recent.ts';
-import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
+import { sealSettingsAgain } from '../kept-settings.ts';
 import { UnreadCount } from '../kept-unread.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
+import { countQueued, QUEUED_CHANGE as ENTRY } from '../queued-names.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
 import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
@@ -410,7 +411,6 @@ const UPLOADED_MS = 60 * 60 * 1000;
 
 // Entries and their files share the queue's store. Names start with what
 // they are, so they can be counted before anyone unlocks.
-const ENTRY = 'e';
 const BLOB = 'b';
 // When each file no entry names was first seen so (`reclaim`).
 const LOOSE = 'l';
@@ -532,8 +532,7 @@ const LATER_MAX_MS = 24 * 60 * 60 * 1000;
  */
 export async function queuedChanges(store: Pick<KeptStore, 'queue'>): Promise<number> {
   const items = await listOrFail(store.queue);
-  return items.filter(({ name }) => name.startsWith(ENTRY) || name.startsWith(WAITING_SETTINGS))
-    .length;
+  return countQueued(items.map(({ name }) => name));
 }
 
 // The files an entry names: a draft's, and the one being sent.
@@ -1538,6 +1537,9 @@ export class OfflineQueue {
   #held: ((pageId: PageId) => Promise<boolean>) | undefined;
   // When each file held here was last uploaded from this session, by hash.
   readonly #uploaded = new Map<string, number>();
+  // The pages whose change waits for a file that can't be read here for now:
+  // as it is tried again, the files that went up lately don't go again (#1840).
+  readonly #unread = new Set<string>();
 
   constructor(store: KeptStore, sealer: KeptSealer, installationId: InstallationId) {
     this.#store = store;
@@ -3044,7 +3046,12 @@ export class OfflineQueue {
    * their page's draft that names them: staged uploads last a day on the
    * server. With `skipRecent`, not those this queue uploaded within the
    * hour (`UPLOADED_MS`), which the server still has, as for a save online
-   * just after its files were attached.
+   * just after its files were attached, or a send tried again while one of
+   * its files can't be read. A queue that can't be listed for
+   * now, or a file in it that can't be read, fails it (`QueueReadFailed`)
+   * once the others went up. The draft's own request goes all the same, as
+   * the server may have the file: only `missing-blob` says it is needed,
+   * and then the change waits, never stopped for a file that is here (#1840).
    */
   async upload(
     refs: readonly AttachmentRef[],
@@ -3055,13 +3062,29 @@ export class OfflineQueue {
     // that takes no `hash` may refuse one it has, and the draft's own
     // request, sent anyway, says whether it needs it (`missing-blob`).
     let refused: { error: unknown } | null = null;
-    for (const ref of await this.held(refs)) {
+    // Why a file wasn't read, thrown so too, where none was refused.
+    let unread: QueueReadFailed | null = null;
+    if (refs.length === 0) return;
+    const listed = new Set((await this.#listNow()).map((item) => item.name));
+    // Named before any goes up, as a lock meanwhile wipes the keys.
+    const files = refs
+      .map((ref) => ({ ref, name: this.#blobName(ref.blobHash) }))
+      .filter(({ name }) => listed.has(name));
+    for (const { ref, name } of files) {
       // From when it started, so one whose answer came late, as in a tab
       // suspended meanwhile, never counts as fresher than it is.
       const at = this.#uploaded.get(ref.blobHash);
       const since = at === undefined ? Infinity : Date.now() - at;
       if (skipRecent && since >= 0 && since < UPLOADED_MS) continue;
-      const blob = await this.blob(ref.blobHash);
+      let sealed: Uint8Array;
+      try {
+        sealed = await readListed(this.#store.queue, name);
+      } catch (error) {
+        unread ??= new QueueReadFailed({ cause: error });
+        continue;
+      }
+      // Damaged for good: the draft's own request says whether the server has it.
+      const blob = this.#sealer.open(name, sealed);
       if (!blob) continue;
       const started = Date.now();
       try {
@@ -3079,6 +3102,7 @@ export class OfflineQueue {
       if (Date.now() - at >= UPLOADED_MS) this.#uploaded.delete(blobHash);
     }
     if (refused) throw refused.error;
+    if (unread) throw unread;
   }
 
   /**
@@ -3467,6 +3491,8 @@ export class OfflineQueue {
   ): Promise<Exclude<SendOutcome, 'busy'>> {
     // Pages held back in this run: their draft entries, and what waits behind them.
     const holding = new Set<string>();
+    // Whether one waits for a file here that can't be read for now, so the send is tried again.
+    let unread = false;
     // By folder, what was typed in it since its delete, which goes first (`#sendDelete`).
     const before = new Map<string, Set<string>>();
     // Each round sends one request, and every one either removes an entry,
@@ -3534,7 +3560,7 @@ export class OfflineQueue {
         next = entry;
         break;
       }
-      if (!next) return 'sent';
+      if (!next) return unread ? 'offline' : 'sent';
       // What was typed in a folder since its delete goes before that delete,
       // which keeps its place before all else, as that may go by the tree
       // without the folder. A delete in it goes by its own turn.
@@ -3560,7 +3586,7 @@ export class OfflineQueue {
         ...holding,
         ...all.flatMap(({ kind, id }) => (kind === 'page' && first?.has(id) ? [id] : [])),
       ]);
-      let sent: Sent | 'held' | { first: ReadonlySet<string> };
+      let sent: Sent | 'held' | 'unread' | { first: ReadonlySet<string> };
       try {
         sent =
           next.kind === 'delete'
@@ -3576,9 +3602,12 @@ export class OfflineQueue {
       }
       // The server's limit: what is left goes once it has passed (#1111).
       if (typeof sent === 'object') return sent;
-      if (sent === 'held') holding.add(next.id);
+      if (sent === 'held' || sent === 'unread') holding.add(next.id);
+      if (sent === 'unread') this.#unread.add(next.id);
+      else this.#unread.delete(next.id);
+      unread ||= sent === 'unread';
     }
-    return 'sent';
+    return unread ? 'offline' : 'sent';
   }
 
   #sendOne(
@@ -3587,7 +3616,7 @@ export class OfflineQueue {
     entries: readonly QueueEntry[],
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<Sent | 'held'> {
+  ): Promise<Sent | 'held' | 'unread'> {
     switch (entry.kind) {
       case 'folder':
         return this.#sendFolder(ctx, entry, entries);
@@ -3932,7 +3961,7 @@ export class OfflineQueue {
     entry: QueuedPublish,
     entries: readonly QueueEntry[],
     read: ReadWikilinks | undefined,
-  ): Promise<Sent> {
+  ): Promise<Sent | 'unread'> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
     const change = entries.find(
       (other): other is QueuedPage => other.kind === 'page' && other.id === entry.id,
@@ -4095,7 +4124,7 @@ export class OfflineQueue {
     draft: NonNullable<QueuedPublish['draft']>,
     change: QueuedPage & { basedOn: RevisionId },
     read: ReadWikilinks | undefined,
-  ): Promise<Sent> {
+  ): Promise<Sent | 'unread'> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
     // The region the page was made in, for files of a page made offline
     // (#1133). Read with the change, in turn with any discard of it: one
@@ -4152,11 +4181,13 @@ export class OfflineQueue {
       // As for a page's change (`#sendPage`): files refused for good don't
       // stop its request, whose answer says whether it landed.
       try {
-        await this.upload(draft.payload.attachments, (blob) =>
-          uploadBlob(ctx, page, 'draft', blob),
+        await this.upload(
+          draft.payload.attachments,
+          (blob) => uploadBlob(ctx, page, 'draft', blob),
+          { skipRecent: this.#unread.has(entry.id) },
         );
       } catch (error) {
-        if (!failureOf(error)) throw error;
+        if (!goesWithout(error)) throw error;
         refusedFiles = error;
       }
       // Its files up, maybe after a while: sent only if still this try, of
@@ -4218,7 +4249,8 @@ export class OfflineQueue {
             // signed out: its try goes, so a dismissal never hands it to the
             // change as one that may have, as for a page's change (#1122).
             if (!unsure) await this.#unrecordPublish(entry, revisionId);
-            return 'offline';
+            // Its file is here, not to be read for now: it waits alone.
+            return missing ? 'unread' : 'offline';
           }
           // Refused for now (429, 5xx) while it may have landed (`unsure`):
           // it waits as one whose answer was lost does, its ID kept, and goes
@@ -4423,7 +4455,7 @@ export class OfflineQueue {
     picked: QueuedPage,
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<Sent | 'held'> {
+  ): Promise<Sent | 'held' | 'unread'> {
     const page = { spaceId: picked.spaceId, pageId: picked.id };
     const recorded = await this.#record(picked, held);
     if (recorded === 'held') return 'held';
@@ -4499,11 +4531,13 @@ export class OfflineQueue {
           const still = async () =>
             (await this.#sendTurn(() => this.#page(entry.id)))?.sending?.revisionId ===
             attempt.revisionId;
-          await this.upload(attempt.payload.attachments, (blob) =>
-            uploadBlob(this.#waitingOut(ctx, still), page, 'draft', blob),
+          await this.upload(
+            attempt.payload.attachments,
+            (blob) => uploadBlob(this.#waitingOut(ctx, still), page, 'draft', blob),
+            { skipRecent: this.#unread.has(entry.id) },
           );
         } catch (error) {
-          if (!failureOf(error)) throw error;
+          if (!goesWithout(error)) throw error;
           refusedFiles = error;
         }
         // Waited out the rate limit, maybe long: sent only if still this
@@ -4552,6 +4586,11 @@ export class OfflineQueue {
         }
         // Not landed, and its files can't go: stopped for them, as refused.
         if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
+          // Or its file is here, not to be read for now: it waits alone (#1840).
+          if (refusedFiles instanceof QueueReadFailed) {
+            await this.#unrecord(entry, attempt.revisionId);
+            return 'unread';
+          }
           return this.#stop(entry, failureOf(refusedFiles) ?? refused(error), own);
         }
         // A conflict met before its request was answered, as when draft
@@ -4946,6 +4985,11 @@ function failureOf(error: unknown): QueueFailure | null {
   if (code === 'not-found' || code === 'forbidden') return { kind: 'gone' };
   return { kind: 'refused', message: error instanceof Error ? error.message : String(error) };
 }
+
+// Whether a draft's own request goes though its files didn't all go up: those
+// refused for good, or not to be read here for now, which the server may have.
+const goesWithout = (error: unknown): boolean =>
+  error instanceof QueueReadFailed || failureOf(error) !== null;
 
 /**
  * Whether a draft of a page the server has, tried under a recorded ID, may

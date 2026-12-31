@@ -342,7 +342,7 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
                     region: OWNER_REGION,
                     payload: drafts.get(theirs.revisionId)!.payload,
                     links: pageMerge.linksChosen(base, drafts.get(theirs.revisionId)!.payload),
-                    window: true,
+                    window: base,
                   };
             merge = pageMerge.mergePayloads(base, yours, over.payload);
           } else {
@@ -1180,13 +1180,208 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
     expect(d.state.entry?.picks).toEqual({ twin: twin2 });
   });
 
-  // In any order, the last pick made is the one sent. Seeds up to 100: #108
-  // finds the merge that takes an entry the other side only carried on (#1852).
+  it('gives way, picked and saved here, to the page another window picked since, once that lands (#1858)', async () => {
+    const { d, a } = await picked();
+    const b = d.window();
+    b.session.chooseLink('twin', twin3);
+    await b.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(a.session.snapshot().links.get('twin')).toBe(twin3);
+    a.type(add('From A.'));
+    await a.save();
+    expect(d.twin()).toBe(twin3);
+  });
+
+  for (const lands of [false, true]) {
+    it(`gives way in a merge, picked and saved here before, to one picked since, which ${lands ? 'landed' : 'waits here'} (#1858)`, async () => {
+      const { d, a } = await picked();
+      const b = d.window();
+      b.session.chooseLink('twin', twin3);
+      await b.save();
+      a.type(add('From A.'));
+      if (lands) {
+        d.state.online = true;
+        d.send();
+        await turns();
+      }
+      await a.save();
+      expect(a.status()).toBe('conflict');
+      await a.mergeNow();
+      d.state.online = true;
+      d.send();
+      await turns();
+      expect(d.text()).toBe('See [[Twin]].\n\nFrom A.');
+      expect(d.twin()).toBe(twin3);
+    });
+  }
+
+  it('stays in a second merge, picked back since the first to the page the link opened before (#1858)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin2);
+    await b.save();
+    d.state.online = false;
+    c.type(add('From C.'));
+    await c.save();
+    b.type(add('From B.'));
+    await b.save();
+    const save = await b.merge();
+    // While B's merge is open, C's change is refused, and C merges with what B saved.
+    d.state.online = true;
+    d.send();
+    d.state.online = false;
+    await c.load();
+    await c.mergeNow();
+    await save();
+    expect(b.status()).toBe('conflict');
+    b.session.chooseLink('twin', twin1);
+    await b.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From B.');
+    expect(d.text()).toContain('From C.');
+    expect(d.twin()).toBe(twin1);
+  });
+
+  it('stays in a merge, picked and saved here on the draft before the one another window’s landed as (#1858)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    b.session.chooseLink('twin', twin2);
+    await b.save();
+    // It lands, and this window, which hasn't heard, picks another page offline.
+    const hear = a.deaf();
+    d.state.online = true;
+    d.send();
+    d.state.online = false;
+    a.session.chooseLink('twin', twin3);
+    a.type(add('From A.'));
+    await a.save();
+    expect(d.state.entry?.picks).toEqual({ twin: twin3 });
+    hear();
+    await turns();
+    expect(a.status()).toBe('conflict');
+    await a.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From A.');
+    expect(d.twin()).toBe(twin3);
+  });
+
+  it('stays in a merge where it is saved, and the other window only carried the old page on (#1852)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin2);
+    await b.save();
+    expect(d.twin()).toBe(twin2);
+    d.state.online = false;
+    c.type(add('From C.'));
+    await c.save();
+    b.type(add('From B.'));
+    await b.save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From B.');
+    expect(d.text()).toContain('From C.');
+    expect(d.twin()).toBe(twin2);
+  });
+
+  it('gives way in a second merge to a page picked in the other window since the first (#1852)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin2);
+    await b.save();
+    d.state.online = false;
+    c.type(add('From C.'));
+    await c.save();
+    b.type(add('From B.'));
+    await b.save();
+    const save = await b.merge();
+    // C's change is refused, C merges, and picks another page, all while B's merge is open.
+    d.state.online = true;
+    d.send();
+    await c.load();
+    await c.mergeNow();
+    expect(c.session.snapshot().links.get('twin')).toBe(twin2);
+    d.state.online = false;
+    c.session.chooseLink('twin', twin3);
+    await c.save();
+    await save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From B.');
+    expect(d.twin()).toBe(twin3);
+  });
+
+  for (const again of [false, true]) {
+    it(`never goes back in a merge to the page before both picks, ${again ? 'picked again' : 'as saved'} here (#1852)`, async () => {
+      const d = device('See [[Twin]].', { twin: twin1 });
+      const [b, c] = [d.window(), d.window()];
+      d.state.online = false;
+      c.session.chooseLink('twin', twin3);
+      await c.save();
+      d.state.online = true;
+      // It lands, which C can't open yet: its table stays behind, the pick beside it.
+      c.offline();
+      d.send();
+      await turns();
+      expect(b.session.snapshot().links.get('twin')).toBe(twin3);
+      b.session.chooseLink('twin', twin2);
+      await b.save();
+      d.state.online = false;
+      c.type(add('From C.'));
+      await c.save();
+      b.type(add('From B.'));
+      if (again) b.session.chooseLink('twin', twin3);
+      await b.save();
+      await b.mergeNow();
+      d.state.online = true;
+      d.send();
+      await turns();
+      expect(d.text()).toContain('From C.');
+      expect(d.twin()).toBe(again ? twin3 : twin2);
+    });
+  }
+
+  it('gives way in a merge to a page a landing chose by itself, which its own table is behind (#1852)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const a = d.window();
+    d.state.online = false;
+    a.type(add('From A.'));
+    await a.save();
+    // As it lands, the only page of that title now is another, which its table says.
+    d.record();
+    d.state.entry!.picks = { twin: twin2 };
+    d.answer();
+    await turns();
+    d.state.online = true;
+    d.elsewhere(`${d.text()}\n\nFrom elsewhere.`, twin2);
+    a.type(add('More from A.'));
+    await a.load();
+    expect(a.status()).toBe('conflict');
+    await a.mergeNow();
+    expect(d.text()).toContain('From elsewhere.');
+    expect(d.text()).toContain('More from A.');
+    expect(d.twin()).toBe(twin2);
+  });
+
+  // In any order, the last pick made is the one sent. Seed 108 finds the
+  // merge that takes an entry the other side only carried on (#1852).
   for (const twin of [undefined, twin1]) {
     for (const picker of ['b', 'c'] as const) {
       const saved = twin ? 'opened another page' : 'opened none';
       it(`is the last one made in window ${picker}, in random orders, where the link ${saved}`, async () => {
-        for (let seed = 1; seed <= 100; seed++) {
+        for (let seed = 1; seed <= 120; seed++) {
           let random = seed;
           const pick = (below: number) => {
             random = (random * 48271) % 2147483647;

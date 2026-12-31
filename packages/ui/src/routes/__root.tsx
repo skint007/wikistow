@@ -1,5 +1,6 @@
 import { createRootRouteWithContext, Link, Outlet } from '@tanstack/react-router';
 import { AuthCard } from '@/components/layout/auth-card';
+import { AccountDialogs } from '../account/accounts-here';
 import { ClipReceiver } from '../clip/clip-receiver';
 import { useT } from '../i18n';
 import type { RouterContext } from '../router';
@@ -27,6 +28,7 @@ function Root() {
     <>
       <ClipReceiver />
       <Outlet />
+      <AccountDialogs />
     </>
   );
 }

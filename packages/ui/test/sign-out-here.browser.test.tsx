@@ -22,6 +22,7 @@ const bridge = vi.hoisted(() => {
   window.wikistowDesktop = given as never;
   return given;
 });
+const { keptFor } = await import('../src/data/kept-store.ts');
 const { useSignOut } = await import('../src/shell/rail.tsx');
 const { vaultStore } = await import('../src/vault/store.ts');
 
@@ -42,7 +43,6 @@ async function mount() {
   Object.assign(bridge, {
     secureStorage: async () => true,
     keptAccount: async () => ({ id: 'sam', name: 'Sam' }),
-    clearKept: async () => held.clear(),
     keptItems: (folder: Folder) => folders[folder].list(),
     keptItem: (folder: Folder, name: string) => folders[folder].read(name),
     keepItem: (folder: Folder, name: string, sealed: Uint8Array) =>
@@ -121,4 +121,14 @@ it('asks rather than wait for a server that never answers a save', async () => {
   await vi.waitFor(() => expect(container.textContent).toContain('Signed out'));
   expect(confirm.mock.calls).toEqual([[expect.stringContaining('couldn’t be saved in time')]]);
   expect(signedOut).toHaveBeenCalledOnce();
+});
+
+it('never deletes what is another account’s, nor notes it as this one’s', async () => {
+  const { held } = await mount();
+  await held.queue.write('eSams', new Uint8Array([1]));
+  const noted = vi.fn(async () => {});
+  Object.assign(bridge, { keepKeptAccount: noted });
+  await keptFor({ id: 'kim', name: 'Kim' });
+  expect(await held.queue.read('eSams')).not.toBeNull();
+  expect(noted).not.toHaveBeenCalled();
 });

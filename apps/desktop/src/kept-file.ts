@@ -107,6 +107,16 @@ export function keptJson<T>(path: string, schema: z.ZodType<T>, { mode = PRIVATE
     /** What was kept, or null if nothing was, or it can't be read or isn't what `schema` takes. */
     read: (): Promise<T | null> =>
       steps.after(async () => parsed(schema, await readFile(path, 'utf8').catch(() => null))),
+    /**
+     * What was kept, and whether there is a file at all, so one that isn't
+     * what `schema` takes is told from none. One that can't be read for now
+     * fails, so its reader can leave it be.
+     */
+    look: (): Promise<{ there: boolean; value: T | null }> =>
+      steps.after(async () => {
+        const text = await readFile(path, 'utf8').catch(missingAsNull);
+        return { there: text !== null, value: parsed(schema, text) };
+      }),
     write: (value: T): Promise<void> =>
       steps.run(() => writeWhole(path, JSON.stringify(value), { mode })),
     /** The file, and any half-written copy beside it. */

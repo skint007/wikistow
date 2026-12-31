@@ -20,6 +20,7 @@ export type Scenario = {
   app: AppState;
   offline?: boolean;
   protocols?: { min: number; max: number };
+  account?: { name: string; server: string };
   /**
    * The states `open` passes through, the last kept; `hold` waits for a file
    * the test writes. While it's `starting`, only the helper that sent `open`
@@ -71,6 +72,7 @@ async function answer(message: { v: number; id: string; type: string; [key: stri
             type: 'status',
             app,
             offline: scenario.offline ?? false,
+            ...(scenario.account && { account: scenario.account }),
             appVersion: '0.0.0',
             protocols: scenario.protocols ?? { min: PROTOCOL, max: PROTOCOL },
           },

@@ -132,9 +132,8 @@ export function useDraftSession({
       vaultStore.guardLock(
         async (ask) => {
           if (session.isUploading() && !ask(said('draft.lockUploading'))) return false;
-          await session.flushSaves();
           // In a live session, what can't be saved now is kept on this device, put back on the next join.
-          if (session.hasUnsaved()) await session.keepOnDevice();
+          await session.saveOrKeep();
           return !session.hasUnsaved() || ask(said('draft.lockUnsaved'));
         },
         () => session.hasUnsaved() || session.isBusy(),

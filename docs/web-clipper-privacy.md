@@ -14,7 +14,7 @@ When you clip, it sends the app:
 
 The desktop app encrypts the clip and saves it, as a draft, on the WikiStow server you signed in to, which is yours or your organization's. The app downloads the clip's images itself, from the sites they're on, without your cookies.
 
-To show you where a clip can go, the extension asks the app for folders matching what you type, and the five folders clips went to last. It asks the app how it is (closed, starting, locked, signed out, ready, offline) when you open the popup, every few seconds while the popup is open and the app is starting, locked or signed out, and before each clip, saying the extension's version and which kind of browser it's in. When you choose **Open WikiStow**, it asks the app to open or come forward, and when you choose **Open in WikiStow**, to show the draft it just saved.
+To show you where a clip can go, the extension asks the app for folders matching what you type, and the five folders clips went to last. It asks the app how it is (closed, starting, locked, signed out, ready, offline) when you open the popup, every few seconds while the popup is open and the app is starting, locked or signed out, and before each clip, saying the extension's version and which kind of browser it's in. Where the app has several accounts, it answers with the name and server of the one in use, which the popup shows and the extension doesn't keep. When you choose **Open WikiStow**, it asks the app to open or come forward, and when you choose **Open in WikiStow**, to show the draft it just saved.
 
 ## What it reads
 

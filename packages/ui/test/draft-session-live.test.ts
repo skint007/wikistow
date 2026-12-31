@@ -368,6 +368,9 @@ function session(
   const letGo: string[] = [];
   const marked: { version: number; putIn: KeptLive['putIn'] }[] = [];
   let held = 0;
+  // The app's connection, as the draft session hears of it (`whenOffline`).
+  let lost = false;
+  const losing = new Set<() => void>();
   let joinable = true;
   let saving: Promise<void> | null = null;
   // Keeps wait for this; one sent while another waits is recorded (`keptTogether`).
@@ -514,6 +517,12 @@ function session(
       },
       head: async () => ({ revisionId: R0, payload: shared, region: OWNER_REGION }),
       descends: async () => true,
+      online: () => !lost,
+      whenOffline(run) {
+        if (lost) run();
+        losing.add(run);
+        return () => void losing.delete(run);
+      },
       claim: async () => (claimed ? null : () => {}),
       async join(opening, caughtUp) {
         openings.push(opening);
@@ -558,6 +567,13 @@ function session(
     held: () => held,
     noJoining: () => (joinable = false),
     offline: () => (offline = true),
+    /** No request gets an answer from here on. */
+    loseConnection: () => {
+      lost = true;
+      for (const run of losing) run();
+    },
+    /** How many wait to hear of the connection being lost. */
+    awaitingLoss: () => losing.size,
     /** The save that went into this device's queue, if one waits there. */
     queued: () => queued,
     /**
@@ -2135,6 +2151,125 @@ describe('putting typing back from a live session', () => {
     draft.close();
     await pass(10);
     expect(kept.at(-1)?.payload.markdown).toBe('A, typed more');
+  });
+});
+
+describe('saving before a lock, in a live session (#1896)', () => {
+  /** In a session, with text typed that its save never gets an answer for, until `giveUp`. */
+  async function typed(text = 'A, typed') {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    const live = s.joins[0];
+    if (!live) throw new Error('not joined');
+    live.outside = page('A');
+    const answer = Promise.withResolvers<void>();
+    live.savingNow = answer.promise;
+    s.type(text);
+    let done = false;
+    const lock = () =>
+      s.draft.saveOrKeep().then(() => {
+        done = true;
+      });
+    return { ...s, live, lock, done: () => done, giveUp: answer.resolve };
+  }
+
+  it('keeps what is typed at once while offline, and stays in the session', async () => {
+    const s = await typed();
+    s.loseConnection();
+    void s.lock();
+    await pass(0);
+    expect(s.done()).toBe(true);
+    expect(s.kept.map((each) => each.payload.markdown)).toEqual(['A, typed']);
+    // Nothing holds the lock, or the window as it leaves for another account.
+    expect([s.draft.hasUnsaved(), s.draft.isBusy()]).toEqual([false, false]);
+    expect([s.draft.participant === null, s.live.left, s.live.closed]).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    // What is kept is neither saved from outside the session nor withdrawn.
+    expect([s.saves, s.withdrawn, s.awaitingLoss()]).toEqual([[], [], 0]);
+  });
+
+  it('goes on in the session where the lock was refused, and lets what it kept go once saved', async () => {
+    const s = await typed();
+    s.loseConnection();
+    void s.lock();
+    await pass(0);
+    expect([s.done(), s.withdrawn]).toEqual([true, []]);
+    // Another guard kept the vault open, and the server answers again.
+    s.type('A, typed more');
+    expect(s.draft.hasUnsaved()).toBe(true);
+    s.live.set({ saved: true });
+    await pass(0);
+    expect([s.draft.hasUnsaved(), s.withdrawn, s.saves]).toEqual([false, [41], []]);
+  });
+
+  it('waits for the save while online, and keeps what is typed once the connection is lost', async () => {
+    const s = await typed();
+    void s.lock();
+    await pass(0);
+    expect([s.done(), s.kept.length]).toEqual([false, 0]);
+    s.loseConnection();
+    await pass(0);
+    expect([s.done(), s.kept.length]).toEqual([true, 1]);
+  });
+
+  it('keeps what is typed while it is being kept too', async () => {
+    const s = await typed();
+    s.loseConnection();
+    const release = s.holdKeeps();
+    void s.lock();
+    await pass(0);
+    s.type('A, typed more');
+    release();
+    await pass(0);
+    expect(s.done()).toBe(true);
+    expect(s.kept.map((each) => each.payload.markdown)).toEqual(['A, typed', 'A, typed more']);
+    expect(s.draft.hasUnsaved()).toBe(false);
+  });
+
+  it('keeps it again where someone else’s change came as it was being kept, online', async () => {
+    const s = await typed();
+    const release = s.holdKeeps();
+    void s.lock();
+    // The save was refused, as one too large is.
+    s.giveUp();
+    await pass(0);
+    s.live.theirs('A, typed, and theirs');
+    release();
+    await pass(0);
+    expect(s.done()).toBe(true);
+    expect(s.kept.map((each) => each.payload.markdown)).toEqual([
+      'A, typed',
+      'A, typed, and theirs',
+    ]);
+    expect(s.draft.hasUnsaved()).toBe(false);
+  });
+
+  it('never counts text typed while it was being kept as kept', async () => {
+    const s = await typed();
+    const release = s.holdKeeps();
+    const keeping = s.draft.keepOnDevice();
+    await pass(0);
+    s.type('A, typed more');
+    release();
+    await keeping;
+    expect([s.draft.hasUnsaved(), s.draft.isBusy()]).toEqual([true, true]);
+  });
+
+  it('waits for the session where the device can’t keep it, still unsaved then', async () => {
+    const s = await typed();
+    s.ports.keep = async () => {
+      throw new Error('disk full');
+    };
+    s.loseConnection();
+    void s.lock();
+    await pass(0);
+    expect([s.done(), s.draft.hasUnsaved()]).toEqual([false, true]);
+    s.giveUp();
+    await pass(0);
+    expect([s.done(), s.draft.hasUnsaved(), s.draft.isBusy()]).toEqual([true, true, true]);
   });
 });
 

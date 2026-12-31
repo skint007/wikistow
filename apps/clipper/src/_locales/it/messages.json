@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "Cartella"
   },
+  "savesTo": {
+    "message": "Salva nell’account di $NAME$ su $SERVER$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "Trova una cartella"
   },

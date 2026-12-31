@@ -321,6 +321,32 @@ export const WINDOW_ACTIONS = [
 ] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
+/** An account in the desktop app, as a list of them says it (#1883). */
+export type DesktopAccount = {
+  /** Its name in the app, for `openAccount` and `removeAccount`. */
+  slot: string;
+  /** Whether these pages are its own. */
+  open: boolean;
+  /**
+   * `signed-out` by its server, or as nothing kept its session, with what
+   * it keeps still here for its next sign-in; `unread` where the app can't
+   * read what it keeps for now.
+   */
+  state: 'signed-in' | 'signed-out' | 'unread';
+  server: string | null;
+  name: string | null;
+  email: string | null;
+  /** How many changes made in it wait to be sent, which happens while it is open; null where they can't be counted. */
+  notSent: number | null;
+};
+
+/**
+ * What came of `openAccount`, for the pages that still show: `held`, as
+ * something typed in them isn't saved; `unread`, as the account can't be
+ * read for now, or is gone. `opened` is seldom heard, as other pages show.
+ */
+export type AccountOpening = 'opened' | 'held' | 'unread';
+
 /**
  * What the desktop app's preload script gives its pages, as
  * `window.wikistowDesktop`. The browser has none. Every call crosses into the
@@ -328,7 +354,7 @@ export type WindowAction = (typeof WINDOW_ACTIONS)[number];
  * never crosses: the main process adds it to the pages' API requests.
  */
 export type DesktopBridge = {
-  /** The server this app signs in to, once one was chosen. */
+  /** The server of the account these pages are; on the sign-in page, the one last signed out of. */
   server(): Promise<string | null>;
   /**
    * Sign in through the system browser to the server at `origin` (`https:`,
@@ -338,6 +364,25 @@ export type DesktopBridge = {
   signIn(origin: string): Promise<void>;
   /** Stop waiting for the browser; a link that comes back later is ignored. */
   cancelSignIn(): Promise<void>;
+  /** Every account in the app, these pages' own among them, in the order they were added. */
+  accounts(): Promise<DesktopAccount[]>;
+  /**
+   * Show another account's pages in place of these. The pages save and ask
+   * first, as for a lock; one with something typed since stays, unless
+   * `anyway`, as its person chose to lose it.
+   */
+  openAccount(slot: string, anyway: boolean): Promise<AccountOpening>;
+  /**
+   * Sign in through the system browser, as `signIn`, to one more account,
+   * with these pages left as they are. Answers with the account signed in
+   * to, which may be one already here, given its new session.
+   */
+  addAccount(origin: string): Promise<DesktopAccount>;
+  /**
+   * Delete everything an account keeps on this computer, and end its
+   * session. False if some of it wouldn't go yet, which the next start finishes.
+   */
+  removeAccount(slot: string): Promise<boolean>;
   /** Tell the app its person signed out, once the server ended the session. It forgets the unlock too. */
   signedOut(): Promise<void>;
   /**
@@ -363,7 +408,7 @@ export type DesktopBridge = {
   /**
    * The search index kept from an earlier launch, as the pages sealed it
    * (`sealKept`), or null. Kept only with a trusted secret store, and
-   * deleted at sign-out and at a new sign-in.
+   * deleted at sign-out.
    */
   searchIndex(): Promise<Uint8Array | null>;
   /** Keep this sealed search index, in place of the one kept. */
@@ -403,8 +448,6 @@ export type DesktopBridge = {
   /** The account the kept items belong to, or null. */
   keptAccount(): Promise<KeptAccount | null>;
   keepKeptAccount(account: KeptAccount): Promise<void>;
-  /** Delete everything kept for offline: every folder and the account. */
-  clearKept(): Promise<void>;
   /** The plugins on this computer, and whether safe mode is on. */
   plugins(): Promise<PluginsState>;
   /**
@@ -527,6 +570,10 @@ export const DESKTOP_CHANNELS = {
   server: 'wikistow:server',
   signIn: 'wikistow:sign-in',
   cancelSignIn: 'wikistow:cancel-sign-in',
+  accounts: 'wikistow:accounts',
+  openAccount: 'wikistow:open-account',
+  addAccount: 'wikistow:add-account',
+  removeAccount: 'wikistow:remove-account',
   signedOut: 'wikistow:signed-out',
   signOutHere: 'wikistow:sign-out-here',
   secureStorage: 'wikistow:secure-storage',
@@ -547,7 +594,6 @@ export const DESKTOP_CHANNELS = {
   dropKeptItems: 'wikistow:drop-kept-items',
   keptAccount: 'wikistow:kept-account',
   keepKeptAccount: 'wikistow:keep-kept-account',
-  clearKept: 'wikistow:clear-kept',
   plugins: 'wikistow:plugins',
   pickPlugin: 'wikistow:pick-plugin',
   approvePlugin: 'wikistow:approve-plugin',
@@ -582,6 +628,21 @@ export const DESKTOP_CHANNELS = {
   clipFolders: 'wikistow:clip-folders',
   clipImage: 'wikistow:clip-image',
 } as const satisfies Record<keyof DesktopBridge, string>;
+
+/**
+ * The palette and language the last account's pages showed, as their storage
+ * kept them, which the preload asks main for as an account's pages, or the
+ * sign-in page, first load: each has storage of its own (#1883), and would
+ * start in the computer's. The account's own choices win once they are read.
+ */
+export type ShownLook = { theme: string | null; language: string | null };
+export const SHOWN_LOOK = {
+  channel: 'wikistow:shown-look',
+  theme: 'wikistow.theme',
+  language: 'wikistow.language',
+  /** Where the sign-in page's are, which takes the look of whatever showed last. */
+  signIn: 'sign-in',
+} as const;
 
 /** What a channel answers: the value, or the message for a failure. */
 export type DesktopResult<T> = { ok: true; value: T } | { ok: false; message: string };

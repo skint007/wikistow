@@ -42,14 +42,18 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
 import { editorPageFor } from '../editor-page';
+import { useAskToDrop } from './ask-to-drop';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
 import { coverMark, picks } from '../held-picks';
 import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
+import { pageScripts } from '../page-scripts';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
+import { runInPage } from '../../modules/wikistow-page';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
+import { settleEditor } from '../settle-editor';
 import { beingKept, editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, useShownLanguage } from '../words';
@@ -497,6 +501,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // read at a time, and all of them together within its limit.
   const images = useRef({ taken: 0, reading: 0, closed: false, waiting: [] as (() => void)[] });
   const view = useRef<ComponentRef<typeof WebView>>(null);
+  const [scripts] = useState(() =>
+    pageScripts(runInPage, (script) => view.current?.injectJavaScript(script)),
+  );
   // When the draft was asked for (`tick`), against what the server takes away since.
   const openedAt = useRef(0);
   const loads = useRef(0);
@@ -740,6 +747,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const renderer = useRef(0);
   const redraw = () => {
     renderer.current += 1;
+    scripts.gone();
     // A plugin's change the page that went never answered: not taken.
     for (const took of revisions.current.values()) took(false);
     revisions.current.clear();
@@ -759,10 +767,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     setMerging(null);
     setDrawn((count) => count + 1);
   };
-  const post = useCallback((message: unknown) => {
-    const text = JSON.stringify(JSON.stringify(message));
-    view.current?.injectJavaScript(`window.wikistowReceive(${text}); true;`);
-  }, []);
+  const post = useCallback(
+    (message: unknown) => {
+      const text = JSON.stringify(JSON.stringify(message));
+      scripts.run(`window.wikistowReceive(${text}); true;`);
+    },
+    [scripts],
+  );
   // Its diagrams, query tables and references to other pages (`useEditorParts`).
   const [openedIn, setOpenedIn] = useState(-1);
   // Its plugins (#1270): a handle's read gets the draft with what was typed
@@ -852,9 +863,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // All of what it holds: the text, the title as typed, and what was typed in an open merge.
   const readAll = useCallback(
     // `settled`: work under way goes in first, as for a plugin's change
-    // (#1270); `pastes`, only a long paste still being checked, as recovery
-    // (#1395), Lock and Sign out read it, not files being added, which may
-    // take minutes.
+    // (#1270); `pastes`, only a long paste still being checked, as every
+    // save of all it holds reads it (`settleEditor`), and recovery (#1395),
+    // not files being added, which may take minutes.
     (settled: boolean | 'pastes' = false) =>
       new Promise<Said | null>((resolve) => {
         if (!readied.current) return resolve(null);
@@ -866,10 +877,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         }, READ_MS);
       }),
     [post],
-  );
-  const readText = useCallback(
-    async (settled: boolean | 'pastes' = false) => (await readAll(settled))?.markdown ?? null,
-    [readAll],
   );
   // What the editor's page said of a plugin's change (`revise`), by its number.
   const revisions = useRef(new Map<number, (ok: boolean) => void>());
@@ -909,27 +916,26 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     }
     return stalled;
   }, []);
-  /**
-   * Save what the editor holds now. False if it didn't say, once open:
-   * what it holds may not be saved, whatever the session says.
-   */
+  /** Save what the editor holds now, a long paste still being checked too (`settleEditor`). */
   const settle = useCallback(
-    async (hurry = false, settled: boolean | 'pastes' = false): Promise<boolean> => {
+    async (how?: Parameters<typeof settleEditor>[1]): Promise<boolean> => {
       const editing = session.current;
       if (!editing) return true;
-      // Files being added first: their links then go in before the text is read.
-      // Lock and Sign out (`hurry`) don't wait for them, which may take minutes:
-      // files still being added count as unsaved, and the person is asked.
-      const stalled = await filesIn(hurry);
-      // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
-      post({ type: 'hold', on: true });
-      const text = await readText(settled);
-      lastRead.current = text;
-      if (text !== null) editing.edit(text);
-      await editing.flush();
-      return !stalled && (text !== null || !readied.current);
+      return settleEditor(
+        {
+          filesIn,
+          // `resume` lets go.
+          hold: () => post({ type: 'hold', on: true }),
+          read: async (work) =>
+            (lastRead.current = (await readAll(work === 'all' ? true : work))?.markdown ?? null),
+          open: () => readied.current,
+          edit: (text) => editing.edit(text),
+          flush: () => editing.flush(),
+        },
+        how,
+      );
     },
-    [readText, post, filesIn],
+    [readAll, post, filesIn],
   );
   // Not once its text is being kept to copy (`rescueEdits`): what was typed
   // after that read would go with the editor.
@@ -961,7 +967,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const editing = session.current;
       if (!editing || editing.closed) throw closed();
       try {
-        const spoke = await settle(false, true);
+        const spoke = await settle({ work: 'all' });
         if (editing.closed || session.current !== editing) throw closed();
         if (mergePhase.current) throw changedSince();
         if (!spoke || !editing.done) throw notSaved(editing);
@@ -1072,9 +1078,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       editorOpened(
         (registered.current = {
           settle: async () => {
-            // A long paste still being checked goes in first: the text read
-            // without it would count as saved, and the paste would be lost.
-            answered.current = await settle(true, 'pastes');
+            answered.current = await settle({ hurry: true });
           },
           // A merge open is the person's choices, not saved anywhere yet.
           unsaved: () =>
@@ -1115,25 +1119,29 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // Taken away, it stays until what it held is copied or discarded
   // (`released`, then `free`), as the recovery asks.
   const guarding = prepared?.kind === 'draft' && !free;
+  // One at a time: Back pressed again while it saves or asks asks nothing more.
+  const leavingNow = useRef(false);
+  const askToDrop = useAskToDrop();
   usePreventRemove(guarding, ({ data }) => {
-    if (withdrawn) return;
-    void settle().then((spoke) => {
+    if (withdrawn || leavingNow.current) return;
+    leavingNow.current = true;
+    void (async () => {
+      const spoke = await settle();
       // Taken away, or signed out, meanwhile: the recovery decides.
-      if (latched.current || (registered.current && beingKept(registered.current))) return;
-      const leave = () => navigation.dispatch(data.action);
+      const decided = () =>
+        latched.current || (registered.current !== null && beingKept(registered.current));
+      if (decided()) return;
       // A merge open is the person's choices, not saved anywhere yet.
-      if (spoke && (session.current?.done ?? true) && mergePhase.current !== 'open') return leave();
-      Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
-        { text: words.edit.cancel, style: 'cancel', onPress: resume },
-        {
-          text: words.edit.discard,
-          style: 'destructive',
-          onPress: () => {
-            session.current?.close();
-            leave();
-          },
-        },
-      ]);
+      const saved = spoke && (session.current?.done ?? true) && mergePhase.current !== 'open';
+      if (!saved) {
+        const drop = await askToDrop(words, words.edit.leaveUnsaved);
+        if (decided()) return;
+        if (!drop) return resume();
+        session.current?.close();
+      }
+      navigation.dispatch(data.action);
+    })().finally(() => {
+      leavingNow.current = false;
     });
   });
   // What was saved shows on the page once it is back. A page load still
@@ -1760,6 +1768,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     // The editor's page alone: nothing else ever loads here, but if it did it isn't heard.
     const { url } = event.nativeEvent;
     if (url !== EDITOR_BASE.slice(0, -1) && !url.startsWith(EDITOR_BASE)) return;
+    scripts.heard(event);
     const message = messageOf(event.nativeEvent.data);
     if (!message) return;
     // Taken away: only the text asked for, to keep what wasn't saved, and
@@ -2189,9 +2198,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // The text not saved, to keep elsewhere before choosing in the browser.
   const copyText = () =>
-    void readText().then((read) => {
+    void readAll().then((read) => {
       // As the editor says it, or, not answering, as last said or saved.
-      const text = read ?? session.current?.unsaved() ?? session.current?.saved;
+      const text = read?.markdown ?? session.current?.unsaved() ?? session.current?.saved;
       if (text) void Share.share({ message: text }).catch(() => {});
     });
 

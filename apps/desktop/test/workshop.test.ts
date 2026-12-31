@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
@@ -72,5 +72,25 @@ describe('desktopWorkshop', () => {
     const exported = await workshop.exportTo(BUILD, hash, async () => out);
     expect(exported).toBe(join(out, `probe-${hash.slice(0, 8)}`));
     expect((await readPluginFolder(exported ?? '')).hash).toBe(hash);
+  });
+
+  // Signed out of (#1883): not even a build its page was still handing over stays.
+  it('leaves nothing once ended, a preview still being written included', async () => {
+    const { workshop } = await workshopWithPreview();
+    const other = [...BUILD, { path: 'late.js', data: text('export {};') }];
+    const writing = workshop.preview(other).then(
+      () => null,
+      () => null,
+    );
+    await workshop.end();
+    await writing;
+    await expect(workshop.preview(BUILD)).rejects.toThrow(/signed out/);
+    expect(await readdir(data)).not.toContain('workshop');
+    expect(workshop.previewing()).toBe(false);
+
+    // A run that previewed nothing deletes what one before it left.
+    await workshopWithPreview();
+    await desktopWorkshop(data).end();
+    expect(await readdir(data)).not.toContain('workshop');
   });
 });

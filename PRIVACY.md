@@ -39,7 +39,7 @@ As with any connection, these services see your IP address. Their own privacy po
 - **Encrypted:** pages kept for offline use, changes waiting to be sent, and the search index. Your sign-in, and your vault key if you choose **Remember on this computer**, are protected by your system's credential store.
 - **Not encrypted:** the address of your server, your account details and a passphrase-locked copy of your vault key, which let you unlock the app offline; and app settings, such as the window's position and words you add to the spell checker.
 
-Signing out deletes your sign-in, remembered vault key and offline pages. Uninstalling on Windows leaves the app's data in `%APPDATA%\WikiStow Desktop`, so sign out first, then delete that folder if you want everything gone.
+Signing out deletes that account's sign-in, remembered vault key, offline pages and settings on this computer. Other accounts signed in to in the app keep theirs until you sign out of each. Uninstalling on Windows leaves the app's data in `%APPDATA%\WikiStow Desktop`, so sign out first, then delete that folder if you want everything gone.
 
 ## Changes and questions
 
