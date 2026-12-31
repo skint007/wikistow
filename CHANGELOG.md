@@ -4,6 +4,40 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- On Android, **Lock when you leave the app** locks the vault as you leave, with a page open in the editor too, once your text is saved.
+- Offline, a page you just edited opens on your last save, even after you load the app again.
+- On the phone, a long paste is no longer lost if you leave the editor before it shows.
+- On the phone, **Lock vault** and **Sign out** no longer get stuck if you leave the app before they ask about unsaved changes.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- Loading the app offline right after a save no longer shows the page's text from before it, and what you type next no longer comes back as a conflict with yourself. (#1868)
+- On the desktop, a change made offline no longer stops for a missing file when the file couldn't be read for a moment. (#1840)
+- After an offline spell, **New comments** no longer leaves out a comment on a page this device didn't keep. (#1785)
+
+##### Editor
+
+- A page picked for a link in one window is no longer put back by an earlier pick in another window. (#1858)
+- Merging with another window's change no longer puts a link back to its old page where that window never chose it. (#1852)
+
+##### Phone
+
+- **Lock when you leave the app** no longer waits until you come back when an editor is open. (#1855)
+- Leaving the editor, and **Save as a new page**, wait for a long paste still being checked. (#1859)
+- A question about unsaved text, on **Lock vault**, **Sign out**, a switch of accounts or leaving the editor, is still there when you come back to the app. (#1878)
+
+##### Vault, keys and agents
+
+- In a browser two people share, an offline unlock that was still being checked no longer leaves the next person's passphrase refused offline. (#1846)
+
 ## 0.49.0 - 2026-12-31
 
 ### Highlights
