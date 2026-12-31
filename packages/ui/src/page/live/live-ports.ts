@@ -69,6 +69,13 @@ export function livePorts(
     claim: () => claimPutIn(page.pageId),
     ask: () => void connection.check(),
     online: () => connection.get().online,
+    whenOffline(run) {
+      const look = () => {
+        if (!connection.get().online) run();
+      };
+      look();
+      return connection.subscribe(look);
+    },
     async descends(head, ancestor) {
       let at: RevisionId | null = head;
       for (let steps = 0; at && steps < 256; steps++) {
