@@ -109,7 +109,8 @@ export async function unlockWith(
   const content = await keptContent();
   // A wrapper of the same keyring, as after a passphrase change elsewhere,
   // is kept at once, as before; a new keyring only once it opened to keys
-  // this device takes (section 4.6).
+  // this device takes (section 4.6). Neither over a newer one kept since the
+  // server was asked (`before`, #1886).
   const opened = await vaultWrapper(api, content, { keep: false });
   // A wrapper of a newer format, which may not say whose it is, is never kept.
   const { accountId } = opened.wrapper;
@@ -169,6 +170,12 @@ export async function unlockWith(
   }
   await whileKeptBy(vault.accountId, () => keepAnchor(vault.identity.public)).catch(() => {});
   return vault;
+}
+
+/** The wrapper this device keeps now, or null: read before the server is asked (`keepWrapper`, #1886). */
+export async function keptWrapper() {
+  const content = await keptContent();
+  return content ? keptUnlock(content).vault() : null;
 }
 
 /**
