@@ -9,10 +9,10 @@ type Native = { run(view: number, script: string): Promise<void> };
 const native =
   Platform.OS === 'android' ? requireOptionalNativeModule<Native>('WikistowPage') : null;
 
-/** Run `script` in the web view with the React tag `view`. False if this phone has another way to. */
-export function runInPage(view: number, script: string): boolean {
-  if (!native) return false;
-  // A view that is gone has no page to run it in.
-  void native.run(view, script).catch(() => {});
-  return true;
-}
+/** Run `script` in the web view with the React tag `view`; null where the web view's own way is the one. */
+export const runInPage: ((view: number, script: string) => void) | null =
+  native &&
+  ((view, script) => {
+    // A view that is gone has no page to run it in.
+    void native.run(view, script).catch(() => {});
+  });

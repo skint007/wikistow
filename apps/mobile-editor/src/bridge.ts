@@ -252,7 +252,7 @@ export type FromEditor =
 declare global {
   interface Window {
     ReactNativeWebView?: { postMessage(text: string): void };
-    /** The app calls this with each message, as JSON (`injectJavaScript`). */
+    /** The app calls this with each message, as JSON (`post` in its `EditScreen`). */
     wikistowReceive?: (text: string) => void;
   }
 }

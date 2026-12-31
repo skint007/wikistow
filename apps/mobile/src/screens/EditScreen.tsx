@@ -45,11 +45,12 @@ import { editorPageFor } from '../editor-page';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
 import { coverMark, picks } from '../held-picks';
-import { usePageScripts } from './page-scripts';
 import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
+import { pageScripts } from '../page-scripts';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
+import { runInPage } from '../../modules/wikistow-page';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import { beingKept, editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
@@ -498,7 +499,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // read at a time, and all of them together within its limit.
   const images = useRef({ taken: 0, reading: 0, closed: false, waiting: [] as (() => void)[] });
   const view = useRef<ComponentRef<typeof WebView>>(null);
-  const scripts = usePageScripts(view);
+  const [scripts] = useState(() =>
+    pageScripts(runInPage, (script) => view.current?.injectJavaScript(script)),
+  );
   // When the draft was asked for (`tick`), against what the server takes away since.
   const openedAt = useRef(0);
   const loads = useRef(0);
