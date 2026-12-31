@@ -304,8 +304,17 @@ function problemOf(error: unknown): UnlockProblem {
   return 'failed';
 }
 
-/** A wrapper to unlock: the server's, or with no answer the one the phone kept, with when. */
-type Wrapped = { wrapper: Wrapper; version: number; keptAt: string | null };
+/**
+ * A wrapper to unlock: the server's, with what the phone kept as it was
+ * asked (`before`, for `keepWrapper`), or with no answer the one the phone
+ * kept, with when.
+ */
+type Wrapped = {
+  wrapper: Wrapper;
+  version: number;
+  keptAt: string | null;
+  before?: Awaited<ReturnType<ReturnType<typeof keptUnlock>['vaultBefore']>>;
+};
 
 /**
  * The wrapper the server serves; with no answer, the one the phone kept, if
@@ -321,7 +330,13 @@ async function wrapperFor(
 ): Promise<Wrapped> {
   // As the connection stood when the wrapper was asked for.
   const period = link?.now();
-  if (serverOnly) return { ...(await api.call(vaultRoutes.getVault)), keptAt: null };
+  // A slow answer never goes over a newer wrapper kept since, as when the
+  // account was left meanwhile, opened again, and its passphrase changed (#1928).
+  const ask = async (): Promise<Wrapped> => {
+    const before = await keeping?.lib.keptUnlock(keeping.content).vaultBefore();
+    return { ...(await api.call(vaultRoutes.getVault)), keptAt: null, before };
+  };
+  if (serverOnly) return ask();
   if (keeping?.offline) {
     const kept = await keeping.lib
       .keptUnlock(keeping.content)
@@ -330,7 +345,7 @@ async function wrapperFor(
     if (kept) return kept;
   }
   try {
-    return { ...(await api.call(vaultRoutes.getVault)), keptAt: null };
+    return await ask();
   } catch (error) {
     const silent = giveUp.aborted || noWord(error);
     const kept =
@@ -677,11 +692,15 @@ export async function keepRotated(
   );
   if (anchored) await unlock.forgetSentRotation().catch(() => {});
   const giveUp = AbortSignal.timeout(waitMs);
+  // As an unlock's answer, never over a newer one kept since (#1928).
+  const keptBefore = await unlock.vaultBefore();
   const served = await apiFor(session, send, () => giveUp)
     .call(vaultRoutes.getVault)
     .catch(() => null);
   if (served && mine(served.wrapper))
-    await keeping.lib.keepWrapper(keeping.content, served).catch(() => {});
+    await keeping.lib
+      .keepWrapper(keeping.content, { ...served, before: keptBefore })
+      .catch(() => {});
 }
 
 /** The keys noted as replacing the anchor's (`checkKept`), which "I did this" approves; null for none. */

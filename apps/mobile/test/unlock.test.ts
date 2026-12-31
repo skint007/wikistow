@@ -718,6 +718,51 @@ describe('opening with what the phone kept', () => {
     expect(seen.asked).toHaveLength(2);
   });
 
+  it('never puts back an older wrapper when a slow answer comes after a passphrase change (#1928)', async () => {
+    const { lib, kept } = keeping();
+    const changed = createVault({
+      accountId: ACCOUNT,
+      identity,
+      passphrase: 'the passphrase after',
+      kdf: FAST_KDF,
+    });
+    const before = () => Response.json({ wrapper, version: 3 });
+    const after = () => Response.json({ wrapper: changed.wrapper, version: 4 });
+    await open(SESSION, passphrase(), { send: server(before).send, library: lib, kept });
+    // The account is left while the server is slow, opened again, and its passphrase changed.
+    let answer = (_: Response) => {};
+    const waiting = new Promise<Response>((resolve) => (answer = resolve));
+    let heard = () => {};
+    const asked = new Promise<void>((resolve) => (heard = resolve));
+    let asks = 0;
+    const slow = server(() => {
+      heard();
+      asks += 1;
+      // Only the first: the session then asks too.
+      return asks === 1 ? waiting : before();
+    });
+    const first = open(SESSION, passphrase(), { send: slow.send, library: lib, kept });
+    await asked;
+    await open(SESSION, passphrase('the passphrase after'), {
+      send: server(after).send,
+      library: lib,
+      kept,
+    });
+    answer(before());
+    expect((await first).ok).toBe(true);
+    expect((await keptUnlock(kept.content).vault())?.version).toBe(4);
+    const offline = { send: silent().send, library: lib, kept };
+    expect((await open(SESSION, passphrase('the passphrase after'), offline)).ok).toBe(true);
+  });
+
+  it('keeps a lower version from a restored server, with nothing kept since it was asked', async () => {
+    const { lib, kept } = keeping();
+    const at = (version: number) => server(() => Response.json({ wrapper, version })).send;
+    await open(SESSION, passphrase(), { send: at(5), library: lib, kept });
+    await open(SESSION, passphrase(), { send: at(2), library: lib, kept });
+    expect((await keptUnlock(kept.content).vault())?.version).toBe(2);
+  });
+
   it('opens nothing from what’s kept when only the server’s will do, as for the recovery key', async () => {
     const { lib, kept, started } = keeping();
     await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
