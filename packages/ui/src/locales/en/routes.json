@@ -108,7 +108,11 @@
     "askDescription": "Continue only if you just started signing in from the WikiStow desktop app on this computer.",
     "signsInAs": "This signs the app in as <strong>{{email}}</strong>. If someone sent you here, stop: they would get into your account.",
     "signingIn": "Signing in…",
-    "approve": "Sign in to the desktop app"
+    "approve": "Sign in to the desktop app",
+    "another": "Use another account",
+    "anotherAsk": "This signs <strong>{{email}}</strong> out of this browser first, and deletes the pages it keeps for offline use. Then you sign in as someone else.",
+    "anotherGo": "Sign out and go on",
+    "anotherStay": "Stay signed in"
   },
   "vaultSetup": {
     "passphrase": "Vault passphrase",

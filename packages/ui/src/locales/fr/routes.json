@@ -109,7 +109,11 @@
     "askDescription": "Continuez seulement si vous venez de lancer la connexion depuis l’application de bureau WikiStow sur cet ordinateur.",
     "signsInAs": "Cela connecte l’application en tant que <strong>{{email}}</strong>. Si quelqu’un vous a envoyé ici, arrêtez : cette personne entrerait dans votre compte.",
     "signingIn": "Connexion…",
-    "approve": "Se connecter à l’application de bureau"
+    "approve": "Se connecter à l’application de bureau",
+    "another": "Utiliser un autre compte",
+    "anotherAsk": "Cela déconnecte d’abord <strong>{{email}}</strong> de ce navigateur et supprime les pages qu’il garde hors connexion. Vous vous connectez ensuite avec un autre compte.",
+    "anotherGo": "Se déconnecter et continuer",
+    "anotherStay": "Rester connecté"
   },
   "vaultSetup": {
     "passphrase": "Phrase secrète du coffre",

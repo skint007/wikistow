@@ -108,7 +108,11 @@
     "askDescription": "Fortsett bare hvis du nettopp begynte å logge på fra WikiStow-skrivebordsappen på denne datamaskinen.",
     "signsInAs": "Dette logger appen på som <strong>{{email}}</strong>. Hvis noen sendte deg hit, stopp: De ville kommet inn på kontoen din.",
     "signingIn": "Logger på…",
-    "approve": "Logg på skrivebordsappen"
+    "approve": "Logg på skrivebordsappen",
+    "another": "Bruk en annen konto",
+    "anotherAsk": "Dette logger først <strong>{{email}}</strong> av i denne nettleseren og sletter sidene den har lagret til bruk uten nett. Deretter logger du på med en annen konto.",
+    "anotherGo": "Logg av og fortsett",
+    "anotherStay": "Forbli pålogget"
   },
   "vaultSetup": {
     "passphrase": "Passordfrase for hvelvet",

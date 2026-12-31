@@ -109,7 +109,11 @@
     "askDescription": "Continua solo se hai appena iniziato ad accedere dall’app desktop di WikiStow su questo computer.",
     "signsInAs": "Questo fa accedere l’app come <strong>{{email}}</strong>. Se qualcuno ti ha mandato qui, fermati: entrerebbe nel tuo account.",
     "signingIn": "Accesso in corso…",
-    "approve": "Accedi all’app desktop"
+    "approve": "Accedi all’app desktop",
+    "another": "Usa un altro account",
+    "anotherAsk": "Prima viene disconnesso <strong>{{email}}</strong> da questo browser e vengono eliminate le pagine conservate per l’uso offline. Poi accedi con un altro account.",
+    "anotherGo": "Esci e continua",
+    "anotherStay": "Resta connesso"
   },
   "vaultSetup": {
     "passphrase": "Passphrase della cassaforte",

@@ -205,6 +205,17 @@ function leftOver(note: PlainNote): 'person' | 'server' | 'unread' | null {
   return says.kind === 'unknown' ? 'server' : says.kind;
 }
 
+/** Who began a sign-out not finished, for listing the account (`leftOver`). */
+export const signOutBegun = leftOver;
+
+/**
+ * Notes that everything an account keeps is to go, as signing out does, for
+ * one with no session to name: what is left of it is finished as a sign-out
+ * by the person is (`finishLeftOver`). Throws if it couldn't be noted.
+ */
+export const noteForgetting = (note: PlainNote): void =>
+  note.write(`${BY_PERSON}:${'0'.repeat(64)}`);
+
 /** The sign-out is done, or the note is about some other session: it goes. */
 export function clearSigningOut(note: PlainNote): void {
   try {

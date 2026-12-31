@@ -19,7 +19,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { use, useCallback, useId, useState, type DragEvent } from 'react';
+import { createContext, use, useCallback, useId, useState, type DragEvent } from 'react';
 import { Trans } from 'react-i18next';
 import { Avatar } from '@/components/avatar';
 import { submitData } from '@/components/form/submit';
@@ -684,43 +684,49 @@ export function useSignOut() {
   const [failed, setFailed] = useState<'refused' | 'gone' | null>(null);
   // Leaving before the cache is cleared keeps the session check from sending
   // sign-in back to itself.
-  const leave = useCallback(async () => {
-    // A search a link asked for was this person's, not the next one's.
-    takeHeldSearch();
-    await navigate({ to: '/sign-in' });
-    queryClient.clear();
-  }, [navigate, queryClient]);
+  const leave = useCallback(
+    async (next?: string) => {
+      // A search a link asked for was this person's, not the next one's.
+      takeHeldSearch();
+      await navigate({ to: '/sign-in', ...(next && { search: { redirect: next } }) });
+      queryClient.clear();
+    },
+    [navigate, queryClient],
+  );
   const signedIn = useCallback(
     () => queryClient.getQueryData(meQuery.queryKey)?.account.id,
     [queryClient],
   );
   // A failed sign-out leaves the session alive, so say so rather than
-  // showing the sign-in page over it.
-  const signOut = useCallback(async () => {
-    setFailed(null);
-    // Offline, the desktop app offers to sign out on this computer instead
-    // (ADR 0009, decision 10); a browser's Sign out waits (`AccountMenu`).
-    // The server is asked first, as it may be back since the last check.
-    await connection.check();
-    if (!connection.get().online) {
-      if (desktop) setFailed('gone');
-      return;
-    }
-    await whileSigningOut(async (mark) => {
-      if (!(await lockToSignOut(mark, signedIn()))) return;
-      const outcome = await authClient.signOut().then(
-        ({ error }) => (error ? (notWikiStow(error) ? 'gone' : 'refused') : null),
-        () => 'gone' as const,
-      );
-      setFailed(outcome);
-      if (outcome) return;
-      await desktop?.signedOut();
-      // Everything kept for offline goes with the session (ADR 0009, decision 10).
-      await forgetKept();
-      passphraseOutcome.settled(signedIn());
-      await leave();
-    });
-  }, [leave, signedIn]);
+  // showing the sign-in page over it. `next` is where whoever signs in goes.
+  const signOut = useCallback(
+    async (next?: string) => {
+      setFailed(null);
+      // Offline, the desktop app offers to sign out on this computer instead
+      // (ADR 0009, decision 10); a browser's Sign out waits (`AccountMenu`).
+      // The server is asked first, as it may be back since the last check.
+      await connection.check();
+      if (!connection.get().online) {
+        if (desktop) setFailed('gone');
+        return;
+      }
+      await whileSigningOut(async (mark) => {
+        if (!(await lockToSignOut(mark, signedIn()))) return;
+        const outcome = await authClient.signOut().then(
+          ({ error }) => (error ? (notWikiStow(error) ? 'gone' : 'refused') : null),
+          () => 'gone' as const,
+        );
+        setFailed(outcome);
+        if (outcome) return;
+        await desktop?.signedOut();
+        // Everything kept for offline goes with the session (ADR 0009, decision 10).
+        await forgetKept();
+        passphraseOutcome.settled(signedIn());
+        await leave(next);
+      });
+    },
+    [leave, signedIn],
+  );
   const signOutHere = useCallback(async () => {
     // With the server gone, what is typed is saved on this device, and counted.
     // One that takes requests and never answers them can't hold this up.
@@ -738,6 +744,9 @@ export function useSignOut() {
   }, [leave, queryClient, signedIn]);
   return { signOut, signOutHere: desktop ? signOutHere : null, failed };
 }
+
+/** The shell's sign-out, for a page of its own that offers one. */
+export const SignOutContext = createContext<(next?: string) => Promise<void>>(async () => {});
 
 function AccountMenu({
   onNavigate,

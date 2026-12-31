@@ -18,8 +18,10 @@ import {
   finishLeftOver,
   keepSession,
   keptSession,
+  noteForgetting,
   noteSigningOut,
   SERVER_WAIT_MS,
+  signOutBegun,
   startingSession,
   whoAmI,
   type Leaving,
@@ -68,6 +70,7 @@ export interface AccountStores {
 }
 
 const ABOUT = 'about';
+const UNREAD = { server: null, name: null, email: null, avatar: null };
 
 /** The phone's note of whose a slot is, in a file of the account's own folder. */
 export function aboutNote(folder: Pick<PlainFolder, 'read' | 'write' | 'remove'>) {
@@ -196,6 +199,23 @@ export class AccountList {
 
 /** An account open, or to open: its stores, and its session. */
 export type OpenAccount = { stores: AccountStores; session: Session };
+
+/** An account on this phone, as a list of them says it. */
+export type ListedAccount = {
+  slot: Slot;
+  /**
+   * `signedOut` by its server, with what it keeps still here for its next
+   * sign-in. `unread` where the phone can't read what it keeps for now, or
+   * can't say whose it is.
+   */
+  state: 'signedIn' | 'signedOut' | 'unread';
+  server: string | null;
+  name: string | null;
+  email: string | null;
+  avatar: string | null;
+  /** How many changes made in it wait to be sent, which happens while it is open; null where they can't be counted. */
+  notSent: number | null;
+};
 
 /** Why a session the server gave couldn't be made an account's here. It is still the caller's to end. */
 export class NotPlaced extends Error {
@@ -470,6 +490,77 @@ export class PhoneAccounts {
         asServer,
       );
       if (!asServer) await this.#dropEmpty(stores);
+    });
+  }
+
+  /** Every account on this phone, in the order they were added. */
+  async list(): Promise<ListedAccount[]> {
+    const listed = await Promise.all(
+      (await this.#tools.list.slots()).map((slot) =>
+        this.#listed(slot).catch((): ListedAccount => ({
+          ...UNREAD,
+          slot,
+          state: 'unread',
+          notSent: null,
+        })),
+      ),
+    );
+    return listed.filter((each) => each !== null);
+  }
+
+  /** The account in `slot`, or null for none, or one whose sign-out is still being finished. */
+  async #listed(slot: Slot): Promise<ListedAccount | null> {
+    const stores = this.#tools.stores(slot);
+    const begun = signOutBegun(stores.note);
+    if (begun === 'person') return null;
+    let read = begun !== 'unread';
+    const orUnread = <T>(reading: Promise<T>): Promise<T | null> =>
+      reading.catch(() => {
+        read = false;
+        return null;
+      });
+    const session = await orUnread(keptSession(stores.text.session));
+    const about = await orUnread(stores.about.read());
+    const whose = about ?? (await stores.kept.whose());
+    const nothing = await orUnread(stores.kept.nothing());
+    if (read && !session && !about && nothing) return null;
+    return {
+      slot,
+      // With no session, one nobody can name can't be signed in to again either.
+      state:
+        !read || (!session && !whose) ? 'unread' : session && !begun ? 'signedIn' : 'signedOut',
+      server: whose?.server ?? session?.server ?? null,
+      name: whose?.name ?? null,
+      email: about?.email ?? null,
+      avatar: about?.avatar ?? null,
+      notSent: await stores.kept.changesNotSent(),
+    };
+  }
+
+  /**
+   * Deletes everything the account in `slot` keeps here, for one that isn't
+   * open: signed out by its server, say. False if some of it wouldn't go,
+   * which the next start then finishes.
+   */
+  forget(slot: Slot): Promise<boolean> {
+    const stores = this.#tools.stores(slot);
+    return stores.turns.run(async () => {
+      try {
+        noteForgetting(stores.note);
+      } catch {
+        return false;
+      }
+      await this.#tools.forgetKey(stores.keys).catch(() => {});
+      const session = await keptSession(stores.text.session).catch(() => null);
+      if (session) this.#tools.tellServer(session);
+      try {
+        await stores.text.session.clear();
+      } catch {
+        return false;
+      }
+      if (!(await finishLeftOver(stores.note, this.#leaving(stores)))) return false;
+      await this.#dropEmpty(stores);
+      return true;
     });
   }
 

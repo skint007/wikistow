@@ -13,11 +13,13 @@ import { vaultRoutes } from '@wikistow/contracts';
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { ActivityIndicator, AppState, Platform, Switch, Text, TextInput, View } from 'react-native';
 import { securityApi } from '../account-security';
@@ -220,6 +222,18 @@ export interface VaultParts {
   prompt: ReactNode;
 }
 
+/** The vault, as the account's screen locks it before another account opens (#1866). */
+export interface VaultLock {
+  /** Whether keys are open now. */
+  open: () => boolean;
+  /**
+   * Lock as **Lock vault** does, asking about what couldn't be saved. With
+   * nothing open there is nothing to do. Null where the person stays; else
+   * what the locked screen would have said, as what a key change came to.
+   */
+  lock: () => Promise<{ said: string | null } | null>;
+}
+
 /** What the open app works with. */
 export interface OpenVault {
   ctx: ClientContext;
@@ -304,6 +318,7 @@ export function VaultPanel({
   kept,
   security,
   openChanges,
+  locks,
 }: {
   words: Words;
   session: Session;
@@ -311,6 +326,8 @@ export function VaultPanel({
   security: SecurityTools;
   /** Told of the open vault's key changes, so signing out waits for a write in flight. */
   openChanges?: OpenKeyChanges;
+  /** Given how to lock the vault from outside the panel. */
+  locks?: RefObject<VaultLock | null>;
   /** The account signed in, whose remembered key alone is used. */
   accountId: string;
   tools: VaultTools;
@@ -1296,6 +1313,8 @@ export function VaultPanel({
     resetChangeSaid();
   }, [keysOpen, resetChangeSaid]);
 
+  // What the last lock had to say, for one who goes on to another account.
+  const lockedWith = useRef<Notice | null>(null);
   /**
    * Lock once nothing is left under way, by itself or by hand. The open
    * vault's changes are held, so nothing not yet sent goes, and the one in
@@ -1342,6 +1361,7 @@ export function VaultPanel({
                 ? 'lockedReplaceUnknown'
                 : undefined;
       cantTell.current = notice === 'lockedUnknown';
+      lockedWith.current = notice ?? null;
       await lockNow(notice ? { notice } : {});
       return true;
     },
@@ -1643,6 +1663,17 @@ export function VaultPanel({
     if (notice === 'setUp' || notice === 'setUpElsewhere') return words.vaultSetup[notice];
     return words.unlock[notice];
   };
+  /** Lock by hand, saying the same whether **Lock vault** or another account asked for it. */
+  const lockAsked = () =>
+    lockWhenQuiet((wanted) => settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)));
+  useImperativeHandle(locks, () => ({
+    open: () => unlocked.current !== null,
+    lock: async () => {
+      if (!unlocked.current) return { said: null };
+      if (!(await lockAsked())) return null;
+      return { said: lockedWith.current && noticeText(lockedWith.current) };
+    },
+  }));
   const inBrowser = (path: string) =>
     void tools.openInBrowser(`${session.server}${path}`).catch(() => {});
 
@@ -1898,9 +1929,7 @@ export function VaultPanel({
           run: () => {
             if (lockingByHand) return;
             setLockingByHand(true);
-            void lockWhenQuiet((wanted) =>
-              settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)),
-            ).finally(() => setLockingByHand(false));
+            void lockAsked().finally(() => setLockingByHand(false));
           },
         },
         prompt: rotationScreen ? null : prompt,

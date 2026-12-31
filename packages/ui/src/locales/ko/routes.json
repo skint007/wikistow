@@ -107,7 +107,11 @@
     "askDescription": "이 컴퓨터의 WikiStow 데스크톱 앱에서 방금 로그인을 시작한 경우에만 계속하세요.",
     "signsInAs": "앱이 <strong>{{email}}</strong>(으)로 로그인합니다. 누군가 여기로 보냈다면 멈추세요. 그 사람이 내 계정에 들어오게 됩니다.",
     "signingIn": "로그인하는 중…",
-    "approve": "데스크톱 앱에 로그인"
+    "approve": "데스크톱 앱에 로그인",
+    "another": "다른 계정 사용",
+    "anotherAsk": "먼저 이 브라우저에서 <strong>{{email}}</strong> 계정을 로그아웃하고, 오프라인용으로 보관한 페이지를 삭제합니다. 그런 다음 다른 계정으로 로그인합니다.",
+    "anotherGo": "로그아웃하고 계속",
+    "anotherStay": "로그인 유지"
   },
   "vaultSetup": {
     "passphrase": "보관함 암호 문구",

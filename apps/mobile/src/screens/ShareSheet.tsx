@@ -16,6 +16,7 @@ import { sharedTitle, type SharePlace } from '../share';
 import { saveShare, signedOutError, type Outcome } from '../share-save';
 import { savingTo, stillHeld, type HeldShare } from '../shares-in';
 import { useAccountStores } from './account-stores';
+import { hostOf, useAccountsHere } from './accounts-here';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button } from './parts';
@@ -53,6 +54,7 @@ export function ShareSheet({
   const { words, ctx } = tools;
   const { shared, progress } = share;
   const { slot } = useAccountStores();
+  const several = useAccountsHere().others.length > 0;
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(
     () =>
@@ -296,6 +298,14 @@ export function ShareSheet({
               <Text style={styles.heading} accessibilityRole="header">
                 {words.share.heading}
               </Text>
+              {several && (
+                <Text style={styles.note} testID="share-account">
+                  {filled(words.accounts.savesTo, {
+                    name: isolated(shown(tools.accountName)),
+                    server: hostOf(tools.server),
+                  })}
+                </Text>
+              )}
               <Text style={styles.label}>{words.share.titleLabel}</Text>
               <TextInput
                 testID="share-title"

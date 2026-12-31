@@ -18,6 +18,7 @@ import Puzzle from 'lucide-react-native/icons/puzzle';
 import Server from 'lucide-react-native/icons/server';
 import ShieldUser from 'lucide-react-native/icons/shield-user';
 import Sparkles from 'lucide-react-native/icons/sparkles';
+import UserPlus from 'lucide-react-native/icons/user-plus';
 import UserRound from 'lucide-react-native/icons/user-round';
 import type { ShareId, SpaceId } from '@wikistow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,6 +38,7 @@ import { AgentsScreen } from './AgentsScreen';
 import { AiSettingsSection } from './AiSettings';
 import type { OneAtATime } from '../account-security';
 import { Avatar } from './AccountSettings';
+import { AccountRows, hostOf, useAccountsHere } from './accounts-here';
 import { reloadApps, type SecurityTools } from './SignInSettings';
 import { PagesToolsContext, type PagesTools } from './PagesTab';
 import {
@@ -401,6 +403,7 @@ const groupTitles = (words: Words): Record<SettingsGroup, string> => ({
 
 // Each tile dark enough for the white icon on it, in every palette.
 const ICONS = {
+  add: { glyph: UserPlus, tile: '#2f6fde' },
   signIn: { glyph: UserRound, tile: '#2f6fde' },
   vault: { glyph: KeyRound, tile: '#2c7d3f' },
   lock: { glyph: Lock, tile: '#5f6368' },
@@ -425,6 +428,12 @@ function YouList({ tools, pages, you, keep }: Omit<YouProps, 'offline'>) {
   const { words } = tools;
   const titles = groupTitles(words);
   const { account } = you;
+  // The other accounts, read again each time the list shows: what waits in them may have changed.
+  const { others, switching, add, refresh } = useAccountsHere();
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused) refresh();
+  }, [focused, refresh]);
   const row = (group: Exclude<SettingsGroup, 'account'>, value?: string) => (
     <LinkRow
       testID={`you-${group}`}
@@ -454,9 +463,20 @@ function YouList({ tools, pages, you, keep }: Omit<YouProps, 'offline'>) {
             <Text testID="account-email" style={styles.email}>
               {account.email}
             </Text>
+            {/* With more than one, which server this one is on; else the last row says it. */}
+            {others.length > 0 && <Text style={styles.email}>{hostOf(you.server)}</Text>}
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </Pressable>
+        <AccountRows words={words} />
+        <LinkRow
+          testID="add-account"
+          label={words.accounts.add}
+          icon={ICONS.add}
+          action
+          // Not while switching, whose own row says so.
+          {...(switching === null && { onPress: add })}
+        />
       </SettingsSection>
       <SettingsSection>
         {row('signIn')}

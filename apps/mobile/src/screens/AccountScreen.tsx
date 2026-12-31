@@ -2,11 +2,13 @@ import { signOutSession } from '@wikistow/client/app-sign-in';
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 import { OneAtATime, securityTurns, swapsOf } from '../account-security';
@@ -17,9 +19,11 @@ import type { PagesLibrary } from '../pages';
 import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
-import { askToDrop } from './ask-to-drop';
+import { AccountsCard } from './accounts-here';
+import { askToDrop, tell } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
+import { Notice } from './settings-parts';
 import { SignedInTabs } from './SignedInTabs';
 import { KeyNotices } from './FollowNotice';
 import { AccountSettings, Avatar } from './AccountSettings';
@@ -27,7 +31,7 @@ import { AccountStoresProvider } from './account-stores';
 import { AppearanceSettings } from './AppearanceSettings';
 import { SignInSettings, type SecurityTools } from './SignInSettings';
 import { VaultSettings } from './VaultSettings';
-import { VaultPanel, type PhoneTools, type VaultTools } from './VaultPanel';
+import { VaultPanel, type PhoneTools, type VaultLock, type VaultTools } from './VaultPanel';
 import { OpenKeyChanges } from '../vault-keys';
 
 /**
@@ -45,6 +49,15 @@ type Who =
   | { state: 'offline'; account: Account }
   | Exclude<WhoAmI, { state: 'signed-in' }>;
 
+/** The open account, as the app's root leaves it for another (#1866). */
+export interface AccountHandle {
+  /**
+   * Lock it as **Lock vault** does, before another opens. False where the
+   * person stays, or its session is over: nothing opens in its place then.
+   */
+  leave: () => Promise<boolean>;
+}
+
 /**
  * Signed in: whose account this is, on which server, its vault, and a way
  * out; once the vault is open, the tabs, with all of that under You.
@@ -60,6 +73,8 @@ export function AccountScreen({
   phone,
   pagesLibrary,
   phoneLanguage,
+  notice,
+  handle,
 }: {
   words: Words;
   session: Session;
@@ -82,6 +97,9 @@ export function AccountScreen({
   pagesLibrary: () => Promise<PagesLibrary>;
   /** The phone's own language, which System shows. */
   phoneLanguage: string;
+  /** Said on the locked screen, such as why this account shows rather than the last one. */
+  notice?: string | null;
+  handle: Ref<AccountHandle>;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -154,10 +172,16 @@ export function AccountScreen({
   const leaveForGood = useCallback(() => {
     if (over.current || rescuing.current) return;
     rescuing.current = true;
+    const ended = session.cookie;
     // Noted first: the editor's read can wait, as for timers paused in the background.
     noteSignedOut();
-    void rescueEdits().finally(() => leave(true));
-  }, [leave, noteSignedOut]);
+    void rescueEdits().finally(() => {
+      if (session.cookie === ended) return leave(true);
+      // Signed in to again meanwhile (#1866): it was the session before that ended.
+      rescuing.current = false;
+      askAgain.current();
+    });
+  }, [session, leave, noteSignedOut]);
   // A refusal heard while the session may have been replaced under the
   // request (`swaps.unsure`) may be the old cookie's: the server is asked
   // again, with the cookie as it is now, once no change is under way.
@@ -221,7 +245,8 @@ export function AccountScreen({
           // Another account's pages, from before the app kept several, or
           // nobody can say whose: they stay, and this session ends, for its
           // account to sign in to stores of its own.
-          if (over.current || mine !== asked.current) return true;
+          // Not one its own account has signed in to these stores since it was asked.
+          if (over.current || mine !== asked.current || session.cookie !== asking) return true;
           void signOutSession(
             session.server,
             session.cookie,
@@ -324,6 +349,23 @@ export function AccountScreen({
     // last looked at, or the server be back.
     return onReturn(() => void ask(true));
   }, [ask, onReturn, connection, session, send]);
+
+  const locks = useRef<VaultLock>(null);
+  useImperativeHandle(handle, () => ({
+    leave: async () => {
+      // Not once the session is over, or its text is being kept to copy: that goes on.
+      const stands = () => !over.current && !rescuing.current;
+      for (;;) {
+        // A session being replaced lands first: opened again, the account reads the one kept.
+        await swaps.settled();
+        if (!stands()) return false;
+        const locked = locks.current ? await locks.current.lock() : { said: null };
+        if (!locked || !stands()) return false;
+        if (locked.said) await tell(words, locked.said);
+        if (!swaps.busy() && !locks.current?.open()) return stands();
+      }
+    },
+  }));
 
   const signOut = () => {
     setLeaving(true);
@@ -431,6 +473,7 @@ export function AccountScreen({
     >
       <Centered>
         <Wordmark />
+        {notice && <Notice testID="account-notice">{notice}</Notice>}
         {who === null && (
           <View accessibilityLabel={words.account.loading} accessibilityRole="progressbar">
             <ActivityIndicator color={colors.primary} />
@@ -469,6 +512,7 @@ export function AccountScreen({
         )}
         {serverCard}
         {signOutButton}
+        {!leaving && <AccountsCard words={words} />}
       </Centered>
     </KeyboardAvoidingView>
   );
@@ -492,6 +536,7 @@ export function AccountScreen({
         kept={kept.forSession}
         security={security}
         openChanges={openChanges}
+        locks={locks}
         frame={{
           locked: lockedScreen,
           open: (open, parts) => {

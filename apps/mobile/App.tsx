@@ -3,6 +3,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Appearance,
   Platform,
   StyleSheet,
@@ -25,8 +26,16 @@ import {
   signInTools,
   vaultLibrary,
 } from './src/device';
-import type { OpenAccount } from './src/accounts';
-import { AccountScreen } from './src/screens/AccountScreen';
+import type { ListedAccount, OpenAccount } from './src/accounts';
+import type { Slot } from './src/fresh-install';
+import { AccountScreen, type AccountHandle } from './src/screens/AccountScreen';
+import {
+  accountName,
+  AccountsHereProvider,
+  hostOf,
+  type AccountsHere,
+} from './src/screens/accounts-here';
+import { askToDrop, tell } from './src/screens/ask-to-drop';
 import { RecoveryScreen } from './src/screens/RecoveryScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
@@ -36,7 +45,7 @@ import type { PhoneTools } from './src/screens/VaultPanel';
 import { ready } from './src/sodium';
 import { Look } from './src/look';
 import { ColorsContext, PALETTES, paletteFor, themed, useColors } from './src/theme';
-import { catalogFor, ShownLanguage, wordsFor } from './src/words';
+import { catalogFor, filled, ShownLanguage, wordsFor } from './src/words';
 
 /** The link that opens the checks in place of the app (docs/mobile.md). */
 const CHECKS_LINK = 'wikistow://checks';
@@ -51,13 +60,16 @@ type Showing =
   /** `run` counts the times the checks' link was opened: each runs them afresh. */
   | { screen: 'checks'; run: number; meaning: boolean }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
-  | { screen: 'sign-in'; look: Look; notice?: 'signedOut' | 'expired' }
+  | { screen: 'sign-in'; look: Look; notice?: 'signedOut' | 'expired'; server?: string }
   /** `id` names the screen: a session whose cookie the server replaced is still the same one. */
-  | { screen: 'account'; open: OpenAccount; id: number };
+  /** `notice` says why it shows, where the person didn't choose it. */
+  | { screen: 'account'; open: OpenAccount; id: number; notice?: string };
 
 export default function App() {
   const [showing, setShowing] = useState<Showing>({ screen: 'starting' });
   const screens = useRef(0);
+  const showingNow = useRef(showing);
+  showingNow.current = showing;
   // The language and palette shown: those of the account open, or with none,
   // the last ones shown (#1263). System follows the phone's.
   const first = useMemo(() => new Look(shownLook), []);
@@ -87,14 +99,20 @@ export default function App() {
   useEffect(() => promptWith(() => wordsNow.current.unlock.prompt), []);
 
   /** `open`'s screen, once its own language and palette are read: the first draw is in them. */
-  const showAccount = useCallback(async (open: OpenAccount, from: (now: Showing) => boolean) => {
-    await open.stores.look.read;
-    open.stores.look.opened(shownLook);
-    void accounts.used(open);
-    // A new session is a new screen: nothing of the last one's carries over.
-    const id = ++screens.current;
-    setShowing((now) => (from(now) ? { screen: 'account', open, id } : now));
-  }, []);
+  const showAccount = useCallback(
+    async (open: OpenAccount, from: (now: Showing) => boolean, notice?: string) => {
+      await open.stores.look.read;
+      if (!from(showingNow.current)) return;
+      open.stores.look.opened(shownLook);
+      void accounts.used(open);
+      // A new session is a new screen: nothing of the last one's carries over.
+      const id = ++screens.current;
+      setShowing((now) =>
+        from(now) ? { screen: 'account', open, id, ...(notice && { notice }) } : now,
+      );
+    },
+    [],
+  );
 
   useEffect(() => {
     void (async () => {
@@ -131,13 +149,161 @@ export default function App() {
     // Both are made once, so this runs once.
   }, [first, showAccount]);
 
-  const keep = useCallback(
-    async (session: Session) => {
-      const placed = await accounts.place(session);
-      // From the sign-in screen only: the checks may have been opened meanwhile.
-      await showAccount(placed, (now) => now.screen === 'sign-in');
+  // Every account on the phone, as You and the screens with none open list them (#1866).
+  const [listed, setListed] = useState<readonly ListedAccount[]>([]);
+  const refresh = useCallback(
+    () =>
+      void accounts.list().then(
+        (now) => setListed((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)),
+        () => {},
+      ),
+    [],
+  );
+  // The account open, which locks before another opens in its place.
+  const handle = useRef<AccountHandle>(null);
+  const [switching, setSwitching] = useState<Slot | null>(null);
+  const moving = useRef(false);
+  /** Signing in to one more account, over the one open: the address it starts with. */
+  const [adding, setAdding] = useState<string | null>(null);
+  useEffect(() => {
+    if (showing.screen === 'account' || showing.screen === 'sign-in') refresh();
+  }, [showing, refresh]);
+
+  /**
+   * `next` in place of the account open, which locks first. False where the
+   * person stays, as they chose to over text that couldn't be saved, or its
+   * session ended meanwhile, which decides what shows instead.
+   */
+  const goTo = useCallback(
+    async (next: OpenAccount): Promise<boolean> => {
+      const now = showingNow.current;
+      const from = now.screen === 'account' ? now.open : null;
+      if (from && handle.current && !(await handle.current.leave())) return false;
+      await showAccount(next, (shown) =>
+        from ? shown.screen === 'account' && shown.open === from : shown.screen === 'sign-in',
+      );
+      return true;
     },
     [showAccount],
+  );
+
+  const keep = useCallback(
+    async (session: Session) => {
+      const now = showingNow.current;
+      const open = now.screen === 'account' ? now.open : null;
+      // An account already here takes it, the one open too, whose screen goes on.
+      const placed = await accounts.place(session);
+      refresh();
+      setAdding(null);
+      if (!open) {
+        // From the sign-in screen only: the checks may have been opened meanwhile.
+        await goTo(placed);
+        return;
+      }
+      const w = wordsNow.current;
+      const about = await placed.stores.about.read().catch(() => null);
+      const name = accountName(w, {
+        name: about?.name ?? null,
+        server: session.server,
+      });
+      // The browser was signed in as the one open: said, as nothing else shows it.
+      if (placed.stores.slot === open.stores.slot) {
+        await tell(
+          w,
+          filled(w.accounts.already, { name }),
+          filled(w.accounts.alreadyHow, { button: w.accounts.useAnother }),
+        );
+        return;
+      }
+      if (moving.current) return;
+      moving.current = true;
+      try {
+        if (!(await goTo(placed))) await tell(w, filled(w.accounts.added, { name }));
+      } finally {
+        moving.current = false;
+      }
+    },
+    [goTo, refresh],
+  );
+
+  const switchTo = useCallback(
+    async (slot: Slot) => {
+      if (moving.current) return;
+      moving.current = true;
+      setSwitching(slot);
+      try {
+        // Read before the one open locks, which stays as it is if this one can't open.
+        const next = await accounts.open(slot).catch(() => null);
+        if (next) await goTo(next);
+        else {
+          refresh();
+          Alert.alert(wordsNow.current.accounts.cantOpen);
+        }
+      } finally {
+        moving.current = false;
+        setSwitching(null);
+      }
+    },
+    [goTo, refresh],
+  );
+
+  /** Start signing in at `server`: over the account open, or on the sign-in screen. */
+  const signInAt = useCallback((server: string) => {
+    if (showingNow.current.screen === 'account') setAdding(server);
+    else
+      setShowing((now) =>
+        now.screen === 'sign-in' ? { screen: 'sign-in', look: now.look, server } : now,
+      );
+  }, []);
+
+  /** An account not open is deleted from the phone, once the person says so. */
+  const remove = useCallback(
+    async (account: ListedAccount) => {
+      const w = wordsNow.current;
+      const name = accountName(w, account);
+      const text = [
+        filled(w.accounts.removeText, { name }),
+        ...(account.notSent === 0 ? [] : [w.accounts.removeWaiting]),
+      ].join('\n\n');
+      if (!(await askToDrop(w, text, w.accounts.remove, w.accounts.remove))) return;
+      const gone = await accounts.forget(account.slot).catch(() => false);
+      refresh();
+      if (!gone) Alert.alert(w.accounts.removeFailed);
+    },
+    [refresh],
+  );
+
+  const press = useCallback(
+    (account: ListedAccount) => {
+      if (account.state === 'signedIn') return void switchTo(account.slot);
+      const w = wordsNow.current;
+      const { server } = account;
+      const again = account.state === 'signedOut' && server;
+      Alert.alert(
+        accountName(w, account),
+        again
+          ? filled(w.accounts.signedOutText, { server: hostOf(server) })
+          : w.accounts.unreadText,
+        [
+          { text: w.edit.cancel, style: 'cancel' },
+          { text: w.accounts.remove, style: 'destructive', onPress: () => void remove(account) },
+          ...(again ? [{ text: w.accounts.signInAgain, onPress: () => signInAt(server) }] : []),
+        ],
+        { cancelable: true },
+      );
+    },
+    [switchTo, remove, signInAt],
+  );
+  const openSlot = showing.screen === 'account' ? showing.open.stores.slot : null;
+  const here = useMemo<AccountsHere>(
+    () => ({
+      others: listed.filter(({ slot }) => slot !== openSlot),
+      switching,
+      press,
+      add: () => signInAt(''),
+      refresh,
+    }),
+    [listed, openSlot, switching, press, signInAt, refresh],
   );
 
   /** The account screen's session is over: forgets it, then opens another account, or asks to sign in. */
@@ -152,7 +318,21 @@ export default function App() {
       await accounts.leave(open, byServer);
       const here = (now: Showing) => now.screen === 'account' && now.open === open;
       const next = await accounts.start(open.stores.slot).catch(() => null);
-      if (next) return showAccount(next, here);
+      if (next) {
+        // Another shows in its place: said why, where the person didn't ask for it.
+        const about = byServer ? await open.stores.about.read().catch(() => null) : null;
+        const { accounts: w } = wordsNow.current;
+        const name = accountName(wordsNow.current, {
+          name: about?.name ?? null,
+          server: open.session.server,
+        });
+        const server = hostOf(open.session.server);
+        return showAccount(
+          next,
+          here,
+          byServer ? filled(w.serverSignedOut, { name, server }) : undefined,
+        );
+      }
       // As the account left showed it.
       const look = new Look(shownLook);
       await look.read;
@@ -179,42 +359,74 @@ export default function App() {
   return (
     <ColorsContext value={colors}>
       <ShownLanguage value={language}>
-        <SafeAreaProvider style={[styles.app, { backgroundColor: colors.background }]}>
-          {showing.screen === 'starting' && <Starting />}
-          {showing.screen === 'checks' && (
-            <ChecksScreen key={showing.run} meaning={showing.meaning} />
-          )}
-          {showing.screen === 'sign-in' && (
-            <SignInScreen
-              words={words}
-              tools={signInTools}
-              keep={keep}
-              closeBrowser={closeBrowser}
-              onLink={onLink}
-              openInBrowser={openInBrowser}
-              {...(showing.notice && { notice: { why: showing.notice } })}
-            />
-          )}
-          {showing.screen === 'account' && accountLeaving && (
-            <AccountScreen
-              // A new session is a new screen: nothing of the last one's carries over.
-              key={showing.id}
-              words={words}
-              session={showing.open.session}
-              stores={showing.open.stores}
-              send={send}
-              signedOut={accountLeaving.signedOut}
-              noteSignedOut={accountLeaving.noteSignedOut}
-              onReturn={onReturn}
-              phone={PHONE}
-              pagesLibrary={pagesLibrary}
-              phoneLanguage={phone}
-            />
-          )}
-          {/* Over everything: what couldn't be saved, until copied or discarded. */}
-          <RecoveryScreen words={words} />
-          <StatusBar style={colors.scheme === 'dark' ? 'light' : 'dark'} />
-        </SafeAreaProvider>
+        <AccountsHereProvider value={here}>
+          <SafeAreaProvider style={[styles.app, { backgroundColor: colors.background }]}>
+            {showing.screen === 'starting' && <Starting />}
+            {showing.screen === 'checks' && (
+              <ChecksScreen key={showing.run} meaning={showing.meaning} />
+            )}
+            {showing.screen === 'sign-in' && (
+              <SignInScreen
+                // Signing in to an account again starts with its address.
+                key={showing.server ?? ''}
+                words={words}
+                tools={signInTools}
+                keep={keep}
+                closeBrowser={closeBrowser}
+                onLink={onLink}
+                openInBrowser={openInBrowser}
+                known={listed}
+                first={showing.server ?? ''}
+                {...(showing.notice && { notice: { why: showing.notice } })}
+              />
+            )}
+            {showing.screen === 'account' && accountLeaving && (
+              // Hidden from touch and screen readers while an account is added over it.
+              <View
+                style={styles.app}
+                pointerEvents={adding === null ? 'auto' : 'none'}
+                accessibilityElementsHidden={adding !== null}
+                importantForAccessibility={adding === null ? 'auto' : 'no-hide-descendants'}
+              >
+                <AccountScreen
+                  // A new session is a new screen: nothing of the last one's carries over.
+                  key={showing.id}
+                  handle={handle}
+                  words={words}
+                  session={showing.open.session}
+                  stores={showing.open.stores}
+                  send={send}
+                  signedOut={accountLeaving.signedOut}
+                  noteSignedOut={accountLeaving.noteSignedOut}
+                  onReturn={onReturn}
+                  phone={PHONE}
+                  pagesLibrary={pagesLibrary}
+                  phoneLanguage={phone}
+                  notice={showing.notice ?? null}
+                />
+              </View>
+            )}
+            {showing.screen === 'account' && adding !== null && (
+              // Outside the account's own screen, which can lock while the browser is in front.
+              <View style={StyleSheet.absoluteFill}>
+                <SignInScreen
+                  words={words}
+                  tools={signInTools}
+                  keep={keep}
+                  closeBrowser={closeBrowser}
+                  onLink={onLink}
+                  openInBrowser={openInBrowser}
+                  known={listed}
+                  first={adding}
+                  back={() => setAdding(null)}
+                />
+              </View>
+            )}
+            {/* Over everything: what couldn't be saved, until copied or discarded. */}
+            <RecoveryScreen words={words} />
+            <StatusBar style={colors.scheme === 'dark' ? 'light' : 'dark'} />
+          </SafeAreaProvider>
+        </AccountsHereProvider>
       </ShownLanguage>
     </ColorsContext>
   );
