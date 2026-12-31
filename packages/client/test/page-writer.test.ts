@@ -683,6 +683,55 @@ describe('the page writer', () => {
     expect(asked).toEqual([given, given]);
   });
 
+  for (const fails of ['listing', 'read'] as const) {
+    it(`saves online though a file’s ${fails} fails for now, unless the server lacks it (#1840)`, async () => {
+      const { queue, kept } = await writerOn('online');
+      const { page, basedOn, payload } = pageOnServer();
+      const ref = await queue.attach(page, file);
+      const [unread] = (await kept.store.queue.list()).map((item) => item.name);
+      const later = await queue.attach(page, { ...file, bytes: new Uint8Array([4]) });
+      const { list, read } = kept.store.queue;
+      // As the desktop's folder while another program holds it.
+      if (fails === 'listing') {
+        kept.store.queue.list = async () => [];
+        kept.store.queue.listOrFail = async () => {
+          throw new Error('EBUSY');
+        };
+      } else {
+        kept.store.queue.read = async (name) => {
+          if (name === unread) throw new Error('EBUSY');
+          return read(name);
+        };
+      }
+      let has = false;
+      const saves: RevisionId[] = [];
+      let uploads = 0;
+      const server = {
+        saveDraft: async ({ revisionId }: { revisionId: RevisionId }) => {
+          if (!has) throw new ApiError(422, 'missing-blob', 'No such file');
+          saves.push(revisionId);
+          return { revisionId };
+        },
+        uploadBlob: async () => void uploads++,
+      } as unknown as ServerWrites;
+      const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+        seen: null,
+      });
+      const save = { basedOn, payload: { ...payload, attachments: [ref, later] } };
+
+      // The server lacks it: told as what it is, to try again, and nothing is queued.
+      await expect(drafts.save(save)).rejects.toBeInstanceOf(QueueReadFailed);
+      // It has it, as one uploaded when it was added: the text is saved.
+      has = true;
+      await drafts.save(save);
+      expect(saves).toHaveLength(1);
+      // Those that can be read go up all the same.
+      expect(uploads).toBe(fails === 'read' ? 1 : 0);
+      Object.assign(kept.store.queue, { list, read, listOrFail: undefined });
+      expect(await queue.entryNow(page.pageId)).toBeNull();
+    });
+  }
+
   it('keeps a lost answer from writing over a change that fails to read for now', async () => {
     const { queue, kept } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();

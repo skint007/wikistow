@@ -32,7 +32,13 @@ import {
   type PageRef,
   type Written,
 } from './pages.ts';
-import type { FolderChanges, KeptLive, OfflineQueue, QueuedPage } from './queue.ts';
+import {
+  QueueReadFailed,
+  type FolderChanges,
+  type KeptLive,
+  type OfflineQueue,
+  type QueuedPage,
+} from './queue.ts';
 import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
 import { createFolderAs, updateMetadata } from './spaces.ts';
@@ -542,7 +548,7 @@ export function createPageWriter({
           } = input;
           // Whether the save's own request went, so may have landed.
           let asked = false;
-          // What refused a retry's files, whose request went without them.
+          // Why files didn't go up, where the request went without them.
           let refusedFiles: unknown = null;
           try {
             // Files the queue holds go up first, and are let go of once
@@ -560,8 +566,13 @@ export function createPageWriter({
               // under its ID may have landed with it, which only the save's
               // own request can tell, as the queue's sending does. It goes
               // anyway; `missing-blob` says it didn't, and the file's
-              // refusal is the caller's.
-              if (!(error instanceof ApiError && error.status === 413)) throw error;
+              // refusal is the caller's. So too where the files here can't
+              // be listed or read for now (#1840): most are on the server
+              // already, and the text needn't wait for one that may be.
+              const goesAnyway =
+                error instanceof QueueReadFailed ||
+                (error instanceof ApiError && error.status === 413);
+              if (!goesAnyway) throw error;
               refusedFiles = error;
             }
             asked = true;
