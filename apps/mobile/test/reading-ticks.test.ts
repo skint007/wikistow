@@ -243,6 +243,12 @@ describe('a flush of what was ticked', () => {
       const kept: unknown[] = [];
       const queue = {
         waiting: async () => [],
+        // It published none of the person's ticks.
+        ticksSent: {
+          headsSince: (heads: unknown) => heads,
+          saves: (_pageId: string, own: unknown) => own,
+          publications: (own: unknown) => own,
+        },
         saveTicked: async (save: unknown, publish: unknown) => {
           kept.push(['saveTicked', save, publish]);
           return 1;

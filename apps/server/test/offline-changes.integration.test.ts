@@ -7028,12 +7028,12 @@ describe('moves and publishes made offline', () => {
       {
         version = null,
         heads = before,
-        online = false,
+        online = () => false,
         openDraft = (at: RevisionId) => pages.openRevisionOf(ctx, page, 'draft', at),
       }: {
         version?: number | null;
         heads?: Awaited<ReturnType<typeof pages.loadPage>>['heads'];
-        online?: boolean;
+        online?: () => boolean;
         openDraft?: (at: RevisionId) => ReturnType<typeof pages.openRevisionOf>;
       } = {},
     ) =>
@@ -7042,7 +7042,7 @@ describe('moves and publishes made offline', () => {
           page,
           title: () => 'Plan',
           queue,
-          online: () => online,
+          online,
           heads: () => heads,
           openDraft,
           queueChanged: async () => {},
@@ -7088,6 +7088,40 @@ describe('moves and publishes made offline', () => {
     },
   );
 
+  it.each([true, false])(
+    'leave a tick out where another window’s change came and went as it was saved, online by then: %s (#1920)',
+    async (online) => {
+      const { ctx, queue, page, before, text, payload, tick } = await queuedTick();
+      expect(await queue.send(ctx)).toBe('sent');
+      const { heads } = await pages.loadPage(ctx, page.pageId);
+      let on = false;
+      const typed = { page, basedOn: heads.draftHead!, region: null, seen: null };
+      const openDraft = async (at: RevisionId) => {
+        const draft = await pages.openRevisionOf(ctx, page, 'draft', at);
+        await queue.saveDraft({ ...typed, payload: payload(`flour\n${text}`) });
+        // Sent, and gone, before the queue is read again.
+        const { waiting } = queue;
+        vi.spyOn(queue, 'waiting').mockImplementationOnce(async (id) => {
+          expect(await queue.send(ctx)).toBe('sent');
+          on = online;
+          return waiting.call(queue, id);
+        });
+        return draft;
+      };
+      const flushed = await tick('bread', { heads: before, online: () => on, openDraft });
+      expect(flushed?.dropped.map(({ reason }) => reason)).toEqual(['elsewhere']);
+      expect(await queue.entries()).toEqual([]);
+    },
+  );
+
+  it('go by the page as served once the server was restored from a backup (#1920)', async () => {
+    const { ctx, queue, before } = await queuedTick();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(queue.ticksSent.headsSince(before)).not.toBe(before);
+    await ctx.keptContent!.forgetLanded();
+    expect(queue.ticksSent.headsSince(before)).toBe(before);
+  });
+
   // The draft another tab saved, which this one can't open offline yet.
   it('keep a tick, or say it is left out, where another tab sent the one before (#1920)', async () => {
     const { ctx, queue, page, version, before, tick } = await queuedTick();
@@ -7111,7 +7145,7 @@ describe('moves and publishes made offline', () => {
         expect(await queue.send(ctx)).toBe('sent');
         return draft;
       };
-      const flushed = await tick('bread', { version, online, openDraft });
+      const flushed = await tick('bread', { version, online: () => online, openDraft });
       // Online, the page's own flush sends it: nothing waits here to go before it.
       if (online) return expect(flushed).toBeNull();
       expect(flushed).toEqual({ outcome: 'on-device', dropped: [] });

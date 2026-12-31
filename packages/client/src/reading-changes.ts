@@ -846,8 +846,8 @@ export async function ticksOnDevice(
   changes: readonly ReadingChange[],
   on: readonly (MadeOn | null)[],
   unanswered = false,
-  /** Tried before: how often, and the version of the page's change that waited last, null for a publish alone. */
-  again: { tries: number; version: number | null } | null = null,
+  /** Tried before: how often, whether what waited last was a publish alone, and else the version of the page's change, if one did. */
+  again: { tries: number; alone: boolean; version: number | null } | null = null,
 ): Promise<Flushed | null> {
   const { queue, page, words } = input;
   const { pageId } = page;
@@ -856,9 +856,10 @@ export async function ticksOnDevice(
   // Nothing waits any more, as where another window took it back: what was
   // made on it is left out. A publish alone went as it was answered, and a
   // change of ticks the queue published went with its publish (#1920).
-  const waited = again?.version ?? null;
   const waiting = await queue.waiting(pageId);
-  const undone = waited !== null && !queue.ticksSent.has(pageId, waited);
+  const went =
+    again?.alone || (again?.version != null && queue.ticksSent.has(pageId, again.version));
+  const undone = again !== null && !went;
   if (online && !undone && waiting.length === 0) return null;
   const read = input.heads();
   const entry = waiting.find((each) => each.kind === 'page');
@@ -954,6 +955,7 @@ export async function ticksOnDevice(
       ? { outcome: 'unchanged', dropped: everyChangeLeftOut }
       : ticksOnDevice(input, changes, on, unanswered, {
           tries: (again?.tries ?? 0) + 1,
+          alone: alone !== null,
           version,
         });
   if (kept.length === 0) return { outcome: 'unchanged', dropped: left };
