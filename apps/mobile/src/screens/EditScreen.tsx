@@ -45,6 +45,7 @@ import { editorPageFor } from '../editor-page';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
 import { coverMark, picks } from '../held-picks';
+import { usePageScripts } from './page-scripts';
 import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
@@ -497,6 +498,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // read at a time, and all of them together within its limit.
   const images = useRef({ taken: 0, reading: 0, closed: false, waiting: [] as (() => void)[] });
   const view = useRef<ComponentRef<typeof WebView>>(null);
+  const scripts = usePageScripts(view);
   // When the draft was asked for (`tick`), against what the server takes away since.
   const openedAt = useRef(0);
   const loads = useRef(0);
@@ -740,6 +742,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const renderer = useRef(0);
   const redraw = () => {
     renderer.current += 1;
+    scripts.gone();
     // A plugin's change the page that went never answered: not taken.
     for (const took of revisions.current.values()) took(false);
     revisions.current.clear();
@@ -759,10 +762,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     setMerging(null);
     setDrawn((count) => count + 1);
   };
-  const post = useCallback((message: unknown) => {
-    const text = JSON.stringify(JSON.stringify(message));
-    view.current?.injectJavaScript(`window.wikistowReceive(${text}); true;`);
-  }, []);
+  const post = useCallback(
+    (message: unknown) => {
+      const text = JSON.stringify(JSON.stringify(message));
+      scripts.run(`window.wikistowReceive(${text}); true;`);
+    },
+    [scripts],
+  );
   // Its diagrams, query tables and references to other pages (`useEditorParts`).
   const [openedIn, setOpenedIn] = useState(-1);
   // Its plugins (#1270): a handle's read gets the draft with what was typed
@@ -1760,6 +1766,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     // The editor's page alone: nothing else ever loads here, but if it did it isn't heard.
     const { url } = event.nativeEvent;
     if (url !== EDITOR_BASE.slice(0, -1) && !url.startsWith(EDITOR_BASE)) return;
+    scripts.heard(event);
     const message = messageOf(event.nativeEvent.data);
     if (!message) return;
     // Taken away: only the text asked for, to keep what wasn't saved, and
