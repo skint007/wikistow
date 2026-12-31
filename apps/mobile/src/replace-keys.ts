@@ -28,15 +28,22 @@ export function definitelyRefused(error: unknown): error is ApiError {
   );
 }
 
-/** Whether a wrapper served holds the keyring a rotation sent (`request.wrapper`). */
-export const sameKeyring = (
-  served: { format: number },
-  sent: { keyring: { nonce: string; ciphertext: string } },
-): boolean => {
-  if (!('keyring' in served) || typeof served.keyring !== 'object' || served.keyring === null)
-    return false;
-  const keyring = served.keyring as { nonce?: unknown; ciphertext?: unknown };
-  return keyring.nonce === sent.keyring.nonce && keyring.ciphertext === sent.keyring.ciphertext;
+/** The sealed keyring a wrapper holds, or null for a format that says none. */
+function keyringOf(wrapper: object) {
+  if (!('keyring' in wrapper) || typeof wrapper.keyring !== 'object' || wrapper.keyring === null)
+    return null;
+  return wrapper.keyring as { nonce?: unknown; ciphertext?: unknown };
+}
+
+/** Whether two wrappers hold one keyring, as one served and the one a rotation sent (`request.wrapper`). */
+export const sameKeyring = (a: object, b: object): boolean => {
+  const [one, other] = [keyringOf(a), keyringOf(b)];
+  return (
+    one !== null &&
+    other !== null &&
+    one.nonce === other.nonce &&
+    one.ciphertext === other.ciphertext
+  );
 };
 
 /** How sending a held rotation ended. */

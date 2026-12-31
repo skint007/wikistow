@@ -641,8 +641,9 @@ describe('opening with what the phone kept', () => {
     const started = { online: 0, offline: [] as number[] };
     lib.offline = {
       // As the client library's: it asks the server, so it fails with no answer.
-      openSession: async (api, vault) => {
+      openSession: async (api, vault, _kept, beforeSealing) => {
         await api.call(vaultRoutes.getVault);
+        await beforeSealing?.();
         started.online += 1;
         return (await lib.openSession(api, vault)) as ClientContext;
       },
@@ -1241,7 +1242,7 @@ describe('opening with what the phone kept', () => {
       const { land, online, offline, lib } = await replacedHere();
       land();
       await checkKept(SESSION, online);
-      const { openSession, openKeptSession } = lib.offline!;
+      const { offline: before } = lib;
       lib.offline = {
         ...lib.offline!,
         openSession: async () => {
@@ -1256,25 +1257,46 @@ describe('opening with what the phone kept', () => {
         ok: false,
         problem: 'unreachable',
       });
-      lib.offline = { ...lib.offline!, openSession, openKeptSession };
+      lib.offline = before!;
       expect((await open(SESSION, passphrase(), offline)).ok).toBe(true);
     });
 
-    it('says the first unlock with the new keys needs the server, once it kept their vault', async () => {
-      const { land, online, offline, next, lib } = await replacedHere();
+    it('opens the old vault no more once what is kept is being sealed again, cut short or not', async () => {
+      const { land, online, offline, lib, kept } = await replacedHere();
       land();
-      await keepRotated(SESSION, next, { ...online, mine: () => true });
-      lib.offline = {
-        ...lib.offline!,
-        openKeptSession: async () => {
-          throw new Error('Contacts record is for another owner');
-        },
-      };
-      const result = await open(SESSION, passphrase(NEW), offline);
-      expect(result).toEqual({ ok: false, problem: 'unreachable' });
+      await checkKept(SESSION, online);
+      const { offline: before } = lib;
+      // The app is killed halfway through, as far as what it kept can tell.
+      const sealing = new Promise<void>((resolve) => {
+        lib.offline = {
+          ...lib.offline!,
+          openSession: async (_api, _vault, _kept, beforeSealing) => {
+            await beforeSealing?.();
+            resolve();
+            return new Promise<ClientContext>(() => {});
+          },
+        };
+      });
+      void open(SESSION, passphrase(NEW), online);
+      await sealing;
+      lib.offline = before!;
+      expect(await open(SESSION, passphrase(), offline)).toMatchObject({ problem: 'keptRefused' });
+      expect((await open(SESSION, passphrase(NEW), offline)).ok).toBe(true);
+      expect(await keptUnlock(kept.content).replacedKeys()).toBeNull();
     });
 
-    it('leaves the marks under the old keys until a session with the new ones has opened', async () => {
+    it('opens offline with the new keys though the note of the old ones was left behind', async () => {
+      const { land, online, offline, next, kept } = await replacedHere();
+      land();
+      await checkKept(SESSION, online);
+      expect((await open(SESSION, passphrase(NEW), online)).ok).toBe(true);
+      const unlock = keptUnlock(kept.content);
+      await unlock.keepReplacedKeys({ from: identity.public, to: next });
+      expect((await open(SESSION, passphrase(NEW), offline)).ok).toBe(true);
+      expect(await unlock.replacedKeys()).toBeNull();
+    });
+
+    it('leaves the marks under the old keys until the server has answered a session with the new ones', async () => {
       const { land, online, lib, kept } = await replacedHere();
       const bytes = (text: string) => new TextEncoder().encode(text);
       await kept.marks.write(bytes('old keys'));
@@ -1285,9 +1307,12 @@ describe('opening with what the phone kept', () => {
       lib.offline = {
         ...lib.offline!,
         // As the client library's: sealed again as it begins, waiting for no write.
-        openSession: async (_api, _vault, { marks }) => {
-          written = marks.exclusive!(() => marks.write(bytes('new keys'))).catch(() => {});
+        openSession: async (_api, _vault, { marks }, beforeSealing) => {
+          written =
+            marks.exclusive?.(() => marks.write(bytes('new keys'))).catch(() => {}) ??
+            Promise.reject(new Error('Not held'));
           if (!answers) throw new ApiError(0, 'network', 'No answer');
+          await beforeSealing?.();
           return {} as ClientContext;
         },
         openKeptSession: async () => null,

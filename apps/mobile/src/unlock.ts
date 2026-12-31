@@ -42,6 +42,7 @@ import { vaultRoutes, type ServedVaultWrapper as Wrapper } from '@wikistow/contr
 import { z } from 'zod';
 import { noWord } from './connection';
 import { answerWithin, type Link } from './deadline';
+import { sameKeyring } from './replace-keys';
 import { SERVER_WAIT_MS, sessionFetch, type SecretText, type Session } from './session';
 
 /** An open vault, with the session the client library runs on. */
@@ -148,7 +149,13 @@ export interface KeysLibrary {
 
 /** The client library's calls for keeping and unlocking offline. */
 export interface OfflineLibrary {
-  openSession(api: ApiClient, vault: UnlockedVault, kept: KeptForUnlock): Promise<ClientContext>;
+  /** `beforeSealing`: before what is kept under earlier keys is sealed again. */
+  openSession(
+    api: ApiClient,
+    vault: UnlockedVault,
+    kept: KeptForUnlock,
+    beforeSealing?: () => Promise<void>,
+  ): Promise<ClientContext>;
   openKeptSession(
     api: ApiClient,
     vault: UnlockedVault,
@@ -724,29 +731,44 @@ export async function keptKeysNews({
 export type KeysNews = 'same' | 'replaced' | 'substituted' | null;
 
 /**
- * For the first session with the keys this phone replaced its own with
- * (`replacedKeys`), or null for any other: the marks to open it with. They
- * are sealed under the new keys as soon as a session begins, before the
- * server has answered it, so their writes wait for it to have `opened`, and
- * fail once it is given up. The old vault, which may open offline until
- * then, would otherwise find no marks, and write over those that are there:
- * a server could then go back on what the phone had seen (section 6.8).
+ * For the first session with the keys this phone replaced its own with, or
+ * null for any other: how what is kept moves from the old vault to the one
+ * `served`. Until the server has answered the session, the old vault may
+ * open offline, so it stays as it was. `marks` are sealed under the new keys
+ * as soon as a session begins, so their writes wait: the old vault would
+ * find none, and write over those that are there, and a server could then go
+ * back on what the phone had seen (section 6.8). `move`, before the pages
+ * and the queue are sealed again, keeps the new vault instead: opened
+ * halfway through that, the old one would hide changes not sent yet.
  */
-async function movingTo(keeping: Keeping, vault: UnlockedVault) {
+async function movingTo(keeping: Keeping, vault: UnlockedVault, served: Wrapped) {
   const { lib, marks } = keeping;
-  const replaced = await lib.keptUnlock(keeping.content).replacedKeys();
+  const unlock = lib.keptUnlock(keeping.content);
+  const replaced = await unlock.replacedKeys();
   if (!replaced || !lib.sameKeys(replaced.to, vault.identity.public)) return null;
-  let opened = () => {};
+  const before = await unlock.vault();
+  if (before && sameKeyring(before.wrapper, served.wrapper)) {
+    // Moved already, as by an unlock cut short, or as the keys landed.
+    await unlock.forgetReplacedKeys().catch(() => {});
+    return null;
+  }
+  let moved = () => {};
   let giveUp = () => {};
   const settled = new Promise<void>((resolve, reject) => {
-    opened = resolve;
+    moved = resolve;
     giveUp = () => reject(new Error('The session with the new keys didn’t open'));
   });
   // Given up with no write waiting, nobody hears of it.
   settled.catch(() => {});
-  const turn = marks.exclusive ?? (<T>(work: () => Promise<T>) => work());
+  const turn = <T>(work: () => Promise<T>) => (marks.exclusive ? marks.exclusive(work) : work());
   const held: KeptFile = { ...marks, exclusive: (work) => settled.then(() => turn(work)) };
-  return { marks: held, opened, giveUp };
+  const move = async () => {
+    await lib.keepWrapper(keeping.content, served);
+    // The old vault opens nothing here from now on.
+    await unlock.forgetReplacedKeys().catch(() => {});
+    moved();
+  };
+  return { marks: held, move, giveUp };
 }
 
 /**
@@ -771,7 +793,8 @@ const NO_VERSION = NaN;
  * what's kept (`openKeptSession`), to be confirmed once the server answers.
  *
  * After the phone replaced its own keys, the old vault it kept opens what it
- * keeps, offline only, until a session opens with the new keys (#1924):
+ * keeps, offline only, until the server answers a session with the new keys
+ * (#1924):
  * until then nothing else can, as it is all sealed under the old ones. That
  * session is never confirmed, starts nothing with the server, and leaves the
  * anchor at the new keys.
@@ -875,16 +898,15 @@ export async function open(
     const online = served.keptAt === null;
     const replacedHere = judgement === 'replaced-here';
     // The first session with keys this phone replaced its own with: what is
-    // kept stays the old vault's until it has opened.
-    const moving = keeping && !replacedHere ? await movingTo(keeping, vault) : null;
+    // kept stays the old vault's until the server has answered it.
+    const moving = keeping && !replacedHere ? await movingTo(keeping, vault, served) : null;
     if (keeping && online && !moving) await keeping.lib.keepWrapper(keeping.content, served);
     const vaultVersion = replacedHere ? NO_VERSION : (version ?? served.version);
     let ctx: ClientContext;
     // With the kept wrapper, the session opens from what's kept first: the
-    // server gave no answer for the wrapper, and isn't waited on again. Not
-    // with keys nothing is kept under yet.
+    // server gave no answer for the wrapper, and isn't waited on again.
     const keptFirst =
-      keeping && !online && !moving
+      keeping && !online
         ? await keeping.lib.openKeptSession(api, vault, keeping, vaultVersion)
         : null;
     // Replaced keys start nothing with the server.
@@ -900,10 +922,12 @@ export async function open(
               api,
               vault,
               moving ? { ...keeping, marks: moving.marks } : keeping,
+              moving?.move,
             )
           : await library.openSession(api, vault);
     } catch (error) {
       moving?.giveUp();
+      // Nothing is kept under the new keys yet for them to open.
       const offline =
         keeping && !moving && !serverOnly && (giveUp.aborted || noWord(error))
           ? await keeping.lib.openKeptSession(api, vault, keeping, vaultVersion)
@@ -913,15 +937,6 @@ export async function open(
       // No answer for the session, though it may have sent headers and
       // stalled: the app is offline until the server answers again.
       if (period !== undefined) link?.lost(period);
-    }
-    if (keeping && moving) {
-      if (online) await keeping.lib.keepWrapper(keeping.content, served);
-      // The old vault opens nothing here from now on, before the marks move.
-      await keeping.lib
-        .keptUnlock(keeping.content)
-        .forgetReplacedKeys()
-        .catch(() => {});
-      moving.opened();
     }
     // The server answered the session but not the wrapper: what that skipped is checked later.
     if (!online && !ctx.unconfirmed) ctx.unconfirmed = { vaultVersion };

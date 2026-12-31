@@ -375,8 +375,12 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
     closeSession: client.closeSession,
     unlocks: client.unlocks,
     offline: {
-      openSession: (api, vault, { content, marks }) =>
-        client.openSession(api, vault, { kept: marks, content }),
+      openSession: (api, vault, { content, marks }, beforeSealing) =>
+        client.openSession(api, vault, {
+          kept: marks,
+          content,
+          ...(beforeSealing && { beforeSealing }),
+        }),
       openKeptSession: (api, vault, { content, marks }, vaultVersion) =>
         client.openKeptSession(api, vault, { kept: marks, content, vaultVersion }),
       keptUnlock: client.keptUnlock,
