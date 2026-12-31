@@ -1545,8 +1545,8 @@ function PageBody({
           {ticksOnly && change && publishWaiting && (
             <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-[3px] text-subtle-foreground">
               {t('page.tickedWaits')}
-              {/* Once it is being sent, its draft may have landed already. */}
-              {!change.sending && !publishWaiting.sending && (
+              {/* Once it is being sent, its draft may have landed already, as that of one it replaced has (`orOn`). */}
+              {!change.sending && !publishWaiting.sending && !publishWaiting.orOn && (
                 <button
                   type="button"
                   className="underline underline-offset-2 hover:text-foreground"

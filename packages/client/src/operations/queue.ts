@@ -274,8 +274,9 @@ const QueuedPublishJson = z.strictObject({
    */
   publishedOn: RevisionId.exactOptional(),
   /**
-   * Publications this device sent over `publishedOn`, whose answers it never
-   * got, before this took their place: it publishes over any of these too (#1913).
+   * Set where it took the place of a publish of ticks whose draft the server
+   * has: what this device sent over `publishedOn` with no answer, over any
+   * of which it publishes too (#1913). Empty where none was sent.
    */
   orOn: z.array(RevisionId).exactOptional(),
   /** What it ticked, for history to say as it does online (ADR 0008, #700). */
@@ -1505,6 +1506,8 @@ type PublishOrder = {
   publishedOn?: RevisionId;
   /** What it ticks, for history (`QueuedPublish.change`). */
   change?: ChangeSummary;
+  /** The ticks' publications it may go over besides (`QueuedPublish.orOn`). */
+  orOn?: readonly RevisionId[];
   /** Sent already, under this ID, and its answer lost: kept as sent, of `draftHead` (#1913). */
   revisionId?: RevisionId;
 };
@@ -2794,7 +2797,16 @@ export class OfflineQueue {
   // What `publish` writes, given the page's change and publish as they are,
   // or as the writes before these leave them.
   #publishSteps(
-    { page, title, draftHead, version, publishedOn, change: ticked, revisionId }: PublishOrder,
+    {
+      page,
+      title,
+      draftHead,
+      version,
+      publishedOn,
+      orOn,
+      change: ticked,
+      revisionId,
+    }: PublishOrder,
     { change: waiting, before }: { change: QueuedPage | null; before: QueuedPublish | null },
   ): Step[] {
     // One sent already is of the server's draft, and takes the place of none.
@@ -2813,14 +2825,10 @@ export class OfflineQueue {
       before.draftHead === draftHead &&
       before.publishedOn === publishedOn &&
       JSON.stringify(before.change) === JSON.stringify(ticked);
-    // Over what it was ticked on, or what a publish it takes the place of made
-    // of that, which may have landed: once its own draft is saved, that one
-    // lands no more, as the server takes a publish of the page's draft only (#1913).
-    const over = publishedOn && before?.publishedOn === publishedOn ? before : null;
-    const orOn = [
-      ...(over?.orOn ?? []),
-      ...(over && !over.draft && over.sending ? [over.sending.revisionId] : []),
-    ];
+    // A publish it takes the place of may have been sent since `orOn` was
+    // read. Once its own draft is saved, that one lands no more, as the
+    // server takes a publish of the page's draft only (#1913).
+    const sent = !before?.draft && before?.sending ? [before.sending.revisionId] : [];
     const publish: QueuedPublish = {
       kind: 'publish',
       id: page.pageId,
@@ -2830,7 +2838,7 @@ export class OfflineQueue {
       draft: change ? { version: change.version, payload: change.payload } : null,
       sending: revisionId ? { revisionId } : same ? before.sending : null,
       ...(publishedOn && { publishedOn }),
-      ...(orOn.length > 0 && { orOn }),
+      ...(orOn && { orOn: [...new Set([...orOn, ...sent])] }),
       ...(ticked && { change: ticked }),
       failure: null,
       // Its own, never that of one it takes the place of, which a send of
@@ -5234,10 +5242,12 @@ const typedAfter = (publish: QueuedPublish, change: QueuedPage): boolean =>
 
 /**
  * Whether `publish`'s own request may be on its way to readers, or have
- * landed, its answer lost: it holds a try, with no draft left to save first.
+ * landed, its answer lost: it holds a try, with no draft left to save first,
+ * or took the place of one that did (`orOn`).
  */
 const publishUnderWay = (publish: QueuedPublish): boolean =>
-  publish.failure === null && publish.draft === null && publish.sending !== null;
+  publish.failure === null &&
+  ((publish.draft === null && publish.sending !== null) || !!publish.orOn?.length);
 
 /**
  * Whether `publish`, stopped, may go if the person tries it again: its

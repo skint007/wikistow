@@ -899,7 +899,8 @@ export async function ticksOnDevice(
   const ownPublished = ownPublications(pageId);
   const version = change?.version ?? null;
   // Or on what a publish of theirs without an answer made of it (#1913).
-  const over = alone?.over ?? [publishedOn, ...(publish?.orOn ?? [])];
+  const orOn = alone ? alone.over.slice(1) : publish?.orOn;
+  const over = [publishedOn, ...(orOn ?? [])];
   const madeHere = (index: number) => {
     const made = on[index];
     return (
@@ -937,8 +938,8 @@ export async function ticksOnDevice(
   const sending = change?.sending || publish?.sending;
   // Told by text only where ticks alone made it: a property set to `x` from `X` is a change.
   const onlyTicks = kept.every((each) => each.kind === 'task');
-  // Nor in place of a publish without an answer, whose ticks this one publishes too.
-  const back = !sending && !publish?.orOn && onlyTicks && tickedBack(based, ticked);
+  // Nor in place of a publish whose draft the server has, whose ticks this one publishes too.
+  const back = !sending && !orOn && onlyTicks && tickedBack(based, ticked);
   if (change && publish && back) {
     if ((await queue.undoTicked(page, change.version).catch(refusedHere)) === null) {
       return { outcome: 'unchanged', dropped: everyChangeLeftOut };
@@ -954,9 +955,11 @@ export async function ticksOnDevice(
   // Never over a draft with changes of its own, which publishing would publish
   // too. One on its way goes first, under its ID, and this on top of it: the
   // draft the server names may be that one, landed already (#1910).
-  // So is the draft of a publish without an answer (#1913).
-  const own = [change?.sending?.revisionId, alone?.draftHead, publish?.orOn && change?.basedOn];
-  const landed = !!heads?.draftHead && own.includes(heads.draftHead as RevisionId);
+  // So is any draft it names where a publish of ticks waits whose draft the
+  // server has, whichever of theirs the page heard of last: someone else's
+  // since refuses the save, as it is sent (#1913).
+  const landed =
+    !!orOn || (heads?.draftHead !== undefined && heads.draftHead === change?.sending?.revisionId);
   const clean =
     (!heads?.draftChanges || landed) && (!change || onlyTicked(based, change.payload)) && onlyTicks;
   // Saved and published at once, so another window can't type in between (#700).
@@ -975,6 +978,7 @@ export async function ticksOnDevice(
             title: input.title(),
             draftHead: head as RevisionId,
             publishedOn: publishedOn as RevisionId,
+            ...(orOn && { orOn }),
             // Said in history as a flush online says it (ADR 0008).
             change: summarizeChange(based.markdown, made.markdown),
           }
