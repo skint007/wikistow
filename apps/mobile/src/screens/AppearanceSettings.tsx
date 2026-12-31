@@ -12,7 +12,8 @@ import { PALETTES, paletteFor, themed, type ThemeChoice } from '../theme';
 import { catalogFor, filled, type Words } from '../words';
 import { Button } from './parts';
 import { Choices, Hint, SettingRow, SettingsSection, useLeaveEmpty } from './settings-parts';
-import { leavePluginTheme, usePluginThemes } from './plugin-themes';
+import { useAccountStores } from './account-stores';
+import { usePluginThemes } from './plugin-themes';
 
 /** Where someone who reads a language well learns to improve its translation. */
 const TRANSLATING_GUIDE = 'https://github.com/skint007/wikistow/blob/main/docs/translating.md';
@@ -38,6 +39,7 @@ export function AppearanceSettings({
   const w = words.look;
   const shown = useSyncExternalStore(look.subscribe, look.get);
   const pluginThemes = usePluginThemes();
+  const { pluginTheme } = useAccountStores();
   const using = pluginThemes?.using ?? null;
   const t = words.pluginThemes;
   useLeaveEmpty('row-plugin-themes', pluginThemes?.themes.length === 0);
@@ -113,8 +115,9 @@ export function AppearanceSettings({
           }))}
           value={shown.theme}
           choose={(choice) => {
-            // Choosing a palette leaves a plugin theme, as on the web.
-            leavePluginTheme();
+            // Choosing a palette leaves a plugin theme, as on the web, even
+            // before what was kept is read: a choice made now outlasts it.
+            void pluginTheme.choose(null);
             look.chooseTheme(choice);
           }}
           // As the web's buttons: the one chosen saves it again, as after a save that failed.

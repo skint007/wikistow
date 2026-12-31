@@ -74,6 +74,7 @@ function setCookiesOf(headers: Headers): string[] {
  * reads it as each request goes), so nothing else needs to know.
  */
 export class SessionSwaps {
+  readonly #listeners = new Set<() => void>();
   #pending = 0;
   #swapped = 0;
   #settled: (() => void)[] = [];
@@ -105,6 +106,18 @@ export class SessionSwaps {
    */
   unsure(): boolean {
     return this.#pending > 0 || this.#swapped > 0;
+  }
+
+  /** Calls `listener` once each new cookie is kept, or couldn't be. Answers how to stop. */
+  subscribe(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  }
+
+  /** The session goes with a new cookie, already kept, from a sign-in to the account again (#1866). */
+  signedIn(): void {
+    this.#swapped += 1;
+    for (const listener of [...this.#listeners]) listener();
   }
 
   /** Whether a request that may replace the session is under way now. */
@@ -152,6 +165,7 @@ export class SessionSwaps {
         await keeping.catch(() => {
           kept = false;
         });
+        for (const listener of [...this.#listeners]) listener();
       }
       return answer;
     };
@@ -164,6 +178,26 @@ export class SessionSwaps {
     }
   }
 }
+
+// One for each session, whichever screens of its account show it: a second
+// screen knows of a change the first began.
+const swapsBySession = new WeakMap<Session, SessionSwaps>();
+
+/** `session`'s changes of cookie, kept with `keep`. */
+export function swapsOf(
+  session: Session,
+  keep: (session: Session, next: Session, before: Session) => Promise<void> | 'left',
+): SessionSwaps {
+  let swaps = swapsBySession.get(session);
+  if (!swaps) {
+    swaps = new SessionSwaps(session, (next, before) => keep(session, next, before));
+    swapsBySession.set(session, swaps);
+  }
+  return swaps;
+}
+
+/** `session` goes with a new cookie from a sign-in to its account again. */
+export const signedInAgain = (session: Session): void => swapsBySession.get(session)?.signedIn();
 
 /**
  * One change at a time, for as long as the account screen is shown: a row

@@ -368,18 +368,20 @@ describe('signing out and starting with the note', () => {
     expect(signingOut(note, SESSION, sha256)).toBe(true);
   });
 
-  it('opens nobody on a note that can’t be read, and finishes the sign-out it may be about', async () => {
+  it('opens nobody on a note that can’t be read, and deletes nothing nobody asked to (#1866)', async () => {
     const secret = store(kept(SESSION));
     const note = plainNote();
     noteSigningOut(note, SESSION, sha256);
     note.failRead = true;
     const away = leaving();
     expect(await startingSession(secret, note, sha256, away)).toBeNull();
-    expect(away.did.told).toEqual([SESSION.cookie]);
-    expect(secret.text).toBeNull();
-    // The session gone, so is the note: the next sign-in is kept.
+    expect(away.did).toMatchObject({ told: [], keys: 0, kept: 0, keptByServer: 0 });
+    expect(secret.text).toBe(kept(SESSION));
+    // Once it can be read, the sign-out it is about is finished.
     note.failRead = false;
-    expect(note.text).toBeNull();
+    expect(await startingSession(secret, note, sha256, away)).toBeNull();
+    expect(away.did).toMatchObject({ told: [SESSION.cookie], kept: 1 });
+    expect(secret.text).toBeNull();
   });
 
   it('trusts a read-back only after a clear or overwrite the store made', async () => {
@@ -464,23 +466,27 @@ describe('signing out and starting with the note', () => {
     expect(await finishLeftOver(plainNote(), away)).toBe(true);
   });
 
-  it('takes a note it can’t read as a sign-out not finished, deleting all that’s kept', async () => {
+  it('drops a note it can’t read before a new session, deleting nothing', async () => {
     const note = plainNote();
     noteSigningOut(note, SESSION, sha256, true);
     note.failRead = true;
     const away = leaving();
     expect(await finishLeftOver(note, away)).toBe(true);
-    expect(away.did).toMatchObject({ kept: 1, keptByServer: 0 });
+    expect(note.text).toBeNull();
+    expect(away.did).toMatchObject({ kept: 0, keptByServer: 0 });
   });
 
-  it('takes a note an app closed while writing as a sign-out of the session kept', async () => {
+  it('takes a note an app closed while writing as a sign-out that deletes the least', async () => {
     const secret = store(kept(SESSION));
     const note = plainNote();
     note.text = '';
     const away = leaving();
     expect(await startingSession(secret, note, sha256, away)).toBeNull();
-    expect(away.did).toMatchObject({ keys: 1, kept: 1 });
+    expect(away.did).toMatchObject({ keys: 1, kept: 0, keptByServer: 1 });
     expect(secret.text).toBeNull();
+    note.text = 'signing-out:';
+    expect(await finishLeftOver(note, away)).toBe(true);
+    expect(away.did).toMatchObject({ kept: 0, keptByServer: 2 });
   });
 });
 

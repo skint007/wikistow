@@ -6,10 +6,10 @@
 // do: until then, and on the screens before, the account's palette shows.
 import { chosenTheme, type ThemeChoice } from '@wikistow/client/plugin-themes';
 import { createContext, use, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { pluginThemeChoice } from '../device';
-import { PluginThemeChoice, type PhoneTheme } from '../plugin-theme';
+import type { PhoneTheme } from '../plugin-theme';
 import type { PhonePlugins } from '../plugins';
 import { themedColors, type Colors } from '../theme';
+import { useAccountStores } from './account-stores';
 
 /** What Appearance offers of them: the themes offered now, the one chosen here, and how to choose. */
 export type PluginThemesHere = {
@@ -24,10 +24,6 @@ export type PluginThemesHere = {
 export const PluginThemesContext = createContext<PluginThemesHere | null>(null);
 
 export const usePluginThemes = () => use(PluginThemesContext);
-
-/** The theme chosen on this phone, read once a run. */
-let choice: PluginThemeChoice | null = null;
-const chosenHere = () => (choice ??= new PluginThemeChoice(pluginThemeChoice));
 
 /** Each theme's colours, made once for its stylesheet, so a `themed` sheet made for them is kept. */
 const made = new Map<string, Colors>();
@@ -76,7 +72,7 @@ export function usePluginThemeColors(
       stop();
     };
   }, [plugins]);
-  const store = chosenHere();
+  const store = useAccountStores().pluginTheme;
   const chosen = useSyncExternalStore(store.subscribe, store.get);
   const using = chosenTheme(themes, chosen);
   const here = useMemo<PluginThemesHere>(
@@ -85,9 +81,3 @@ export function usePluginThemeColors(
   );
   return { colors: using ? colorsFor(using) : palette, here };
 }
-
-/** Leave any plugin theme chosen here, as choosing a palette does on the web. */
-export const leavePluginTheme = () => {
-  // Even before what was kept is read: a choice made now outlasts it.
-  void chosenHere().choose(null);
-};

@@ -8,11 +8,23 @@
 import { keptSession, type SecretText, type Session } from './session';
 
 /**
- * Every key the app keeps in the secure store outside the phone's check:
- * each is forgotten on a fresh install (`clearEarlierInstall`). A new one
- * goes here, or a fresh install would find what an earlier one left in it.
+ * The phone's own keys in the secure store, about no one account. Every key
+ * the app keeps there is here or in `ACCOUNT_KEYS`: a fresh install forgets
+ * each (`clearEarlierInstall`), and would find what an earlier one left in a
+ * key named nowhere.
  */
 export const KEYS = {
+  /** The accounts on this phone (`AccountList`), each on it before anything of its own is written. */
+  accounts: 'wikistow.accounts',
+  /** Which of them were used last, the latest first. */
+  used: 'wikistow.accounts.used',
+  /** The language and palette last shown, for the screens with no account open. */
+  shown: 'wikistow.look.shown',
+  restores: 'wikistow.restore.servers',
+} as const;
+
+/** What each account keeps in the secure store outside the phone's check, by the first account's keys. */
+export const ACCOUNT_KEYS = {
   session: 'wikistow.session',
   look: 'wikistow.look',
   pluginTheme: 'wikistow.pluginTheme',
@@ -22,39 +34,89 @@ export const KEYS = {
   declined: 'wikistow.vault.declined',
   showProperties: 'wikistow.showProperties',
   remembered: 'wikistow.vault.remembered',
-  restores: 'wikistow.restore.servers',
 } as const;
-export type Key = (typeof KEYS)[keyof typeof KEYS] | `wikistow.restore.${string}`;
+export type AccountKey = keyof typeof ACCOUNT_KEYS;
 
-/** The remembered vault key, behind the phone's check: a service of its own in the store. */
-export const VAULT_KEY = { service: 'wikistow.vault', key: 'wikistow.vault.key' } as const;
+export type Key =
+  | (typeof KEYS)[keyof typeof KEYS]
+  | (typeof ACCOUNT_KEYS)[AccountKey]
+  | `${(typeof ACCOUNT_KEYS)[AccountKey]}.${string}`
+  | `wikistow.restore.${string}`;
+
+/**
+ * An account's place on this phone: the name its keys and files carry.
+ * `first` is the one the app had before it kept several (#1866): its keys
+ * and files stay where they were, so an update moves nothing.
+ */
+export type Slot = string;
+export const FIRST: Slot = 'first';
+/** What a slot is named: `FIRST`, or a random name of its own. */
+export const isSlot = (name: unknown): name is Slot =>
+  name === FIRST || (typeof name === 'string' && /^[0-9a-f]{16}$/.test(name));
+
+/** Where the account in `slot` keeps `name` in the secure store. */
+export const accountKey = (slot: Slot, name: AccountKey): Key =>
+  slot === FIRST ? ACCOUNT_KEYS[name] : `${ACCOUNT_KEYS[name]}.${slot}`;
+
+/** Where a remembered vault key is kept, behind the phone's check: a service of its own in the store. */
+export type GuardedPlace = { service: string; key: string };
+
+/** The remembered vault key of the account in `slot`: each has its own service, so its own check. */
+export const vaultKeyOf = (slot: Slot): GuardedPlace => {
+  const own = slot === FIRST ? '' : `.${slot}`;
+  return { service: `wikistow.vault${own}`, key: `wikistow.vault.key${own}` };
+};
 
 /** The last restore a phone told of, for one server's installation (`seenRestores`). */
 export const restoreKey = (installationId: string): Key => `wikistow.restore.${installationId}`;
+
+/**
+ * The slots a kept list names, `FIRST` always among them: it was never
+ * listed before, and reading one with nothing in it costs nothing.
+ */
+export function slotsIn(text: string | null): Slot[] {
+  let listed: unknown = null;
+  try {
+    listed = text ? JSON.parse(text) : null;
+  } catch {
+    // Damaged: the accounts' own folders name the rest (`AccountList`).
+  }
+  return [...new Set([FIRST, ...(Array.isArray(listed) ? listed.filter(isSlot) : [])])];
+}
 
 /** What an earlier install left, as `clearEarlierInstall` forgets it. */
 export interface EarlierInstall {
   /** The store's own calls for `key`, which don't wait for the clear. */
   text(key: Key): SecretText;
   /** Deletes the key behind the check in its service, asking for no face or finger. */
-  clearGuarded(place: typeof VAULT_KEY): Promise<void>;
+  clearGuarded(place: GuardedPlace): Promise<void>;
   /** Ends a session on the server, nobody waiting; the next sign-in waits for it (`endUnused`). */
   endSession(session: Promise<Session | null>): void;
 }
 
 /**
- * Forgets everything an earlier install kept in the store: the vault key
- * behind the check, the restores told of, then every key in `KEYS`, the
- * session among them. That session is read first and ended on the server.
- * Throws if any of it wouldn't go; trying again deletes what is left.
+ * Forgets everything an earlier install kept in the store: for each account
+ * listed, its session, read first and ended on the server, its vault key
+ * behind the check, and every key of `ACCOUNT_KEYS`; then the restores told
+ * of and the phone's own keys, the list of accounts last. Throws if any of
+ * it wouldn't go; trying again deletes what is left, the list still there.
  */
 export async function clearEarlierInstall(earlier: EarlierInstall): Promise<void> {
-  const session = keptSession(earlier.text(KEYS.session)).catch(() => null);
-  earlier.endSession(session);
-  await session;
-  await earlier.clearGuarded(VAULT_KEY);
+  const list = earlier.text(KEYS.accounts);
+  const slots = slotsIn(await list.read());
+  const sessions = slots.map((slot) =>
+    keptSession(earlier.text(accountKey(slot, 'session'))).catch(() => null),
+  );
+  for (const session of sessions) earlier.endSession(session);
+  await Promise.all(sessions);
+  for (const slot of slots) {
+    await earlier.clearGuarded(vaultKeyOf(slot));
+    for (const name of Object.keys(ACCOUNT_KEYS) as AccountKey[])
+      await earlier.text(accountKey(slot, name)).clear();
+  }
   await restoreRecords((key) => earlier.text(key)).clear();
-  for (const key of Object.values(KEYS)) await earlier.text(key).clear();
+  for (const key of [KEYS.used, KEYS.shown]) await earlier.text(key).clear();
+  await list.clear();
 }
 
 /** That the app has started on this install before: a file of the app's own. */

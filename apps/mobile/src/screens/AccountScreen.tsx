@@ -9,11 +9,10 @@ import {
   type ReactNode,
 } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { OneAtATime, securityTurns, SessionSwaps } from '../account-security';
+import { OneAtATime, securityTurns, swapsOf } from '../account-security';
 import { avatarAddress, lookSaver } from '../account-settings';
-import type { Look } from '../look';
+import { aboutOf, type AccountStores } from '../accounts';
 import { Connection } from '../connection';
-import type { PhoneKept } from '../kept';
 import type { PagesLibrary } from '../pages';
 import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
 import { space, themed, useColors } from '../theme';
@@ -24,10 +23,11 @@ import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
 import { KeyNotices } from './FollowNotice';
 import { AccountSettings, Avatar } from './AccountSettings';
+import { AccountStoresProvider } from './account-stores';
 import { AppearanceSettings } from './AppearanceSettings';
 import { SignInSettings, type SecurityTools } from './SignInSettings';
 import { VaultSettings } from './VaultSettings';
-import { VaultPanel, type VaultTools } from './VaultPanel';
+import { VaultPanel, type PhoneTools, type VaultTools } from './VaultPanel';
 import { OpenKeyChanges } from '../vault-keys';
 
 /**
@@ -52,19 +52,19 @@ type Who =
 export function AccountScreen({
   words,
   session,
+  stores,
   send,
   signedOut,
   noteSignedOut,
   onReturn,
-  vault,
+  phone,
   pagesLibrary,
-  kept,
-  keepSwapped,
-  look,
   phoneLanguage,
 }: {
   words: Words;
   session: Session;
+  /** Everything this account keeps on the phone: nothing of another's is reached from here. */
+  stores: AccountStores;
   /** `fetch` with none of the phone's cookies. */
   send: typeof fetch;
   /** Forgets this session. `byServer` when it was the server that ended it. */
@@ -76,23 +76,25 @@ export function AccountScreen({
   noteSignedOut: () => void;
   /** Calls its listener each time the person comes back to the app. Answers how to stop. */
   onReturn: (listener: () => void) => () => void;
-  vault: VaultTools;
+  /** What the vault needs of the phone, whichever account is open. */
+  phone: PhoneTools;
   /** The client library's calls the Pages tab makes. */
   pagesLibrary: () => Promise<PagesLibrary>;
-  /** What the phone keeps for offline use. */
-  kept: PhoneKept;
-  /**
-   * Keeps the session a change on the server gave in place of this one (a
-   * password change, two-factor turned on or off). Throws if it couldn't.
-   */
-  keepSwapped: (session: Session, next: Session, before: Session) => Promise<void> | 'left';
-  /** The app's language and palette, which follow the account's (#1263). */
-  look: Look;
   /** The phone's own language, which System shows. */
   phoneLanguage: string;
 }) {
   const colors = useColors();
   const styles = useStyles();
+  const { kept, look, about } = stores;
+  const vault = useMemo<VaultTools>(
+    () => ({
+      ...phone,
+      stores: stores.keys,
+      autoLock: stores.text.autoLock,
+      declined: stores.declined,
+    }),
+    [phone, stores],
+  );
   const [who, setWho] = useState<Who | null>(null);
   // Whether the server answers, for this session: told by every request.
   const connection = useMemo(() => new Connection(), []);
@@ -124,14 +126,8 @@ export function AccountScreen({
   // account check runs again once it is kept, so what opens offline is
   // kept for the new one (`keepMe`).
   const askAgain = useRef(() => {});
-  const swaps = useMemo(
-    () =>
-      new SessionSwaps(session, (next, before) => {
-        const keeping = keepSwapped(session, next, before);
-        return keeping === 'left' ? keeping : keeping.finally(() => askAgain.current());
-      }),
-    [session, keepSwapped],
-  );
+  const swaps = useMemo(() => swapsOf(session, stores.turns.keep), [session, stores]);
+  useEffect(() => swaps.subscribe(() => askAgain.current()), [swaps]);
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   // The open vault's key changes: Sign out never cuts one short (`OpenKeyChanges`).
   const [openChanges] = useState(() => new OpenKeyChanges());
@@ -216,9 +212,25 @@ export function AccountScreen({
       if (over.current || mine !== asked.current) return found.state !== 'unreachable';
       if (found.state === 'signed-in') {
         connection.heard();
-        // What's kept for another account goes first (ADR 0009, decision 10).
-        const keeps = await kept.keptFor(found.account, session.server, since);
-        if (keeps === 'kept') await kept.keepMe(found.me, session, since);
+        // What's kept here is made sure to be this account's (ADR 0009, decision 10).
+        const keeps = await kept.keptFor(found.account, session, since);
+        if (keeps === 'kept') {
+          await kept.keepMe(found.me, session, since);
+          await about.write(aboutOf(session.server, found.account));
+        } else if (keeps === 'other') {
+          // Another account's pages, from before the app kept several, or
+          // nobody can say whose: they stay, and this session ends, for its
+          // account to sign in to stores of its own.
+          if (over.current || mine !== asked.current) return true;
+          void signOutSession(
+            session.server,
+            session.cookie,
+            AbortSignal.timeout(SERVER_WAIT_MS),
+            send,
+          );
+          leaveForGood();
+          return true;
+        }
         if (over.current || mine !== asked.current || keeps === 'signedOut') return true;
         setWho(keeps === 'kept' ? found : { state: 'notReady', account: found.account });
         // The account's language and palette show, and choices made here are saved to it.
@@ -262,7 +274,7 @@ export function AccountScreen({
       setWho((shown) => (quietly && shown ? shown : (offline ?? found)));
       return false;
     },
-    [session, send, kept, connection, swaps, leaveForGood, look, recheckNow],
+    [session, send, kept, about, connection, swaps, leaveForGood, look, recheckNow],
   );
   askAgain.current = () => void ask(true);
   // Once this screen goes, nothing saves the choices to its account.
@@ -465,103 +477,107 @@ export function AccountScreen({
   // loaded, while the phone forgets the session.
   if (leaving || !account || who?.state === 'notReady') return lockedScreen(null);
   return (
-    <VaultPanel
-      // Another account is another vault: nothing of this one's carries over.
-      key={account.id}
-      words={words}
-      session={session}
-      accountId={account.id}
-      tools={vault}
-      signedOut={serverLeave}
-      leaving={() => over.current}
-      connection={connection}
-      // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
-      kept={kept.forSession}
-      security={security}
-      openChanges={openChanges}
-      frame={{
-        locked: lockedScreen,
-        open: (open, parts) => {
-          // What the settings under You, and the You tab's own screens, ask the server with.
-          const openSecurity = openTools(open.confirmed);
-          return library ? (
-            <SignedInTabs
-              pages={{
-                ctx: open.ctx,
-                library,
-                words,
-                server: session.server,
-                accountName: account.name,
-                openInBrowser: vault.openInBrowser,
-                signedOut: serverLeave,
-                connection,
-                confirmed: open.confirmed,
-                fetch: open.fetch,
-              }}
-              following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
-              // A decline's warnings that a lock dropped, shown again inside
-              // the tabs, which refresh access as they are found; then the
-              // notices of keys replaced (#1262).
-              notice={
-                open.keys.rotation && (
-                  <KeyNotices
-                    words={words}
-                    rotation={open.keys.rotation}
-                    confirmed={open.confirmed}
-                  />
-                )
-              }
-              you={{
-                account: {
-                  name: account.name,
-                  email: account.email,
-                  avatar:
-                    account.avatar === null ? null : avatarAddress(session.server, account.avatar),
-                },
-                server: session.server,
-                landed: open.keys.landed,
-                notices: parts.notices,
-                prompt: parts.prompt,
-                lock: parts.lock,
-                signOut: signOutRow,
-                sections: {
-                  account: <AccountSettings tools={openSecurity} account={account} />,
-                  vault: (
-                    <VaultSettings
+    <AccountStoresProvider value={stores}>
+      <VaultPanel
+        // Another account is another vault: nothing of this one's carries over.
+        key={account.id}
+        words={words}
+        session={session}
+        accountId={account.id}
+        tools={vault}
+        signedOut={serverLeave}
+        leaving={() => over.current}
+        connection={connection}
+        // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
+        kept={kept.forSession}
+        security={security}
+        openChanges={openChanges}
+        frame={{
+          locked: lockedScreen,
+          open: (open, parts) => {
+            // What the settings under You, and the You tab's own screens, ask the server with.
+            const openSecurity = openTools(open.confirmed);
+            return library ? (
+              <SignedInTabs
+                pages={{
+                  ctx: open.ctx,
+                  library,
+                  words,
+                  server: session.server,
+                  accountName: account.name,
+                  openInBrowser: vault.openInBrowser,
+                  signedOut: serverLeave,
+                  connection,
+                  confirmed: open.confirmed,
+                  fetch: open.fetch,
+                }}
+                following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
+                // A decline's warnings that a lock dropped, shown again inside
+                // the tabs, which refresh access as they are found; then the
+                // notices of keys replaced (#1262).
+                notice={
+                  open.keys.rotation && (
+                    <KeyNotices
                       words={words}
-                      keys={open.keys}
-                      online={online}
-                      server={session.server}
-                      remember={parts.remember}
-                      notices={parts.notices}
+                      rotation={open.keys.rotation}
+                      confirmed={open.confirmed}
                     />
-                  ),
-                  signIn: <SignInSettings tools={openSecurity} />,
-                  appearance: (
-                    <AppearanceSettings
-                      words={words}
-                      look={look}
-                      phoneLanguage={phoneLanguage}
-                      openInBrowser={vault.openInBrowser}
-                    />
-                  ),
-                },
-              }}
-              youTools={{
-                words,
-                security: openSecurity,
-                accountId: account.id,
-                // Its reads go as a screen opens, so not before a session opened offline is confirmed.
-                admin: admin && open.confirmed,
-                adminTurns,
-              }}
-            />
-          ) : (
-            lockedScreen(null)
-          );
-        },
-      }}
-    />
+                  )
+                }
+                you={{
+                  account: {
+                    name: account.name,
+                    email: account.email,
+                    avatar:
+                      account.avatar === null
+                        ? null
+                        : avatarAddress(session.server, account.avatar),
+                  },
+                  server: session.server,
+                  landed: open.keys.landed,
+                  notices: parts.notices,
+                  prompt: parts.prompt,
+                  lock: parts.lock,
+                  signOut: signOutRow,
+                  sections: {
+                    account: <AccountSettings tools={openSecurity} account={account} />,
+                    vault: (
+                      <VaultSettings
+                        words={words}
+                        keys={open.keys}
+                        online={online}
+                        server={session.server}
+                        remember={parts.remember}
+                        notices={parts.notices}
+                      />
+                    ),
+                    signIn: <SignInSettings tools={openSecurity} />,
+                    appearance: (
+                      <AppearanceSettings
+                        words={words}
+                        look={look}
+                        phoneLanguage={phoneLanguage}
+                        openInBrowser={vault.openInBrowser}
+                      />
+                    ),
+                  },
+                }}
+                youTools={{
+                  words,
+                  security: openSecurity,
+                  accountId: account.id,
+                  // Its reads go as a screen opens, so not before a session opened offline is confirmed.
+                  admin: admin && open.confirmed,
+                  adminTurns,
+                }}
+              />
+            ) : (
+              lockedScreen(null)
+            );
+          },
+        }}
+      />
+    </AccountStoresProvider>
   );
 }
 

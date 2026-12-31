@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  accountLook,
   Look,
   readKept,
   type AccountLook,
@@ -371,5 +372,75 @@ describe('Look', () => {
       chosenAt: null,
       accountId: null,
     });
+  });
+});
+
+describe('the look of each account (#1866)', () => {
+  /** A store a write can be read back from. */
+  const memory = (text: string | null = null) => {
+    const kept = { text };
+    return {
+      kept,
+      read: async () => kept.text,
+      write: async (next: string) => void (kept.text = next),
+    };
+  };
+
+  it('starts from what is shown, and keeps its own beside it', async () => {
+    const shown = memory('{"language":{"choice":"nb"},"theme":"slate"}');
+    const mine = memory();
+    const look = new Look(accountLook(mine, shown));
+    await look.read;
+    expect(look.get()).toMatchObject({ language: 'nb', theme: 'slate' });
+    look.connect(saver().saving);
+    look.chooseTheme('warm');
+    await settle();
+    expect(readKept(mine.kept.text).theme).toBe('warm');
+    expect(readKept(shown.kept.text).theme).toBe('warm');
+  });
+
+  it('takes no choice of the same account ID on another server for its own', async () => {
+    const claimed = { choice: 'nb', chosenAt: '2026-12-20T10:00:00.000Z', accountId: ME };
+    const shown = memory(JSON.stringify({ language: claimed, theme: 'slate' }));
+    const look = new Look(accountLook(memory(), shown), () => NOW);
+    await look.read;
+    expect(look.get().language).toBe('nb');
+    const saves = saver();
+    look.connect(saves.saving);
+    const chosenAt = '2026-12-10T10:00:00.000Z';
+    look.heard(account({ language: 'de', languageChosenAt: chosenAt }), look.mark());
+    await settle();
+    expect(look.get().language).toBe('de');
+    expect(saves.languages).toEqual([]);
+  });
+
+  it('keeps a language chosen offline while another account is open, and sends it as its own', async () => {
+    const shown = memory();
+    const [mine, theirs] = [memory(), memory()];
+    const look = new Look(accountLook(mine, shown), () => NOW);
+    await look.read;
+    // Offline: the account's saves fail.
+    look.connect(saver(ME, true).saving);
+    look.chooseLanguage('nb');
+    await settle();
+    look.connect(null);
+
+    const other = new Look(accountLook(theirs, shown), () => NOW);
+    await other.read;
+    const others = saver(OTHER);
+    other.connect(others.saving);
+    other.heard(account({ id: OTHER, language: 'de', languageChosenAt: null }), other.mark());
+    await settle();
+    expect(other.get().language).toBe('de');
+    expect(others.languages).toEqual([]);
+
+    const again = new Look(accountLook(mine, shown), () => NOW);
+    await again.read;
+    const later = saver();
+    again.connect(later.saving);
+    again.heard(account(), again.mark());
+    await settle();
+    expect(later.languages).toMatchObject([{ language: 'nb', accountId: ME }]);
+    expect(again.get().language).toBe('nb');
   });
 });

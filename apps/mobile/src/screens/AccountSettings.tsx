@@ -25,6 +25,7 @@ import { codeOf, securityApi } from '../account-security';
 import {
   avatarBusy,
   avatarChange,
+  avatarOwner,
   changeAvatar,
   onAvatarChange,
   settleAvatar,
@@ -374,7 +375,7 @@ function AvatarRow({ tools, account }: { tools: SecurityTools; account: ShownAcc
   const { words } = tools;
   const w = words.you;
   const styles = useStyles();
-  const id = account.id;
+  const id = avatarOwner(tools.session.server, account.id);
   const { chosen, status } = useSyncExternalStore(onAvatarChange, () => avatarChange(id));
   const change = (next: Partial<AvatarChange>) => changeAvatar(id, next);
   // What came of an upload or removal: only while the change is still this account's.

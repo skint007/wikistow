@@ -1,10 +1,13 @@
 // What another app shared (#1046), from when the app takes it until it is
 // saved or dropped. Held here, outside the screens, so a lock or a
 // restart of the signed-in screens mid-save comes back to the same share
-// and the same page once the vault opens again; deleted on signing out.
+// and the same page once the vault opens again. It goes to whichever account
+// is open as it is saved, and from then on is that account's alone (#1866):
+// no other sees it, and signing out of that one deletes it.
 import type { AttachmentRef } from '@wikistow/client';
 import type { FolderId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import { clearShared, dropShared, takeShared, type Shared } from '../modules/wikistow-share';
+import type { Slot } from './fresh-install';
 
 /**
  * How far saving a share got, so trying again goes on from there: the IDs
@@ -57,39 +60,72 @@ export type ShareProgress = {
   release: (() => void) | null;
 };
 
-export type HeldShare = { shared: Shared; progress: ShareProgress };
+export type HeldShare = {
+  shared: Shared;
+  progress: ShareProgress;
+  /** The account it is being saved to, from the first press of Save; null while it may go to any. */
+  account: Slot | null;
+};
 
-let held: HeldShare | null = null;
+let held: readonly HeldShare[] = [];
 let turn: Promise<unknown> = Promise.resolve();
-// Counts sign-outs: a share taken for a session before one is let go, not held.
+// Counts the times every share was let go of: one being taken then goes too.
 let generation = 0;
 
-/** The share being saved, if one is. */
-export const heldShare = () => held;
+/** The share for the account in `slot` to save: its own, or the oldest no account began to. */
+export const heldShare = (slot: Slot): HeldShare | null =>
+  held.find((share) => share.account === slot) ??
+  held.find((share) => share.account === null) ??
+  null;
+
+/** Whether `share` is still held, not let go of meanwhile, as by signing out. */
+export const stillHeld = (share: HeldShare): boolean => held.includes(share);
 
 /**
- * The share to show: the one held, or the oldest the app hasn't taken yet,
- * then held. One with nothing the app could read is let go, `unreadable`
- * told, and the next looked at. Taken one at a time.
+ * `share` is saved to the account in `slot` from now on, until `save` ends
+ * with nothing sent for it. Nothing runs for one another account has.
+ */
+export async function savingTo<T>(
+  share: HeldShare,
+  slot: Slot,
+  save: () => Promise<T>,
+): Promise<T | 'gone'> {
+  if (share.account !== null && share.account !== slot) return 'gone';
+  share.account = slot;
+  try {
+    return await save();
+  } finally {
+    // Nothing of it may be in the account: any can have it.
+    if (!share.progress.sent && share.progress.running === null) share.account = null;
+  }
+}
+
+/**
+ * The share to show in the account in `slot`: the one held for it, or the
+ * oldest the app hasn't taken yet, then held. One with nothing the app could
+ * read is let go, `unreadable` told, and the next looked at. Taken one at a
+ * time.
  */
 export function nextShare(
+  slot: Slot,
   ids: () => ShareProgress['ids'],
   unreadable: () => void,
 ): Promise<HeldShare | null> {
   const asked = generation;
   const next = turn.then(async (): Promise<HeldShare | null> => {
-    while (!held) {
+    while (!heldShare(slot)) {
       if (asked !== generation) return null;
       const found = await takeShared();
       if (!found) return null;
       if (asked !== generation) {
-        // Taken as the session that asked signed out: it goes too.
+        // Taken as the last account signed out: it goes too.
         for (const file of found.files) dropShared(file.path);
         return null;
       }
       if (found.text?.trim() || found.files.length > 0) {
-        held = {
+        const share: HeldShare = {
           shared: found,
+          account: null,
           progress: {
             ids: ids(),
             sent: false,
@@ -108,9 +144,10 @@ export function nextShare(
             release: null,
           },
         };
+        held = [...held, share];
       } else if (found.refused > 0) unreadable();
     }
-    return held;
+    return heldShare(slot);
   });
   turn = next.catch(() => null);
   return next;
@@ -121,13 +158,19 @@ export function letGo(share: HeldShare) {
   for (const file of share.shared.files) dropShared(file.path);
   // Its files are the queue's to reclaim again, once no change names them.
   share.progress.release?.();
-  if (held === share) held = null;
+  held = held.filter((each) => each !== share);
 }
 
-/** Signing out: the share held and every one waiting go, with all their copies. */
-export function forgetShares() {
+/**
+ * Signing out of the account in `slot`: the share being saved to it goes.
+ * With `all`, as when no account is left, every one waiting goes too, with
+ * all their copies.
+ */
+export function forgetShares(slot: Slot, { all }: { all: boolean }) {
+  for (const share of held) if (share.account === slot) letGo(share);
+  if (!all) return;
   generation += 1;
-  held?.progress.release?.();
-  held = null;
+  for (const share of held) share.progress.release?.();
+  held = [];
   clearShared();
 }
