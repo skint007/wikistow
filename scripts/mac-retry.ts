@@ -55,7 +55,14 @@ type Job = {
 };
 
 /** GitHub's answer that it won't, as opposed to one that failed or never came. */
-export class Refused extends Error {}
+export class Refused extends Error {
+  /** GitHub's status: 403 may be a limit on requests, too. */
+  readonly status: number;
+  constructor(status: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
+}
 
 /** GitHub's API for this repository, and the clock. */
 export type Hub = {
@@ -138,7 +145,7 @@ async function retagged(hub: Hub, run: Run, patience?: number): Promise<string |
       try {
         return (hub.get(`commits/refs/tags/${run.head_branch}`) as { sha: string }).sha;
       } catch (error) {
-        if (error instanceof Refused) return null;
+        if (error instanceof Refused && [404, 422].includes(error.status)) return null;
         throw error;
       }
     },
@@ -330,7 +337,8 @@ if (import.meta.main) {
       const said = (error as { stderr?: string }).stderr ?? '';
       process.stderr.write(said);
       // `gh: … (HTTP 403)`. Asked too often (429) isn't a no.
-      if (/\(HTTP 4(?!29)\d\d\)/.test(said)) throw new Refused(said.trim());
+      const status = Number(/\(HTTP (4\d\d)\)/.exec(said)?.[1]);
+      if (status && status !== 429) throw new Refused(status);
       throw error;
     }
   };

@@ -94,7 +94,7 @@ function github(options: {
       if (path.startsWith('actions/workflows/ci.yml/runs?')) return { workflow_runs: [{ ...run }] };
       if (path === 'git/ref/heads/main') return { object: { sha: options.main ?? SHA } };
       if (path === `commits/refs/tags/${run.head_branch}`) {
-        if (options.tag === null) throw new Refused('HTTP 422');
+        if (options.tag === null) throw new Refused(422);
         return { sha: options.tag ?? SHA };
       }
       const noted = jobs.find((each) => path === `check-runs/${each.id}/annotations`);
@@ -104,9 +104,9 @@ function github(options: {
     post: (path) => {
       posts.push(path);
       if (failing.posts-- > 0) throw new Error('HTTP 502');
-      if (failing.refused && path.endsWith(failing.refused)) throw new Refused('HTTP 403');
+      if (failing.refused && path.endsWith(failing.refused)) throw new Refused(403);
       if (path.endsWith('cancel')) {
-        if (run.status === 'completed') throw new Refused('HTTP 409');
+        if (run.status === 'completed') throw new Refused(409);
         if (path.endsWith('/cancel') && failing.cancels-- > 0) return;
         for (const each of jobs)
           if (each.status !== 'completed')
@@ -276,6 +276,20 @@ describe('a run GitHub had no Mac for', () => {
     const at = github(options);
     await retry(at.hub, ID, 1);
     expect(at.posts).toEqual([RERUN, CANCEL]);
+  });
+
+  test('is handed back though GitHub has had too many requests as its tag is looked at', async () => {
+    const at = github({ jobs: noMac(), path: RELEASE, branch: 'v1.2.0', next: waiting });
+    const { get } = at.hub;
+    let limited = 0;
+    at.hub.get = (path) => {
+      if (path.startsWith('commits/') && at.posts.includes(CANCEL) && limited++ < 2)
+        throw new Refused(403);
+      return get(path);
+    };
+    await retry(at.hub, ID, 1);
+    expect(limited).toBeGreaterThan(2);
+    expect(at.posts).toEqual([RERUN, CANCEL, RERUN]);
   });
 
   test('is a person’s once they end it, or try it again', async () => {
