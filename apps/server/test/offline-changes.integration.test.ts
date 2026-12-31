@@ -6682,14 +6682,12 @@ describe('moves and publishes made offline', () => {
     expect(await published(ctx, page)).toMatchObject({ markdown: '- [ ] milk\n- [ ] bread' });
   });
 
-  it('take ticks as published once where the publish landed with its answer lost, and keep more in the draft (#1910)', async () => {
-    const { ctx, queue, page, draft, publishLost, more } = await ticking();
+  it('take ticks as published once where the publish landed with its answer lost (#1910)', async () => {
+    const { ctx, queue, page, publishLost } = await ticking();
     await publishLost();
-    expect(await more('bread', 11)).toEqual({ outcome: 'in-draft', dropped: [] });
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await published(ctx, page)).toEqual({ markdown: '- [x] milk\n- [ ] bread', count: 2 });
-    expect((await draft()).markdown).toBe('- [x] milk\n- [x] bread');
   });
 
   it('move a save onto a change that just landed only where the caller saw it (#1235)', async () => {

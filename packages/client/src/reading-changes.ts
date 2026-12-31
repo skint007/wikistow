@@ -850,18 +850,9 @@ export async function ticksOnDevice(
   // showed as the tick was made. Checked here, as the change is saved, so a
   // tick made on a page shown from before can't queue a Publish again.
   const unpublished = change !== null && publish === null;
-  // Its ticks' publish on its way alone, its draft landed: ticks made before
-  // the page showed so go into that draft, after it, unpublished (#1910).
-  const onItsWay = publish && !change && publish.sending && publish.change ? publish : null;
   // Left out, not kept to try again: tried once nothing waits, they would
   // go online over whatever the change waiting made of the page (#700).
-  if (
-    others.length > 0 ||
-    (publish && !change && !onItsWay) ||
-    unpublished ||
-    stalePublish ||
-    change?.failure
-  ) {
+  if (others.length > 0 || (publish && !change) || unpublished || stalePublish || change?.failure) {
     return {
       outcome: 'unchanged',
       dropped: changes.map((made) => leftOut(made, words.waiting)),
@@ -869,7 +860,7 @@ export async function ticksOnDevice(
   }
   // Over the publication the first of them was ticked on, not one their own publish made.
   const publishedOn = publish?.publishedOn ?? heads?.publishedHead;
-  const head = change?.basedOn ?? onItsWay?.draftHead ?? heads?.draftHead;
+  const head = change?.basedOn ?? heads?.draftHead;
   if (!head || !publishedOn) throw new Error(words.noPublication());
   // Each only where it was made: on this draft as it is now, or as this
   // app's own saves left it, and on this publication (#700). One made
@@ -929,35 +920,29 @@ export async function ticksOnDevice(
   // draft the server names may be that one, landed already (#1910).
   const landed = heads?.draftHead !== undefined && heads.draftHead === change?.sending?.revisionId;
   const clean =
-    (!heads?.draftChanges || landed) &&
-    !onItsWay &&
-    (!change || onlyTicked(based, change.payload)) &&
-    onlyTicks;
+    (!heads?.draftChanges || landed) && (!change || onlyTicked(based, change.payload)) && onlyTicks;
   // Saved and published at once, so another window can't type in between (#700).
-  const save = {
-    page,
-    basedOn: head as RevisionId,
-    region: change?.region ?? draft.region,
-    payload: ticked,
-    seen: version,
-  };
-  const saved = await (
-    onItsWay
-      ? queue.saveDraft({ ...save, asBased: true })
-      : queue.saveTicked(
-          save,
-          clean
-            ? {
-                page,
-                title: input.title(),
-                draftHead: head as RevisionId,
-                publishedOn: publishedOn as RevisionId,
-                // Said in history as a flush online says it (ADR 0008).
-                change: summarizeChange(based.markdown, made.markdown),
-              }
-            : null,
-        )
-  ).catch(refusedHere);
+  const saved = await queue
+    .saveTicked(
+      {
+        page,
+        basedOn: head as RevisionId,
+        region: change?.region ?? draft.region,
+        payload: ticked,
+        seen: version,
+      },
+      clean
+        ? {
+            page,
+            title: input.title(),
+            draftHead: head as RevisionId,
+            publishedOn: publishedOn as RevisionId,
+            // Said in history as a flush online says it (ADR 0008).
+            change: summarizeChange(based.markdown, made.markdown),
+          }
+        : null,
+    )
+    .catch(refusedHere);
   if (saved === null) return { outcome: 'unchanged', dropped: everyChangeLeftOut };
   mine.set(version, saved);
   // Shown from the queue before they leave this one, as the draft opens from it.
