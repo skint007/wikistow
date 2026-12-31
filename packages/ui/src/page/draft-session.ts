@@ -318,6 +318,12 @@ type WindowChange = {
   links: ReadonlySet<string>;
   /** The merge's base. */
   from: PagePayload;
+  /**
+   * The pages this view's own saved table has for links theirs chose none
+   * for since the older draft it is on, or has only a pick for that is told
+   * on its own (`picks`): the merge has theirs' for them (#1852).
+   */
+  saved: ReadonlyMap<string, PageId>;
 } & WaitingChange;
 
 /** What the draft view shows. A new object whenever any of it changes. */
@@ -420,6 +426,8 @@ export class DraftSession {
   // against, as both texts grew from it (ADR 0013, decision 7). Until then,
   // `#payload` is.
   #windowBase: PagePayload | null = null;
+  // The pages that merge kept from this view's own table, which `#windowBase` lacks (`WindowChange.saved`).
+  #windowSaved: ReadonlyMap<string, PageId> = new Map();
   readonly #picks = new Map<string, PageId>();
   // Those of them made in this view, by key, and not known to be older than
   // another window's (`#sharedPicks`). The others came with a change waiting
@@ -1493,14 +1501,34 @@ export class DraftSession {
       return { base, theirs: { kind: 'draft', revisionId: landed ?? this.#base }, yours };
     }
     // Not its picks for links this view's saved table chose a page for since: those are this one's own.
-    const before = older ? base : (this.#windowBase ?? this.#payload);
+    const before = older
+      ? base
+      : this.#windowBase
+        ? withLinkPicks(this.#windowBase, this.#windowSaved)
+        : this.#payload;
     const chosen = pageMerge.linksChosen(before, yours);
     const picks = Object.fromEntries(
       Object.entries(change.picks).filter(([key]) => !chosen.has(key)),
     );
     const onto = older || !from ? this.#base : from;
     const links = pageMerge.linksChosen(base, change.payload);
-    return { base, theirs: { kind: 'window', ...change, picks, links, from: base, onto }, yours };
+    // Only where that table is a newer draft's does it hold choices the older one lacks. With a
+    // pick beside it, theirs may be behind its own draft: an entry other than the base's is no choice.
+    const saved = new Map(
+      [...linkTableOf(yours)].filter(
+        ([key]) => older && chosen.has(key) && (!links.has(key) || key in change.picks),
+      ),
+    );
+    const theirs: WindowChange = {
+      kind: 'window',
+      ...change,
+      picks,
+      links,
+      from: base,
+      saved,
+      onto,
+    };
+    return { base, theirs, yours };
   }
 
   // Whether this view's text grew from a newer draft than `from`, which a
@@ -1566,6 +1594,7 @@ export class DraftSession {
     this.#unreported = false;
     if (this.#live) this.#surface.current?.replace(markdown);
     this.#windowBase = over.payload;
+    this.#windowSaved = over.kind === 'window' ? over.saved : new Map();
     if (over.kind === 'draft') {
       const links = over.links ?? new Set<string>();
       if (over.window) {
@@ -1580,7 +1609,8 @@ export class DraftSession {
       // Into that change, at the version read, which keeps the draft it is
       // on, unless this view's text grew from a newer one.
       this.#ports.mergedWith?.(over.version, over.at);
-      this.#sharedPicks(over.from);
+      this.#payload = withLinkPicks(merged, over.saved);
+      this.#sharedPicks(withLinkPicks(over.from, over.saved));
       this.#dropBrought(over.links);
       this.#bringPicks(over.picks, { ownFirst: true });
       if (over.head && over.onto !== over.head) this.#ports.onTopOf?.(over.onto);
