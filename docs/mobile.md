@@ -309,7 +309,7 @@ On iOS both are the system's (#1518). React Native has no view for the first and
 
 A question in the middle of the screen, as **Confirm it's you**, and a flow that fills the screen, as Replace my keys, are not sheets.
 
-**A question something waits for the answer to**, as Lock, Sign out, a switch of accounts and leaving the editor ask about text that couldn't be saved, is on a screen of the app's own over the others (`ask` in `src/questions.ts`, `QuestionScreen`, #1878), there until it is answered, however often the app is left, or the screen that asked goes; Back is no. Its buttons wait half a second, so a second tap on one question can't answer the next. It isn't a system alert: Android loses one raised as the app is left, and from its source iOS does too, and what waited for it would wait for good. A sheet opened meanwhile covers it until it is closed. An alert that only says something, or whose buttons nothing waits for, may be one.
+**A question something waits for the answer to**, as Lock, Sign out, a switch of accounts and leaving the editor ask about text that couldn't be saved, is on a screen of the app's own over the others (`ask` in `src/questions.ts`, `QuestionScreen`, #1878), there until it is answered or the screen that asked goes, however often the app is left; Back is no. Its buttons wait half a second, so a second tap on one question can't answer the next. It isn't a system alert: Android loses one raised as the app is left, and from its source iOS does too, and what waited for it would wait for good. A sheet opened meanwhile covers it until it is closed. An alert that only says something, or whose buttons nothing waits for, may be one.
 
 ## The Pages tab
 
