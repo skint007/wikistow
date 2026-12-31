@@ -32,7 +32,8 @@ export function useResumedPick<T extends { release(): void }>(
   const leftNow = useRef(left);
   leftNow.current = left;
   useEffect(() => {
-    if (!resumed || taken.current || !ready) return;
+    // Locked again just now: the pick waits for the next unlock, not gone.
+    if (!resumed || taken.current || !ready || !picks.isOpen) return;
     taken.current = true;
     const got = picks.take<T>(resumed);
     if (!got) return noneNow.current?.();

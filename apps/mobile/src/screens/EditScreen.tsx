@@ -673,6 +673,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     return () => {
       loads.current += 1;
       session.current?.close();
+      // Files its page hadn't asked for yet: the app's access to them goes too.
+      given.current.gone();
       images.current.closed = true;
       for (const wake of images.current.waiting.splice(0)) wake();
     };
