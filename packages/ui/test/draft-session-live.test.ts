@@ -2229,6 +2229,24 @@ describe('saving before a lock, in a live session (#1896)', () => {
     expect(s.draft.hasUnsaved()).toBe(false);
   });
 
+  it('keeps it again where someone else’s change came as it was being kept, online', async () => {
+    const s = await typed();
+    const release = s.holdKeeps();
+    void s.lock();
+    // The save was refused, as one too large is.
+    s.giveUp();
+    await pass(0);
+    s.live.theirs('A, typed, and theirs');
+    release();
+    await pass(0);
+    expect(s.done()).toBe(true);
+    expect(s.kept.map((each) => each.payload.markdown)).toEqual([
+      'A, typed',
+      'A, typed, and theirs',
+    ]);
+    expect(s.draft.hasUnsaved()).toBe(false);
+  });
+
   it('never counts text typed while it was being kept as kept', async () => {
     const s = await typed();
     const release = s.holdKeeps();

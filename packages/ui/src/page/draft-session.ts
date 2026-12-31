@@ -953,14 +953,18 @@ export class DraftSession {
   async saveOrKeep(): Promise<void> {
     const saved = this.flushSaves();
     if (this.#participant && (await this.#offlineBefore(saved))) {
-      // Typed while it was being kept: kept again, a few times at most.
-      for (let tries = 0; tries < 3 && this.hasUnsaved(); tries++) {
-        if (!(await this.keepOnDevice())) break;
-      }
+      await this.#keepUnsaved();
       if (!this.hasUnsaved()) return;
     }
     await saved;
-    if (this.hasUnsaved()) await this.keepOnDevice();
+    await this.#keepUnsaved();
+  }
+
+  // Changed while it was being kept, by the person or someone else: kept again, a few times at most.
+  async #keepUnsaved(): Promise<void> {
+    for (let tries = 0; tries < 3 && this.hasUnsaved(); tries++) {
+      if (!(await this.keepOnDevice())) return;
+    }
   }
 
   // Whether the app is offline, or goes offline, before `done` settles.
