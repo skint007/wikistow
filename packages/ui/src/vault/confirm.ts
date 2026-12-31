@@ -25,8 +25,9 @@ let confirmed = 0;
  *
  * Whatever it comes to, or fails with, is for the session it checked alone,
  * which may be over by then, as after someone else signed in in another tab:
- * the vault open now, and the unlock this browser remembers, may be the next
- * person's, so neither is touched (#1885).
+ * the vault open now may be the next person's, and so may the unlock this
+ * browser remembers, so the one is left alone and the other forgotten only
+ * where it isn't known to be another account's (#1885).
  */
 export function useConfirmSession() {
   const vault = useVault();
