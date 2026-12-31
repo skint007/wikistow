@@ -460,6 +460,40 @@ describe('the list of accounts', () => {
   });
 });
 
+describe('an account whose session wouldn’t clear', () => {
+  it('is forgotten at the next start, session and all', async () => {
+    const held = updated();
+    const app = held.start();
+    const sam = await app.accounts.place(held.session(WORK, SAM, 'sam'));
+    const { slot, text } = sam.stores;
+    text.session.clear = async () => {
+      throw new Error('Keychain busy');
+    };
+    expect(await app.accounts.forget(slot)).toBe(false);
+    const next = held.start();
+    expect(await next.accounts.open(slot)).toBeNull();
+    expect(held.keeps(slot)).toEqual({ note: null, secure: {}, files: {} });
+    expect((await next.accounts.list()).map((each) => each.slot)).toEqual([FIRST]);
+  });
+});
+
+describe('signing in to an account as its server ends the session open', () => {
+  it('gives a session of its own, which tells it from the screen that is over', async () => {
+    const held = updated();
+    const { accounts } = held.start();
+    const open = await accounts.start();
+    if (!open) throw new Error('Nobody is signed in');
+    const [, placed] = await Promise.all([
+      accounts.leave(open, true),
+      accounts.place(held.session(HOME, PAT, 'again')),
+    ]);
+    expect(placed.stores.slot).toBe(FIRST);
+    expect(placed.session).not.toBe(open.session);
+    expect((await held.start().accounts.start())?.session).toEqual(placed.session);
+    expect(await placed.stores.kept.changesNotSent()).toBe(1);
+  });
+});
+
 describe('signing in cut short', () => {
   it('anywhere changes no other account, and can be done again', async () => {
     for (let after = 0; ; after += 1) {

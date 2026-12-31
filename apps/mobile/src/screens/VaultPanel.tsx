@@ -151,6 +151,15 @@ type Notice =
   | 'setUpElsewhere'
   | 'failed';
 
+/** What a lock says of a key change, which the person may see nowhere else. */
+const KEY_CHANGE_NOTICES: ReadonlySet<Notice> = new Set<Notice>([
+  'lockedChanged',
+  'lockedUnknown',
+  'lockedReplaced',
+  'lockedReplaceUnknown',
+  'replacedPassword',
+]);
+
 type State =
   | { kind: 'checking' }
   /**
@@ -229,9 +238,10 @@ export interface VaultLock {
   /**
    * Lock as **Lock vault** does, asking about what couldn't be saved. With
    * nothing open there is nothing to do. Null where the person stays; else
-   * what the locked screen would have said, as what a key change came to.
+   * what the locked screen would have said of a key change, or, `covered`
+   * by another screen, did say unseen.
    */
-  lock: () => Promise<{ said: string | null } | null>;
+  lock: (covered: boolean) => Promise<{ said: string | null } | null>;
 }
 
 /** What the open app works with. */
@@ -763,6 +773,8 @@ export function VaultPanel({
     picks.closed();
   }, [cancelReauth]);
 
+  // What the last lock had to say of a key change, for one who goes on to another account.
+  const lockedWith = useRef<Notice | null>(null);
   const lockNow = useCallback(
     async ({
       notice,
@@ -775,6 +787,7 @@ export function VaultPanel({
       first?: () => Promise<unknown>;
     } = {}) => {
       const mine = ++step.current;
+      lockedWith.current = notice && KEY_CHANGE_NOTICES.has(notice) ? notice : null;
       dropKeys();
       setPassphrase('');
       // The open app goes at once, while the phone is asked what it can check.
@@ -1313,8 +1326,6 @@ export function VaultPanel({
     resetChangeSaid();
   }, [keysOpen, resetChangeSaid]);
 
-  // What the last lock had to say, for one who goes on to another account.
-  const lockedWith = useRef<Notice | null>(null);
   /**
    * Lock once nothing is left under way, by itself or by hand. The open
    * vault's changes are held, so nothing not yet sent goes, and the one in
@@ -1361,7 +1372,6 @@ export function VaultPanel({
                 ? 'lockedReplaceUnknown'
                 : undefined;
       cantTell.current = notice === 'lockedUnknown';
-      lockedWith.current = notice ?? null;
       await lockNow(notice ? { notice } : {});
       return true;
     },
@@ -1668,10 +1678,12 @@ export function VaultPanel({
     lockWhenQuiet((wanted) => settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)));
   useImperativeHandle(locks, () => ({
     open: () => unlocked.current !== null,
-    lock: async () => {
-      if (!unlocked.current) return { said: null };
-      if (!(await lockAsked())) return null;
-      return { said: lockedWith.current && noticeText(lockedWith.current) };
+    lock: async (covered) => {
+      const wasOpen = unlocked.current !== null;
+      if (wasOpen && !(await lockAsked())) return null;
+      const notice = wasOpen || covered ? lockedWith.current : null;
+      lockedWith.current = null;
+      return { said: notice && noticeText(notice) };
     },
   }));
   const inBrowser = (path: string) =>

@@ -10,6 +10,7 @@ import { useAction } from '@/components/use-action';
 import { api, meQuery } from '../../api';
 import { useReauth } from '../../auth/reauth';
 import { useT } from '../../i18n';
+import { useNeedsConnection } from '../../shell/availability';
 import { SignOutContext } from '../../shell/rail';
 
 /**
@@ -29,6 +30,9 @@ export const Route = createFileRoute('/_app/desktop-sign-in')({
   component: DesktopSignIn,
 });
 
+/** Moves the keyboard and a screen reader to `element` as it shows. */
+const focusShown = (element: HTMLElement | null) => element?.focus();
+
 function DesktopSignIn() {
   const { t } = useT('routes');
   const { challenge, app = 'stable' } = Route.useSearch();
@@ -38,7 +42,9 @@ function DesktopSignIn() {
   const [link, setLink] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   const signOut = use(SignOutContext);
-  const [another, setAnother] = useState(false);
+  const needs = useNeedsConnection();
+  // Whether signing out for another account is asked about, or was and the person stayed.
+  const [another, setAnother] = useState<'asking' | 'stayed' | null>(null);
   // Back here once someone else has signed in, for the same sign-in of the app.
   const here = useLocation({ select: (location) => location.href });
 
@@ -96,9 +102,10 @@ function DesktopSignIn() {
         {/* The app may be adding a second account on this server, and the
             browser signs in one at a time: asked first, as signing out here
             also deletes what this browser keeps for them. */}
-        {another ? (
+        {another === 'asking' ? (
           <div className="grid gap-3 text-sm" role="group" aria-labelledby="another-account">
-            <p id="another-account">
+            {/* Taken to as it shows: the button pressed is gone. */}
+            <p id="another-account" tabIndex={-1} ref={focusShown} className="outline-none">
               <Trans
                 t={t}
                 i18nKey="desktopSignIn.anotherAsk"
@@ -111,7 +118,7 @@ function DesktopSignIn() {
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => void run(() => signOut(here))}
+                {...needs.click(() => void run(() => signOut(here)))}
               >
                 {t('desktopSignIn.anotherGo')}
               </Button>
@@ -119,14 +126,20 @@ function DesktopSignIn() {
                 type="button"
                 variant="ghost"
                 disabled={busy}
-                onClick={() => setAnother(false)}
+                onClick={() => setAnother('stayed')}
               >
                 {t('desktopSignIn.anotherStay')}
               </Button>
             </div>
           </div>
         ) : (
-          <Button type="button" variant="ghost" disabled={busy} onClick={() => setAnother(true)}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            {...(another === 'stayed' && { ref: focusShown })}
+            {...needs.click(() => setAnother('asking'))}
+          >
             {t('desktopSignIn.another')}
           </Button>
         )}

@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Alert,
   Appearance,
+  Keyboard,
   Platform,
   StyleSheet,
   useColorScheme,
@@ -62,8 +63,7 @@ type Showing =
   /** `notice` says why the person is asked to sign in, when there is a reason. */
   | { screen: 'sign-in'; look: Look; notice?: 'signedOut' | 'expired'; server?: string }
   /** `id` names the screen: a session whose cookie the server replaced is still the same one. */
-  /** `notice` says why it shows, where the person didn't choose it. */
-  | { screen: 'account'; open: OpenAccount; id: number; notice?: string };
+  | { screen: 'account'; open: OpenAccount; id: number };
 
 export default function App() {
   const [showing, setShowing] = useState<Showing>({ screen: 'starting' });
@@ -99,20 +99,15 @@ export default function App() {
   useEffect(() => promptWith(() => wordsNow.current.unlock.prompt), []);
 
   /** `open`'s screen, once its own language and palette are read: the first draw is in them. */
-  const showAccount = useCallback(
-    async (open: OpenAccount, from: (now: Showing) => boolean, notice?: string) => {
-      await open.stores.look.read;
-      if (!from(showingNow.current)) return;
-      open.stores.look.opened(shownLook);
-      void accounts.used(open);
-      // A new session is a new screen: nothing of the last one's carries over.
-      const id = ++screens.current;
-      setShowing((now) =>
-        from(now) ? { screen: 'account', open, id, ...(notice && { notice }) } : now,
-      );
-    },
-    [],
-  );
+  const showAccount = useCallback(async (open: OpenAccount, from: (now: Showing) => boolean) => {
+    await open.stores.look.read;
+    if (!from(showingNow.current)) return;
+    open.stores.look.opened(shownLook);
+    void accounts.used(open);
+    // A new session is a new screen: nothing of the last one's carries over.
+    const id = ++screens.current;
+    setShowing((now) => (from(now) ? { screen: 'account', open, id } : now));
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -127,9 +122,13 @@ export default function App() {
       // What startup finds goes on screen only if nothing else did meanwhile, as the checks.
       const starting = (now: Showing) => now.screen === 'starting';
       const open = await accounts.start().catch(() => null);
-      if (open) return showAccount(open, starting);
-      // Opened by a sign-in link, with no sign-in here to take it.
+      // Opened by a sign-in link, with no sign-in here to take it: the app was
+      // closed while the browser was in front.
       const expired = opened !== null && isReturnLink(opened);
+      if (open) {
+        if (expired) await tell(wordsNow.current, wordsNow.current.problem.expired);
+        return showAccount(open, starting);
+      }
       setShowing((now) =>
         starting(now)
           ? { screen: 'sign-in', look: first, ...(expired && { notice: 'expired' as const }) }
@@ -165,6 +164,8 @@ export default function App() {
   const moving = useRef(false);
   /** Signing in to one more account, over the one open: the address it starts with. */
   const [adding, setAdding] = useState<string | null>(null);
+  const addingNow = useRef(adding);
+  addingNow.current = adding;
   useEffect(() => {
     if (showing.screen === 'account' || showing.screen === 'sign-in') refresh();
   }, [showing, refresh]);
@@ -175,10 +176,12 @@ export default function App() {
    * session ended meanwhile, which decides what shows instead.
    */
   const goTo = useCallback(
-    async (next: OpenAccount): Promise<boolean> => {
+    async (next: OpenAccount, covered = false): Promise<boolean> => {
       const now = showingNow.current;
       const from = now.screen === 'account' ? now.open : null;
-      if (from && handle.current && !(await handle.current.leave())) return false;
+      // The same account signed in to again as its session ended: that screen is over.
+      const over = from?.stores.slot === next.stores.slot;
+      if (from && !over && handle.current && !(await handle.current.leave(covered))) return false;
       await showAccount(next, (shown) =>
         from ? shown.screen === 'account' && shown.open === from : shown.screen === 'sign-in',
       );
@@ -189,25 +192,18 @@ export default function App() {
 
   const keep = useCallback(
     async (session: Session) => {
-      const now = showingNow.current;
-      const open = now.screen === 'account' ? now.open : null;
       // An account already here takes it, the one open too, whose screen goes on.
       const placed = await accounts.place(session);
       refresh();
+      const covered = addingNow.current !== null;
       setAdding(null);
-      if (!open) {
-        // From the sign-in screen only: the checks may have been opened meanwhile.
-        await goTo(placed);
-        return;
-      }
+      // As it is now: the server may have ended the open account's session meanwhile.
+      const now = showingNow.current;
       const w = wordsNow.current;
       const about = await placed.stores.about.read().catch(() => null);
-      const name = accountName(w, {
-        name: about?.name ?? null,
-        server: session.server,
-      });
+      const name = accountName(w, { name: about?.name ?? null, server: session.server });
       // The browser was signed in as the one open: said, as nothing else shows it.
-      if (placed.stores.slot === open.stores.slot) {
+      if (now.screen === 'account' && now.open.session === placed.session) {
         await tell(
           w,
           filled(w.accounts.already, { name }),
@@ -218,7 +214,7 @@ export default function App() {
       if (moving.current) return;
       moving.current = true;
       try {
-        if (!(await goTo(placed))) await tell(w, filled(w.accounts.added, { name }));
+        if (!(await goTo(placed, covered))) await tell(w, filled(w.accounts.added, { name }));
       } finally {
         moving.current = false;
       }
@@ -249,6 +245,8 @@ export default function App() {
 
   /** Start signing in at `server`: over the account open, or on the sign-in screen. */
   const signInAt = useCallback((server: string) => {
+    // The passphrase field under it lets go of the keyboard.
+    Keyboard.dismiss();
     if (showingNow.current.screen === 'account') setAdding(server);
     else
       setShowing((now) =>
@@ -318,27 +316,34 @@ export default function App() {
       await accounts.leave(open, byServer);
       const here = (now: Showing) => now.screen === 'account' && now.open === open;
       const next = await accounts.start(open.stores.slot).catch(() => null);
-      if (next) {
-        // Another shows in its place: said why, where the person didn't ask for it.
-        const about = byServer ? await open.stores.about.read().catch(() => null) : null;
+      const over = addingNow.current;
+      if (byServer && (next || over !== null)) {
+        // Something else shows in its place: said why first, as an account
+        // that asks for a face or finger would cover anything it says.
         const { accounts: w } = wordsNow.current;
-        const name = accountName(wordsNow.current, {
-          name: about?.name ?? null,
-          server: open.session.server,
-        });
-        const server = hostOf(open.session.server);
-        return showAccount(
-          next,
-          here,
-          byServer ? filled(w.serverSignedOut, { name, server }) : undefined,
+        const about = await open.stores.about.read().catch(() => null);
+        const { server } = open.session;
+        const name = accountName(wordsNow.current, { name: about?.name ?? null, server });
+        await tell(
+          wordsNow.current,
+          filled(w.serverSignedOut, { name, server: hostOf(server) }),
+          w.serverSignedOutHow,
         );
       }
+      // Not under a sign-in to one more account, which goes on: no other
+      // opens, or asks for a finger, unseen.
+      if (next && addingNow.current === null) return showAccount(next, here);
       // As the account left showed it.
       const look = new Look(shownLook);
       await look.read;
       setShowing((now) =>
         here(now)
-          ? { screen: 'sign-in', look, ...(byServer && { notice: 'signedOut' as const }) }
+          ? {
+              screen: 'sign-in',
+              look,
+              ...(byServer && { notice: 'signedOut' as const }),
+              ...(addingNow.current !== null && { server: addingNow.current }),
+            }
           : now,
       );
     },
@@ -356,6 +361,17 @@ export default function App() {
     };
   }, [showing, signedOut]);
 
+  // Signing in: with no account open, or to one more over the one that is.
+  const signingIn =
+    showing.screen === 'sign-in'
+      ? {
+          first: showing.server ?? '',
+          ...(showing.notice && { notice: { why: showing.notice } }),
+        }
+      : showing.screen === 'account' && adding !== null
+        ? { first: adding, back: () => setAdding(null) }
+        : null;
+
   return (
     <ColorsContext value={colors}>
       <ShownLanguage value={language}>
@@ -364,21 +380,6 @@ export default function App() {
             {showing.screen === 'starting' && <Starting />}
             {showing.screen === 'checks' && (
               <ChecksScreen key={showing.run} meaning={showing.meaning} />
-            )}
-            {showing.screen === 'sign-in' && (
-              <SignInScreen
-                // Signing in to an account again starts with its address.
-                key={showing.server ?? ''}
-                words={words}
-                tools={signInTools}
-                keep={keep}
-                closeBrowser={closeBrowser}
-                onLink={onLink}
-                openInBrowser={openInBrowser}
-                known={listed}
-                first={showing.server ?? ''}
-                {...(showing.notice && { notice: { why: showing.notice } })}
-              />
             )}
             {showing.screen === 'account' && accountLeaving && (
               // Hidden from touch and screen readers while an account is added over it.
@@ -402,14 +403,17 @@ export default function App() {
                   phone={PHONE}
                   pagesLibrary={pagesLibrary}
                   phoneLanguage={phone}
-                  notice={showing.notice ?? null}
                 />
               </View>
             )}
-            {showing.screen === 'account' && adding !== null && (
-              // Outside the account's own screen, which can lock while the browser is in front.
-              <View style={StyleSheet.absoluteFill}>
+            {signingIn && (
+              // Outside the account's own screen, which can lock while the
+              // browser is in front, and one element whether over an account
+              // or alone: a sign-in under way outlasts that account's session.
+              <View key="sign-in" style={StyleSheet.absoluteFill}>
                 <SignInScreen
+                  // Signing in to an account again starts with its address.
+                  key={signingIn.first}
                   words={words}
                   tools={signInTools}
                   keep={keep}
@@ -417,8 +421,7 @@ export default function App() {
                   onLink={onLink}
                   openInBrowser={openInBrowser}
                   known={listed}
-                  first={adding}
-                  back={() => setAdding(null)}
+                  {...signingIn}
                 />
               </View>
             )}

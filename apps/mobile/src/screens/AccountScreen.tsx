@@ -23,7 +23,6 @@ import { AccountsCard } from './accounts-here';
 import { askToDrop, tell } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
-import { Notice } from './settings-parts';
 import { SignedInTabs } from './SignedInTabs';
 import { KeyNotices } from './FollowNotice';
 import { AccountSettings, Avatar } from './AccountSettings';
@@ -54,8 +53,9 @@ export interface AccountHandle {
   /**
    * Lock it as **Lock vault** does, before another opens. False where the
    * person stays, or its session is over: nothing opens in its place then.
+   * `covered`: its screen was hidden, so what a lock said on it is said now.
    */
-  leave: () => Promise<boolean>;
+  leave: (covered: boolean) => Promise<boolean>;
 }
 
 /**
@@ -73,7 +73,6 @@ export function AccountScreen({
   phone,
   pagesLibrary,
   phoneLanguage,
-  notice,
   handle,
 }: {
   words: Words;
@@ -97,8 +96,6 @@ export function AccountScreen({
   pagesLibrary: () => Promise<PagesLibrary>;
   /** The phone's own language, which System shows. */
   phoneLanguage: string;
-  /** Said on the locked screen, such as why this account shows rather than the last one. */
-  notice?: string | null;
   handle: Ref<AccountHandle>;
 }) {
   const colors = useColors();
@@ -169,6 +166,7 @@ export function AccountScreen({
   // short read), then the phone signs out at once; the text is offered to
   // copy over whatever shows next (`RecoveryScreen`).
   const rescuing = useRef(false);
+  const locks = useRef<VaultLock>(null);
   const leaveForGood = useCallback(() => {
     if (over.current || rescuing.current) return;
     rescuing.current = true;
@@ -177,8 +175,10 @@ export function AccountScreen({
     noteSignedOut();
     void rescueEdits().finally(() => {
       if (session.cookie === ended) return leave(true);
-      // Signed in to again meanwhile (#1866): it was the session before that ended.
+      // Signed in to again meanwhile (#1866): it was the session before that
+      // ended. The vault locks, as what it keeps offline was cut off with it.
       rescuing.current = false;
+      void locks.current?.lock(false);
       askAgain.current();
     });
   }, [session, leave, noteSignedOut]);
@@ -350,16 +350,15 @@ export function AccountScreen({
     return onReturn(() => void ask(true));
   }, [ask, onReturn, connection, session, send]);
 
-  const locks = useRef<VaultLock>(null);
   useImperativeHandle(handle, () => ({
-    leave: async () => {
+    leave: async (covered) => {
       // Not once the session is over, or its text is being kept to copy: that goes on.
       const stands = () => !over.current && !rescuing.current;
       for (;;) {
         // A session being replaced lands first: opened again, the account reads the one kept.
         await swaps.settled();
         if (!stands()) return false;
-        const locked = locks.current ? await locks.current.lock() : { said: null };
+        const locked = locks.current ? await locks.current.lock(covered) : { said: null };
         if (!locked || !stands()) return false;
         if (locked.said) await tell(words, locked.said);
         if (!swaps.busy() && !locks.current?.open()) return stands();
@@ -473,7 +472,6 @@ export function AccountScreen({
     >
       <Centered>
         <Wordmark />
-        {notice && <Notice testID="account-notice">{notice}</Notice>}
         {who === null && (
           <View accessibilityLabel={words.account.loading} accessibilityRole="progressbar">
             <ActivityIndicator color={colors.primary} />

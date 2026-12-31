@@ -545,13 +545,15 @@ export class PhoneAccounts {
   forget(slot: Slot): Promise<boolean> {
     const stores = this.#tools.stores(slot);
     return stores.turns.run(async () => {
+      // Naming its session where it has one, so the next start ends it too.
+      const session = await keptSession(stores.text.session).catch(() => null);
       try {
-        noteForgetting(stores.note);
+        if (!session) noteForgetting(stores.note);
+        else if (!noteSigningOut(stores.note, session, this.#tools.sha256)) return false;
       } catch {
         return false;
       }
       await this.#tools.forgetKey(stores.keys).catch(() => {});
-      const session = await keptSession(stores.text.session).catch(() => null);
       if (session) this.#tools.tellServer(session);
       try {
         await stores.text.session.clear();
