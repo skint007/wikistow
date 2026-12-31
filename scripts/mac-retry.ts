@@ -125,16 +125,31 @@ async function otherwise(hub: Hub, run: Run, attempt: number, jobs: Job[]): Prom
   return null;
 }
 
-/** Why the run's commit needs no other try, or null. */
-async function unwanted(hub: Hub, run: Run): Promise<string | null> {
-  if (run.path === '.github/workflows/release.yml') {
-    const tag = await patiently(
-      hub,
-      () => hub.get(`commits/refs/tags/${run.head_branch}`) as { sha: string },
-    );
-    return tag.sha === run.head_sha ? null : `${run.head_branch} is another commit now.`;
-  }
-  // Macs are scarce, and a newer commit's own run covers this one.
+/**
+ * Why the run may have no other try, or null: its release's tag is gone, or
+ * is another commit now (docs/releasing.md, "Failure recovery"). The run would
+ * publish the old one.
+ */
+async function retagged(hub: Hub, run: Run, patience?: number): Promise<string | null> {
+  if (run.path !== '.github/workflows/release.yml') return null;
+  const sha = await patiently(
+    hub,
+    () => {
+      try {
+        return (hub.get(`commits/refs/tags/${run.head_branch}`) as { sha: string }).sha;
+      } catch (error) {
+        if (error instanceof Refused) return null;
+        throw error;
+      }
+    },
+    patience,
+  );
+  return sha === run.head_sha ? null : `${run.head_branch} isn’t this commit any more.`;
+}
+
+/** Why the run needs no other try, or null: Macs are scarce, and a newer commit's own run covers this one. */
+async function outdated(hub: Hub, run: Run): Promise<string | null> {
+  if (run.path === '.github/workflows/release.yml') return null;
   const main = await patiently(
     hub,
     () => hub.get('git/ref/heads/main') as { object: { sha: string } },
@@ -142,17 +157,20 @@ async function unwanted(hub: Hub, run: Run): Promise<string | null> {
   return main.object.sha === run.head_sha ? null : 'main has moved on from this commit.';
 }
 
-/** Starts the run's next try with `paths`, the first of them GitHub doesn't refuse. */
+/**
+ * Starts the run's next try with `paths`, the first of them GitHub doesn't
+ * refuse. It looks at the run before each request: an answer may have been
+ * lost on its way, or a person quicker.
+ */
 async function start(hub: Hub, run: Run, paths: string[], patience?: number) {
   await patiently(
     hub,
     () => {
       for (const [at, path] of paths.entries()) {
+        if (readRun(hub, run.id).run_attempt > run.run_attempt) return;
         try {
           return hub.post(path);
         } catch (error) {
-          // Its answer was lost on the way, or someone was quicker.
-          if (readRun(hub, run.id).run_attempt > run.run_attempt) return;
           if (!(error instanceof Refused) || at === paths.length - 1) throw error;
         }
       }
@@ -163,6 +181,8 @@ async function start(hub: Hub, run: Run, paths: string[], patience?: number) {
 
 /** Tries the run's failed jobs again, and sees our Mac take them if it is asked. */
 async function again(hub: Hub, run: Run, jobs: Job[], patience?: number) {
+  const no = await retagged(hub, run, patience);
+  if (no) return hub.say(no);
   await start(
     hub,
     run,
@@ -219,20 +239,23 @@ async function watch(hub: Hub, id: number, attempt: number): Promise<void> {
  * there nothing else looks after the run, so it asks for as long as it can.
  */
 async function backToGitHub(hub: Hub, run: Run) {
+  let asked = false;
+  /** Whether the run's end is this script's doing. */
   const cancel = (how: 'cancel' | 'force-cancel') =>
     patiently(
       hub,
       () => {
-        try {
-          hub.post(`actions/runs/${run.id}/${how}`);
-        } catch (error) {
-          // Refused, as it ended by itself just then.
-          if (readRun(hub, run.id).status !== 'completed') throw error;
-        }
+        // Before each request: a person may have ended it, or tried it again.
+        const now = readRun(hub, run.id);
+        if (now.run_attempt > run.run_attempt) return false;
+        if (now.status === 'completed') return asked;
+        asked = true;
+        hub.post(`actions/runs/${run.id}/${how}`);
+        return true;
       },
       ALONE_MS,
     );
-  await cancel('cancel');
+  if (!(await cancel('cancel'))) return hub.say('It ended, or was tried again, meanwhile.');
   let by = hub.now() + END_MS;
   let forced = false;
   let now = run;
@@ -264,13 +287,12 @@ export async function retry(hub: Hub, id: number, attempt: number) {
   // Tried again by hand meanwhile: that try's own end is looked at next.
   if (run.run_attempt !== attempt || run.status !== 'completed')
     return hub.say('It is being tried again already.');
-  // Nor one that failed on our Mac: only GitHub's can tell what it was.
+  // What failed on our Mac is tried all the same: only GitHub's can tell what it was.
   const onOurs = jobs.some(
     (job) => job.conclusion === 'failure' && job.labels.includes(ourLabel(run.id)),
   );
-  const moved = onOurs ? null : await unwanted(hub, run);
+  const moved = onOurs ? null : await outdated(hub, run);
   if (moved) return hub.say(moved);
-  hub.say('There was no Mac for it.');
   await again(hub, run, jobs);
 }
 

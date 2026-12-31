@@ -47,6 +47,8 @@ function github(options: {
   path?: string;
   branch?: string;
   main?: string;
+  /** What a release's tag is, null once it is gone. */
+  tag?: string | null;
   conclusion?: string;
   next?: (attempt: number) => Job[];
   tick?: (jobs: Job[], ms: number, attempt: number) => void;
@@ -91,7 +93,10 @@ function github(options: {
       if (path.startsWith(`actions/runs/${ID}/attempts/`)) return { jobs: structuredClone(jobs) };
       if (path.startsWith('actions/workflows/ci.yml/runs?')) return { workflow_runs: [{ ...run }] };
       if (path === 'git/ref/heads/main') return { object: { sha: options.main ?? SHA } };
-      if (path === `commits/refs/tags/${run.head_branch}`) return { sha: options.main ?? SHA };
+      if (path === `commits/refs/tags/${run.head_branch}`) {
+        if (options.tag === null) throw new Refused('HTTP 422');
+        return { sha: options.tag ?? SHA };
+      }
       const noted = jobs.find((each) => path === `check-runs/${each.id}/annotations`);
       if (noted) return noted.note ? [{ message: noted.note }] : [];
       throw new Error(`Not expected: ${path}`);
@@ -262,6 +267,56 @@ describe('a run GitHub had no Mac for', () => {
     expect(at.posts).toEqual([RERUN]);
   });
 
+  test('is not handed back to GitHub once its tag is another commit', async () => {
+    const release = { jobs: noMac(), path: RELEASE, branch: 'v1.2.0', next: waiting };
+    const options: Parameters<typeof github>[0] = {
+      ...release,
+      tick: () => void (options.tag = 'b'.repeat(40)),
+    };
+    const at = github(options);
+    await retry(at.hub, ID, 1);
+    expect(at.posts).toEqual([RERUN, CANCEL]);
+  });
+
+  test('is a person’s once they end it, or try it again', async () => {
+    const cancelled = { status: 'completed', conclusion: 'cancelled' };
+    const again = { run_attempt: 3, status: 'in_progress' };
+    for (const theirs of [cancelled, again]) {
+      const at = github({ jobs: noMac(), next: waiting });
+      const { say } = at.hub;
+      at.hub.say = (text) => {
+        say(text);
+        // Right before the script's own cancel.
+        if (text.startsWith('Our Mac took no job')) Object.assign(at.run, theirs);
+      };
+      await retry(at.hub, ID, 1);
+      expect(at.posts).toEqual([RERUN]);
+    }
+    // While GitHub answers the script's cancel with errors.
+    const at = github({ jobs: noMac(), next: waiting });
+    const { post } = at.hub;
+    at.hub.post = (path) => {
+      if (path !== CANCEL) return post(path);
+      at.posts.push(path);
+      Object.assign(at.run, again);
+      throw new Error('HTTP 502');
+    };
+    await retry(at.hub, ID, 1);
+    expect(at.posts).toEqual([RERUN, CANCEL]);
+  });
+
+  test('is tried once when GitHub’s answer is lost on its way', async () => {
+    const at = github({ jobs: noMac(), next: waiting, tick: busy(60_000, 60_000) });
+    const { post } = at.hub;
+    at.hub.post = (path) => {
+      post(path);
+      throw new Error('HTTP 502');
+    };
+    await retry(at.hub, ID, 1);
+    expect(at.posts).toEqual([RERUN]);
+    expect(at.run).toMatchObject({ run_attempt: 2, conclusion: 'success' });
+  });
+
   test('is watched though GitHub shows the try before at first', async () => {
     const at = github({ jobs: noMac(), next: waiting });
     at.failing.stale = 2;
@@ -342,9 +397,16 @@ describe('a run left as it is', () => {
   test('is of a commit main or the tag has left', async () => {
     const main = 'b'.repeat(40);
     expect(await left({ jobs: noMac(), main })).toMatch('moved on');
-    expect(await left({ jobs: noMac(), main, path: RELEASE, branch: 'v1.2.0' })).toMatch(
-      'another commit',
-    );
+    // A release tagged again would publish the old commit, whatever its jobs ran on.
+    const failed = job('ci / macos-app (arm64)', 'failure', { labels: [ourLabel(ID)] });
+    for (const tag of [main, null])
+      for (const [jobs, attempt] of [
+        [noMac(), 1],
+        [[failed], 2],
+      ] as const) {
+        const release = { jobs: [...jobs], attempt, tag, path: RELEASE, branch: 'v1.2.0' };
+        expect(await left(release, attempt)).toMatch('isn’t this commit');
+      }
   });
 
   test('is being tried again already, or had its last try', async () => {
