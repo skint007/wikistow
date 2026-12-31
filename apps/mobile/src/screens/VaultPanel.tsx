@@ -79,6 +79,7 @@ import {
 import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
 import { useAskToDrop } from './ask-to-drop';
+import { ticksPublishing } from '../reading-ticks';
 import { keepEditsBeforeLock, settleEdits, type Wanted } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
 import { awayTimer } from '../../modules/wikistow-page';
@@ -1645,12 +1646,15 @@ export function VaultPanel({
         if (setupHeld.current || openingKey.current) endSetup();
         return true;
       },
-      // A key change sent keeps its whole deadline: its answer is the only
-      // word of which passphrase opens the vault.
+      // A key change sent keeps its whole deadline, as its answer is the only
+      // word of which passphrase opens the vault; so does a publish of ticks.
       away: awayTimer
         ? {
             timer: awayTimer,
-            giveUp: () => connection.giveUp({ overdue: changes.current?.writing() ?? false }),
+            giveUp: () =>
+              connection.giveUp({
+                overdue: (changes.current?.writing() ?? false) || ticksPublishing(),
+              }),
           }
         : undefined,
     });

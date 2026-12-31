@@ -5,7 +5,7 @@
 // with no screen, so it runs in Node's tests. Values a plugin block sets
 // while reading come with the plugin runtime (#1270).
 import type { ClientContext, PagePayload, queueOperations, Region } from '@wikistow/client';
-import { ApiError, noAnswer } from '@wikistow/client/api';
+import { noAnswer } from '@wikistow/client/api';
 import type { pageOperations } from '@wikistow/client';
 
 type PageRef = pageOperations.PageRef;
@@ -170,6 +170,16 @@ export function readingNotices(
   return [...new Set(notices)];
 }
 
+/** How many publishes of ticks were sent and have no answer yet. */
+let publishesSent = 0;
+
+/**
+ * Whether a publish of ticks is on its way: a lock as the app is left
+ * leaves it its whole deadline (#1910), as given up sooner, one that landed
+ * would more often come back as a conflict with the person's own ticks.
+ */
+export const ticksPublishing = (): boolean => publishesSent > 0;
+
 /** What a flush of the page goes through: the server, the phone's queue, and the page shown again. */
 export type FlushSteps = {
   ctx: ClientContext;
@@ -194,9 +204,10 @@ export type FlushSteps = {
  * The page's flush, as the web's (`useReadingQueue`): on the phone where it
  * goes there (offline, or while a change waits; `ticksOnDevice`), else to
  * the server (`flushChanges`), and on the phone after all where the server
- * didn't answer: a save or publish sent waits there under the ID it was
- * sent with, so one that landed is taken as saved, never as someone else's
- * (#1910). However it went, the page is loaded again before it settles.
+ * didn't answer: a save sent waits there under the ID it was sent with, so
+ * one that landed is taken as saved, never as someone else's (#1910). Not
+ * once its publish was sent, which may have landed: then the flush fails.
+ * However it went, the page is loaded again before it settles.
  */
 export function flushOf(steps: FlushSteps) {
   const { ctx, page, library, reading, words } = steps;
@@ -209,8 +220,8 @@ export function flushOf(steps: FlushSteps) {
   let found: Awaited<ReturnType<FlushOperations['heads']>> | null = null;
   // Keeps on the phone what is left of the flush, given no answer from here
   // on: its save under the ID it was sent with, landed or not, and its
-  // publish to follow, so ticks made since go on top; or, once that was sent
-  // too, the publish alone, under its own, which ticks made since wait for.
+  // publish to follow, so ticks made since go on top. Null once the publish
+  // was sent: whether that landed can't be told from here.
   let keep: ((queue: Queue) => Promise<void>) | null = null;
   const operations: FlushOperations = {
     heads: async () => {
@@ -274,29 +285,25 @@ export function flushOf(steps: FlushSteps) {
     },
     publish: async ({ draftHead, publishedHead }, change) => {
       wrote = true;
-      const revisionId = library.editing.newRevisionId();
-      keep = async (queue) => {
-        // Never in place of another's, as one a rename queued meanwhile.
-        if ((await queue.waiting(page.pageId)).length > 0) throw new Error('Something else waits');
-        await queue.publish({
-          page,
-          title: steps.title(),
-          draftHead: draftHead as RevisionId,
-          ...(publishedHead && { publishedOn: publishedHead as RevisionId }),
+      let sent = false;
+      try {
+        const written = await library.publishPage(ctx, page, {
+          expected: {
+            draftHead: draftHead as RevisionId,
+            publishedHead: publishedHead as RevisionId | null,
+          },
           change,
-          revisionId,
+          sending: async () => {
+            keep = null;
+            if (!sent) publishesSent += 1;
+            sent = true;
+          },
         });
-      };
-      const written = await library.publishPage(ctx, page, {
-        expected: {
-          draftHead: draftHead as RevisionId,
-          publishedHead: publishedHead as RevisionId | null,
-        },
-        change,
-        revisionId,
-      });
-      reading.ownPublications(page.pageId).set(publishedHead, written.revisionId);
-      return written.revisionId;
+        reading.ownPublications(page.pageId).set(publishedHead, written.revisionId);
+        return written.revisionId;
+      } finally {
+        if (sent) publishesSent -= 1;
+      }
     },
     publicLink: async () =>
       (await library.publicLinks(ctx, page.spaceId)).some((link) => link.pageId === page.pageId),
@@ -339,11 +346,6 @@ export function flushOf(steps: FlushSteps) {
     try {
       const changes = given;
       const on = madeOn;
-      // The publish of this phone's ticks before these is on its way, alone:
-      // these stay on the page, tried again at the next flush, as what became
-      // of it isn't known.
-      if (queue && ticksPublishing(await queue.waiting(page.pageId)))
-        throw new ApiError(0, 'network', 'The ticks before are being published');
       const here = await device(changes, on);
       if (here) return here;
       wrote = false;
@@ -368,16 +370,6 @@ export function flushOf(steps: FlushSteps) {
       await steps.refreshed().catch(() => {});
     }
   };
-}
-
-/** Whether all that waits for a page is a publish of ticks, sent and not answered yet (#1910). */
-export function ticksPublishing(waiting: readonly queueOperations.QueueEntry[]): boolean {
-  const [publish, ...others] = waiting;
-  return (
-    others.length === 0 &&
-    publish?.kind === 'publish' &&
-    Boolean(publish.change && publish.sending && !publish.draft && !publish.failure)
-  );
 }
 
 /**

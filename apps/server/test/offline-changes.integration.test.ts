@@ -6588,7 +6588,7 @@ describe('moves and publishes made offline', () => {
     });
   });
 
-  // Ticks whose save or publish landed with its answer lost, as when the
+  // Ticks whose save landed with its answer lost, as when the
   // phone gives the server up on leaving with a lock to follow, and more
   // ticked before the page showed it (#1910).
   const ticking = async () => {
@@ -6620,15 +6620,6 @@ describe('moves and publishes made offline', () => {
       );
       reading.ownSaves(page.pageId).set(null, saved);
     };
-    const publishLost = async () => {
-      const saved = (await pages.saveDraft(ctx, ticked)).revisionId;
-      const path = pageRoutes.publish.path.replace(':pageId', page.pageId);
-      const expected = { draftHead: saved, publishedHead };
-      await expect(
-        pages.publishPage(losing(path), page, { expected, change: order.change, revisionId }),
-      ).rejects.toThrow();
-      await queue.publish({ ...order, draftHead: saved, revisionId });
-    };
     // Made on the page as it was shown before any of it, and saved offline.
     // `heard`: the change stream said what landed before the answer was given up.
     const more = (line: string, offset: number, { checked = true, heard = false } = {}) =>
@@ -6655,7 +6646,7 @@ describe('moves and publishes made offline', () => {
         [{ kind: 'task', offset, line, checked }],
         [{ version: null, publishedOn: publishedHead }],
       );
-    return { ...it, saveLost, publishLost, more };
+    return { ...it, saveLost, more };
   };
 
   it.each([false, true])(
@@ -6680,14 +6671,6 @@ describe('moves and publishes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await published(ctx, page)).toMatchObject({ markdown: '- [ ] milk\n- [ ] bread' });
-  });
-
-  it('take ticks as published once where the publish landed with its answer lost (#1910)', async () => {
-    const { ctx, queue, page, publishLost } = await ticking();
-    await publishLost();
-    expect(await queue.send(ctx)).toBe('sent');
-    expect(await queue.entries()).toEqual([]);
-    expect(await published(ctx, page)).toEqual({ markdown: '- [x] milk\n- [ ] bread', count: 2 });
   });
 
   it('move a save onto a change that just landed only where the caller saw it (#1235)', async () => {

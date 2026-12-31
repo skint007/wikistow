@@ -1,6 +1,6 @@
 import { ApiError } from '@wikistow/client/api';
 import * as reading from '@wikistow/client/reading-changes';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   boxesOf,
   shownByTicks,
@@ -12,6 +12,7 @@ import {
   tapped,
   tickAvailable,
   tickedPublishOf,
+  ticksPublishing,
   ticksQueued,
   undoOffered,
   undoneAlready,
@@ -238,18 +239,17 @@ describe('a flush of what was ticked', () => {
     };
     const flushing = (
       over: object,
-      { draftChanges = false, waiting = [] as unknown[], online = true } = {},
+      { draftChanges = false } = {},
     ) => {
       const at = server(TEXT);
       at.heads.draftChanges = draftChanges;
       const kept: unknown[] = [];
       const queue = {
-        waiting: async () => waiting,
+        waiting: async () => [],
         saveTicked: async (save: unknown, publish: unknown) => {
           kept.push(['saveTicked', save, publish]);
           return 1;
         },
-        publish: async (order: unknown) => void kept.push(['publish', order]),
       };
       const flush = flushOf({
         ctx: { keptContent: { queue } } as unknown as FlushSteps['ctx'],
@@ -257,7 +257,7 @@ describe('a flush of what was ticked', () => {
         title: () => 'Jobs',
         library: { ...at.library, ...over } as FlushSteps['library'],
         reading,
-        online: () => online,
+        online: () => true,
         // As the screen loaded them, before this flush's own save.
         heads: () => ({ draftHead: 'd1', publishedHead: 'p1', draftChanges }) as never,
         words,
@@ -299,35 +299,31 @@ describe('a flush of what was ticked', () => {
       expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
     });
 
-    it('keeps the publish alone once it was sent, under its own ID', async () => {
+    it('keeps the save too where the publish fell silent before its request went', async () => {
       const { flush, kept } = flushing({ publishPage: lost });
       expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
-      expect(kept).toEqual([['publish', { ...order, draftHead: 'd2', revisionId: 'new2' }]]);
+      expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
+      expect(ticksPublishing()).toBe(false);
     });
 
-    it('never keeps the publish in place of what else waits by then, as a rename’s', async () => {
-      const waiting: unknown[] = [];
-      const { flush, kept } = flushing(
-        {
-          publishPage: async () => {
-            waiting.push({ kind: 'publish', draft: { version: 1 } });
-            return lost();
-          },
+    // It may have landed: as before, the flush fails, and nothing is kept for it.
+    it('keeps nothing once the publish was sent, and says it is on its way till then', async () => {
+      let giveUp!: () => void;
+      const { flush, kept } = flushing({
+        publishPage: async (_ctx: unknown, _page: unknown, how: { sending(): Promise<void> }) => {
+          await how.sending();
+          // Tried again, as after the keys moved on: counted once.
+          await how.sending();
+          await new Promise<void>((resolve) => (giveUp = resolve));
+          return lost();
         },
-        { waiting },
-      );
-      await expect(flush()).rejects.toThrow('No answer');
+      });
+      const flushed = flush();
+      await vi.waitFor(() => expect(ticksPublishing()).toBe(true));
+      giveUp();
+      await expect(flushed).rejects.toThrow('No answer');
       expect(kept).toEqual([]);
-    });
-
-    it('leaves ticks made since on the page while that publish has no answer, offline or not', async () => {
-      const publish = { kind: 'publish', draft: null, failure: null, publishedOn: 'p1' };
-      const waiting = [{ ...publish, change: order.change, sending: { revisionId: 'r' } }];
-      for (const online of [true, false]) {
-        const { flush, kept } = flushing({}, { waiting, online });
-        await expect(flush()).rejects.toThrow('being published');
-        expect(kept).toEqual([]);
-      }
+      expect(ticksPublishing()).toBe(false);
     });
 
     it('keeps ticks offline where a save refused as out of date is followed by silence', async () => {
