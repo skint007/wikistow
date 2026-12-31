@@ -107,7 +107,11 @@
     "askDescription": "只有在你刚刚从这台电脑上的 WikiStow 桌面应用开始登录时才继续。",
     "signsInAs": "这会以 <strong>{{email}}</strong> 的身份登录该应用。如果是别人让你来这里的，请停下：他们会进入你的账户。",
     "signingIn": "正在登录…",
-    "approve": "登录桌面应用"
+    "approve": "登录桌面应用",
+    "another": "使用其他账号",
+    "anotherAsk": "这会先让 <strong>{{email}}</strong> 在此浏览器中退出登录，并删除此浏览器保存的离线页面。然后你再用其他账号登录。",
+    "anotherGo": "退出登录并继续",
+    "anotherStay": "保持登录"
   },
   "vaultSetup": {
     "passphrase": "保险库密码短语",

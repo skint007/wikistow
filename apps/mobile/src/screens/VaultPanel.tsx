@@ -13,11 +13,13 @@ import { vaultRoutes } from '@wikistow/contracts';
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { ActivityIndicator, AppState, Platform, Switch, Text, TextInput, View } from 'react-native';
 import { securityApi } from '../account-security';
@@ -149,6 +151,15 @@ type Notice =
   | 'setUpElsewhere'
   | 'failed';
 
+/** What a lock says of a key change, which the person may see nowhere else. */
+const KEY_CHANGE_NOTICES: ReadonlySet<Notice> = new Set<Notice>([
+  'lockedChanged',
+  'lockedUnknown',
+  'lockedReplaced',
+  'lockedReplaceUnknown',
+  'replacedPassword',
+]);
+
 type State =
   | { kind: 'checking' }
   /**
@@ -218,6 +229,21 @@ export interface VaultParts {
   lock: { busy: boolean; run: () => void };
   /** The recent-sign-in prompt of the vault's own changes: over the whole tab. */
   prompt: ReactNode;
+}
+
+/** The vault, as the account's screen locks it before another account opens (#1866). */
+export interface VaultLock {
+  /** Whether keys are open now. */
+  open: () => boolean;
+  /**
+   * Lock as **Lock vault** does, asking about what couldn't be saved. With
+   * nothing open there is nothing to do. Null where the person stays; else
+   * what the locked screen would have said of a key change, or, `covered`
+   * by another screen, did say unseen.
+   */
+  lock: (covered: boolean) => Promise<{ said: string | null } | null>;
+  /** Lock without asking, keeping an editor's text to copy, or as it is kept already. */
+  now: () => Promise<void>;
 }
 
 /** What the open app works with. */
@@ -304,6 +330,7 @@ export function VaultPanel({
   kept,
   security,
   openChanges,
+  locks,
 }: {
   words: Words;
   session: Session;
@@ -311,6 +338,8 @@ export function VaultPanel({
   security: SecurityTools;
   /** Told of the open vault's key changes, so signing out waits for a write in flight. */
   openChanges?: OpenKeyChanges;
+  /** Given how to lock the vault from outside the panel. */
+  locks?: RefObject<VaultLock | null>;
   /** The account signed in, whose remembered key alone is used. */
   accountId: string;
   tools: VaultTools;
@@ -746,6 +775,8 @@ export function VaultPanel({
     picks.closed();
   }, [cancelReauth]);
 
+  // What the last lock had to say of a key change, for one who goes on to another account.
+  const lockedWith = useRef<Notice | null>(null);
   const lockNow = useCallback(
     async ({
       notice,
@@ -758,6 +789,7 @@ export function VaultPanel({
       first?: () => Promise<unknown>;
     } = {}) => {
       const mine = ++step.current;
+      lockedWith.current = notice && KEY_CHANGE_NOTICES.has(notice) ? notice : null;
       dropKeys();
       setPassphrase('');
       // The open app goes at once, while the phone is asked what it can check.
@@ -1643,6 +1675,25 @@ export function VaultPanel({
     if (notice === 'setUp' || notice === 'setUpElsewhere') return words.vaultSetup[notice];
     return words.unlock[notice];
   };
+  /** Lock by hand, saying the same whether **Lock vault** or another account asked for it. */
+  const lockAsked = () =>
+    lockWhenQuiet((wanted) => settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)));
+  useImperativeHandle(locks, () => ({
+    open: () => unlocked.current !== null,
+    now: async () => {
+      const open = unlocked.current;
+      const wanted = () => !gone.current && open !== null && unlocked.current === open;
+      await keepEditsBeforeLock(wanted);
+      if (wanted()) await lockNow();
+    },
+    lock: async (covered) => {
+      const wasOpen = unlocked.current !== null;
+      if (wasOpen && !(await lockAsked())) return null;
+      const notice = wasOpen || covered ? lockedWith.current : null;
+      lockedWith.current = null;
+      return { said: notice && noticeText(notice) };
+    },
+  }));
   const inBrowser = (path: string) =>
     void tools.openInBrowser(`${session.server}${path}`).catch(() => {});
 
@@ -1898,9 +1949,7 @@ export function VaultPanel({
           run: () => {
             if (lockingByHand) return;
             setLockingByHand(true);
-            void lockWhenQuiet((wanted) =>
-              settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)),
-            ).finally(() => setLockingByHand(false));
+            void lockAsked().finally(() => setLockingByHand(false));
           },
         },
         prompt: rotationScreen ? null : prompt,

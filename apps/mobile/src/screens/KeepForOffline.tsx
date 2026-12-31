@@ -3,6 +3,7 @@ import { Alert, Text, View } from 'react-native';
 import { sizeText } from '../pages';
 import { space, themed } from '../theme';
 import { filled } from '../words';
+import { useAccountsHere } from './accounts-here';
 import type { PagesTools } from './PagesTab';
 import { Choices } from './settings-parts';
 
@@ -29,6 +30,7 @@ export function KeepForOffline({
 }) {
   const styles = useStyles();
   const { ctx, words } = tools;
+  const several = useAccountsHere().others.length > 0;
   const [usage, setUsage] = useState<{ pages: number; bytes: number } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -83,6 +85,7 @@ export function KeepForOffline({
               })
             : `${state}${kept}`}
         </Text>
+        {several && <Text style={styles.note}>{words.accounts.eachKeeps}</Text>}
       </View>
       {children}
     </View>

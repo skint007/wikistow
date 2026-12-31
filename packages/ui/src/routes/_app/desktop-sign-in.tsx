@@ -1,7 +1,7 @@
 import { desktopRoutes } from '@wikistow/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
+import { createFileRoute, useLocation } from '@tanstack/react-router';
+import { use, useState } from 'react';
 import { Trans } from 'react-i18next';
 import { z } from 'zod';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
@@ -10,6 +10,8 @@ import { useAction } from '@/components/use-action';
 import { api, meQuery } from '../../api';
 import { useReauth } from '../../auth/reauth';
 import { useT } from '../../i18n';
+import { useNeedsConnection } from '../../shell/availability';
+import { SignOutContext } from '../../shell/rail';
 
 /**
  * Where the desktop app sends the system browser to sign in
@@ -28,6 +30,9 @@ export const Route = createFileRoute('/_app/desktop-sign-in')({
   component: DesktopSignIn,
 });
 
+/** Moves the keyboard and a screen reader to `element` as it shows. */
+const focusShown = (element: HTMLElement | null) => element?.focus();
+
 function DesktopSignIn() {
   const { t } = useT('routes');
   const { challenge, app = 'stable' } = Route.useSearch();
@@ -36,6 +41,12 @@ function DesktopSignIn() {
   const withReauth = useReauth();
   const [link, setLink] = useState<string | null>(null);
   const { busy, error, run } = useAction();
+  const signOut = use(SignOutContext);
+  const needs = useNeedsConnection();
+  // Whether signing out for another account is asked about, or was and the person stayed.
+  const [another, setAnother] = useState<'asking' | 'stayed' | null>(null);
+  // Back here once someone else has signed in, for the same sign-in of the app.
+  const here = useLocation({ select: (location) => location.href });
 
   if (!challenge) {
     return (
@@ -88,6 +99,50 @@ function DesktopSignIn() {
         <Button type="button" disabled={busy} onClick={() => void approve(challenge)}>
           {busy ? t('desktopSignIn.signingIn') : t('desktopSignIn.approve')}
         </Button>
+        {/* The app may be adding a second account on this server, and the
+            browser signs in one at a time: asked first, as signing out here
+            also deletes what this browser keeps for them. */}
+        {another === 'asking' ? (
+          <div className="grid gap-3 text-sm" role="group" aria-labelledby="another-account">
+            {/* Taken to as it shows: the button pressed is gone. */}
+            <p id="another-account" tabIndex={-1} ref={focusShown} className="outline-none">
+              <Trans
+                t={t}
+                i18nKey="desktopSignIn.anotherAsk"
+                values={{ email: me?.account.email ?? '' }}
+                components={{ strong: <strong /> }}
+              />
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                {...needs.click(() => void run(() => signOut(here)))}
+              >
+                {t('desktopSignIn.anotherGo')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setAnother('stayed')}
+              >
+                {t('desktopSignIn.anotherStay')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            {...(another === 'stayed' && { ref: focusShown })}
+            {...needs.click(() => setAnother('asking'))}
+          >
+            {t('desktopSignIn.another')}
+          </Button>
+        )}
       </div>
     </AuthCard>
   );

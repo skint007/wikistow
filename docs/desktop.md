@@ -256,7 +256,7 @@ Cut, copy, paste, undo, redo, and select all use `Cmd+X`, `C`, `V`, `Z`, `Shift+
 ## Signing in
 
 1. Enter your server address (such as `https://wiki.example.com`). The app opens your browser.
-2. Sign in normally and choose **Sign in to the desktop app**.
+2. Sign in normally and choose **Sign in to the desktop app**. **Use another account** there signs the browser out first, after asking, for one it isn't signed in as.
 3. The browser hands off to the app via a `wikistow://` link (`wikistow-beta://` for the [beta](#arch-linux)). On first sign-in, confirm your browser's prompt (such as Edge's `"This site is trying to open WikiStow"` -> **Open**).
 
 Link registration happens through the launcher entry on Linux, the installer on Windows, and the app itself once opened on macOS.

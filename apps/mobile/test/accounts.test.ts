@@ -377,6 +377,125 @@ describe('signing out', () => {
   });
 });
 
+describe('the list of accounts', () => {
+  it('says each, signed in or out, with the changes that wait in it', async () => {
+    const held = updated();
+    const { accounts } = held.start();
+    // From before the app kept several, its email comes with its server's next answer.
+    expect(await accounts.list()).toEqual([
+      {
+        slot: FIRST,
+        state: 'signedIn',
+        server: HOME,
+        name: 'Pat',
+        email: null,
+        avatar: null,
+        notSent: 1,
+      },
+    ]);
+    const sam = await accounts.place(held.session(WORK, SAM, 'sam'));
+    const { slot } = sam.stores;
+    await sam.stores.kept.forSession().content.queue.write('eBBBB', bytes('a change'));
+    await accounts.leave(sam, true);
+    expect((await accounts.list()).at(-1)).toMatchObject({
+      slot,
+      state: 'signedOut',
+      email: SAM.email,
+      server: WORK,
+      notSent: 1,
+    });
+    // Signed out by the person, it is gone.
+    const pat = await accounts.open(FIRST);
+    if (pat) await accounts.leave(pat, false);
+    expect((await accounts.list()).map((each) => each.slot)).toEqual([slot]);
+  });
+
+  it('has nobody on a new phone', async () => {
+    expect(await phone().start().accounts.list()).toEqual([]);
+  });
+
+  it('says one that can’t be read, beside the others', async () => {
+    const held = updated();
+    const sam = await held.start().accounts.place(held.session(WORK, SAM, 'sam'));
+    const { slot } = sam.stores;
+    for (const part of [accountKey(slot, 'session'), `${slot}/note`, `${slot}/own`]) {
+      held.state.unreadable = (name) => name.startsWith(part);
+      const listed = await held.start().accounts.list();
+      expect(
+        listed.map(({ state }) => state),
+        part,
+      ).toEqual(['signedIn', 'unread']);
+    }
+    held.state.unreadable = (name) => name.startsWith(`${slot}/queue`);
+    expect((await held.start().accounts.list()).at(-1)?.notSent).toBeNull();
+  });
+
+  it('forgets one signed out, all of it and no other, wherever it is cut short', async () => {
+    for (let after = 0; ; after += 1) {
+      const held = updated();
+      const app = held.start();
+      const sam = await app.accounts.place(held.session(WORK, SAM, 'sam'));
+      const { slot } = sam.stores;
+      await sam.stores.kept.forSession().content.queue.write('eBBBB', bytes('a change'));
+      await app.accounts.leave(sam, true);
+      const before = held.keeps(FIRST);
+      held.state.left = after;
+      const done = await app.accounts.forget(slot);
+      const all = held.state.left > 0;
+      held.state.left = Infinity;
+      if (after > 0) {
+        expect((await held.start().accounts.start())?.stores.slot).toBe(FIRST);
+        const next = held.start();
+        await next.accounts.open(slot);
+        expect(held.keeps(slot), `closed after ${after}`).toEqual({
+          note: null,
+          secure: {},
+          files: {},
+        });
+        expect((await next.accounts.list()).map((each) => each.slot)).toEqual([FIRST]);
+      } else expect(done).toBe(false);
+      expect(held.keeps(FIRST)).toEqual(before);
+      if (all) break;
+    }
+  });
+});
+
+describe('an account whose session wouldn’t clear', () => {
+  it.each([true, false])('is forgotten at the next start, session read %s', async (readable) => {
+    const held = updated();
+    const app = held.start();
+    const sam = await app.accounts.place(held.session(WORK, SAM, 'sam'));
+    const { slot, text } = sam.stores;
+    text.session.clear = async () => {
+      throw new Error('Keychain busy');
+    };
+    if (!readable) held.state.unreadable = (name) => name === accountKey(slot, 'session');
+    expect(await app.accounts.forget(slot)).toBe(false);
+    held.state.unreadable = () => false;
+    const next = held.start();
+    expect(await next.accounts.open(slot)).toBeNull();
+    expect(held.keeps(slot)).toEqual({ note: null, secure: {}, files: {} });
+    expect((await next.accounts.list()).map((each) => each.slot)).toEqual([FIRST]);
+  });
+});
+
+describe('signing in to an account as its server ends the session open', () => {
+  it('gives a session of its own, which tells it from the screen that is over', async () => {
+    const held = updated();
+    const { accounts } = held.start();
+    const open = await accounts.start();
+    if (!open) throw new Error('Nobody is signed in');
+    const [, placed] = await Promise.all([
+      accounts.leave(open, true),
+      accounts.place(held.session(HOME, PAT, 'again')),
+    ]);
+    expect(placed.stores.slot).toBe(FIRST);
+    expect(placed.session).not.toBe(open.session);
+    expect((await held.start().accounts.start())?.session).toEqual(placed.session);
+    expect(await placed.stores.kept.changesNotSent()).toBe(1);
+  });
+});
+
 describe('signing in cut short', () => {
   it('anywhere changes no other account, and can be done again', async () => {
     for (let after = 0; ; after += 1) {

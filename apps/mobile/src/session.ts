@@ -108,6 +108,8 @@ const signingOutTag = (
   byServer: boolean,
 ) => `${byServer ? BY_SERVER : BY_PERSON}:${sessionTag(session, sha256)}`;
 
+/** A note's tag for whichever session the account has: no hash is all zeros. */
+const ANY_SESSION = '0'.repeat(64);
 const BY_PERSON = 'signing-out';
 const BY_SERVER = 'signed-out-by-server';
 
@@ -183,7 +185,8 @@ export function signedOutBy(
     return null;
   }
   if (says.kind === 'unknown') return 'server';
-  if (says.kind === 'none' || says.tag !== sessionTag(session, sha256)) return 'none';
+  if (says.kind === 'none') return 'none';
+  if (says.tag !== ANY_SESSION && says.tag !== sessionTag(session, sha256)) return 'none';
   return says.kind;
 }
 
@@ -204,6 +207,17 @@ function leftOver(note: PlainNote): 'person' | 'server' | 'unread' | null {
   if (says.kind === 'none') return null;
   return says.kind === 'unknown' ? 'server' : says.kind;
 }
+
+/** Who began a sign-out not finished, for listing the account (`leftOver`). */
+export const signOutBegun = leftOver;
+
+/**
+ * Notes that everything an account keeps is to go, as signing out does, for
+ * one that isn't open: what is left of it is finished as a sign-out by the
+ * person is, whichever session it still has, as one that can't be read now.
+ * Throws if it couldn't be noted.
+ */
+export const noteForgetting = (note: PlainNote): void => note.write(`${BY_PERSON}:${ANY_SESSION}`);
 
 /** The sign-out is done, or the note is about some other session: it goes. */
 export function clearSigningOut(note: PlainNote): void {

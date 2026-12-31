@@ -109,7 +109,11 @@
     "askDescription": "Continue só se você acabou de começar a entrar pelo app para computador do WikiStow neste computador.",
     "signsInAs": "Isso faz o app entrar como <strong>{{email}}</strong>. Se alguém mandou você aqui, pare: essa pessoa entraria na sua conta.",
     "signingIn": "Entrando…",
-    "approve": "Entrar no app para computador"
+    "approve": "Entrar no app para computador",
+    "another": "Usar outra conta",
+    "anotherAsk": "Isso primeiro encerra a sessão de <strong>{{email}}</strong> neste navegador e exclui as páginas que ele guarda para uso offline. Depois você entra com outra conta.",
+    "anotherGo": "Sair e continuar",
+    "anotherStay": "Continuar conectado"
   },
   "vaultSetup": {
     "passphrase": "Frase secreta do cofre",

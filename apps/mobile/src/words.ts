@@ -71,6 +71,7 @@ export function wordsFor(language: string): Words {
     signIn: { ...en.signIn, ...catalog.signIn },
     problem: { ...en.problem, ...catalog.problem },
     account: { ...en.account, ...catalog.account },
+    accounts: { ...en.accounts, ...catalog.accounts },
     unlock: { ...en.unlock, ...catalog.unlock },
     biometrics: { ...en.biometrics, ...catalog.biometrics },
     pages: { ...en.pages, ...catalog.pages },

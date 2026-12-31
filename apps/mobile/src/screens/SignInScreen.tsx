@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Text, TextInput } from 'react-native';
-import { NotPlaced } from '../accounts';
+import { BackHandler, KeyboardAvoidingView, Platform, Text, TextInput } from 'react-native';
+import { NotPlaced, type ListedAccount } from '../accounts';
 import type { Session } from '../session';
 import {
   accountPage,
@@ -8,10 +8,12 @@ import {
   EXAMPLE_ADDRESS,
   isReturnLink,
   signIn,
+  typedAddress,
   type SignInTools,
 } from '../sign-in';
 import { space, themed, useColors } from '../theme';
-import { problemText, type Words } from '../words';
+import { filled, problemText, type Words } from '../words';
+import { AccountsCard, accountName } from './accounts-here';
 import { Button, Centered, Problem, Wordmark } from './parts';
 
 type Notice = Parameters<typeof problemText>[1];
@@ -28,6 +30,9 @@ export function SignInScreen({
   closeBrowser,
   onLink,
   openInBrowser,
+  known = [],
+  first = '',
+  back,
 }: {
   words: Words;
   tools: SignInTools;
@@ -41,10 +46,16 @@ export function SignInScreen({
   onLink: (listener: (link: string) => void) => () => void;
   /** Opens a page in the phone's browser. */
   openInBrowser: (url: string) => Promise<void>;
+  /** The accounts on this phone, which the browser may still be signed in as. */
+  known?: readonly ListedAccount[];
+  /** The address to start with, as for an account to sign in to again. */
+  first?: string;
+  /** Adding an account to those here (#1866): goes back, with nothing changed. */
+  back?: () => void;
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const [address, setAddress] = useState('');
+  const [address, setAddress] = useState(first);
   const [waiting, setWaiting] = useState(false);
   // The moment between the server's answer and the phone having kept it.
   const [keeping, setKeeping] = useState(false);
@@ -124,6 +135,27 @@ export function SignInScreen({
     closeBrowser();
   };
 
+  // Android's Back, while adding: gives up a sign-in under way, then goes back.
+  const goBack = useRef(() => {});
+  goBack.current = () => {
+    if (keeping) return;
+    if (attempt.current) giveUp();
+    else back?.();
+  };
+  const adding = back !== undefined;
+  useEffect(() => {
+    if (!adding) return;
+    const listening = BackHandler.addEventListener('hardwareBackPress', () => {
+      goBack.current();
+      return true;
+    });
+    return () => listening.remove();
+  }, [adding]);
+  // The browser opens as whoever is signed in there, so where that may be
+  // someone already here, how to choose another is said before it opens.
+  const server = typedAddress(address);
+  const there = known.filter((each) => each.server === server && each.state === 'signedIn');
+
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -131,8 +163,10 @@ export function SignInScreen({
     >
       <Centered>
         <Wordmark />
-        <Text style={styles.title}>{words.signIn.title}</Text>
-        <Text style={styles.hint}>{words.signIn.hint}</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          {adding ? words.accounts.add : words.signIn.title}
+        </Text>
+        <Text style={styles.hint}>{adding ? words.accounts.addHint : words.signIn.hint}</Text>
         <TextInput
           testID="server-address"
           accessibilityLabel={words.signIn.address}
@@ -149,6 +183,14 @@ export function SignInScreen({
           textContentType="URL"
           returnKeyType="go"
         />
+        {there.length > 0 && (
+          <Text style={styles.hint} testID="known-server">
+            {filled(words.accounts.sameServer, {
+              name: there.map((each) => accountName(words, each)).join(', '),
+              button: words.accounts.useAnother,
+            })}
+          </Text>
+        )}
         {problem && <Problem>{problemText(words, problem)}</Problem>}
         <Button
           testID="continue"
@@ -183,6 +225,10 @@ export function SignInScreen({
             />
           </>
         )}
+        {back && !waiting && (
+          <Button testID="add-back" quiet label={words.accounts.back} onPress={back} />
+        )}
+        {!back && !waiting && <AccountsCard words={words} />}
       </Centered>
     </KeyboardAvoidingView>
   );

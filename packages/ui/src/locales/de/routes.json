@@ -108,7 +108,11 @@
     "askDescription": "Fahre nur fort, wenn du gerade in der WikiStow-Desktop-App auf diesem Computer mit der Anmeldung begonnen hast.",
     "signsInAs": "Damit wird die App als <strong>{{email}}</strong> angemeldet. Wenn dich jemand hierher geschickt hat, hör auf: Diese Person käme in dein Konto.",
     "signingIn": "Wird angemeldet…",
-    "approve": "In der Desktop-App anmelden"
+    "approve": "In der Desktop-App anmelden",
+    "another": "Anderes Konto verwenden",
+    "anotherAsk": "Damit wird zuerst <strong>{{email}}</strong> in diesem Browser abgemeldet, und die Seiten, die er für die Offline-Nutzung aufbewahrt, werden gelöscht. Danach meldest du dich mit einem anderen Konto an.",
+    "anotherGo": "Abmelden und fortfahren",
+    "anotherStay": "Angemeldet bleiben"
   },
   "vaultSetup": {
     "passphrase": "Passphrase des Tresors",

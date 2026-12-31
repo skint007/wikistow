@@ -109,7 +109,11 @@
     "askDescription": "Continúa solo si acabas de empezar a iniciar sesión desde la app de escritorio de WikiStow en este ordenador.",
     "signsInAs": "Esto inicia sesión en la app como <strong>{{email}}</strong>. Si alguien te ha enviado aquí, detente: entraría en tu cuenta.",
     "signingIn": "Iniciando sesión…",
-    "approve": "Iniciar sesión en la app de escritorio"
+    "approve": "Iniciar sesión en la app de escritorio",
+    "another": "Usar otra cuenta",
+    "anotherAsk": "Primero se cierra la sesión de <strong>{{email}}</strong> en este navegador y se borran las páginas que guarda para usarlas sin conexión. Después inicias sesión con otra cuenta.",
+    "anotherGo": "Cerrar sesión y continuar",
+    "anotherStay": "Mantener la sesión"
   },
   "vaultSetup": {
     "passphrase": "Frase de contraseña de la bóveda",

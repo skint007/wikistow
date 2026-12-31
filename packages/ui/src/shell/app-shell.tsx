@@ -54,7 +54,7 @@ import {
   setTheme,
 } from '../commands/ui-commands';
 import { CornerNotices, useNewVersion } from './new-version';
-import { Rail, UpdateDot, useSignOut } from './rail';
+import { SignOutContext, Rail, UpdateDot, useSignOut } from './rail';
 import { useConfirmSession, useSessionConfirmed } from '../vault/confirm';
 import { signedInAs, typingLostSeen, useTypingLost } from '../vault/account-switch';
 import { signedOutElsewhere } from '../vault/other-tabs';
@@ -272,128 +272,130 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [href, tapped, closeDrawer]);
   const [offers] = useState(() => new PaletteOffers());
   return (
-    <SlotContext value={slot}>
-      <Commands offers={offers} onOpenToday={closeDrawer}>
-        <AppCommands />
-        <SearchOpener value={search}>
-          <SpaceMoves unlocked={vault.status === 'unlocked'} onOpen={closeDrawer}>
-            <div
-              data-region="app"
-              className="min-h-[calc(100svh-var(--titlebar-height))] bg-background min-[900px]:grid min-[900px]:h-[calc(100svh-var(--titlebar-height))] min-[900px]:grid-cols-[70px_1fr]"
-            >
-              <div className="hidden min-h-0 min-[900px]:block">
-                <Rail onSignOut={signOut} onSearch={() => search()} />
-              </div>
-              <header
-                data-region="topbar"
-                className="sticky top-(--titlebar-height) z-10 flex h-[52px] items-center gap-3 bg-background px-3 min-[900px]:hidden"
+    <SignOutContext value={signOut}>
+      <SlotContext value={slot}>
+        <Commands offers={offers} onOpenToday={closeDrawer}>
+          <AppCommands />
+          <SearchOpener value={search}>
+            <SpaceMoves unlocked={vault.status === 'unlocked'} onOpen={closeDrawer}>
+              <div
+                data-region="app"
+                className="min-h-[calc(100svh-var(--titlebar-height))] bg-background min-[900px]:grid min-[900px]:h-[calc(100svh-var(--titlebar-height))] min-[900px]:grid-cols-[70px_1fr]"
               >
-                <button
-                  type="button"
-                  aria-label={
-                    updated ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
-                  }
-                  onClick={() => setDrawer(true)}
-                  className="relative grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
+                <div className="hidden min-h-0 min-[900px]:block">
+                  <Rail onSignOut={signOut} onSearch={() => search()} />
+                </div>
+                <header
+                  data-region="topbar"
+                  className="sticky top-(--titlebar-height) z-10 flex h-[52px] items-center gap-3 bg-background px-3 min-[900px]:hidden"
                 >
-                  <Menu className="size-5" strokeWidth={1.75} />
-                  {updated && <UpdateDot />}
-                </button>
-                <span className="font-extrabold">
-                  Wiki<span className="text-primary">Stow</span>
-                </span>
-                <OfflinePill />
-                {vault.status === 'unlocked' && (
                   <button
                     type="button"
-                    aria-label={t('appShell.search')}
-                    onClick={() => search()}
-                    className="ml-auto grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
+                    aria-label={
+                      updated ? t('appShell.openNavigationUpdate') : t('appShell.openNavigation')
+                    }
+                    onClick={() => setDrawer(true)}
+                    className="relative grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
                   >
-                    <Search className="size-5" strokeWidth={1.75} />
+                    <Menu className="size-5" strokeWidth={1.75} />
+                    {updated && <UpdateDot />}
                   </button>
-                )}
-              </header>
-              <div
-                data-region="main"
-                className="min-h-0 p-2 min-[900px]:py-3.5 min-[900px]:pr-3.5 min-[900px]:pl-0"
-              >
-                {children}
-              </div>
-            </div>
-            <Dialog open={drawer} onOpenChange={setDrawer}>
-              <DialogContent
-                side="left"
-                dialogClassName="w-[92vw] max-w-none"
-                className="flex gap-2 p-2"
-                showCloseButton={false}
-              >
-                <DialogTitle className="sr-only">{t('appShell.navigation')}</DialogTitle>
-                <div ref={drawerRail} className="w-[70px] shrink-0">
-                  <Rail
-                    onNavigate={closeDrawer}
-                    onSpace={openSpace}
-                    onSignOut={signOut}
-                    onSearch={() => search()}
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  {/* Locking re-renders this before the space page lets go of its space. */}
-                  {spaceId && vault.status === 'unlocked' && (
-                    // Its own for each space, so a filter typed in one doesn't hide another's pages.
-                    <Sidebar key={spaceId} spaceId={spaceId} onNavigate={closeDrawer} />
+                  <span className="font-extrabold">
+                    Wiki<span className="text-primary">Stow</span>
+                  </span>
+                  <OfflinePill />
+                  {vault.status === 'unlocked' && (
+                    <button
+                      type="button"
+                      aria-label={t('appShell.search')}
+                      onClick={() => search()}
+                      className="ml-auto grid size-9 place-items-center rounded-control hover:tint active:tint-strong"
+                    >
+                      <Search className="size-5" strokeWidth={1.75} />
+                    </button>
                   )}
+                </header>
+                <div
+                  data-region="main"
+                  className="min-h-0 p-2 min-[900px]:py-3.5 min-[900px]:pr-3.5 min-[900px]:pl-0"
+                >
+                  {children}
                 </div>
+              </div>
+              <Dialog open={drawer} onOpenChange={setDrawer}>
+                <DialogContent
+                  side="left"
+                  dialogClassName="w-[92vw] max-w-none"
+                  className="flex gap-2 p-2"
+                  showCloseButton={false}
+                >
+                  <DialogTitle className="sr-only">{t('appShell.navigation')}</DialogTitle>
+                  <div ref={drawerRail} className="w-[70px] shrink-0">
+                    <Rail
+                      onNavigate={closeDrawer}
+                      onSpace={openSpace}
+                      onSignOut={signOut}
+                      onSearch={() => search()}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {/* Locking re-renders this before the space page lets go of its space. */}
+                    {spaceId && vault.status === 'unlocked' && (
+                      // Its own for each space, so a filter typed in one doesn't hide another's pages.
+                      <Sidebar key={spaceId} spaceId={spaceId} onNavigate={closeDrawer} />
+                    )}
+                  </div>
+                </DialogContent>
+              </Dialog>
+              {vault.status === 'unlocked' && (
+                <SearchDialog
+                  ctx={vault.ctx}
+                  open={searchIn === vault.ctx}
+                  query={searchFor}
+                  onOpenChange={(open) => setSearchIn(open ? vault.ctx : null)}
+                />
+              )}
+              {vault.status === 'unlocked' && (
+                <RenderedMarkdown drawings={plugins.markdown} Reader={reader} />
+              )}
+              <SafeModeBanner />
+              {vault.status === 'unlocked' && <PluginTrashPrompt />}
+              <RestoreNotice />
+              {vault.status === 'unlocked' && <FollowNotice ctx={vault.ctx} />}
+              {vault.status === 'unlocked' && <OfflineChangesNote ctx={vault.ctx} />}
+              <CornerNotices ctx={ctx}>
+                {signOutFailed && (
+                  <div
+                    role="alert"
+                    className="grid w-fit max-w-sm min-w-0 gap-3 rounded-card bg-card px-4 py-2 text-sm shadow-card"
+                  >
+                    <p className="text-destructive">
+                      {signOutFailed === 'refused'
+                        ? t('appShell.signOutRefused')
+                        : t('appShell.signOutGone')}
+                    </p>
+                    {signOutFailed === 'gone' && signOutHere && (
+                      <SignOutHere signOutHere={signOutHere} />
+                    )}
+                  </div>
+                )}
+              </CornerNotices>
+            </SpaceMoves>
+            <Dialog open={typingLost} onOpenChange={(open) => !open && typingLostSeen()}>
+              <DialogContent showCloseButton={false}>
+                <DialogHeader>
+                  <DialogTitle>{t('appShell.typingLostTitle')}</DialogTitle>
+                  <DialogDescription>{t('appShell.typingLost')}</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                  <Button onClick={typingLostSeen}>{t('restore.ok')}</Button>
+                </DialogFooter>
               </DialogContent>
             </Dialog>
-            {vault.status === 'unlocked' && (
-              <SearchDialog
-                ctx={vault.ctx}
-                open={searchIn === vault.ctx}
-                query={searchFor}
-                onOpenChange={(open) => setSearchIn(open ? vault.ctx : null)}
-              />
-            )}
-            {vault.status === 'unlocked' && (
-              <RenderedMarkdown drawings={plugins.markdown} Reader={reader} />
-            )}
-            <SafeModeBanner />
-            {vault.status === 'unlocked' && <PluginTrashPrompt />}
-            <RestoreNotice />
-            {vault.status === 'unlocked' && <FollowNotice ctx={vault.ctx} />}
-            {vault.status === 'unlocked' && <OfflineChangesNote ctx={vault.ctx} />}
-            <CornerNotices ctx={ctx}>
-              {signOutFailed && (
-                <div
-                  role="alert"
-                  className="grid w-fit max-w-sm min-w-0 gap-3 rounded-card bg-card px-4 py-2 text-sm shadow-card"
-                >
-                  <p className="text-destructive">
-                    {signOutFailed === 'refused'
-                      ? t('appShell.signOutRefused')
-                      : t('appShell.signOutGone')}
-                  </p>
-                  {signOutFailed === 'gone' && signOutHere && (
-                    <SignOutHere signOutHere={signOutHere} />
-                  )}
-                </div>
-              )}
-            </CornerNotices>
-          </SpaceMoves>
-          <Dialog open={typingLost} onOpenChange={(open) => !open && typingLostSeen()}>
-            <DialogContent showCloseButton={false}>
-              <DialogHeader>
-                <DialogTitle>{t('appShell.typingLostTitle')}</DialogTitle>
-                <DialogDescription>{t('appShell.typingLost')}</DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button onClick={typingLostSeen}>{t('restore.ok')}</Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        </SearchOpener>
-      </Commands>
-    </SlotContext>
+          </SearchOpener>
+        </Commands>
+      </SlotContext>
+    </SignOutContext>
   );
 }
 
