@@ -1264,6 +1264,28 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
     expect(d.twin()).toBe(twin2);
   });
 
+  it('gives way in a merge to a page a landing chose by itself, which its own table is behind (#1852)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const a = d.window();
+    d.state.online = false;
+    a.type(add('From A.'));
+    await a.save();
+    // As it lands, the only page of that title now is another, which its table says.
+    d.record();
+    d.state.entry!.picks = { twin: twin2 };
+    d.answer();
+    await turns();
+    d.state.online = true;
+    d.elsewhere(`${d.text()}\n\nFrom elsewhere.`, twin2);
+    a.type(add('More from A.'));
+    await a.load();
+    expect(a.status()).toBe('conflict');
+    await a.mergeNow();
+    expect(d.text()).toContain('From elsewhere.');
+    expect(d.text()).toContain('More from A.');
+    expect(d.twin()).toBe(twin2);
+  });
+
   // In any order, the last pick made is the one sent. Seed 108 finds the
   // merge that takes an entry the other side only carried on (#1852).
   for (const twin of [undefined, twin1]) {

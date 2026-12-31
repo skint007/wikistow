@@ -318,6 +318,11 @@ type WindowChange = {
   links: ReadonlySet<string>;
   /** The merge's base. */
   from: PagePayload;
+  /**
+   * The pages this view's own saved table has for links theirs only carried
+   * on from an older draft: the merge has theirs' for them (#1852).
+   */
+  saved: ReadonlyMap<string, PageId>;
 } & WaitingChange;
 
 /** What the draft view shows. A new object whenever any of it changes. */
@@ -1495,7 +1500,20 @@ export class DraftSession {
     );
     const onto = older || !from ? this.#base : from;
     const links = pageMerge.linksChosen(base, change.payload);
-    return { base, theirs: { kind: 'window', ...change, picks, links, from: base, onto }, yours };
+    // Only where that table is a newer draft's is another page in it one chosen since.
+    const saved = new Map(
+      [...linkTableOf(yours)].filter(([key]) => older && chosen.has(key) && !links.has(key)),
+    );
+    const theirs: WindowChange = {
+      kind: 'window',
+      ...change,
+      picks,
+      links,
+      from: base,
+      saved,
+      onto,
+    };
+    return { base, theirs, yours };
   }
 
   // Whether this view's text grew from a newer draft than `from`, which a
@@ -1575,6 +1593,7 @@ export class DraftSession {
       // Into that change, at the version read, which keeps the draft it is
       // on, unless this view's text grew from a newer one.
       this.#ports.mergedWith?.(over.version, over.at);
+      this.#payload = withLinkPicks(merged, over.saved);
       this.#sharedPicks(over.from);
       this.#dropBrought(over.links);
       this.#bringPicks(over.picks, { ownFirst: true });

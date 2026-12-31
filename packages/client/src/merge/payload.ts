@@ -482,8 +482,7 @@ function joinMarkdown(frontmatter: string | null, body: string): string {
     : frontmatter + body;
 }
 
-// Both sides' link table entries. For the same link text, theirs, unless they
-// only carried on what base has and yours chose another page since (#1852).
+// Both sides' link table entries, theirs taking precedence for the same link text.
 function mergedLinks(plan: Plan): Json | null {
   const linksOf = (payload: PagePayload) => {
     const table = payload.extensions[LINKS_NAMESPACE];
@@ -496,19 +495,10 @@ function mergedLinks(plan: Plan): Json | null {
   const [theirs, yours] = [linksOf(plan.theirs), linksOf(plan.yours)];
   if (!yours) return raw ?? null;
   if (!theirs) return raw === undefined ? yours.table : raw;
-  const before = new Map<Json | undefined, Json>(linkTableOf(plan.base));
-  const mine = new Map(yours.links.map((entry) => [entry['key'], entry]));
   const keys = new Set(theirs.links.map((entry) => entry['key']));
   return {
     ...theirs.table,
-    links: [
-      ...theirs.links.map((entry) => {
-        const own = mine.get(entry['key']);
-        const carried = before.get(entry['key']) === entry['pageId'];
-        return carried && own && own['pageId'] !== entry['pageId'] ? own : entry;
-      }),
-      ...yours.links.filter((entry) => !keys.has(entry['key'])),
-    ],
+    links: [...theirs.links, ...yours.links.filter((entry) => !keys.has(entry['key']))],
   };
 }
 
