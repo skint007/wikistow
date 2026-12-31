@@ -139,6 +139,8 @@ export type DraftPorts = {
    * may yet take on (#1226). Throws while the change can't be read (#1233).
    */
   joinEntry?(): Promise<{ entry: QueuedPage | null; publishTry: boolean }>;
+  /** Whether this view's text, on `basedOn`, lacks some of what the page was made with (`DraftWriter.lacksFirst`). */
+  lacksFirst?(basedOn: RevisionId): Promise<boolean>;
   /** Whether the base kept beside `entry` may count another's text as the person's (#1199). */
   inDoubt?(entry: QueuedPage): Promise<boolean>;
   /** The change at `version` was put into the page's live session: `live`, with what it went in as. */
@@ -1165,7 +1167,14 @@ export class DraftSession {
     }
     const opened = this.#base;
     for (const { kind, revisionId, version, at } of sent) {
-      if (kind !== 'landed' || revisionId === this.#base) continue;
+      if (kind !== 'landed') continue;
+      if (revisionId === this.#base) {
+        // The page was made meanwhile, its first draft with the ID it had as
+        // it waited: maybe with more than this view opened on (#1817).
+        const older = version !== undefined && this.#ports.showed?.({ version, at }) === 'older';
+        if (older) this.landed(revisionId, version, at);
+        continue;
+      }
       // Once that change's landing is taken, or being opened, one made after it went on top of it.
       const taken = this.#base !== opened || this.#taking !== null;
       const own = openedAt === null || openedAt === at || taken;
@@ -1188,8 +1197,8 @@ export class DraftSession {
   // The newest draft that landed from here whose text this view lacks: one
   // on top of the draft its text grew from, or that draft itself (`onBase`).
   // Not that one where this view has saved into, or merged with, a change made
-  // since: a merge holds it, and a change of its own on a page's first draft,
-  // which keeps its ID as it lands, the server takes as it is (#1817).
+  // since: a merge holds it, and a save on a page's first draft, which keeps
+  // its ID as it lands, is refused where it lacks that text (#1817).
   #lacking(): RevisionId | null {
     const lacked = this.#unshown.findLast(
       (landing) =>
@@ -1247,6 +1256,9 @@ export class DraftSession {
     this.#taking = revisionId;
     this.#toTake = null;
     const landed = await this.#ports.landedDraft?.(revisionId).catch(() => null);
+    // Whether that is a page's first draft as it was made whole, not one its
+    // files still wait to go on top of, which this view then still lacks (#1817).
+    const whole = landing?.onBase === true && (await this.#ports.lacksFirst?.(revisionId)) === true;
     // Another landed on top meanwhile, which is taken in its place.
     if (this.#taking !== revisionId) return;
     this.#taking = null;
@@ -1277,6 +1289,10 @@ export class DraftSession {
       return this.#autosave.conflict();
     }
     this.#tookIn(revisionId);
+    // Its ID is the one this view was on: only this says its text is in (`lacksFirst`).
+    if (whole && landing.at !== undefined) {
+      this.#ports.mergedWith?.(landing.version, landing.at);
+    }
     // Everything here is saved, so no pick made here is newer than what landed (#1858).
     this.#ownPicks.clear();
     this.#dropBrought(pageMerge.linksChosen(this.#sharedText(), landed.payload));
@@ -2117,6 +2133,9 @@ export class DraftSession {
         }
         opening = opened;
       } else {
+        // The session would take this view's text for the page's first draft,
+        // which another window typed in before it was made: heard of in a moment (#1817).
+        if (await this.#ports.lacksFirst?.(this.#base)) throw new Error('not heard yet');
         opening = { revisionId: this.#base, payload: this.#payload, region: this.#tableRegion };
       }
       joined = await live.join(opening, (caught) => this.#caughtUpNote(caught));

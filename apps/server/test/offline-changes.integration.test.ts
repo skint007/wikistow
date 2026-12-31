@@ -3744,7 +3744,7 @@ describe('changes made offline', () => {
     expect((await queue.entryNow(ids.pageId))?.payload.markdown).toBe('typed elsewhere');
   });
 
-  it('make a page typed into before it went under its first draft, and keep a save on that draft to it once theirs lands (#1059)', async () => {
+  it('make a page typed into before it went under its first draft, and refuse a save on that draft that lacks what was typed (#1059, #1817)', async () => {
     const { ctx, queue, spaceId, head, draft } = await device();
     const server = serverWrites(ctx);
     const offline = createPageWriter({ queue, server, isOnline: () => false });
@@ -3776,19 +3776,67 @@ describe('changes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     const typedHead = await head(at);
     expect(typedHead).not.toBe(made.revisionId);
-    // The clip's save on its first draft, just after, waits on that draft,
-    // never moved onto what just landed, and meets it as a conflict.
-    await offline.draft(at, { seen: made.version }).save({
+    // The clip's save on its first draft, just after, is refused as it is
+    // made, neither moved onto what just landed nor kept to go later.
+    const clips = offline.draft(at, { seen: made.version }).save({
       basedOn: made.revisionId,
       payload: newPayload({ title: 'Clip', markdown: 'clipped with images' }),
       asBased: true,
     });
-    expect((await queue.entryNow(made.pageId))?.basedOn).toBe(made.revisionId);
-    expect(await queue.send(ctx)).toBe('sent');
-    expect((await queue.entryNow(made.pageId))?.failure).toEqual({ kind: 'conflict' });
+    await expect(clips).rejects.toMatchObject({ code: 'stale-head' });
+    expect(await queue.entryNow(made.pageId)).toBeNull();
     expect(await head(at)).toBe(typedHead);
     expect((await draft(at)).markdown).toBe('typed more');
   });
+
+  it.each([
+    { online: true, where: 'online' },
+    { online: false, where: 'offline' },
+  ])(
+    'refuse a save on a page’s first draft by a window that lacks what it was made with, $where (#1817)',
+    async ({ online }) => {
+      const { person, ctx, queue, store, spaceId, head, draft } = await device();
+      // Another window's session, with a queue of its own over the same store.
+      const window = await openSession(person.api, person.vault, { content: store });
+      const other = window.keptContent!.queue;
+      const server = serverWrites(ctx);
+      const mine = createPageWriter({ queue, server, isOnline: () => false });
+      const theirs = createPageWriter({ queue: other, server, isOnline: () => online });
+      const made = await mine.newPageDraft({
+        spaceId,
+        parentId: null,
+        title: 'New',
+        markdown: 'a',
+      });
+      const at = { spaceId, pageId: made.pageId };
+      const basedOn = made.revisionId;
+      const [a, b] = [
+        mine.draft(at, { seen: made.version }),
+        theirs.draft(at, { seen: made.version }),
+      ];
+      const text = (markdown: string) => newPayload({ title: 'New', markdown });
+      await a.save({ basedOn, payload: text('a, typed') });
+      expect(await b.lacksFirst(basedOn)).toBe(false);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await head(at)).toBe(basedOn);
+
+      await expect(b.save({ basedOn, payload: text('a, and b') })).rejects.toMatchObject({
+        code: 'stale-head',
+      });
+      expect([b.conflictWithDevice(), await b.lacksFirst(basedOn)]).toEqual([true, true]);
+      expect(await queue.entryNow(at.pageId)).toBeNull();
+      expect((await draft(at)).markdown).toBe('a, typed');
+
+      // The window whose text it was made with saves on, and so does one that opened the draft itself.
+      expect(await a.lacksFirst(basedOn)).toBe(false);
+      expect(await theirs.draft(at, { seen: null }).lacksFirst(basedOn)).toBe(false);
+      // Merged with it, theirs goes on top.
+      b.onTopOf(basedOn);
+      await b.save({ basedOn, payload: text('a, typed, and b') });
+      if (!online) expect(await other.send(window)).toBe('sent');
+      expect((await draft(at)).markdown).toBe('a, typed, and b');
+    },
+  );
 
   it('wait as a conflict when someone saved since, and go on top once the person chooses', async () => {
     const { ctx, queue, page, based, head, draft, payload } = await device();
