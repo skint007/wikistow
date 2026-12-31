@@ -71,7 +71,8 @@ import { ShareSheet } from './ShareSheet';
 import { onShared } from '../../modules/wikistow-share';
 import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
 import { editorOpen } from '../unsaved';
-import { keepChoice, meaningChoice, pluginsOffHere, seenRestores } from '../device';
+import { pluginsOffHere, seenRestores } from '../device';
+import { useAccountStores } from './account-stores';
 import { PhoneMeaning } from '../meaning';
 import { MeaningHost } from '../meaning-host';
 import { MeaningPageView } from './MeaningPageView';
@@ -397,6 +398,9 @@ export function SignedInTabs({
   notice?: ReactNode;
 }) {
   const palette = useColors();
+  // This account's alone, for as long as the tabs are (`AccountScreen`).
+  const stores = useAccountStores();
+  const { keep: keepChoice, meaning: meaningChoice } = stores.text;
   const [queries] = useState(() => {
     const client = new QueryClient({
       defaultOptions: {
@@ -500,8 +504,9 @@ export function SignedInTabs({
         },
         queries,
         meaningHost,
+        stores,
       ),
-    [queries, meaningHost],
+    [queries, meaningHost, stores],
   );
   useEffect(() => () => meaning.end(), [meaning]);
   // On here, as chosen under You (off until chosen), read from the phone.
@@ -683,7 +688,7 @@ export function SignedInTabs({
   // app comes back to the front, and when one comes while it runs, one at a
   // time, the next once the sheet is done (`shares-in.ts`), then saved from
   // the sheet (`ShareSheet`). One held from before a lock comes back.
-  const [share, setShare] = useState<HeldShare | null>(heldShare);
+  const [share, setShare] = useState<HeldShare | null>(() => heldShare(stores.slot));
   const lookForShare = useRef(() => {});
   const shareTools = useRef(pages);
   shareTools.current = pages;
@@ -691,6 +696,7 @@ export function SignedInTabs({
     let gone = false;
     const look = () =>
       void nextShare(
+        stores.slot,
         () => ({
           pageId: shareTools.current.library.newPageId() as PageId,
           revisionId: shareTools.current.library.editing.newRevisionId(),

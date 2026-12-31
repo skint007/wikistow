@@ -14,7 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, shown } from '../pages';
 import { sharedTitle, type SharePlace } from '../share';
 import { saveShare, signedOutError, type Outcome } from '../share-save';
-import { heldShare, type HeldShare } from '../shares-in';
+import { savingTo, stillHeld, type HeldShare } from '../shares-in';
+import { useAccountStores } from './account-stores';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button } from './parts';
@@ -51,6 +52,7 @@ export function ShareSheet({
   const styles = useStyles();
   const { words, ctx } = tools;
   const { shared, progress } = share;
+  const { slot } = useAccountStores();
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(
     () =>
@@ -171,19 +173,21 @@ export function ShareSheet({
       setBusy(true);
       setProblem(null);
       const pageTitle = (progress.target?.title ?? title.trim()) || words.pages.untitled;
-      const outcome = await inTurn(() =>
-        saveShare(
-          {
-            ctx: tools.ctx,
-            library: tools.library,
-            online: () => live(tools),
-            read: (path) => new File(`file://${path}`).bytes(),
-            stillHeld: () => heldShare() === share,
-          },
-          share,
-          place,
-          pageTitle,
-          () => gone.current,
+      const outcome = await savingTo(share, slot, () =>
+        inTurn(() =>
+          saveShare(
+            {
+              ctx: tools.ctx,
+              library: tools.library,
+              online: () => live(tools),
+              read: (path) => new File(`file://${path}`).bytes(),
+              stillHeld: () => stillHeld(share),
+            },
+            share,
+            place,
+            pageTitle,
+            () => gone.current,
+          ),
         ),
       ).catch((): Outcome => ({ kind: 'failed' }));
       if (gone.current || outcome === 'gone' || outcome.kind === 'gone') return;

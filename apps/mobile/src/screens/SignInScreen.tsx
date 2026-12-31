@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Text, TextInput } from 'react-native';
+import { NotPlaced } from '../accounts';
 import type { Session } from '../session';
 import {
   accountPage,
@@ -10,8 +11,6 @@ import {
   type SignInTools,
 } from '../sign-in';
 import { space, themed, useColors } from '../theme';
-import type { KeptAtSignIn } from '../kept';
-import { keptWarnings } from '../kept-warnings';
 import { problemText, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
 
@@ -28,31 +27,23 @@ export function SignInScreen({
   keep,
   closeBrowser,
   onLink,
-  kept,
   openInBrowser,
 }: {
   words: Words;
   tools: SignInTools;
   /** Why the person is here again, such as the server having signed them out. */
   notice?: Notice;
-  /** Keeps a new session and moves on. Throws if the phone can't keep it. */
+  /** Keeps a new session as its account's and moves on. Throws if the phone can't keep it (`NotPlaced`). */
   keep: (session: Session) => Promise<void>;
   /** Closes the sign-in browser, where the phone lets an app do that. */
   closeBrowser: () => void;
   /** Calls its listener with each link that reaches the app. Answers how to stop. */
   onLink: (listener: (link: string) => void) => () => void;
-  /**
-   * What the phone keeps for offline use, and the changes made offline
-   * waiting among it: signing in to another account deletes it (ADR 0009,
-   * decision 10), so it says so first (`keptWarnings`).
-   */
-  kept: KeptAtSignIn;
   /** Opens a page in the phone's browser. */
   openInBrowser: (url: string) => Promise<void>;
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const warnings = keptWarnings(words, kept);
   const [address, setAddress] = useState('');
   const [waiting, setWaiting] = useState(false);
   // The moment between the server's answer and the phone having kept it.
@@ -90,10 +81,18 @@ export function SignInScreen({
       setKeeping(true);
       // On to the next screen, which replaces this one.
       await keep(result.session);
-    } catch {
-      // The phone wouldn't keep the session, so nobody will use it.
-      if (result.ok) endUnused(Promise.resolve(result.session), tools.send);
-      setProblem({ why: 'notKept' });
+    } catch (error) {
+      // Not kept, so nobody will use the session.
+      if (!result.ok) return;
+      endUnused(Promise.resolve(result.session), tools.send);
+      // The server never said whose it is, or the phone couldn't keep it.
+      setProblem(
+        !(error instanceof NotPlaced)
+          ? { why: 'notKept' }
+          : error.why === 'unreachable'
+            ? { why: 'unreachable', server: result.session.server }
+            : { why: 'failed' },
+      );
     } finally {
       attempt.current = null;
       setWaiting(false);
@@ -184,16 +183,6 @@ export function SignInScreen({
             />
           </>
         )}
-        {warnings.keptFor && (
-          <Text testID="kept-for" style={styles.hint}>
-            {warnings.keptFor}
-          </Text>
-        )}
-        {warnings.notSent && (
-          <Text testID="not-sent-for" style={[styles.hint, styles.problem]}>
-            {warnings.notSent}
-          </Text>
-        )}
       </Centered>
     </KeyboardAvoidingView>
   );
@@ -203,7 +192,6 @@ const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   title: { fontSize: 20, fontWeight: '800', color: colors.foreground, textAlign: 'center' },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted, textAlign: 'center' },
-  problem: { color: colors.problem },
   field: {
     minHeight: 48,
     borderRadius: 12,

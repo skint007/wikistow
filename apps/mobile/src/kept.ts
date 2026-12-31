@@ -94,8 +94,16 @@ function onlyOnce() {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
-async function readJson<T>(folder: PlainFolder, name: string, schema: z.ZodType<T>) {
-  const bytes = await folder.read(name).catch(() => null);
+const readJson = <T>(folder: PlainFolder, name: string, schema: z.ZodType<T>) =>
+  readJsonNow(folder, name, schema).catch(() => null);
+
+/** What the file holds, or null for none or a damaged one. Throws where it can't be read for now. */
+export async function readJsonNow<T>(
+  folder: Pick<PlainFolder, 'read'>,
+  name: string,
+  schema: z.ZodType<T>,
+) {
+  const bytes = await folder.read(name);
   if (!bytes) return null;
   try {
     const parsed = schema.safeParse(JSON.parse(decoder.decode(bytes)));
@@ -105,7 +113,7 @@ async function readJson<T>(folder: PlainFolder, name: string, schema: z.ZodType<
   }
 }
 
-const writeJson = (folder: PlainFolder, name: string, value: unknown) =>
+export const writeJson = (folder: Pick<PlainFolder, 'write'>, name: string, value: unknown) =>
   folder.write(name, encoder.encode(JSON.stringify(value)));
 
 /** Whose what's kept is: the account, and the server it is on. */
@@ -134,9 +142,11 @@ export type MeAnswer = z.infer<typeof accountRoutes.me.response>;
 export type KeptAccount = { id: string; name: string };
 
 /**
- * The phone's store, and what keeps it to one account: before a session for
- * an account opens, what was kept for another is deleted (ADR 0009,
- * decision 10); signing out deletes it all.
+ * One account's store on the phone, and what keeps it to that account:
+ * each account has folders of its own (`accounts.ts`), and before a session
+ * opens, what is in them is made sure to be its account's (`keptFor`).
+ * Nothing of another's is ever deleted for it, nor taken for its own.
+ * Signing out deletes it all.
  *
  * A sign-out counts at once (`signOuts`), and work that read the server
  * before it, as asking who the session is, keeps nothing after it: that
@@ -153,6 +163,11 @@ export function phoneKept(
   folders: PhoneFolders,
   /** A tag for a session that holds no secret, as a hash of it (`sessionTag`). */
   tagOf: (session: { server: string; cookie: string }) => string,
+  /**
+   * Whose these folders are, by the phone's own note of the account
+   * (`AccountStores.about`), for a record of it here that doesn't read.
+   */
+  owner: () => Promise<{ id: string; server: string } | null> = async () => null,
 ) {
   const turn = inTurn();
   const queueTurn = inTurn();
@@ -170,6 +185,29 @@ export function phoneKept(
   const writing = new Set<Promise<unknown>>();
 
   const whose = () => readJson(folders.meta, ACCOUNT, Whose);
+  /** As `whose`, but a record that can't be read for now throws: only one missing, or damaged, is none. */
+  const whoseNow = () => readJsonNow(folders.meta, ACCOUNT, Whose);
+  /** Whether nothing is kept here at all. Throws where a folder can't be listed. */
+  const nothing = async (): Promise<boolean> => {
+    for (const folder of [folders.items, folders.queue, folders.unlock, folders.meta]) {
+      if ((await folder.names()).length > 0) return false;
+    }
+    return true;
+  };
+  /**
+   * With no record of whose it is that reads: whether something else kept
+   * says it is `account`'s. Throws where that can't be read for now.
+   */
+  const ownedBy = async (
+    account: KeptAccount,
+    session: { server: string; cookie: string },
+  ): Promise<boolean> => {
+    const named = await owner();
+    if (named) return named.id === account.id && named.server === session.server;
+    // The last answer kept, if it came to this very session.
+    const to = await readJsonNow(folders.unlock, ME_SESSION, MeSession);
+    return to?.session === tagOf(session) && to.me.account.id === account.id;
+  };
 
   /** Delete it all, once the keeper and every write under way are done. */
   const clear = () =>
@@ -272,37 +310,39 @@ export function phoneKept(
     forSession,
     /** How many sign-outs this app has begun: work begun before one keeps nothing. */
     signOuts: () => signOuts,
-    /** Whose what's kept is, or null for nothing kept. */
+    /** Whose what's kept is, or null for nothing kept, or a record that doesn't read. */
     whose: () => whose().catch(() => null),
+    /** Whether nothing at all is kept. Throws where nobody can tell for now. */
+    nothing,
     /**
-     * Before a session for `account` on `server` opens: if what's kept is
-     * another account's, or another server's, delete it all (decision 10),
-     * then note whose it is. What's kept for the same account stays.
-     * `kept` once what's kept is this account's; `signedOut` if a sign-out
-     * came since `since`; `failed` if the phone couldn't make it so, when
+     * Before `session`, `account`'s, opens: make sure what's kept here is
+     * that account's on that server, and note whose it is where nothing is
+     * kept yet. `kept` once it is; `other` where it is another account's, or
+     * where nobody can say whose: nothing is deleted, and the session
+     * belongs elsewhere (`PhoneAccounts.moved`); `signedOut` if a sign-out
+     * came since `since`; `failed` if it couldn't be read or noted, when
      * nobody can say whose what's kept, and its anchor, is.
      */
     keptFor: (
       account: KeptAccount,
-      server: string,
+      session: { server: string; cookie: string },
       since: number,
-    ): Promise<'kept' | 'signedOut' | 'failed'> =>
+    ): Promise<'kept' | 'other' | 'signedOut' | 'failed'> =>
       stillThen(since, async () => {
         // A sign-out's delete that didn't finish goes first.
         await folders.finishClearing();
-        const kept = await whose();
-        if (kept && kept.id === account.id && kept.server === server) {
+        const kept = await whoseNow();
+        const { server } = session;
+        const note = () =>
+          writeJson(folders.meta, ACCOUNT, { id: account.id, name: account.name, server });
+        if (kept) {
+          if (kept.id !== account.id || kept.server !== server) return 'other' as const;
           // Already this account's: a name that couldn't be noted anew is no matter.
-          if (kept.name !== account.name) {
-            await writeJson(folders.meta, ACCOUNT, { ...kept, name: account.name }).catch(() => {});
-          }
+          if (kept.name !== account.name) await note().catch(() => {});
           return 'kept' as const;
         }
-        // Another's, or nobody can say whose (no record, or one that won't
-        // read): deleted all the same, so nothing kept under another
-        // account's keys is ever taken for this one's.
-        await clear();
-        await writeJson(folders.meta, ACCOUNT, { id: account.id, name: account.name, server });
+        if (!(await nothing()) && !(await ownedBy(account, session))) return 'other' as const;
+        await note();
         return 'kept' as const;
       }).then(
         (done) => done ?? 'signedOut',
@@ -367,15 +407,6 @@ export function phoneKept(
     },
     changesNotSent,
     /**
-     * What the sign-in screen says of what's kept, as signing in may delete
-     * it (decision 10, `keptFor`). Counted whether or not whose it is could
-     * be read: unread, any sign-in deletes it (#1622).
-     */
-    atSignIn: async (): Promise<KeptAtSignIn> => ({
-      name: (await whose())?.name ?? null,
-      notSent: await changesNotSent(),
-    }),
-    /**
      * Signing out: delete everything kept, once the keeper has stopped.
      * Counts at once, so work begun before keeps nothing after. False if
      * the delete failed; it is noted, and finished later (`finishClearing`).
@@ -395,13 +426,6 @@ export function phoneKept(
       accountTurn(() => folders.finishClearing()).catch(() => {}),
   };
 }
-
-/**
- * What's kept as a sign-in is asked for: whose it is, null for nothing kept
- * or a record that doesn't read, and how many changes made offline wait to
- * be sent, null where they couldn't be counted.
- */
-export type KeptAtSignIn = { name: string | null; notSent: number | null };
 
 export type PhoneKept = ReturnType<typeof phoneKept>;
 

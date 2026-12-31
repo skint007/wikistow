@@ -16,19 +16,40 @@ import { directoryNames } from './directory-names';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { PluginsOffHere } from './plugins-off-here';
 import {
+  ACCOUNT_KEYS,
+  accountKey,
   afterFresh,
   clearEarlierInstall,
+  FIRST,
   freshInstall,
   KEYS,
   restoreKey,
   restoreRecords,
-  VAULT_KEY,
+  vaultKeyOf,
+  type AccountKey,
+  type GuardedPlace,
   type InstallMark,
   type Key,
+  type Slot,
 } from './fresh-install';
-import { sessionTag, type PlainNote, type SecretText } from './session';
+import {
+  SERVER_WAIT_MS,
+  sessionTag,
+  storeTurns,
+  type PlainNote,
+  type SecretText,
+  type Session,
+} from './session';
+import { AccountList, aboutNote, PhoneAccounts, type AccountStores } from './accounts';
 import { endUnused, type SignInTools } from './sign-in';
+import { signOutSession } from '@wikistow/client/app-sign-in';
 import { OwedDeclines } from './declined';
+import { accountLook, Look } from './look';
+import { forgetMeaningModel, meaningIndexFile } from './meaning';
+import { PluginThemeChoice } from './plugin-theme';
+import { forgetShares } from './shares-in';
+import { ShowProperties } from './show-properties';
+import { forget } from './unlock';
 import type { appAgentOperations } from '@wikistow/client';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
@@ -37,7 +58,7 @@ import type { PickedImage } from './account-settings';
 import { ImageRefused, type Encoding, type ImageTools } from './image-prep';
 import { readInChunks, ReadTooLarge } from './transfer';
 import type { ReaderLibrary } from './reader';
-import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
+import type { GuardedText, VaultLibrary } from './unlock';
 
 // The Keychain on iOS, and a key in the Android Keystore that encrypts the
 // value on Android. Not copied to another phone with a backup: a session is
@@ -129,14 +150,17 @@ export const seenRestores: SeenRestore =
       };
 
 /**
- * The language and palette last shown (`look.ts`), for the screens before
- * sign-in and the first draw at the next start. Not a secret; kept with the
- * other choices.
+ * The language and palette last shown (`look.ts`), for the screens with no
+ * account open and the first draw at the next start. Not a secret; kept with
+ * the other choices. From before the app kept several accounts, the first
+ * one's own say it.
  */
-export const lookChoice = secretText(KEYS.look);
-
-/** The plugin theme chosen on this phone (`plugin-theme.ts`, #1270): on this device only. */
-export const pluginThemeChoice = secretText(KEYS.pluginTheme);
+export const shownLook: SecretText = {
+  read: async () =>
+    (await secretText(KEYS.shown).read()) ?? (await secretText(accountKey(FIRST, 'look')).read()),
+  write: (text) => secretText(KEYS.shown).write(text),
+  clear: () => secretText(KEYS.shown).clear(),
+};
 
 /**
  * An image from the phone's photos for the account's avatar (#1263), cut
@@ -278,37 +302,6 @@ export async function pickPicture(): Promise<PickedPicture | null> {
 /** A picked image's bytes, to upload. */
 export const imageBytes = (uri: string): Promise<Uint8Array> => new File(uri).bytes();
 
-/** Where the session is kept (`session.ts`). */
-export const sessionSecret = secretText(KEYS.session);
-
-/**
- * **Keep for offline**, as chosen on this phone: `'0'` for the pages opened
- * here, anything else (none chosen) for every page (ADR 0009, decision 1).
- * Not a secret; kept where the session is, so it is this phone's own.
- */
-export const keepChoice = secretText(KEYS.keep);
-
-/**
- * **Search by meaning** on this phone (#1269): `'1'` while on, anything
- * else (none chosen) for off, as the web's default in a browser. A choice
- * of the phone's, as the cost is the phone's, kept with the other choices.
- */
-export const meaningChoice = secretText(KEYS.meaning);
-
-/** How the vault locks by itself, when idle and on leaving the app (`vault-keys.ts`). */
-export const autoLockChoice = secretText(KEYS.autoLock);
-
-/** The warnings a decline of someone's new key still owes (`declined.ts`), kept with the account. */
-export const owedDeclines = new OwedDeclines(secretText(KEYS.declined));
-
-/**
- * **Show properties**, as chosen on this phone (`show-properties.ts`): `'1'`
- * while a page's properties start open, anything else (none chosen) for
- * collapsed to one line, as the web's default. Not a secret; kept with the
- * other choices.
- */
-export const showPropertiesChoice = secretText(KEYS.showProperties);
-
 /**
  * The phone's check that guards a remembered vault key (`unlock.ts`), as
  * the words name it: Face ID or Touch ID on iOS, a fingerprint or a face on
@@ -339,13 +332,13 @@ export async function phoneCheck(): Promise<Check | null> {
  * (`requireAuthentication`): the iOS Keychain with the current faces or
  * fingers only, and an Android Keystore key the system drops when one is
  * added. It has a service of its own, as the store needs for a key made
- * with that check. `prompt` gives what the system's sheet says, read as
+ * with that check, and each account's is its own. `prompt` gives what the system's sheet says, read as
  * each sheet opens, in the language shown then.
  */
-function guardedText(key: string, prompt: () => string): GuardedText {
+function guardedText({ service, key }: GuardedPlace, prompt: () => string): GuardedText {
   const options = () =>
     ({
-      keychainService: VAULT_KEY.service,
+      keychainService: service,
       requireAuthentication: true,
       authenticationPrompt: prompt(),
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
@@ -360,11 +353,11 @@ function guardedText(key: string, prompt: () => string): GuardedText {
   });
 }
 
-/** Where a remembered vault key is kept (`unlock.ts`). */
-export const keyStores = (prompt: () => string): KeyStores => ({
-  marker: secretText(KEYS.remembered),
-  key: guardedText(VAULT_KEY.key, prompt),
-});
+/** What the system's sheet says as it asks for a face or finger, in the language shown then. */
+let promptNow = () => '';
+export const promptWith = (prompt: () => string): void => {
+  promptNow = prompt;
+};
 
 /** The client library's vault calls, once libsodium is ready. */
 export async function vaultLibrary(): Promise<VaultLibrary> {
@@ -975,15 +968,22 @@ function phoneFolder(directory: Directory): PlainFolder {
 }
 
 /**
- * Where the phone keeps pages for offline use (`kept.ts`): `kept` in the
- * app's documents, which only this app reads. Its items are sealed to this
- * installation and the person's keys, so a copy restored to another phone
- * opens nothing there.
+ * Where an account's files are: for the first, the app's own documents, as
+ * before the app kept several (#1866); for any other, a folder of its own in
+ * `accounts`. Only this app reads them.
  */
-function phoneFolders(): PhoneFolders {
-  const root = new Directory(Paths.document, 'kept');
+const accountFiles = (slot: Slot) =>
+  slot === FIRST ? new Directory(Paths.document) : new Directory(Paths.document, 'accounts', slot);
+
+/**
+ * Where an account keeps pages for offline use (`kept.ts`): `kept` among its
+ * files. Its items are sealed to this installation and the person's keys, so
+ * a copy restored to another phone opens nothing there.
+ */
+function phoneFolders(files: Directory): PhoneFolders {
+  const root = new Directory(files, 'kept');
   // Says a delete was begun, beside the folder rather than in it, until it is done.
-  const deleting = new File(Paths.document, 'kept-deleting');
+  const deleting = new File(files, 'kept-deleting');
   const finish = async () => {
     if (root.exists) root.delete();
     if (deleting.exists) deleting.delete();
@@ -994,6 +994,7 @@ function phoneFolders(): PhoneFolders {
     unlock: phoneFolder(new Directory(root, 'unlock')),
     meta: phoneFolder(new Directory(root, 'meta')),
     clear: async () => {
+      if (!files.exists) files.create({ intermediates: true, idempotent: true });
       if (!deleting.exists) deleting.create();
       await finish();
     },
@@ -1066,18 +1067,16 @@ const addingNote: appAgentOperations.AddingNote = {
 // One for the app's whole run, as it also knows which are being added now.
 let addingHere: appAgentOperations.AddingHere | null = null;
 
-/** What the phone keeps for offline use, and whose it is. */
-export const kept = phoneKept(phoneFolders(), (session) => sessionTag(session, sha256));
-
 /**
- * The note that a sign-out was begun (`noteSigningOut`): a file in the app's
- * own documents, which the secure store's line never holds up.
+ * The note that a sign-out of an account was begun (`noteSigningOut`): a
+ * file among its own, which the secure store's line never holds up.
  */
-export function signingOutNote(): PlainNote {
-  const file = new File(Paths.document, 'signing-out');
+function signingOutNote(files: Directory): PlainNote {
+  const file = new File(files, 'signing-out');
   return {
     read: () => (file.exists ? file.textSync() : null),
     write: (text) => {
+      if (!files.exists) files.create({ intermediates: true, idempotent: true });
       if (!file.exists) file.create();
       file.writeSync(text);
     },
@@ -1086,6 +1085,118 @@ export function signingOutNote(): PlainNote {
     },
   };
 }
+
+const tellServer = (session: Session): void =>
+  void signOutSession(
+    session.server,
+    session.cookie,
+    AbortSignal.timeout(SERVER_WAIT_MS),
+    send,
+  ).catch(() => {});
+
+/** `make`'s answer, made when first wanted. */
+function once<T>(make: () => T): () => T {
+  let made: { value: T } | null = null;
+  return () => (made ??= { value: make() }).value;
+}
+
+/**
+ * The stores of the account in `slot`, one object for as long as the app
+ * runs: its turns, and what was counted of its sign-outs, hold across every
+ * screen that opens it.
+ */
+const opened = new Map<Slot, AccountStores>();
+function storesOf(slot: Slot): AccountStores {
+  const known = opened.get(slot);
+  if (known) return known;
+  const files = accountFiles(slot);
+  const text = Object.fromEntries(
+    (Object.keys(ACCOUNT_KEYS) as AccountKey[]).map((name) => [
+      name,
+      secretText(accountKey(slot, name)),
+    ]),
+  ) as Record<AccountKey, SecretText>;
+  // Of its own even for the first, whose other files lie among the phone's.
+  const own = new Directory(Paths.document, 'accounts', slot);
+  const about = aboutNote(phoneFolder(own));
+  const look = once(() => new Look(accountLook(text.look, shownLook)));
+  const showProperties = once(() => new ShowProperties(text.showProperties));
+  const pluginTheme = once(() => new PluginThemeChoice(text.pluginTheme));
+  const stores: AccountStores = {
+    slot,
+    text,
+    keys: { marker: text.remembered, key: guardedText(vaultKeyOf(slot), () => promptNow()) },
+    kept: phoneKept(
+      phoneFolders(files),
+      (session) => sessionTag(session, sha256),
+      () => about.read(),
+    ),
+    note: signingOutNote(files),
+    about,
+    turns: storeTurns(text.session, tellServer),
+    // Read from the phone the first time each is wanted.
+    get look() {
+      return look();
+    },
+    get showProperties() {
+      return showProperties();
+    },
+    get pluginTheme() {
+      return pluginTheme();
+    },
+    declined: new OwedDeclines(text.declined),
+    meaningIndex: meaningIndexFile(new Directory(files, 'kept')),
+    modelNotNeeded: () => void letModelGo(),
+    removeFolder: async () => {
+      if (own.exists) own.delete();
+    },
+  };
+  opened.set(slot, stores);
+  return stores;
+}
+
+/**
+ * Delete search by meaning's model, unless an account here has it on, but
+ * for the one in `without`, signed out of. One copy serves them all, as it
+ * says nothing of any. Where a choice can't be read, it stays.
+ */
+async function letModelGo(without: Slot | null = null): Promise<void> {
+  try {
+    for (const slot of await accountList.slots()) {
+      if (slot !== without && (await storesOf(slot).text.meaning.read()) === '1') return;
+    }
+  } catch {
+    return;
+  }
+  forgetMeaningModel();
+}
+
+const accountList = new AccountList({
+  list: secretText(KEYS.accounts),
+  used: secretText(KEYS.used),
+  folders: () => directoryNames(new Directory(Paths.document, 'accounts')),
+});
+
+/** The accounts on this phone (#1866). */
+export const accounts = new PhoneAccounts({
+  list: accountList,
+  stores: storesOf,
+  newSlot: () => hexOf(sodium.randombytes_buf(8)),
+  send: (input, init) => send(input, init),
+  sha256: (bytes) => sha256(bytes),
+  tellServer,
+  forgetKey: forget,
+  forgetOutside: async (slot, { byServer, last }) => {
+    // What other apps shared and the phone hasn't saved goes too (#1046).
+    forgetShares(slot, { all: last });
+    // And search by meaning's model, as a browser's sign-out forgets it
+    // (ADR 0016, decision 3); its vectors are among what's kept (#1269).
+    if (!byServer) await letModelGo(slot);
+  },
+});
+
+const hexOf = (bytes: Uint8Array) =>
+  Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 /** Opens `url` in the person's own browser. */
 export const openInBrowser = (url: string): Promise<void> => Linking.openURL(url).then(() => {});

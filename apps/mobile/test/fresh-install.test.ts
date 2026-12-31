@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  ACCOUNT_KEYS,
+  accountKey,
   afterFresh,
   clearEarlierInstall,
+  FIRST,
   freshInstall,
   KEYS,
   listedRecords,
   restoreRecords,
-  VAULT_KEY,
+  vaultKeyOf,
+  type GuardedPlace,
   type InstallMark,
 } from '../src/fresh-install.ts';
 import type { SecretText, Session } from '../src/session.ts';
@@ -193,14 +197,29 @@ describe('listedRecords', () => {
 describe('clearEarlierInstall', () => {
   // The Keychain by service and key, as expo-secure-store keeps it on iOS.
   const SESSION: Session = { server: 'https://wiki.example', cookie: 'a=1' };
+  const OTHER: Session = { server: 'https://other.example', cookie: 'b=2' };
+  const SLOT = '0123456789abcdef';
+  const at = ({ service, key }: GuardedPlace) => `${service}/${key}`;
+  /** Everything two accounts, and the phone, can have kept. */
   function earlier() {
+    const kept = (slot: string, session: Session) => ({
+      ...Object.fromEntries(
+        (Object.keys(ACCOUNT_KEYS) as (keyof typeof ACCOUNT_KEYS)[]).map((name) => [
+          accountKey(slot, name),
+          'kept',
+        ]),
+      ),
+      [accountKey(slot, 'session')]: JSON.stringify(session),
+    });
     const store = keychain({
       ...Object.fromEntries(Object.values(KEYS).map((key) => [key, 'kept'])),
-      [KEYS.session]: JSON.stringify(SESSION),
+      ...kept(FIRST, SESSION),
+      ...kept(SLOT, OTHER),
+      [KEYS.accounts]: JSON.stringify([FIRST, SLOT]),
       [KEYS.restores]: JSON.stringify(['install-1']),
       'wikistow.restore.install-1': '2026-01-01',
     });
-    const guarded = new Map([[`${VAULT_KEY.service}/${VAULT_KEY.key}`, 'vault key']]);
+    const guarded = new Map([FIRST, SLOT].map((slot) => [at(vaultKeyOf(slot)), 'vault key']));
     const ended: (Session | null)[] = [];
     return {
       store,
@@ -208,8 +227,8 @@ describe('clearEarlierInstall', () => {
       ended,
       install: {
         text: store.text,
-        clearGuarded: async ({ service, key }: typeof VAULT_KEY) => {
-          guarded.delete(`${service}/${key}`);
+        clearGuarded: async (place: GuardedPlace) => {
+          guarded.delete(at(place));
         },
         endSession: (session: Promise<Session | null>) => {
           void session.then((one) => ended.push(one));
@@ -218,11 +237,20 @@ describe('clearEarlierInstall', () => {
     };
   }
 
-  it('forgets the vault key in its service, the restores and every key, and ends the session', async () => {
+  it('forgets every account’s vault key, session and settings, and the phone’s own keys (#1866)', async () => {
     const left = earlier();
     await clearEarlierInstall(left.install);
     expect(left.guarded.size).toBe(0);
     expect([...left.store.items.keys()]).toEqual([]);
+    expect(left.ended).toEqual([SESSION, OTHER]);
+  });
+
+  it('forgets the one account of an app from before it kept a list', async () => {
+    const left = earlier();
+    left.store.items.delete(KEYS.accounts);
+    await clearEarlierInstall(left.install);
+    expect(left.store.items.has('wikistow.session')).toBe(false);
+    expect(left.guarded.has('wikistow.vault/wikistow.vault.key')).toBe(false);
     expect(left.ended).toEqual([SESSION]);
   });
 
@@ -235,14 +263,14 @@ describe('clearEarlierInstall', () => {
       text: (key: string) => ({
         ...text(key),
         clear: async () => {
-          if (failing && key === KEYS.look) throw new Error('Keychain busy');
+          if (failing && key === accountKey(SLOT, 'look')) throw new Error('Keychain busy');
           await text(key).clear();
         },
       }),
     };
     await expect(clearEarlierInstall(install)).rejects.toThrow('Keychain busy');
-    expect(left.guarded.size).toBe(0);
-    expect(left.store.items.has(KEYS.look)).toBe(true);
+    // Still listed, for the next try to find.
+    expect(JSON.parse(left.store.items.get(KEYS.accounts) ?? '[]')).toContain(SLOT);
     failing = false;
     await clearEarlierInstall(install);
     expect([...left.store.items.keys()]).toEqual([]);

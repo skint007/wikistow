@@ -171,6 +171,7 @@ const shareOf = (...paths: string[]): HeldShare => ({
     files: paths.map((path) => ({ path, name: `${path}.txt`, mediaType: 'text/plain', size: 1 })),
     refused: 0,
   },
+  account: null,
   progress: {
     ids: {
       pageId: newId(PageId),

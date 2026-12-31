@@ -6,12 +6,7 @@
     "continue": "Continue in browser",
     "after": "You sign in there, with your password or a passkey, and come back here.",
     "inBrowser": "Finish signing in in your browser.",
-    "cancel": "Cancel",
-    "keptFor": "This phone keeps the pages of {{name}} for offline use. Signing in to another account deletes them.",
-    "notSentFor": "This phone has changes {{name}} made offline that haven’t been saved yet. Signing in to another account deletes them.",
-    "notSentUnknown": "Couldn’t check whether this phone has changes made offline that haven’t been saved yet. Signing in to another account deletes any there are.",
-    "notSentAny": "This phone has changes made offline that haven’t been saved yet, but couldn’t read whose they are. Signing in can delete them, even to the same account.",
-    "notSentUnknownAny": "Couldn’t check whether this phone has changes made offline that haven’t been saved yet, or whose they are. Signing in can delete any there are, even to the same account."
+    "cancel": "Cancel"
   },
   "problem": {
     "address": "Enter the server’s address, such as {{example}}.",

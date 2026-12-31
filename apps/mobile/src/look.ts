@@ -46,6 +46,20 @@ export interface LookSaver {
 
 type Kept = { language: KeptLanguage<LanguageChoice>; theme: ThemeChoice };
 
+/**
+ * Where an account's look is kept (#1866): `own`, its choices, one made
+ * offline and not sent yet among them; and `shown`, what the phone last
+ * showed, for the screens with no account open and the first draw after a
+ * start. An account new here starts from what is shown, until its server
+ * answers with its own.
+ */
+export const accountLook = (own: ChoiceStore, shown: ChoiceStore): ChoiceStore => ({
+  read: async () => (await own.read()) ?? (await shown.read()),
+  write: async (text) => {
+    await Promise.all([own.write(text), shown.write(text)]);
+  },
+});
+
 /** One account's palette saves (`Look.#themeSaves`). */
 type ThemeSaves = { sending: boolean; answered: number };
 
@@ -276,6 +290,11 @@ export class Look {
     this.#state = { language: kept.language.choice, theme: kept.theme, unsaved };
     if (keep && !same) this.#write(kept);
     for (const listener of this.#listeners) listener();
+  }
+
+  /** Its account opened: what it shows is what the phone last showed (`accountLook`). */
+  opened(shown: ChoiceStore) {
+    void this.read.then(() => shown.write(JSON.stringify(this.#kept))).catch(() => {});
   }
 
   /** Writes in the order made, one at a time. A failed one is let go: the next start follows the account. */

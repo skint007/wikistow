@@ -29,32 +29,26 @@ describe('what the phone keeps', () => {
   it('is one account’s, on one server', async () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders, tag);
-    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe('kept');
+    expect(await kept.keptFor(PAT, SESSION, kept.signOuts())).toBe('kept');
     await kept.forSession().content.items.write('page', bytes('sealed'));
     expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
     expect(await kept.forSession().content.account()).toEqual(PAT);
 
     // The same account keeps it all.
-    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe('kept');
+    expect(await kept.keptFor(PAT, SESSION, kept.signOuts())).toBe('kept');
     expect(await kept.forSession().content.items.read('page')).toEqual(bytes('sealed'));
 
-    // Another account deletes it first.
-    expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe('kept');
-    expect(await kept.forSession().content.items.read('page')).toBeNull();
-    expect(await kept.whose()).toEqual({ ...SAM, server: SERVER });
-  });
-
-  it('is deleted for the same account on another server', async () => {
-    const kept = phoneKept(memoryFolders(), tag);
-    await kept.keptFor(PAT, SERVER, kept.signOuts());
-    await kept.forSession().content.items.write('page', bytes('sealed'));
-    await kept.keptFor(PAT, 'https://other.example.com', kept.signOuts());
-    expect(await kept.forSession().content.items.read('page')).toBeNull();
+    // Another account, or the same ID on another server, never opens it nor deletes it (#1866).
+    expect(await kept.keptFor(SAM, SESSION, kept.signOuts())).toBe('other');
+    const elsewhere = { ...SESSION, server: 'https://other.example.com' };
+    expect(await kept.keptFor(PAT, elsewhere, kept.signOuts())).toBe('other');
+    expect(await kept.forSession().content.items.read('page')).toEqual(bytes('sealed'));
+    expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
   });
 
   it('keeps the account’s answer for opening offline, for its server only', async () => {
     const kept = phoneKept(memoryFolders(), tag);
-    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.keptFor(PAT, SESSION, kept.signOuts());
     // Not the account kept for: not kept.
     await kept.keepMe(me(SAM), SESSION, kept.signOuts());
     expect(await kept.keptMe(SESSION)).toBeNull();
@@ -73,12 +67,12 @@ describe('what the phone keeps', () => {
   it('is all deleted at sign-out, and an answer read before it keeps nothing after', async () => {
     const kept = phoneKept(memoryFolders(), tag);
     const before = kept.signOuts();
-    await kept.keptFor(PAT, SERVER, before);
+    await kept.keptFor(PAT, SESSION, before);
     await kept.forSession().content.items.write('page', bytes('sealed'));
     await kept.forgetAll();
     expect(await kept.whose()).toBeNull();
     expect(await kept.forSession().content.items.list()).toEqual([]);
-    expect(await kept.keptFor(PAT, SERVER, before)).toBe('signedOut');
+    expect(await kept.keptFor(PAT, SESSION, before)).toBe('signedOut');
     await kept.keepMe(me(PAT), SESSION, before);
     expect(await kept.whose()).toBeNull();
     expect(await kept.keptMe(SESSION)).toBeNull();
@@ -86,7 +80,7 @@ describe('what the phone keeps', () => {
 
   it('waits for the keeper before deleting', async () => {
     const kept = phoneKept(memoryFolders(), tag);
-    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.keptFor(PAT, SESSION, kept.signOuts());
     const session = kept.forSession().content;
     let release = () => {};
     const keeping = session.exclusive(async () => {
@@ -175,43 +169,49 @@ describe('what the phone keeps', () => {
     expect(await kept.changesNotSent()).toBeNull();
   });
 
-  describe('at sign-in', () => {
-    /** What's kept for Pat, with a change not sent. */
-    async function withChange() {
+  describe('with no record of whose it is that reads', () => {
+    /** Pat's, with a change not sent, and the record of whose it is damaged. */
+    async function damaged(owner?: () => Promise<{ id: string; server: string } | null>) {
       const folders = memoryFolders();
-      const kept = phoneKept(folders, tag);
-      await kept.keptFor(PAT, SERVER, kept.signOuts());
+      const kept = phoneKept(folders, tag, owner);
+      await kept.keptFor(PAT, SESSION, kept.signOuts());
+      await kept.keepMe(me(PAT), SESSION, kept.signOuts());
       await kept.forSession().content.queue.write('eAAAA', bytes('change'));
+      await folders.meta.write('account', bytes('{not json'));
       return { folders, kept };
     }
-    const fails = async () => {
-      throw new Error('Too many open files');
-    };
 
-    it('says whose changes wait, and nothing where nothing is kept', async () => {
-      const { kept } = await withChange();
-      expect(await kept.atSignIn()).toEqual({ name: PAT.name, notSent: 1 });
-      await kept.forgetAll();
-      expect(await kept.atSignIn()).toEqual({ name: null, notSent: 0 });
+    it('is no account’s to take, and stays, where nothing says whose', async () => {
+      const { kept } = await damaged();
+      expect(await kept.keptFor(SAM, SESSION, kept.signOuts())).toBe('other');
+      // Pat, by a later session: nothing says it was theirs.
+      const later = { ...SESSION, cookie: 'wikistow.session_token=two' };
+      expect(await kept.keptFor(PAT, later, kept.signOuts())).toBe('other');
+      expect(await kept.changesNotSent()).toBe(1);
     });
 
-    it('counts the changes a sign-in would delete when whose they are can’t be read (#1622)', async () => {
-      const { folders, kept } = await withChange();
-      const read = folders.meta.read;
-      folders.meta.read = fails;
-      expect(await kept.atSignIn()).toEqual({ name: null, notSent: 1 });
-      // Signing in while it can't be read deletes them, the same account too.
-      expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe('kept');
-      folders.meta.read = read;
-      expect(await kept.changesNotSent()).toBe(0);
+    it('is the account’s whose session last kept an answer', async () => {
+      const { kept } = await damaged();
+      expect(await kept.keptFor(PAT, SESSION, kept.signOuts())).toBe('kept');
+      expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
+      expect(await kept.changesNotSent()).toBe(1);
     });
 
-    it('says so when they can’t be counted either, never as none', async () => {
-      const { folders, kept } = await withChange();
-      folders.queue.names = fails;
-      expect(await kept.atSignIn()).toEqual({ name: PAT.name, notSent: null });
-      folders.meta.read = fails;
-      expect(await kept.atSignIn()).toEqual({ name: null, notSent: null });
+    it('is whose the phone’s note says', async () => {
+      const { kept } = await damaged(async () => ({ id: PAT.id, server: SERVER }));
+      expect(await kept.keptFor(SAM, SESSION, kept.signOuts())).toBe('other');
+      const later = { ...SESSION, cookie: 'wikistow.session_token=two' };
+      expect(await kept.keptFor(PAT, later, kept.signOuts())).toBe('kept');
+      expect(await kept.changesNotSent()).toBe(1);
+    });
+
+    it('waits, deleting nothing, while the record can’t be read', async () => {
+      const { folders, kept } = await damaged();
+      folders.meta.read = async () => {
+        throw new Error('Too many open files');
+      };
+      expect(await kept.keptFor(PAT, SESSION, kept.signOuts())).toBe('failed');
+      expect(await kept.changesNotSent()).toBe(1);
     });
   });
 
@@ -220,14 +220,13 @@ describe('what the phone keeps', () => {
     const kept = phoneKept(folders, tag);
     await folders.meta.write('account', bytes('{not json'));
     expect(await kept.whose()).toBeNull();
-    // And keeping for an account then deletes nothing it can't place, and notes it.
-    expect(await kept.keptFor(PAT, SERVER, kept.signOuts())).toBe('kept');
-    expect(await kept.whose()).toEqual({ ...PAT, server: SERVER });
+    // Nor is it anyone's to take.
+    expect(await kept.keptFor(PAT, SESSION, kept.signOuts())).toBe('other');
   });
 
   it('keeps nothing a session writes after the server ended it, and keeps the pages', async () => {
     const kept = phoneKept(memoryFolders(), tag);
-    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.keptFor(PAT, SESSION, kept.signOuts());
     const { content } = kept.forSession();
     await content.items.write('page', bytes('sealed'));
     await kept.forgetMe();
@@ -238,7 +237,7 @@ describe('what the phone keeps', () => {
   it('never tags an answer with a session it didn’t come to', async () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders, tag);
-    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.keptFor(PAT, SESSION, kept.signOuts());
     await kept.keepMe(me(PAT), SESSION, kept.signOuts());
     const later = { ...SESSION, cookie: 'wikistow.session_token=two' };
     const files = folders.unlock.files;
@@ -254,41 +253,30 @@ describe('what the phone keeps', () => {
   it('says when it couldn’t make what’s kept this account’s, and keeps the name it couldn’t note no matter', async () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders, tag);
-    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.keptFor(PAT, SESSION, kept.signOuts());
     const files = folders.meta.files;
     folders.meta.write = async () => {
       throw new Error('No room');
     };
     // The same account, renamed: still its own.
-    expect(await kept.keptFor({ ...PAT, name: 'Pat Renamed' }, SERVER, kept.signOuts())).toBe(
+    expect(await kept.keptFor({ ...PAT, name: 'Pat Renamed' }, SESSION, kept.signOuts())).toBe(
       'kept',
     );
-    // Another account: what's kept is deleted, and whose it is can't be noted.
-    expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe('failed');
-    expect(files.size).toBe(0);
+    // Nothing kept yet, and whose it is can't be noted.
+    files.clear();
+    expect(await kept.keptFor(PAT, SESSION, kept.signOuts())).toBe('failed');
   });
 
   it('keeps the answer kept before when a new one can’t be written', async () => {
     const folders = memoryFolders();
     const kept = phoneKept(folders, tag);
-    await kept.keptFor(PAT, SERVER, kept.signOuts());
+    await kept.keptFor(PAT, SESSION, kept.signOuts());
     await kept.keepMe(me(PAT), SESSION, kept.signOuts());
     folders.unlock.write = async () => {
       throw new Error('No room');
     };
     await kept.keepMe(me(PAT), SESSION, kept.signOuts());
     expect((await kept.keptMe(SESSION))?.account.id).toBe(PAT.id);
-  });
-
-  it('deletes what’s kept when nobody can say whose it is, before noting a new owner', async () => {
-    const folders = memoryFolders();
-    const kept = phoneKept(folders, tag);
-    await kept.keptFor(PAT, SERVER, kept.signOuts());
-    await kept.forSession().content.unlock.write('anchor', bytes('pat keys'));
-    // Pat's record can't be read now: whose the anchor is, nobody can say.
-    await folders.meta.write('account', bytes('{not json'));
-    expect(await kept.keptFor(SAM, SERVER, kept.signOuts())).toBe('kept');
-    expect(await kept.forSession().content.unlock.read('anchor')).toBeNull();
   });
 
   it('has the trust marks’ writes take turns across sessions', async () => {

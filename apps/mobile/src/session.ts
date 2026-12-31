@@ -189,16 +189,16 @@ export function signedOutBy(
 
 /**
  * Who began the sign-out a note names, whichever session it is about; null
- * for none. A note that can't be read, or says nothing whole, counts as
- * the person's, whose sign-out deletes the most: nobody can say it was the
- * server's.
+ * for none. A note that says nothing whole counts as the person's, whose
+ * sign-out deletes the most: nobody can say it was the server's. One that
+ * can't be read says nothing at all.
  */
-function leftOver(note: PlainNote): 'person' | 'server' | null {
+function leftOver(note: PlainNote): 'person' | 'server' | 'unread' | null {
   let says: NoteSays;
   try {
     says = noteSays(note.read());
   } catch {
-    return 'person';
+    return 'unread';
   }
   if (says.kind === 'none') return null;
   return says.kind === 'unknown' ? 'person' : says.kind;
@@ -233,6 +233,7 @@ export interface Leaving {
  * kept and the session forgotten. The note goes only once the
  * session has; a store that wouldn't clear it is tried again at the next
  * start (`startingSession`), and once more now when there is no note either.
+ * False while any of it is left to do.
  */
 export async function endSession(
   secret: SecretText,
@@ -241,7 +242,7 @@ export async function endSession(
   sha256: (bytes: Uint8Array) => Uint8Array,
   leaving: Pick<Leaving, 'forgetKey' | 'forgetKept'>,
   byServer = false,
-): Promise<void> {
+): Promise<boolean> {
   const noted = noteSigningOut(note, session, sha256, byServer);
   const [, deleted] = await Promise.all([
     leaving.forgetKey().catch(() => {}),
@@ -251,6 +252,7 @@ export async function endSession(
   if (!gone && !noted) gone = await forgetSession(secret, session);
   // What's kept not deleted, the note stays, and the next start deletes it.
   if (gone && deleted) clearSigningOut(note);
+  return gone && deleted;
 }
 
 /**
@@ -260,8 +262,10 @@ export async function endSession(
  * what's kept and the session forgotten, and null. The note stays until the session is
  * gone. It is dropped only once the store said what it keeps, and that is
  * no session or another one: a store or note that didn't answer may still
- * hold the session the note is about. A note that can't be read is taken
- * as about the kept session, rather than open one it may be about.
+ * hold the session the note is about. With a note that can't be read, it
+ * opens nothing, as the note may be about this session, and deletes nothing
+ * either: nobody asked for that. Signing in to the account again clears the
+ * note (`finishLeftOver`).
  */
 export async function startingSession(
   secret: SecretText,
@@ -276,14 +280,12 @@ export async function startingSession(
   } catch {
     read = false;
   }
-  // A note that doesn't answer is asked once more. Still silent, it is taken
-  // as about this session, which is signed out: one sign-in too many at
-  // worst, where opening could reopen a session its owner left. Once the
-  // session is gone the note goes too, so a broken note costs one sign-in.
-  // Who began it says how much of what's kept goes; a note that can't be
-  // read deletes it all, as the person's own sign-out does.
+  // A note that doesn't answer is asked once more. Still silent, nothing is
+  // opened: that could reopen a session its owner left.
   let by = session ? signedOutBy(note, session, sha256) : null;
-  if (session && by === null) by = signedOutBy(note, session, sha256) ?? 'person';
+  if (session && by === null) by = signedOutBy(note, session, sha256);
+  if (session && by === null) return null;
+  // Who began it says how much of what's kept goes.
   const noted = by === null ? null : by !== 'none';
   if (session && noted) {
     leaving.tellServer(session);
@@ -306,15 +308,18 @@ export async function startingSession(
  * note; it stays if the delete fails again. Run at the start, and before a
  * new session is kept, so signing in again never leaves it undone. False
  * if the delete failed, or the note couldn't be dropped: a new session
- * isn't kept then, as the note would delete what it keeps.
+ * isn't kept then, as the note would delete what it keeps. A note that
+ * can't be read is dropped with nothing deleted: what's kept is sealed, for
+ * the account that signs in again.
  */
 export async function finishLeftOver(
   note: PlainNote,
   leaving: Pick<Leaving, 'forgetKept'>,
 ): Promise<boolean> {
   const left = leftOver(note);
-  if (left && !(await leaving.forgetKept(left === 'server').catch(() => false))) return false;
   if (!left) return true;
+  if (left !== 'unread' && !(await leaving.forgetKept(left === 'server').catch(() => false)))
+    return false;
   try {
     note.clear();
     return true;
@@ -366,8 +371,12 @@ export function storeTurns(secret: SecretText, tellServer: (session: Session) =>
       left.add(session);
       return inTurn(clear);
     },
+    /** `work` with the store to itself, as opening the account, or signing in to it again. */
+    run: inTurn,
   };
 }
+
+export type StoreTurns = ReturnType<typeof storeTurns>;
 
 /**
  * A session whose cookie a change on the server can replace, as a password

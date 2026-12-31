@@ -6,12 +6,7 @@
     "continue": "Continuar no navegador",
     "after": "Você entra lá, com sua senha ou uma chave de acesso, e volta para cá.",
     "inBrowser": "Termine de entrar no seu navegador.",
-    "cancel": "Cancelar",
-    "keptFor": "Este telefone guarda as páginas de {{name}} para uso offline. Entrar em outra conta as apaga.",
-    "notSentFor": "Este dispositivo tem alterações que {{name}} fez offline e que ainda não foram salvas. Entrar com outra conta as apaga.",
-    "notSentUnknown": "Não foi possível verificar se este dispositivo tem alterações feitas offline que ainda não foram salvas. Entrar com outra conta apaga as que houver.",
-    "notSentAny": "Este dispositivo tem alterações feitas offline que ainda não foram salvas, mas não foi possível ler de quem são. Entrar, mesmo com a mesma conta, pode apagá-las.",
-    "notSentUnknownAny": "Não foi possível verificar se este dispositivo tem alterações feitas offline que ainda não foram salvas, nem de quem são. Entrar, mesmo com a mesma conta, pode apagar as que houver."
+    "cancel": "Cancelar"
   },
   "problem": {
     "address": "Digite o endereço do servidor, por exemplo {{example}}.",

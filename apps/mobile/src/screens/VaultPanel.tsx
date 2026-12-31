@@ -103,14 +103,18 @@ const confirming = new WeakSet<ClientContext>();
 /** The phone's check, as `device.ts` names it. */
 type Check = keyof Words['biometrics'];
 
-/** What the panel needs from the phone. */
-export interface VaultTools {
+/** What the panel needs from the phone, whichever account is open. */
+export interface PhoneTools {
   send: typeof fetch;
   library: () => Promise<VaultLibrary>;
-  stores: KeyStores;
   /** The face or finger check the phone has set up, if any. */
   check: () => Promise<Check | null>;
   openInBrowser: (url: string) => Promise<void>;
+}
+
+/** What the panel needs: the phone's, and the account's own stores. */
+export interface VaultTools extends PhoneTools {
+  stores: KeyStores;
   /** Where the phone keeps how the vault locks by itself (`vault-keys.ts`). */
   autoLock: SecretText;
   /** The warnings a decline of someone's new key still owes (`declined.ts`). */

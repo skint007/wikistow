@@ -21,35 +21,38 @@ export type AvatarChange = { chosen: PickedImage | null; status: AvatarStatus };
 
 const NONE: AvatarChange = { chosen: null, status: { kind: 'idle' } };
 
-let held: { accountId: string; change: AvatarChange } | null = null;
+/** Whose a change is: an account on a server, as servers restored from one copy share IDs. */
+export const avatarOwner = (server: string, accountId: string) => `${server} ${accountId}`;
+
+let held: { owner: string; change: AvatarChange } | null = null;
 const listeners = new Set<() => void>();
 
-/** `accountId`'s change, the same object until it changes. */
-export const avatarChange = (accountId: string): AvatarChange =>
-  held?.accountId === accountId ? held.change : NONE;
+/** `owner`'s change, the same object until it changes. */
+export const avatarChange = (owner: string): AvatarChange =>
+  held?.owner === owner ? held.change : NONE;
 
 export function onAvatarChange(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
 
-/** Changes `accountId`'s: another account's is let go. */
-export function changeAvatar(accountId: string, change: Partial<AvatarChange>): void {
-  held = { accountId, change: { ...avatarChange(accountId), ...change } };
+/** Changes `owner`'s: another account's is let go. */
+export function changeAvatar(owner: string, change: Partial<AvatarChange>): void {
+  held = { owner, change: { ...avatarChange(owner), ...change } };
   for (const listener of listeners) listener();
 }
 
 /**
- * What an upload or removal for `accountId` came to: only while the change
+ * What an upload or removal for `owner` came to: only while the change
  * held is still that account's, so one that ends after another account
  * signed in and chose changes nothing of theirs.
  */
-export function settleAvatar(accountId: string, change: Partial<AvatarChange>): void {
-  if (held?.accountId === accountId) changeAvatar(accountId, change);
+export function settleAvatar(owner: string, change: Partial<AvatarChange>): void {
+  if (held?.owner === owner) changeAvatar(owner, change);
 }
 
-/** Whether `accountId`'s upload or removal is under way: another doesn't start. */
-export const avatarBusy = (accountId: string): boolean => {
-  const { kind } = avatarChange(accountId).status;
+/** Whether `owner`'s upload or removal is under way: another doesn't start. */
+export const avatarBusy = (owner: string): boolean => {
+  const { kind } = avatarChange(owner).status;
   return kind === 'uploading' || kind === 'removing';
 };

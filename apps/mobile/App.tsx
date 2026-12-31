@@ -10,49 +10,30 @@ import {
   View,
 } from 'react-native';
 import {
-  autoLockChoice,
+  accounts,
   closeBrowser,
-  kept,
-  keyStores,
-  lookChoice,
   onLink,
   onReturn,
   openedBy,
   openInBrowser,
-  owedDeclines,
   pagesLibrary,
   phoneCheck,
   phoneLanguage,
+  promptWith,
   send,
-  sessionSecret,
-  sha256,
-  signingOutNote,
+  shownLook,
   signInTools,
   vaultLibrary,
 } from './src/device';
+import type { OpenAccount } from './src/accounts';
 import { AccountScreen } from './src/screens/AccountScreen';
-import { forgetShares } from './src/shares-in';
-import type { KeptAtSignIn } from './src/kept';
-import { forgetMeaningModel } from './src/meaning';
 import { RecoveryScreen } from './src/screens/RecoveryScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
-import { signOutSession } from '@wikistow/client/app-sign-in';
-import {
-  endSession,
-  noteSigningOut,
-  finishLeftOver,
-  keepSession,
-  type Leaving,
-  SERVER_WAIT_MS,
-  startingSession,
-  storeTurns,
-  type Session,
-} from './src/session';
+import type { Session } from './src/session';
 import { isReturnLink } from './src/sign-in';
-import { type VaultTools } from './src/screens/VaultPanel';
+import type { PhoneTools } from './src/screens/VaultPanel';
 import { ready } from './src/sodium';
-import { forget } from './src/unlock';
 import { Look } from './src/look';
 import { ColorsContext, PALETTES, paletteFor, themed, useColors } from './src/theme';
 import { catalogFor, ShownLanguage, wordsFor } from './src/words';
@@ -62,21 +43,30 @@ const CHECKS_LINK = 'wikistow://checks';
 /** The link that measures search by meaning in place of the app (docs/mobile.md). */
 const MEANING_CHECK_LINK = 'wikistow://checks/meaning';
 
+/** What an account's vault needs of the phone, whichever is open. */
+const PHONE: PhoneTools = { send, library: vaultLibrary, check: phoneCheck, openInBrowser };
+
 type Showing =
   | { screen: 'starting' }
   /** `run` counts the times the checks' link was opened: each runs them afresh. */
   | { screen: 'checks'; run: number; meaning: boolean }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
-  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; kept: KeptAtSignIn }
+  | { screen: 'sign-in'; look: Look; notice?: 'signedOut' | 'expired' }
   /** `id` names the screen: a session whose cookie the server replaced is still the same one. */
-  | { screen: 'account'; session: Session; id: number };
+  | { screen: 'account'; open: OpenAccount; id: number };
 
 export default function App() {
   const [showing, setShowing] = useState<Showing>({ screen: 'starting' });
   const screens = useRef(0);
-  // The language and palette shown: the account's, kept on the phone for
-  // the next start (#1263). System follows the phone's.
-  const look = useMemo(() => new Look(lookChoice), []);
+  // The language and palette shown: those of the account open, or with none,
+  // the last ones shown (#1263). System follows the phone's.
+  const first = useMemo(() => new Look(shownLook), []);
+  const look =
+    showing.screen === 'account'
+      ? showing.open.stores.look
+      : showing.screen === 'sign-in'
+        ? showing.look
+        : first;
   const shown = useSyncExternalStore(look.subscribe, look.get);
   const phoneScheme = useColorScheme();
   const colors = PALETTES[paletteFor(shown.theme, phoneScheme === 'dark' ? 'dark' : 'light')];
@@ -94,46 +84,17 @@ export default function App() {
   // Read as each Face ID or fingerprint sheet opens, in the language shown then.
   const wordsNow = useRef(words);
   wordsNow.current = words;
-  const vault = useMemo<VaultTools>(
-    () => ({
-      send,
-      library: vaultLibrary,
-      stores: keyStores(() => wordsNow.current.unlock.prompt),
-      check: phoneCheck,
-      openInBrowser,
-      autoLock: autoLockChoice,
-      declined: owedDeclines,
-    }),
-    [],
-  );
+  useEffect(() => promptWith(() => wordsNow.current.unlock.prompt), []);
 
-  // Says a sign-out was begun, outside the secure store, until it is done.
-  const note = useMemo(() => signingOutNote(), []);
-  const leaving = useMemo<Leaving>(
-    () => ({
-      // The remembered key goes with the session: the next sign-in asks for the passphrase.
-      forgetKey: () => forget(vault.stores),
-      // Signing out deletes everything kept (ADR 0009, decision 10). The
-      // server ending the session keeps the pages, sealed, for the same
-      // account's next sign-in: only what opens them offline goes.
-      forgetKept: (byServer) => {
-        // What other apps shared and the phone hasn't saved goes too (#1046).
-        forgetShares();
-        // And search by meaning's model, as a browser's sign-out forgets it
-        // (ADR 0016, decision 3); its vectors are among what's kept (#1269).
-        if (!byServer) forgetMeaningModel();
-        return byServer ? kept.forgetMe() : kept.forgetAll();
-      },
-      tellServer: (session) =>
-        void signOutSession(
-          session.server,
-          session.cookie,
-          AbortSignal.timeout(SERVER_WAIT_MS),
-          send,
-        ).catch(() => {}),
-    }),
-    [vault],
-  );
+  /** `open`'s screen, once its own language and palette are read: the first draw is in them. */
+  const showAccount = useCallback(async (open: OpenAccount, from: (now: Showing) => boolean) => {
+    await open.stores.look.read;
+    open.stores.look.opened(shownLook);
+    void accounts.used(open);
+    // A new session is a new screen: nothing of the last one's carries over.
+    const id = ++screens.current;
+    setShowing((now) => (from(now) ? { screen: 'account', open, id } : now));
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -144,18 +105,18 @@ export default function App() {
       }
       // libsodium makes the sign-in's random bytes, so it is loaded first;
       // and what's drawn next is in the language and palette last shown.
-      await Promise.all([ready, look.read]);
+      await Promise.all([ready, first.read]);
       // What startup finds goes on screen only if nothing else did meanwhile, as the checks.
-      const show = (next: Showing) => setShowing((now) => (now.screen === 'starting' ? next : now));
-      // A sign-out's delete of what was kept that didn't finish, first.
-      await kept.finishClearing();
-      const session = await startingSession(sessionSecret, note, sha256, leaving);
-      if (session) return show({ screen: 'account', session, id: ++screens.current });
-      const held = await kept.atSignIn();
+      const starting = (now: Showing) => now.screen === 'starting';
+      const open = await accounts.start().catch(() => null);
+      if (open) return showAccount(open, starting);
       // Opened by a sign-in link, with no sign-in here to take it.
-      if (opened && isReturnLink(opened)) {
-        show({ screen: 'sign-in', notice: 'expired', kept: held });
-      } else show({ screen: 'sign-in', kept: held });
+      const expired = opened !== null && isReturnLink(opened);
+      setShowing((now) =>
+        starting(now)
+          ? { screen: 'sign-in', look: first, ...(expired && { notice: 'expired' as const }) }
+          : now,
+      );
     })();
     // The checks' link, while the app is running.
     return onLink((link) => {
@@ -167,71 +128,58 @@ export default function App() {
         }));
       }
     });
-    // All three are made once, so this runs once.
-  }, [note, leaving, look]);
+    // Both are made once, so this runs once.
+  }, [first, showAccount]);
 
   const keep = useCallback(
     async (session: Session) => {
-      // What an earlier sign-out left undone, before a new session is kept:
-      // failing, the sign-in isn't kept, and the person is asked to start again.
-      if (!(await finishLeftOver(note, leaving))) throw new Error('A sign-out isn’t finished');
-      await keepSession(sessionSecret, session);
+      const placed = await accounts.place(session);
       // From the sign-in screen only: the checks may have been opened meanwhile.
-      setShowing((now) =>
-        now.screen === 'sign-in' ? { screen: 'account', session, id: ++screens.current } : now,
-      );
+      await showAccount(placed, (now) => now.screen === 'sign-in');
     },
-    [note, leaving],
+    [showAccount],
   );
 
-  // The secure store's session, written and cleared one at a time (#1264).
-  const turns = useMemo(
-    () => storeTurns(sessionSecret, (session) => leaving.tellServer(session)),
-    [leaving],
-  );
-
-  /** The account screen's session is over: forgets it, then asks to sign in. */
+  /** The account screen's session is over: forgets it, then opens another account, or asks to sign in. */
   const signedOut = useCallback(
-    async (session: Session, byServer: boolean) => {
+    async (open: OpenAccount, byServer: boolean) => {
       // Forgotten before the screen changes, so the person isn't shown as
       // signed out while the phone still has the session, with the
       // remembered vault key. Noted first, where nothing waits: on iOS the
       // clearing can wait behind an open Face ID prompt, and an app closed
       // meanwhile, or a store that wouldn't clear, finishes the sign-out at
-      // the next start (`endSession`, `startingSession`).
-      // Noted at once, before the turn, which can wait on a store write.
-      // From now on no new cookie for it is kept, and its clearing waits
-      // for one being kept now, which it then clears.
-      noteSigningOut(note, session, sha256, byServer);
-      await turns.leave(session, () =>
-        endSession(sessionSecret, note, session, sha256, leaving, byServer),
-      );
-      const held = await kept.atSignIn();
+      // the next start (`PhoneAccounts.leave`).
+      await accounts.leave(open, byServer);
+      const here = (now: Showing) => now.screen === 'account' && now.open === open;
+      const next = await accounts.start(open.stores.slot).catch(() => null);
+      if (next) return showAccount(next, here);
+      // As the account left showed it.
+      const look = new Look(shownLook);
+      await look.read;
       setShowing((now) =>
-        now.screen === 'account' && now.session === session
-          ? {
-              screen: 'sign-in',
-              ...(byServer && { notice: 'signedOut' as const }),
-              kept: held,
-            }
+        here(now)
+          ? { screen: 'sign-in', look, ...(byServer && { notice: 'signedOut' as const }) }
           : now,
       );
     },
-    [note, leaving, turns],
+    [showAccount],
   );
 
   // Made once a session: the account screen's work starts again when these
   // change, and the app draws again whenever the language or palette does.
-  const accountLeaving = useMemo(
-    () =>
-      showing.screen === 'account'
-        ? {
-            signedOut: (byServer: boolean) => void signedOut(showing.session, byServer),
-            noteSignedOut: () => void noteSigningOut(note, showing.session, sha256, true),
-          }
-        : null,
-    [showing, signedOut, note],
-  );
+  const accountLeaving = useMemo(() => {
+    if (showing.screen !== 'account') return null;
+    const { open } = showing;
+    return {
+      signedOut: (byServer: boolean) => void signedOut(open, byServer),
+      noteSignedOut: () => accounts.noteLeaving(open, true),
+      moved: async () =>
+        showAccount(
+          await accounts.moved(open),
+          (now) => now.screen === 'account' && now.open === open,
+        ),
+    };
+  }, [showing, signedOut, showAccount]);
 
   return (
     <ColorsContext value={colors}>
@@ -250,7 +198,6 @@ export default function App() {
               onLink={onLink}
               openInBrowser={openInBrowser}
               {...(showing.notice && { notice: { why: showing.notice } })}
-              kept={showing.kept}
             />
           )}
           {showing.screen === 'account' && accountLeaving && (
@@ -258,16 +205,15 @@ export default function App() {
               // A new session is a new screen: nothing of the last one's carries over.
               key={showing.id}
               words={words}
-              session={showing.session}
+              session={showing.open.session}
+              stores={showing.open.stores}
               send={send}
               signedOut={accountLeaving.signedOut}
               noteSignedOut={accountLeaving.noteSignedOut}
+              moved={accountLeaving.moved}
               onReturn={onReturn}
-              vault={vault}
+              phone={PHONE}
               pagesLibrary={pagesLibrary}
-              kept={kept}
-              keepSwapped={turns.keep}
-              look={look}
               phoneLanguage={phone}
             />
           )}

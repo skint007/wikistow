@@ -13,21 +13,19 @@ import type {
   MeaningStatus,
 } from '@wikistow/client/meaning-search';
 import { MEANING_MODEL_HASH } from '@wikistow/client/meaning-worker';
-import { Directory, File, Paths } from 'expo-file-system';
+import { File, type Directory } from 'expo-file-system';
 import { fromServer, ModelFiles } from './meaning-files';
 import type { MeaningHost } from './meaning-host';
 import { settleBeforeLeaving } from './unsaved';
 import type { PagesTools } from './screens/PagesTab';
 
 /**
- * Where the vectors are kept: in the folder of what the phone keeps for
- * offline use (`device.ts`), so a sign-out, or a sign-in to another
- * account, deletes them with it. Sealed for this person and installation
- * (`sealMeaningIndex`), as a browser keeps them beside its search index.
+ * Where an account's vectors are kept: in the `folder` of what it keeps for
+ * offline use (`device.ts`), so a sign-out deletes them with it. Sealed for
+ * this person and installation (`sealMeaningIndex`), as a browser keeps them
+ * beside its search index.
  */
-export function meaningIndexFile(
-  folder: Directory = new Directory(Paths.document, 'kept'),
-): MeaningFile & { drop(): void } {
+export function meaningIndexFile(folder: Directory): MeaningFile & { drop(): void } {
   const file = new File(folder, 'meaning-index');
   return {
     read: async () => (file.exists ? file.bytes() : null),
@@ -66,6 +64,13 @@ export const LOCK_FLUSH_AT_MOST_MS = 3_000;
 /** The keys are still there: a lock zeroes them before the tabs, and this, hear of it. */
 const unlocked = (ctx: PagesTools['ctx']) => ctx.identity.signSecretKey.some((byte) => byte !== 0);
 
+/** What search by meaning uses of the account open (`AccountStores`). */
+export type MeaningAccount = {
+  meaningIndex: MeaningFile & { drop(): void };
+  /** This account has it off: the model's files go, if no account here has it on. */
+  modelNotNeeded(): void;
+};
+
 type Running = { indexer: MeaningIndexer; source: MeaningSource; stop(): void };
 
 /** The client library's search by meaning, loaded once it first runs. */
@@ -80,6 +85,7 @@ export class PhoneMeaning {
   readonly #tools: () => PagesTools;
   readonly #queries: QueryClient;
   readonly #host: MeaningHost;
+  readonly #account: MeaningAccount;
   readonly #listeners = new Set<() => void>();
   #running: Running | null = null;
   /** Each start, so one that finishes after a stop or another start is let go. */
@@ -88,7 +94,13 @@ export class PhoneMeaning {
   #ended = false;
   #library: MeaningLibrary | null = null;
 
-  constructor(tools: () => PagesTools, queries: QueryClient, host: MeaningHost) {
+  constructor(
+    tools: () => PagesTools,
+    queries: QueryClient,
+    host: MeaningHost,
+    account: MeaningAccount,
+  ) {
+    this.#account = account;
     this.#tools = tools;
     this.#queries = queries;
     this.#host = host;
@@ -133,7 +145,7 @@ export class PhoneMeaning {
     const files = new ModelFiles(fromServer(tools.server));
     this.#host.files = () => files;
     const embedder = new search.Embedder({ keep: true, start: this.#host.start });
-    const file = meaningIndexFile();
+    const file = this.#account.meaningIndex;
     const indexer = new search.MeaningIndexer({
       embedder,
       file: async () => file,
@@ -226,11 +238,11 @@ export class PhoneMeaning {
   /**
    * Turned off, or every page no longer kept: the vectors kept go, and,
    * turned off, the model's files the phone downloaded, as a browser
-   * forgets them (ADR 0016, decision 3).
+   * forgets them (ADR 0016, decision 3), unless another account here uses them.
    */
   forget({ model }: { model: boolean }) {
-    meaningIndexFile().drop();
-    if (model) forgetMeaningModel();
+    this.#account.meaningIndex.drop();
+    if (model) this.#account.modelNotNeeded();
   }
 
   /** Ended with the session, as at a lock: stopped, and nothing starts after. */
@@ -241,7 +253,11 @@ export class PhoneMeaning {
   }
 }
 
-/** Delete the model's files, as turning search by meaning off or signing out does. */
+/**
+ * Delete the model's files, as turning search by meaning off or signing out
+ * does. They are the phone's, one copy for every account: only once none here
+ * has it on (`device.ts`).
+ */
 export function forgetMeaningModel() {
   try {
     // Kept by their hashes, wherever they came from.
