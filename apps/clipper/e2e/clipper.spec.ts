@@ -609,8 +609,14 @@ test('a closed app opens from the popup, and a locked one gets the clip once unl
   expect(await got('stable', 'open')).toHaveLength(1);
 
   // Unlocked, the folders come; a clip sent once it locks again waits for it.
-  await set('stable', { app: 'ready' });
+  await expect(popup.getByText(/^Saves to /)).toBeHidden();
+  // By now the app has several accounts, and the popup says whose is in use (#1883).
+  await set('stable', {
+    app: 'ready',
+    account: { name: 'Kim Larsen', server: 'https://wiki.example.com' },
+  });
   await expect(popup.getByRole('radio', { name: 'Personal', exact: true })).toBeChecked();
+  await expect(popup.getByText('Saves to Kim Larsen on wiki.example.com')).toBeVisible();
   await set('stable', { app: 'locked' });
   await popup.getByRole('button', { name: 'Save to WikiStow' }).click();
   await expect(

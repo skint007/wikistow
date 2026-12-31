@@ -11,7 +11,9 @@ The desktop app packages the WikiStow web app for Linux (x86_64), Windows (x64 a
 - [Install](#install) ([Arch Linux](#arch-linux), [Debian, Ubuntu and Fedora](#debian-ubuntu-and-fedora), [Windows](#windows), [macOS](#macos), [How it was installed](#how-it-was-installed), [Updates](#updates))
 - [The window](#the-window)
 - [Signing in](#signing-in)
+- [Several accounts](#several-accounts)
 - [The keyring](#the-keyring)
+- [What the app keeps](#what-the-app-keeps)
 - [Clipping from your browser](#clipping-from-your-browser)
 - [While you work on it](#while-you-work-on-it)
 - [Releasing](#releasing)
@@ -264,7 +266,22 @@ Link registration happens through the launcher entry on Linux, the installer on 
 - **Managing sessions:** Each computer gets its own desktop session. Review or revoke sessions in the browser under **Settings -> Sign-in -> Desktop and phone apps -> Review**. An app left open on a session revoked there, online and unlocked, signs out within about 15 seconds, even while nothing changes: the server checks each open change stream's session that often, ends the stream of one that is over, and the app's next try is refused, which signs it out (#1029). A window out of view, or offline, holds no stream, and finds out when it is back.
 - **The session cookie:** The server's cookies stay in the app's main process; its pages never see them. A new session an answer brings, as turning two-factor on or off or a password change that signs out other devices does, is kept unless the session that request went with was replaced or signed out meanwhile, so a late answer can't put back a session that ended. The other cookies an answer changes, such as the one that keeps password checks on this computer from counting against the account, are kept either way (#1184).
 - **Unreachable or moved server:** If the server stops answering as WikiStow, the app names it and offers **Try again** and **Sign out on this computer** (signing out while unreachable offers the same option).
-- **Sign out on this computer:** Clears the local session, remembered unlock, kept offline files, and server address without asking the server to end the session, then prompts for a server again. The old session stays on the server until it expires or you revoke it under **Settings -> Sign-in -> Desktop and phone apps**. Like every sign-out, it saves what you typed (Sign out on this computer doesn't wait on a server that never answers: it gives each save 5 seconds, then asks whether to go on without what isn't saved), then asks first when changes made offline haven't been sent, or when the app can't check whether there are any.
+- **Another account:** Signing in as someone else, or to another server, deletes nothing: each account keeps its own ([Several accounts](#several-accounts)). The app asks the server whose a new session is before it keeps anything, so signing in again as an account already here gives that account its new session, ends the one it had, and asks for its passphrase.
+- **Signing out** touches that account alone. The last used of the others still signed in opens, or the sign-in page, which starts with the server signed out of.
+- **Sign out on this computer:** Clears the account's session, remembered unlock, kept offline files, settings on this computer, and server address without asking the server to end the session, then prompts for a server again. The old session stays on the server until it expires or you revoke it under **Settings -> Sign-in -> Desktop and phone apps**. Like every sign-out, it saves what you typed (Sign out on this computer doesn't wait on a server that never answers: it gives each save 5 seconds, then asks whether to go on without what isn't saved), then asks first when changes made offline haven't been sent, or when the app can't check whether there are any.
+
+## Several accounts
+
+The app holds several accounts, on one server or on more, and has one open at a time ([#1883](https://github.com/skint007/wikistow/issues/1883)). What each keeps, and how it stays apart, is in [What the app keeps](#what-the-app-keeps).
+
+- **The list:** The account menu lists the other accounts under the one in use, each with its email, its server and how many changes wait in it. The unlock page and the sign-in page list them too. The app opens on the account used last.
+- **Add an account** asks for a server's address and signs in through the browser, over the page that is open. Given up, by closing it or by leaving the page, it changes nothing. Signed in, the app switches to the account. If it was here already, it gets the new session.
+- **Two accounts on one server:** The browser is signed in as one person at a time. Its page has **Use another account**; on a server older than 0.49.0, sign out in the browser first.
+- **Switching** leaves the account as **Lock vault** does: what is being sent goes first, the editor saves, and text that can't be saved is asked about. So is what a lock lets go of without a word, such as an unsent comment or a conversation with the assistant. If you stay, nothing has changed. The other account opens its own way: remembered on this computer, or with its passphrase. Unlike **Lock vault**, switching doesn't forget a remembered unlock.
+- **Changes made offline** are sent while their account is open. Until then the list counts them.
+- **Signed out by its server,** or without a [keyring](#the-keyring) by the app having closed, an account stays in the list with its pages and changes. Choosing it shows its sign-in page, which also has **Remove from this computer**.
+- **An account the app can't read** for now says so in the list. The others open as usual.
+- **Clips from the browser** go to the account in use, and the extension's popup says which once there are several.
 
 ## The keyring
 
@@ -278,16 +295,16 @@ The desktop app relies on your OS credential store to keep sign-in sessions acro
 
 **Without a keyring:** The app never uses Electron's fallback store (which seals data with a key known to every program on the machine). Without a keyring, it stores no secrets and omits the offline files below except `kept-account` and `queue`: opened pages stay in memory only, offline startup is disabled, Settings notes that **Keep for offline** requires a keyring, and each launch signs in via the browser and prompts for your vault passphrase. Quitting signs out that launch's session so sessions do not accumulate; if the app crashes or the server does not reply within 3 seconds, revoke the session under **Settings -> Sign-in -> Desktop and phone apps**.
 
-**Local files and offline behavior:**
+**Local files and offline behavior:** each account has its own of these ([What the app keeps](#what-the-app-keeps)).
 
 | File / folder | Encryption | Purpose and lifetime |
 | --- | --- | --- |
-| `kept` | Encrypted (filenames hide page IDs) | Cached offline versions, images, and trees. Controlled by **Keep for offline** in Settings (**Every page** by default, or **Pages I open**). Kept current while online and read locally. A draft of a kept page is written here as it is saved, before the app says so, and shown offline until the app next lists the page's space, or hears of a newer draft. Deleted on sign-out or switching accounts; kept when re-signing in to the same account. |
-| `kept-account` | Unencrypted | Names the account owning `kept`. Kept with or without a keyring. |
-| `unlock` | Unencrypted | Last online server account response, installation ID, and vault wrapper (server copy of your vault key locked by your passphrase and recovery key) needed before unlocking offline. Deleted on sign-out or switching accounts. |
-| `search-index` | Encrypted (unlocked vault key only) | Lets the first search after launch scan only changed pages. Persisted only when **Keep for offline** is **Every page** (deleted and kept in memory under **Pages I open**). Deleted on sign-out or re-sign-in. |
-| `trust-marks` | Encrypted (unlocked vault key only) | Newest contacts record and key versions seen, so the app warns after relaunch if the server serves older ones and opens your vault offline from that record. Deleted on sign-out or re-sign-in. |
-| `queue` | Encrypted (same as `kept`) | Offline draft edits, new pages/folders, and attachments (one file per item/attachment), including files uploaded online until the draft listing them is saved. A file no queued change names goes a week after a session first sees it so. Kept with or without a keyring; closing the app while queued is safe. Synced when the server answers; conflicts/deletions are listed with actions. While the folder can't be listed, the app keeps the last list and tries again every few seconds, and a draft doesn't open until it can. Delete and Publish read what waits for the page or folder as they are pressed, and do nothing if that fails. Signing out prompts before deleting; sign-in page warns before another account deletes them. |
+| `kept` | Encrypted (filenames hide page IDs) | Cached offline versions, images, and trees. Controlled by **Keep for offline** in Settings (**Every page** by default, or **Pages I open**). Kept current while online and read locally. A draft of a kept page is written here as it is saved, before the app says so, and shown offline until the app next lists the page's space, or hears of a newer draft. Deleted on sign-out; kept when signing in again. |
+| `kept-account` | Unencrypted | Names the account owning `kept`, as the pages noted it. Kept with or without a keyring. |
+| `unlock` | Unencrypted | Last online server account response, installation ID, and vault wrapper (server copy of your vault key locked by your passphrase and recovery key) needed before unlocking offline. Deleted on sign-out. |
+| `search-index` | Encrypted (unlocked vault key only) | Lets the first search after launch scan only changed pages. Persisted only when **Keep for offline** is **Every page** (deleted and kept in memory under **Pages I open**). Deleted on sign-out. |
+| `trust-marks` | Encrypted (unlocked vault key only) | Newest contacts record and key versions seen, so the app warns after relaunch if the server serves older ones and opens your vault offline from that record. Deleted on sign-out. |
+| `queue` | Encrypted (same as `kept`) | Offline draft edits, new pages/folders, and attachments (one file per item/attachment), including files uploaded online until the draft listing them is saved. A file no queued change names goes a week after a session first sees it so. Kept with or without a keyring; closing the app while queued is safe. Synced when the server answers; conflicts/deletions are listed with actions. While the folder can't be listed, the app keeps the last list and tries again every few seconds, and a draft doesn't open until it can. Delete and Publish read what waits for the page or folder as they are pressed, and do nothing if that fails. Signing out prompts before deleting. |
 
 When the server stops answering, the app displays **Offline** and keeps reading `kept`. You can also start offline using your remembered unlock or passphrase. If you changed your passphrase on another device since this one last unlocked online, enter the old passphrase. A passphrase change signs out your other devices, so once the server answers, sign in again and unlock with the new one. Signing out offline offers **Sign out on this computer**.
 
@@ -300,13 +317,44 @@ When the server stops answering, the app displays **Offline** and keeps reading 
 
 </details>
 
+## What the app keeps
+
+Everything the app keeps is one account's or the computer's own (#1883). An account is a server and an account ID on it: the same ID on another server, as a copy of a server has, is another account. Each has a slot, a random name, and two things of its own:
+
+- **A folder**, `accounts/<slot>` in the data directory, with the same files as an app from before there were several kept in the data directory itself. That app's account is the slot `wikistow`, whose folder stays the data directory. So updating moves and rewrites nothing, and can't be cut short.
+- **An origin**, `app://<slot>`, for its pages, so Chromium keeps apart what they store. Every request and every call to the main process says which pages it came from, and the main process gives it that account's object (`src/accounts/account.ts`), however late it comes. Nothing asks which account is open. Moving to another account loads a new document, so nothing in memory goes along.
+
+| What | Where | Whose |
+| --- | --- | --- |
+| Session and server cookies, remembered vault key | `secrets.json`, sealed by the keyring | Account |
+| Server, whose account it is (ID, name, email), when it was added, and whether its server ended its session | `config.json`, unencrypted | Account |
+| Pages, unsent changes and the rest of the offline files | The files [above](#the-keyring) | Account |
+| Copies of the library plugins it approved, and its workshop's previews | `library-plugins`, `workshop` | Account |
+| Settings on this computer (**Keep for offline**, **Search by meaning**, **Lock when idle**, plugin theme, shortcuts), column widths, folder layouts, places clipped to last | Its pages' `localStorage` | Account |
+| Palette and language, as last shown | Its pages' `localStorage`; the sign-in page and an account new here start as the last pages looked | Account |
+| Clips waiting to be saved, and the last ten saved | Memory | Account |
+| What a plugin installed from a folder may do, and its settings | `plugins.json`, by account | Account |
+| Plugins installed from a folder, on or off | `plugins`, `plugins.json` | Computer |
+| Which account was used last, and the server last signed out of | `accounts.json` | Computer |
+| Window place, **Browser clipping**, the last update check, words added to the spelling dictionary | `window.json`, `clipping.json`, `update.json`, Chromium's own files | Computer |
+| The model for **Search by meaning** | Inside the app itself | Computer |
+| Safe mode, the language of the app's own menus | Memory | Computer |
+| The key that seals every `secrets.json` | The keyring | Computer |
+
+- **Plugins installed from a folder** stay the computer's. They are files someone at this computer chose and approved, and hold nothing of an account. What each may read, and its settings, are an account's, and start empty for each.
+- **Signing out** first notes in `config.json` that it began, then deletes the account's folder, its pages' storage and its plugins' choices. One cut short is finished at the next start. A sign-in to an account new here writes only to a folder of its own.
+- **An account that can't be read** for now is left as it is, and the others open. A sign-in that may be that account's is refused meanwhile, as a second slot would strand its unsent changes.
+- **Without a keyring** every session ends as the app quits, and each account's unsent changes stay.
+- **After an update from an app before 0.50.0,** nothing is sent for the account until its server says the session is its own. That app could have been signing in as someone else on the same server just then: that session ends, and the account's files stay.
+- **Going back to an older version:** it opens the account in the data directory, signed in and with its unsent changes, and doesn't see the others, which are back once the app is updated again. On a new computer the first account goes in the data directory too. An older version still deletes what that account kept when someone else signs in there.
+
 ## Clipping from your browser
 
 The WikiStow browser extension saves web pages from Chrome, Edge, Brave, and Firefox directly to the desktop app as drafts ([ADR 0017](adr/0017-web-clipper.md), [privacy](web-clipper-privacy.md)).
 
 - **Install the extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/wikistow-web-clipper/gldgjbchfcmlbbmjbgmamconolliokpj) (Chrome, Edge, Brave) or [Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/wikistow-clipper/) (Firefox). Both builds are also attached to each GitHub release. The app trusts only store extension IDs; test builds have their own ID and only work with a dev build started with `--clip-extension` ([extension README](../apps/clipper/README.md)).
 - **Enable or disable:** Toggle **Settings -> Pages -> Browser clipping** (per computer, on by default). Turning it off closes the socket, deletes `clip-host.json`, and deletes the manifests and registry keys the app wrote; turning it back on recreates them.
-- **How clips are saved:** Each clip creates a new unpublished draft in the chosen folder, authored as you and encrypted like any page (queued with images when offline). The app fetches images itself without your browser cookies, and refuses localhost or local-network image URLs unless the clipped page itself is on that host or network. While the app is starting or locked, clips wait in memory only (never disk): the app comes forward, the unlock page notes a waiting clip, and quitting warns that it would be lost. A notice shows the destination with **Open**, and Browser clipping lists the session's last ten clips while the vault is open.
+- **How clips are saved:** Each clip creates a new unpublished draft in the chosen folder of the account in use, authored as you and encrypted like any page (queued with images when offline). The app fetches images itself without your browser cookies, and refuses localhost or local-network image URLs unless the clipped page itself is on that host or network. While the app is starting or locked, clips wait in memory only (never disk): the app comes forward, the unlock page notes a waiting clip, and quitting warns that it would be lost. A notice shows the destination with **Open**, and Browser clipping lists the account's last ten clips of the session while its vault is open. A clip belongs to the account in use as it came, and waits for it while another is open.
 
 **Native messaging helper (`wikistow-clip-host` / `wikistow-clip-host.exe`):** Installed beside the app (`/usr/lib/wikistow-desktop`, `/usr/lib/wikistow-desktop-beta` for beta, beside `WikiStow.exe` on Windows, `WikiStow.app/Contents/MacOS` on macOS). The browser starts it when the extension requests a clip; it relays messages to the running app and starts the app detached if closed (closing the browser does not close WikiStow). It holds no keys and stores nothing. On Windows, the installer waits for it to exit as well (close the extension popup or browser if it reports a browser is clipping).
 

@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "Carpeta"
   },
+  "savesTo": {
+    "message": "Se guarda en la cuenta de $NAME$ en $SERVER$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "Buscar una carpeta"
   },

@@ -163,6 +163,10 @@ function perMinute(max: number, now: () => number) {
   };
 }
 
+/**
+ * One account's clips (#1883): those it holds are saved by its own pages
+ * alone, and wait here while another account is open.
+ */
 export function clipDesk(options: DeskOptions) {
   const now = options.now ?? Date.now;
   const said = options.words ?? (() => ENGLISH.clip);
@@ -170,6 +174,8 @@ export function clipDesk(options: DeskOptions) {
   const searchLimit = perMinute(SEARCHES_PER_MINUTE, now);
   const imageLimit = perMinute(IMAGES_PER_MINUTE, now);
   let contents: PageContents | null = null;
+  /** The windows listened to already: an account's pages come back to one. */
+  const heard = new WeakSet<PageContents>();
   /** What the page said, since it last loaded. */
   let page: ClipPageState | null = null;
   const held = new Map<string, Held>();
@@ -355,10 +361,12 @@ export function clipDesk(options: DeskOptions) {
       return show(message.id, message.spaceId, message.pageId, connection);
     },
 
-    /** The window's page, each time the window opens. */
+    /** The window's page, each time the window opens, or shows this account. */
     attach(next: PageContents) {
       contents = next;
       page = null;
+      if (heard.has(next)) return;
+      heard.add(next);
       // A new document, as a reload: what it says comes once it loads. Not
       // `did-start-loading`, which a frame in the page loading fires too.
       next.on('did-navigate', () => {
@@ -374,9 +382,21 @@ export function clipDesk(options: DeskOptions) {
       });
     },
 
-    /** The page says the vault's state. */
+    /**
+     * The window shows another account: this one's clips wait here for its
+     * pages, and a folder search under way is over, as its answer names
+     * this account's folders.
+     */
+    detach() {
+      contents = null;
+      page = null;
+      for (const answered of searches.values()) answered(null);
+    },
+
+    /** The page says the vault's state. One the window left says nothing any more. */
     setPageState(input: unknown) {
       const next = PageState.parse(input);
+      if (!contents) return;
       const first = page === null;
       page = next;
       if (options.session() === 'signed-out') return letGo();
@@ -446,3 +466,5 @@ export function clipDesk(options: DeskOptions) {
     recent: () => (state() === 'ready' ? [...recent] : []),
   };
 }
+
+export type ClipDesk = ReturnType<typeof clipDesk>;

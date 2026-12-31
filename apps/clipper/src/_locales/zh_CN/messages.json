@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "文件夹"
   },
+  "savesTo": {
+    "message": "保存到 $SERVER$ 上 $NAME$ 的账号",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "查找文件夹"
   },

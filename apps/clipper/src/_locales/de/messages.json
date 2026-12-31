@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "Ordner"
   },
+  "savesTo": {
+    "message": "Wird im Konto von $NAME$ auf $SERVER$ gespeichert",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "Ordner suchen"
   },

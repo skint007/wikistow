@@ -649,10 +649,8 @@ export function desktopKeptStore(bridge: DesktopBridge, secure: boolean): KeptSt
     unlock: secure ? bridgeBytes(bridge, 'unlock') : memory.unlock,
     account: () => bridge.keptAccount(),
     keepAccount: (account) => bridge.keepKeptAccount(account),
-    clear: async () => {
-      await memory.clear();
-      await bridge.clearKept();
-    },
+    // Its folders are main's to delete, as the account is signed out of.
+    clear: () => memory.clear(),
     exclusive: (work) => memory.exclusive(work),
     queueExclusive: (work) => memory.queueExclusive(work),
     sending: (work) => memory.sending(work),
@@ -810,9 +808,14 @@ function keepIfStill(
   });
 }
 
-/** If what's kept is another account's, delete it all, then note it as `account`'s. */
+/**
+ * If what's kept is another account's, delete it all, then note it as
+ * `account`'s. Never in the desktop app, where each account keeps its own
+ * (#1883) and its main process sees that no other's session is used with it.
+ */
 async function noteAccount(store: KeptStore, account: KeptAccount, kept: KeptAccount | null) {
   if (kept && kept.id !== account.id) {
+    if (desktop) throw new Error('What is kept here is another account’s');
     // The browser's other tabs are the other person's still.
     tellTabs(`${SIGNED_IN} ${THIS_TAB} ${account.id}`);
     await store.clear();

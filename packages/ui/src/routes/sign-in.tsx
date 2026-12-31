@@ -2,13 +2,15 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router';
 import type { TFunction } from 'i18next';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { AuthCard, FormMessage } from '@/components/layout/auth-card';
 import { Field } from '@/components/form/field';
 import { Button } from '@/components/ui/button';
 import { safeRedirect } from '@/lib/redirect';
+import { OtherAccounts, SignedOutHere } from '../account/accounts-here';
+import { ServerSignIn } from '../account/server-sign-in';
 import { installationQuery, signedInHere } from '../api';
 import { authClient } from '../auth/client';
 import { changesNotSent } from '../data/kept-store';
@@ -90,6 +92,7 @@ function SignIn() {
  * Before a sign-in as someone else deletes them (ADR 0009, decision 10):
  * the changes made offline this device holds that haven't been sent, by
  * whose they are, or that it may hold some, where that couldn't be read (#1599).
+ * Not in the desktop app, where each account keeps its own (#1883).
  */
 function ChangesNotSent() {
   const { t } = useT('routes');
@@ -250,74 +253,21 @@ function CodeStep({ onDone, onRestart }: { onDone: () => Promise<void>; onRestar
   );
 }
 
-const serverAddress = (t: TFunction<'routes'>) =>
-  z.object({ server: z.string().trim().min(1, t('signIn.serverMissing')) });
-
-/**
- * The desktop app signs in through the system browser (`DesktopBridge`), so
- * passwords and codes are only ever typed into the server's own pages.
- */
+/** The desktop app's sign-in page, with the accounts it has (`ServerSignIn`). */
 function DesktopSignIn({ onDone }: { onDone: () => Promise<void> }) {
   const { t } = useT('routes');
-  const [error, setError] = useState<string | null>(null);
-  // Which try is waiting on the browser; Cancel moves on, so a late answer
-  // to an earlier try is ignored.
-  const attempt = useRef(0);
-  const [waiting, setWaiting] = useState(false);
   const { data: server } = useQuery(desktopServerQuery);
-  const form = useForm({
-    resolver: zodResolver(serverAddress(t)),
-    values: { server: server ?? '' },
-  });
-  const { errors } = form.formState;
-
-  const submit = form.handleSubmit(async ({ server }) => {
-    const mine = ++attempt.current;
-    setError(null);
-    setWaiting(true);
-    const outcome = await desktop?.signIn(server).then(
-      () => null,
-      (caught: unknown) => (caught instanceof Error ? caught.message : errorMessage(caught)),
-    );
-    if (attempt.current !== mine) return;
-    setWaiting(false);
-    if (outcome) setError(outcome);
-    else await onDone();
-  });
-
   return (
     <AuthCard title={t('form.signIn')} description={t('signIn.desktopDescription')}>
-      <form onSubmit={submit} noValidate className="grid gap-4">
-        <ChangesNotSent />
-        <Field
-          id="server"
-          label={t('signIn.server')}
-          placeholder="https://wiki.example.com"
-          autoComplete="url"
-          disabled={waiting}
-          error={errors.server?.message}
-          {...form.register('server')}
+      <div className="grid gap-4">
+        <SignedOutHere />
+        <ServerSignIn
+          server={server ?? ''}
+          signIn={(address) => desktop!.signIn(address)}
+          onDone={onDone}
         />
-        {error && <FormMessage>{error}</FormMessage>}
-        {waiting ? (
-          <div className="grid gap-2">
-            <FormMessage tone="notice">{t('signIn.inBrowser')}</FormMessage>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                attempt.current += 1;
-                setWaiting(false);
-                void desktop?.cancelSignIn();
-              }}
-            >
-              {t('signIn.cancel')}
-            </Button>
-          </div>
-        ) : (
-          <Button type="submit">{t('signIn.withBrowser')}</Button>
-        )}
-      </form>
+      </div>
+      <OtherAccounts />
     </AuthCard>
   );
 }

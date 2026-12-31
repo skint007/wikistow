@@ -6,6 +6,10 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ### Highlights
 
+#### Features
+
+- In the desktop app, sign in to several accounts, on one server or more, and switch between them in the account menu. Each keeps its own settings, offline pages and unsent changes.
+
 #### Fixes
 
 - On Android, **Lock when you leave the app** locks the vault as you leave, with a page open in the editor too, once your text is saved.
@@ -16,6 +20,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 ### Changes
 
 #### App
+
+##### Several accounts
+
+- Added: several accounts in the desktop app, with **Add an account** in the account menu. (#1883)
+- In the desktop app, signing in to another account no longer deletes the pages and unsent changes kept for the first. (#1883)
+- The web clipper says which account a clip goes to when the desktop app has several. (#1883)
 
 ##### Offline changes and drafts
 

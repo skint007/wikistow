@@ -45,6 +45,7 @@ const tagsInput = element<HTMLInputElement>('tags');
 const search = element<HTMLInputElement>('folder-search');
 const list = element('folders');
 const folderNote = element('folder-note');
+const accountNote = element('account');
 const save = element<HTMLButtonElement>('save');
 const modes = [...form.querySelectorAll<HTMLInputElement>('input[name=mode]')];
 const hosts = [...document.querySelectorAll<HTMLInputElement>('input[name=host]')];
@@ -164,6 +165,15 @@ function renderForm() {
     !chosen || inFlight() || app === null || app === 'signed-out' || tabId === undefined;
 }
 
+/** A server's address as short as it can be said. */
+function hostOf(server: string): string {
+  try {
+    return new URL(server).host;
+  } catch {
+    return server;
+  }
+}
+
 function renderFolders() {
   const ready = view?.app === 'ready';
   search.disabled = !ready;
@@ -187,6 +197,10 @@ function renderFolders() {
       return label;
     }),
   );
+  // Whose it goes to, once the app has several accounts (#1883).
+  const account = view && 'host' in view ? view.account : null;
+  accountNote.hidden = account === null;
+  accountNote.textContent = account ? words('savesTo', account.name, hostOf(account.server)) : '';
   let note: string | null = null;
   if (!ready && !chosen) {
     note =

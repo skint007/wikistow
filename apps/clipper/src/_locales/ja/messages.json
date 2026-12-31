@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "フォルダ"
   },
+  "savesTo": {
+    "message": "$SERVER$ の $NAME$ に保存します",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "フォルダを検索"
   },

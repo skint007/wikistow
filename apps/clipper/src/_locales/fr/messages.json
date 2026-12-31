@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "Dossier"
   },
+  "savesTo": {
+    "message": "Enregistré dans le compte de $NAME$ sur $SERVER$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "Trouver un dossier"
   },

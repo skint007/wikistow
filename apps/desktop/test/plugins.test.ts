@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { libraryPlugins } from '../src/plugins/library.ts';
 import { desktopPlugins } from '../src/plugins/plugins.ts';
 
 // Deleting one folder can be held or made to fail, as Windows does while a
@@ -52,6 +53,48 @@ async function nextLaunch(data: string) {
 }
 
 describe('desktopPlugins', () => {
+  it('forgets what plugins may do and their settings for an account signed out of, and no other’s', async () => {
+    const { data, plugins, id } = await withPlugin();
+    for (const account of ['sam', 'a1:sam', 'a2:sam']) {
+      await plugins.setAccess(account, id, []);
+      await plugins.setSettings(account, id, { of: account });
+      await plugins.setOffHere(account, [id]);
+    }
+    await plugins.forgetAccounts((name) => name.startsWith('a1:'));
+    const next = desktopPlugins(data);
+    await next.load();
+    expect(next.settings('a1:sam')).toEqual({});
+    expect(next.access('a1:sam')).toEqual({});
+    expect(next.offHere('a1:sam')).toEqual([]);
+    for (const account of ['sam', 'a2:sam']) {
+      expect(next.settings(account)).toEqual({ [id]: { of: account } });
+      expect(next.access(account)).toEqual({ [id]: [] });
+      expect(next.offHere(account)).toEqual([id]);
+    }
+    // The plugin itself is the computer's.
+    expect(next.list(false).plugins).toHaveLength(1);
+  });
+
+  it('gives up a library download as its account is signed out of, and leaves no copy', async () => {
+    const data = await mkdtemp(join(tmpdir(), 'wikistow-library-'));
+    folders.push(data);
+    await mkdir(join(data, 'library-plugins', 'old', 'a'.repeat(64)), { recursive: true });
+    let asked = () => {};
+    const asking = new Promise<void>((resolve) => (asked = resolve));
+    const library = libraryPlugins(data, (_path, signal) => {
+      asked();
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(new Error('Given up'))),
+      );
+    });
+    const syncing = library.sync([{ id: 'probe', hash: 'b'.repeat(64), enabled: true }]);
+    await asking;
+    await library.end();
+    expect(await syncing).toMatchObject({ plugins: [] });
+    await expect(library.sync([])).rejects.toThrow();
+    expect(await readdir(data)).toEqual([]);
+  });
+
   it('removes a plugin, files and all, even when its state can’t be written', async () => {
     const { data, plugins, id } = await withPlugin();
     // A folder where the write goes makes every save fail.

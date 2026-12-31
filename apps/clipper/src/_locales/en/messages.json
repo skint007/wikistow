@@ -95,6 +95,18 @@
     "message": "Folder",
     "description": "Heading over the folder the clip goes to."
   },
+  "savesTo": {
+    "message": "Saves to $NAME$ on $SERVER$",
+    "description": "Under the folders, once the desktop app has several accounts: whose account the clip goes to, and that account's server.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "Find a folder",
     "description": "Placeholder and screen reader name of the folder search box."
@@ -208,7 +220,10 @@
     "message": "Saved to $PATH$",
     "description": "The clip was saved. The path is the folder's, as the person named it.",
     "placeholders": {
-      "path": { "content": "$1", "example": "Personal / Recipes" }
+      "path": {
+        "content": "$1",
+        "example": "Personal / Recipes"
+      }
     }
   },
   "savedToApp": {
@@ -220,13 +235,19 @@
   "imagesSkipped_one": {
     "message": "$COUNT$ image couldn’t be saved, and links to the site instead.",
     "placeholders": {
-      "count": { "content": "$1", "example": "1" }
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
     }
   },
   "imagesSkipped_other": {
     "message": "$COUNT$ images couldn’t be saved, and link to the site instead.",
     "placeholders": {
-      "count": { "content": "$1", "example": "3" }
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
     }
   },
   "cantOpenPage": {
