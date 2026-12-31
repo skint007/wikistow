@@ -242,6 +242,8 @@ export interface VaultLock {
    * by another screen, did say unseen.
    */
   lock: (covered: boolean) => Promise<{ said: string | null } | null>;
+  /** Lock without asking, keeping an editor's text to copy, or as it is kept already. */
+  now: () => Promise<void>;
 }
 
 /** What the open app works with. */
@@ -1678,6 +1680,12 @@ export function VaultPanel({
     lockWhenQuiet((wanted) => settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)));
   useImperativeHandle(locks, () => ({
     open: () => unlocked.current !== null,
+    now: async () => {
+      const open = unlocked.current;
+      const wanted = () => !gone.current && open !== null && unlocked.current === open;
+      await keepEditsBeforeLock(wanted);
+      if (wanted()) await lockNow();
+    },
     lock: async (covered) => {
       const wasOpen = unlocked.current !== null;
       if (wasOpen && !(await lockAsked())) return null;

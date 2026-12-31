@@ -1,15 +1,6 @@
 import { Alert } from 'react-native';
 import type { Words } from '../words';
 
-/** Say `text`, and go on once it is read. */
-export const tell = (words: Words, title: string, text?: string): Promise<void> =>
-  new Promise((resolve) => {
-    Alert.alert(title, text, [{ text: words.share.ok, onPress: () => resolve() }], {
-      cancelable: true,
-      onDismiss: () => resolve(),
-    });
-  });
-
 /** Ask whether to go on and lose edits that couldn't be saved: true to go on, by `go`. */
 export const askToDrop = (
   words: Words,

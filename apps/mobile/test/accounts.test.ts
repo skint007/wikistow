@@ -461,7 +461,7 @@ describe('the list of accounts', () => {
 });
 
 describe('an account whose session wouldn’t clear', () => {
-  it('is forgotten at the next start, session and all', async () => {
+  it.each([true, false])('is forgotten at the next start, session read %s', async (readable) => {
     const held = updated();
     const app = held.start();
     const sam = await app.accounts.place(held.session(WORK, SAM, 'sam'));
@@ -469,7 +469,9 @@ describe('an account whose session wouldn’t clear', () => {
     text.session.clear = async () => {
       throw new Error('Keychain busy');
     };
+    if (!readable) held.state.unreadable = (name) => name === accountKey(slot, 'session');
     expect(await app.accounts.forget(slot)).toBe(false);
+    held.state.unreadable = () => false;
     const next = held.start();
     expect(await next.accounts.open(slot)).toBeNull();
     expect(held.keeps(slot)).toEqual({ note: null, secure: {}, files: {} });

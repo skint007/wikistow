@@ -20,7 +20,8 @@ import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from 
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { AccountsCard } from './accounts-here';
-import { askToDrop, tell } from './ask-to-drop';
+import { askToDrop } from './ask-to-drop';
+import type { Say } from './Said';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
@@ -48,14 +49,18 @@ type Who =
   | { state: 'offline'; account: Account }
   | Exclude<WhoAmI, { state: 'signed-in' }>;
 
+/**
+ * What came of leaving an account for another: locked, and `left`; the person
+ * `stayed`; or its session is `over`, and its sign-out decides what shows.
+ */
+export type Left = 'left' | 'stayed' | 'over';
+
 /** The open account, as the app's root leaves it for another (#1866). */
 export interface AccountHandle {
   /**
-   * Lock it as **Lock vault** does, before another opens. False where the
-   * person stays, or its session is over: nothing opens in its place then.
-   * `covered`: its screen was hidden, so what a lock said on it is said now.
+   * Lock it as **Lock vault** does, before another opens. `covered`: its screen was hidden, so what a lock said on it is said now.
    */
-  leave: (covered: boolean) => Promise<boolean>;
+  leave: (covered: boolean) => Promise<Left>;
 }
 
 /**
@@ -73,6 +78,7 @@ export function AccountScreen({
   phone,
   pagesLibrary,
   phoneLanguage,
+  say,
   handle,
 }: {
   words: Words;
@@ -96,6 +102,8 @@ export function AccountScreen({
   pagesLibrary: () => Promise<PagesLibrary>;
   /** The phone's own language, which System shows. */
   phoneLanguage: string;
+  /** Says something over every screen, and goes on once it is read. */
+  say: Say;
   handle: Ref<AccountHandle>;
 }) {
   const colors = useColors();
@@ -178,7 +186,7 @@ export function AccountScreen({
       // Signed in to again meanwhile (#1866): it was the session before that
       // ended. The vault locks, as what it keeps offline was cut off with it.
       rescuing.current = false;
-      void locks.current?.lock(false);
+      void locks.current?.now();
       askAgain.current();
     });
   }, [session, leave, noteSignedOut]);
@@ -357,11 +365,12 @@ export function AccountScreen({
       for (;;) {
         // A session being replaced lands first: opened again, the account reads the one kept.
         await swaps.settled();
-        if (!stands()) return false;
+        if (!stands()) return 'over';
         const locked = locks.current ? await locks.current.lock(covered) : { said: null };
-        if (!locked || !stands()) return false;
-        if (locked.said) await tell(words, locked.said);
-        if (!swaps.busy() && !locks.current?.open()) return stands();
+        if (!stands()) return 'over';
+        if (!locked) return 'stayed';
+        if (locked.said) await say(locked.said);
+        if (!swaps.busy() && !locks.current?.open()) return stands() ? 'left' : 'over';
       }
     },
   }));
