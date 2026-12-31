@@ -158,6 +158,25 @@ async function settleEditsNow(
 }
 
 /**
+ * `lock`, given what it asks the person with (`ask`): whether to go on with
+ * what the lock was for. A question answered no stays, though the vault
+ * locked by itself while it was up, as once a file being added had landed
+ * (#1904). So does one that closed unanswered as its screen went.
+ */
+export async function lockUnlessStayed(
+  lock: (ask: () => Promise<boolean>) => Promise<boolean>,
+  ask: () => Promise<boolean>,
+): Promise<boolean> {
+  let stayed = false;
+  const locked = await lock(async () => {
+    const go = await ask();
+    if (!go) stayed = true;
+    return go;
+  });
+  return locked && !stayed;
+}
+
+/**
  * Before a lock the person didn't ask for, as when the passphrase changed
  * elsewhere (ADR 0009, decision 5): what the editor holds is saved, into
  * the queue offline, and what still can't be is kept to copy
