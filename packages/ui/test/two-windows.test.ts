@@ -342,7 +342,7 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
                     region: OWNER_REGION,
                     payload: drafts.get(theirs.revisionId)!.payload,
                     links: pageMerge.linksChosen(base, drafts.get(theirs.revisionId)!.payload),
-                    window: true,
+                    window: base,
                   };
             merge = pageMerge.mergePayloads(base, yours, over.payload);
           } else {
@@ -1178,6 +1178,69 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
     expect(b.status()).toBe('conflict');
     await b.mergeNow();
     expect(d.state.entry?.picks).toEqual({ twin: twin2 });
+  });
+
+  it('gives way, picked and saved here, to the page another window picked since, once that lands (#1858)', async () => {
+    const { d, a } = await picked();
+    const b = d.window();
+    b.session.chooseLink('twin', twin3);
+    await b.save();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(a.session.snapshot().links.get('twin')).toBe(twin3);
+    a.type(add('From A.'));
+    await a.save();
+    expect(d.twin()).toBe(twin3);
+  });
+
+  for (const lands of [false, true]) {
+    it(`gives way in a merge, picked and saved here before, to one picked since, which ${lands ? 'landed' : 'waits here'} (#1858)`, async () => {
+      const { d, a } = await picked();
+      const b = d.window();
+      b.session.chooseLink('twin', twin3);
+      await b.save();
+      a.type(add('From A.'));
+      if (lands) {
+        d.state.online = true;
+        d.send();
+        await turns();
+      }
+      await a.save();
+      expect(a.status()).toBe('conflict');
+      await a.mergeNow();
+      d.state.online = true;
+      d.send();
+      await turns();
+      expect(d.text()).toBe('See [[Twin]].\n\nFrom A.');
+      expect(d.twin()).toBe(twin3);
+    });
+  }
+
+  it('stays in a merge, picked and saved here on the draft before the one another window’s landed as (#1858)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const [a, b] = [d.window(), d.window()];
+    d.state.online = false;
+    b.session.chooseLink('twin', twin2);
+    await b.save();
+    // It lands, and this window, which hasn't heard, picks another page offline.
+    const hear = a.deaf();
+    d.state.online = true;
+    d.send();
+    d.state.online = false;
+    a.session.chooseLink('twin', twin3);
+    a.type(add('From A.'));
+    await a.save();
+    expect(d.state.entry?.picks).toEqual({ twin: twin3 });
+    hear();
+    await turns();
+    expect(a.status()).toBe('conflict');
+    await a.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From A.');
+    expect(d.twin()).toBe(twin3);
   });
 
   // In any order, the last pick made is the one sent. Seeds up to 100: #108
