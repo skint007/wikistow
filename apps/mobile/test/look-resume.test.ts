@@ -1,4 +1,4 @@
-import type { FolderId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
 import { PickKeeper } from '../src/held-picks.ts';
 import { resumeLook, type LookPlace } from '../src/look-resume.ts';
@@ -90,6 +90,14 @@ describe('a folder’s or space’s image across a lock', () => {
     expect(
       resumedRoutes({ kind: 'space-look', spaceId: 's' as SpaceId, head: 'h1' }, 'pick-9'),
     ).toEqual([{ name: 'SpaceLook', params: { spaceId: 's', resumed: 'pick-9' } }]);
+  });
+
+  it('files for a page open the editor of its draft again', () => {
+    const page = { spaceId: 's' as SpaceId, pageId: 'p' as PageId };
+    expect(resumedRoutes({ kind: 'files', ...page }, 'pick-3')).toEqual([
+      { name: 'Page', params: { ...page, title: '', emoji: null, view: 'draft' } },
+      { name: 'Edit', params: { ...page, resumed: 'pick-3' } },
+    ]);
   });
 
   it('is offered once ready while the version it was picked on stands', async () => {

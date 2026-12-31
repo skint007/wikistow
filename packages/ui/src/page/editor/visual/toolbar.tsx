@@ -92,6 +92,7 @@ import { quoteIn, textSelected } from './passages';
 import type { Upload } from './plugins';
 import { insertTable, MOST_COLUMNS, MOST_ROWS, tableInsertable } from './tables';
 import { bytes } from '../../../lib/format';
+import { usePickFiles } from '../../pick-files';
 
 let bars = 0;
 
@@ -1003,6 +1004,7 @@ const AttachmentControl = memo(function AttachmentControl({
   const file = useRef<HTMLInputElement>(null);
   const { t } = useT('editor');
   const backToText = useBackToText(watch);
+  const pickFiles = usePickFiles((files) => watch.upload(files));
   const onOpenChange = (next: boolean) => {
     if (next && !applies) return;
     watch.hold(next ? watch.selection() : null);
@@ -1052,6 +1054,7 @@ const AttachmentControl = memo(function AttachmentControl({
         multiple
         hidden
         aria-label={t('toolbar.attachment.uploadInput')}
+        onClick={pickFiles}
         onChange={(event) => {
           watch.upload(Array.from(event.target.files ?? []));
           event.target.value = '';

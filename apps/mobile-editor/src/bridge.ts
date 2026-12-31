@@ -8,6 +8,7 @@ import type {
 } from '@wikistow/client';
 import type { Theirs } from '@/page/merge/merge-model';
 import type { PluginSet } from './plugins/phone-runtime';
+import { AppPicker } from './app-picker';
 
 /**
  * The pages of the page's space as the phone's search index holds them, as
@@ -142,6 +143,18 @@ export type ToEditor =
       palette: string;
       theme?: string;
     }
+  /**
+   * Whether files are chosen in the app's picker (`choose`), not the page's
+   * own, whose choice goes with the page as the vault locks (#1891).
+   */
+  | { type: 'appPicker'; on: boolean }
+  /**
+   * Files chosen in the app's picker, by the app's keys: for the `choose`
+   * it answers, none if none were chosen; with no `id`, chosen before the
+   * vault locked, for the end of the page. The app counts them as being
+   * added from here, until the page's `adding` with `on` false.
+   */
+  | { type: 'chosen'; id: number | null; keys: number[] }
   /** Open Find on page over the editor, as the web's page menu does. */
   | { type: 'find' }
   /**
@@ -205,6 +218,10 @@ export type FromEditor =
   | { type: 'revised'; id: number; ok: boolean }
   /** A file the person chose, to add to the page (`uploaded`); its bytes in base64. */
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
+  /** One chosen in the app's picker, which the app reads itself (`chosen`). */
+  | { type: 'upload'; id: number; key: number }
+  /** Open the app's picker for files to add to the page (`appPicker`), answered with `chosen`. */
+  | { type: 'choose'; id: number }
   /** A file the person chose that isn't sent: too large, or it couldn't be read. */
   | { type: 'fileRefused'; name: string }
   /** Files being added (`on`), until their links are in and said (`off`), which leaving waits for. */
@@ -316,12 +333,25 @@ function base64(bytes: Uint8Array): string {
  */
 export const FILE_LIMIT = 25 * 1024 * 1024 - 40;
 
+/** The files chosen in the app's picker (#1891). */
+export const appPicker = new AppPicker(send);
+listen((message) => {
+  if (message.type === 'chosen') appPicker.chosen(message);
+});
+
 /**
  * Add `file` to the page through the app, which seals and uploads it; null
  * if it couldn't be. One too large isn't read at all, and one that can't
  * be read is said to the app, which tells the person.
  */
 export async function upload(file: File): Promise<AttachmentRef | null> {
+  const key = appPicker.keyOf(file);
+  if (key !== undefined) {
+    const id = (uploadsAsked += 1);
+    const answered = new Promise<AttachmentRef | null>((resolve) => uploads.set(id, resolve));
+    send({ type: 'upload', id, key });
+    return answered;
+  }
   if (file.size > FILE_LIMIT) {
     send({ type: 'fileRefused', name: file.name });
     return null;

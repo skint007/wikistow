@@ -45,10 +45,12 @@ import { editorPageFor } from '../editor-page';
 import { useAskToDrop } from './ask-to-drop';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
-import { coverMark, picks } from '../held-picks';
+import { GivenFiles } from '../given-files';
+import { coverMark, picks, type PickPlace } from '../held-picks';
 import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { pageScripts } from '../page-scripts';
+import { pickFiles, type FileToAdd, type PickedFiles } from '../picked-files';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
 import { runInPage } from '../../modules/wikistow-page';
@@ -95,6 +97,9 @@ const ADDING_WAIT = 60_000;
 const base64Bytes = (data: string) =>
   Math.floor((data.length * 3) / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
 
+/** What the editor opens again to go on with (`useResumedPick`). */
+const RESUMED = ['cover', 'files'] as const;
+
 /** The bytes of `data`, base64. */
 const fromBase64 = (data: string): Uint8Array => {
   const text = atob(data);
@@ -102,6 +107,14 @@ const fromBase64 = (data: string): Uint8Array => {
   for (let at = 0; at < text.length; at += 1) bytes[at] = text.charCodeAt(at);
   return bytes;
 };
+
+/** A file the editor's page read and sent, decoded only once it is known not to be too large. */
+const sentFile = (sent: { name: string; mediaType: string; data: string }): FileToAdd => ({
+  read: async (max) => {
+    if (base64Bytes(sent.data) > max) throw new Error('Too large');
+    return { name: sent.name, mediaType: sent.mediaType, bytes: fromBase64(sent.data) };
+  },
+});
 
 /** The largest image the editor is given, as the reader's (`PagesTab.tsx`). */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
@@ -277,6 +290,8 @@ type Message =
   | { type: 'text'; id: number; markdown: string; title: string | null; places: Typed[] }
   | { type: 'revised'; id: number; ok: boolean }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
+  | { type: 'upload'; id: number; key: number }
+  | { type: 'choose'; id: number }
   | { type: 'fileRefused'; name: string }
   | { type: 'pick'; key: string; pageId: string }
   | { type: 'create'; title: string }
@@ -352,7 +367,8 @@ function messageOf(data: string): Message | null {
         ? { type: 'revised', id: message['id'], ok: message['ok'] }
         : null;
     case 'upload': {
-      const { id, name, mediaType, data } = message;
+      const { id, name, mediaType, data, key } = message;
+      if (typeof id === 'number' && typeof key === 'number') return { type: 'upload', id, key };
       return typeof id === 'number' &&
         typeof name === 'string' &&
         typeof mediaType === 'string' &&
@@ -360,6 +376,8 @@ function messageOf(data: string): Message | null {
         ? { type: 'upload', id, name, mediaType, data }
         : null;
     }
+    case 'choose':
+      return typeof message['id'] === 'number' ? { type: 'choose', id: message['id'] } : null;
     case 'fileRefused':
       return typeof message['name'] === 'string'
         ? { type: 'fileRefused', name: message['name'] }
@@ -489,6 +507,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // Choices of files the editor is adding (`adding`), until their links are
   // in and said; when it last moved on; and what waits on it.
   const adding = useRef({ count: 0, moved: 0, waiting: [] as (() => void)[] });
+  // Those chosen in the app's own picker, until the editor's page asks for each (#1891).
+  const given = useRef(new GivenFiles());
   // Whether files are being added, said as saving until their links are in.
   const [addingFiles, setAddingFiles] = useState(false);
   const stir = useCallback(() => {
@@ -653,6 +673,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     return () => {
       loads.current += 1;
       session.current?.close();
+      // Files its page hadn't asked for yet: the app's access to them goes too.
+      given.current.gone();
       images.current.closed = true;
       for (const wake of images.current.waiting.splice(0)) wake();
     };
@@ -690,6 +712,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (!withdrawn) return;
     let live = true;
+    // Files still to be added go with the page, which asks for none now.
+    if (given.current.gone()) Alert.alert(current.current.words.edit.fileNotAdded);
     images.current.closed = true;
     for (const wake of images.current.waiting.splice(0)) wake();
     // Its text read and kept, once, however else it is taken away
@@ -761,6 +785,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     images.current = { taken: 0, reading: 0, closed: false, waiting: [] };
     // What it was adding went with it, and a merge it showed.
     adding.current.count = 0;
+    if (given.current.gone()) Alert.alert(words.edit.fileNotAdded);
     stir();
     mergeOpening.current += 1;
     mergeOver.current = null;
@@ -836,6 +861,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   });
   // A palette chosen while the editor is open: its page follows.
   const pageOpen = openedIn === drawn;
+  // On Android the picker is another app's screen. Where leaving the app
+  // locks the vault, the app opens it for the editor's page, and keeps what
+  // was chosen until the unlock (#1891); elsewhere the page opens its own,
+  // which on Android offers the camera too.
+  const locksOnLeaving = useSyncExternalStore(picks.subscribe, () => picks.locksOnLeaving);
+  const appPicker = Platform.OS === 'android' && locksOnLeaving;
+  useEffect(() => {
+    if (pageOpen) post({ type: 'appPicker', on: appPicker });
+  }, [pageOpen, appPicker, post]);
   useEffect(() => {
     if (pageOpen) post({ type: 'look', palette: colors.palette, theme: themeCss });
   }, [pageOpen, colors.palette, themeCss, post]);
@@ -1378,16 +1412,57 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     },
     [],
   );
+  // Files for the page that can't be added now are said: the person was told they were kept.
+  const letGoOf = (place: PickPlace | null) => {
+    if (place?.kind === 'files') Alert.alert(words.edit.fileNotAdded);
+  };
   // A page this editor can't edit, as one in a newer format: the photo goes.
   const resumedId = route.params.resumed;
   useEffect(() => {
-    if (resumedId && prepared && prepared.kind !== 'draft') picks.drop(resumedId);
+    if (resumedId && prepared && prepared.kind !== 'draft') letGoOf(picks.drop(resumedId));
   }, [resumedId, prepared]);
-  useResumedPick<PickedPicture>(
+  /**
+   * Files chosen in the app's picker, to the editor's page, which adds them
+   * as those of its own: where its control `asked` puts them, or, chosen
+   * before a lock, at the end. Being added from now on, which leaving and
+   * the locks go by; the page says when they no longer are (`adding`).
+   */
+  const giveFiles = (chosen: PickedFiles, asked: { id: number; renderer: number } | null) => {
+    const there =
+      shownHere.current &&
+      readied.current &&
+      !latched.current &&
+      (asked === null || asked.renderer === renderer.current);
+    if (!there) {
+      chosen.release();
+      Alert.alert(words.edit.fileNotAdded);
+      return;
+    }
+    adding.current.count += 1;
+    stir();
+    noteActivity();
+    post({ type: 'chosen', id: asked?.id ?? null, keys: given.current.give(chosen.files) });
+  };
+  // The editor's page asked for files (`appPicker`). Kept for after the
+  // unlock if the vault locks meanwhile: this editor is gone then.
+  const choosing = useRef(false);
+  const chooseFiles = async (id: number) => {
+    // One picker at a time: a second tap's would leave the first's choice unheard.
+    if (prepared?.kind !== 'draft' || choosing.current) return;
+    choosing.current = true;
+    const asked = { id, renderer: renderer.current };
+    const chosen = await picks
+      .pick({ kind: 'files', ...prepared.ref }, pickFiles, (kept) => kept.release())
+      .finally(() => (choosing.current = false));
+    if (chosen) giveFiles(chosen, asked);
+    else if (asked.renderer === renderer.current) post({ type: 'chosen', id, keys: [] });
+  };
+  useResumedPick<PickedPicture | PickedFiles>(
     route.params.resumed,
-    'cover',
+    RESUMED,
     prepared?.kind === 'draft' && ready,
     ({ place, value }) => {
+      if ('files' in value) return giveFiles(value, null);
       if (place.kind !== 'cover') return value.release();
       // Someone changed the cover since the photo was picked: theirs stays, as the editor's would.
       if (!session.current || coverMark(session.current.cover) !== place.was) {
@@ -1401,31 +1476,31 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         },
       );
     },
+    // Gone since, as for a later pick: said, as the locked screen told of it.
+    () => Alert.alert(words.edit.fileNotAdded),
+    letGoOf,
   );
 
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).
-  const add = async (
-    file: { name: string; mediaType: string; data: string },
-    asking: number,
-  ): Promise<AttachmentRef | null> => {
+  const add = async (file: FileToAdd | null, asking: number): Promise<AttachmentRef | null> => {
     const editing = session.current;
     if (prepared?.kind !== 'draft' || !editing) return null;
     try {
       // None while saving has stopped (someone else's save, a refusal), past
       // a version's count, or too large: refused before it is decoded.
       const stopped = () => editing.status === 'conflict' || stoppedByRefusal.current;
-      if (stopped() || !editing.canAttach() || base64Bytes(file.data) > FILE_LIMIT)
+      if (!file || stopped() || !editing.canAttach()) {
+        file?.release?.();
         throw new Error('Not taken');
+      }
+      const input = await file.read(FILE_LIMIT).finally(() => file.release?.());
       const writer = drafts.current;
-      if (!writer) throw new Error('Not taken');
+      // Reading one chosen in the app's picker takes a while: asked again.
+      if (!writer || stopped() || !editing.canAttach()) throw new Error('Not taken');
       // As the draft saves: to the server, or kept in this phone's queue
       // until its change is sent.
-      const ref = await writer.attach({
-        name: file.name,
-        mediaType: file.mediaType,
-        bytes: fromBase64(file.data),
-      });
+      const ref = await writer.attach(input);
       // Listed only if the draft can still be saved with it; else it is let
       // go, and the server sweeps a file no version lists.
       // Saving may have stopped meanwhile, or the editor that asked ended,
@@ -1835,7 +1910,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else if (message.type === 'upload') {
       // Answered to the renderer that asked: one drawn afresh since asks again.
       const asking = renderer.current;
-      const work = add(message, asking).then((ref) => {
+      const file = 'key' in message ? given.current.take(message.key) : sentFile(message);
+      const work = add(file, asking).then((ref) => {
         if (asking === renderer.current) post({ type: 'uploaded', id: message.id, ref });
       });
       // Leaving, Lock and Sign out wait for it, and the link the editor puts in.
@@ -1845,9 +1921,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         uploads.current.delete(work);
         stir();
       });
+    } else if (message.type === 'choose') {
+      void chooseFiles(message.id).catch(() => Alert.alert(words.edit.fileNotAdded));
     } else if (message.type === 'adding') {
       const now = adding.current;
       now.count = Math.max(0, now.count + (message.on ? 1 : -1));
+      // Those the page never asked for, as where a merge refused them, which said so.
+      if (now.count === 0) given.current.gone();
       stir();
     } else if (message.type === 'pick') {
       const editing = session.current;

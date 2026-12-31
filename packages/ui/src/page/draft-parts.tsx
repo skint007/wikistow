@@ -8,6 +8,7 @@ import { notCredential } from '@/components/ui/input';
 import { ErrorLine } from '@/components/use-action';
 import { cn } from '@/lib/utils';
 import { bytes } from '../lib/format';
+import { usePickFiles } from './pick-files';
 import { useT } from '../i18n';
 import type { AttachmentRef } from '@wikistow/client';
 import { Paperclip, Trash2 } from 'lucide-react';
@@ -59,6 +60,7 @@ export function AttachmentsPanel({
   onRemove: (id: string) => void;
 }) {
   const { t } = useT('editor');
+  const pickFiles = usePickFiles(onAttach);
   return (
     <section aria-label={t('draft.attachments')} className="grid gap-2">
       <div className="flex items-center gap-2">
@@ -71,6 +73,7 @@ export function AttachmentsPanel({
             multiple
             className="sr-only"
             disabled={adding}
+            onClick={pickFiles}
             onChange={(event) => {
               onAttach(Array.from(event.target.files ?? []));
               event.target.value = '';

@@ -468,6 +468,9 @@ export function VaultPanel({
   // (#1323): the locked screen says so past a wrong try, until one opens it.
   const cantTell = useRef(false);
 
+  // Whether a picker that is another app's screen locks the vault (#1891).
+  useEffect(() => picks.lockOnLeaving(lockChoice.background), [lockChoice.background]);
+
   // Whether the app is in front, for a pick that lands while it isn't (#1378).
   useEffect(() => {
     picks.appState(AppState.currentState ?? 'unknown');
