@@ -170,6 +170,7 @@
     "changesHere": "Offline gemachte Änderungen",
     "saveAsNew": "Als neue Seite in meinem Bereich speichern",
     "saveAsNewNote": "„<1/>“ kommt ganz oben in deinen eigenen Bereich, mit seinem Text und den Dateien, die dieses Gerät hat.",
+    "saveAsNewUnread": "Es wurde nichts gespeichert: Ein Teil dieser Änderung konnte auf diesem Gerät gerade nicht gelesen werden. Die Änderung ist noch hier. Versuche es gleich noch einmal.",
     "filesMissing": "Diese Dateien sind nicht auf diesem Gerät und werden deshalb weggelassen:"
   },
   "search": {

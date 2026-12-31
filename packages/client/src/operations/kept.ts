@@ -40,6 +40,7 @@ import {
   LISTING,
   OfflineQueue,
   readListed,
+  readOrFail,
   sealQueueAgain,
   type KnownNode,
   type QueueEntry,
@@ -1050,6 +1051,17 @@ export class KeptContent {
   async blob(blobHash: string): Promise<Uint8Array | null> {
     if (!this.#blobs.has(blobHash)) return this.queue.blob(blobHash);
     return this.#readBytes(blobItem(blobHash));
+  }
+
+  /**
+   * A kept attachment's blob, or null if none is kept: one kept that can't be
+   * read for now throws (`QueueReadFailed`), for a caller about to let go of
+   * what keeps it (`saveAsNewPage`, #1884).
+   */
+  async blobOrFail(blobHash: string): Promise<Uint8Array | null> {
+    const name = this.#sealer.name(blobItem(blobHash));
+    const sealed = await readOrFail(this.store.items, name);
+    return sealed && this.#sealer.open(name, sealed);
   }
 
   /**

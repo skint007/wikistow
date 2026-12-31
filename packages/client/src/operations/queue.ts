@@ -1200,6 +1200,28 @@ export async function readListed(
   return sealed;
 }
 
+/**
+ * What `items` holds as `name`, or null if it holds none, for a caller that
+ * lets go of what it doesn't get: one there that can't be read for now, or
+ * not to be told from none, throws (`QueueReadFailed`), as the desktop
+ * app's files read every failure as nothing.
+ */
+export async function readOrFail(
+  items: Pick<KeptItems, 'read' | 'list' | 'listOrFail'>,
+  name: string,
+): Promise<Uint8Array | null> {
+  let there: boolean;
+  try {
+    const sealed = await items.read(name);
+    if (sealed) return sealed;
+    there = (await listOrFail(items)).some((item) => item.name === name);
+  } catch (error) {
+    throw new QueueReadFailed({ cause: error });
+  }
+  if (there) throw new QueueReadFailed({ cause: new Error(`${name} could not be read`) });
+  return null;
+}
+
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
 
@@ -2918,6 +2940,14 @@ export class OfflineQueue {
     return sealed && this.#sealer.open(name, sealed);
   }
 
+  // The same, where one here that can't be read for now throws
+  // (`QueueReadFailed`). One damaged for good is null still.
+  async #blobOrFail(blobHash: string): Promise<Uint8Array | null> {
+    const name = this.#blobName(blobHash);
+    const sealed = await readOrFail(this.#store.queue, name);
+    return sealed && this.#sealer.open(name, sealed);
+  }
+
   /**
    * Delete each entry `gone` names, and the files they name that no other entry does. A file
    * added since its last save, which no entry names yet, stays for the save
@@ -3309,17 +3339,23 @@ export class OfflineQueue {
   /**
    * The files of a page's change this device has, and those it doesn't,
    * such as one never opened here, for saving it as a new page elsewhere.
+   * One here that can't be read for now counts as missing, for a list of
+   * what would be left out, or with `orFail` fails it (`QueueReadFailed`),
+   * for `saveAsNewPage`, which lets go of the only copy (#1884).
    */
   async filesHere(
     ctx: ClientContext,
     entry: QueuedPage,
+    { orFail = false }: { orFail?: boolean } = {},
   ): Promise<{ here: Map<string, Uint8Array>; missing: AttachmentRef[] }> {
     const here = new Map<string, Uint8Array>();
     const missing: AttachmentRef[] = [];
     for (const ref of entry.payload.attachments) {
-      const blob =
-        (await this.blob(ref.blobHash)) ??
-        (await ctx.keptContent?.blob(ref.blobHash).catch(() => null));
+      const blob = orFail
+        ? ((await this.#blobOrFail(ref.blobHash)) ??
+          (await ctx.keptContent?.blobOrFail(ref.blobHash)))
+        : ((await this.blob(ref.blobHash)) ??
+          (await ctx.keptContent?.blob(ref.blobHash).catch(() => null)));
       if (blob) here.set(ref.blobHash, blob);
       else missing.push(ref);
     }
@@ -3331,10 +3367,13 @@ export class OfflineQueue {
    * new page at the top of `spaceId`, the person's home space, with its
    * title, text and the files this device has, sealed again for the new
    * page. Files it doesn't have are left out, and the banner or icon they
-   * showed with them. The change for the page that's gone goes, unless it
-   * was saved into while it was copied. With `version`, only the change as
-   * the person saw it: one saved into since, as by a merge in another tab,
-   * is refused (`stale-head`), and nothing is copied.
+   * showed with them. One it has and can't read for now fails it
+   * (`QueueReadFailed`) before anything is made, and the change waits with
+   * its files, as they may be the only copy (#1884). The change for the
+   * page that's gone goes, unless it was saved into while it was copied.
+   * With `version`, only the change as the person saw it: one saved into
+   * since, as by a merge in another tab, is refused (`stale-head`), and
+   * nothing is copied.
    */
   async saveAsNewPage(
     ctx: ClientContext,
@@ -3347,7 +3386,7 @@ export class OfflineQueue {
     if (version !== undefined && entry.version !== version) {
       throw new ApiError(409, 'stale-head', 'The change was saved into on this device meanwhile');
     }
-    const { here } = await this.filesHere(ctx, entry);
+    const { here } = await this.filesHere(ctx, entry, { orFail: true });
     const pageId = newId(PageId);
     const source = attachmentTarget(ctx, { spaceId: entry.spaceId, pageId: entry.id }, 'draft');
     const target = attachmentTarget(ctx, { spaceId, pageId }, 'draft');

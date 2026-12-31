@@ -95,7 +95,13 @@ async function writerOn(connection: Connection) {
     deleteNode: () => answer('deleteNode', undefined),
   };
   const writer = createPageWriter({ queue, server, isOnline: () => connection !== 'offline' });
-  return { writer, queue, sent, calls: () => asked, kept: { store } };
+  return {
+    writer,
+    queue,
+    sent,
+    calls: () => asked,
+    kept: { store, installationId, content: kept },
+  };
 }
 
 const file = { name: 'a.txt', mediaType: 'text/plain', bytes: new Uint8Array([1, 2, 3]) };
@@ -1554,6 +1560,152 @@ describe('typing from a live session kept here', () => {
     await queue.saveDraft({ ...other, region: null, seen: null, stopped: true });
     expect(await queue.retry({ kind: 'page', id: other.page.pageId })).toBe(true);
     expect(await queue.entry(other.page.pageId)).toMatchObject({ failure: null });
+  });
+});
+
+describe('a change saved as a new page, a file of it not to be read (#1884)', () => {
+  type Items = ReturnType<typeof memoryKeptStore>['items'];
+  // Each way a store answers a file it holds and can't read for now: a throw,
+  // as the browser's, or as missing, as the desktop app's; and a queue that
+  // can't be listed to tell which.
+  const unread = {
+    'fails to be read': (items: Items, name: string) => {
+      const read = items.read.bind(items);
+      items.read = async (at) => {
+        if (at === name) throw new Error('I/O error');
+        return read(at);
+      };
+      return () => void (items.read = read);
+    },
+    'reads as missing, though listed': (items: Items, name: string) => {
+      const read = items.read.bind(items);
+      items.read = async (at) => (at === name ? null : read(at));
+      return () => void (items.read = read);
+    },
+    'reads as missing where nothing can be listed': (items: Items, name: string) => {
+      const read = items.read.bind(items);
+      items.read = async (at) => (at === name ? null : read(at));
+      // As the desktop app's: its `list` answers a folder it can't list as empty.
+      const list = items.list.bind(items);
+      items.list = async () => [];
+      items.listOrFail = async () => {
+        throw new Error('The folder is held');
+      };
+      return () => {
+        items.read = read;
+        items.list = list;
+        delete items.listOrFail;
+      };
+    },
+  };
+
+  /** A change waiting for a page gone, with a file added offline and one this device never had. */
+  async function changeWithFiles() {
+    const { queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const listed = async () => (await kept.store.queue.list()).map((item) => item.name);
+    const before = await listed();
+    const here = await queue.attach(page, file);
+    const name = (await listed()).find((each) => !before.includes(each))!;
+    const never = sealAttachment({
+      target: { installationId: kept.installationId, ...page, audience: 'draft' },
+      ...file,
+      name: 'never.txt',
+    }).ref;
+    const version = await queue.saveDraft({
+      page,
+      basedOn,
+      region: null,
+      payload: { ...payload, attachments: [here, never] },
+      seen: null,
+    });
+    const ctx = {
+      installationId: kept.installationId,
+      keptContent: kept.content,
+    } as unknown as ClientContext;
+    return {
+      queue,
+      page,
+      basedOn,
+      payload,
+      version,
+      ctx,
+      here,
+      never,
+      name,
+      store: kept.store,
+      content: kept.content,
+      listed,
+    };
+  }
+
+  it.each(Object.entries(unread))(
+    'makes no new page of a change whose file %s, and keeps the file',
+    async (_, fail) => {
+      const { queue, page, ctx, here, never, name, store, listed } = await changeWithFiles();
+      const before = await listed();
+      const recover = fail(store.queue, name);
+      await expect(queue.saveAsNewPage(ctx, page.pageId, page.spaceId)).rejects.toBeInstanceOf(
+        QueueReadFailed,
+      );
+      // The lists of what is left out answer as they did.
+      const entry = await queue.entryNow(page.pageId).catch(() => null);
+      if (entry) {
+        expect((await queue.filesHere(ctx, entry)).missing).toEqual([here, never]);
+      }
+      recover();
+      expect(await listed()).toEqual(before);
+      expect(await queue.blob(here.blobHash)).not.toBeNull();
+      // Read again: the new page has it. The one never here is left out.
+      const copy = await queue.saveAsNewPage(ctx, page.pageId, page.spaceId);
+      const made = await queue.entry(copy);
+      if (made?.kind !== 'page') throw new Error('No new page');
+      expect(made.payload.attachments.map((ref) => ref.name)).toEqual([file.name]);
+      expect(await queue.blob(made.payload.attachments[0]!.blobHash)).not.toBeNull();
+      expect(await queue.entry(page.pageId)).toBeNull();
+    },
+  );
+
+  it.each(Object.entries(unread))(
+    'makes no new page where a file only the kept pages hold %s',
+    async (_, fail) => {
+      const made = await changeWithFiles();
+      const { queue, page, ctx, basedOn, payload, version, content, store } = made;
+      // One of the page's own, opened here before the page went.
+      const { ref, blob } = sealAttachment({
+        target: { installationId: ctx.installationId, ...page, audience: 'draft' },
+        ...file,
+        name: 'opened.txt',
+      });
+      const listed = async () => (await store.items.list()).map((item) => item.name);
+      const before = await listed();
+      await content.keepBlob(ref.blobHash, blob);
+      const name = (await listed()).find((each) => !before.includes(each))!;
+      await queue.saveDraft({
+        page,
+        basedOn,
+        region: null,
+        payload: { ...payload, attachments: [ref] },
+        seen: version,
+      });
+      const recover = fail(store.items, name);
+      await expect(queue.saveAsNewPage(ctx, page.pageId, page.spaceId)).rejects.toBeInstanceOf(
+        QueueReadFailed,
+      );
+      expect(await queue.entries()).toHaveLength(1);
+      recover();
+      const copy = await queue.saveAsNewPage(ctx, page.pageId, page.spaceId);
+      expect(await queue.entry(copy)).toMatchObject({
+        payload: { attachments: [{ name: 'opened.txt' }] },
+      });
+    },
+  );
+
+  it('leaves out a file damaged for good, as it can never be read', async () => {
+    const { queue, page, ctx, name, store } = await changeWithFiles();
+    await store.queue.write(name, new Uint8Array([1, 2, 3]));
+    const copy = await queue.saveAsNewPage(ctx, page.pageId, page.spaceId);
+    expect(await queue.entry(copy)).toMatchObject({ payload: { attachments: [] } });
   });
 });
 
