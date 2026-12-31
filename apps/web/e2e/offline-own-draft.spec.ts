@@ -22,6 +22,8 @@ async function keptNotes(page: Page, text: string) {
   await page.reload();
   await expectSource(page, text);
   await expect(page.locator('html')).toHaveAttribute('data-keeping', 'done', { timeout: 30_000 });
+  // The service worker has kept the app, so it loads offline too.
+  await page.evaluate(() => navigator.serviceWorker.ready);
 }
 
 async function awayAndBack(page: Page) {
@@ -157,5 +159,48 @@ for (const sent of ['refused', 'not answered', 'taken, its answer lost'] as cons
     await awayAndBack(page);
     await expectSource(page, 'One. Two. Mine.');
     await expect(conflict(page)).toBeVisible();
+    // Loaded again, still offline, with nothing in memory (#1868).
+    await page.reload();
+    await expectSource(page, 'One. Two. Mine.');
+    await expect(conflict(page)).toBeVisible();
   });
 }
+
+/**
+ * Loading the app again offline before the device's keeper followed the last
+ * save (#1868): only a browser loads the app from its service worker, with
+ * nothing in memory. What lets go of that save is tested in the server's
+ * `landed-drafts.integration.test.ts`.
+ */
+test('loaded again offline, a draft shows its last save, and goes on from it', async ({
+  page,
+  context,
+  freshPage,
+  admin,
+}) => {
+  test.setTimeout(120_000);
+  const { email } = await memberWithVault(page, admin);
+  await keptNotes(page, 'One.');
+  await holdKeeper(page);
+  for (const text of ['One. Two.', 'One. Two. Three.']) {
+    await fillSource(page, text);
+    await waitForSave(page);
+  }
+  await context.setOffline(true);
+  await page.reload();
+  await expectSource(page, 'One. Two. Three.');
+  await typeOffline(page, 'One. Two. Three. Four.');
+  await awayAndBack(page);
+  await expectSource(page, 'One. Two. Three. Four.');
+  // Loaded again with the change waiting too.
+  await page.reload();
+  await expectSource(page, 'One. Two. Three. Four.');
+  await typeOffline(page, 'One. Two. Three. Four. Five.');
+  await expect(conflict(page)).toBeHidden();
+
+  await backOnline(page);
+  await waitForSave(page);
+  await expect(conflict(page)).toBeHidden();
+  const other = await sameAccountElsewhere(freshPage, email, page.url());
+  await expectSource(other, 'One. Two. Three. Four. Five.', { timeout: 30_000 });
+});

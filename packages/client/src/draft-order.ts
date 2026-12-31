@@ -16,6 +16,8 @@ type PageDrafts = {
   named: Set<RevisionId>;
 };
 
+type HeadNamed = (pageId: PageId, head: RevisionId, options: { listed: boolean }) => void;
+
 /**
  * Which drafts of a page are older than one this session saved (#1844), in
  * memory only: offline, the page's head comes from what the device keeps,
@@ -31,25 +33,48 @@ type PageDrafts = {
  */
 export class DraftOrder {
   readonly #pages = new Map<PageId, PageDrafts>();
+  readonly #heard: HeadNamed;
+
+  /** `heard` is told of each draft head the server names, but one this session just saved. */
+  constructor(heard: HeadNamed = () => {}) {
+    this.#heard = heard;
+  }
 
   /**
    * Whether `head` is a draft that `base`, saved by this session, goes on
    * from through its own saves alone, with no head heard of that may be newer.
    */
   isOlder(pageId: PageId, head: RevisionId, base: RevisionId): boolean {
+    return head !== base && this.#newestChain(pageId, base)?.has(head) === true;
+  }
+
+  /** Whether no head was named that may be newer than `revisionId`, a draft this session saved. */
+  isNewest(pageId: PageId, revisionId: RevisionId): boolean {
+    return this.#newestChain(pageId, revisionId) !== null;
+  }
+
+  // `base` and each draft it goes on from through this session's own saves,
+  // or null if a head was named that isn't one of them, and so may be newer.
+  #newestChain(pageId: PageId, base: RevisionId): ReadonlySet<RevisionId> | null {
     const page = this.#pages.get(pageId);
-    if (!page || head === base) return false;
+    if (!page) return null;
     const chain = new Set([base]);
     for (let at = page.savedOn.get(base); at && !chain.has(at); at = page.savedOn.get(at)) {
       chain.add(at);
     }
-    return chain.has(head) && [...page.named].every((named) => chain.has(named));
+    return [...page.named].every((named) => chain.has(named)) ? chain : null;
   }
 
-  /** The server named `head` as the page's draft head. */
-  named(pageId: PageId, head: RevisionId | null | undefined): void {
+  /** The server named `head` as the page's draft head; with `listed`, one of many in an answer. */
+  named(
+    pageId: PageId,
+    head: RevisionId | null | undefined,
+    { listed = false }: { listed?: boolean } = {},
+  ): void {
+    if (!head) return;
     // Before this session sends a draft, whatever is named is older than the draft it sends.
-    if (head) this.#pages.get(pageId)?.named.add(head);
+    this.#pages.get(pageId)?.named.add(head);
+    this.#heard(pageId, head, { listed });
   }
 
   /**
@@ -68,13 +93,17 @@ export class DraftOrder {
       if (taken && basedOn) {
         page.savedOn.set(revisionId, basedOn);
         for (const older of before) page.named.delete(older);
-      }
+      } else this.#heard(pageId, revisionId, { listed: false });
       page.named.add(revisionId);
     };
   }
 
-  /** `api`, noting here each draft it saves and each draft head its answers name. */
-  following(api: ApiClient): ApiClient {
+  /**
+   * `api`, noting here each draft it saves and each draft head its answers
+   * name. `others`: it saves as someone else, as the app's agent does, so
+   * this session never has the draft as its own last save (#1868).
+   */
+  following(api: ApiClient, { others = false }: { others?: boolean } = {}): ApiClient {
     const call = async (...args: Parameters<ApiClient['call']>) => {
       const [route, input, options] = args as [unknown, unknown, CallOptions | undefined];
       const pageId = (input as { params?: { pageId?: PageId } } | undefined)?.params?.pageId;
@@ -97,7 +126,8 @@ export class DraftOrder {
         throw error;
       }
       if (answered) {
-        const { replayed } = answer as AnswerOf<typeof pageRoutes.saveDraft>;
+        const { replayed, revisionId } = answer as AnswerOf<typeof pageRoutes.saveDraft>;
+        if (others && pageId) this.#heard(pageId, revisionId, { listed: false });
         // Under a key of its own, an earlier request's answer comes back as it was.
         answered(!replayed && options?.idempotencyKey === undefined);
       } else if (route === pageRoutes.getPage) {
@@ -108,10 +138,10 @@ export class DraftOrder {
         if (pageId) this.named(pageId, draftHead);
       } else if (route === structureRoutes.tree) {
         const { pages } = answer as AnswerOf<typeof structureRoutes.tree>;
-        for (const page of pages) this.named(page.id, page.draftHead);
+        for (const page of pages) this.named(page.id, page.draftHead, { listed: true });
       } else if (route === importRoutes.batch) {
         const { pages } = answer as AnswerOf<typeof importRoutes.batch>;
-        for (const page of pages) this.named(page.pageId, page.draftHead);
+        for (const page of pages) this.named(page.pageId, page.draftHead, { listed: true });
       }
       return answer;
     };

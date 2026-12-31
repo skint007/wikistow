@@ -228,6 +228,7 @@ async function sessionFrom(
       () => false,
     ));
   const keptContent = content && resealed ? await KeptContent.open(content, who) : undefined;
+  if (unseen) await keptContent?.forgetLanded();
   const heldChanges =
     content && !resealed
       ? new HeldChanges(
@@ -242,7 +243,8 @@ async function sessionFrom(
     await keptUnlock(content)
       .keepInstallationId(installationId)
       .catch(() => {});
-  const draftOrder = new DraftOrder();
+  // What this device kept as its last save goes once another head is named (#1868).
+  const draftOrder = new DraftOrder((...named) => keptContent?.headNamed(...named));
   return {
     api: draftOrder.following(api),
     draftOrder,
@@ -307,7 +309,8 @@ export async function openKeptSession(
     trust.goByOwn([vault.identity.public.id, ...agents]);
   }
   const keptContent = await KeptContent.open(content, { identity: vault.identity, installationId });
-  const draftOrder = new DraftOrder();
+  // What this device kept as its last save goes once another head is named (#1868).
+  const draftOrder = new DraftOrder((...named) => keptContent?.headNamed(...named));
   return {
     api: draftOrder.following(api),
     draftOrder,
@@ -375,7 +378,10 @@ export async function confirmSession(
   }
   if (served.version !== unconfirmed.vaultVersion) return 'passphrase-changed';
   const unseen = ctx.kept && unseenRestore(restore, ctx.kept.restoredAt);
-  if (unseen) ctx.kept?.startOver(unseen.restoredAt);
+  if (unseen) {
+    ctx.kept?.startOver(unseen.restoredAt);
+    await ctx.keptContent?.forgetLanded();
+  }
   const owner = { api: ctx.api, installationId, identity: ctx.identity };
   const before = ctx.contacts.book.mark;
   const book = await readContacts(owner, unseen ? null : before);
