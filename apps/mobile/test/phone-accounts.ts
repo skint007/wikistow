@@ -245,6 +245,12 @@ export function updated() {
   made.secure.set('wikistow.look', '{"language":{"choice":"nb"},"theme":"slate"}');
   const { parts } = made.files(FIRST);
   parts.meta.files.set('account', bytes(JSON.stringify({ id: PAT.id, name: 'Pat', server: HOME })));
+  // The last answer its server gave this session, for opening offline.
+  parts.unlock.files.set('me', bytes(JSON.stringify(meOf(PAT))));
+  parts.unlock.files.set(
+    'me-session',
+    bytes(JSON.stringify({ session: `${HOME} ${pats.cookie}`, me: meOf(PAT) })),
+  );
   parts.items.files.set('page', bytes('sealed for Pat'));
   parts.queue.files.set('eAAAA', bytes('a change of Pat’s'));
   return { ...made, pats };

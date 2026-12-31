@@ -230,9 +230,17 @@ export function AccountScreen({
         if (keeps === 'kept') {
           await kept.keepMe(found.me, session, since);
           await about.write(aboutOf(session.server, found.account));
-        } else if (keeps === 'other' && !over.current && mine === asked.current) {
-          // Another's: this session goes to stores of its own, and nothing here opens with it.
-          await moved().catch(() => {});
+        } else if (keeps === 'other') {
+          // Another's: this session goes to stores of its own, and nothing
+          // here opens with it, nor takes its language or palette.
+          if (over.current || mine !== asked.current) return true;
+          const left = await moved().then(
+            () => true,
+            () => false,
+          );
+          if (!left && !over.current && mine === asked.current)
+            setWho({ state: 'notReady', account: found.account });
+          return true;
         }
         if (over.current || mine !== asked.current || keeps === 'signedOut') return true;
         setWho(keeps === 'kept' ? found : { state: 'notReady', account: found.account });

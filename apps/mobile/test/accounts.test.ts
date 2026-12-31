@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { NotPlaced } from '../src/accounts.ts';
+import { meaningWanted, NotPlaced } from '../src/accounts.ts';
 import { accountKey, FIRST, KEYS } from '../src/fresh-install.ts';
 import { bytes, HOME, PAT, phone, SAM, updated, WORK } from './phone-accounts.ts';
 
@@ -95,6 +95,67 @@ describe('a second account', () => {
     expect(held.secure).toEqual(before);
   });
 
+  it('waits while one that may be the same account can’t be read, for its changes not to be stranded', async () => {
+    const held = updated();
+    held.end(held.pats);
+    const first = held.start();
+    const pat = await first.accounts.open(FIRST);
+    if (pat) await first.accounts.leave(pat, true);
+    held.state.unreadable = (name) => name === `${FIRST}/meta/account`;
+    const { accounts, list } = held.start();
+    await expect(accounts.place(held.session(HOME, PAT, 'later'))).rejects.toThrow('can’t be read');
+    expect(await list.slots()).toEqual([FIRST]);
+    held.state.unreadable = () => false;
+    const placed = await accounts.place(held.session(HOME, PAT, 'again'));
+    expect(placed.stores.slot).toBe(FIRST);
+    expect(await placed.stores.kept.changesNotSent()).toBe(1);
+  });
+
+  it('can be added while one signed in on another server can’t be read', async () => {
+    const held = updated();
+    held.state.unreadable = (name) => name === `${FIRST}/meta/account`;
+    const placed = await held.start().accounts.place(held.session(WORK, SAM));
+    expect(placed.stores.slot).not.toBe(FIRST);
+  });
+
+  it('is one, however many times at once it signs in', async () => {
+    const held = updated();
+    const { accounts, list } = held.start();
+    const session = held.session(WORK, SAM, 'sam');
+    const placed = await Promise.all([
+      accounts.place({ ...session }),
+      accounts.place({ ...session }),
+    ]);
+    expect(placed[0]?.stores.slot).toBe(placed[1]?.stores.slot);
+    expect(await list.slots()).toHaveLength(2);
+    expect(held.ended).toEqual([]);
+  });
+
+  it('is listed again where only its folder named it, for a fresh install to find', async () => {
+    const held = updated();
+    const sam = await held.start().accounts.place(held.session(WORK, SAM, 'sam'));
+    const { slot } = sam.stores;
+    // As a phone restored from a backup: its files came back, and the list didn't.
+    held.secure.delete(KEYS.accounts);
+    held.secure.delete(accountKey(slot, 'session'));
+    const again = await held.start().accounts.place(held.session(WORK, SAM, 'again'));
+    expect(again.stores.slot).toBe(slot);
+    expect(JSON.parse(held.secure.get(KEYS.accounts) ?? '[]')).toContain(slot);
+  });
+
+  it('is listed though its sign-in came as it was being signed out of', async () => {
+    const held = updated();
+    const { accounts } = held.start();
+    const sam = await accounts.place(held.session(WORK, SAM, 'sam'));
+    const [, again] = await Promise.all([
+      accounts.leave(sam, false),
+      accounts.place(held.session(WORK, SAM, 'again')),
+    ]);
+    const { slot } = again.stores;
+    expect(JSON.parse(held.secure.get(KEYS.accounts) ?? '[]')).toContain(slot);
+    expect((await held.start().accounts.open(slot))?.session).toEqual(again.session);
+  });
+
   it('isn’t one the phone has, before its server first said whose it is', async () => {
     // Signed in, and closed before the first answer: nothing names it.
     const held = phone();
@@ -181,6 +242,34 @@ describe('signing out', () => {
     await turns.keep(held.sam.session, next, { ...held.sam.session });
     expect(held.keeps(FIRST)).toEqual(before);
     expect(JSON.parse(held.secure.get(accountKey(slot, 'session')) ?? '')).toEqual(next);
+  });
+
+  it('keeps no session given late for one opened before, once signed out', async () => {
+    const held = await two();
+    const { slot, turns } = held.sam.stores;
+    // Opened again since, as after switching away and back: another object for the same session.
+    const again = await held.accounts.open(slot);
+    if (!again) throw new Error('Sam isn’t signed in');
+    await held.accounts.leave(again, false);
+    const late = held.session(WORK, SAM, 'late');
+    expect(turns.keep(held.sam.session, late, { ...held.sam.session })).toBe('left');
+    expect(held.secure.has(accountKey(slot, 'session'))).toBe(false);
+    expect(held.ended).toContain(late.cookie);
+  });
+
+  it('keeps an account listed until its key behind the check is surely gone', async () => {
+    const held = await two();
+    const { slot, keys } = held.sam.stores;
+    const clear = keys.key.clear;
+    keys.key.clear = async () => {
+      throw new Error('Keychain busy');
+    };
+    await held.accounts.leave(held.sam, false);
+    expect(await held.list.slots()).toContain(slot);
+    keys.key.clear = clear;
+    await held.accounts.open(slot);
+    expect(await held.list.slots()).toEqual([FIRST]);
+    expect(held.keeps(slot)).toEqual(NOTHING);
   });
 
   it('ends what the account’s own work keeps after it, and no other’s', async () => {
@@ -301,5 +390,57 @@ describe('a session kept with another account’s stores', () => {
     // Pat's is signed out, and the app opens on Sam's.
     expect((await held.start().accounts.start())?.stores.slot).toBe(moved.stores.slot);
     expect(held.secure.has('wikistow.session')).toBe(false);
+  });
+});
+
+describe('signing out with a session kept with another account’s stores', () => {
+  /** Pat's pages and changes from before, and Sam signed in as the app was updated. */
+  function crossed() {
+    const held = updated();
+    held.secure.set('wikistow.session', JSON.stringify(held.session(HOME, SAM, 'sam')));
+    const { parts } = held.files(FIRST);
+    return { ...held, pats: () => [...parts.queue.files.keys(), ...parts.items.files.keys()] };
+  }
+
+  it('ends that session alone, however far it gets', async () => {
+    for (let after = 0; ; after += 1) {
+      const held = crossed();
+      const { accounts } = held.start();
+      const open = await accounts.start();
+      if (!open) throw new Error('Nobody is signed in');
+      // Before its server said whose it is, as with no answer yet.
+      held.state.left = after;
+      await accounts.leave(open, false);
+      const done = held.state.left > 0;
+      held.state.left = Infinity;
+      expect(held.pats(), `closed after ${after}`).toEqual(['eAAAA', 'page']);
+      const next = await held.start().accounts.start();
+      if (after > 0) expect(next, `closed after ${after}`).toBeNull();
+      expect(held.pats(), `then started, after ${after}`).toEqual(['eAAAA', 'page']);
+      if (done) break;
+    }
+  });
+
+  it('deletes what is the account’s own, known by the last answer kept, with no answer now', async () => {
+    const held = updated();
+    held.state.offline = true;
+    const { accounts } = held.start();
+    const open = await accounts.start();
+    if (open) await accounts.leave(open, false);
+    expect(held.keeps(FIRST)).toEqual({ note: null, secure: {}, files: {} });
+  });
+});
+
+describe('search by meaning’s model', () => {
+  it('is wanted while an account has the search on, but for the one signed out of', async () => {
+    const held = updated();
+    const { accounts, list, stores } = held.start();
+    const sam = await accounts.place(held.session(WORK, SAM));
+    const all = async () => (await list.slots()).map(stores);
+    expect(await meaningWanted(await all())).toBe(false);
+    await sam.stores.text.meaning.write('1');
+    expect(await meaningWanted(await all())).toBe(true);
+    expect(await meaningWanted(await all(), FIRST)).toBe(true);
+    expect(await meaningWanted(await all(), sam.stores.slot)).toBe(false);
   });
 });

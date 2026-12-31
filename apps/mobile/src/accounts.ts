@@ -134,12 +134,14 @@ export class AccountList {
     return [...new Set([...slotsIn(text), ...folders.filter(isSlot)])];
   }
 
-  /** Lists `slot`. Throws if the list couldn't be read, or written: nothing may be kept in it then. */
+  /** Lists `slot`, with every other a folder names. Throws if the list couldn't be read, or written: nothing may be kept in it then. */
   add(slot: Slot): Promise<void> {
     return this.#inTurn(async () => {
-      const listed = slotsIn(await this.#list.read());
+      const text = await this.#list.read();
+      const listed = slotsIn(text);
       const folders = (await this.#folders().catch(() => [])).filter(isSlot);
-      await this.#list.write(JSON.stringify([...new Set([...listed, ...folders, slot])]));
+      const all = [...new Set([...listed, ...folders, slot])];
+      if (text === null || all.length > listed.length) await this.#list.write(JSON.stringify(all));
     });
   }
 
@@ -221,6 +223,8 @@ export interface AccountsTools {
 /** The accounts on this phone, and signing in to, opening and signing out of each. */
 export class PhoneAccounts {
   readonly #tools: AccountsTools;
+  /** Sessions are placed one at a time, so two of one account find one slot. */
+  #placing: Promise<unknown> = Promise.resolve();
 
   constructor(tools: AccountsTools) {
     this.#tools = tools;
@@ -269,6 +273,8 @@ export class PhoneAccounts {
     try {
       if (!(await this.#empty(stores))) return;
       if (await stores.text.remembered.read()) await this.#tools.forgetKey(stores.keys);
+      // Listed until the key behind the check is surely gone: nothing else could find it.
+      await stores.keys.key.clear();
       await this.#forgetSettings(stores);
       await stores.removeFolder();
       await this.#tools.list.remove(stores.slot);
@@ -293,8 +299,12 @@ export class PhoneAccounts {
         this.#tools.sha256,
         this.#leaving(stores),
       );
-      if (!session) await this.#dropEmpty(stores);
-      return session && { stores, session };
+      if (!session) {
+        await this.#dropEmpty(stores);
+        return null;
+      }
+      stores.turns.opened(session);
+      return { stores, session };
     });
   }
 
@@ -321,20 +331,36 @@ export class PhoneAccounts {
   /**
    * The slot of the account `id` on `server`, or null for one not on this
    * phone. What it keeps says whose it is, or else the phone's note of it.
+   * Throws where one that may be it can't be read for now: a second slot
+   * would strand what the first has not sent.
    */
   async #find(server: string, id: string): Promise<Slot | null> {
+    let unread: unknown = null;
     const unnamed: AccountStores[] = [];
     for (const slot of await this.#tools.list.slots()) {
       const stores = this.#tools.stores(slot);
-      const whose = (await stores.kept.whose()) ?? (await stores.about.read().catch(() => null));
+      let failed: unknown = null;
+      const orFailed = <T>(reading: Promise<T>): Promise<T | null> =>
+        reading.catch((error: unknown) => {
+          failed = error;
+          return null;
+        });
+      const whose =
+        (await orFailed(stores.kept.whoseNow())) ?? (await orFailed(stores.about.read()));
       if (whose?.id === id && whose.server === server) return slot;
-      if (!whose) unnamed.push(stores);
+      if (whose) continue;
+      const session = await orFailed(keptSession(stores.text.session));
+      // One signed in on another server is another account, whatever else can't be read.
+      if (session && session.server !== server) continue;
+      if (failed) unread ??= failed;
+      else unnamed.push(stores);
     }
+    if (unread) throw new Error('An account on this phone can’t be read', { cause: unread });
     // One signed in whose server hasn't said yet who it is, as before its
     // first answer. Not one that keeps what nobody can say whose it is.
     for (const { slot, text, kept } of unnamed) {
-      const session = await keptSession(text.session).catch(() => null);
-      if (session?.server !== server || !(await kept.nothing().catch(() => false))) continue;
+      const session = await keptSession(text.session);
+      if (!session || !(await kept.nothing())) continue;
       const found = await whoAmI(session, this.#tools.send, this.#tools.waitMs);
       if (found.state === 'signed-in' && found.account.id === id) return slot;
     }
@@ -350,7 +376,16 @@ export class PhoneAccounts {
    * open, whose requests go with the session it has. No other account's
    * stores are written to, however this ends.
    */
-  async place(
+  place(
+    session: Session,
+    live?: { slot: Slot; take: (next: Session) => Promise<void> },
+  ): Promise<OpenAccount> {
+    const placed = this.#placing.then(() => this.#place(session, live));
+    this.#placing = placed.catch(() => {});
+    return placed;
+  }
+
+  async #place(
     session: Session,
     live?: { slot: Slot; take: (next: Session) => Promise<void> },
   ): Promise<OpenAccount> {
@@ -363,11 +398,12 @@ export class PhoneAccounts {
       await live.take(session);
       return { stores: this.#tools.stores(here), session };
     }
-    const slot = here ?? this.#tools.newSlot();
-    if (here === null) await this.#tools.list.add(slot);
-    const stores = this.#tools.stores(slot);
+    const stores = this.#tools.stores(here ?? this.#tools.newSlot());
     return stores.turns.run(async () => {
       try {
+        // Listed first, in the slot's own turn: one found by its folder, or
+        // left meanwhile, may not be.
+        await this.#tools.list.add(stores.slot);
         // What an earlier sign-out of it left undone, before a new session is
         // kept: the key it remembered too, as the passphrase is asked for again.
         if (noted(stores.note)) await this.#tools.forgetKey(stores.keys).catch(() => {});
@@ -376,6 +412,7 @@ export class PhoneAccounts {
         stores.about.reopen();
         const before = await keptSession(stores.text.session).catch(() => null);
         await keepSession(stores.text.session, session);
+        stores.turns.opened(session);
         const since = stores.kept.signOuts();
         // Asked again as the account opens, which says so if this fails.
         if ((await stores.kept.keptFor(account, session, since)) === 'kept')
@@ -411,15 +448,27 @@ export class PhoneAccounts {
     return this.#tools.list.use(stores.slot);
   }
 
+  /**
+   * Whether `open`'s stores are surely its session's account's: any slot but
+   * `FIRST` only ever had one account, and that one says so itself.
+   */
+  #surelyOwn({ stores, session }: OpenAccount): boolean {
+    return stores.slot !== FIRST || stores.kept.known(session);
+  }
+
   /** Notes at once that a sign-out of `open` was begun, before anything waits (`noteSigningOut`). */
-  noteLeaving({ stores, session }: OpenAccount, byServer: boolean): void {
-    noteSigningOut(stores.note, session, this.#tools.sha256, byServer);
+  noteLeaving(open: OpenAccount, byServer: boolean): void {
+    const { stores, session } = open;
+    // As the server's, which deletes no pages, until they are known to be this account's.
+    noteSigningOut(stores.note, session, this.#tools.sha256, byServer || !this.#surelyOwn(open));
   }
 
   /**
    * Signs the phone out of `open`, and of nothing else: by the person, all
    * the account keeps here goes, and it with it; ended by the server
    * (`byServer`), it stays, signed out, with its pages, changes and settings.
+   * So does what is kept where the session sits with another account's
+   * stores (`moved`), or nobody can tell: only the session goes.
    */
   async leave(open: OpenAccount, byServer: boolean): Promise<void> {
     const { stores, session } = open;
@@ -427,9 +476,11 @@ export class PhoneAccounts {
     // From here on no new cookie for it is kept, and its clearing waits for
     // one being kept now, which it then clears.
     await stores.turns.leave(session, async () => {
+      const own = this.#surelyOwn(open) || (await stores.kept.holds(session).catch(() => false));
+      const asServer = byServer || !own;
       const others = await this.#others(stores.slot);
       await this.#tools
-        .forgetOutside(stores.slot, { byServer, last: others === 0 })
+        .forgetOutside(stores.slot, { byServer: asServer, last: others === 0 })
         .catch(() => {});
       await endSession(
         stores.text.session,
@@ -437,9 +488,9 @@ export class PhoneAccounts {
         session,
         this.#tools.sha256,
         this.#leaving(stores),
-        byServer,
+        asServer,
       );
-      if (!byServer) await this.#dropEmpty(stores);
+      if (!asServer) await this.#dropEmpty(stores);
     });
   }
 
@@ -465,6 +516,20 @@ function noted(note: PlainNote): boolean {
   } catch {
     return true;
   }
+}
+
+/**
+ * Whether an account on the phone, but for `without`, has search by meaning
+ * on: its model is one copy for them all. Throws where a choice can't be read.
+ */
+export async function meaningWanted(
+  accounts: readonly Pick<AccountStores, 'slot' | 'text'>[],
+  without: Slot | null = null,
+): Promise<boolean> {
+  for (const { slot, text } of accounts) {
+    if (slot !== without && (await text.meaning.read()) === '1') return true;
+  }
+  return false;
 }
 
 /** What the phone notes of `account`, as its server answered for it. */

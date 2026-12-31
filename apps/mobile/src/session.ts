@@ -337,7 +337,10 @@ export async function finishLeftOver(
  */
 export function storeTurns(secret: SecretText, tellServer: (session: Session) => void) {
   let turn: Promise<unknown> = Promise.resolve();
-  const left = new WeakSet<Session>();
+  // How many sign-outs began here, and how many had as each session opened:
+  // one from before the last is left, whichever screen of the account it was.
+  let leaves = 0;
+  const openedAt = new WeakMap<Session, number>();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
     const next = turn.then(run, run);
     turn = next.catch(() => {});
@@ -353,7 +356,7 @@ export function storeTurns(secret: SecretText, tellServer: (session: Session) =>
       // Decided as it comes, before anything takes the new cookie: one that
       // came before the sign-out began is kept, and the sign-out's clearing,
       // in turn after it, clears it. One after is never taken at all.
-      if (left.has(session)) {
+      if ((openedAt.get(session) ?? 0) !== leaves) {
         tellServer(next);
         return 'left';
       }
@@ -368,9 +371,12 @@ export function storeTurns(secret: SecretText, tellServer: (session: Session) =>
     },
     /** Leave `session`: from now on no new cookie for it is kept, and `clear` runs in turn. */
     leave: <T>(session: Session, clear: () => Promise<T>): Promise<T> => {
-      left.add(session);
+      leaves += 1;
+      openedAt.set(session, leaves - 1);
       return inTurn(clear);
     },
+    /** `session` opens now: a new cookie for it is kept until the account is next left. */
+    opened: (session: Session): void => void openedAt.set(session, leaves),
     /** `work` with the store to itself, as opening the account, or signing in to it again. */
     run: inTurn,
   };

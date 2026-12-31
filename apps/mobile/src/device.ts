@@ -40,7 +40,13 @@ import {
   type SecretText,
   type Session,
 } from './session';
-import { AccountList, aboutNote, PhoneAccounts, type AccountStores } from './accounts';
+import {
+  AccountList,
+  aboutNote,
+  meaningWanted,
+  PhoneAccounts,
+  type AccountStores,
+} from './accounts';
 import { endUnused, type SignInTools } from './sign-in';
 import { signOutSession } from '@wikistow/client/app-sign-in';
 import { OwedDeclines } from './declined';
@@ -1162,9 +1168,7 @@ function storesOf(slot: Slot): AccountStores {
  */
 async function letModelGo(without: Slot | null = null): Promise<void> {
   try {
-    for (const slot of await accountList.slots()) {
-      if (slot !== without && (await storesOf(slot).text.meaning.read()) === '1') return;
-    }
+    if (await meaningWanted((await accountList.slots()).map(storesOf), without)) return;
   } catch {
     return;
   }

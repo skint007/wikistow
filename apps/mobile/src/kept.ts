@@ -180,6 +180,8 @@ export function phoneKept(
   // under way can't land over a newer one.
   const marksTurn = inTurn();
   let signOuts = 0;
+  // The sessions found to be this store's account's, while the app runs (`holds`).
+  const ours = new WeakSet<object>();
   // Writes under way, which a delete waits for: one that began before a
   // sign-out must not land after its delete.
   const writing = new Set<Promise<unknown>>();
@@ -312,6 +314,20 @@ export function phoneKept(
     signOuts: () => signOuts,
     /** Whose what's kept is, or null for nothing kept, or a record that doesn't read. */
     whose: () => whose().catch(() => null),
+    /** As `whose`, but a record that can't be read for now throws. */
+    whoseNow,
+    /** Whether `session` was found to be this account's since the app started. */
+    known: (session: object): boolean => ours.has(session),
+    /**
+     * Whether `session` is this account's, as far as anything here says:
+     * found so since the app started, or by the last answer kept; or nothing
+     * is kept that could be another's.
+     */
+    holds: async (session: { server: string; cookie: string }): Promise<boolean> => {
+      if (ours.has(session)) return true;
+      const to = await readJsonNow(folders.unlock, ME_SESSION, MeSession);
+      return to?.session === tagOf(session) || (await nothing());
+    },
     /** Whether nothing at all is kept. Throws where nobody can tell for now. */
     nothing,
     /**
@@ -345,7 +361,10 @@ export function phoneKept(
         await note();
         return 'kept' as const;
       }).then(
-        (done) => done ?? 'signedOut',
+        (done) => {
+          if (done === 'kept') ours.add(session);
+          return done ?? 'signedOut';
+        },
         () => 'failed' as const,
       ),
     /**
@@ -380,12 +399,14 @@ export function phoneKept(
         whose(),
         readJson(folders.unlock, ME_SESSION, MeSession),
       ]);
-      const ours =
+      const mine =
         kept &&
         to?.session === tagOf(session) &&
         kept.server === session.server &&
         to.me.account.id === kept.id;
-      return ours ? to.me : null;
+      if (!mine) return null;
+      ours.add(session);
+      return to.me;
     },
     /**
      * The server says there is no session: a start with no answer goes no
