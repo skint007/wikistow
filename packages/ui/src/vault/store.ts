@@ -27,6 +27,8 @@ const listeners = new Set<() => void>();
 const blobUrls = new Map<string, Blob>();
 // Each with whether it holds anything unsaved now, where it can tell.
 const lockGuards = new Map<LockGuard, () => boolean>();
+// Those of them that let what they hold go without a word.
+const silentGuards = new Set<LockGuard>();
 let queryClient: QueryClient | null = null;
 // Counts locks, so work started before one can tell it happened.
 let epoch = 0;
@@ -247,14 +249,23 @@ export const vaultStore = {
   /**
    * Run `guard` before each requested lock until the returned function is
    * called. `unsaved` says whether a lock that asks nobody would lose
-   * something of its page now.
+   * something of its page now, and `silent` that even a requested one
+   * does, without saving or asking, as an unsent comment.
    */
-  guardLock(guard: LockGuard, unsaved: () => boolean = () => false): () => void {
+  guardLock(
+    guard: LockGuard,
+    unsaved: () => boolean = () => false,
+    { silent = false }: { silent?: boolean } = {},
+  ): () => void {
     lockGuards.set(guard, unsaved);
+    if (silent) silentGuards.add(guard);
     return () => {
       lockGuards.delete(guard);
+      silentGuards.delete(guard);
     };
   },
+  /** Whether a requested lock would lose something now that no question of its asks about. */
+  dropsSilently: () => [...silentGuards].some((guard) => lockGuards.get(guard)?.()),
   /** Whether `lock` would lose something typed or changed here. */
   unsaved: () => [...lockGuards.values()].some((unsaved) => unsaved()),
   /**

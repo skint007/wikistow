@@ -175,12 +175,13 @@ export const leftToFinish = (): Promise<boolean> => inTime(quiet()).catch(() => 
 /**
  * Whether leaving these pages now would lose something a lock's questions
  * don't ask about: an unsent comment, or a conversation with an assistant.
- * A plugin workshop's is kept with its draft first.
+ * A plugin workshop's is kept with its draft first. Not what an editor
+ * holds, which it saves, or asks about itself.
  */
 export async function lostByLeaving(): Promise<boolean> {
   const { chat } = chatStore.get();
   if (chat && 'workshop' in chat) await inTime(chat.keepNow()).catch(() => false);
-  return vaultStore.unsaved() || chatLost() !== null;
+  return vaultStore.dropsSilently() || chatLost() !== null;
 }
 
 /** Whether `quiet` has nothing to wait for now. */

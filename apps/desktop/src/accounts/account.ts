@@ -42,6 +42,8 @@ export type About = z.infer<typeof About>;
 export const Config = z.object({
   server: z.string().nullable(),
   account: About.optional(),
+  /** Its server said its session is over. Dropped by the next sign-in, an older app's too. */
+  refused: z.literal(true).optional(),
   /** When it was added here, which the list of accounts goes by. */
   since: z.number().optional(),
   left: z.literal(true).optional(),
@@ -133,7 +135,12 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
   const saveConfig = (): Promise<void> =>
     written(async () => {
       if (!gone)
-        await config.write({ server, ...(about && { account: about }), ...(since && { since }) });
+        await config.write({
+          server,
+          ...(about && { account: about }),
+          ...(since && { since }),
+          ...(refused && { refused }),
+        });
     });
 
   /** Drop the remembered vault key, overwriting the copy held here. */
@@ -200,7 +207,9 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
     hasSession: () => hasSession(cookie) && !refused,
     /** The server's word on the session held: it knows it, or doesn't. */
     answered(known: boolean) {
+      if (refused === !known || gone) return;
       refused = !known;
+      void saveConfig().catch(() => {});
     },
     checked: () => checked,
     gone: () => gone,
@@ -223,6 +232,7 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
       const read = await orUnread(config.look());
       about = read?.value?.account ?? null;
       since = read?.value?.since ?? 0;
+      refused = read?.value?.refused === true;
       if (read?.value?.left) return 'left';
       const whose = await orUnread(keptAccount());
       if (!secrets.secure) {

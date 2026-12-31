@@ -311,9 +311,9 @@ async function show(account: DesktopAccount, forced = false): Promise<boolean> {
 /** The window's document changed: whose it is, from its address. */
 function shown(contents: WebContents, address: string) {
   documents += 1;
-  // A sign-in the last document waited for is given up with it, but for one
-  // whose link came already (`linkArrived`).
-  if (pending && !pending.redeeming) cancelSignIn();
+  // A sign-in the last document waited for, or whose server is still being
+  // checked, is given up with it, but for one whose link came already (`linkArrived`).
+  if (!pending?.redeeming) cancelSignIn();
   // A workshop's previews last as long as the page that made them.
   for (const account of accounts.all()) void of(account).workshop.clear();
   const next = accounts.at(appHost(address) ?? '');

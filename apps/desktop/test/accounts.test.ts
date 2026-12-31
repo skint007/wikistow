@@ -531,7 +531,8 @@ describe('signing out', () => {
   });
 
   it('takes the server’s word that a session is over, and a proxy’s for nothing', async () => {
-    const { accounts, signIn } = await start(await newFolder());
+    const userData = await newFolder();
+    const { accounts, signIn } = await start(userData);
     const sam = await signIn(HOME, SAM, 'sam');
     const kim = await signIn(HOME, KIM, 'kim');
     const toServer = accountRequests({ endOnServer: () => {} });
@@ -543,9 +544,15 @@ describe('signing out', () => {
     expect((await me(Response.json(refusal, { status: 401 }))).status).toBe(401);
     expect(sam.hasSession()).toBe(false);
     expect(accounts.after(kim)).toBe(accounts.nobody);
+    // The next start knows it too.
+    await accounts.settled();
+    const next = (await start(userData)).accounts.at(sam.slot)!;
+    expect(next.hasSession()).toBe(false);
     // Signed in again, it is one of them once more.
     await signIn(HOME, SAM, 'again');
     expect(sam.hasSession()).toBe(true);
+    await accounts.settled();
+    expect((await start(userData)).accounts.at(sam.slot)!.hasSession()).toBe(true);
   });
 
   it('opens the last used of those signed in, or the sign-in page with none', async () => {

@@ -104,7 +104,8 @@ async function leaveFor(slot: string): Promise<Left> {
     const asked: { answer: Left } = { answer: 'stayed' };
     await vaultStore.requestLock(ask, {
       goOn: async () => {
-        const loses = !finished || (!anyway && (await lostByLeaving()));
+        // Whatever was answered before, which was asked of something else.
+        const loses = !finished || (await lostByLeaving());
         if (loses && !ask(shellText('accounts.unfinished'))) return false;
         // Its end deletes what these pages keep, so they stay for it.
         if (signOutMarked()) {

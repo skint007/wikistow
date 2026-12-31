@@ -105,22 +105,32 @@ it('lists the others with their server and what waits in them, and none with one
 });
 
 it('saves before it leaves, again for what is typed meanwhile, and keeps the remembered unlock', async () => {
-  const { openAccount, forgetVault } = await mount([SAM, KIM], ['held', 'opened']);
+  const { openAccount, forgetVault } = await mount([SAM, KIM]);
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   const order: string[] = [];
+  let typed = true;
   openAccount.mockImplementation(async () => {
     order.push('left');
-    return order.length < 3 ? 'held' : 'opened';
+    // As the page's own `beforeunload` answers.
+    return typed ? 'held' : 'opened';
   });
+  // An editor, typed in once more after its first save.
   cleanups.push(
-    vaultStore.guardLock(async () => {
-      order.push('saved');
-      return true;
-    }),
+    vaultStore.guardLock(
+      async () => {
+        typed = order.length === 0;
+        order.push('saved');
+        return true;
+      },
+      () => typed,
+    ),
   );
   const open = vaultStore.epoch();
   await press(/Switch to Kim/);
   await expect.poll(() => order).toEqual(['saved', 'left', 'saved', 'left']);
   expect(openAccount).toHaveBeenLastCalledWith('a1', false);
+  // Nobody is asked to lose what one more save keeps.
+  expect(confirm).not.toHaveBeenCalled();
   // The window leaves with the vault open; these pages, still here in a test, never locked it.
   expect(vaultStore.epoch()).toBe(open);
   expect(forgetVault).not.toHaveBeenCalled();
@@ -161,12 +171,15 @@ it('asks about what a lock lets go of without a word', async () => {
     vaultStore.guardLock(
       async () => true,
       () => true,
+      { silent: true },
     ),
   );
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  // Asked whatever was answered to another question before.
+  cleanups.push(vaultStore.guardLock(async (ask) => ask('Leave the file out?')));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true).mockReturnValue(false);
   await press(/Switch to Kim/);
-  await expect.poll(() => confirm.mock.calls.length).toBe(1);
-  expect(confirm.mock.calls[0]?.[0]).toContain('such as a comment');
+  await expect.poll(() => confirm.mock.calls.length).toBe(2);
+  expect(confirm.mock.calls[1]?.[0]).toContain('such as a comment');
   expect(openAccount).not.toHaveBeenCalled();
   confirm.mockReturnValue(true);
   await press(/Switch to Kim/);

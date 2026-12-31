@@ -22,11 +22,11 @@ export function whoseIn(text: string): About | null {
   }
 }
 
-/** Whether a refusal is WikiStow's own word that it knows no such session, and not a proxy's. */
+/** Whether a refusal is WikiStow's own word that the session is over, as the pages take it, and not a proxy's. */
 function saysSignedOut(text: string): boolean {
   try {
     const answer: unknown = JSON.parse(text);
-    return Refusal.parse(answer).error.code === 'unauthenticated';
+    return ['unauthenticated', 'account-suspended'].includes(Refusal.parse(answer).error.code);
   } catch {
     return false;
   }
@@ -104,10 +104,10 @@ export function accountRequests({ endOnServer }: SenderOptions) {
     const answer = await pass(account, request, send);
     // The session held now, and not one a sign-in replaced meanwhile.
     const current = () => sameSession(account.cookie(), sentWith);
-    if (answer.status === 401) {
+    if (answer.status === 401 || answer.status === 403) {
       const refusal = await answer.text();
       if (saysSignedOut(refusal) && current()) account.answered(false);
-      return new Response(refusal, { status: 401, headers: answer.headers });
+      return new Response(refusal, { status: answer.status, headers: answer.headers });
     }
     if (!answer.ok) return answer;
     const text = await answer.text();
