@@ -1020,7 +1020,8 @@ void app.whenReady().then(async () => {
   Menu.setApplicationMenu(mac ? Menu.buildFromTemplate(macMenu(act, words)) : null);
   updates.start();
   handle('update', () => updates.state());
-  // Its pages' own document asks, before any of its scripts run.
+  // Every page's own document asks, before any of its scripts run, and waits:
+  // its storage needs that too (preload.ts).
   ipcMain.on(SHOWN_LOOK.channel, (event) => (event.returnValue = look));
   handle('server', async (account) =>
     account === accounts.nobody ? accounts.lastServer() : account.server(),

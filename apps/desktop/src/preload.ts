@@ -97,11 +97,18 @@ const bridge: DesktopBridge = {
 
 contextBridge.exposeInMainWorld('wikistowDesktop', bridge);
 
-// Before the page's first script reads them: pages of an account new here, or
-// the sign-in page's, start as the last ones looked (`ShownLook`).
+// Asked first on every page, before anything here or in the page touches its
+// storage, and waited for. A page of a scheme of ours asks the browser for its
+// `localStorage` itself, and one that asks before the browser has heard of the
+// page gets none: it reads as empty, and what it sets is lost, until the next
+// load (#1915). Chromium sends storage along with http(s) pages only. This
+// goes the way that news goes, behind it, so once main answers the browser
+// has heard.
 try {
+  const look = ipcRenderer.sendSync(SHOWN_LOOK.channel) as ShownLook | null;
+  // Before the page's first script reads them: pages of an account new here, or
+  // the sign-in page's, start as the last ones looked (`ShownLook`).
   if (location.host === SHOWN_LOOK.signIn || localStorage.getItem(SHOWN_LOOK.theme) === null) {
-    const look = ipcRenderer.sendSync(SHOWN_LOOK.channel) as ShownLook | null;
     for (const key of ['theme', 'language'] as const) {
       const value = look?.[key];
       if (value) localStorage.setItem(SHOWN_LOOK[key], value);
