@@ -1,6 +1,6 @@
 import { commentOperations, type ClientContext, type PageId, type Region } from '@wikistow/client';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { treeQuery } from '../data/queries';
+import { fetchLatest, treeQuery } from '../data/queries';
 import { PLAIN } from '../vault/store';
 import { sharingT } from '../sharing/text';
 
@@ -32,13 +32,21 @@ export const pageCommentsQuery = (
     networkMode: 'online',
   });
 
-/** New comments (decision 8), each page's title from the tree the sidebar shows. */
+/**
+ * New comments (decision 8), each page's title from the tree the sidebar
+ * shows. One marked out of date, or loading again, is waited for: read as it
+ * was, as from what the device keeps just after an offline spell, it may lack
+ * the very page a comment is on, which is then left out (#1785).
+ */
 export const newCommentsQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'new-comments'],
     queryFn: ({ client }) =>
       commentOperations.newComments(ctx, (spaceId) =>
-        client.ensureQueryData(treeQuery(ctx, spaceId)),
+        fetchLatest(client, {
+          ...treeQuery(ctx, spaceId),
+          staleTime: ({ state }) => (state.fetchStatus === 'fetching' ? 0 : Infinity),
+        }),
       ),
     networkMode: 'online',
   });
