@@ -5,6 +5,7 @@ import {
   keepEditsBeforeLock,
   keptOf,
   keptText,
+  lockUnlessStayed,
   rescue,
   rescueEdits,
   rescuedTexts,
@@ -332,6 +333,37 @@ describe('saving an editor before an assistant’s edit (#1274)', () => {
     expect(calls).not.toContain('resume');
     dismissRescued();
     closing();
+  });
+});
+
+// Another account was tapped, and the vault locked by itself while the question was up.
+describe('a lock asked for, answered after the vault locked by itself (#1904)', () => {
+  /** As the vault's panel locks: locked meanwhile, it says so whatever was answered. */
+  const lockedMeanwhile = async (ask: () => Promise<boolean>) => {
+    let wanted = true;
+    const over = settleBeforeLeaving({ settle: async () => {}, unsaved: () => true });
+    const go = await settleEdits(
+      () => wanted,
+      () => {
+        const answer = ask();
+        wanted = false;
+        return answer;
+      },
+    );
+    over();
+    return wanted ? go : true;
+  };
+
+  it('stays on Cancel, and goes on where the person said to', async () => {
+    expect(await lockUnlessStayed(lockedMeanwhile, async () => false)).toBe(false);
+    expect(await lockUnlessStayed(lockedMeanwhile, async () => true)).toBe(true);
+  });
+
+  it('is as the lock went where nothing was asked', async () => {
+    const asked = vi.fn(async () => false);
+    expect(await lockUnlessStayed(async () => true, asked)).toBe(true);
+    expect(await lockUnlessStayed(async () => false, asked)).toBe(false);
+    expect(asked).not.toHaveBeenCalled();
   });
 });
 

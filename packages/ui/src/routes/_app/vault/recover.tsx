@@ -23,6 +23,7 @@ import {
   judgeOpened,
   keepAnchor,
   keepChangedWrapper,
+  keptWrapper,
   KeysRefused,
   startSession,
 } from '../../../vault/open';
@@ -167,6 +168,7 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
                 crypto: workerVaultCrypto,
                 vault,
                 passphrase: passphrase.value,
+                keptNow: keptWrapper,
               }),
             (end) => (over = end),
           ),

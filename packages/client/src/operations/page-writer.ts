@@ -156,6 +156,13 @@ export type DraftWriter = {
   entryNow(): Promise<QueuedPage | null>;
   /** The page's draft entry as a live join puts it in, and whether its publish holds a draft try (`OfflineQueue.joinEntry`). */
   joinEntry(): Promise<{ entry: QueuedPage | null; publishTry: boolean }>;
+  /**
+   * Whether the view's text, on `basedOn`, lacks some of what the page was
+   * made with, though its first draft has that ID (`FirstLanded`, #1817). A
+   * save on it is refused (`stale-head`), unless the person chose to put
+   * theirs on top (`onTopOf`).
+   */
+  lacksFirst(basedOn: RevisionId): Promise<boolean>;
   /** Whether the base kept beside `entry` may count another's text as the person's (`OfflineQueue.inDoubt`). */
   inDoubt(entry: QueuedPage): Promise<boolean>;
   /** The entry at `version` was put into the page's live session (`OfflineQueue.markPutIn`). */
@@ -482,6 +489,8 @@ export function createPageWriter({
       // What the person chose to save theirs on top of, for the next save into the queue.
       let onTop: RevisionId | null = null;
       let otherWindow = false;
+      const lacksFirst = async (basedOn: RevisionId) =>
+        (await queue?.firstLanded.lacks(page.pageId, basedOn, seen)) ?? false;
       // A save into the queue, as the draft view takes it: on its base, as
       // typed, its links worked out once it is sent. What shows the page
       // meanwhile, as the search index, goes by the picks sent with it
@@ -535,6 +544,12 @@ export function createPageWriter({
             }
             onTop = null;
             return asTyped(input);
+          }
+          // The server would take it on a page's first draft, whose ID says
+          // nothing of the text another window typed before it was made (#1817).
+          if (onTop !== input.basedOn && (await lacksFirst(input.basedOn))) {
+            otherWindow = true;
+            throw new ApiError(409, 'stale-head', 'This page was changed in another window');
           }
           const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
@@ -649,6 +664,7 @@ export function createPageWriter({
         markPutIn: async (version, live) => {
           await queue?.markPutIn(page.pageId, version, live);
         },
+        lacksFirst,
         seen: () => seen,
         shown: () => shown,
         showed({ version, at }) {

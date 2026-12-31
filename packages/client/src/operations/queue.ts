@@ -51,6 +51,7 @@ import { countQueued, QUEUED_CHANGE as ENTRY } from '../queued-names.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
 import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
+import { FirstLanded, firstLandedName } from './first-landed.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
 import { pause } from './patience.ts';
@@ -273,6 +274,12 @@ const QueuedPublishJson = z.strictObject({
    * unpublished, or published by someone, meanwhile.
    */
   publishedOn: RevisionId.exactOptional(),
+  /**
+   * Set where it took the place of a publish of ticks whose draft the server
+   * has: what this device sent over `publishedOn` with no answer, over any
+   * of which it publishes too (#1913). Empty where none was sent.
+   */
+  orOn: z.array(RevisionId).exactOptional(),
   /** What it ticked, for history to say as it does online (ADR 0008, #700). */
   change: z
     .strictObject({
@@ -916,6 +923,8 @@ export async function sealQueueAgain(
     // So does its send-later deadline: under `to`, a send finds the limit afresh.
     const oldLater = laterName(from);
     if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
+    const oldFirsts = firstLandedName(from);
+    if (listed.has(oldFirsts)) await store.queue.remove([oldFirsts]).catch(() => {});
   }
   return [];
 }
@@ -1198,6 +1207,28 @@ export async function readListed(
   const sealed = await items.read(name);
   if (sealed === null) throw new Error(`The kept item ${name} could not be read`);
   return sealed;
+}
+
+/**
+ * What `items` holds as `name`, or null if it holds none, for a caller that
+ * lets go of what it doesn't get: one there that can't be read for now, or
+ * not to be told from none, throws (`QueueReadFailed`), whether its store
+ * answers a failed read with a throw or as nothing.
+ */
+export async function readOrFail(
+  items: Pick<KeptItems, 'read' | 'list' | 'listOrFail'>,
+  name: string,
+): Promise<Uint8Array | null> {
+  let there: boolean;
+  try {
+    const sealed = await items.read(name);
+    if (sealed) return sealed;
+    there = (await listOrFail(items)).some((item) => item.name === name);
+  } catch (error) {
+    throw new QueueReadFailed({ cause: error });
+  }
+  if (there) throw new QueueReadFailed({ cause: new Error(`${name} could not be read`) });
+  return null;
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
@@ -1500,6 +1531,10 @@ type PublishOrder = {
   publishedOn?: RevisionId;
   /** What it ticks, for history (`QueuedPublish.change`). */
   change?: ChangeSummary;
+  /** The ticks' publications it may go over besides (`QueuedPublish.orOn`). */
+  orOn?: readonly RevisionId[];
+  /** Sent already, under this ID, and its answer lost: kept as sent, of `draftHead` (#1913). */
+  revisionId?: RevisionId;
 };
 
 /**
@@ -1527,6 +1562,8 @@ export class OfflineQueue {
     PageId,
     { base: RevisionId; landed: RevisionId; version: number; at: number }
   >();
+  /** Which version of its change each page made here was made with (#1817). */
+  readonly firstLanded: FirstLanded;
   #closed = false;
   // Aborted as the queue closes, which ends a wait for the rate limit.
   readonly #closing = new AbortController();
@@ -1545,6 +1582,7 @@ export class OfflineQueue {
     this.#store = store;
     this.#sealer = sealer;
     this.#installationId = installationId;
+    this.firstLanded = new FirstLanded(store.queue, sealer);
   }
 
   /** Hear of each change to the queue made here, until the returned function is called. */
@@ -2111,7 +2149,9 @@ export class OfflineQueue {
       const waiting = await this.#publish(save.page.pageId);
       if (
         (before?.version ?? null) !== save.seen ||
-        (waiting && (!waiting.publishedOn || waiting.draft?.version !== save.seen))
+        (waiting && (!waiting.publishedOn || (waiting.draft?.version ?? null) !== save.seen)) ||
+        // In place of a publish waiting alone (`orOn`) only while that waits, or was sent (#1913).
+        (publish && !before && !publish.orOn?.length && !waiting !== !publish.orOn)
       ) {
         throw new ApiError(409, 'stale-head', 'This page was changed in another window');
       }
@@ -2161,6 +2201,10 @@ export class OfflineQueue {
     const read = await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }));
     const before = read?.kind === 'page' ? read : null;
     if (before && before.version !== seen) {
+      throw new ApiError(409, 'stale-head', 'This page was changed in another window');
+    }
+    // On a page's first draft, made with text the caller never saw (#1817).
+    if (!before && !onTop && (await this.firstLanded.lacks(page.pageId, basedOn, seen))) {
       throw new ApiError(409, 'stale-head', 'This page was changed in another window');
     }
     // Only a page the server has: one made offline goes on top of nothing.
@@ -2787,9 +2831,21 @@ export class OfflineQueue {
   // What `publish` writes, given the page's change and publish as they are,
   // or as the writes before these leave them.
   #publishSteps(
-    { page, title, draftHead, version, publishedOn, change: ticked }: PublishOrder,
-    { change, before }: { change: QueuedPage | null; before: QueuedPublish | null },
+    {
+      page,
+      title,
+      draftHead,
+      version,
+      publishedOn,
+      orOn,
+      change: ticked,
+      revisionId,
+    }: PublishOrder,
+    { change: waiting, before }: { change: QueuedPage | null; before: QueuedPublish | null },
   ): Step[] {
+    // One sent already is of the server's draft, and takes the place of none.
+    const change = revisionId ? null : waiting;
+    if (revisionId && before) throw new ApiError(409, 'stale-head', 'Another publish waits');
     if (change?.newPage) throw new Error('A page made offline is published once it is made');
     if (version !== undefined && change?.version !== version) {
       throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
@@ -2803,6 +2859,10 @@ export class OfflineQueue {
       before.draftHead === draftHead &&
       before.publishedOn === publishedOn &&
       JSON.stringify(before.change) === JSON.stringify(ticked);
+    // A publish it takes the place of may have been sent since `orOn` was
+    // read. Once its own draft is saved, that one lands no more, as the
+    // server takes a publish of the page's draft only (#1913).
+    const sent = !before?.draft && before?.sending ? [before.sending.revisionId] : [];
     const publish: QueuedPublish = {
       kind: 'publish',
       id: page.pageId,
@@ -2810,8 +2870,9 @@ export class OfflineQueue {
       title: change?.payload.title ?? title,
       draftHead: change ? null : draftHead,
       draft: change ? { version: change.version, payload: change.payload } : null,
-      sending: same ? before.sending : null,
+      sending: revisionId ? { revisionId } : same ? before.sending : null,
       ...(publishedOn && { publishedOn }),
+      ...(orOn && { orOn: [...new Set([...orOn, ...sent])] }),
       ...(ticked && { change: ticked }),
       failure: null,
       // Its own, never that of one it takes the place of, which a send of
@@ -2915,6 +2976,14 @@ export class OfflineQueue {
   async blob(blobHash: string): Promise<Uint8Array | null> {
     const name = this.#blobName(blobHash);
     const sealed = await this.#store.queue.read(name).catch(() => null);
+    return sealed && this.#sealer.open(name, sealed);
+  }
+
+  // The same, where one here that can't be read for now throws
+  // (`QueueReadFailed`). One damaged for good is null still.
+  async #blobOrFail(blobHash: string): Promise<Uint8Array | null> {
+    const name = this.#blobName(blobHash);
+    const sealed = await readOrFail(this.#store.queue, name);
     return sealed && this.#sealer.open(name, sealed);
   }
 
@@ -3236,6 +3305,8 @@ export class OfflineQueue {
         change?.version !== version ||
         change.sending ||
         !publish?.publishedOn ||
+        // It took the place of one that may have published nothing yet (#1913).
+        publish.orOn ||
         publish.sending ||
         publish.draft?.version !== version
       ) {
@@ -3309,17 +3380,26 @@ export class OfflineQueue {
   /**
    * The files of a page's change this device has, and those it doesn't,
    * such as one never opened here, for saving it as a new page elsewhere.
+   * One here that can't be read for now counts as missing, for a list of
+   * what would be left out, or with `orFail` fails it (`QueueReadFailed`),
+   * for `saveAsNewPage`, which lets go of the only copy (#1884).
    */
   async filesHere(
     ctx: ClientContext,
     entry: QueuedPage,
+    { orFail = false }: { orFail?: boolean } = {},
   ): Promise<{ here: Map<string, Uint8Array>; missing: AttachmentRef[] }> {
     const here = new Map<string, Uint8Array>();
     const missing: AttachmentRef[] = [];
     for (const ref of entry.payload.attachments) {
       const blob =
         (await this.blob(ref.blobHash)) ??
-        (await ctx.keptContent?.blob(ref.blobHash).catch(() => null));
+        (await ctx.keptContent?.blob(ref.blobHash).catch(() => null)) ??
+        // Neither gave it: each says whether it has one it couldn't read.
+        (orFail
+          ? ((await this.#blobOrFail(ref.blobHash)) ??
+            (await ctx.keptContent?.blobOrFail(ref.blobHash)))
+          : null);
       if (blob) here.set(ref.blobHash, blob);
       else missing.push(ref);
     }
@@ -3331,10 +3411,13 @@ export class OfflineQueue {
    * new page at the top of `spaceId`, the person's home space, with its
    * title, text and the files this device has, sealed again for the new
    * page. Files it doesn't have are left out, and the banner or icon they
-   * showed with them. The change for the page that's gone goes, unless it
-   * was saved into while it was copied. With `version`, only the change as
-   * the person saw it: one saved into since, as by a merge in another tab,
-   * is refused (`stale-head`), and nothing is copied.
+   * showed with them. One it has and can't read for now fails it
+   * (`QueueReadFailed`) before anything is made, and the change waits with
+   * its files, as they may be the only copy (#1884). The change for the
+   * page that's gone goes, unless it was saved into while it was copied.
+   * With `version`, only the change as the person saw it: one saved into
+   * since, as by a merge in another tab, is refused (`stale-head`), and
+   * nothing is copied.
    */
   async saveAsNewPage(
     ctx: ClientContext,
@@ -3347,7 +3430,7 @@ export class OfflineQueue {
     if (version !== undefined && entry.version !== version) {
       throw new ApiError(409, 'stale-head', 'The change was saved into on this device meanwhile');
     }
-    const { here } = await this.filesHere(ctx, entry);
+    const { here } = await this.filesHere(ctx, entry, { orFail: true });
     const pageId = newId(PageId);
     const source = attachmentTarget(ctx, { spaceId: entry.spaceId, pageId: entry.id }, 'draft');
     const target = attachmentTarget(ctx, { spaceId, pageId }, 'draft');
@@ -4031,7 +4114,8 @@ export class OfflineQueue {
       heads = before?.heads ?? (await loadPage(ctx, entry.id)).heads;
       if (before?.became !== 'published') {
         // What was ticked publishes only over what it was ticked on (#695).
-        if (entry.publishedOn && heads.publishedHead !== entry.publishedOn) {
+        const on = heads.publishedHead;
+        if (entry.publishedOn && on !== entry.publishedOn && !(on && entry.orOn?.includes(on))) {
           return stop(TICKED_ON_CHANGED);
         }
         // Its public copy changes too, which the person checks online (ADR 0005).
@@ -4744,6 +4828,8 @@ export class OfflineQueue {
         if (madeIn && current) await this.#madeAfterAll(current, entry, sent, madeIn);
         return false;
       }
+      // Not its first step alone, without its files, which this change still holds.
+      if (current.newPage && !sent.partial) await this.firstLanded.note(current.id, sent);
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
         // When it went, timed before its removal, which may take a while
@@ -5212,10 +5298,12 @@ const typedAfter = (publish: QueuedPublish, change: QueuedPage): boolean =>
 
 /**
  * Whether `publish`'s own request may be on its way to readers, or have
- * landed, its answer lost: it holds a try, with no draft left to save first.
+ * landed, its answer lost: it holds a try, with no draft left to save first,
+ * or took the place of one that did (`orOn`).
  */
 const publishUnderWay = (publish: QueuedPublish): boolean =>
-  publish.failure === null && publish.draft === null && publish.sending !== null;
+  publish.failure === null &&
+  ((publish.draft === null && publish.sending !== null) || !!publish.orOn?.length);
 
 /**
  * Whether `publish`, stopped, may go if the person tries it again: its

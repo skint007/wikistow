@@ -79,8 +79,7 @@ import {
 import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
 import { useAskToDrop } from './ask-to-drop';
-import { ticksPublishing } from '../reading-ticks';
-import { keepEditsBeforeLock, settleEdits, type Wanted } from '../unsaved';
+import { keepEditsBeforeLock, lockUnlessStayed, settleEdits, type Wanted } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
 import { awayTimer } from '../../modules/wikistow-page';
 import { Hint, Notice as NoticeLine, SwitchRow } from './settings-parts';
@@ -1650,13 +1649,16 @@ export function VaultPanel({
         ? {
             timer: awayTimer,
             giveUp: () => {
-              // Never a publish of ticks, nor anything while one is on its way:
-              // with the app away and offline, ticks made since would be left
-              // out of the queue, which go to the server once it is back.
-              if (ticksPublishing()) return;
-              // A key change sent keeps its whole deadline: its answer is the
-              // only word of which passphrase opens the vault.
-              connection.giveUp({ overdue: changes.current?.writing() ?? false });
+              // Replaced keys sent keep their whole deadline: landed with no
+              // answer, and online for a moment since, the phone opens offline
+              // with neither passphrase until an unlock online (#1924). A new
+              // passphrase is given up with the rest (#1911): it may have
+              // landed, which the lock says, and it or the one before opens
+              // the vault either way.
+              const replacing = !!heldRotation.current?.running;
+              connection.giveUp({
+                overdue: replacing && (changes.current?.writing() ?? false),
+              });
             },
           }
         : undefined,
@@ -1695,9 +1697,12 @@ export function VaultPanel({
     if (notice === 'setUp' || notice === 'setUpElsewhere') return words.vaultSetup[notice];
     return words.unlock[notice];
   };
-  /** Lock by hand, saying the same whether **Lock vault** or another account asked for it. */
+  /** Lock by hand, saying the same whether **Lock vault** or another account asked for it. False if the person stays. */
   const lockAsked = () =>
-    lockWhenQuiet((wanted) => settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)));
+    lockUnlessStayed(
+      (ask) => lockWhenQuiet((wanted) => settleEdits(wanted, ask)),
+      () => askToDrop(words, words.edit.lockUnsaved),
+    );
   useImperativeHandle(locks, () => ({
     open: () => unlocked.current !== null,
     now: async () => {

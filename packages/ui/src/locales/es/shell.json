@@ -690,6 +690,7 @@
     "saveAsNew": "Guardar como página nueva en mi espacio",
     "saveAsNewShort": "Guardar como página nueva",
     "saveAsNewNote": "«<1/>» va al principio de tu propio espacio, con su texto y los archivos que tiene este dispositivo.",
+    "saveAsNewUnread": "No se ha guardado nada: no se ha podido leer ahora una parte de este cambio en este dispositivo. El cambio sigue aquí. Inténtalo de nuevo en un momento.",
     "missing": "Estos archivos no están en este dispositivo, así que se omiten:",
     "cancel": "Cancelar",
     "renamed": "<1>Una carpeta que cambiaste sin conexión</1> la cambió otra persona mientras tanto. ¿Cuál se queda?",

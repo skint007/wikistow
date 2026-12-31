@@ -475,7 +475,14 @@ function session(
         : null;
     },
     ...(entry && {
-      entryNow: async () => entry,
+      // As the queue's: one that can't be read counts as none.
+      async entryNow() {
+        try {
+          return reads();
+        } catch {
+          return null;
+        }
+      },
       joinEntry: async () => ({ entry: reads(), publishTry }),
       inDoubt: async () => inDoubt,
       async markPutIn(version, live) {
@@ -2411,6 +2418,168 @@ describe('putting a waiting change in, carefully', () => {
     // Not the head without it: the change as it waits, for the next join to put in.
     expect(surface.text).toBe('A\n\nB, mine');
     expect(withdrawn).toEqual([]);
+  });
+
+  describe('when it can’t be read as a join with nothing new lapses (#1772)', () => {
+    const base = page('A\n\nB');
+    const change = page('A\n\nB, mine');
+
+    /** In a session that holds the change already, with a line of another's nobody saved yet. */
+    async function putIn({ recorded = true } = {}) {
+      const entry = waitingEntry(change, base);
+      let readable = true;
+      let gone = false;
+      const s = session(change, change, {
+        entry,
+        reads: () => {
+          if (!readable) throw new Error('Not now');
+          return gone ? null : entry;
+        },
+      });
+      if (!recorded) s.ports.markPutIn = () => Promise.reject(new Error('Not now'));
+      await s.draft.joinLive();
+      const live = s.joins[0];
+      if (!live) throw new Error('not joined');
+      live.holds = false;
+      live.theirs('A, theirs\n\nB, mine');
+      return {
+        ...s,
+        live,
+        readable: (now: boolean) => void (readable = now),
+        gone: () => void (gone = true),
+        lapse: async () => {
+          live.settled = {
+            base: { revisionId: R0, payload: base },
+            payload: live.currentPayload(),
+            saved: false,
+            mine: false,
+            provisional: false,
+            atHead: true,
+          };
+          live.end({
+            kind: 'stopped',
+            why: 'the connection was lost',
+            saveOver: null,
+            rejoin: true,
+          });
+          await pass(10);
+        },
+      };
+    }
+
+    it('shows it as it was put in, and joins again only once it is read', async () => {
+      const { draft, joins, surface, withdrawn, saves, readable, lapse } = await putIn();
+      readable(false);
+      await lapse();
+      // Not the head's text, which lacks it, nor another's typing as the person's.
+      expect(surface.text).toBe('A\n\nB, mine');
+      expect([draft.snapshot().status, withdrawn, saves]).toEqual(['saved', [], []]);
+      await draft.joinLive();
+      expect(joins).toHaveLength(1);
+      readable(true);
+      await draft.joinLive();
+      expect(joins[1]?.currentPayload().markdown).toBe('A\n\nB, mine');
+      expect(joins[1]?.closed).toBe(false);
+      draft.close();
+    });
+
+    it('saves typing since into it, never over it', async () => {
+      const { draft, saves, type, offline, queued, readable, lapse } = await putIn({
+        recorded: false,
+      });
+      readable(false);
+      await lapse();
+      offline();
+      type('A\n\nB, mine, and more');
+      await pass(10);
+      expect([queued()?.payload.markdown, queued()?.basedOn]).toEqual([
+        'A\n\nB, mine, and more',
+        R0,
+      ]);
+      // From the base kept beside it, so only the person's own typing counts as theirs.
+      expect(queued()?.live?.base.markdown).toBe('A\n\nB');
+      expect(saves).toEqual([]);
+      draft.close();
+    });
+
+    it('leaves the mark of what the session took to the queue, once it is recorded', async () => {
+      const { draft, marked, type, offline, queued, readable, lapse } = await putIn();
+      await vi.waitFor(() => expect(marked).toHaveLength(1));
+      readable(false);
+      await lapse();
+      offline();
+      type('A\n\nB, mine, and more');
+      await pass(10);
+      expect(queued()?.payload.markdown).toBe('A\n\nB, mine, and more');
+      expect(queued()).not.toHaveProperty('live');
+      draft.close();
+    });
+
+    it('never shows one put into an earlier session, which went since', async () => {
+      const { draft, joins, surface, readable, gone, lapse } = await putIn();
+      await lapse();
+      expect(surface.text).toBe('A\n\nB, mine');
+      // The queue sent it, and the next session is joined with nothing waiting.
+      gone();
+      draft.landed(RevisionId.parse('r-landed'));
+      await draft.joinLive();
+      const next = joins[1];
+      if (!next) throw new Error('not joined');
+      // Someone took the person's line out there, and that is the head now.
+      next.theirs('A, theirs');
+      next.settled = {
+        base: { revisionId: RevisionId.parse('r-theirs'), payload: page('A, theirs') },
+        payload: page('A, theirs'),
+        saved: false,
+        mine: false,
+        provisional: false,
+        atHead: true,
+      };
+      readable(false);
+      next.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+      await pass(10);
+      expect(surface.text).toBe('A, theirs');
+      expect(draft.savedRevision()).toBe('r-theirs');
+      draft.close();
+    });
+
+    it('shows one kept from the session as it was kept', async () => {
+      const s = await putIn();
+      s.type('A, theirs\n\nB, mine, typed');
+      expect(await s.draft.keepOnDevice()).toBe(true);
+      s.readable(false);
+      await s.lapse();
+      expect(s.surface.text).toBe('A, theirs\n\nB, mine, typed');
+      expect(s.withdrawn).toEqual([]);
+      s.draft.close();
+    });
+  });
+
+  it('shows the draft head once the change is gone when a join with nothing new lapses', async () => {
+    const opened = page('A\n\nB, mine');
+    const entry = waitingEntry(opened, page('A\n\nB'));
+    let gone = false;
+    const { draft, joins, surface } = session(opened, opened, {
+      entry,
+      reads: () => (gone ? null : entry),
+    });
+    await draft.joinLive();
+    const live = joins[0];
+    if (!live) throw new Error('not joined');
+    live.holds = false;
+    live.settled = {
+      base: { revisionId: R0, payload: page('A\n\nB') },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: false,
+      provisional: false,
+      atHead: true,
+    };
+    gone = true;
+    live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(10);
+    expect(surface.text).toBe('A\n\nB');
+    draft.close();
   });
 
   it('withdraws a change put in when leaving saves it, before the page showed it saved', async () => {

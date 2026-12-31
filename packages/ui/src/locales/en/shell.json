@@ -664,6 +664,7 @@
     "saveAsNew": "Save as a new page in my space",
     "saveAsNewShort": "Save as a new page",
     "saveAsNewNote": "“<1/>” goes at the top of your own space, with its text and the files this device has.",
+    "saveAsNewUnread": "Nothing was saved: part of this change couldn’t be read on this device just now. The change is still here. Try again in a moment.",
     "missing": "These files aren’t on this device, so they are left out:",
     "cancel": "Cancel",
     "renamed": "<1>A folder you changed offline</1> was changed by someone else meanwhile. Which stays?",

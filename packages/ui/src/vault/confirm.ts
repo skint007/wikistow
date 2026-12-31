@@ -2,9 +2,9 @@ import { confirmSession, CryptoError, type ClientContext } from '@wikistow/clien
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PROBE_MS, useConnection } from '../data/connection';
-import { whileKeptBy } from '../data/kept-store';
+import { keptByAnother, whileKeptBy } from '../data/kept-store';
 import { checkKeptKeys } from './open';
-import { PLAIN, useVault, vaultStore } from './store';
+import { forgetKeptUnlock, PLAIN, useVault, vaultStore } from './store';
 
 // Sessions being confirmed, so each runs once at a time.
 const confirming = new WeakSet<ClientContext>();
@@ -22,51 +22,70 @@ let confirmed = 0;
  * that fails against the mark, which the next online unlock then reports.
  * With no answer again, it waits for the next one; any other failure, or
  * a lock an edit that can't be saved keeps off, is tried again shortly.
+ *
+ * Whatever it comes to, or fails with, is for the session it checked alone,
+ * which may be over by then, as after someone else signed in in another tab:
+ * the vault open now may be the next person's, and so may the unlock this
+ * browser remembers, so the one is left alone and the other forgotten only
+ * where it isn't known to be another account's (#1885).
  */
 export function useConfirmSession() {
   const vault = useVault();
   const { online } = useConnection();
   const ctx = vault.status === 'unlocked' ? vault.ctx : null;
+  const accountId = vault.status === 'unlocked' ? vault.vault.accountId : null;
   const queryClient = useQueryClient();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!ctx?.unconfirmed || !online || confirming.has(ctx)) return;
+    if (!ctx?.unconfirmed || accountId === null || !online || confirming.has(ctx)) return;
     confirming.add(ctx);
+    const current = () => {
+      const now = vaultStore.get();
+      return now.status === 'unlocked' && now.ctx === ctx;
+    };
+    // A tab the browser suspended may not have heard yet who signed in since.
+    const unless = () => keptByAnother(accountId);
     let retry: ReturnType<typeof setTimeout> | undefined;
     // Of what others wrote, it showed no titles till now (#1560).
     const { byOwnOnly } = ctx.trust;
     // Someone else may sign in in another tab before the server answers (#1846).
     void confirmSession(ctx, { whileKeptBy })
       .then(async (outcome) => {
-        if (outcome === 'confirmed' && byOwnOnly)
-          for (const kind of ['tree', 'trash'])
-            void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
-        // As an idle lock: nobody is asked, and an edit that can't be saved keeps it open.
-        if (outcome !== 'confirmed') {
-          // Keys replaced elsewhere keep a remembered unlock: the unlock page
-          // asks whether the person did it (section 4.6).
-          // A failed check keeps the behaviour from before: lock and forget.
-          const check =
-            outcome === 'passphrase-changed' ? await checkKeptKeys().catch(() => null) : null;
-          const replaced = check !== null && check.kind !== 'same';
-          await vaultStore.requestLock(() => false, {
-            forget: outcome !== 'update-app' && !replaced,
-          });
+        if (outcome === 'confirmed') {
+          if (current() && byOwnOnly)
+            for (const kind of ['tree', 'trash'])
+              void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
+          return;
         }
+        // Keys replaced elsewhere keep a remembered unlock: the unlock page
+        // asks whether the person did it (section 4.6).
+        // A failed check keeps the behaviour from before: lock and forget.
+        const check =
+          outcome === 'passphrase-changed' ? await checkKeptKeys().catch(() => null) : null;
+        const replaced = check !== null && check.kind !== 'same';
+        const forget = outcome !== 'update-app' && !replaced;
+        // As an idle lock: nobody is asked, and an edit that can't be saved keeps it open.
+        // Asked again once what is typed is saved, as the session may be over by then.
+        const goOn = async () => current();
+        if (current() && (await vaultStore.requestLock(() => false, { forget, unless, goOn })))
+          return;
+        // Locked before the answer came, as for a sign-out since given up,
+        // which forgets nothing: the unlock kept opens the vault no more either.
+        if (forget && vaultStore.get().status === 'locked') await forgetKeptUnlock(unless);
       })
       .catch((error: unknown) => {
-        if (error instanceof CryptoError) vaultStore.lock();
+        if (error instanceof CryptoError && current()) vaultStore.lock({ unless });
       })
       .finally(() => {
         confirming.delete(ctx);
         confirmed += 1;
         for (const listener of listeners) listener();
-        if (ctx.unconfirmed && vaultStore.get().status === 'unlocked') {
+        if (ctx.unconfirmed && current()) {
           retry = setTimeout(() => setAttempt((count) => count + 1), PROBE_MS);
         }
       });
     return () => clearTimeout(retry);
-  }, [ctx, online, attempt, queryClient]);
+  }, [ctx, accountId, online, attempt, queryClient]);
 }
 
 /**

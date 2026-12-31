@@ -690,6 +690,7 @@
     "saveAsNew": "Enregistrer comme nouvelle page dans mon espace",
     "saveAsNewShort": "Enregistrer comme nouvelle page",
     "saveAsNewNote": "« <1/> » va en haut de votre propre espace, avec son texte et les fichiers que possède cet appareil.",
+    "saveAsNewUnread": "Rien n’a été enregistré : une partie de cette modification n’a pas pu être lue sur cet appareil à l’instant. La modification est toujours là. Réessayez dans un moment.",
     "missing": "Ces fichiers ne sont pas sur cet appareil, ils sont donc omis :",
     "cancel": "Annuler",
     "renamed": "<1>Un dossier que vous avez modifié hors ligne</1> a été modifié par quelqu’un d’autre entre-temps. Lequel garder ?",

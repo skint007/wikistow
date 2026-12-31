@@ -361,9 +361,12 @@ export async function confirmSession(
   if (!unconfirmed) return 'confirmed';
   const { installationId, restore } = await ctx.api.call(systemRoutes.installation);
   if (installationId !== ctx.installationId) return 'other-installation';
+  const store = keep ? ctx.keptContent?.store : undefined;
+  // What is kept as the server is asked, so a slow answer never goes over a
+  // wrapper kept since, as after a passphrase change in another tab (#1886).
+  const keptBefore = store && (await keptUnlock(store).vaultBefore());
   const served = await ctx.api.call(vaultRoutes.getVault);
   if (!unlocks(served.wrapper)) return 'update-app';
-  const store = keep ? ctx.keptContent?.store : undefined;
   // A passphrase changed elsewhere keeps the keyring as it was: its new
   // wrapper is kept for unlocking offline. A new keyring, as after keys
   // were replaced elsewhere, isn't kept yet: the person may say they didn't,
@@ -373,7 +376,9 @@ export async function confirmSession(
   if (store && typeof accountId === 'string') {
     await whileKeptBy(accountId, async () => {
       const kept = await keptUnlock(store).vault();
-      if (!kept || sameKeyring(kept.wrapper, served.wrapper)) await keepWrapper(store, served);
+      if (!kept || sameKeyring(kept.wrapper, served.wrapper)) {
+        await keepWrapper(store, { ...served, before: keptBefore });
+      }
     }).catch(() => {});
   }
   if (served.version !== unconfirmed.vaultVersion) return 'passphrase-changed';

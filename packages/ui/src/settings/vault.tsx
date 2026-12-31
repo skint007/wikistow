@@ -17,7 +17,7 @@ import { useT } from '../i18n';
 import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { IDLE_DELAYS, idleLockDelay, useIdleLockDelay } from '../vault/idle-lock';
 import { vaultMessage } from '../vault/messages';
-import { keepChangedWrapper, rememberOpenVault } from '../vault/open';
+import { keepChangedWrapper, keptWrapper, rememberOpenVault } from '../vault/open';
 import {
   onceUsed,
   passphraseOutcome,
@@ -182,6 +182,7 @@ function PassphraseForm() {
             crypto: workerVaultCrypto,
             vault: unlocked,
             passphrase: passphrase.value,
+            keptNow: keptWrapper,
           }),
         written,
       ),

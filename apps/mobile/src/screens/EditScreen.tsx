@@ -2202,15 +2202,18 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       let basePayload;
       let who: { kind: 'self' } | { kind: 'unknown' };
       try {
+        // A page made here has its first draft's ID from the start: made with
+        // a tick this editor never showed, it isn't what this text grew from (#1817).
+        const lacks = (await drafts.current?.lacksFirst(from.revisionId)) === true;
         // The base as saved, kept on this phone first, as the web's revision
         // cache opens it: a change waiting here holds the person's text, not its base's.
         const base = await library.openRevisionOf(ctx, prepared.ref, 'draft', from.revisionId);
         if (base.opened.kind !== 'current') return fail(words.merge.newer);
-        basePayload = base.opened.payload;
+        basePayload = lacks ? from.payload : base.opened.payload;
         // The draft as the server has it now: never one kept on this phone.
         const head = (await library.loadPage(ctx, prepared.ref.pageId)).heads
           .draftHead as RevisionId | null;
-        if (!head || head === from.revisionId) return fail(words.merge.nothing);
+        if (!head || (head === from.revisionId && !lacks)) return fail(words.merge.nothing);
         const theirs = await library.openRevisionOf(ctx, prepared.ref, 'draft', head, {
           fresh: true,
         });

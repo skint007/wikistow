@@ -139,6 +139,8 @@ export type DraftPorts = {
    * may yet take on (#1226). Throws while the change can't be read (#1233).
    */
   joinEntry?(): Promise<{ entry: QueuedPage | null; publishTry: boolean }>;
+  /** Whether this view's text, on `basedOn`, lacks some of what the page was made with (`DraftWriter.lacksFirst`). */
+  lacksFirst?(basedOn: RevisionId): Promise<boolean>;
   /** Whether the base kept beside `entry` may count another's text as the person's (#1199). */
   inDoubt?(entry: QueuedPage): Promise<boolean>;
   /** The change at `version` was put into the page's live session: `live`, with what it went in as. */
@@ -351,6 +353,9 @@ export type DraftSnapshot = {
   /** Something to tell the person about putting their typing back, once, said as it's drawn. */
   liveNotice: Words | null;
 };
+
+/** What a view shows of a change waiting here, and saves into it from. */
+type WaitingAs = Pick<QueuedPage, 'basedOn' | 'payload' | 'picks' | 'live'>;
 
 type Content = Pick<PagePayload, 'title' | 'markdown' | 'attachments'>;
 
@@ -1165,7 +1170,14 @@ export class DraftSession {
     }
     const opened = this.#base;
     for (const { kind, revisionId, version, at } of sent) {
-      if (kind !== 'landed' || revisionId === this.#base) continue;
+      if (kind !== 'landed') continue;
+      if (revisionId === this.#base) {
+        // The page was made meanwhile, its first draft with the ID it had as
+        // it waited: maybe with more than this view opened on (#1817).
+        const older = version !== undefined && this.#ports.showed?.({ version, at }) === 'older';
+        if (older) this.landed(revisionId, version, at);
+        continue;
+      }
       // Once that change's landing is taken, or being opened, one made after it went on top of it.
       const taken = this.#base !== opened || this.#taking !== null;
       const own = openedAt === null || openedAt === at || taken;
@@ -1188,8 +1200,8 @@ export class DraftSession {
   // The newest draft that landed from here whose text this view lacks: one
   // on top of the draft its text grew from, or that draft itself (`onBase`).
   // Not that one where this view has saved into, or merged with, a change made
-  // since: a merge holds it, and a change of its own on a page's first draft,
-  // which keeps its ID as it lands, the server takes as it is (#1817).
+  // since: a merge holds it, and a save on a page's first draft, which keeps
+  // its ID as it lands, is refused where it lacks that text (#1817).
   #lacking(): RevisionId | null {
     const lacked = this.#unshown.findLast(
       (landing) =>
@@ -1247,6 +1259,9 @@ export class DraftSession {
     this.#taking = revisionId;
     this.#toTake = null;
     const landed = await this.#ports.landedDraft?.(revisionId).catch(() => null);
+    // Whether that is a page's first draft as it was made whole, not one its
+    // files still wait to go on top of, which this view then still lacks (#1817).
+    const whole = landing?.onBase === true && (await this.#ports.lacksFirst?.(revisionId)) === true;
     // Another landed on top meanwhile, which is taken in its place.
     if (this.#taking !== revisionId) return;
     this.#taking = null;
@@ -1277,6 +1292,10 @@ export class DraftSession {
       return this.#autosave.conflict();
     }
     this.#tookIn(revisionId);
+    // Its ID is the one this view was on: only this says its text is in (`lacksFirst`).
+    if (whole && landing.at !== undefined) {
+      this.#ports.mergedWith?.(landing.version, landing.at);
+    }
     // Everything here is saved, so no pick made here is newer than what landed (#1858).
     this.#ownPicks.clear();
     this.#dropBrought(pageMerge.linksChosen(this.#sharedText(), landed.payload));
@@ -1947,6 +1966,8 @@ export class DraftSession {
     /** The participant whose document it was kept or put in from, and that document's state then. */
     participant: LiveParticipant;
     state: ReturnType<LiveParticipant['document']['state']>;
+    /** What waits at that version, shown again where it can't be read as the session is left (#1772). */
+    change: WaitingAs;
   } | null = null;
   #keepTimer: ReturnType<typeof setTimeout> | null = null;
   // The page's live lock while a waiting change that overlapped the session waits for Merge….
@@ -2117,6 +2138,9 @@ export class DraftSession {
         }
         opening = opened;
       } else {
+        // The session would take this view's text for the page's first draft,
+        // which another window typed in before it was made: heard of in a moment (#1817).
+        if (await this.#ports.lacksFirst?.(this.#base)) throw new Error('not heard yet');
         opening = { revisionId: this.#base, payload: this.#payload, region: this.#tableRegion };
       }
       joined = await live.join(opening, (caught) => this.#caughtUpNote(caught));
@@ -2419,7 +2443,9 @@ export class DraftSession {
       },
       { byLines: true },
     );
-    this.#kept = { version: entry.version, participant, state: participant.document.state() };
+    const { version, basedOn: from, payload, picks } = entry;
+    const change: WaitingAs = { basedOn: from, payload, picks, live: kept };
+    this.#kept = { version, participant, state: participant.document.state(), change };
     this.#putBack = null;
     this.#keptLive = null;
     // Recorded beside it once sent, so a later join doesn't put it in again; withdrawn once saved.
@@ -2439,6 +2465,7 @@ export class DraftSession {
         if (sent && sent.seq >= 1) {
           const putIn = { sessionId: participant.sessionId, joinId: sent.joinId, seq: sent.seq };
           await this.#ports.markPutIn?.(entry.version, { ...live, putIn });
+          change.live = { ...live, putIn };
           return;
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -2656,18 +2683,23 @@ export class DraftSession {
       try {
         const { provisional, checked } = participant.status();
         const state = participant.document.state();
+        // Never whole over a draft it hasn't compared (section 5.10): a
+        // provisional document is kept stopped, for Merge…, which counts only the person's typing.
+        const basedOn = provisional ? participant.startedFrom : checked;
+        const payload = putBack.ours;
+        const live = liveKept(putBack, withChoices(payload, participant), putBack.outside);
+        const beside = this.#picksBeside(payload);
         const version = await ports.keep!({
-          // Never whole over a draft it hasn't compared (section 5.10): a
-          // provisional document is kept stopped, for Merge…, which counts only the person's typing.
-          basedOn: provisional ? participant.startedFrom : checked,
+          basedOn,
           stopped: provisional,
           region: this.#tableRegion,
-          payload: putBack.ours,
-          live: liveKept(putBack, withChoices(putBack.ours, participant), putBack.outside),
+          payload,
+          live,
           liveInDoubt: putBack.uncertain,
-          ...this.#picksBeside(putBack.ours),
+          ...beside,
         });
-        this.#kept = { version, participant, state };
+        const picks = Object.fromEntries(beside.linkChoices ?? []);
+        this.#kept = { version, participant, state, change: { basedOn, payload, picks, live } };
         this.#keptFresh = this.#participant === participant && this.#changes === changes;
         return true;
       } catch {
@@ -2916,10 +2948,10 @@ export class DraftSession {
         // here: the view shows it as it waits, and the next join puts it in.
         this.#withdrawKept();
         const kept = this.#kept;
-        const waiting = kept ? await this.#ports.entryNow?.().catch(() => null) : null;
+        const waiting = kept && (await this.#waitingAs(kept, participant));
         // Typed while that was read: the person's text goes on as below.
         typedMeanwhile = this.#typedSince(captured);
-        if (!typedMeanwhile && kept && waiting?.version === kept.version) {
+        if (!typedMeanwhile && waiting) {
           this.#base = waiting.basedOn ?? this.#base;
           this.#known.add(this.#base);
           this.#keptLive = waiting.live ?? null;
@@ -3041,6 +3073,30 @@ export class DraftSession {
       const heard = this.#headHeard;
       this.#headHeard = null;
       if (heard) this.noticeHead(heard.head);
+    }
+  }
+
+  /**
+   * The change `kept` as it waits here, or null once it is gone, or was saved
+   * into since. One that can't be read just now, kept or put in from the
+   * session being left (`participant`), is still there: it is as it was at
+   * that version, never none, or the view would show the head's text as if
+   * the change were gone, and the next join take that for the person's
+   * (#1772). That join reads it again (`joinEntry`), and a save goes into it
+   * only at that version. One from an earlier session may have gone since,
+   * and what others wrote over it with it: unread, it counts as none.
+   */
+  async #waitingAs(
+    kept: { version: number; participant: LiveParticipant; change: WaitingAs },
+    participant: LiveParticipant,
+  ): Promise<WaitingAs | null> {
+    try {
+      const entry = this.#ports.joinEntry
+        ? (await this.#ports.joinEntry()).entry
+        : await this.#ports.entryNow?.();
+      return entry?.version === kept.version ? entry : null;
+    } catch {
+      return kept.participant === participant ? kept.change : null;
     }
   }
 

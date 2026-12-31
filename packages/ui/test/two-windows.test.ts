@@ -14,6 +14,7 @@ import {
   RevisionId,
   SpaceId,
   type queueOperations,
+  type AttachmentRef,
   type PagePayload,
   type ServerWrites,
   withLinkPicks,
@@ -35,7 +36,13 @@ type Entry = {
   basedOn: RevisionId | null;
   newPage: { revisionId: RevisionId } | null;
   payload: PagePayload;
-  sending: { revisionId: RevisionId; version: number; payload: PagePayload } | null;
+  sending: {
+    revisionId: RevisionId;
+    version: number;
+    payload: PagePayload;
+    /** A new page's first step, without its files, which go on top of it. */
+    partial: boolean;
+  } | null;
   failure: { kind: 'conflict' } | null;
   picks: Record<string, PageId>;
 };
@@ -48,7 +55,10 @@ type Told = {
 };
 
 /** The device both windows are on, and the server. `made` is a page made here, not sent yet. */
-function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?: PageId } = {}) {
+function device(
+  text = 'Start.',
+  { made = false, file = false, twin }: { made?: boolean; file?: boolean; twin?: PageId } = {},
+) {
   let ids = 0;
   const next = () => RevisionId.parse(`r${ids++}`);
   const first = next();
@@ -58,6 +68,8 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
     online: true,
     head: made ? null : (first as RevisionId | null),
     entry: null as Entry | null,
+    /** The version of its change a page made here was made with, as `FirstLanded` keeps it. */
+    made: null as number | null,
   };
   if (made) {
     state.entry = {
@@ -67,7 +79,7 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
       version: clock++ * 1000,
       basedOn: null,
       newPage: { revisionId: first },
-      payload: draft(text),
+      payload: { ...draft(text), attachments: file ? [picture] : [] },
       sending: null,
       failure: null,
       picks: {},
@@ -91,8 +103,13 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
     state.head = revisionId;
   };
 
+  const lacks = (basedOn: RevisionId, seen: number | null) =>
+    basedOn === first && seen !== null && state.made !== null && seen < state.made;
   // As `OfflineQueue.saveDraft`.
   const queue = {
+    firstLanded: {
+      lacks: async (_: PageId, basedOn: RevisionId, seen: number | null) => lacks(basedOn, seen),
+    },
     waiting: async () => (state.entry ? [state.entry] : []),
     entry: async () => state.entry,
     upload: async () => {},
@@ -107,6 +124,7 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
       const picks = Object.fromEntries(save.linkChoices ?? []);
       const before = state.entry;
       if (before && before.version !== save.seen) throw stale();
+      if (!before && !save.onTop && lacks(save.basedOn, save.seen)) throw stale();
       const rebased =
         before &&
         !before.newPage &&
@@ -179,7 +197,13 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
       const { entry } = state;
       if (!entry || entry.failure || entry.sending) return;
       const { version, payload, basedOn, newPage } = entry;
-      const sending = { revisionId: newPage?.revisionId ?? next(), version, payload };
+      const partial = newPage !== null && payload.attachments.length > 0;
+      const sending = {
+        revisionId: newPage?.revisionId ?? next(),
+        version,
+        payload: partial ? { ...payload, attachments: [] } : payload,
+        partial,
+      };
       state.entry = { ...entry, sending };
       tell({ kind: 'recorded', revisionId: sending.revisionId, basedOn });
     },
@@ -195,8 +219,9 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
         state.entry = { ...entry, sending: null, failure: { kind: 'conflict' } };
         return;
       }
+      if (entry.newPage && !sending.partial) state.made = sending.version;
       state.entry =
-        entry.version === sending.version
+        entry.version === sending.version && !sending.partial
           ? null
           : { ...entry, basedOn: sending.revisionId, newPage: null, sending: null };
       const { revisionId, version } = sending;
@@ -215,8 +240,7 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
       state.entry = { ...state.entry!, basedOn: revisionId };
     },
     /** A window opening the page's draft: its change waiting here, or its head. */
-    window() {
-      const opened = state.entry;
+    window({ opened = state.entry }: { opened?: Entry | null } = {}) {
       const base = opened ? (opened.basedOn ?? opened.newPage!.revisionId) : state.head!;
       const payload = opened?.payload ?? drafts.get(base)!.payload;
       const saves = writer.draft(page, {
@@ -233,6 +257,7 @@ function device(text = 'Start.', { made = false, twin }: { made?: boolean; twin?
         saveDraft: (input) => saves.save(input),
         uploadAttachment: () => Promise.reject(new Error('No files here')),
         onTopOf: (revisionId) => saves.onTopOf(revisionId),
+        lacksFirst: (basedOn) => saves.lacksFirst(basedOn),
         waitingChange: () => saves.waitingChange(),
         shown: () => saves.shown(),
         showed: (change) => saves.showed(change),
@@ -393,6 +418,15 @@ const [twin1, twin2, twin3] = ['t1', 't2', 't3'].map((id) => PageId.parse(id)) a
   PageId,
   PageId,
 ];
+
+const picture = {
+  id: 'a-photo',
+  name: 'photo.png',
+  mediaType: 'image/png',
+  size: 1,
+  key: 'A'.repeat(43),
+  blobHash: 'A'.repeat(43),
+} as AttachmentRef;
 
 const add = (line: string) => (text: string) => `${text}\n\n${line}`;
 
@@ -763,26 +797,150 @@ describe('two windows on one draft (#1784)', () => {
     expect(d.text()).toBe('Start, by C.\n\nFrom A.');
   });
 
-  // The server takes that change, as the draft it is on is the head: no
-  // conflict here would be true once it went (#1817).
-  it('says no conflict in a page made here where its own change waits on the first draft', async () => {
-    const d = device('Top.\n\nMiddle.\n\nEnd.', { made: true });
+  // The server takes a save on the page's first draft, which has its ID
+  // whatever another window typed before it was made (#1817).
+  describe.each([
+    { online: true, where: 'to the server' },
+    { online: false, where: 'into the queue' },
+  ])('a page made here, saved $where before a window hears it was made (#1817)', ({ online }) => {
+    /** A's text went as the page was made, and B typed on without it. */
+    const typed = async () => {
+      const d = device('Top.\n\nMiddle.\n\nEnd.', { made: true });
+      const [a, b] = [d.window(), d.window()];
+      d.state.online = false;
+      a.type((text) => text.replace('Top.', 'Top, by A.'));
+      await a.save();
+      const hear = b.deaf();
+      d.send();
+      b.type((text) => text.replace('End.', 'End, by B.'));
+      d.state.online = online;
+      await b.save();
+      return { d, a, b, hear };
+    };
+    const both = 'Top, by A.\n\nMiddle.\n\nEnd, by B.';
+
+    it.each([true, false])('is a conflict that merges both, heard first: %s', async (first) => {
+      const { d, a, b, hear } = await typed();
+      expect([b.status(), d.state.entry]).toEqual(['conflict', null]);
+      if (first) {
+        hear();
+        await turns();
+        expect(b.status()).toBe('conflict');
+      }
+      await b.mergeNow();
+      if (!first) hear();
+      await turns();
+      expect([b.status(), b.text(), b.asked]).toEqual(['saved', both, false]);
+      d.state.online = true;
+      d.send();
+      await turns();
+      expect(d.text()).toBe(both);
+      expect(a.status()).toBe('saved');
+      // Settled: what it types next goes on from there.
+      b.type(add('More.'));
+      await b.save();
+      expect([b.status(), d.text()]).toEqual(['saved', `${both}\n\nMore.`]);
+    });
+
+    it('goes over it only where the person chose that', async () => {
+      const { d, b, hear } = await typed();
+      await b.mine();
+      hear();
+      await turns();
+      d.state.online = true;
+      d.send();
+      expect([b.status(), d.text()]).toEqual(['saved', 'Top.\n\nMiddle.\n\nEnd, by B.']);
+    });
+
+    it('is saved as ever by the window whose text it was made with', async () => {
+      const d = device('Top.', { made: true });
+      const a = d.window();
+      d.state.online = false;
+      a.type(add('One.'));
+      await a.save();
+      const hear = a.deaf();
+      d.send();
+      a.type(add('Two.'));
+      d.state.online = online;
+      await a.save();
+      hear();
+      await turns();
+      d.state.online = true;
+      d.send();
+      expect([a.status(), d.text()]).toEqual(['saved', 'Top.\n\nOne.\n\nTwo.']);
+    });
+
+    it('is saved by a window that took in, untouched, what it was made with', async () => {
+      const d = device('Top.', { made: true });
+      const [a, b] = [d.window(), d.window()];
+      a.type(add('From A.'));
+      d.state.online = false;
+      await a.save();
+      d.send();
+      await turns();
+      expect(b.text()).toBe('Top.\n\nFrom A.');
+      b.type(add('From B.'));
+      d.state.online = online;
+      await b.save();
+      d.state.online = true;
+      d.send();
+      expect([b.status(), d.text()]).toEqual(['saved', 'Top.\n\nFrom A.\n\nFrom B.']);
+    });
+  });
+
+  // It is made without its files first, which go on top of that (#1817).
+  it.each([
+    { when: 'while its files go up', lands: false },
+    { when: 'once they are in', lands: true },
+  ])('keeps the files of a page made here, typed into elsewhere $when', async ({ lands }) => {
+    const d = device('Top.', { made: true });
     const [a, b] = [d.window(), d.window()];
+    a.session.revise((current) => ({ attachments: [...current.attachments, picture] }));
     d.state.online = false;
-    a.type((text) => text.replace('Top.', 'Top, by A.'));
     await a.save();
-    const hear = b.deaf();
+    d.state.online = true;
     d.send();
-    b.type((text) => text.replace('End.', 'End, by B.'));
+    await turns();
+    expect(d.state.entry?.basedOn).toBe(d.state.head);
+    if (lands) {
+      d.send();
+      await turns();
+    }
+    b.type(add('From B.'));
     await b.save();
-    hear();
-    await turns();
-    expect(b.status()).toBe('saved');
-    expect(b.text()).toBe('Top.\n\nMiddle.\n\nEnd, by B.');
+    if (b.status() === 'conflict') await b.mergeNow();
     d.send();
     await turns();
-    expect(b.status()).toBe('saved');
-    expect(d.text()).toBe(b.text());
+    expect(d.state.entry).toBeNull();
+    expect(d.drafts.get(d.state.head!)!.payload.attachments).toEqual([picture]);
+    expect(d.text()).toBe('Top.\n\nFrom B.');
+  });
+
+  it('shows what a page was made with, opened as it waited and made before it listened (#1817)', async () => {
+    const d = device('Top.', { made: true });
+    const opened = d.state.entry;
+    const a = d.window();
+    a.type(add('From A.'));
+    d.state.online = false;
+    await a.save();
+    const { at } = d.state.entry!;
+    const version = d.state.entry!.version;
+    d.send();
+    const b = d.window({ opened });
+    const revisionId = d.state.head!;
+    b.session.sentBefore(
+      [
+        { kind: 'recorded', revisionId, basedOn: null },
+        { kind: 'landed', revisionId, version, at },
+      ],
+      at,
+    );
+    await turns();
+    expect([b.text(), b.status()]).toEqual(['Top.\n\nFrom A.', 'saved']);
+    b.type(add('From B.'));
+    d.state.online = true;
+    await b.save();
+    expect(d.text()).toBe('Top.\n\nFrom A.\n\nFrom B.');
   });
 
   it('stays saved as it hears late that a draft its merge already holds landed', async () => {
@@ -874,9 +1032,11 @@ describe('two windows on one draft (#1784)', () => {
         random = (random * 48271) % 2147483647;
         return random % below;
       };
-      // Every third a page made here, where windows hear at once.
+      // Every third a page made here.
       const d = device('# One\n\nfirst\n\n# Two\n\nsecond\n\n# Three\n\nthird', {
-        made: !late && seed % 3 === 0,
+        made: seed % 3 === 0,
+        // Half of those with a file, so made in two steps.
+        file: seed % 6 === 0,
       });
       const windows = ['# One', '# Two', '# Three'].map((heading, index) => ({
         ...((view) => ({ ...view, view }))(d.window()),
@@ -954,6 +1114,10 @@ describe('two windows on one draft (#1784)', () => {
       const text = d.text()!;
       const told = `seed ${seed}: ${log.join(' ')}\n${text}`;
       for (const line of there) expect(text.split('\n'), told).toContain(line);
+      if (seed % 6 === 0) {
+        const { attachments } = d.drafts.get(d.state.head!)!.payload;
+        expect(attachments, told).toEqual([picture]);
+      }
       // Both kept, where a merge asked, may have kept one.
       if (!asked && !late)
         for (const line of gone) expect(text.split('\n'), told).not.toContain(line);

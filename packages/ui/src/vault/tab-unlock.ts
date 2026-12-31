@@ -168,9 +168,14 @@ export function forgetInBrowser(): Promise<void> {
   });
 }
 
-/** Forget this tab's copy, the remembered one, and the wrapping key that would open any tab's. */
-export function forgetInTab(): Promise<void> {
+/**
+ * Forget this tab's copy, the remembered one, and the wrapping key that would
+ * open any tab's. Not if `unless` says so, asked in the same turn: nothing
+ * reads them before it answers. One that can't say keeps nothing.
+ */
+export function forgetInTab(unless?: () => Promise<boolean>): Promise<void> {
   return inTurn(async () => {
+    if (await unless?.().catch(() => false)) return;
     sessionStorage.removeItem(ITEM);
     localStorage.removeItem(ITEM);
     changed();
