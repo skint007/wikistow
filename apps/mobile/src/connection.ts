@@ -128,16 +128,11 @@ export class Connection {
    * Waits for the server no longer, as the app is left and the vault is to
    * lock (#1910): every request that waits is given up as its own deadline
    * would, and the app is offline, so what is saved next goes into this
-   * phone's queue. With `overdue`, only those past their deadline, which
-   * Android runs no timer for in the background.
+   * phone's queue.
    */
-  giveUp({ overdue }: { overdue: boolean }): void {
-    const now = Date.now();
-    for (const request of [...this.#waiting]) {
-      const due = request.due();
-      if (due !== null && (!overdue || due <= now)) request.giveUp();
-    }
-    if (!overdue) this.lost();
+  giveUp(): void {
+    for (const request of [...this.#waiting]) if (request.due() !== null) request.giveUp();
+    this.lost();
   }
 
   /** Offline, asking the server whether it is back in `wait`, then every `PROBE_MS`. */

@@ -1665,16 +1665,12 @@ export function VaultPanel({
         ? {
             timer: awayTimer,
             giveUp: () => {
-              // Replaced keys sent keep their whole deadline: landed with no
-              // answer, and online for a moment since, the phone opens offline
-              // with neither passphrase until an unlock online (#1924). A new
-              // passphrase is given up with the rest (#1911): it may have
-              // landed, which the lock says, and it or the one before opens
-              // the vault either way.
-              const replacing = !!heldRotation.current?.running;
-              connection.giveUp({
-                overdue: replacing && (changes.current?.writing() ?? false),
-              });
+              // A new passphrase, or replaced keys, sent already are given up
+              // with the rest (#1911): they may have landed, which the lock
+              // says, and the new passphrase or the one before opens the vault
+              // either way, on this phone offline too (#1924).
+              heldRotation.current?.leave();
+              connection.giveUp();
             },
           }
         : undefined,

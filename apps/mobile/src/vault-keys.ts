@@ -141,8 +141,8 @@ export class AutoLock {
 
   /**
    * While the app is away and a lock settles, the server is given up each
-   * `AWAY_WAIT_MS`: more than once, as replaced keys on their way aren't
-   * ended so, and what follows may wait again.
+   * `AWAY_WAIT_MS`: more than once, as what follows may wait again, such
+   * as an editor's save after a key change.
    */
   #limit() {
     this.#unlimit();
@@ -314,7 +314,7 @@ export class LockedMeanwhile extends Error {
  * write short, which would lose the only word of which passphrase works:
  * they hold the changes (`hold`), so no write not yet sent goes, and wait
  * for the one in flight. Only as the app is left on Android does the wait
- * end sooner, for a new passphrase (`AWAY_WAIT_MS`): the lock then says
+ * end sooner (`AWAY_WAIT_MS`): the lock then says
  * nobody can tell. Only the write is guarded, never what comes
  * before it, such as reading the vault or a recent sign-in still being
  * asked for: the lock goes on, and that change is refused at the moment it

@@ -163,6 +163,8 @@ export class HeldRotation<Prepared> {
   #run: Promise<RotationOutcome> | null = null;
   /** Sent at least once: it may have landed, so it is never replaced. */
   #sent = false;
+  /** The send under way was given up as the app was left (`leave`). */
+  #left = false;
   /** How the last send ended, once it ended for good (landed, or dropped). */
   #ended: RotationOutcome | null = null;
 
@@ -183,10 +185,23 @@ export class HeldRotation<Prepared> {
     return this.#ended;
   }
 
+  /**
+   * The app was left and the vault is to lock, so the server is waited for
+   * no longer: the send under way doesn't ask it whether the keys landed,
+   * which it may not answer either (#1911). Nobody can tell then, and the
+   * phone knows the statement as its own once the server shows it.
+   */
+  leave(): void {
+    if (this.#run) this.#left = true;
+  }
+
   /** Send it, once at a time: a second call joins the send under way. */
   send(steps: RotationSteps): Promise<RotationOutcome> {
+    if (!this.#run) this.#left = false;
     this.#run ??= sendRotation({
       ...steps,
+      landed: () =>
+        this.#left ? Promise.reject(new Error('The app was left meanwhile')) : steps.landed(),
       send: () => {
         this.#sent = true;
         return steps.send();
