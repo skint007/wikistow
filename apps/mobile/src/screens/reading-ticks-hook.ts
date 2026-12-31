@@ -57,7 +57,7 @@ export type TickedPage = PageState & {
   markdown: string;
   mark: string;
   /** What was ticked offline, waiting as its draft, shown here (`ticksWaiting`). */
-  ticked: { version: number } | null;
+  ticked: { version: number | null; own: string | null } | null;
   /** Anything of the page's waits in the phone's queue: a move, a rename, a change. */
   waitingAny: boolean;
   /** When the load it was shown from was asked for (`tick`), which an Undo is marked on. */
@@ -184,7 +184,11 @@ export function useReadingTicks({
             viewer: shown.viewer,
             // As the server gave them: a change waiting here shows as the
             // draft's own, though one of ticks alone takes more (`ticked`).
-            heads: shown.info.heads,
+            // So does the draft of a publish of theirs without an answer (#1913).
+            heads:
+              shown.ticked?.own && shown.ticked.own === shown.info.heads.draftHead
+                ? { ...shown.info.heads, draftChanges: false }
+                : shown.info.heads,
             view: shown.audience,
             revision: shown.revision,
             publicLink,
@@ -285,7 +289,7 @@ export function useReadingTicks({
         const ticked = await ticksWaiting(ctx, page, library, reading);
         const kept = ctx.keptContent?.queue;
         if (!kept) throw new Error('Nothing ticked waits to be undone');
-        if (!ticked) {
+        if (ticked?.version == null) {
           // A flush under way took it back already, its ticks unticked
           // again: done, and what was ticked since goes too. Read strictly.
           if (undoneAlready(reading, pageId, pressedOn, await kept.waitingNow(pageId))) return;

@@ -1295,7 +1295,7 @@ type Opened =
       /** The version shown (`pageView`): the publication's, for ticks. */
       revision: string;
       /** What was ticked offline, shown over the publication it was ticked on (`ticksWaiting`). */
-      ticked: { version: number } | null;
+      ticked: { version: number | null; own: string | null } | null;
       /** The page's own ID, whose texts its ticks showed (`shownWithTicks`). */
       pageId: string;
       /** Anything of the page's waits in this phone's queue, which holds a tick (`ticksOnly`). */
@@ -1717,8 +1717,8 @@ async function openPage(
   // What was ticked offline, waiting as the page's draft with its publish,
   // shows over the publication it was ticked on, as the web's page shows it.
   const ticked =
-    audience === 'published' && !onDevice && waiting !== null && viewer.role !== 'reader'
-      ? await ticksWaiting(ctx, ref, library, library.reading).catch(() => null)
+    audience === 'published' && !onDevice && viewer.role !== 'reader'
+      ? await ticksWaiting(ctx, ref, library, library.reading, shownRevision).catch(() => null)
       : null;
   const markdown = ticked?.markdown ?? payload.markdown;
   const waitingAny =
@@ -1755,7 +1755,7 @@ async function openPage(
     source,
     boxesOnly,
     revision: shownRevision,
-    ticked: ticked && { version: ticked.version },
+    ticked: ticked && { version: ticked.version, own: ticked.own },
     pageId,
     waitingAny,
     images,

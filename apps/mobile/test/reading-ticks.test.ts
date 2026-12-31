@@ -12,8 +12,8 @@ import {
   tapped,
   tickAvailable,
   tickedPublishOf,
-  ticksPublishing,
   ticksQueued,
+  ticksWaiting,
   undoOffered,
   undoneAlready,
   type FlushSteps,
@@ -237,7 +237,7 @@ describe('a flush of what was ticked', () => {
     const lost = async () => {
       throw new ApiError(0, 'network', 'No answer');
     };
-    const flushing = (over: object, { draftChanges = false } = {}) => {
+    const flushing = (over: object, { draftChanges = false, full = false } = {}) => {
       const at = server(TEXT);
       at.heads.draftChanges = draftChanges;
       const kept: unknown[] = [];
@@ -246,6 +246,10 @@ describe('a flush of what was ticked', () => {
         saveTicked: async (save: unknown, publish: unknown) => {
           kept.push(['saveTicked', save, publish]);
           return 1;
+        },
+        publish: async (order: unknown) => {
+          if (full) throw new Error('No room');
+          kept.push(['publish', order]);
         },
       };
       const flush = flushOf({
@@ -310,27 +314,42 @@ describe('a flush of what was ticked', () => {
       const { flush, kept } = flushing({ publishPage: lost });
       expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
       expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
-      expect(ticksPublishing()).toBe(false);
     });
 
-    // It may have landed: as before, the flush fails, and nothing is kept for it.
-    it('keeps nothing once the publish was sent, and says it is on its way till then', async () => {
-      let giveUp!: () => void;
+    // It may have landed: its own ID says so once it is sent again (#1913).
+    it('keeps the publish under the ID it was sent with, once it was sent', async () => {
+      const ids: unknown[] = [];
       const { flush, kept } = flushing({
-        publishPage: async (_ctx: unknown, _page: unknown, how: { sending(): Promise<void> }) => {
+        publishPage: async (
+          _ctx: unknown,
+          _page: unknown,
+          how: { sending(): Promise<void>; revisionId: string },
+        ) => {
+          ids.push(how.revisionId);
           await how.sending();
-          // Tried again, as after the keys moved on: counted once.
+          // Tried again, as after the keys moved on.
           await how.sending();
-          await new Promise<void>((resolve) => (giveUp = resolve));
           return lost();
         },
       });
-      const flushed = flush();
-      await vi.waitFor(() => expect(ticksPublishing()).toBe(true));
-      giveUp();
-      await expect(flushed).rejects.toThrow('No answer');
-      expect(kept).toEqual([]);
-      expect(ticksPublishing()).toBe(false);
+      reading.ownPublications('page-lost').clear();
+      expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(kept).toEqual([['publish', { ...order, draftHead: 'd2', revisionId: ids[0] }]]);
+      // Ticks made on the publication before go on top of what it made.
+      expect(reading.ownPublications('page-lost').get('p1')).toBe(ids[0]);
+    });
+
+    it('fails, as before, where the phone can’t keep the publish', async () => {
+      const { flush } = flushing(
+        {
+          publishPage: async (_c: unknown, _p: unknown, how: { sending(): Promise<void> }) => {
+            await how.sending();
+            return lost();
+          },
+        },
+        { full: true },
+      );
+      await expect(flush()).rejects.toThrow('No answer');
     });
 
     it('keeps ticks offline where a save refused as out of date is followed by silence', async () => {
@@ -490,6 +509,49 @@ describe('what Undo takes back, as the queue holds it (#1385)', () => {
 
   it('is none with anything else of the page’s waiting, as a move', () => {
     expect(ticksQueued([change(), publish(), { kind: 'move', id: 'p' } as never])).toBeNull();
+  });
+});
+
+describe('ticks whose publish waits alone, its answer lost (#1913)', () => {
+  const page = { spaceId: 's', pageId: 'p' } as FlushSteps['page'];
+  const entry = {
+    kind: 'publish',
+    id: 'p',
+    draftHead: 'd2',
+    draft: null,
+    sending: { revisionId: 'p2' },
+    publishedOn: 'p1',
+    change: { ticked: 1, unticked: 0, properties: [] },
+    failure: null,
+  };
+  const waitingFor = (entries: object[], revision: string) =>
+    ticksWaiting(
+      { keptContent: { queue: { waiting: async () => entries } } } as never,
+      page,
+      server(TEXT.replace('- [ ] sow', '- [x] sow')).library as never,
+      { ...reading, onlyTicked: () => true },
+      revision,
+    );
+  // The server's stand-in has the draft as `d1`.
+  const alone = { ...entry, draftHead: 'd1' };
+
+  it('show the draft it publishes, over the publication before it or its own', async () => {
+    for (const on of ['p1', 'p2']) {
+      const shown = await waitingFor([alone], on);
+      expect(shown).toMatchObject({ version: null, own: 'd1' });
+      expect(shown?.markdown).toContain('- [x] sow peas');
+    }
+  });
+
+  it('show nothing over anyone else’s publication, nor for a person’s own Publish', async () => {
+    expect(await waitingFor([alone], 'p9')).toBeNull();
+    const { change: _, ...own } = alone;
+    expect(await waitingFor([own], 'p1')).toBeNull();
+    expect(await waitingFor([alone, { kind: 'move', id: 'p' }], 'p1')).toBeNull();
+  });
+
+  it('are said as what was ticked waiting to be sent', () => {
+    expect(tickedPublishOf({ waiting: entry as never, change: null })).toBe(true);
   });
 });
 
