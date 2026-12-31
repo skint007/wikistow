@@ -45,6 +45,15 @@ export type KeptAnchor = z.infer<typeof KeptAnchor>;
 export const SentRotation = z.strictObject({ statementHash: z.string().min(1).max(100) });
 export type SentRotation = z.infer<typeof SentRotation>;
 
+/**
+ * The keys this device replaced itself (`from`) as its anchor moved to the
+ * new ones (`to`), kept until it opens a session with the new ones: what it
+ * keeps is sealed under the old keys until then, so the old vault it kept
+ * may still open it with no answer from the server (#1924).
+ */
+export const ReplacedKeys = z.strictObject({ from: PublicIdentity, to: PublicIdentity });
+export type ReplacedKeys = z.infer<typeof ReplacedKeys>;
+
 async function read<T>(store: KeptStore, name: string, schema: z.ZodType<T, unknown>) {
   return parsed(await store.unlock.read(name).catch(() => null), schema);
 }
@@ -87,6 +96,9 @@ export const keptUnlock = (store: KeptStore) => ({
   sentRotation: () => read(store, 'sent-rotation', SentRotation),
   keepSentRotation: (sent: SentRotation) => write(store, 'sent-rotation', sent),
   forgetSentRotation: () => store.unlock.remove('sent-rotation'),
+  replacedKeys: () => read(store, 'replaced-keys', ReplacedKeys),
+  keepReplacedKeys: (keys: ReplacedKeys) => write(store, 'replaced-keys', keys),
+  forgetReplacedKeys: () => store.unlock.remove('replaced-keys'),
   /**
    * The version of the contacts record this device kept, noted as the newest
    * it knew (#1560): null once the note was forgotten, as the record kept is
