@@ -1264,6 +1264,66 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
     expect(d.twin()).toBe(twin2);
   });
 
+  it('gives way in a second merge to a page picked in the other window since the first (#1852)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin2);
+    await b.save();
+    d.state.online = false;
+    c.type(add('From C.'));
+    await c.save();
+    b.type(add('From B.'));
+    await b.save();
+    const save = await b.merge();
+    // C's change is refused, C merges, and picks another page, all while B's merge is open.
+    d.state.online = true;
+    d.send();
+    await c.load();
+    await c.mergeNow();
+    expect(c.session.snapshot().links.get('twin')).toBe(twin2);
+    d.state.online = false;
+    c.session.chooseLink('twin', twin3);
+    await c.save();
+    await save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From B.');
+    expect(d.twin()).toBe(twin3);
+  });
+
+  for (const again of [false, true]) {
+    it(`never goes back in a merge to the page before both picks, ${again ? 'picked again' : 'as saved'} here (#1852)`, async () => {
+      const d = device('See [[Twin]].', { twin: twin1 });
+      const [b, c] = [d.window(), d.window()];
+      d.state.online = false;
+      c.session.chooseLink('twin', twin3);
+      await c.save();
+      d.state.online = true;
+      // It lands, which C can't open yet: its table stays behind, the pick beside it.
+      c.offline();
+      d.send();
+      await turns();
+      expect(b.session.snapshot().links.get('twin')).toBe(twin3);
+      b.session.chooseLink('twin', twin2);
+      await b.save();
+      d.state.online = false;
+      c.type(add('From C.'));
+      await c.save();
+      b.type(add('From B.'));
+      if (again) b.session.chooseLink('twin', twin3);
+      await b.save();
+      await b.mergeNow();
+      d.state.online = true;
+      d.send();
+      await turns();
+      expect(d.text()).toContain('From C.');
+      expect(d.twin()).toBe(again ? twin3 : twin2);
+    });
+  }
+
   it('gives way in a merge to a page a landing chose by itself, which its own table is behind (#1852)', async () => {
     const d = device('See [[Twin]].', { twin: twin1 });
     const a = d.window();
