@@ -631,9 +631,10 @@ export const DESKTOP_CHANNELS = {
 
 /**
  * The palette and language the last account's pages showed, as their storage
- * kept them, which the preload asks main for as an account's pages, or the
- * sign-in page, first load: each has storage of its own (#1883), and would
- * start in the computer's. The account's own choices win once they are read.
+ * kept them. An account's pages the first time, and the sign-in page, start
+ * with them: each has storage of its own (#1883), and would start in the
+ * computer's. The account's own choices win once they are read. The preload
+ * asks main for them on every page, as a page's storage needs that (preload.ts).
  */
 export type ShownLook = { theme: string | null; language: string | null };
 export const SHOWN_LOOK = {
