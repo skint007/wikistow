@@ -100,10 +100,10 @@ contextBridge.exposeInMainWorld('wikistowDesktop', bridge);
 // Asked first on every page, before anything here or in the page touches its
 // storage, and waited for. A page of a scheme of ours asks the browser for its
 // `localStorage` itself, and one that asks before the browser has heard of the
-// page gets none: it reads as empty, and what it sets is lost, until the next
-// load (#1915). Chromium sends storage along with http(s) pages only. This
-// goes the way that news goes, behind it, so once main answers the browser
-// has heard.
+// page gets none: it reads as empty, and what it sets is lost, for as long as
+// its process lives, reloads included (#1915). Chromium sends storage along
+// with http(s) pages only. This goes the way that news goes, behind it, so
+// once main answers the browser has heard.
 try {
   const look = ipcRenderer.sendSync(SHOWN_LOOK.channel) as ShownLook | null;
   // Before the page's first script reads them: pages of an account new here, or
