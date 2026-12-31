@@ -1,4 +1,5 @@
-# Checks every pull request and every push to main, on GitHub-hosted runners.
+# Checks every pull request and every push to main, on GitHub-hosted runners,
+# but for Mac jobs GitHub has no Mac for (docs/testing.md#mac-jobs).
 # A push to main also publishes the server image, tagged with its commit. The
 # release workflow runs this one for a release tag, so the image and desktop
 # app it publishes come from the same tested build (docs/releasing.md).
@@ -68,6 +69,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      # For scripts/mac-runner's test: the script reads GitHub's answers with it.
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends jq >/dev/null
       - run: ./node_modules/.bin/vp test --project client --project unit
 
   # Against the Postgres service; each test file clones its own database.
@@ -220,7 +223,15 @@ jobs:
   # (docs/testing.md#mac-jobs).
   clip-host-mac:
     if: github.event_name != 'pull_request'
-    runs-on: macos-15
+    # GitHub's, but for every second try `Mac retry` makes of main's and
+    # releases' runs: those ask for our own Mac, by the run's ID, and are
+    # watched by it (docs/testing.md#mac-jobs). What decides whether our Mac
+    # takes one is on that Mac (scripts/mac-runner).
+    runs-on: >-
+      ${{ github.event_name == 'push' &&
+        github.triggering_actor == 'github-actions[bot]' &&
+        contains(fromJSON('["2", "4", "6", "8", "10"]'), github.run_attempt) &&
+        format('wikistow-mac-{0}', github.run_id) || 'macos-15' }}
     defaults: *clip_host_defaults
     steps: *clip_host_steps
 
@@ -638,7 +649,13 @@ jobs:
           - arch: x64
             runner: macos-15-intel
     name: macos-app (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    # Apple silicon's as clip-host-mac's. The Intel one is always GitHub's.
+    runs-on: >-
+      ${{ matrix.arch == 'arm64' &&
+        github.event_name == 'push' &&
+        github.triggering_actor == 'github-actions[bot]' &&
+        contains(fromJSON('["2", "4", "6", "8", "10"]'), github.run_attempt) &&
+        format('wikistow-mac-{0}', github.run_id) || matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
