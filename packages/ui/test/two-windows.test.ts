@@ -1243,13 +1243,34 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
     expect(d.twin()).toBe(twin3);
   });
 
-  // In any order, the last pick made is the one sent. Seeds up to 100: #108
-  // finds the merge that takes an entry the other side only carried on (#1852).
+  it('stays in a merge where it is saved, and the other window only carried the old page on (#1852)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin2);
+    await b.save();
+    expect(d.twin()).toBe(twin2);
+    d.state.online = false;
+    c.type(add('From C.'));
+    await c.save();
+    b.type(add('From B.'));
+    await b.save();
+    expect(b.status()).toBe('conflict');
+    await b.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From B.');
+    expect(d.text()).toContain('From C.');
+    expect(d.twin()).toBe(twin2);
+  });
+
+  // In any order, the last pick made is the one sent. Seed 108 finds the
+  // merge that takes an entry the other side only carried on (#1852).
   for (const twin of [undefined, twin1]) {
     for (const picker of ['b', 'c'] as const) {
       const saved = twin ? 'opened another page' : 'opened none';
       it(`is the last one made in window ${picker}, in random orders, where the link ${saved}`, async () => {
-        for (let seed = 1; seed <= 100; seed++) {
+        for (let seed = 1; seed <= 120; seed++) {
           let random = seed;
           const pick = (below: number) => {
             random = (random * 48271) % 2147483647;

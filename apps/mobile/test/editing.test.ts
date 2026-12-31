@@ -811,6 +811,52 @@ describe('editing a page on the phone', () => {
       expect(linkTableOf(sent[1]!.payload).get('plan')).toBe('page-theirs');
     });
 
+    it('keeps a pick that landed from its queue where theirs only carried it on (#1852)', async () => {
+      const table = (payload: EditBase['payload'], pageId: string) => ({
+        ...payload,
+        extensions: {
+          ...payload.extensions,
+          'wikistow.links': { format: 1, links: [{ key: 'peas', pageId }] },
+        },
+      });
+      let state: 'offline' | 'overtaken' | 'online' = 'offline';
+      const sent: Parameters<SaveDraft>[0][] = [];
+      const save: SaveDraft = async (input) => {
+        sent.push(input);
+        if (state === 'overtaken') throw new ApiError(409, 'stale-head', 'Saved elsewhere');
+        const at = state === 'offline' ? input.basedOn : input.revisionId;
+        return {
+          revisionId: at,
+          repaired: false,
+          region: REGION,
+          payload: input.payload,
+          inUse: input.payload,
+          renamed: [],
+          linksKept: false,
+        };
+      };
+      const from = base('draft-0', '[[Peas]]');
+      const { editing } = session(save, { ...from, payload: table(from.payload, 'page-old') });
+      editing.chooseLink('peas', 'page-mine' as never);
+      await editing.flush();
+      editing.landed('landed-1' as never);
+      state = 'overtaken';
+      editing.edit('[[Peas]] and beans');
+      await editing.flush();
+      expect(editing.status).toBe('conflict');
+      // What landed holds the pick, which this session's own table still lacks.
+      const landed = table(from.payload, 'page-mine');
+      const over = base('draft-t', '[[Peas]]');
+      over.payload = { ...landed, title: 'Theirs' };
+      const { yours } = editing.mergeVersions();
+      const merged = pageMerge.resolve(pageMerge.mergePayloads(landed, yours, over.payload), {});
+      if (!merged.ok) throw new Error('Overlaps');
+      state = 'online';
+      await editing.saveMerged(over, merged.payload, library.linksChosen(landed, over.payload));
+      expect(sent.at(-1)!.payload.title).toBe('Theirs');
+      expect(sent.at(-1)!.linkChoices).toEqual(new Map([['peas', 'page-mine']]));
+    });
+
     it('merges again from the merge when someone saved meanwhile', async () => {
       const { sent, save } = server(() => new ApiError(409, 'stale-head', 'Saved elsewhere'));
       const { editing } = session(save);

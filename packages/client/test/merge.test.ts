@@ -6,6 +6,7 @@ import {
   pageMerge,
   type AttachmentRef,
   type PagePayload,
+  linkTableOf,
 } from '../src/index.ts';
 
 const { blocksOf, mergePayloads, resolve, wordMarks } = pageMerge;
@@ -863,6 +864,37 @@ describe('merging the rest of the payload', () => {
       'wikistow.links': links('a', 'c', 'b'),
       'mine.data': [1],
     });
+  });
+
+  it('keeps the page either side chose for a link over one the other only carried on (#1852)', () => {
+    const linked = (links: Record<string, string> | null) =>
+      page('a\n', {
+        extensions: links
+          ? {
+              'wikistow.links': {
+                format: 1,
+                links: Object.entries(links).map(([key, pageId]) => ({ key, pageId })),
+              },
+            }
+          : {},
+      });
+    const merged = (
+      base: Record<string, string> | null,
+      yours: Record<string, string>,
+      theirs: Record<string, string>,
+    ) =>
+      Object.fromEntries(
+        linkTableOf(saved(mergePayloads(linked(base), linked(yours), linked(theirs)))),
+      );
+    const base = { a: 'p1', b: 'p1', c: 'p1' };
+    // Yours chose for a, theirs for b, and both for c, where theirs stays.
+    expect(merged(base, { a: 'p2', b: 'p1', c: 'p2' }, { a: 'p1', b: 'p3', c: 'p3' })).toEqual({
+      a: 'p2',
+      b: 'p3',
+      c: 'p3',
+    });
+    // With no entry in the base, theirs is a choice.
+    expect(merged(null, { a: 'p2' }, { a: 'p1' })).toEqual({ a: 'p1' });
   });
 });
 
