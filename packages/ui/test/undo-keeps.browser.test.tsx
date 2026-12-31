@@ -1,7 +1,7 @@
 import { closeHistory, history, redo, undo } from '@milkdown/kit/prose/history';
 import type { Node } from '@milkdown/kit/prose/model';
 import { EditorState, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
-import { canSplit, Transform } from '@milkdown/kit/prose/transform';
+import { canSplit, findWrapping, liftTarget, Transform } from '@milkdown/kit/prose/transform';
 import { expect, it } from 'vite-plus/test';
 import { replaceIn, replacement, replacementBeside } from '../src/page/editor/visual/blocks.ts';
 import { transformer } from '../src/page/editor/visual/config.ts';
@@ -29,6 +29,8 @@ const BODY = `o0001z o0002z o0003z
 
 o0017z o0018z
 `;
+
+const textOf = (doc: Node) => doc.textBetween(0, doc.content.size, ' ', ' ');
 
 /** The words of a page, each with who wrote it: `o` there at first, `p` the person's, `g` given. */
 const wordsOf = (doc: Node) =>
@@ -110,13 +112,33 @@ it('keeps every word given, and every word an undo brings back, in random orders
         const at = place(state.doc);
         const to = pick(2) ? place(state.doc) : Math.min(at + pick(8), state.doc.content.size);
         tr.setSelection(TextSelection.between(tr.doc.resolve(at), tr.doc.resolve(to)));
-        const kind = pick(5);
+        const kind = pick(9);
         const typed = word('p');
         if (kind === 0) tr.insertText(` ${typed} `, at);
         else if (kind === 1) tr.insertText(` ${typed} `);
         else if (kind === 2) tr.deleteSelection();
         else if (kind === 3 && canSplit(tr.doc, at)) tr.split(at);
-        else tr.insert(tr.doc.resolve(at).before(1), paragraph(typed));
+        else if (kind === 4) tr.insert(tr.doc.resolve(at).before(1), paragraph(typed));
+        else if (kind === 5) tr.setBlockType(at, at, schema.nodes['heading']!, { level: 2 });
+        else if (kind === 6) {
+          const range = tr.doc.resolve(at).blockRange();
+          const wrap = range && findWrapping(range, schema.nodes['blockquote']!);
+          if (range && wrap) tr.wrap(range, wrap);
+        } else if (kind === 7) {
+          const range = tr.doc.resolve(at).blockRange();
+          const target = range && liftTarget(range);
+          if (range && typeof target === 'number') tr.lift(range, target);
+        } else if (kind === 8) {
+          const $at = tr.doc.resolve(at);
+          for (let depth = $at.depth; depth > 0; depth--)
+            if ($at.node(depth).type.name === 'list_item') {
+              tr.setNodeMarkup($at.before(depth), null, {
+                ...$at.node(depth).attrs,
+                checked: true,
+              });
+              break;
+            }
+        }
         if (pick(3) > 0) closeHistory(tr);
         state = state.apply(tr);
         const [was, now] = [new Set(words(before.doc)), new Set(words(state.doc))];
@@ -151,7 +173,13 @@ it('keeps every word given, and every word an undo brings back, in random orders
         const [was, raw, now] = [before.doc, stepped.raw, state.doc].map(
           (of) => new Set(words(of)),
         ) as [Set<string>, Set<string>, Set<string>];
+        // Where the history alone takes out and puts in no word, it's right as it is.
+        const texts = [before.doc, stepped.raw].map((of) =>
+          (textOf(of).match(/\S+/g) ?? []).toSorted().join(' '),
+        );
         const told = `seed ${seed}: ${log.join(', ')}${[before.doc, stepped.raw, state.doc].map((of) => `\n${of.toString()}`).join('')}`;
+        if (texts[0] === texts[1])
+          expect(state.doc.eq(stepped.raw), `left alone, ${told}`).toBe(true);
         for (const each of was)
           if (each.startsWith('g') && !(command === redo ? took : redone).has(each)) {
             expect(now.has(each), `${each} given, ${told}`).toBe(true);
@@ -311,4 +339,79 @@ it('undoes what nobody touched, however much was given around it', async () => {
   }
   p.undo();
   expect(p.text()).toContain('\n\nMiddle\n\n');
+});
+
+it('undoes a tick, and what was typed before it, with a word given under it', async () => {
+  const p = await page('- [ ] milk\n  - [ ] eggs\n  - [ ] ham\n');
+  p.after('ham', ' mine');
+  p.each((tr) => {
+    tr.setNodeMarkup(1, null, { ...tr.doc.nodeAt(1)?.attrs, checked: true });
+  });
+  expect(p.text()).toContain('- [x] milk');
+  p.give(p.text().replace('eggs', 'eggs given'));
+  p.undo();
+  expect(p.text()).toBe('- [ ] milk\n  - [ ] eggs given\n  - [ ] ham mine\n');
+  p.undo();
+  expect(p.text()).toBe('- [ ] milk\n  - [ ] eggs given\n  - [ ] ham\n');
+});
+
+it('gives back a selection typed over into a list as it was, with a word given after it', async () => {
+  const p = await page('Para one\n\n- first second\n- third\n\nEnd\n');
+  p.over('one', 'first', 'x');
+  const now = p.text();
+  p.give(now.replace('second', 'second given'));
+  expect(p.text()).not.toBe(now);
+  p.undo();
+  expect(p.text()).toBe('Para one\n\n- first second given\n- third\n\nEnd\n');
+});
+
+it('keeps a column added whole once a cell of it was given text', async () => {
+  const p = await page('| Name | City |\n| --- | --- |\n| Ann | Rome |\n| Bob | Oslo |\n');
+  p.each((tr) => {
+    const after: number[] = [];
+    tr.doc.descendants((node, pos, _parent, index) => {
+      if (/^table_(cell|header)$/.test(node.type.name) && index === 0)
+        after.push(pos + node.nodeSize);
+    });
+    for (const at of after.toReversed()) {
+      const { type } = tr.doc.resolve(at).nodeBefore!;
+      tr.insert(at, type.createAndFill()!);
+    }
+  });
+  const rows = (text: string) =>
+    text.split('\n').map((row) => row.split('|').map((cell) => cell.trim()));
+  p.give(p.text().replace(/(\| Ann +\|) +\|/, '$1 given |'));
+  const given = rows(p.text());
+  expect(given[2]).toEqual(['', 'Ann', 'given', 'Rome', '']);
+  p.undo();
+  expect(rows(p.text())).toEqual(given);
+});
+
+it('brings nothing back twice where code was made text', async () => {
+  const p = await page('```\nfirst line\nsecond line\n```\n');
+  p.each((tr) => {
+    const { nodes } = tr.doc.type.schema;
+    const line = (text: string) => nodes['paragraph']!.create(null, tr.doc.type.schema.text(text));
+    tr.replaceWith(0, tr.doc.content.size, [line('first line'), line('second line')]);
+  });
+  p.give('first line\n\nsecond given line\n');
+  p.undo();
+  expect(p.text()).toBe('first line\n\nsecond given line\n');
+});
+
+it('brings a table back whole', async () => {
+  const table = '| a | b |\n| --- | --- |\n| c | d |\n';
+  const p = await page(`${table}\nEnd\n`);
+  const whole = p.text();
+  p.each((tr) => {
+    const { nodes, text } = tr.doc.type.schema;
+    tr.replaceWith(
+      0,
+      tr.doc.child(0).nodeSize,
+      nodes['paragraph']!.create(null, text.call(tr.doc.type.schema, 'typed words')),
+    );
+  });
+  p.give('typed given words\n\nEnd\n');
+  p.undo();
+  expect(p.text()).toBe(`typed given words\n\n${whole}`);
 });
