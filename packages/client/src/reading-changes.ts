@@ -29,11 +29,20 @@ import {
 import type { RevisionId } from '@wikistow/contracts';
 import type { OfflineQueue, QueueEntry } from './operations/queue.ts';
 import type { PageRef } from './operations/pages.ts';
+import {
+  headsSince,
+  ownPublications,
+  ownSaves,
+  reaches,
+  savedHere,
+  wasPublished,
+} from './own-moves.ts';
 import { paced, type Pace, type Paced } from './paced.ts';
 
 // What the phone's reader reads a tick by, and says it changed, beside the rest.
 export { summarizeChange } from './change.ts';
 export { forgetTaskItems, taskAt, taskIndex } from './markdown/tasks.ts';
+export { ownPublications, ownSaves, reaches, ticksPublished } from './own-moves.ts';
 import type { PageHeads, View, Viewer } from './page-view.ts';
 import { revisePayload, type OpenedPayload, type PagePayload } from './payload.ts';
 import type { Region } from './regions.ts';
@@ -733,40 +742,8 @@ export function leftOutcome(pageId: string, told: Told) {
   else leftWith.set(pageId, told);
 }
 
-// For each page, the versions of its draft entry this app's own reading
-// saves and Undo made, by the one each replaced (null for none), and the
-// publications its own online flushes made: so a change made on what this
-// app had before it heard of its own save, in this visit to the page or
-// one before, still goes on top of it (#700). Module-level, so every
-// queue of a page, in this tab or on this phone, sees the others'.
-const ownSaveMoves = new Map<string, Map<number | null, number | null>>();
-const ownPublicationMoves = new Map<string, Map<string | null, string | null>>();
-
-function ownMoves<T>(all: Map<string, Map<T | null, T | null>>, pageId: string) {
-  let moves = all.get(pageId);
-  if (!moves) all.set(pageId, (moves = new Map()));
-  return moves;
-}
-
-/** The versions of `pageId`'s draft entry this app's own reading saves made, by the one each replaced. */
-export const ownSaves = (pageId: string) => ownMoves(ownSaveMoves, pageId);
-
-/** The publications of `pageId` this app's own flushes made, by the one each replaced. */
-export const ownPublications = (pageId: string) => ownMoves(ownPublicationMoves, pageId);
-
-/** Whether `from`, as a change was made on it, is `to` now, or became it only through `own`. */
-export function reaches<T>(own: Map<T | null, T | null>, from: T | null, to: T | null): boolean {
-  const seen = new Set<T | null>();
-  for (let at = from; !seen.has(at); at = own.get(at) ?? null) {
-    if (at === to) return true;
-    seen.add(at);
-    if (!own.has(at)) return false;
-  }
-  return false;
-}
-
 /**
- * Whether `to` is `from`, or a publication this app's own flushes of
+ * Whether `to` is `from`, or a publication this person's own ticks on
  * `pageId` made from it, one after another: what a dialog opened on `from`
  * may act on, as the person's own ticks moved the page on (#820).
  */
@@ -846,19 +823,23 @@ export async function ticksOnDevice(
   changes: readonly ReadingChange[],
   on: readonly (MadeOn | null)[],
   unanswered = false,
-  /** Tried before: how often, and whether what waited last was a publish alone. */
-  again: { tries: number; alone: boolean } | null = null,
+  /** Tried before: how often, and the version of the page's change that waited last, null for a publish alone. */
+  again: { tries: number; version: number | null } | null = null,
 ): Promise<Flushed | null> {
   const { queue, page, words } = input;
   const { pageId } = page;
   if (!queue) return null;
   const online = input.online() && !unanswered;
   // Nothing waits any more, as where another window took it back: what was
-  // made on it is left out. A publish alone went as it was answered.
-  const undone = again?.alone === false;
+  // made on it is left out. A publish alone went as it was answered, and a
+  // change the queue published went with its publish (#1920).
   const waiting = await queue.waiting(pageId);
+  const before = again?.version ?? null;
+  const undone = before !== null && !wasPublished(pageId, before);
   if (online && !undone && waiting.length === 0) return null;
-  const heads = input.heads();
+  // What the queue published of the ticks since the page loaded is its own (#1920).
+  const read = input.heads();
+  const heads = read && headsSince(read);
   const entry = waiting.find((each) => each.kind === 'page');
   const change = entry?.kind === 'page' && entry.basedOn ? entry : null;
   const found = waiting.find((each) => each.kind === 'publish');
@@ -900,7 +881,7 @@ export async function ticksOnDevice(
   const head = change?.basedOn ?? alone?.draftHead ?? heads?.draftHead;
   if (!head || !publishedOn) throw new Error(words.noPublication());
   // Each only where it was made: on this draft as it is now, or as this
-  // app's own saves left it, and on this publication (#700). One made
+  // app's own saves and the queue left it, and on this publication (#700). One made
   // before another window changed the draft may have been made on a task
   // that has moved.
   const mine = ownSaves(pageId);
@@ -915,7 +896,7 @@ export async function ticksOnDevice(
       !made ||
       // Alone, the draft its publish is of is what ticks on `publishedOn` made,
       // whichever version of it the page showed.
-      ((alone !== null || reaches(mine, made.version, version)) &&
+      ((alone !== null || savedHere(pageId, made.version, version)) &&
         over.some((each) => reaches<string>(ownPublished, made.publishedOn, each)))
     );
   };
@@ -940,7 +921,7 @@ export async function ticksOnDevice(
       ? { outcome: 'unchanged', dropped: everyChangeLeftOut }
       : ticksOnDevice(input, changes, on, unanswered, {
           tries: (again?.tries ?? 0) + 1,
-          alone: alone !== null,
+          version,
         });
   if (kept.length === 0) return { outcome: 'unchanged', dropped: left };
   const draft = await input.openDraft(head as RevisionId);

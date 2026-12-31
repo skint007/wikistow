@@ -6,6 +6,7 @@ import {
   type queueOperations,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { ownPublications, reaches } from '@wikistow/client/reading-changes';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
@@ -87,6 +88,24 @@ describe('following the queue', () => {
     expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId });
     expect(keepChanged).toHaveBeenCalledWith(ctx, { spaces: [spaceId] });
     expect(sessions).toEqual([]);
+  });
+
+  it('takes ticks another tab published as the person’s own (#1920)', () => {
+    const page = PageId.parse('ticked-elsewhere');
+    const [before, draftHead, revisionId] = ['p0', 'd1', 'p1'].map((id) => RevisionId.parse(id));
+    vi.mocked(contentChanged).mockClear();
+    followQueue(new QueryClient(), ctx, {
+      kind: 'ticked',
+      spaceId,
+      pageId: page,
+      revisionId: revisionId!,
+      draftHead: draftHead!,
+      over: [before!],
+      version: 7,
+    });
+    expect(reaches<string>(ownPublications(page), before!, revisionId!)).toBe(true);
+    // Its `changed` and `sent` come next, and load the page again.
+    expect(contentChanged).not.toHaveBeenCalled();
   });
 
   it('reads the queue again when it changes during its first read (#1312)', async () => {

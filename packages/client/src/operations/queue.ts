@@ -46,6 +46,7 @@ import { sealRecentAgain } from '../kept-recent.ts';
 import { sealSettingsAgain } from '../kept-settings.ts';
 import { UnreadCount } from '../kept-unread.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
+import { ticksPublished, type TicksPublished } from '../own-moves.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { countQueued, QUEUED_CHANGE as ENTRY } from '../queued-names.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
@@ -389,6 +390,8 @@ export type QueueEvent =
   | { kind: 'saved'; entry: QueuedPage }
   | { kind: 'changed'; spaceId: SpaceId; id: PageId | FolderId | SpaceId; putBack?: true }
   | { kind: 'sent'; spaceId: SpaceId }
+  /** A publish of ticks landed: the person's own, in every tab (`ticksPublished`, #1920). */
+  | ({ kind: 'ticked'; spaceId: SpaceId; pageId: PageId } & TicksPublished)
   | { kind: 'discarded'; spaceId: SpaceId; pageId: PageId }
   /** A try about to go, told again before each request under its ID, on `basedOn`: null for a new page's. */
   | {
@@ -4190,6 +4193,20 @@ export class OfflineQueue {
         if (!failure) return { later: lookAgainIn(error) };
         return stop(failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
       }
+    }
+    // Known as the person's own before it leaves the queue, so a tick being
+    // saved never finds it gone and takes it for someone else's (#1920).
+    if (entry.publishedOn && entry.change) {
+      const went = this.#landedOn.get(entry.id);
+      const published = {
+        pageId: entry.id,
+        revisionId: sending.revisionId,
+        draftHead,
+        over: [entry.publishedOn, ...(entry.orOn ?? [])],
+        version: went?.landed === draftHead ? went.version : null,
+      };
+      ticksPublished(published);
+      this.#emit({ kind: 'ticked', spaceId: entry.spaceId, ...published });
     }
     await this.#sendTurn(async () => {
       const current = await this.#publish(entry.id);

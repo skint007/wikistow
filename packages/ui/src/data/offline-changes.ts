@@ -11,6 +11,7 @@ import {
   type PageWriter,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { ticksPublished } from '@wikistow/client/reading-changes';
 import { followUnreadChanges, READ_AGAIN_MS } from '@wikistow/client/unread-changes';
 import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -185,6 +186,15 @@ const Told = z.discriminatedUnion('kind', [
     id: z.union([PageId, FolderId, SpaceId]),
   }),
   z.object({ kind: z.literal('sent'), spaceId: SpaceId }),
+  z.object({
+    kind: z.literal('ticked'),
+    spaceId: SpaceId,
+    pageId: PageId,
+    revisionId: RevisionId,
+    draftHead: RevisionId,
+    over: z.array(RevisionId),
+    version: z.number().nullable(),
+  }),
   z.object({ kind: z.literal('discarded'), spaceId: SpaceId, pageId: PageId }),
   z.object({
     kind: z.literal('recorded'),
@@ -246,6 +256,9 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   void invalidateAfresh(queryClient, queueQuery(ctx).queryKey);
   if (event.kind === 'saved') return;
   if (event.kind === 'recorded') return tellSessions(event);
+  // Sent by another tab, it is this person's own here too (#1920). What it
+  // changed is told next, as the publish goes from the queue.
+  if (event.kind === 'ticked') return ticksPublished(event);
   if (event.kind === 'changed') {
     for (const listener of pageChanges) listener(event.id);
     void treeQueued(queryClient, treeQuery(ctx, event.spaceId).queryKey);
