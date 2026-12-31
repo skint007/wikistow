@@ -727,9 +727,9 @@ export function SignedInTabs({
   const [opensAt] = useState(() => ({
     routes: [{ name: 'Pages', state: { routes: firstRoutes(lastPlace(given)) } }],
   }));
-  // A photo or file picked before the vault locked goes on in the screen that asked (#1378).
-  useResumePicks(navigation);
   const { words } = pages;
+  // A photo or file picked before the vault locked goes on in the screen that asked (#1378).
+  useResumePicks(navigation, () => Alert.alert(words.edit.fileNotAdded));
   const online = useSyncExternalStore(
     pages.connection.subscribe,
     () => pages.connection.get().online,

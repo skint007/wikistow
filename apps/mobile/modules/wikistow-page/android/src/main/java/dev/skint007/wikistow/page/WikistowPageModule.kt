@@ -1,8 +1,11 @@
 // Runs a script in a web view's page while the app is in the background
 // too (#1855), which React Native's own way can't: it sends a view its
-// commands with the frames it draws, and draws none then.
+// commands with the frames it draws, and draws none then. And says what a
+// file chosen for that page is called (#1891), which Expo's `File` doesn't.
 package dev.skint007.wikistow.page
 
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -22,5 +25,14 @@ class WikistowPageModule : Module() {
       page?.evaluateJavascript(script, null)
       Unit
     }.runOnQueue(Queues.MAIN)
+
+    // The name of a file from the system's picker, as the app it is from
+    // says it; null if it says none.
+    AsyncFunction("nameOf") { uri: Uri ->
+      val resolver = appContext.reactContext?.contentResolver
+      resolver?.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+      }
+    }
   }
 }
