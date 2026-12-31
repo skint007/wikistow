@@ -1217,6 +1217,35 @@ describe('the page picked for a link in a change waiting here (#1765)', () => {
     });
   }
 
+  it('stays in a second merge, picked back since the first to the page the link opened before (#1858)', async () => {
+    const d = device('See [[Twin]].', { twin: twin1 });
+    const [b, c] = [d.window(), d.window()];
+    b.session.chooseLink('twin', twin2);
+    await b.save();
+    d.state.online = false;
+    c.type(add('From C.'));
+    await c.save();
+    b.type(add('From B.'));
+    await b.save();
+    const save = await b.merge();
+    // While B's merge is open, C's change is refused, and C merges with what B saved.
+    d.state.online = true;
+    d.send();
+    d.state.online = false;
+    await c.load();
+    await c.mergeNow();
+    await save();
+    expect(b.status()).toBe('conflict');
+    b.session.chooseLink('twin', twin1);
+    await b.mergeNow();
+    d.state.online = true;
+    d.send();
+    await turns();
+    expect(d.text()).toContain('From B.');
+    expect(d.text()).toContain('From C.');
+    expect(d.twin()).toBe(twin1);
+  });
+
   it('stays in a merge, picked and saved here on the draft before the one another window’s landed as (#1858)', async () => {
     const d = device('See [[Twin]].', { twin: twin1 });
     const [a, b] = [d.window(), d.window()];
