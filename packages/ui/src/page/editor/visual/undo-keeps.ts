@@ -334,33 +334,66 @@ function changesOf(maps: Mapping['maps']): Change[] {
   return changes;
 }
 
+/** What's taken back in one step: a change, or those of a step that wraps, with all between them. */
+type Piece = Omit<Change, 'sets'> & {
+  readonly changes: readonly Change[];
+  readonly keeps: boolean;
+};
+
 /**
- * The changes to take back with `change`: those of the same step, and in a
- * table, the others that put cells in or took them out, as a column's, which
- * would leave its rows of different lengths.
+ * What to take back for `undone`, each by a step of its own, so the history
+ * still finds what's between, in order: those changes, and in a table, the
+ * others that put cells in or took them out, as a column's, as its rows
+ * would differ in length.
  */
-function alongWith(change: Change, changes: readonly Change[], before: Node): Change[] {
-  const table = tableOf(before, change);
-  const along = new Set([change]);
-  for (let size = 0; size < along.size;) {
-    size = along.size;
-    const sets = new Set([...along].flatMap((each) => [...each.sets]));
-    for (const each of changes)
-      if (
-        [...each.sets].some((one) => sets.has(one)) ||
-        (table !== null && tableOf(before, each) === table)
-      )
-        along.add(each);
-  }
-  return changes.filter((each) => along.has(each));
+function piecesOf(
+  undone: ReadonlyMap<Change, { readonly keeps: boolean }>,
+  changes: readonly Change[],
+  before: Node,
+): Piece[] {
+  const tables = new Set([...undone.keys()].map((change) => tableOf(before, change)));
+  tables.delete(null);
+  const pieces: Piece[] = [];
+  changes.forEach((change, at) => {
+    const own = undone.get(change);
+    const keeps = own ? own.keeps : true;
+    if (!own && !(tables.size > 0 && tables.has(tableOf(before, change)))) return;
+    let [first, last] = [at, at];
+    for (let size = -1; size < last - first;) {
+      size = last - first;
+      const sets = new Set(changes.slice(first, last + 1).flatMap((each) => [...each.sets]));
+      if (sets.size === 0) break;
+      changes.forEach((each, i) => {
+        if (![...each.sets].some((set) => sets.has(set))) return;
+        [first, last] = [Math.min(first, i), Math.max(last, i)];
+      });
+    }
+    const all = changes.slice(first, last + 1);
+    const [a, b] = [all[0] ?? change, all.at(-1) ?? change];
+    const piece = { from: a.from, start: a.start, to: b.to, end: b.end, changes: all, keeps };
+    const beside = pieces.at(-1);
+    if (!beside || !all.some((each) => beside.changes.includes(each))) pieces.push(piece);
+    // The same step's other end, or one between its ends.
+    else
+      pieces[pieces.length - 1] = {
+        ...(piece.changes.length > beside.changes.length ? piece : beside),
+        keeps: keeps || beside.keeps,
+      };
+  });
+  return pieces;
 }
 
-/** Where the table is whose cells, not only the text in one, `change` changed; null if it's none. */
+/**
+ * Where the table is that `change` put cells in or took them out of; null if
+ * it's none, or only what one cell holds changed.
+ */
 function tableOf(doc: Node, { from, to }: Change): number | null {
-  const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
-  if ($from.parent.isTextblock && $from.sameParent($to)) return null;
-  for (let depth = $from.sharedDepth(to); depth > 0; depth--)
-    if ($from.node(depth).type.spec['tableRole'] === 'table') return $from.before(depth);
+  const $from = doc.resolve(from);
+  for (let depth = $from.sharedDepth(to); depth > 0; depth--) {
+    const role: unknown = $from.node(depth).type.spec['tableRole'];
+    if (role === 'cell' || role === 'header_cell') return null;
+    if (role === 'table') return $from.before(depth);
+  }
   return null;
 }
 
@@ -423,16 +456,19 @@ function putBack(
   const [before, after] = [old.doc, state.doc];
   const changes = changesOf(trs.flatMap((tr) => tr.mapping.maps));
   // Each taken back, with whether what it brought back is to be kept.
-  const undone = changes.flatMap((change): { change: Change; keeps: boolean }[] => {
+  const undone = new Map<Change, { keeps: boolean }>();
+  for (const change of changes) {
     const near = spent.filter((each) => each.from <= change.to && each.to >= change.from);
-    if (change.end > change.start && near.length > 0) {
-      const slice = after.slice(change.start, change.end);
-      if (near.some((each) => each.slice.eq(slice))) return [{ change, keeps: false }];
-    }
-    if (takesGiven(before, after, change, older)) return [{ change, keeps: true }];
-    return saysAgain(before, after, change, older) ? [{ change, keeps: false }] : [];
-  });
-  if (undone.length === 0) return null;
+    const again =
+      change.end > change.start &&
+      near.length > 0 &&
+      near.some((each) => each.slice.eq(after.slice(change.start, change.end)));
+    if (again) undone.set(change, { keeps: false });
+    else if (takesGiven(before, after, change, older)) undone.set(change, { keeps: true });
+    else if (saysAgain(before, after, change, older)) undone.set(change, { keeps: false });
+  }
+  if (undone.size === 0) return null;
+  const pieces = piecesOf(undone, changes, before);
   const { tr } = state;
   const meta: PutBack = { given: [], spent: [], redone };
   let cursor: number | null = null;
@@ -445,18 +481,9 @@ function putBack(
   };
   let done = 0;
   const more: { at: number; nodes: Node[] }[] = [];
-  for (const { change, keeps } of undone) {
-    if (change.from < done) continue;
-    const along = alongWith(change, changes, before);
-    const [first, final] = [along[0] ?? change, along.at(-1) ?? change];
-    const { from, start } = first;
-    const { to, end } = final;
-    // Every one between goes back with them.
-    const nodes = keeps
-      ? changes
-          .filter((each) => each.from >= from && each.to <= to)
-          .flatMap((each) => broughtBack(before, after, each, [from, to]))
-      : [];
+  for (const { from, to, start, end, changes: all, keeps } of pieces) {
+    if (from < done) continue;
+    const nodes = keeps ? broughtBack(before, after, all) : [];
     const [at, atEnd] = [tr.mapping.map(start, -1), tr.mapping.map(end, 1)];
     let last: number;
     if (tr.maybeStep(new ReplaceStep(at, atEnd, before.slice(from, to))).failed === null) {
@@ -464,7 +491,7 @@ function putBack(
       done = to;
     } else {
       // Where it can't be alone, the top-level blocks it's in.
-      const blocks = wholeBlocks(before, after, changes, { ...first, to, end });
+      const blocks = wholeBlocks(before, after, changes, { from, to });
       const whole = tr.mapping.map(blocks.start, -1);
       const { content } = before.slice(blocks.from, blocks.to);
       tr.replaceWith(whole, tr.mapping.map(blocks.end, 1), content);
@@ -515,7 +542,10 @@ function takesGiven(before: Node, after: Node, change: Change, given: readonly G
     (range) =>
       range.from < to &&
       range.to > from &&
-      unitsIn(before, Math.max(range.from, from), Math.min(range.to, to)).length > 0,
+      // An empty block given is nothing to lose.
+      unitsIn(before, Math.max(range.from, from), Math.min(range.to, to)).some(
+        ({ node }) => !node.isTextblock || node.content.size > 0,
+      ),
   );
 }
 
@@ -548,33 +578,34 @@ function saysAgain(before: Node, after: Node, change: Change, given: readonly Gi
 }
 
 /**
- * What `change` put in, in whole words, but for what the blocks between
- * `from` and `to`, all that's taken back, said before: top-level blocks put
- * in whole as they are, else each block of text apart.
+ * What `changes`, all taken back together, put in, in whole words, but for
+ * what the blocks they changed said before: top-level blocks put in whole as
+ * they are, else each block of text apart.
  */
-function broughtBack(
-  before: Node,
-  after: Node,
-  { start, end }: Change,
-  [from, to]: readonly [number, number],
-): Node[] {
-  const said = unitsIn(before, Math.max(0, from - 1), to + 1)
+function broughtBack(before: Node, after: Node, changes: readonly Change[]): Node[] {
+  const said = changes
+    .flatMap(({ from, to }) => unitsIn(before, Math.max(0, from - 1), to + 1))
     .map(({ node }) => sayOf(node))
     .join(' ');
   const lacks = (node: Node) => {
-    const text = unitsIn(node, 0, node.content.size)
-      .map((unit) => sayOf(unit.node))
-      .join(' ');
-    return says(said, isUnit(node) ? sayOf(node) : text) ? [] : [node];
+    const text = isUnit(node)
+      ? sayOf(node)
+      : unitsIn(node, 0, node.content.size)
+          .map((unit) => sayOf(unit.node))
+          .join(' ');
+    return says(said, text) ? [] : [node];
   };
-  if (after.resolve(start).depth === 0 && after.resolve(end).depth === 0)
-    return after.slice(start, end).content.content.flatMap(lacks);
-  return unitsIn(after, start, end).flatMap(({ node, at }) => {
-    if (!node.isTextblock) return lacks(node);
-    let [a, b] = [Math.max(start, at + 1), Math.min(end, at + 1 + node.content.size)];
-    while (midWord(after, a)) a--;
-    while (midWord(after, b)) b++;
-    return lacks(node.copy(node.content.cut(a - at - 1, b - at - 1)));
+  return changes.flatMap(({ start, end }) => {
+    if (start === end) return [];
+    if (after.resolve(start).depth === 0 && after.resolve(end).depth === 0)
+      return after.slice(start, end).content.content.flatMap(lacks);
+    return unitsIn(after, start, end).flatMap(({ node, at }) => {
+      if (!node.isTextblock) return lacks(node);
+      let [a, b] = [Math.max(start, at + 1), Math.min(end, at + 1 + node.content.size)];
+      while (midWord(after, a)) a--;
+      while (midWord(after, b)) b++;
+      return lacks(node.copy(node.content.cut(a - at - 1, b - at - 1)));
+    });
   });
 }
 
@@ -583,8 +614,8 @@ function wholeBlocks(
   before: Node,
   after: Node,
   changes: readonly Change[],
-  { from, to }: Change,
-): Pick<Change, 'from' | 'to' | 'start' | 'end'> {
+  { from, to }: Pick<Change, 'from' | 'to'>,
+): Omit<Change, 'sets'> {
   const startOf = (at: number) => {
     const $at = before.resolve(at);
     return $at.depth > 0 ? $at.before(1) : at;

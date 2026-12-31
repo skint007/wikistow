@@ -1,6 +1,18 @@
 import { closeHistory, history, redo, undo } from '@milkdown/kit/prose/history';
 import type { Node } from '@milkdown/kit/prose/model';
 import { EditorState, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
+import {
+  addColumnAfter,
+  addRowAfter,
+  CellSelection,
+  cellAround,
+  deleteCellSelection,
+  deleteColumn,
+  deleteRow,
+  moveTableColumn,
+  moveTableRow,
+  tableEditing,
+} from '@milkdown/kit/prose/tables';
 import { canSplit, findWrapping, liftTarget, Transform } from '@milkdown/kit/prose/transform';
 import { expect, it } from 'vite-plus/test';
 import { replaceIn, replacement, replacementBeside } from '../src/page/editor/visual/blocks.ts';
@@ -36,6 +48,21 @@ const textOf = (doc: Node) => doc.textBetween(0, doc.content.size, ' ', ' ');
 const wordsOf = (doc: Node) =>
   new Set(doc.textBetween(0, doc.content.size, ' ', ' ').match(/[opg]\d{4}z/g) ?? []);
 
+const timesIn = (doc: Node, word: string) => textOf(doc).split(word).length;
+
+/** `doc` as it shows, but for empty paragraphs, which the page's Markdown has none of. */
+const shownIn = (doc: Node) => doc.toString().replace(/\bparagraph(?!\()(, )?/g, '');
+
+/** Whether a table's row in `doc` has no cells. */
+function cellless(doc: Node): boolean {
+  let found = false;
+  doc.descendants((node) => {
+    found ||= node.type.spec['tableRole'] === 'row' && node.childCount === 0;
+    return !found;
+  });
+  return found;
+}
+
 /** Whether `doc` has the end or start of `word` alone. */
 const halfOf = (doc: Node, word: string) =>
   doc
@@ -46,7 +73,7 @@ const halfOf = (doc: Node, word: string) =>
 async function pages(body = BODY) {
   const t = await transformer();
   const doc = t.parse(body);
-  const plugins = () => [history(), undoablePlugin(), givenPlugin()];
+  const plugins = () => [history(), undoablePlugin(), givenPlugin(), tableEditing()];
   return { doc, t, fresh: () => EditorState.create({ doc, plugins: plugins() }) };
 }
 
@@ -62,11 +89,39 @@ function give(state: EditorState, next: Node, beside: boolean): EditorState {
 function step(state: EditorState, command: typeof undo): { state: EditorState; raw: Node } | null {
   let tr: Transaction | null = null;
   command(state, (made) => (tr = made));
-  return tr && { state: applyKeeping(state, tr), raw: (tr as Transaction).doc };
+  return tr && { state: applyKeeping(state, tr), raw: state.apply(tr).doc };
 }
 
 it('keeps every word given, and every word an undo brings back, in random orders', async () => {
   const { doc, fresh } = await pages();
+  /** What a press of `command` makes of `state` with the cursor in the cell `at` is in, if it's in one. */
+  const inTable = (
+    state: EditorState,
+    at: number,
+    command: (state: EditorState, dispatch: (tr: Transaction) => void) => boolean,
+    cells = false,
+  ) => {
+    const $cell = cellAround(state.doc.resolve(at));
+    if (!$cell) return null;
+    const { tr } = state;
+    let made = null as Transaction | null;
+    try {
+      if (cells) tr.setSelection(CellSelection.colSelection($cell));
+      else tr.setSelection(TextSelection.near(tr.doc.resolve(at)));
+      command(state.apply(tr), (one) => (made = one));
+    } catch {
+      // No such row or column to move, or a row left without cells.
+    }
+    return made && closeHistory(made);
+  };
+  const commands = [
+    addColumnAfter,
+    addRowAfter,
+    deleteColumn,
+    deleteRow,
+    moveTableColumn({ from: 0, to: 1 }),
+    moveTableRow({ from: 1, to: 2 }),
+  ];
   let [kept, undone] = [0, 0];
   for (let seed = 1; seed <= 400; seed++) {
     let random = seed;
@@ -105,6 +160,9 @@ it('keeps every word given, and every word an undo brings back, in random orders
     const { schema } = doc.type;
     const paragraph = (text: string) => schema.nodes['paragraph']!.create(null, schema.text(text));
     for (let turn = 0; turn < 24; turn++) {
+      // The table plugin mends a row without cells after each undo, and the history then loses its
+      // place, given text or not.
+      if (cellless(state.doc)) break;
       const before = state;
       const next = pick(12);
       if (next <= 4) {
@@ -112,7 +170,10 @@ it('keeps every word given, and every word an undo brings back, in random orders
         const at = place(state.doc);
         const to = pick(2) ? place(state.doc) : Math.min(at + pick(8), state.doc.content.size);
         tr.setSelection(TextSelection.between(tr.doc.resolve(at), tr.doc.resolve(to)));
-        const kind = pick(9);
+        const chosen = pick(12);
+        // No wrapping or lifting in a table, which the editor never does.
+        const kind =
+          (chosen === 6 || chosen === 7) && cellAround(state.doc.resolve(at)) ? 5 : chosen;
         const typed = word('p');
         if (kind === 0) tr.insertText(` ${typed} `, at);
         else if (kind === 1) tr.insertText(` ${typed} `);
@@ -140,11 +201,19 @@ it('keeps every word given, and every word an undo brings back, in random orders
             }
         }
         if (pick(3) > 0) closeHistory(tr);
-        state = state.apply(tr);
+        const table =
+          kind === 9 || kind === 10
+            ? inTable(state, at, commands[pick(commands.length)]!)
+            : kind === 11
+              ? inTable(state, at, deleteCellSelection, true)
+              : null;
+        state = table ? state.applyTransaction(table).state : state.apply(tr);
         const [was, now] = [new Set(words(before.doc)), new Set(words(state.doc))];
         for (const each of was) if (!now.has(each)) took.add(each);
         // Letters left beside each other can spell a word again: that one is theirs.
-        for (const each of now) if (!was.has(each) && each !== typed) made.delete(each);
+        for (const each of now)
+          if (each !== typed && timesIn(state.doc, each) > timesIn(before.doc, each))
+            made.delete(each);
         log.push(`person ${kind} at ${at} to ${to}`);
       } else if (next <= 7) {
         const given = new Transform(state.doc);
@@ -179,9 +248,10 @@ it('keeps every word given, and every word an undo brings back, in random orders
         );
         const told = `seed ${seed}: ${log.join(', ')}${[before.doc, stepped.raw, state.doc].map((of) => `\n${of.toString()}`).join('')}`;
         if (texts[0] === texts[1])
-          expect(state.doc.eq(stepped.raw), `left alone, ${told}`).toBe(true);
+          expect(shownIn(state.doc), `left alone, ${told}`).toBe(shownIn(stepped.raw));
         for (const each of was)
-          if (each.startsWith('g') && !(command === redo ? took : redone).has(each)) {
+          // Text there at first is nobody's to take out either.
+          if (!each.startsWith('p') && !(command === redo ? took : redone).has(each)) {
             expect(now.has(each), `${each} given, ${told}`).toBe(true);
             if (!raw.has(each)) kept++;
           }
@@ -244,6 +314,17 @@ async function page(body: string) {
       const { tr } = state;
       change(tr);
       own(tr);
+    },
+    /** Press `command` with the cursor in `text`. */
+    command(
+      text: string,
+      command: (state: EditorState, dispatch: (tr: Transaction) => void) => boolean,
+    ) {
+      state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at(text))));
+      let made = null as Transaction | null;
+      command(state, (tr) => (made = tr));
+      if (!made) throw new Error('Nothing done');
+      own(made);
     },
     give: (markdown: string) => void (state = give(state, t.parse(markdown), false)),
     undo() {
@@ -404,14 +485,119 @@ it('brings a table back whole', async () => {
   const p = await page(`${table}\nEnd\n`);
   const whole = p.text();
   p.each((tr) => {
-    const { nodes, text } = tr.doc.type.schema;
+    const { schema } = tr.doc.type;
     tr.replaceWith(
       0,
       tr.doc.child(0).nodeSize,
-      nodes['paragraph']!.create(null, text.call(tr.doc.type.schema, 'typed words')),
+      schema.nodes['paragraph']!.create(null, schema.text('typed words')),
     );
   });
   p.give('typed given words\n\nEnd\n');
   p.undo();
   expect(p.text()).toBe(`typed given words\n\n${whole}`);
 });
+
+/** A table of `rows`, and what the page then says as rows of cells. */
+const tableOf = (rows: string[][]) =>
+  [rows[0]!, rows[0]!.map(() => '---'), ...rows.slice(1)]
+    .map((row) => `| ${row.join(' | ')} |\n`)
+    .join('');
+const rowsOf = (text: string) =>
+  text
+    .split('\n')
+    .filter((row) => row.startsWith('|') && !/^\|[ :|-]+\|$/.test(row))
+    .map((row) =>
+      row
+        .split('|')
+        .slice(1, -1)
+        .map((cell) => cell.trim()),
+    );
+
+const LETTERS = [
+  ['a1', 'b1', 'c1'],
+  ['a2', 'b2', 'c2'],
+  ['a3', 'b3', 'c3'],
+];
+
+it('undoes what was typed before a column was added, once a cell of that was given text', async () => {
+  const p = await page(tableOf(LETTERS));
+  p.after('c3', ' mine');
+  p.command('a1', addColumnAfter);
+  const wide = rowsOf(p.text());
+  p.give(tableOf(wide.map((row, i) => (i === 1 ? [row[0]!, 'given', ...row.slice(2)] : row))));
+  const now = [
+    ['a1', '', 'b1', 'c1'],
+    ['a2', 'given', 'b2', 'c2'],
+  ];
+  p.undo();
+  expect(rowsOf(p.text())).toEqual([...now, ['a3', '', 'b3', 'c3 mine']]);
+  p.redo();
+  expect(rowsOf(p.text())).toEqual([...now, ['a3', '', 'b3', 'c3 mine']]);
+  p.undo();
+  p.undo();
+  expect(rowsOf(p.text())).toEqual([...now, ['a3', '', 'b3', 'c3']]);
+});
+
+it('keeps the other headers where a column was moved twice, with one given since', async () => {
+  const p = await page(
+    tableOf([
+      ['Ann', 'Bob', 'Cy'],
+      ['a2', 'b2', 'c2'],
+      ['a3', 'b3', 'c3'],
+    ]),
+  );
+  p.give(p.text().replace('Ann', 'Ann early').replace('Bob', 'Bob earlier'));
+  p.command('Ann', moveTableColumn({ from: 0, to: 1 }));
+  p.command('Ann', moveTableColumn({ from: 1, to: 2 }));
+  p.give(p.text().replace('Cy', 'Cy given'));
+  while (p.undo()) {
+    for (const header of ['Ann early', 'Bob earlier', 'Cy given'])
+      expect(p.text()).toContain(header);
+  }
+});
+
+it('gives back the cells cleared but for one given text since', async () => {
+  const p = await page(
+    tableOf([
+      ['Task', 'Done', 'Paid'],
+      ['t1', 'yes', 'no'],
+      ['t2', 'no', 'yes'],
+      ['t3', 'yes', 'no'],
+      ['t4', 'later', 'yes'],
+    ]),
+  );
+  p.command('yes', (state, dispatch) => {
+    const place = (text: string) => {
+      let found = 0;
+      state.doc.descendants((node, pos) => {
+        if (node.isTextblock && node.textContent === text) found = pos;
+      });
+      return state.doc.resolve(found);
+    };
+    const first = cellAround(state.selection.$from)!;
+    const { tr } = state;
+    tr.setSelection(new CellSelection(first, cellAround(place('later'))!));
+    return deleteCellSelection(state.apply(tr), dispatch);
+  });
+  const cleared = rowsOf(p.text());
+  expect(cleared.map((row) => row[1])).toEqual(['Done', '', '', '', '']);
+  p.give(tableOf(cleared.map((row, i) => (i === 2 ? [row[0]!, 'maybe', row[2]!] : row))));
+  p.undo();
+  expect(rowsOf(p.text()).map((row) => row[1])).toEqual(['Done', 'yes', 'maybe', 'yes', 'later']);
+  expect(p.text().trimEnd().split('\n').at(-1)).toBe('no');
+});
+
+it.each([
+  ['We land here.', 'We', ' is', 'We this land here.', 'is land', 'this land'],
+  ['one two', 'one', ' note', 'one notes two', 'note', 'notes'],
+])(
+  'adds no part of a word where one typed was mended, in %s',
+  async (body, after, typed, _now, was, given) => {
+    const p = await page(`${body}\n`);
+    p.after(after, typed);
+    p.give(p.text().replace(was, given));
+    const now = p.text();
+    p.undo();
+    expect(p.text()).toBe(now);
+  },
+);
