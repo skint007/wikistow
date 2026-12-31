@@ -23,10 +23,11 @@ export class GivenFiles {
     return file;
   }
 
-  /** The page went: true if it hadn't asked for some, which it now never will. */
+  /** The page is done, or went: true if it hadn't asked for some, let go of here, which it now never will. */
   gone(): boolean {
-    const some = this.#files.size > 0;
+    const left = [...this.#files.values()];
     this.#files.clear();
-    return some;
+    for (const file of left) file.release?.();
+    return left.length > 0;
   }
 }

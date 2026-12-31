@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vite-plus/test';
 import { GivenFiles } from '../src/given-files.ts';
 import type { FileToAdd } from '../src/picked-files.ts';
 
-const file = (): FileToAdd => ({
+const file = (release = () => {}): FileToAdd => ({
+  release,
   read: async () => {
     throw new Error('Read before it was asked for');
   },
@@ -24,8 +25,11 @@ describe('files given to the editor’s page to add (#1891)', () => {
 
   it('are said to be lost where the page went before it asked for them', () => {
     const given = new GivenFiles();
-    const [key] = given.give([file()]);
+    let released = 0;
+    const [key] = given.give([file(() => (released += 1))]);
     expect(given.gone()).toBe(true);
+    // The app's access to the person's document goes with it.
+    expect(released).toBe(1);
     expect(given.take(key!)).toBeNull();
     expect(given.gone()).toBe(false);
   });

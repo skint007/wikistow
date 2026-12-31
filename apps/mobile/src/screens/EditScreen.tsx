@@ -710,6 +710,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (!withdrawn) return;
     let live = true;
+    // Files still to be added go with the page, which asks for none now.
+    if (given.current.gone()) Alert.alert(current.current.words.edit.fileNotAdded);
     images.current.closed = true;
     for (const wake of images.current.waiting.splice(0)) wake();
     // Its text read and kept, once, however else it is taken away
@@ -1441,12 +1443,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   };
   // The editor's page asked for files (`appPicker`). Kept for after the
   // unlock if the vault locks meanwhile: this editor is gone then.
+  const choosing = useRef(false);
   const chooseFiles = async (id: number) => {
-    if (prepared?.kind !== 'draft') return;
+    // One picker at a time: a second tap's would leave the first's choice unheard.
+    if (prepared?.kind !== 'draft' || choosing.current) return;
+    choosing.current = true;
     const asked = { id, renderer: renderer.current };
-    const chosen = await picks.pick({ kind: 'files', ...prepared.ref }, pickFiles, (kept) =>
-      kept.release(),
-    );
+    const chosen = await picks
+      .pick({ kind: 'files', ...prepared.ref }, pickFiles, (kept) => kept.release())
+      .finally(() => (choosing.current = false));
     if (chosen) giveFiles(chosen, asked);
     else if (asked.renderer === renderer.current) post({ type: 'chosen', id, keys: [] });
   };
@@ -1469,7 +1474,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         },
       );
     },
-    undefined,
+    // Gone since, as for a later pick: said, as the locked screen told of it.
+    () => Alert.alert(words.edit.fileNotAdded),
     letGoOf,
   );
 
@@ -1482,8 +1488,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // None while saving has stopped (someone else's save, a refusal), past
       // a version's count, or too large: refused before it is decoded.
       const stopped = () => editing.status === 'conflict' || stoppedByRefusal.current;
-      if (!file || stopped() || !editing.canAttach()) throw new Error('Not taken');
-      const input = await file.read(FILE_LIMIT);
+      if (!file || stopped() || !editing.canAttach()) {
+        file?.release?.();
+        throw new Error('Not taken');
+      }
+      const input = await file.read(FILE_LIMIT).finally(() => file.release?.());
       const writer = drafts.current;
       // Reading one chosen in the app's picker takes a while: asked again.
       if (!writer || stopped() || !editing.canAttach()) throw new Error('Not taken');
@@ -1915,6 +1924,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else if (message.type === 'adding') {
       const now = adding.current;
       now.count = Math.max(0, now.count + (message.on ? 1 : -1));
+      // Those the page never asked for, as where a merge refused them, which said so.
+      if (now.count === 0) given.current.gone();
       stir();
     } else if (message.type === 'pick') {
       const editing = session.current;

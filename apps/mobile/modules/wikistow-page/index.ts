@@ -7,6 +7,7 @@ import { requireOptionalNativeModule } from 'expo';
 type Native = {
   run(view: number, script: string): Promise<void>;
   nameOf(uri: string): Promise<string | null>;
+  letGo(uri: string): void;
 };
 
 const native =
@@ -23,3 +24,12 @@ export const runInPage: ((view: number, script: string) => void) | null =
 /** What the file at `uri`, from the system's picker, is called (#1891); null where nothing says. */
 export const pickedName = async (uri: string): Promise<string | null> =>
   (await native?.nameOf(uri)) ?? null;
+
+/** Give up the access to the file at `uri` that the system's picker gave for good (#1891). */
+export const letGoOfPicked = (uri: string): void => {
+  try {
+    native?.letGo(uri);
+  } catch {
+    // Gone already.
+  }
+};
