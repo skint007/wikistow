@@ -4,6 +4,26 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.50.0-beta.2 - 2026-12-31
+
+### Highlights
+
+#### Fixes
+
+- On Android, with **Lock when you leave the app** on, a file you choose in a page's editor is no longer lost. It's added once you unlock.
+- On Android, **Lock when you leave the app** now locks within seconds even when the server doesn't answer. What you were writing is kept on the phone and sent later.
+
+### Changes
+
+#### App
+
+##### Phone
+
+- With **Lock when you leave the app** on, files chosen on Android with **Attach files** or **Upload a file** are kept while the vault locks, and added at the end of the page after you unlock. (#1891)
+- A photo or file chosen before the vault locks is kept if it locks again before you use it. (#1891)
+- On Android, a save the server never answers no longer keeps the vault open after you leave the app. A task being published, or a change to your keys, still can for longer. (#1910)
+- A task ticked just as the connection stalls comes back as someone else's change less often. (#1910)
+
 ## 0.50.0-beta.1 - 2026-12-31
 
 ### Highlights
