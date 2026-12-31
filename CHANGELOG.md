@@ -14,6 +14,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 - On Android, **Lock when you leave the app** locks the vault as you leave, with a page open in the editor too, once your text is saved.
 - Offline, a page you just edited opens on your last save, even after you load the app again.
+- Offline, **Lock vault** no longer takes many seconds while a page is open in the editor.
 - On the phone, a long paste is no longer lost if you leave the editor before it shows.
 - On the phone, **Lock vault** and **Sign out** no longer get stuck if you leave the app before they ask about unsaved changes.
 
@@ -32,6 +33,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 - Loading the app offline right after a save no longer shows the page's text from before it, and what you type next no longer comes back as a conflict with yourself. (#1868)
 - On the desktop, a change made offline no longer stops for a missing file when the file couldn't be read for a moment. (#1840)
+- Locking the vault, signing out or switching accounts while offline no longer takes up to 25 seconds when the open page has a change that isn't on the server yet. (#1896)
 - After an offline spell, **New comments** no longer leaves out a comment on a page this device didn't keep. (#1785)
 
 ##### Editor
