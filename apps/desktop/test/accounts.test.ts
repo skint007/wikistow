@@ -178,6 +178,25 @@ describe('updating from an app that kept one account', () => {
     expect(await readFile(join(userData, 'queue', 'eChange'), 'utf8')).toBe('Sam’s eChange');
   });
 
+  it('takes nobody’s word for whose it is while the pages’ note can’t be read', async () => {
+    const userData = await newFolder();
+    await before(userData, { cookie: token('kim'), whose: KIM });
+    const note = join(userData, 'kept-account');
+    const was = await readFile(note);
+    await rm(note);
+    await mkdir(note);
+    const { accounts } = await start(userData);
+    const sam = accounts.start();
+    const toServer = accountRequests({ endOnServer: () => {} });
+    const me = () => toServer(sam, new Request('app://wikistow/api/me'), async () => meAnswer(KIM));
+    await expect(me()).rejects.toThrow();
+    expect(sam.checked()).toBe(false);
+    await rm(note, { recursive: true });
+    await writeFile(note, was);
+    expect((await me()).status).toBe(401);
+    expect(sam.about()?.id).toBe('sam');
+  });
+
   it('leaves a session signed in to since alone, when a late answer names another', async () => {
     const userData = await newFolder();
     await before(userData, { cookie: token('kim'), whose: KIM });
@@ -396,6 +415,53 @@ describe('signing out', () => {
     expect(await readdir(join(userData, 'accounts'))).not.toContain(kim.slot);
   });
 
+  it('deletes all it can where one file can’t be, and the rest at the next start', async () => {
+    const userData = await newFolder();
+    await before(userData);
+    // Its session's file is held open by another program, as Windows says it.
+    let heldOpen = true;
+    const files: Files = {
+      ...FILES,
+      json: ((...args: Parameters<typeof keptJson>) => {
+        const file = keptJson(...args);
+        const held = args[0].endsWith('secrets.json');
+        return {
+          ...file,
+          remove: () => (held && heldOpen ? Promise.reject(new Error('EPERM')) : file.remove()),
+        };
+      }) as Files['json'],
+    };
+    const { accounts } = await start(userData, { files });
+    expect(await accounts.leave(accounts.start())).toBe(false);
+    expect(Object.keys(await contents(userData)).sort()).toEqual([
+      'accounts.json',
+      'config.json',
+      'secrets.json',
+    ]);
+    heldOpen = false;
+    expect((await start(userData, { files })).accounts.all()).toEqual([]);
+    expect(Object.keys(await contents(userData)).sort()).toEqual(['accounts.json', 'config.json']);
+  });
+
+  it('is finished by a sign-in, not undone, where its note couldn’t be read at the start', async () => {
+    const userData = await newFolder();
+    const first = await start(userData);
+    await first.signIn(HOME, KIM, 'kim');
+    const sam = await first.signIn(HOME, SAM, 'sam');
+    await sam.keptToWrite('queue')!.write('eOld', text('Given up'));
+    await first.accounts.settled();
+    const config = join(userData, 'accounts', sam.slot, 'config.json');
+    await rm(config);
+    await mkdir(config);
+    const next = await start(userData);
+    await rm(config, { recursive: true });
+    await writeFile(config, JSON.stringify({ server: null, left: true, account: SAM }));
+    const again = await next.signIn(HOME, SAM, 'again');
+    expect(again.slot).not.toBe(sam.slot);
+    expect(await again.kept('queue')!.list()).toEqual([]);
+    expect(await readdir(join(userData, 'accounts'))).toEqual([again.slot]);
+  });
+
   it('takes no late cookie into another account, nor back into one that ended', async () => {
     const { accounts, signIn } = await start(await newFolder());
     const sam = await signIn(HOME, SAM, 'sam');
@@ -464,19 +530,23 @@ describe('without a trusted keyring', () => {
 });
 
 /** The app's files, which stop for good, as a computer turned off does, after `writes` of them. */
-function cutShort(writes: number): { files: Files; done: () => number } {
+function cutShort(writes: number): { files: Files; still: () => boolean; begun: () => number } {
   let left = writes;
   let count = 0;
+  let running = 0;
   const step =
     <A extends unknown[], R>(work: (...args: A) => Promise<R>) =>
     (...args: A): Promise<R> => {
       count += 1;
       if (left <= 0) return new Promise(() => {});
       left -= 1;
-      return work(...args);
+      running += 1;
+      return work(...args).finally(() => (running -= 1));
     };
   return {
-    done: () => count,
+    begun: () => count,
+    /** Whether none of those that run is running. */
+    still: () => running === 0,
     files: {
       json: ((...args: Parameters<typeof keptJson>) => {
         const file = keptJson(...args);
@@ -513,10 +583,10 @@ describe('cut short at any write', () => {
       const app = await start(userData, { files: cut.files });
       const finished = await Promise.race([
         work(app).then(() => true),
-        // Every step that will run has, once nothing changed for a while.
+        // Every step that will run has: none is running, and no other began for a while.
         (async () => {
-          for (let was = -1; was !== cut.done();) {
-            was = cut.done();
+          for (let was = -1; was !== cut.begun() || !cut.still();) {
+            was = cut.begun();
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
           return false;
@@ -541,6 +611,24 @@ describe('cut short at any write', () => {
     );
   });
 
+  it('a sign-in to an account already here keeps all it has, its session the old or the new', async () => {
+    const made = await newFolder();
+    await before(made);
+    const sessions = new Set<string | null>();
+    await everywhere(
+      made,
+      ({ signIn }) => signIn(HOME, SAM, 'new'),
+      async ({ accounts }) => {
+        expect(accounts.all()).toHaveLength(1);
+        const sam = accounts.start();
+        sessions.add(sam.cookie());
+        expect(await sam.kept('queue')!.list()).toHaveLength(1);
+        expect(await sam.kept('kept')!.list()).toHaveLength(1);
+      },
+    );
+    expect([...sessions].sort()).toEqual([token('new'), token('old')]);
+  });
+
   it('a sign-out is finished at the next start, and touches no other', async () => {
     const made = await newFolder();
     await before(made);
@@ -551,14 +639,18 @@ describe('cut short at any write', () => {
     const kims = await contents(join(made, 'accounts', kim.slot));
     for (const leaves of [FIRST, kim.slot]) {
       const whole: boolean[] = [];
+      let finished = false;
       await everywhere(
         made,
         ({ accounts }) => accounts.leave(accounts.at(leaves)!),
-        async ({ accounts }, userData) => {
+        async ({ accounts, forgotten }, userData) => {
           const slots = accounts.all().map(({ slot }) => slot);
           const still = accounts.at(leaves);
           expect(slots).toEqual([FIRST, kim.slot].filter((slot) => slot !== leaves || still));
           whole.push(still !== null);
+          // What is outside its folder goes too, unless the run before got to it.
+          if (still) expect(forgotten).toEqual([]);
+          else finished ||= forgotten.includes(leaves);
           // Before it is noted, as if nobody had signed out; after, nothing of it is left.
           if (still) {
             expect(still.hasSession()).toBe(true);
@@ -577,6 +669,7 @@ describe('cut short at any write', () => {
       );
       expect(whole).toContain(true);
       expect(whole).toContain(false);
+      expect(finished).toBe(true);
     }
   });
 });

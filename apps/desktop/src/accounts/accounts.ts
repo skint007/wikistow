@@ -128,6 +128,17 @@ export async function desktopAccounts(options: AccountsOptions) {
     return [...here.values()].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
   };
 
+  /** Read again those that couldn't be: not one with a session, which its file could only set back. */
+  async function readAgain() {
+    for (const account of here.values()) {
+      if (!account.unread() || account.cookie()) continue;
+      // Its sign-out was cut short, which is only read now: finished, as at the start.
+      if ((await account.load()) !== 'left') continue;
+      here.delete(account.slot);
+      await forget(account);
+    }
+  }
+
   /**
    * The account `id` on `server`, if it is here. One whose server nobody can
    * tell is it by its ID. Throws where one that may be it can't be read for
@@ -138,9 +149,7 @@ export async function desktopAccounts(options: AccountsOptions) {
     id: string,
     asked: DesktopAccount | null,
   ): Promise<DesktopAccount | null> {
-    // Not one with a session, which only its file could set back.
-    for (const account of here.values())
-      if (account.unread() && !account.cookie()) await account.load();
+    await readAgain();
     const all = [...here.values()];
     const its = all.filter((each) => each.about()?.id === id);
     // Two of one account, as once an app from before signed in to it in the

@@ -107,7 +107,7 @@ export function secretFile(path: string, cipher: Cipher | null, json = keptJson)
           },
         }),
       };
-      // Callers write one at a time (`persist` in main.ts), as sealing
+      // Callers write one at a time (`persist` in accounts/account.ts), as sealing
       // happens before the write is queued.
       await file.write(sealed);
     },

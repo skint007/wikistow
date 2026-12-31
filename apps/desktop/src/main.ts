@@ -1027,7 +1027,11 @@ void app.whenReady().then(async () => {
   handle('windowState', async () =>
     window ? windowState(window) : { maximized: false, fullScreen: false },
   );
-  for (const account of accounts.all()) await of(account).workshop.load();
+  // One that can't be, as a folder nobody may read, stops no other: nothing serves what it holds.
+  for (const account of accounts.all())
+    await of(account)
+      .workshop.load()
+      .catch(() => {});
   handle('workshopPreview', (account, files) => of(account).workshop.preview(files));
   handle('workshopExport', (account, files, hash) =>
     of(account).workshop.exportTo(files, hash, () =>

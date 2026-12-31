@@ -95,7 +95,7 @@ export function accountRequests({ endOnServer }: SenderOptions) {
     const text = await answer.text();
     const whose = whoseIn(text);
     if (whose && !account.gone()) {
-      const mine = account.about();
+      const mine = await account.whoseNow();
       if (mine && mine.id !== whose.id) {
         // Of a session that a sign-in replaced since: asked again with that one.
         if (!sameSession(account.cookie(), sentWith)) return me(account, request, send);

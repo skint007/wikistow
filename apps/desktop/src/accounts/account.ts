@@ -139,16 +139,14 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
     if (gone) throw new AccountGone();
   };
 
-  /** What the pages kept that needs a trusted keyring. Not changes made offline, nor whose they are. */
-  async function removeSealed() {
-    await Promise.all([
-      single.searchIndex.remove(),
-      single.meaningIndex.remove(),
-      single.trustMarks.remove(),
-      folders.kept.clear(),
-      folders.unlock.clear(),
-    ]);
-  }
+  /** Deletes what the pages kept that needs a trusted keyring. Not changes made offline, nor whose they are. */
+  const sealedKept = () => [
+    single.searchIndex.remove,
+    single.meaningIndex.remove,
+    single.trustMarks.remove,
+    folders.kept.clear,
+    folders.unlock.clear,
+  ];
 
   /** The pages' note of whose what they keep is; null for none, or one that isn't a note. */
   async function keptAccount(): Promise<KeptAccount | null> {
@@ -179,6 +177,16 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
     folder,
     server: () => server,
     about: () => about,
+    /**
+     * Whose it is, read from the pages' note where nothing has said yet, as
+     * when it couldn't be read at the start. Fails while it still can't be:
+     * what it keeps may be another account's than its session's.
+     */
+    async whoseNow(): Promise<About | null> {
+      const whose = about ? null : await keptAccount();
+      about ??= whose && { ...whose, email: '' };
+      return about;
+    },
     cookie: () => cookie,
     /** Whether it is signed in, as far as this computer knows. */
     hasSession: () => hasSession(cookie),
@@ -207,7 +215,7 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
       if (!secrets.secure) {
         // Left by a run that had a keyring: kept no more than a sign-in is.
         await secrets.clear().catch(() => {});
-        await removeSealed().catch(() => {});
+        await Promise.allSettled(sealedKept().map((remove) => remove()));
       }
       const kept = await secrets.read().catch(() => null);
       sessionUnread = kept === null;
@@ -322,8 +330,22 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
       dropVault();
       const note: Config = { server: null, left: true, ...(about && { account: about }) };
       await written(() => config.write(note)).catch(() => {});
-      await secrets.clear();
-      await Promise.all([removeSealed(), folders.queue.clear(), keptAccountFile.remove()]);
+      // Each is tried, whichever fails, as one another program holds open.
+      const done = [
+        await secrets.clear().then(
+          () => null,
+          (error: unknown) => ({ error }),
+        ),
+        ...(
+          await Promise.allSettled([
+            ...sealedKept().map((remove) => remove()),
+            folders.queue.clear(),
+            keptAccountFile.remove(),
+          ])
+        ).map((each) => (each.status === 'rejected' ? { error: each.reason as unknown } : null)),
+      ];
+      const failed = done.find((each) => each !== null);
+      if (failed) throw new Error('Not everything could be deleted', { cause: failed.error });
     },
     /** The last of `leave`: nothing is left to finish. */
     left: () => config.write({ server: null }),

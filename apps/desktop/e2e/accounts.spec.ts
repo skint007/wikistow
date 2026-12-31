@@ -92,7 +92,6 @@ test('keeps an account’s unsent changes as another signs in, and nothing cross
   // A change made offline, with the session ended on the server meanwhile.
   const online = await connection(desktop);
   await online(false);
-  await window.getByRole('button', { name: 'Edit' }).first().click();
   await fillSource(window, 'Bean soup, changed offline.');
   await expect.poll(() => queued(profile), { timeout: 30_000 }).toBe(1);
   await page.goto('/settings/sign-in');
