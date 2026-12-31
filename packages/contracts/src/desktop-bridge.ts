@@ -328,7 +328,7 @@ export type WindowAction = (typeof WINDOW_ACTIONS)[number];
  * never crosses: the main process adds it to the pages' API requests.
  */
 export type DesktopBridge = {
-  /** The server this app signs in to, once one was chosen. */
+  /** The server of the account these pages are; on the sign-in page, the one last signed out of. */
   server(): Promise<string | null>;
   /**
    * Sign in through the system browser to the server at `origin` (`https:`,
@@ -363,7 +363,7 @@ export type DesktopBridge = {
   /**
    * The search index kept from an earlier launch, as the pages sealed it
    * (`sealKept`), or null. Kept only with a trusted secret store, and
-   * deleted at sign-out and at a new sign-in.
+   * deleted at sign-out.
    */
   searchIndex(): Promise<Uint8Array | null>;
   /** Keep this sealed search index, in place of the one kept. */
@@ -403,8 +403,6 @@ export type DesktopBridge = {
   /** The account the kept items belong to, or null. */
   keptAccount(): Promise<KeptAccount | null>;
   keepKeptAccount(account: KeptAccount): Promise<void>;
-  /** Delete everything kept for offline: every folder and the account. */
-  clearKept(): Promise<void>;
   /** The plugins on this computer, and whether safe mode is on. */
   plugins(): Promise<PluginsState>;
   /**
@@ -547,7 +545,6 @@ export const DESKTOP_CHANNELS = {
   dropKeptItems: 'wikistow:drop-kept-items',
   keptAccount: 'wikistow:kept-account',
   keepKeptAccount: 'wikistow:keep-kept-account',
-  clearKept: 'wikistow:clear-kept',
   plugins: 'wikistow:plugins',
   pickPlugin: 'wikistow:pick-plugin',
   approvePlugin: 'wikistow:approve-plugin',

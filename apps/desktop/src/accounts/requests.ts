@@ -3,7 +3,7 @@
 // however late they come, and only there.
 import { accountRoutes } from '@wikistow/contracts';
 import { z } from 'zod';
-import { cookiesAfter, forward } from '../forward.ts';
+import { cookiesAfter, forward, sameSession } from '../forward.ts';
 import type { About, DesktopAccount } from './account.ts';
 
 const ME = accountRoutes.me.path;
@@ -83,7 +83,11 @@ export function accountRequests({ endOnServer }: SenderOptions) {
    * server just before the update: its session ends, and what this account
    * keeps stays for its own next sign-in.
    */
-  async function me(account: DesktopAccount, request: Request, send: typeof fetch) {
+  async function me(
+    account: DesktopAccount,
+    request: Request,
+    send: typeof fetch,
+  ): Promise<Response> {
     const origin = account.server();
     const sentWith = account.cookie();
     const answer = await pass(account, request, send);
@@ -93,6 +97,8 @@ export function accountRequests({ endOnServer }: SenderOptions) {
     if (whose && !account.gone()) {
       const mine = account.about();
       if (mine && mine.id !== whose.id) {
+        // Of a session that a sign-in replaced since: asked again with that one.
+        if (!sameSession(account.cookie(), sentWith)) return me(account, request, send);
         if (origin && sentWith) endOnServer(origin, sentWith);
         account.endSession();
         return signInFirst();

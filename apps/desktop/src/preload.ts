@@ -41,7 +41,6 @@ const bridge: DesktopBridge = {
   dropKeptItems: (folder, names) => call(DESKTOP_CHANNELS.dropKeptItems, folder, names),
   keptAccount: () => call(DESKTOP_CHANNELS.keptAccount),
   keepKeptAccount: (account) => call(DESKTOP_CHANNELS.keepKeptAccount, account),
-  clearKept: () => call(DESKTOP_CHANNELS.clearKept),
   plugins: () => call(DESKTOP_CHANNELS.plugins),
   pickPlugin: (kind) => call(DESKTOP_CHANNELS.pickPlugin, kind),
   approvePlugin: (token) => call(DESKTOP_CHANNELS.approvePlugin, token),

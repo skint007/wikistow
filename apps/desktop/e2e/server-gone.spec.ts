@@ -42,6 +42,8 @@ test('starts on its own screen when its server answers 404, and signs out on thi
   const goneAt = `http://127.0.0.1:${address.port}`;
   const profile = await newProfile();
   await writeFile(join(profile, 'config.json'), JSON.stringify({ server: goneAt }));
+  // Whose it is: a server alone is one signed out of, and the sign-in page's (#1883).
+  await writeFile(join(profile, 'kept-account'), JSON.stringify({ id: 'sam', name: 'Sam' }));
 
   desktop = await launch(profile);
   const { window } = desktop;

@@ -2,7 +2,14 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
-import { FILES, FIRST, isSlot, type About, type Files } from '../src/accounts/account.ts';
+import {
+  FILES,
+  FIRST,
+  isSlot,
+  type About,
+  type DesktopAccount,
+  type Files,
+} from '../src/accounts/account.ts';
 import { AccountUnread, desktopAccounts } from '../src/accounts/accounts.ts';
 import { accountRequests, whoIs } from '../src/accounts/requests.ts';
 import { keptFile, keptFolder, keptJson } from '../src/kept-file.ts';
@@ -37,8 +44,17 @@ async function start(
     forgetOutside: async ({ slot }) => void forgotten.push(slot),
     endOnServer: (server, cookie) => void ended.push(`${server} ${cookie}`),
   });
-  const signIn = (server: string, about: About, session: string, stays?: () => boolean) =>
-    accounts.place({ server, cookies: [`${token(session)}; Path=/; HttpOnly`], about }, stays);
+  const signIn = (
+    server: string,
+    about: About,
+    session: string,
+    { asked = null, stays }: { asked?: DesktopAccount | null; stays?: () => boolean } = {},
+  ) =>
+    accounts.place(
+      { server, cookies: [`${token(session)}; Path=/; HttpOnly`], about },
+      asked,
+      stays,
+    );
   return { accounts, ended, forgotten, signIn };
 }
 
@@ -162,6 +178,65 @@ describe('updating from an app that kept one account', () => {
     expect(await readFile(join(userData, 'queue', 'eChange'), 'utf8')).toBe('Sam’s eChange');
   });
 
+  it('leaves a session signed in to since alone, when a late answer names another', async () => {
+    const userData = await newFolder();
+    await before(userData, { cookie: token('kim'), whose: KIM });
+    const { accounts, signIn } = await start(userData);
+    const sam = accounts.start();
+    const ended: string[] = [];
+    const toServer = accountRequests({
+      endOnServer: (server, cookie) => void ended.push(`${server} ${cookie}`),
+    });
+    let answer = (_answer: Response) => {};
+    const late = new Promise<Response>((resolve) => (answer = resolve));
+    const sent: (string | null)[] = [];
+    const asked = toServer(sam, new Request('app://wikistow/api/me'), (_url, init) => {
+      sent.push(new Headers(init?.headers).get('cookie'));
+      return sent.length === 1 ? late : Promise.resolve(meAnswer(SAM));
+    });
+    await signIn(HOME, SAM, 'new', { asked: sam });
+    answer(meAnswer(KIM));
+    expect(await (await asked).json()).toMatchObject({ account: { id: 'sam' } });
+    expect(sent).toEqual([token('kim'), token('new')]);
+    expect(sam.cookie()).toBe(token('new'));
+    expect(ended).toEqual([]);
+  });
+
+  it('takes a folder its person signed out of for nobody’s, and starts with its server', async () => {
+    const userData = await newFolder();
+    await writeFile(join(userData, 'config.json'), JSON.stringify({ server: HOME }));
+    // What the old app keeps then: the server, and its cookie that isn't a session.
+    const device = (await cipher.encrypt('wikistow.device=known')).toString('base64');
+    await writeFile(
+      join(userData, 'secrets.json'),
+      JSON.stringify({ version: 2, origin: HOME, cookie: device }),
+    );
+    const { accounts, signIn } = await start(userData);
+    expect(accounts.all()).toEqual([]);
+    expect(accounts.start()).toBe(accounts.nobody);
+    expect(accounts.lastServer()).toBe(HOME);
+    // The next account goes there, where the old app finds it too.
+    expect((await signIn(HOME, SAM, 'new')).slot).toBe(FIRST);
+  });
+
+  it('lets what waits in either of one account’s two slots be sent, by the pages it is asked on', async () => {
+    const userData = await newFolder();
+    await before(userData);
+    const first = await start(userData);
+    const kim = await first.signIn(HOME, KIM, 'kim');
+    await kim.keptToWrite('queue')!.write('eKim', text('Kim’s'));
+    await first.accounts.settled();
+    // Back in the old app, Kim signs in there, in the data folder.
+    await writeFile(join(userData, 'config.json'), JSON.stringify({ server: HOME }));
+    await writeFile(join(userData, 'kept-account'), JSON.stringify({ id: 'kim', name: 'Kim' }));
+    const { accounts, signIn } = await start(userData);
+    const [inFolder, inSlot] = accounts.all().sort((a) => (a.slot === FIRST ? -1 : 1));
+    expect([inFolder!.about()?.id, inSlot!.about()?.id]).toEqual(['kim', 'kim']);
+    expect(await signIn(HOME, KIM, 'one', { asked: inSlot! })).toBe(inSlot);
+    expect(await signIn(HOME, KIM, 'two', { asked: inFolder! })).toBe(inFolder);
+    expect(await inSlot!.kept('queue')!.list()).toHaveLength(1);
+  });
+
   it('believes the pages’ note over its own, once the old app signed in as someone else', async () => {
     const userData = await newFolder();
     const { accounts, signIn } = await start(userData);
@@ -228,7 +303,7 @@ describe('signing in', () => {
     const userData = await newFolder();
     await before(userData);
     const { accounts, signIn } = await start(userData);
-    await signIn(HOME, SAM, 'new', () => true);
+    await signIn(HOME, SAM, 'new', { stays: () => true });
     expect(accounts.start().rememberedVault('sam')).not.toBeNull();
   });
 
@@ -312,9 +387,12 @@ describe('signing out', () => {
     expect(await contents(userData, ['accounts'])).toEqual({ 'config.json': '{"server":null}' });
     expect(await contents(join(userData, 'accounts', kim.slot))).toEqual(kims);
 
+    // Its person signs in there again, most likely; not after signing out as it is gone.
+    expect(accounts.lastServer()).toBeNull();
     // The next account gets a slot nothing late can reach, until the app starts again.
     expect((await signIn(HOME, SAM, 'again')).slot).not.toBe(FIRST);
-    expect(await accounts.leave(kim)).toBe(true);
+    expect(await accounts.leave(kim, undefined, WORK)).toBe(true);
+    expect(accounts.lastServer()).toBe(WORK);
     expect(await readdir(join(userData, 'accounts'))).not.toContain(kim.slot);
   });
 
@@ -426,11 +504,7 @@ describe('cut short at any write', () => {
   async function everywhere(
     made: string,
     work: (app: Awaited<ReturnType<typeof start>>) => Promise<unknown>,
-    check: (
-      app: Awaited<ReturnType<typeof start>>,
-      userData: string,
-      writes: number,
-    ) => Promise<void>,
+    check: (app: Awaited<ReturnType<typeof start>>, userData: string) => Promise<void>,
   ) {
     for (let writes = 0; ; writes++) {
       const userData = await newFolder();
@@ -448,7 +522,7 @@ describe('cut short at any write', () => {
           return false;
         })(),
       ]);
-      await check(await start(userData), userData, writes);
+      await check(await start(userData), userData);
       if (finished) return expect(writes).toBeGreaterThan(1);
     }
   }
@@ -476,24 +550,33 @@ describe('cut short at any write', () => {
     await first.accounts.settled();
     const kims = await contents(join(made, 'accounts', kim.slot));
     for (const leaves of [FIRST, kim.slot]) {
+      const whole: boolean[] = [];
       await everywhere(
         made,
         ({ accounts }) => accounts.leave(accounts.at(leaves)!),
-        async ({ accounts }, userData, writes) => {
-          // Nothing was written yet: as if nobody had signed out.
-          expect(accounts.all().map(({ slot }) => slot)).toEqual(
-            [FIRST, kim.slot].filter((slot) => slot !== leaves || writes === 0),
-          );
+        async ({ accounts }, userData) => {
+          const slots = accounts.all().map(({ slot }) => slot);
+          const still = accounts.at(leaves);
+          expect(slots).toEqual([FIRST, kim.slot].filter((slot) => slot !== leaves || still));
+          whole.push(still !== null);
+          // Before it is noted, as if nobody had signed out; after, nothing of it is left.
+          if (still) {
+            expect(still.hasSession()).toBe(true);
+            expect(await still.kept('queue')!.list()).toHaveLength(1);
+          } else if (leaves === FIRST) {
+            const own = Object.keys(await contents(userData, ['accounts/']));
+            expect(own.filter((name) => name !== 'accounts.json')).toEqual(['config.json']);
+          } else expect(await readdir(join(userData, 'accounts'))).toEqual([]);
           if (leaves === FIRST) {
             expect(await contents(join(userData, 'accounts', kim.slot))).toEqual(kims);
-            if (writes > 0)
-              expect(Object.keys(await contents(userData, ['accounts']))).toEqual(['config.json']);
           } else {
             expect(accounts.start().cookie()).toBe(token('old'));
             expect(await accounts.at(FIRST)!.kept('queue')!.list()).toHaveLength(1);
           }
         },
       );
+      expect(whole).toContain(true);
+      expect(whole).toContain(false);
     }
   });
 });

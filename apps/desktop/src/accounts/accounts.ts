@@ -7,6 +7,7 @@ import { mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Cipher } from '../secrets.ts';
+import { serverOrigin } from '@wikistow/contracts';
 import { cookieChange } from '../forward.ts';
 import {
   desktopAccount,
@@ -20,8 +21,11 @@ import {
   type Slot,
 } from './account.ts';
 
-/** The computer's own note: which accounts were open last, the latest first. */
-const Used = z.object({ used: z.array(z.string()) });
+/**
+ * The computer's own note: which accounts were open last, the latest first,
+ * and the server last signed out of, which the sign-in page starts with.
+ */
+const Used = z.object({ used: z.array(z.string()), server: z.string().nullable().optional() });
 
 /** One of the accounts can't be read for now, and may be the one asked for. */
 export class AccountUnread extends Error {
@@ -65,10 +69,12 @@ export async function desktopAccounts(options: AccountsOptions) {
    */
   let firstFree = false;
   let used: Slot[] = [];
+  let lastServer: string | null = null;
+  const saveUsed = () => void usedFile.write({ used, server: lastServer }).catch(() => {});
   /** Signed out of, with files still going, which quitting waits for. */
   const leaving = new Set<Promise<unknown>>();
 
-  /** Sign-ins and sign-outs, one at a time, so two of one account find one slot. */
+  /** Sign-ins, one at a time, so two of one account find one slot. */
   let turn: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
     const done = turn.then(work);
@@ -105,11 +111,17 @@ export async function desktopAccounts(options: AccountsOptions) {
     const found = await account.load();
     if (found === 'here') here.set(slot, account);
     const gone = found === 'none' || (found === 'left' && (await forget(account)));
-    if (slot === FIRST) firstFree = gone;
+    if (slot === FIRST) {
+      firstFree = gone;
+      // An app from before leaves the server there as its person signs out.
+      if (gone) lastServer = account.server();
+    }
     // A folder a sign-in cut short left empty; one that holds anything stays.
     else if (found === 'none') await rmdir(join(root, slot)).catch(() => {});
   }
-  used = (await usedFile.read())?.used ?? [];
+  const note = await usedFile.read();
+  used = note?.used ?? [];
+  lastServer ??= serverOrigin(note?.server ?? '');
 
   const byUse = () => {
     const at = ({ slot }: DesktopAccount) => (used.includes(slot) ? used.indexOf(slot) : Infinity);
@@ -121,18 +133,26 @@ export async function desktopAccounts(options: AccountsOptions) {
    * tell is it by its ID. Throws where one that may be it can't be read for
    * now: a second slot would strand what the first has not sent.
    */
-  async function find(server: string, id: string): Promise<DesktopAccount | null> {
+  async function find(
+    server: string,
+    id: string,
+    asked: DesktopAccount | null,
+  ): Promise<DesktopAccount | null> {
     // Not one with a session, which only its file could set back.
     for (const account of here.values())
       if (account.unread() && !account.cookie()) await account.load();
     const all = [...here.values()];
+    const its = all.filter((each) => each.about()?.id === id);
+    // Two of one account, as once an app from before signed in to it in the
+    // data folder: the one whose pages asked, so what waits in either can go.
     const found =
-      all.find((each) => each.about()?.id === id && each.server() === server) ??
-      all.find((each) => each.about()?.id === id && each.server() === null);
+      its.find((each) => each === asked && each.server() === server) ??
+      its.find((each) => each.server() === server) ??
+      its.find((each) => each.server() === null);
     if (found) return found;
     // An app from before kept the server without saying whose the session is.
     const unnamed = all.find((each) => !each.about() && each.server() === server && !each.unread());
-    if (unnamed && !unnamed.cookie()) return unnamed;
+    if (unnamed && !unnamed.hasSession()) return unnamed;
     if (unlisted || all.some((each) => each.unread() && !each.about())) throw new AccountUnread();
     return null;
   }
@@ -154,13 +174,16 @@ export async function desktopAccounts(options: AccountsOptions) {
     start: () => byUse().find((account) => account.server() !== null) ?? nobody,
     /** What to open in place of `left`, which was signed out of: the last used of those signed in. */
     after: (left: DesktopAccount) =>
-      byUse().find((account) => account !== left && account.server() && account.cookie()) ?? nobody,
+      byUse().find((account) => account !== left && account.server() && account.hasSession()) ??
+      nobody,
     /** `account` is open: the app opens on it next. */
     use(account: DesktopAccount) {
       if (account === nobody || used[0] === account.slot) return;
       used = [account.slot, ...used.filter((slot) => slot !== account.slot)];
-      void usedFile.write({ used }).catch(() => {});
+      saveUsed();
     },
+    /** The server the sign-in page starts with: the last one signed out of. */
+    lastServer: () => lastServer,
 
     /**
      * Give the session `redeemed`, which `server` just made, to its account
@@ -168,14 +191,16 @@ export async function desktopAccounts(options: AccountsOptions) {
      * had, which ends on the server, and keeps everything else; another gets
      * a slot of its own. The remembered unlock goes, as the passphrase is
      * asked for again, unless the account is open and stays so (`stays`).
-     * No other account's files are written to.
+     * No other account's files are written to. `asked` is the account whose
+     * pages it was asked on.
      */
     place: (
       { server, cookies, about }: { server: string; cookies: string[]; about: About },
+      asked: DesktopAccount | null = null,
       stays: (account: DesktopAccount) => boolean = () => false,
     ): Promise<DesktopAccount> =>
       inTurn(async () => {
-        const found = await find(server, about.id);
+        const found = await find(server, about.id, asked);
         const account = found ?? fresh();
         const before = account.cookie();
         account.signedIn(server, cookieChange(before, cookies) ?? before ?? '', about);
@@ -191,10 +216,18 @@ export async function desktopAccounts(options: AccountsOptions) {
 
     /**
      * Sign out of `account` on this computer: it and all it keeps go, and
-     * nothing of another's. `away` opens something else in place of its pages.
+     * nothing of another's. `away` opens something else in place of its
+     * pages. `server` is the one the sign-in page then starts with, if any.
      */
-    leave(account: DesktopAccount, away?: () => Promise<void>): Promise<boolean> {
+    leave(
+      account: DesktopAccount,
+      away?: () => Promise<void>,
+      server: string | null = null,
+    ): Promise<boolean> {
       if (account === nobody || !here.delete(account.slot)) return Promise.resolve(true);
+      lastServer = server;
+      used = used.filter((slot) => slot !== account.slot);
+      saveUsed();
       const done = forget(account, away);
       leaving.add(done);
       return done.finally(() => leaving.delete(done));

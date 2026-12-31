@@ -180,13 +180,16 @@ function of(account: DesktopAccount): Extras {
     // Signed out is known before the window loads: the session is read first.
     desk: clipping.newDesk(() =>
       clipSession(
-        Boolean(!account.gone() && account.server() && account.cookie()),
+        !account.gone() && account.server() !== null && account.hasSession(),
         open === account ? (window?.webContents ?? null) : null,
       ),
     ),
-    library: libraryPlugins(data, (path) =>
+    library: libraryPlugins(data, (path, signal) =>
       toServer(account, new Request(`${originOf(account.slot)}${path}`), (url, init) =>
-        fetch(url, { ...init, signal: AbortSignal.timeout(LIBRARY_REQUEST_MS) }),
+        fetch(url, {
+          ...init,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(LIBRARY_REQUEST_MS)]),
+        }),
       ),
     ),
     workshop: desktopWorkshop(data),
@@ -232,8 +235,8 @@ async function forgetOutside(account: DesktopAccount) {
   const id = account.about()?.id;
   await Promise.all([
     session.defaultSession.clearStorageData({ origin: originOf(slot) }),
-    of(account).library.clear(),
-    of(account).workshop.clear(),
+    of(account).library.end(),
+    of(account).workshop.end(),
     plugins.forgetAccounts((name) =>
       slot === FIRST ? name === id : name.startsWith(pluginsName(account, '')),
     ),
@@ -310,15 +313,17 @@ function shown(contents: WebContents, address: string) {
 /**
  * Sign out of `account` on this computer, once the server ended its
  * session, or when it no longer answers as WikiStow (#257), whose session
- * then stays alive until it expires or is revoked. All it keeps here goes,
+ * then stays alive until it expires or is revoked. The sign-in page then
+ * starts with `server`, or no address. All it keeps here goes,
  * and nothing of another's; the last used of those signed in opens, or the
  * sign-in page.
  */
-async function signOutHere(account: DesktopAccount) {
+async function signOutHere(account: DesktopAccount, server: string | null = null) {
   of(account).desk.signedOut();
-  await accounts.leave(account, async () => {
+  const away = async () => {
     if (open === account) await show(accounts.after(account), true);
-  });
+  };
+  await accounts.leave(account, away, server);
 }
 
 async function serve(request: Request): Promise<Response> {
@@ -468,7 +473,7 @@ async function linkArrived(link: string) {
   if (!who) return failed(`Couldn’t reach ${origin} to finish signing in.`);
   try {
     const cookies = [redeemed, ...who.cookies];
-    const account = await accounts.place({ server: origin, cookies, about: who.about });
+    const account = await accounts.place({ server: origin, cookies, about: who.about }, open);
     // The page that asked goes on as this account's, or this account's pages open.
     if (account !== open) await show(account, true);
     waiting.done({ ok: true, value: undefined });
@@ -909,6 +914,8 @@ const AccountId = z.string().min(1).max(100);
 const KeptName = z.string().regex(KEPT_ITEM_NAME);
 
 void app.whenReady().then(async () => {
+  // A second launch only hands over its arguments: the files are the first one's.
+  if (!firstInstance) return;
   await plugins.load();
   const cipher = await systemCipher();
   secure = cipher !== null;
@@ -934,15 +941,17 @@ void app.whenReady().then(async () => {
   handle('update', () => updates.state());
   // Its pages' own document asks, before any of its scripts run.
   ipcMain.on(SHOWN_LOOK.channel, (event) => (event.returnValue = look));
-  handle('server', async (account) => account.server());
+  handle('server', async (account) =>
+    account === accounts.nobody ? accounts.lastServer() : account.server(),
+  );
   handle('signIn', (_account, origin) => signIn(origin));
   handle('cancelSignIn', async () => {
     signInRun += 1;
     pending?.done({ ok: false, message: 'Signing in was canceled.' });
   });
   // Each settles once other pages show, if they were the account's own.
-  handle('signedOut', signOutHere);
-  handle('signOutHere', signOutHere);
+  handle('signedOut', (account) => signOutHere(account, account.server()));
+  handle('signOutHere', (account) => signOutHere(account));
   handle('secureStorage', async () => secure);
   // The pages only offer this with a trusted store.
   handle('rememberVault', (account, accountId, key) =>
@@ -1040,6 +1049,6 @@ void app.whenReady().then(async () => {
   );
   handle('clipImage', (account, clipId, url) => of(account).desk.image(clipId, url));
   // Listening before the window loads, as a helper may be waiting to connect.
-  if (firstInstance) await clipping.start();
+  await clipping.start();
   openWindow();
 });

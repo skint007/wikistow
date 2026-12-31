@@ -649,10 +649,8 @@ export function desktopKeptStore(bridge: DesktopBridge, secure: boolean): KeptSt
     unlock: secure ? bridgeBytes(bridge, 'unlock') : memory.unlock,
     account: () => bridge.keptAccount(),
     keepAccount: (account) => bridge.keepKeptAccount(account),
-    clear: async () => {
-      await memory.clear();
-      await bridge.clearKept();
-    },
+    // Its folders are main's to delete, as the account is signed out of.
+    clear: () => memory.clear(),
     exclusive: (work) => memory.exclusive(work),
     queueExclusive: (work) => memory.queueExclusive(work),
     sending: (work) => memory.sending(work),

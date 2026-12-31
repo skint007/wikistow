@@ -105,9 +105,14 @@ test('remembers the session, and the unlock until the vault is locked', async ({
   const third = await open(profile, 'gnome-libsecret');
   await expect(third.window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
   await unlock(third, false);
+  await third.window.evaluate(() => localStorage.setItem('wikistow.theme', 'warm'));
   // Signing out ends the session on the server and forgets everything here.
   await accountMenu(third.window, 'Sign out');
   await expect(third.window.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  // The sign-in page has storage of its own, and looks as the last pages did (#1883).
+  expect(await third.window.evaluate(() => location.origin)).toBe('app://sign-in');
+  await expect(third.window.locator('html')).toHaveAttribute('data-theme', 'warm');
+  await expect(third.window.getByLabel('Server')).toHaveValue(baseURL ?? '');
   expect(await secretsFile(profile)).toBe(false);
   await page.goto('/settings/sign-in');
   await expect(

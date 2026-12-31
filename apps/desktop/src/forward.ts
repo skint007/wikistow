@@ -125,6 +125,13 @@ const pairs = (header: string | null) =>
 const sessionToken = (header: string | null) =>
   pairs(header).find(([name = '']) => SESSION_TOKEN.test(name))?.[1] ?? null;
 
+/** Whether the `Cookie` header holds a session, and not only the server's other cookies. */
+export const hasSession = (header: string | null) => sessionToken(header) !== null;
+
+/** Whether two `Cookie` headers hold the same session, or both none. */
+export const sameSession = (one: string | null, other: string | null) =>
+  sessionToken(one) === sessionToken(other);
+
 const cookieName = (setCookie: string) => {
   const pair = setCookie.split(';', 1)[0] ?? '';
   return pair.slice(0, Math.max(pair.indexOf('='), 0)).trim();
@@ -144,7 +151,7 @@ export function cookiesAfter(
   sentWith: string | null,
   setCookies: string[],
 ): string | null | undefined {
-  const same = sessionToken(current) === sessionToken(sentWith);
+  const same = sameSession(current, sentWith);
   const taken = same
     ? setCookies
     : setCookies.filter((setCookie) => !SESSION_COOKIE.test(cookieName(setCookie)));

@@ -266,7 +266,7 @@ Link registration happens through the launcher entry on Linux, the installer on 
 - **The session cookie:** The server's cookies stay in the app's main process; its pages never see them. A new session an answer brings, as turning two-factor on or off or a password change that signs out other devices does, is kept unless the session that request went with was replaced or signed out meanwhile, so a late answer can't put back a session that ended. The other cookies an answer changes, such as the one that keeps password checks on this computer from counting against the account, are kept either way (#1184).
 - **Unreachable or moved server:** If the server stops answering as WikiStow, the app names it and offers **Try again** and **Sign out on this computer** (signing out while unreachable offers the same option).
 - **Another account:** Signing in as someone else, or to another server, deletes nothing: each account keeps its own ([What the app keeps](#what-the-app-keeps)). The app asks the server whose a new session is before it keeps anything, so signing in again as an account already here gives that account its new session, ends the one it had, and asks for its passphrase.
-- **Signing out** touches that account alone. The last used of the others still signed in opens, or the sign-in page.
+- **Signing out** touches that account alone. The last used of the others still signed in opens, or the sign-in page, which starts with the server signed out of.
 - **Sign out on this computer:** Clears the account's session, remembered unlock, kept offline files, settings on this computer, and server address without asking the server to end the session, then prompts for a server again. The old session stays on the server until it expires or you revoke it under **Settings -> Sign-in -> Desktop and phone apps**. Like every sign-out, it saves what you typed (Sign out on this computer doesn't wait on a server that never answers: it gives each save 5 seconds, then asks whether to go on without what isn't saved), then asks first when changes made offline haven't been sent, or when the app can't check whether there are any.
 
 ## The keyring
@@ -321,7 +321,7 @@ Everything the app keeps is one account's or the computer's own (#1883). An acco
 | Clips waiting to be saved, and the last ten saved | Memory | Account |
 | What a plugin installed from a folder may do, and its settings | `plugins.json`, by account | Account |
 | Plugins installed from a folder, on or off | `plugins`, `plugins.json` | Computer |
-| Which account was used last | `accounts.json` | Computer |
+| Which account was used last, and the server last signed out of | `accounts.json` | Computer |
 | Window place, **Browser clipping**, the last update check, words added to the spelling dictionary | `window.json`, `clipping.json`, `update.json`, Chromium's own files | Computer |
 | The model for **Search by meaning** | Inside the app itself | Computer |
 | Safe mode, the language of the app's own menus | Memory | Computer |

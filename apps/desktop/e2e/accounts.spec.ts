@@ -118,7 +118,10 @@ test('keeps an account’s unsent changes as another signs in, and nothing cross
   await signInThroughBrowser(desktop, kims, baseURL ?? '');
   await expect(window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
   const kimsFolder = await second(profile);
+  const kimsPages = await window.evaluate(() => location.origin);
+  expect(kimsPages).not.toBe('app://wikistow');
   expect(await window.evaluate(() => localStorage.getItem('wikistow.test'))).toBeNull();
+  await window.evaluate(() => localStorage.setItem('wikistow.test', 'Kim’s'));
   // Going back finds nothing of Sam's.
   await window.goBack().catch(() => null);
   await expect(window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
@@ -137,6 +140,17 @@ test('keeps an account’s unsent changes as another signs in, and nothing cross
   await expect(window.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect.poll(() => readdir(join(profile, 'accounts'))).toEqual([]);
   expect(await queued(profile)).toBe(1);
+  // What Kim's pages stored is gone too, though their origin can still be asked.
+  const left = await desktop.app.evaluate(async ({ BrowserWindow }, origin) => {
+    const asking = new BrowserWindow({ show: false });
+    await asking.loadURL(`${origin}/`).catch(() => {});
+    const kept: unknown = await asking.webContents.executeJavaScript(
+      'JSON.stringify([location.origin, localStorage.length])',
+    );
+    asking.destroy();
+    return kept;
+  }, kimsPages);
+  expect(left).toBe(JSON.stringify([kimsPages, 0]));
   expect(await window.evaluate(() => localStorage.getItem('wikistow.test'))).toBe('Sam’s');
 
   // Sam's change goes once Sam signs in again, through another launch.

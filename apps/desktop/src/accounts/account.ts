@@ -6,6 +6,7 @@
 import { KEPT_FOLDERS, serverOrigin, type KeptAccount, type KeptFolder } from '@wikistow/contracts';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { hasSession } from '../forward.ts';
 import { keptFile, keptFolder, keptJson } from '../kept-file.ts';
 import { secretFile, type Cipher, type Secrets } from '../secrets.ts';
 
@@ -179,6 +180,8 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
     server: () => server,
     about: () => about,
     cookie: () => cookie,
+    /** Whether it is signed in, as far as this computer knows. */
+    hasSession: () => hasSession(cookie),
     checked: () => checked,
     gone: () => gone,
     unread: () => unread,
@@ -222,7 +225,8 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
         checked = kept.account !== null && kept.account === about?.id;
       }
       const damaged = read !== null && read.there && !read.value;
-      const holds = server || about || unread || damaged || (queued?.length ?? 0) > 0;
+      const holds = about || hasSession(cookie) || unread || damaged || (queued?.length ?? 0) > 0;
+      // A server alone is what an app from before left as its person signed out.
       return holds ? 'here' : 'none';
     },
 

@@ -87,6 +87,29 @@ export function desktopWorkshop(data: string) {
   const root = join(data, 'workshop');
   /** The builds served, by hash, with their plugin's ID. */
   const held = new Map<string, string>();
+  /** Previews being written, which signing out waits for. */
+  const writing = new Set<Promise<unknown>>();
+  let ended = false;
+
+  async function serveBuild(input: unknown) {
+    const { manifest, hash, byPath } = await checked(input);
+    if (ended) throw new WorkshopError('This account was signed out of.');
+    if (held.get(hash) === manifest.id) return hash;
+    // Written in full, read back and hashed again, then moved into place.
+    const temporary = join(root, `staging-${randomUUID()}`);
+    try {
+      await writeAll(temporary, byPath);
+      if ((await readPluginFolder(temporary)).hash !== hash) {
+        throw new WorkshopError('The preview’s copy doesn’t match the version built.');
+      }
+      await rm(join(root, hash), { recursive: true, force: true });
+      await moveIntoPlace(temporary, join(root, hash));
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
+    if (!ended) held.set(hash, manifest.id);
+    return hash;
+  }
 
   return {
     /** Delete what an earlier run left. */
@@ -95,23 +118,20 @@ export function desktopWorkshop(data: string) {
     },
 
     /** Serve a build the page made, checked. Its hash, which the page compares with its own. */
-    async preview(input: unknown) {
-      const { manifest, hash, byPath } = await checked(input);
-      if (held.get(hash) === manifest.id) return hash;
-      // Written in full, read back and hashed again, then moved into place.
-      const temporary = join(root, `staging-${randomUUID()}`);
-      try {
-        await writeAll(temporary, byPath);
-        if ((await readPluginFolder(temporary)).hash !== hash) {
-          throw new WorkshopError('The preview’s copy doesn’t match the version built.');
-        }
-        await rm(join(root, hash), { recursive: true, force: true });
-        await moveIntoPlace(temporary, join(root, hash));
-      } finally {
-        await rm(temporary, { recursive: true, force: true });
-      }
-      held.set(hash, manifest.id);
-      return hash;
+    preview(input: unknown): Promise<string> {
+      const work = serveBuild(input);
+      writing.add(work);
+      const over = () => void writing.delete(work);
+      work.then(over, over);
+      return work;
+    },
+
+    /** Delete every build for good, as the account is signed out of. */
+    async end() {
+      ended = true;
+      held.clear();
+      await Promise.allSettled(writing);
+      await rm(root, { recursive: true, force: true });
     },
 
     /** Whether any build was previewed since the window last navigated. */

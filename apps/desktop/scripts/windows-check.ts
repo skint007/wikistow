@@ -141,7 +141,8 @@ try {
     Array.isArray(value)
       ? value.find(
           (target): target is { url: string; webSocketDebuggerUrl: string } =>
-            typeof target?.url === 'string' && target.url.startsWith('app://wikistow/'),
+            // An account's pages, or with none yet, the sign-in page's.
+            typeof target?.url === 'string' && target.url.startsWith('app://'),
         )
       : undefined;
   const page = await until('the app’s page', async () =>
