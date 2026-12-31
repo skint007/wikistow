@@ -119,7 +119,7 @@ async function openWindowMerge(
       region: landed.region,
       payload: landed.opened.payload,
       links: pageMerge.linksChosen(base, landed.opened.payload),
-      window: true,
+      window: base,
     },
     attachments: [...yours.attachments, ...landed.opened.payload.attachments],
   };

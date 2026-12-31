@@ -299,8 +299,11 @@ export type MergedOver =
        * (`pageMerge.linksChosen`).
        */
       links?: ReadonlySet<string>;
-      /** Another window's change, which landed: over its links, a pick made in this one stays. */
-      window?: boolean;
+      /**
+       * Another window's change, which landed: the merge's base. Over its
+       * links, a pick made in this one since that base stays.
+       */
+      window?: PagePayload;
     }
   | WindowChange;
 
@@ -313,6 +316,8 @@ type WindowChange = {
   onto: RevisionId;
   /** The links its table has a page chosen for since the merge's base, beside its `picks`. */
   links: ReadonlySet<string>;
+  /** The merge's base. */
+  from: PagePayload;
 } & WaitingChange;
 
 /** What the draft view shows. A new object whenever any of it changes. */
@@ -416,9 +421,12 @@ export class DraftSession {
   // `#payload` is.
   #windowBase: PagePayload | null = null;
   readonly #picks = new Map<string, PageId>();
-  // Those of them made in this view, by key. The others came with a change
-  // waiting here, and another window's later choice replaces them.
+  // Those of them made in this view, by key, and not known to be older than
+  // another window's (`#sharedPicks`). The others came with a change waiting
+  // here, and another window's later choice replaces them.
   readonly #ownPicks = new Set<string>();
+  // Those a save has sent since they were picked: only these may another window have had.
+  readonly #sentPicks = new Set<string>();
   // The picks kept beside the text this view's grew from, whose table lacks
   // them: with them in it, that text's table tells what others chose since.
   // None once that text is a draft the server has, which worked them in.
@@ -719,6 +727,7 @@ export class DraftSession {
     if (!this.linkTargets()?.has(pageId)) return false;
     this.#picks.set(key, pageId);
     this.#ownPicks.add(key);
+    this.#sentPicks.delete(key);
     this.#participant?.change({
       entries: [{ root: 'links', key, value: JSON.stringify(pageId) }],
     });
@@ -764,6 +773,18 @@ export class DraftSession {
    */
   #sharedText(): PagePayload {
     return withLinkPicks(this.#windowBase ?? this.#payload, this.#basePicks);
+  }
+
+  /**
+   * Both texts of a merge between two windows grew from `base`: a pick saved
+   * from here that it holds already is one the other window had, so what
+   * that chose since is newer (#1858). One not saved yet is the latest.
+   */
+  #sharedPicks(base: PagePayload) {
+    const held = linkTableOf(base);
+    for (const [key, pageId] of this.#picks) {
+      if (this.#sentPicks.has(key) && held.get(key) === pageId) this.#ownPicks.delete(key);
+    }
   }
 
   /** Drop the picks a waiting change came with for `links`, which another window chose a page for since. */
@@ -840,6 +861,8 @@ export class DraftSession {
         this.#putBack = null;
       }
       this.#known.add(revisionId);
+      for (const [key, pageId] of sent)
+        if (this.#picks.get(key) === pageId) this.#sentPicks.add(key);
       this.#windowBase = null;
       // A save into this device's queue keeps its base, and one sent from
       // there may have landed meanwhile (`landed`): that one stays the base.
@@ -1202,6 +1225,8 @@ export class DraftSession {
       return this.#autosave.conflict();
     }
     this.#tookIn(revisionId);
+    // Everything here is saved, so no pick made here is newer than what landed (#1858).
+    this.#ownPicks.clear();
     this.#dropBrought(pageMerge.linksChosen(this.#sharedText(), landed.payload));
     this.#payload = landed.payload;
     this.#basePicks = new Map();
@@ -1475,7 +1500,7 @@ export class DraftSession {
     );
     const onto = older || !from ? this.#base : from;
     const links = pageMerge.linksChosen(base, change.payload);
-    return { base, theirs: { kind: 'window', ...change, picks, links, onto }, yours };
+    return { base, theirs: { kind: 'window', ...change, picks, links, from: base, onto }, yours };
   }
 
   // Whether this view's text grew from a newer draft than `from`, which a
@@ -1524,10 +1549,11 @@ export class DraftSession {
    * put back to the base's. A link another draft chose a page for since the
    * base keeps that page, as the merge's table has it, over a pick here that
    * no save took in (#1296). Between two windows, a pick made in this one
-   * stays, and one a waiting change came with gives way (#1765). If someone
-   * saved again meanwhile, it stops at the conflict as usual, with theirs as
-   * read the base: so too, saving nothing, where another window's change
-   * landed since with more than the merge read.
+   * stays, and one saved that the base holds, or a waiting change came with,
+   * gives way (#1765, #1858). If someone saved again meanwhile, it stops at
+   * the conflict as usual, with theirs as read the base: so too, saving
+   * nothing, where another window's change landed since with more than the
+   * merge read.
    */
   async saveMerged(over: MergedOver, merged: PagePayload) {
     // The merged text grows from theirs, not from a live session's base.
@@ -1542,8 +1568,10 @@ export class DraftSession {
     this.#windowBase = over.payload;
     if (over.kind === 'draft') {
       const links = over.links ?? new Set<string>();
-      if (over.window) this.#dropBrought(links);
-      else for (const key of links) this.#picks.delete(key);
+      if (over.window) {
+        this.#sharedPicks(over.window);
+        this.#dropBrought(links);
+      } else for (const key of links) this.#picks.delete(key);
       this.#basePicks = new Map();
       this.#tableRegion = over.region;
       this.#tookIn(over.revisionId);
@@ -1552,6 +1580,7 @@ export class DraftSession {
       // Into that change, at the version read, which keeps the draft it is
       // on, unless this view's text grew from a newer one.
       this.#ports.mergedWith?.(over.version, over.at);
+      this.#sharedPicks(over.from);
       this.#dropBrought(over.links);
       this.#bringPicks(over.picks, { ownFirst: true });
       if (over.head && over.onto !== over.head) this.#ports.onTopOf?.(over.onto);
