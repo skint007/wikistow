@@ -664,6 +664,7 @@
     "saveAsNew": "Lagre som ny side i området mitt",
     "saveAsNewShort": "Lagre som ny side",
     "saveAsNewNote": "«<1/>» havner øverst i ditt eget område, med teksten og filene denne enheten har.",
+    "saveAsNewUnread": "Ingenting ble lagret: En del av denne endringen kunne ikke leses på denne enheten akkurat nå. Endringen er fortsatt her. Prøv igjen om litt.",
     "missing": "Disse filene er ikke på denne enheten, så de blir utelatt:",
     "cancel": "Avbryt",
     "renamed": "<1>En mappe du endret frakoblet,</1> ble endret av noen andre i mellomtiden. Hvilken skal bli?",

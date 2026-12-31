@@ -5,6 +5,7 @@ import {
   nothingLeft,
   publishTriedAgain,
   queueOperations,
+  QueueReadFailed,
   REFUSED_KEY,
   renameYours,
   stoppedWhy,
@@ -36,6 +37,7 @@ import { Trans } from 'react-i18next';
 import { useT } from '../i18n';
 import { PLAIN } from '../vault/store';
 import { shellText } from '../lib/shell-text';
+import { errorMessage } from '../errors';
 
 type Entry = queueOperations.QueueEntry;
 
@@ -411,6 +413,11 @@ function Look({ metadata }: { metadata: spaceOperations.LoadedMetadata }) {
   );
 }
 
+// Why a change wasn't saved as a new page. One of its files, or the change
+// itself, couldn't be read for now: nothing was made, and it waits as it was (#1884).
+const notSavedAsNew = (error: unknown): string =>
+  error instanceof QueueReadFailed ? shellText('offlineNote.saveAsNewUnread') : errorMessage(error);
+
 /**
  * Save as a new page in my space: the change's title, text and the files
  * this device has, as a new page at the top of the home space. The files it
@@ -429,7 +436,7 @@ function SaveAsNewDialog({
 }) {
   const { t } = useT('shell');
   const navigate = useNavigate();
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useAction(notSavedAsNew);
   const { data: files } = useQuery({
     queryKey: ['offline-change-files', entry.id, entry.version],
     queryFn: () => queueOf(ctx)?.filesHere(ctx, entry) ?? null,

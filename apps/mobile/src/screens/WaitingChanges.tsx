@@ -281,8 +281,11 @@ export async function saveAsNew(
   try {
     await queue.saveAsNewPage(ctx, entry.id, homeId as QueuedPage['spaceId']);
     return true;
-  } catch {
-    Alert.alert(words.edit.notSaved);
+  } catch (error) {
+    // A file of it, or the change itself, couldn't be read for now: nothing
+    // was made, and it waits as it was (#1884).
+    const unread = error instanceof Error && error.name === 'QueueReadFailed';
+    Alert.alert(unread ? words.edit.saveAsNewUnread : words.edit.notSaved);
     return false;
   }
 }

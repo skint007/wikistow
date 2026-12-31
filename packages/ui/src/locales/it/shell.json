@@ -690,6 +690,7 @@
     "saveAsNew": "Salva come nuova pagina nel mio spazio",
     "saveAsNewShort": "Salva come nuova pagina",
     "saveAsNewNote": "«<1/>» va in cima al tuo spazio, con il suo testo e i file presenti su questo dispositivo.",
+    "saveAsNewUnread": "Non è stato salvato nulla: al momento non è stato possibile leggere una parte di questa modifica su questo dispositivo. La modifica è ancora qui. Riprova tra poco.",
     "missing": "Questi file non sono su questo dispositivo, quindi vengono esclusi:",
     "cancel": "Annulla",
     "renamed": "<1>Una cartella che hai modificato offline</1> è stata modificata da qualcun altro nel frattempo. Quale resta?",

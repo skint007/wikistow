@@ -1,17 +1,24 @@
-import type { ClientContext, Lost, queueOperations } from '@wikistow/client';
+import {
+  QueueReadFailed,
+  type ClientContext,
+  type Lost,
+  type queueOperations,
+} from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { userEvent } from 'vite-plus/test/browser/context';
+import { page, userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { lostQuery, queueQuery } from '../src/data/offline-changes.ts';
 import { spaceOrderQuery } from '../src/data/queries.ts';
 import { OfflineChangesNote } from '../src/shell/offline-changes-note.tsx';
 
+const navigate = vi.hoisted(() => vi.fn(async () => {}));
 // A page's link, drawn with no router: these tests press only the note's buttons.
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
   Link: ({ children }: { children: React.ReactNode }) => <a href="#page">{children}</a>,
+  useNavigate: () => navigate,
 }));
 
 // A publish made offline that stopped: OK only, as sent again it would stop
@@ -59,6 +66,8 @@ async function show(entry: queueOperations.QueuedPublish, ...others: queueOperat
     retry: vi.fn(async () => {}),
     retryPublish: vi.fn(async () => true),
     discard: vi.fn(async () => {}),
+    filesHere: vi.fn(async () => ({ here: new Map(), missing: [] })),
+    saveAsNewPage: vi.fn(async () => 'page-2'),
   };
   const ctx = { keptContent: { queue } } as unknown as ClientContext;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -236,6 +245,28 @@ for (const fromSession of [false, true]) {
     expect(queue.retry).not.toHaveBeenCalled();
   });
 }
+
+it('says nothing was saved where a file of the change can’t be read, and saves it when tried again (#1884)', async () => {
+  homeId = 'space-home';
+  const { queue, press } = await show(
+    change({ kind: 'gone' }) as unknown as queueOperations.QueuedPublish,
+  );
+  queue.saveAsNewPage.mockRejectedValueOnce(new QueueReadFailed());
+  await press('Save as a new page in my space');
+  const dialog = page.getByRole('dialog');
+  const save = dialog.getByRole('button', { name: 'Save as a new page' });
+  await save.click();
+  await expect
+    .element(dialog.getByRole('alert'))
+    .toHaveTextContent(
+      'Nothing was saved: part of this change couldn’t be read on this device just now. The change is still here. Try again in a moment.',
+    );
+  expect(navigate).not.toHaveBeenCalled();
+  await save.click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(queue.saveAsNewPage).toHaveBeenCalledTimes(2);
+  expect(navigate).toHaveBeenCalledTimes(1);
+});
 
 // Changes this session couldn't take up, as after the person's keys were replaced (#1549).
 async function showHeld(count: () => Promise<number>) {

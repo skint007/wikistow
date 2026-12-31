@@ -664,6 +664,7 @@
     "saveAsNew": "Als neue Seite in meinem Bereich speichern",
     "saveAsNewShort": "Als neue Seite speichern",
     "saveAsNewNote": "„<1/>“ kommt ganz oben in deinen eigenen Bereich, mit seinem Text und den Dateien, die dieses Gerät hat.",
+    "saveAsNewUnread": "Es wurde nichts gespeichert: Ein Teil dieser Änderung konnte auf diesem Gerät gerade nicht gelesen werden. Die Änderung ist noch hier. Versuche es gleich noch einmal.",
     "missing": "Diese Dateien sind nicht auf diesem Gerät und werden deshalb weggelassen:",
     "cancel": "Abbrechen",
     "renamed": "<1>Ein Ordner, den du offline geändert hast,</1> wurde inzwischen von jemand anderem geändert. Was bleibt?",
