@@ -839,15 +839,15 @@ export function publishAlone(
  * comes back as the usual conflict, which Merge… settles.
  *
  * The queue may send what waits between these being read here and saved:
- * then it is read once more (`again`), and they go on top of what landed.
+ * then it is read again (`again`), and they go on top of what landed.
  */
 export async function ticksOnDevice(
   input: DeviceTicks,
   changes: readonly ReadingChange[],
   on: readonly (MadeOn | null)[],
   unanswered = false,
-  /** Tried before: whether what waited then was a publish alone. */
-  again: { alone: boolean } | null = null,
+  /** Tried before: how often, and whether what waited last was a publish alone. */
+  again: { tries: number; alone: boolean } | null = null,
 ): Promise<Flushed | null> {
   const { queue, page, words } = input;
   const { pageId } = page;
@@ -856,9 +856,9 @@ export async function ticksOnDevice(
   // Nothing waits any more, as where another window took it back: what was
   // made on it is left out. A publish alone went as it was answered.
   const undone = again?.alone === false;
-  if (online && !undone && (await queue.waiting(pageId)).length === 0) return null;
-  const heads = input.heads();
   const waiting = await queue.waiting(pageId);
+  if (online && !undone && waiting.length === 0) return null;
+  const heads = input.heads();
   const entry = waiting.find((each) => each.kind === 'page');
   const change = entry?.kind === 'page' && entry.basedOn ? entry : null;
   const found = waiting.find((each) => each.kind === 'publish');
@@ -936,9 +936,12 @@ export async function ticksOnDevice(
   const everyChangeLeftOut = changes.map((made) => leftOut(made, words.elsewhere));
   if (undone && waiting.length === 0) return { outcome: 'unchanged', dropped: everyChangeLeftOut };
   const refused = async (): Promise<Flushed | null> =>
-    again
+    again && again.tries >= FLUSH_TRIES
       ? { outcome: 'unchanged', dropped: everyChangeLeftOut }
-      : ticksOnDevice(input, changes, on, unanswered, { alone: alone !== null });
+      : ticksOnDevice(input, changes, on, unanswered, {
+          tries: (again?.tries ?? 0) + 1,
+          alone: alone !== null,
+        });
   if (kept.length === 0) return { outcome: 'unchanged', dropped: left };
   const draft = await input.openDraft(head as RevisionId);
   const based = revisePayload(draft.opened, {});

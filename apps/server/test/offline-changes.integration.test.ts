@@ -6871,6 +6871,31 @@ describe('moves and publishes made offline', () => {
     expect((await published(ctx, page))?.markdown).toBe(text.replaceAll('[ ]', '[x]'));
   });
 
+  it('send a tick on where the queue moves on each time it is about to be saved (#1913)', async () => {
+    const { ctx, queue, page, text, tick } = await landedTicks();
+    await tick('bread');
+    // What is asked right before the publish is sent.
+    const call = ((route, input) =>
+      (route as unknown) === publicLinkRoutes.list
+        ? Promise.reject(new ApiError(0, 'network', 'No answer'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    const drafts = { ...ctx, api: { ...ctx.api, call } };
+    let reads = 0;
+    const openDraft = async (at: RevisionId) => {
+      const draft = await pages.openRevisionOf(ctx, page, 'draft', at);
+      reads += 1;
+      // The draft before it lands first, then that draft's publish is answered.
+      expect(await queue.send(reads === 1 ? drafts : ctx)).toBe(reads === 1 ? 'offline' : 'sent');
+      return draft;
+    };
+    const flushed = await tick('eggs', { openDraft, online: true });
+    expect(reads).toBe(2);
+    // Nothing waits any more: the page's own flush sends it.
+    expect(flushed).toBeNull();
+    const rest = text.replace('[ ] milk', '[x] milk').replace('[ ] bread', '[x] bread');
+    expect((await published(ctx, page))?.markdown).toBe(rest);
+  });
+
   it('leave a tick out where another window took back what it was made on meanwhile (#1913)', async () => {
     const { ctx, queue, page, payload } = await device();
     const text = '- [ ] milk\n- [ ] bread';
