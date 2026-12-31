@@ -1430,7 +1430,7 @@ export async function pageInfo(
         // since: not shown from what's kept either.
         const refusal = denied.get(pageId);
         if (refusal && accessOfPage(ctx, pageId)?.refused) throw refusal;
-        return library.keptPageInfo(ctx, pageId);
+        return library.keptPageNow(ctx, pageId);
       },
       library,
     );

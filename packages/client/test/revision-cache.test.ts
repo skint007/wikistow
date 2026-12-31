@@ -142,7 +142,7 @@ describe('opened revisions in one session', () => {
     // The device's store, holding it as kept before times were.
     const rewritten: pages.OpenedRevision[] = [];
     const kept = {
-      hasVersion: (id: string) => id === wanted.revisionId,
+      holds: (id: string) => id === wanted.revisionId,
       version: async () => ({ ...opened, createdAt: null }),
       refreshVersion: async (version: pages.OpenedRevision) => {
         rewritten.push(version);
@@ -171,7 +171,7 @@ describe('opened revisions in one session', () => {
     };
     const opened = await pages.openRevisionOf(ctx, wanted, wanted.audience, wanted.revisionId);
     const kept = {
-      hasVersion: (id: string) => id === wanted.revisionId,
+      holds: (id: string) => id === wanted.revisionId,
       version: async () => opened,
       refreshVersion: async () => {},
     };

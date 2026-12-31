@@ -282,7 +282,7 @@ The desktop app relies on your OS credential store to keep sign-in sessions acro
 
 | File / folder | Encryption | Purpose and lifetime |
 | --- | --- | --- |
-| `kept` | Encrypted (filenames hide page IDs) | Cached offline versions, images, and trees. Controlled by **Keep for offline** in Settings (**Every page** by default, or **Pages I open**). Kept current while online and read locally. Deleted on sign-out or switching accounts; kept when re-signing in to the same account. |
+| `kept` | Encrypted (filenames hide page IDs) | Cached offline versions, images, and trees. Controlled by **Keep for offline** in Settings (**Every page** by default, or **Pages I open**). Kept current while online and read locally. A draft of a kept page is written here as it is saved, before the app says so, and shown offline until the app next lists the page's space, or hears of a newer draft. Deleted on sign-out or switching accounts; kept when re-signing in to the same account. |
 | `kept-account` | Unencrypted | Names the account owning `kept`. Kept with or without a keyring. |
 | `unlock` | Unencrypted | Last online server account response, installation ID, and vault wrapper (server copy of your vault key locked by your passphrase and recovery key) needed before unlocking offline. Deleted on sign-out or switching accounts. |
 | `search-index` | Encrypted (unlocked vault key only) | Lets the first search after launch scan only changed pages. Persisted only when **Keep for offline** is **Every page** (deleted and kept in memory under **Pages I open**). Deleted on sign-out or re-sign-in. |

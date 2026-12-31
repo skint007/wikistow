@@ -603,6 +603,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       maxPage: client.byteSize(pageRoutes.MAX_MARKDOWN_BYTES),
     },
     keptPageInfo: keptOperations.keptPageInfo,
+    keptPageNow: keptOperations.keptPageNow,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,
     folderIconOf: client.folderIconOf,

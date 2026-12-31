@@ -46,6 +46,7 @@ import {
 } from './queue.ts';
 import { sharedWithMe, type SharedItem } from './sharing.ts';
 import type { LoadedMetadata, OpenedRevision } from './records.ts';
+import { LANDED_PREFIX, LandedDrafts } from './landed-drafts.ts';
 import { unreachable } from './search.ts';
 import type { ClientContext } from './session.ts';
 import { loadSpaceOrder, loadSpaces, loadStructure, type loadTree } from './spaces.ts';
@@ -752,6 +753,38 @@ function filesOf(payload: PagePayload) {
   };
 }
 
+type CurrentRevision = OpenedRevision & { opened: { kind: 'current' } };
+
+/** A version as an item holds it (`KeptVersionJson`). */
+const versionJson = ({
+  record,
+  opened,
+  region,
+  keyVersion,
+  createdAt,
+  timeFrom,
+  signer,
+}: CurrentRevision) => ({
+  record,
+  payload: opened.payload,
+  region,
+  keyVersion,
+  createdAt,
+  timeFrom,
+  signer,
+});
+
+/**
+ * What a page's heads say with a draft saved since it was listed: whether
+ * that is what is published isn't known, so it has changes, or a tick made
+ * while reading would save the publication's text over it.
+ */
+const landedHeads = (draftHead: RevisionId) => ({
+  draftHead,
+  draftChanges: true,
+  draftRestored: undefined,
+});
+
 /**
  * What this device keeps for offline use, for one session (`ctx.keptContent`):
  * pages' versions, the images they show, trees and the space list, each its
@@ -767,6 +800,8 @@ export class KeptContent {
   readonly store: KeptStore;
   readonly queue: OfflineQueue;
   readonly #sealer: KeptSealer;
+  // The drafts this device saved last, which the keeper may not have followed yet (#1868).
+  readonly #landed: LandedDrafts;
   #spaces = new Map<SpaceId, KeptSpace>();
   #list: KeptSpaceList | null = null;
   // Every kept version, by the page that keeps it, and every kept blob.
@@ -785,6 +820,7 @@ export class KeptContent {
     this.store = store;
     this.#sealer = sealer;
     this.queue = new OfflineQueue(store, sealer, installationId);
+    this.#landed = new LandedDrafts(store.items, sealer);
   }
 
   /**
@@ -834,14 +870,15 @@ export class KeptContent {
     if (own) throw own;
   }
 
-  // What the pages' sealing again couldn't read (`sealKeptAgain`) counts from
-  // the start: this session may read any of it, now or later, as in a tab
+  // Which drafts landed are kept is learned from the same listing. What the
+  // pages' sealing again couldn't read (`sealKeptAgain`) counts from the
+  // start: this session may read any of it, now or later, as in a tab
   // still under the earlier key (#1819).
   async #uncount() {
     try {
-      const notes = (await this.store.items.list())
-        .map((item) => item.name)
-        .filter((name) => name.startsWith(UNREAD_PAGES_PREFIX));
+      const names = (await this.store.items.list()).map((item) => item.name);
+      await this.#landed.load(names);
+      const notes = names.filter((name) => name.startsWith(UNREAD_PAGES_PREFIX));
       if (notes.length > 0) await this.store.items.remove(notes);
     } catch {
       // It counts on at worst: what is given up is kept afresh.
@@ -912,6 +949,11 @@ export class KeptContent {
     return this.#versions.has(revisionId);
   }
 
+  /** Whether `version` may have `revisionId`: kept, or a draft this device saved last. */
+  holds(revisionId: RevisionId): boolean {
+    return this.hasVersion(revisionId) || this.#landed.holds(revisionId);
+  }
+
   /**
    * The pages of `tree` whose version this person sees is kept: what
    * offline shows of the space (ADR 0009, decision 4). The draft for an
@@ -936,8 +978,15 @@ export class KeptContent {
     revisionId: RevisionId;
   }): Promise<OpenedRevision | undefined> {
     const keeping = this.#versions.get(wanted.revisionId);
-    if (keeping?.spaceId !== wanted.spaceId || keeping.pageId !== wanted.pageId) return;
-    const json = await this.#readJson(versionItem(wanted.revisionId), KeptVersionJson);
+    let json: z.output<typeof KeptVersionJson> | null | undefined;
+    if (keeping) {
+      if (keeping.spaceId !== wanted.spaceId || keeping.pageId !== wanted.pageId) return;
+      json = await this.#readJson(versionItem(wanted.revisionId), KeptVersionJson);
+    } else {
+      const landed = await this.#landed.of(wanted.pageId);
+      if (landed?.id !== wanted.revisionId) return;
+      json = KeptVersionJson.safeParse(landed.version).data;
+    }
     if (!json) return;
     const { record } = json;
     if (
@@ -1062,18 +1111,59 @@ export class KeptContent {
 
   // What the keeper writes, from within `store.exclusive`.
 
-  async keepVersion(opened: OpenedRevision & { opened: { kind: 'current' } }): Promise<void> {
-    const { record, region, keyVersion, createdAt, timeFrom, signer } = opened;
-    const json = {
-      record,
-      payload: opened.opened.payload,
-      region,
-      keyVersion,
-      createdAt,
-      timeFrom,
-      signer,
-    };
-    await this.#writeBytes(versionItem(record.revisionId), utf8(JSON.stringify(json)));
+  async keepVersion(opened: CurrentRevision): Promise<void> {
+    const json = utf8(JSON.stringify(versionJson(opened)));
+    await this.#writeBytes(versionItem(opened.record.revisionId), json);
+  }
+
+  /**
+   * The server took `opened`, a draft of this session's, on top of
+   * `basedOn`. Once this ends it is kept, if its page is, for the app to
+   * show offline though the keeper hasn't followed the save (#1868).
+   */
+  async draftLanded(opened: CurrentRevision, basedOn: RevisionId): Promise<void> {
+    const { revisionId: id, spaceId, pageId } = opened.record;
+    if (!this.page(spaceId, pageId)) return;
+    await this.#landed.keep({ spaceId, pageId }, { id, basedOn, version: versionJson(opened) });
+  }
+
+  /** The server named `head` as the page's draft head (`LandedDrafts.heard`). */
+  headNamed(pageId: PageId, head: RevisionId, options?: { listed?: boolean }): void {
+    this.#landed.heard(pageId, head, options);
+  }
+
+  /** The server was restored from a backup: a head may have gone back, so no draft is known to be newer. */
+  async forgetLanded(): Promise<void> {
+    await this.#landed.clear();
+  }
+
+  /**
+   * The draft this device saved last of a page listed with `draftHead`, where
+   * the keeper hasn't followed it (#1868); null where that head stands. That
+   * is so too once a change waiting here isn't based on it, or was refused:
+   * the page then shows, and tells of a conflict, as it did without it.
+   */
+  async landedDraft(page: PageRef, draftHead: RevisionId | null): Promise<RevisionId | null> {
+    if (!draftHead) return null;
+    const landed = await this.#landed.of(page.pageId);
+    if (landed?.spaceId !== page.spaceId || !landed.older.includes(draftHead)) return null;
+    if (!KeptVersionJson.safeParse(landed.version).success) return null;
+    const waiting = await this.queue.waitingNow(page.pageId).catch(() => null);
+    const goesOn = waiting?.every(
+      (entry) => !entry.failure && (entry.kind !== 'page' || entry.basedOn === landed.id),
+    );
+    return goesOn ? landed.id : null;
+  }
+
+  /** `pages` of a kept space, each with the draft this device saved last (`landedDraft`). */
+  async withLanded(spaceId: SpaceId, pages: KeptTree['pages']): Promise<KeptTree['pages']> {
+    return Promise.all(
+      pages.map(async (page) => {
+        if (!this.#landed.has(page.id)) return page;
+        const head = await this.landedDraft({ spaceId, pageId: page.id }, page.draftHead);
+        return head ? { ...page, ...landedHeads(head) } : page;
+      }),
+    );
   }
 
   /**
@@ -1148,16 +1238,22 @@ export class KeptContent {
     for (const spaceId of this.#spaces.keys()) named.add(name(spaceItem(spaceId)));
     for (const revisionId of this.#versions.keys()) named.add(name(versionItem(revisionId)));
     for (const blobHash of this.#blobs) named.add(name(blobItem(blobHash)));
-    const unnamed = (await listOrFail(this.store.items))
-      .map((item) => item.name)
-      .filter((item) => !named.has(item));
+    const names = (await listOrFail(this.store.items)).map((item) => item.name);
+    // These the index never names: each goes once it stands in for nothing.
+    const landed = (item: string) => item.startsWith(LANDED_PREFIX);
+    const unnamed = names.filter((item) => !named.has(item) && !landed(item));
     if (unnamed.length > 0 && !this.#closed) await this.store.items.remove(unnamed);
+    await this.#landed.collect(names.filter(landed), ({ spaceId, pageId }) => {
+      const page = this.page(spaceId, pageId);
+      return page && this.#spaces.get(spaceId)?.tree.pages.find((p) => p.id === pageId)?.draftHead;
+    });
   }
 
   /** Stop writing: the session ended. What's kept stays, sealed. */
   close(): void {
     this.#closed = true;
     this.queue.close();
+    this.#landed.close();
     this.#recent.clear();
     this.#recentBytes = 0;
   }
@@ -1596,7 +1692,7 @@ export async function keptTree(
   const kept = ctx.keptContent;
   const space = kept?.space(spaceId);
   if (!kept || !space) throw new NotKept();
-  const pages = kept.shownPages(space.tree);
+  const pages = await kept.withLanded(spaceId, kept.shownPages(space.tree));
   const labels = await pageLabels(ctx, spaceId, pages);
   return {
     ...space.tree,
@@ -1663,4 +1759,20 @@ export function keptPageInfo(
     };
   }
   throw new NotKept();
+}
+
+/**
+ * `keptPageInfo` with the draft this device saved last, where the keeper
+ * hadn't followed that save yet (#1868, `KeptContent.landedDraft`).
+ */
+export async function keptPageNow(
+  ctx: ClientContext,
+  pageId: PageId,
+): Promise<z.output<typeof pageRoutes.PageInfo>> {
+  const info = keptPageInfo(ctx, pageId);
+  const { spaceId, heads } = info;
+  const head = await ctx.keptContent?.landedDraft({ spaceId, pageId }, heads.draftHead);
+  if (!head) return info;
+  const { draftRestored: _restored, ...listed } = heads;
+  return { ...info, heads: { ...listed, draftHead: head, draftChanges: true } };
 }

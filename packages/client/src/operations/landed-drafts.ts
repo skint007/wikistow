@@ -1,0 +1,179 @@
+import { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import { z } from 'zod';
+import { decodeUtf8, utf8 } from '../encoding.ts';
+import { inTurn, type KeptItems, type KeptSealer } from '../kept-store.ts';
+import type { PageRef } from './pages.ts';
+
+/** What each is named after, beside its page's own tag, for any session to know it by. */
+export const LANDED_PREFIX = 'landed-';
+
+const LandedJson = z.strictObject({
+  spaceId: SpaceId,
+  pageId: PageId,
+  id: RevisionId,
+  /** The drafts it goes on from through this device's own saves alone, each older than it. */
+  older: z.array(RevisionId),
+  /** The version itself, as the keeper keeps one (`KeptContent`). */
+  version: z.unknown(),
+});
+export type LandedDraft = z.output<typeof LandedJson>;
+
+/**
+ * The draft of each page this device saved last, kept as the server took it
+ * (#1868): the keeper follows a save a little later, and an app loaded again
+ * offline before it did would show the page's text from before that save.
+ * One item for each page, beside what the keeper writes and never named by
+ * its index, so it waits for no turn of the keeper's.
+ *
+ * It rests on what the server does: it takes a draft only on top of the
+ * page's head, and no head goes back to an earlier ID. So `older` are older
+ * than it, and it stands in for one of those alone. Once the server names any
+ * other head, which may be someone else's newer draft, it is let go of: the
+ * page is then shown, and a conflict told, by what the keeper kept.
+ */
+export class LandedDrafts {
+  readonly #items: KeptItems;
+  readonly #sealer: KeptSealer;
+  // Reads and writes in the order asked, so what the server named after a
+  // save landed is never overtaken by the write of that save.
+  readonly #turn = inTurn();
+  // Those this session knows of: what a tree's answer or a list asks of many
+  // pages goes by these, never by a read for each.
+  #known = new Map<PageId, RevisionId>();
+  #closed = false;
+
+  constructor(items: KeptItems, sealer: KeptSealer) {
+    this.#items = items;
+    this.#sealer = sealer;
+  }
+
+  #name = (pageId: PageId) => LANDED_PREFIX + this.#sealer.name(`landed ${pageId}`);
+
+  // The item under `name`; null if there is none, or it doesn't open or isn't one.
+  async #open(name: string): Promise<LandedDraft | null> {
+    const sealed = await this.#items.read(name);
+    const plaintext = sealed && this.#sealer.open(name, sealed);
+    if (!plaintext) return null;
+    try {
+      return LandedJson.parse(JSON.parse(decodeUtf8(plaintext, 'kept item')));
+    } catch {
+      return null;
+    }
+  }
+
+  async #read(pageId: PageId): Promise<LandedDraft | null> {
+    const landed = await this.#open(this.#name(pageId));
+    if (landed) this.#known.set(pageId, landed.id);
+    else this.#known.delete(pageId);
+    return landed;
+  }
+
+  // One that can't be read or written for now is as none: the page is shown as the keeper kept it.
+  #inTurn<T>(work: () => Promise<T>): Promise<T | null> {
+    return this.#turn(async () => (this.#closed ? null : work())).catch(() => null);
+  }
+
+  /** Learn which there are, of the items `names`, as what's kept is read. */
+  async load(names: readonly string[]): Promise<void> {
+    await this.#inTurn(async () => {
+      const known = new Map<PageId, RevisionId>();
+      for (const name of names) {
+        if (!name.startsWith(LANDED_PREFIX)) continue;
+        const landed = await this.#open(name).catch(() => null);
+        if (landed) known.set(landed.pageId, landed.id);
+      }
+      this.#known = known;
+    });
+  }
+
+  /** The server took `id`, a draft of `page`, on top of `basedOn`: once this ends, it is kept. */
+  async keep(
+    { spaceId, pageId }: PageRef,
+    { id, basedOn, version }: { id: RevisionId; basedOn: RevisionId; version: unknown },
+  ): Promise<void> {
+    await this.#inTurn(async () => {
+      // On top of another of its own, all that one goes on from is older too.
+      const before = await this.#read(pageId).catch(() => null);
+      const older = [...(before?.id === basedOn ? before.older : []), basedOn];
+      const landed = { spaceId, pageId, id, older, version };
+      const name = this.#name(pageId);
+      // Named and sealed at once, as a lock wipes the keys.
+      const sealed = this.#sealer.seal(name, utf8(JSON.stringify(landed)));
+      if (this.#closed) return;
+      await this.#items.write(name, sealed);
+      this.#known.set(pageId, id);
+    });
+  }
+
+  /**
+   * The server named `head` as the page's: one that isn't the draft kept
+   * here, nor older, may be newer, and that draft goes. With `listed`, one
+   * of many in an answer, so only those known of are looked at.
+   */
+  heard(pageId: PageId, head: RevisionId, { listed = false }: { listed?: boolean } = {}): void {
+    if (this.#closed || (listed && !this.#known.has(pageId))) return;
+    void this.#inTurn(async () => {
+      const landed = await this.#read(pageId);
+      if (!landed || landed.id === head || landed.older.includes(head)) return;
+      this.#known.delete(pageId);
+      await this.#items.remove([this.#name(pageId)]);
+    });
+  }
+
+  /** Whether this session knows of one for `pageId`. */
+  has(pageId: PageId): boolean {
+    return this.#known.has(pageId);
+  }
+
+  /** Whether this session knows `revisionId` to be one. */
+  holds(revisionId: RevisionId): boolean {
+    return [...this.#known.values()].includes(revisionId);
+  }
+
+  /** The page's, or null if there is none, or it can't be read for now. */
+  of(pageId: PageId): Promise<LandedDraft | null> {
+    return this.#inTurn(() => this.#read(pageId));
+  }
+
+  /**
+   * Let go of those of the items `names` that stand in for nothing: the page
+   * isn't `listed` with a draft older than it any more, as once the keeper
+   * followed, or it is sealed under another key. One that can't be read for
+   * now stays.
+   */
+  async collect(
+    names: readonly string[],
+    listed: (page: PageRef) => RevisionId | null | undefined,
+  ): Promise<void> {
+    await this.#inTurn(async () => {
+      for (const name of names) {
+        if (!name.startsWith(LANDED_PREFIX) || this.#closed) continue;
+        let landed: LandedDraft | null;
+        try {
+          landed = await this.#open(name);
+        } catch {
+          continue;
+        }
+        const head = landed && listed(landed);
+        if (landed && head && landed.older.includes(head)) continue;
+        if (this.#closed) return;
+        await this.#items.remove([name]);
+        if (landed) this.#known.delete(landed.pageId);
+      }
+    });
+  }
+
+  /** Let go of every one, as once the server was restored from a backup, whose heads went back. */
+  async clear(): Promise<void> {
+    await this.#inTurn(async () => {
+      const names = (await this.#items.list()).map((item) => item.name);
+      this.#known.clear();
+      await this.#items.remove(names.filter((name) => name.startsWith(LANDED_PREFIX)));
+    });
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#known.clear();
+  }
+}

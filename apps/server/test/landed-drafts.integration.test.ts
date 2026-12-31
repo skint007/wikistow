@@ -1,0 +1,195 @@
+// The draft this device saved last, shown offline though the keeper hasn't
+// followed it (#1868): what a session opened on the same store afterwards
+// gets, as after loading the app again, and what lets go of it.
+import {
+  ApiError,
+  createApiClient,
+  createPageWriter,
+  keptOperations,
+  memoryKeptStore,
+  newPayload,
+  openSession,
+  pageOperations as pages,
+  serverWrites,
+  spaceOperations as spaces,
+  type ClientContext,
+  type KeptStore,
+  type RevisionId,
+} from '@wikistow/client';
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { personWithVault } from './support/content.ts';
+import { createTestApp, type TestApp } from './support/harness.ts';
+
+let t: TestApp;
+beforeAll(async () => {
+  t = await createTestApp();
+});
+afterAll(() => t.drop());
+
+/** A page this device keeps with 'first words', and another device of the same person's. */
+async function keptPage() {
+  const person = await personWithVault(t);
+  const store = memoryKeptStore();
+  const session = (content: KeptStore = store) =>
+    openSession(person.api, person.vault, { content });
+  const ctx = await session();
+  const spaceId = await spaces.createSpace(ctx, { name: 'Notes' });
+  const pageId = await pages.createPage(ctx, {
+    spaceId,
+    parentId: null,
+    title: 'Plan',
+    markdown: 'first words',
+  });
+  const page: pages.PageRef = { spaceId, pageId };
+  await keptOperations.keep(ctx, { scope: 'every' });
+  const head = async () => (await pages.loadPage(ctx, pageId)).heads.draftHead!;
+  const first = await head();
+  const payload = (markdown: string) => newPayload({ title: `Plan: ${markdown}`, markdown });
+  const save = async (markdown: string, basedOn: RevisionId, by: ClientContext = ctx) =>
+    (await pages.saveDraft(by, { page, basedOn, payload: payload(markdown) })).revisionId;
+  const other = await session(memoryKeptStore());
+  /** What the app loaded again offline shows of the page, its text opened from the device alone. */
+  const again = async () => {
+    const opened = await session();
+    const offline: ClientContext = {
+      ...opened,
+      api: createApiClient({ fetch: () => Promise.reject(new TypeError('Offline')) }),
+    };
+    const { heads } = await keptOperations.keptPageNow(offline, pageId);
+    const draft = await pages.openRevisionOf(offline, page, 'draft', heads.draftHead!);
+    const tree = await keptOperations.keptTree(offline, spaceId);
+    if (draft.opened.kind !== 'current') throw new Error('Not readable');
+    return {
+      ctx: offline,
+      head: heads.draftHead,
+      text: draft.opened.payload.markdown,
+      changes: heads.draftChanges,
+      title: tree.pages.find((listed) => listed.id === pageId)?.title,
+    };
+  };
+  const landed = async () =>
+    (await store.items.list()).filter((item) => item.name.startsWith('landed-')).length;
+  return { person, store, ctx, page, first, head, payload, save, other, again, landed };
+}
+
+describe('a draft saved before the keeper followed it (#1868)', () => {
+  it('is what the app shows offline, loaded again, until the keeper follows', async () => {
+    const { ctx, first, save, again, landed } = await keptPage();
+    const one = await save('one', first);
+    expect(await again()).toMatchObject({ head: one, text: 'one', title: 'Plan: one' });
+    // However many the keeper missed, in a session opened since too.
+    const two = await save('two', one);
+    const later = await again();
+    expect(later).toMatchObject({ head: two, text: 'two', changes: true });
+    expect(await landed()).toBe(1);
+    await keptOperations.keep(ctx, { scope: 'every' });
+    expect(await landed()).toBe(0);
+    expect(await again()).toMatchObject({ head: two, text: 'two' });
+  });
+
+  it('stays when a keeper’s run listed the page before it landed', async () => {
+    const { ctx, page, first, save, again } = await keptPage();
+    const source = keptOperations.serverSource(ctx);
+    await keptOperations.keep(ctx, {
+      scope: 'every',
+      source: {
+        ...source,
+        tree: async (spaceId) => {
+          const listed = await source.tree(spaceId);
+          if (spaceId === page.spaceId) await save('one', first);
+          return listed;
+        },
+      },
+    });
+    expect((await again()).text).toBe('one');
+  });
+
+  for (const how of ['load', 'list', 'refusal'] as const) {
+    it(`gives way once the server named someone else’s newer draft (${how})`, async () => {
+      const { ctx, page, first, save, other, again } = await keptPage();
+      const one = await save('one', first);
+      const theirs = await save('theirs', one, other);
+      if (how === 'load') await pages.loadPage(ctx, page.pageId);
+      else if (how === 'list') await spaces.loadTree(ctx, page.spaceId);
+      else await expect(save('mine', one)).rejects.toBeInstanceOf(ApiError);
+      // As the keeper kept it: what is waiting on `one` is told of a conflict by that.
+      expect(await again()).toMatchObject({ head: first, text: 'first words' });
+      // Saved on top of theirs, it isn't known to go on from what is kept.
+      await save('merged', theirs);
+      expect((await again()).head).toBe(first);
+    });
+  }
+
+  it('stands under a change waiting on it, but not one refused', async () => {
+    const { person, ctx, page, first, save, other, again, payload } = await keptPage();
+    const one = await save('one', first);
+    const queue = ctx.keptContent!.queue;
+    const waits = (basedOn: RevisionId) =>
+      queue.saveDraft({ page, basedOn, region: null, payload: payload('typed'), seen: null });
+    await waits(one);
+    expect((await again()).head).toBe(one);
+    await save('theirs', one, other);
+    // Refused as another tab sent it: this session hears no head of it, and the change says so.
+    expect(await queue.send({ ...ctx, api: person.api })).toBe('sent');
+    expect((await queue.entry(page.pageId))?.failure).toMatchObject({ kind: 'conflict' });
+    expect((await again()).head).toBe(first);
+  });
+
+  it('gives way to a change waiting on a draft from before it', async () => {
+    const { ctx, page, first, save, again, payload } = await keptPage();
+    await save('one', first);
+    await ctx.keptContent!.queue.saveDraft({
+      page,
+      basedOn: first,
+      region: null,
+      payload: payload('typed'),
+      seen: null,
+    });
+    expect((await again()).head).toBe(first);
+  });
+
+  it('gives way to a discard, and goes on with what the queue sends', async () => {
+    const { ctx, page, first, save, again, payload } = await keptPage();
+    await pages.publishPage(ctx, page, { expected: { draftHead: first, publishedHead: null } });
+    const one = await save('one', first);
+    await ctx.keptContent!.queue.saveDraft({
+      page,
+      basedOn: one,
+      region: null,
+      payload: payload('sent'),
+      seen: null,
+    });
+    expect(await ctx.keptContent!.queue.send(ctx)).toBe('sent');
+    expect((await again()).text).toBe('sent');
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    await pages.restorePublished(ctx, page, heads.publishedHead!);
+    expect((await again()).head).toBe(first);
+  });
+
+  it('is let go of when the server was restored from a backup', async () => {
+    const { ctx, first, save, again, landed } = await keptPage();
+    await save('one', first);
+    await ctx.keptContent!.forgetLanded();
+    expect(await landed()).toBe(0);
+    expect((await again()).text).toBe('first words');
+  });
+
+  it('never fails a save the device can’t keep', async () => {
+    const { ctx, store, page, first, payload, again, head } = await keptPage();
+    const write = store.items.write.bind(store.items);
+    store.items.write = async (name, sealed) => {
+      if (name.startsWith('landed-')) throw new Error('No room');
+      return write(name, sealed);
+    };
+    const writer = createPageWriter({
+      queue: ctx.keptContent!.queue,
+      server: serverWrites(ctx),
+      isOnline: () => true,
+    });
+    const written = await writer
+      .draft(page, { seen: null })
+      .save({ basedOn: first, payload: payload('one') });
+    expect(await head()).toBe(written.revisionId);
+    expect((await again()).head).toBe(first);
+  });
+});
