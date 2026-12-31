@@ -29,7 +29,7 @@ import { pageQuery, queueOf, revisionQuery, treeQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { vaultStore } from '../vault/store';
 import { connection, worthAsking } from '../data/connection';
-import { availability, waitingOf } from '../shell/availability';
+import { availability, needsConnection, waitingOf } from '../shell/availability';
 import { useAppPlugins } from '../plugins/app-plugins';
 import { DraftSession, type DraftPorts } from './draft-session';
 import type { EditorSurfaceHandle } from './editor/surface';
@@ -150,7 +150,8 @@ export function useDraftSession({
     [session],
   );
 
-  // Leaving the page saves first too. Text that still can't be saved (a
+  // Leaving the page saves first too, or in a live session keeps what it
+  // can't save on this device, at once offline (#1906). Text that is neither (a
   // conflict, or no connection) is only left behind if the person says so.
   // Closing or reloading the tab can't wait for a save, so the browser asks
   // whenever anything is unsaved, including the moment before autosave, a
@@ -158,7 +159,7 @@ export function useDraftSession({
   const shouldBlockFn = useCallback(async () => {
     // A lock already saved or asked; the vault's pages are closing.
     if (vaultStore.get().status !== 'unlocked') return false;
-    await session.flush();
+    await session.flushOrKeep();
     return session.hasUnsaved() && !window.confirm(said('draft.leaveUnsaved'));
   }, [session]);
   const enableBeforeUnload = useCallback(() => session.hasUnsaved() || session.isBusy(), [session]);
@@ -223,7 +224,8 @@ const openDrafts = new Map<PageId, DraftSession>();
 export async function saveOpenDraft(pageId: PageId): Promise<string | null> {
   const session = openDrafts.get(pageId);
   if (session) {
-    await session.flush().catch(() => {});
+    // Offline, a live session has no answer to wait for (#1906).
+    if (!(await session.flushOnline())) return needsConnection();
     if (session.hasUnsaved()) return said('draft.ownEditUnsaved');
   }
   // Not offline, nor with the page's change saved on this device only,

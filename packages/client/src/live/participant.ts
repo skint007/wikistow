@@ -2637,6 +2637,19 @@ export class LiveParticipant {
     }
   }
 
+  /**
+   * Whether the latest session draft this app compared holds every change of
+   * its own that the server took. Typing kept on the device then has a base
+   * that says what of it the session has. With a change the server took and
+   * no draft holds yet, only `putBack`'s `inSession` can, which goes with
+   * this app's memory of the join.
+   */
+  sentIsSaved(): boolean {
+    const checked = this.#drafts.get(this.#checked);
+    const through = checked ? this.#ownThrough(checked.state) : 0;
+    return !this.#ownLog.some(({ seq }) => seq > through && seq <= this.#sentSeq);
+  }
+
   /** The `seq` of this join's latest message sealed, once everything typed is sent: what a change put in now went out as. */
   async sentThrough(): Promise<{ joinId: JoinId; seq: number } | null> {
     await this.flush();

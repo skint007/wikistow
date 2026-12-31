@@ -942,6 +942,40 @@ export class DraftSession {
     await this.#autosave.flush();
   }
 
+  // Leaving the page kept its text on this device: closing then ends the live session at once.
+  #leftKept = false;
+
+  /**
+   * Save everything outstanding (`flush`), as before leaving the page. In a
+   * live session, offline, no save is answered until the session gives up:
+   * what is typed is kept on this device at once instead, and the session is
+   * over as the view closes (#1906). Only where the kept change can go back
+   * by itself (`sentIsSaved`): typing the session took and no draft holds yet
+   * would meet itself in a merge, so it waits for the session, which may
+   * resume meanwhile.
+   */
+  async flushOrKeep(): Promise<void> {
+    await Promise.all(this.#uploads);
+    const saved = this.flushSaves();
+    if (this.#participant && (await this.#offlineBefore(saved))) {
+      if (this.#participant?.sentIsSaved()) {
+        await this.#keepUnsaved();
+        this.#leftKept = this.#keptFresh;
+        if (!this.hasUnsaved()) return;
+      }
+    }
+    await saved;
+  }
+
+  /**
+   * Save everything outstanding (`flush`) unless the app is offline, or goes
+   * offline first, when a live session has no answer to wait for (#1906).
+   * Whether it stayed online.
+   */
+  async flushOnline(): Promise<boolean> {
+    return !(await this.#offlineBefore(this.flush()));
+  }
+
   /**
    * Save what's typed before a lock, or else keep it on this device, to be
    * put back on the next join. In a live session, offline, nothing sent is
@@ -1832,7 +1866,18 @@ export class DraftSession {
     this.#unwait?.();
     const participant = this.#participant;
     if (participant) {
+      const over = this.#leftKept && this.#kept !== null && this.#keptFresh && !this.#unreported;
       const release = this.#detach();
+      // Kept already, as the page was left (`flushOrKeep`): over at once, as
+      // for a lock. Leaving would go on for a while, and once the server
+      // answers save a draft of its own beside that change, which the page
+      // opened anew shows and types on in (#1906).
+      if (over) {
+        participant.close();
+        // A save answered as it was being kept holds it.
+        this.#withdrawKept();
+        return release();
+      }
       // What leaving can't save is kept on this device, put back on the next join;
       // a change kept or put in that the saved draft holds goes.
       void participant

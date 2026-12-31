@@ -260,6 +260,11 @@ class FakeParticipant {
       inSession: () => (this.uncertain ? null : (this.outside ?? this.base)),
     };
   }
+  /** Whether a draft holds all of its typing the server took. */
+  sentSaved = true;
+  sentIsSaved() {
+    return this.sentSaved;
+  }
   /** The highest `seq` of an old join's this document placed: null when a snapshot covers some it didn't (#1205). */
   placed: number | null = 0;
   placedThrough() {
@@ -572,6 +577,7 @@ function session(
       lost = true;
       for (const run of losing) run();
     },
+    regainConnection: () => void (lost = false),
     /** How many wait to hear of the connection being lost. */
     awaitingLoss: () => losing.size,
     /** The save that went into this device's queue, if one waits there. */
@@ -2270,6 +2276,121 @@ describe('saving before a lock, in a live session (#1896)', () => {
     s.giveUp();
     await pass(0);
     expect([s.done(), s.draft.hasUnsaved(), s.draft.isBusy()]).toEqual([true, true, true]);
+  });
+});
+
+describe('leaving the page offline, in a live session (#1906)', () => {
+  /** In a session, offline, with text typed that its save never gets an answer for. */
+  async function typed() {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    const live = s.joins[0];
+    if (!live) throw new Error('not joined');
+    live.outside = page('A');
+    const answer = Promise.withResolvers<void>();
+    live.savingNow = answer.promise;
+    s.type('A, typed');
+    s.loseConnection();
+    return { ...s, live, answer: answer.resolve };
+  }
+
+  it.each([false, true])(
+    'keeps what is typed at once, and is over as it closes, back online: %s',
+    async (back) => {
+      const s = await typed();
+      await s.draft.flushOrKeep();
+      expect([s.draft.hasUnsaved(), s.kept.length]).toEqual([false, 1]);
+      if (back) s.regainConnection();
+      s.draft.close();
+      // Leaving would save a draft beside what was kept, which the page opened anew shows.
+      expect([s.live.closed, s.live.left, s.held()]).toEqual([true, false, 0]);
+      await pass(10);
+      // A second version of it would be another window's to that page.
+      expect(s.kept.map((each) => each.payload.markdown)).toEqual(['A, typed']);
+      expect([s.withdrawn, s.saves]).toEqual([[], []]);
+    },
+  );
+
+  it('leaves the session as ever where what was kept is saved since', async () => {
+    const s = await typed();
+    await s.draft.flushOrKeep();
+    s.live.set({ saved: true });
+    s.draft.close();
+    expect([s.withdrawn, s.live.closed, s.live.left]).toEqual([[41], false, true]);
+    await pass(10);
+    expect(s.held()).toBe(0);
+  });
+
+  it.each(['typed', 'kept already'])(
+    'waits for the session where it took typing no draft holds, %s',
+    async (how) => {
+      const s = await typed();
+      s.live.sentSaved = false;
+      if (how === 'kept already') expect(await s.draft.keepOnDevice()).toBe(true);
+      let left = false;
+      void s.draft.flushOrKeep().then(() => (left = true));
+      await pass(0);
+      expect([left, s.live.closed]).toEqual([false, false]);
+      // Back within the join's time, the session saves it: left as ever, with nothing to merge.
+      s.live.set({ saved: true });
+      s.answer();
+      await pass(0);
+      expect([left, s.draft.hasUnsaved()]).toEqual([true, false]);
+      s.draft.close();
+      expect([s.live.closed, s.live.left]).toEqual([false, true]);
+    },
+  );
+
+  it('lets what it kept go where a save was answered as it was being kept', async () => {
+    const s = await typed();
+    const release = s.holdKeeps();
+    const leaving = s.draft.flushOrKeep();
+    await pass(0);
+    s.live.set({ saved: true });
+    release();
+    await leaving;
+    s.draft.close();
+    expect([s.live.closed, s.withdrawn]).toEqual([true, [41]]);
+  });
+
+  it('leaves the session as ever where nothing of its text is kept', async () => {
+    const s = await typed();
+    s.draft.close();
+    expect([s.live.closed, s.live.left, s.held()]).toEqual([false, true, 1]);
+    await pass(10);
+    expect([s.kept.length, s.held()]).toEqual([1, 0]);
+  });
+
+  it('waits for a file still uploading, which nothing else would add', async () => {
+    const s = await typed();
+    const upload = Promise.withResolvers<void>();
+    void s.draft.track(upload.promise);
+    let left = false;
+    void s.draft.flushOrKeep().then(() => (left = true));
+    await pass(0);
+    expect([left, s.kept.length]).toEqual([false, 0]);
+    upload.resolve();
+    await pass(0);
+    expect([left, s.kept.length]).toEqual([true, 1]);
+  });
+
+  it('doesn’t wait to say it is offline, as before the page chat’s change', async () => {
+    const s = await typed();
+    expect(await s.draft.flushOnline()).toBe(false);
+    // Neither kept nor saved for it: the session goes on.
+    expect([s.kept, s.saves, s.draft.hasUnsaved()]).toEqual([[], [], true]);
+    expect(s.awaitingLoss()).toBe(0);
+  });
+
+  it('flushes while online, saved or not', async () => {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    s.type('A, typed');
+    expect([await s.draft.flushOnline(), s.draft.hasUnsaved()]).toEqual([true, false]);
+    // Its save is refused.
+    s.joins[0]!.savingNow = Promise.resolve();
+    s.type('A, typed more');
+    expect([await s.draft.flushOnline(), s.draft.hasUnsaved()]).toEqual([true, true]);
   });
 });
 

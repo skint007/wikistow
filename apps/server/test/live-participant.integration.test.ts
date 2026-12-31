@@ -751,6 +751,20 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     expect(mine.settled()).toMatchObject({ payload: { markdown: 'Axx\n' }, saved: false });
   });
 
+  it('says whether a draft holds all of its typing the server took (#1906)', async () => {
+    const { mine } = await onRun();
+    expect(mine.sentIsSaved()).toBe(true);
+    mine.change({ texts: { body: 'One.\n' } });
+    // Typed, and not sent yet: the server has none of it.
+    expect(mine.sentIsSaved()).toBe(true);
+    await mine.flush();
+    expect(mine.sentIsSaved()).toBe(false);
+    expect(await mine.saveNow()).toBe(true);
+    expect(mine.sentIsSaved()).toBe(true);
+    mine.change({ texts: { body: 'One. Two.\n' } });
+    expect(mine.sentIsSaved()).toBe(true);
+  });
+
   it('puts back while access is in doubt as a file’s change goes in, never sent once it stops (#1146)', async () => {
     expect(await stopsAsCopyGoesIn('file', 'doubt', 'landed')).toEqual({
       went: 'landed',
