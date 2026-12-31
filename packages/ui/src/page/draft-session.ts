@@ -269,6 +269,8 @@ export type LivePorts = {
   ask?(): void;
   /** Whether the app is online. */
   online?(): boolean;
+  /** Run `run` once the app is offline, now if it is; the result stops waiting. */
+  whenOffline?(run: () => void): () => void;
   /** Whether `head`'s signed `basedOn` chain reaches `ancestor`, within a bounded walk. */
   descends?(head: RevisionId, ancestor: RevisionId): Promise<boolean>;
   /** The page's draft head as the server has it now, opened, which a session with a change waiting here starts from. */
@@ -940,6 +942,44 @@ export class DraftSession {
     await this.#autosave.flush();
   }
 
+  /**
+   * Save what's typed before a lock, or else keep it on this device, to be
+   * put back on the next join. In a live session, offline, nothing sent is
+   * answered until the session gives up, 25 s after its stream broke: what is
+   * typed is kept at once instead (#1896). The session goes on, as the lock
+   * may still be refused. What can't be kept waits for that end, as it may
+   * be saved from outside then.
+   */
+  async saveOrKeep(): Promise<void> {
+    const saved = this.flushSaves();
+    if (this.#participant && (await this.#offlineBefore(saved))) {
+      // Typed while it was being kept: kept again, a few times at most.
+      for (let tries = 0; tries < 3 && this.hasUnsaved(); tries++) {
+        if (!(await this.keepOnDevice())) break;
+      }
+      if (!this.hasUnsaved()) return;
+    }
+    await saved;
+    if (this.hasUnsaved()) await this.keepOnDevice();
+  }
+
+  // Whether the app is offline, or goes offline, before `done` settles.
+  async #offlineBefore(done: Promise<void>): Promise<boolean> {
+    let stop: (() => void) | undefined;
+    const offline = new Promise<true>((resolve) => {
+      stop = this.#ports.live?.whenOffline?.(() => resolve(true));
+    });
+    const settled = done.then(
+      () => false,
+      () => false,
+    );
+    try {
+      return await Promise.race([settled, offline]);
+    } finally {
+      stop?.();
+    }
+  }
+
   /** Save everything outstanding, including files still uploading once they're added. */
   async flush() {
     await Promise.all(this.#uploads);
@@ -1366,10 +1406,12 @@ export class DraftSession {
     this.#set({ links: this.#table() });
   }
 
-  /** A save is waiting for its answer, or a file is still uploading. */
+  /** A save is waiting for its answer, or a file is still uploading. What is kept on this device waits for none. */
   isBusy() {
     if (this.#settling) return true;
-    if (this.#participant) return this.#ownUnsaved() || this.#uploads.size > 0;
+    if (this.#participant) {
+      return (this.#ownUnsaved() && !this.#keptFresh) || this.#uploads.size > 0;
+    }
     return this.#autosave.isSaving() || this.#uploads.size > 0;
   }
 
@@ -2483,6 +2525,7 @@ export class DraftSession {
       participant.subscribe((told) => this.#liveStatus(told)),
       participant.onChange((local) => {
         this.#keptFresh = false;
+        this.#changes++;
         // The status now may not count this change yet, as a deletion's:
         // only one worked out after it can say it's saved.
         if (local) this.#typedLive = participant.status();
@@ -2556,6 +2599,8 @@ export class DraftSession {
 
   // Whether what is kept on this device is the document as it is now.
   #keptFresh = false;
+  // How often the session's document changed: a change made while it is being kept isn't in what is.
+  #changes = 0;
 
   // While the person has changed the session's document since a draft this
   // app compared last held all of its own typing (`saved`): the
@@ -2591,6 +2636,7 @@ export class DraftSession {
     const run = (async () => {
       // Its typing held for Merge… is kept already, as the view has it: never the document over it.
       if (this.#keptHeld.has(participant)) return false;
+      const changes = this.#changes;
       const putBack = participant.putBack();
       if (!putBack.ours || !putBack.outside) return false;
       // Nothing of the person's, typed or put in: nothing to keep.
@@ -2618,7 +2664,7 @@ export class DraftSession {
           ...this.#picksBeside(putBack.ours),
         });
         this.#kept = { version, participant, state };
-        this.#keptFresh = this.#participant === participant;
+        this.#keptFresh = this.#participant === participant && this.#changes === changes;
         return true;
       } catch {
         return false;

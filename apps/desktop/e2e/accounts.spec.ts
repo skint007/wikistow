@@ -19,7 +19,11 @@ import {
 const KEYRING = process.env['KEYRING'] === '1';
 
 let running: Desktop[] = [];
-test.afterEach(async () => {
+test.afterEach(async ({}, testInfo) => {
+  // Failed, a page may still hold text, and closing would wait for an answer nobody gives.
+  if (testInfo.status !== testInfo.expectedStatus) {
+    for (const { app } of running) app.process().kill('SIGKILL');
+  }
   await Promise.all(running.map((desktop) => desktop.app.close().catch(() => {})));
   running = [];
 });
@@ -36,17 +40,29 @@ async function unlock(window: Page) {
   await expect(window.getByRole('heading', { name: 'Unlock your vault' })).toBeHidden();
 }
 
-/** From now on main's requests get no answer, as with no network, until `on(true)`. */
+/**
+ * Main's requests, from now on: `online(false)` leaves them without an
+ * answer, as with no network, until `online(true)`, and `joins` counts the
+ * live sessions whose stream the server has opened.
+ */
 async function connection({ app }: Desktop) {
   await app.evaluate(() => {
     const send = globalThis.fetch;
-    globalThis.fetch = (input, init) =>
-      Reflect.get(globalThis, '__offline') === true
-        ? Promise.reject(new TypeError('fetch failed'))
-        : send(input, init);
+    let joins = 0;
+    Reflect.set(globalThis, '__joins', () => joins);
+    globalThis.fetch = async (input, init) => {
+      if (Reflect.get(globalThis, '__offline') === true) throw new TypeError('fetch failed');
+      const answer = await send(input, init);
+      const { pathname } = new URL(input instanceof Request ? input.url : input);
+      if (answer.ok && /^\/api\/live\/[^/]+\/stream$/.test(pathname)) joins++;
+      return answer;
+    };
   });
-  return (on: boolean) =>
-    app.evaluate((_electron, off) => Reflect.set(globalThis, '__offline', off), !on);
+  return {
+    online: (on: boolean) =>
+      app.evaluate((_electron, off) => Reflect.set(globalThis, '__offline', off), !on),
+    joins: () => app.evaluate(() => (Reflect.get(globalThis, '__joins') as () => number)()),
+  };
 }
 
 const queued = (folder: string) =>
@@ -98,7 +114,7 @@ test('keeps an account’s unsent changes as another signs in, and nothing cross
   await window.evaluate(() => localStorage.setItem('wikistow.test', 'Sam’s'));
 
   // A change made offline, with the session ended on the server meanwhile.
-  const online = await connection(desktop);
+  const { online } = await connection(desktop);
   await online(false);
   await fillSource(window, 'Bean soup, changed offline.');
   await expect.poll(() => queued(profile), { timeout: 30_000 }).toBe(1);
@@ -254,22 +270,45 @@ test('adds an account, switches between them, and opens on the last used', async
     await expect(window.getByRole('treeitem', { name: 'Bean soup' })).toHaveCount(0);
   });
 
+  const { online, joins } = await connection(desktop);
+  /** Open Sam's page, and wait until it is in its live session: what is typed goes there from then on. */
+  const openPage = async (text: string) => {
+    const before = await joins();
+    await window.getByRole('treeitem', { name: 'Bean soup' }).click();
+    await expect(window.getByText(text)).toBeVisible();
+    await expect.poll(joins).toBeGreaterThan(before);
+  };
   await test.step('switching back opens by the remembered unlock, with what was typed', async () => {
     await (await accountRow(window, new RegExp(`^Switch to ${sam.name}`))).click();
-    await window.getByRole('treeitem', { name: 'Bean soup' }).click();
-    await expect(window.getByText('Beans, stock and thyme.')).toBeVisible();
+    await openPage('Beans, stock and thyme.');
   });
 
-  await test.step('changes made offline wait in their account, and the other says so', async () => {
-    const online = await connection(desktop);
-    await online(false);
-    await fillSource(window, 'Beans, stock, thyme and salt.');
+  /** Switch to Kim's offline: Sam's change waits in Sam's account, which Kim's page says. */
+  const leaveOffline = async () => {
     await (await accountRow(window, new RegExp(`^Switch to ${kim.name}`))).click();
     await expect(window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
     expect(await queued(profile)).toBe(1);
-    await expect(
-      window.getByRole('button', { name: new RegExp(`^Switch to ${sam.name}.*not sent: 1$`) }),
-    ).toBeVisible();
+    const sams = new RegExp(`^Switch to ${sam.name}.*not sent: 1$`);
+    await expect(window.getByRole('button', { name: sams })).toBeVisible();
+  };
+  // In a live session, whose save would get no answer until it gave up (#1896).
+  await test.step('changes made offline wait in their account, and the other says so', async () => {
+    await online(false);
+    await fillSource(window, 'Beans, stock, thyme and pepper.');
+    await leaveOffline();
+  });
+
+  await test.step('so do those already saved on this device', async () => {
+    await online(true);
+    await window.getByRole('button', { name: new RegExp(`^Switch to ${sam.name}`) }).click();
+    await openPage('Beans, stock, thyme and pepper.');
+    // The session took it in, and saved it.
+    await expect.poll(() => queued(profile), { timeout: 30_000 }).toBe(0);
+    await online(false);
+    await fillSource(window, 'Beans, stock, thyme and salt.');
+    // The session keeps it here once its save has had no answer for 10 seconds.
+    await expect(window.getByText('Saved on this device').first()).toBeVisible({ timeout: 30_000 });
+    await leaveOffline();
   });
 
   await test.step('the app opens on the last used, and signing out of it opens the other', async () => {
