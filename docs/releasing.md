@@ -9,7 +9,7 @@ GitHub Actions tests every change and publishes the server image, desktop instal
 
 ## What CI does
 
-`.github/workflows/ci.yml` runs on every pull request and push to `main` on GitHub-hosted runners. The [Mac jobs](testing.md#mac-jobs) skip pull requests. Pull-request jobs (including forks) get a read-only token, no secrets, and publish nothing.
+`.github/workflows/ci.yml` runs on every pull request and push to `main` on GitHub-hosted runners. The [Mac jobs](testing.md#mac-jobs) skip pull requests, and may run on [a Mac of our own](testing.md#a-mac-of-your-own) when GitHub has none for them. Pull-request jobs (including forks) get a read-only token, no secrets, and publish nothing.
 
 | Job | Scope |
 | --- | --- |
@@ -147,7 +147,7 @@ git push origin v0.3.0
 ### 3. Automated release pipeline (`.github/workflows/release.yml`)
 
 1. **`verify`:** Checks that the tag matches the source version, the commit is on `main` or a `release/` branch, Electron is the newest patch of its major, and every release in commit history (including this one) has a changelog entry dated its tag day.
-2. **`ci` & `release-image`:** Runs all CI jobs including desktop packages and the Mac app. If all pass, publishes `ghcr.io/skint007/wikistow:<version>`, plus `:<major>.<minor>` (stable), `:latest` (stable from `main`), and `:beta` (any release from `main`).
+2. **`ci` & `release-image`:** Runs all CI jobs including desktop packages and the Mac app. If GitHub had no Mac, [`Mac retry`](testing.md#mac-jobs) tries those jobs again by itself, on our own Mac in turn. If all pass, publishes `ghcr.io/skint007/wikistow:<version>`, plus `:<major>.<minor>` (stable), `:latest` (stable from `main`), and `:beta` (any release from `main`).
 3. **`github-release`:** Creates the GitHub Release from changelog notes with [desktop downloads](#the-desktop-downloads), [CLI downloads](#the-cli-downloads), and `SHA256SUMS`.
 4. **Package channels:**
    - Stable from `main`: `aur` (`wikistow-desktop-bin`, `wikistow-cli-bin`), `homebrew` (tap cask), `winget` (PR to `microsoft/winget-pkgs`), and `packages` (`.deb`/`.rpm` to apt/dnf repos).
