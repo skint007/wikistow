@@ -45,6 +45,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { AccountItems, OpenServer } from '../account/accounts-here';
 import { meQuery } from '../api';
 import { runCommand } from '../commands/command';
 import { lockVault, requirementsHere } from '../commands/ui-commands';
@@ -781,6 +782,7 @@ function AccountMenu({
           <span className="block text-xs font-normal text-muted-foreground">
             {me.account.email}
           </span>
+          <OpenServer />
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {me.account.role === 'admin' && (
@@ -804,6 +806,7 @@ function AccountMenu({
         >
           <LogOut strokeWidth={1.75} /> {t('account.signOut')}
         </DropdownMenuItem>
+        <AccountItems />
         <DropdownMenuSeparator />
         {update && <UpdateEntry update={update} />}
         {newVersion.ready && (

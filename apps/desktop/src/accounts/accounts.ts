@@ -176,10 +176,17 @@ export async function desktopAccounts(options: AccountsOptions) {
 
   return {
     nobody,
-    all: () => [...here.values()],
+    /** Every account, in the order they were added. */
+    all: () => [...here.values()].sort((a, b) => a.since() - b.since()),
     /** The account whose pages are at `host`, the sign-in page's too; null for none here. */
     at: (host: string): DesktopAccount | null =>
       host === NOBODY ? nobody : (here.get(host) ?? null),
+
+    /**
+     * Read again those that couldn't be read, but for one with a session,
+     * which its file could only set back. In turn with sign-ins, for the same reason.
+     */
+    readAgain: () => inTurn(readAgain),
 
     /** What to open the app on: the account used last, or the sign-in page. */
     start: () => byUse().find((account) => account.server() !== null) ?? nobody,
@@ -214,7 +221,9 @@ export async function desktopAccounts(options: AccountsOptions) {
         const found = await find(server, about.id, asked);
         const account = found ?? fresh();
         const before = account.cookie();
-        account.signedIn(server, cookieChange(before, cookies) ?? before ?? '', about);
+        // After every other's, however soon after.
+        const added = Math.max(Date.now(), ...[...here.values()].map((each) => each.since() + 1));
+        account.signedIn(server, cookieChange(before, cookies) ?? before ?? '', about, added);
         here.set(account.slot, account);
         await mkdir(account.folder ?? '', { recursive: true, mode: 0o700 }).catch(() => {});
         // Its config first, which says there is an account. Signed in either

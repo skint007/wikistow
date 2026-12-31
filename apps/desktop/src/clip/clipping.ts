@@ -47,6 +47,8 @@ export type ClippingOptions = {
   argv: readonly string[];
   /** The clips of the account in use, which the extension's go to: one `newDesk` made. */
   desk: () => ClipDesk;
+  /** That account, once there are several to tell apart; else null. */
+  account?: () => { name: string; server: string } | null;
   /** Bring the window forward. */
   show: () => void;
   /** The user agent images are fetched with. */
@@ -196,6 +198,7 @@ export function desktopClipping(options: ClippingOptions) {
 
   function status(id: string): Reply {
     const desk = options.desk();
+    const account = options.account?.();
     return {
       id,
       type: 'status',
@@ -203,6 +206,7 @@ export function desktopClipping(options: ClippingOptions) {
       offline: desk.offline(),
       appVersion: options.version,
       protocols: PROTOCOLS,
+      ...(account && { account }),
     };
   }
 

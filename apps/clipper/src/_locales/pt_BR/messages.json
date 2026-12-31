@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "Pasta"
   },
+  "savesTo": {
+    "message": "Salva na conta de $NAME$ em $SERVER$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "Encontrar uma pasta"
   },

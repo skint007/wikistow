@@ -144,6 +144,8 @@ export type Status = {
   /** Only from the app itself; the helper says `closed` and `starting` alone. */
   offline?: boolean;
   appVersion?: string;
+  /** The account in use, which clips go to, where the app has several (#1883). */
+  account?: { name: string; server: string };
   protocols?: { min: number; max: number };
 };
 

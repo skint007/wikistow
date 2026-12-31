@@ -321,6 +321,32 @@ export const WINDOW_ACTIONS = [
 ] as const;
 export type WindowAction = (typeof WINDOW_ACTIONS)[number];
 
+/** An account in the desktop app, as a list of them says it (#1883). */
+export type DesktopAccount = {
+  /** Its name in the app, for `openAccount` and `removeAccount`. */
+  slot: string;
+  /** Whether these pages are its own. */
+  open: boolean;
+  /**
+   * `signed-out` by its server, or as nothing kept its session, with what
+   * it keeps still here for its next sign-in; `unread` where the app can't
+   * read what it keeps for now.
+   */
+  state: 'signed-in' | 'signed-out' | 'unread';
+  server: string | null;
+  name: string | null;
+  email: string | null;
+  /** How many changes made in it wait to be sent, which happens while it is open; null where they can't be counted. */
+  notSent: number | null;
+};
+
+/**
+ * What came of `openAccount`, for the pages that still show: `held`, as
+ * something typed in them isn't saved; `unread`, as the account can't be
+ * read for now, or is gone. `opened` is seldom heard, as other pages show.
+ */
+export type AccountOpening = 'opened' | 'held' | 'unread';
+
 /**
  * What the desktop app's preload script gives its pages, as
  * `window.wikistowDesktop`. The browser has none. Every call crosses into the
@@ -338,6 +364,24 @@ export type DesktopBridge = {
   signIn(origin: string): Promise<void>;
   /** Stop waiting for the browser; a link that comes back later is ignored. */
   cancelSignIn(): Promise<void>;
+  /** Every account in the app, these pages' own among them, in the order they were added. */
+  accounts(): Promise<DesktopAccount[]>;
+  /**
+   * Show another account's pages in place of these. The pages save and ask
+   * first, as for a lock; one with something typed since stays.
+   */
+  openAccount(slot: string): Promise<AccountOpening>;
+  /**
+   * Sign in through the system browser, as `signIn`, to one more account,
+   * with these pages left as they are. Answers with the account signed in
+   * to, which may be one already here, given its new session.
+   */
+  addAccount(origin: string): Promise<DesktopAccount>;
+  /**
+   * Delete everything an account keeps on this computer, and end its
+   * session. False if some of it wouldn't go yet, which the next start finishes.
+   */
+  removeAccount(slot: string): Promise<boolean>;
   /** Tell the app its person signed out, once the server ended the session. It forgets the unlock too. */
   signedOut(): Promise<void>;
   /**
@@ -525,6 +569,10 @@ export const DESKTOP_CHANNELS = {
   server: 'wikistow:server',
   signIn: 'wikistow:sign-in',
   cancelSignIn: 'wikistow:cancel-sign-in',
+  accounts: 'wikistow:accounts',
+  openAccount: 'wikistow:open-account',
+  addAccount: 'wikistow:add-account',
+  removeAccount: 'wikistow:remove-account',
   signedOut: 'wikistow:signed-out',
   signOutHere: 'wikistow:sign-out-here',
   secureStorage: 'wikistow:secure-storage',

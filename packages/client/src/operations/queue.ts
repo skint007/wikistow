@@ -43,10 +43,11 @@ import {
   type Lost,
 } from '../kept-lost.ts';
 import { sealRecentAgain } from '../kept-recent.ts';
-import { sealSettingsAgain, WAITING_SETTINGS } from '../kept-settings.ts';
+import { sealSettingsAgain } from '../kept-settings.ts';
 import { UnreadCount } from '../kept-unread.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
+import { countQueued, QUEUED_CHANGE as ENTRY } from '../queued-names.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
 import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
@@ -410,7 +411,6 @@ const UPLOADED_MS = 60 * 60 * 1000;
 
 // Entries and their files share the queue's store. Names start with what
 // they are, so they can be counted before anyone unlocks.
-const ENTRY = 'e';
 const BLOB = 'b';
 // When each file no entry names was first seen so (`reclaim`).
 const LOOSE = 'l';
@@ -532,8 +532,7 @@ const LATER_MAX_MS = 24 * 60 * 60 * 1000;
  */
 export async function queuedChanges(store: Pick<KeptStore, 'queue'>): Promise<number> {
   const items = await listOrFail(store.queue);
-  return items.filter(({ name }) => name.startsWith(ENTRY) || name.startsWith(WAITING_SETTINGS))
-    .length;
+  return countQueued(items.map(({ name }) => name));
 }
 
 // The files an entry names: a draft's, and the one being sent.

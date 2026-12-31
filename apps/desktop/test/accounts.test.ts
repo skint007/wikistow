@@ -306,6 +306,15 @@ describe('signing in', () => {
     expect(again.accounts.at(kim.slot)?.cookie()).toBe(token('kim'));
     expect(again.accounts.at(kim.slot)?.checked()).toBe(true);
     expect(again.accounts.at('nobody-here')).toBeNull();
+    // Listed in the order they were added, with what waits in each.
+    const names = again.accounts.all().map((each) => [each.server(), each.about()?.name]);
+    expect(names).toEqual([
+      [HOME, 'Sam'],
+      [WORK, 'Sam'],
+      [HOME, 'Kim'],
+    ]);
+    const waiting = await Promise.all(again.accounts.all().map((each) => each.notSent()));
+    expect(waiting).toEqual([1, 0, 1]);
   });
 
   it('updates an account already here, ending the session it had', async () => {

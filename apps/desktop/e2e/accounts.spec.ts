@@ -4,7 +4,14 @@ import type { Page } from '@playwright/test';
 import type { DesktopBridge } from '@wikistow/contracts';
 import { expect, test } from '../../web/e2e/fixtures';
 import { fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from '../../web/e2e/vault';
-import { accountMenu, launch, newProfile, signInThroughBrowser, type Desktop } from './desktop';
+import {
+  accountMenu,
+  catchBrowser,
+  launch,
+  newProfile,
+  signInThroughBrowser,
+  type Desktop,
+} from './desktop';
 
 // Keeping sessions between launches needs GNOME Keyring on a session bus;
 // CI sets one up and says so with KEYRING=1 (`remember.spec.ts`).
@@ -163,4 +170,102 @@ test('keeps an account’s unsent changes as another signs in, and nothing cross
   await page.goto('/');
   await page.getByRole('treeitem', { name: 'Bean soup' }).click();
   await expect(page.getByText('Bean soup, changed offline.')).toBeVisible();
+});
+
+/** Open the account menu, and answer its row that starts with `name`. */
+async function accountRow(window: Page, name: RegExp) {
+  await window.getByRole('button', { name: 'Account' }).click();
+  return window.getByRole('menuitem', { name });
+}
+
+/**
+ * Adding an account and switching, in the real app: two documents of two
+ * origins, one after the other in one window, with main's files behind
+ * each. What is typed as the person switches is saved first; offline, it
+ * waits in its own account, which the other's menu says.
+ */
+test('adds an account, switches between them, and opens on the last used', async ({
+  page,
+  freshPage,
+  admin,
+  baseURL,
+}) => {
+  test.skip(!KEYRING, 'needs GNOME Keyring on a session bus (KEYRING=1)');
+  test.setTimeout(240_000);
+  const kims = await freshPage();
+  const [sam, kim] = await Promise.all([
+    memberWithVault(page, admin, 'Sam'),
+    memberWithVault(kims, admin, 'Kim'),
+  ]);
+  await newPage(page, 'Bean soup');
+  await fillSource(page, 'Beans and stock.');
+  await waitForSave(page);
+
+  const profile = await newProfile();
+  const desktop = await open(profile);
+  const { window } = desktop;
+  await signInThroughBrowser(desktop, page, baseURL ?? '');
+  // With one account, no other is offered.
+  await expect(window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+  await expect(window.getByText('Other accounts')).toHaveCount(0);
+  await window.getByLabel('Vault passphrase').fill(PASSPHRASE);
+  await window.getByLabel('Remember on this computer').click();
+  await window.getByRole('button', { name: 'Unlock' }).click();
+  await window.getByRole('treeitem', { name: 'Bean soup' }).click();
+  await expect(window.getByText('Beans and stock.')).toBeVisible();
+
+  await test.step('given up, adding one changes nothing', async () => {
+    await (await accountRow(window, /^Add an account/)).click();
+    const adding = window.getByRole('dialog', { name: 'Add an account' });
+    await catchBrowser(desktop);
+    await adding.getByLabel('Server').fill(baseURL ?? '');
+    await expect(adding.getByText(`may still be signed in there as ${sam.name}`)).toBeVisible();
+    await adding.getByRole('button', { name: 'Sign in with your browser' }).click();
+    await expect(adding.getByText('Finish signing in in your browser.')).toBeVisible();
+    await adding.getByRole('button', { name: 'Close' }).click();
+    await expect(window.getByText('Beans and stock.')).toBeVisible();
+    expect(await readdir(join(profile, 'accounts')).catch(() => [])).toEqual([]);
+  });
+
+  await test.step('one more on the same server opens in place of the first', async () => {
+    await fillSource(window, 'Beans, stock and thyme.');
+    // Straight away, before the editor saves by itself.
+    await (await accountRow(window, /^Add an account/)).click();
+    await signInThroughBrowser(desktop, kims, baseURL ?? '');
+    await expect(window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+    await expect(window.getByRole('button', { name: `Switch to ${sam.name}` })).toBeVisible();
+    await unlock(window);
+    await expect(window.getByRole('treeitem', { name: 'Bean soup' })).toHaveCount(0);
+  });
+
+  await test.step('switching back opens by the remembered unlock, with what was typed', async () => {
+    await (await accountRow(window, new RegExp(`^Switch to ${sam.name}`))).click();
+    await window.getByRole('treeitem', { name: 'Bean soup' }).click();
+    await expect(window.getByText('Beans, stock and thyme.')).toBeVisible();
+  });
+
+  await test.step('changes made offline wait in their account, and the other says so', async () => {
+    const online = await connection(desktop);
+    await online(false);
+    await fillSource(window, 'Beans, stock, thyme and salt.');
+    await (await accountRow(window, new RegExp(`^Switch to ${kim.name}`))).click();
+    await expect(window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+    expect(await queued(profile)).toBe(1);
+    await expect(
+      window.getByRole('button', { name: new RegExp(`^Switch to ${sam.name}.*not sent: 1$`) }),
+    ).toBeVisible();
+  });
+
+  await test.step('the app opens on the last used, and signing out of it opens the other', async () => {
+    await desktop.app.close();
+    running = [];
+    const again = await open(profile);
+    await expect(again.window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+    await unlock(again.window);
+    await accountMenu(again.window, 'Sign out');
+    await again.window.getByRole('treeitem', { name: 'Bean soup' }).click();
+    await expect(again.window.getByText('Beans, stock, thyme and salt.')).toBeVisible();
+    await expect.poll(() => queued(profile), { timeout: 30_000 }).toBe(0);
+    await expect.poll(() => readdir(join(profile, 'accounts'))).toEqual([]);
+  });
 });

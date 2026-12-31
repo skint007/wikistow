@@ -4,6 +4,7 @@
 // names, so each reaches this object however late it comes, whichever
 // account the window shows by then. Nothing here asks which one is open.
 import { KEPT_FOLDERS, serverOrigin, type KeptAccount, type KeptFolder } from '@wikistow/contracts';
+import { countQueued } from '@wikistow/client/queued-names';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { hasSession } from '../forward.ts';
@@ -41,6 +42,8 @@ export type About = z.infer<typeof About>;
 export const Config = z.object({
   server: z.string().nullable(),
   account: About.optional(),
+  /** When it was added here, which the list of accounts goes by. */
+  since: z.number().optional(),
   left: z.literal(true).optional(),
 });
 export type Config = z.infer<typeof Config>;
@@ -86,6 +89,7 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
   /** Its server. Not a secret. */
   let server: string | null = null;
   let about: About | null = null;
+  let since: number | undefined;
   /** The server's cookies, the session among them (`Upstream`). Only ever in this process. */
   let cookie: string | null = null;
   /** The remembered vault key, if the person asked for one. */
@@ -126,7 +130,8 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
 
   const saveConfig = (): Promise<void> =>
     written(async () => {
-      if (!gone) await config.write({ server, ...(about && { account: about }) });
+      if (!gone)
+        await config.write({ server, ...(about && { account: about }), ...(since && { since }) });
     });
 
   /** Drop the remembered vault key, overwriting the copy held here. */
@@ -177,6 +182,7 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
     folder,
     server: () => server,
     about: () => about,
+    since: () => since ?? 0,
     /**
      * Whose it is, read from the pages' note where nothing has said yet, as
      * when it couldn't be read at the start. Fails while it still can't be:
@@ -210,6 +216,7 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
         });
       const read = await orUnread(config.look());
       about = read?.value?.account ?? null;
+      since = read?.value?.since ?? 0;
       if (read?.value?.left) return 'left';
       const whose = await orUnread(keptAccount());
       if (!secrets.secure) {
@@ -240,10 +247,11 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
       return holds ? 'here' : 'none';
     },
 
-    /** The session of `next`, whose account `whose` is, in place of any it had. */
-    signedIn(origin: string, next: string, whose: About) {
+    /** The session of `next`, whose account `whose` is, in place of any it had. One new here was added `now`. */
+    signedIn(origin: string, next: string, whose: About, now = Date.now()) {
       server = origin;
       about = whose;
+      since ??= now;
       cookie = next;
       checked = true;
       unread = false;
@@ -313,6 +321,8 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
       writable();
       return this.kept(name);
     },
+    /** How many changes wait in it to be sent. Fails where they can't be listed for now. */
+    notSent: async () => countQueued((await folders.queue.list()).map(({ name }) => name)),
     keptAccount: async () => (gone ? null : keptAccount().catch(() => null)),
     async keepKeptAccount(input: unknown) {
       writable();

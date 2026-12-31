@@ -511,6 +511,8 @@ describe('the helper this copy ships', () => {
 });
 
 describe.runIf(process.platform === 'linux')('browser clipping', () => {
+  /** Whose clips go where, once the app has several accounts. */
+  let inUse: { name: string; server: string } | null = null;
   // The account's in use: signed out.
   const desk = clipDesk({
     session: () => 'signed-out',
@@ -542,6 +544,7 @@ describe.runIf(process.platform === 'linux')('browser clipping', () => {
       version: '1.2.3',
       argv,
       desk: () => desk,
+      account: () => inUse,
       show: () => {},
       userAgent: 'WikiStow test',
     });
@@ -588,6 +591,11 @@ describe.runIf(process.platform === 'linux')('browser clipping', () => {
       appVersion: '1.2.3',
       protocols: { min: 1, max: 1 },
     });
+    // With several accounts, it says which clips go to (#1883).
+    inUse = { name: 'Kim', server: 'https://work.example.com' };
+    client.send({ v: 1, id: 'c', type: 'hello' });
+    expect(await client.next()).toMatchObject({ id: 'c', account: inUse });
+    inUse = null;
     // Signed out, a clip is refused, and the popup keeps what the person typed.
     client.send({
       v: 1,

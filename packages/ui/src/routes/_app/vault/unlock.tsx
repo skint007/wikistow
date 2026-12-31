@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { safeRedirect } from '@/lib/redirect';
+import { OtherAccounts } from '../../../account/accounts-here';
 import { meQuery } from '../../../api';
 import { useWaitingClips } from '../../../clip/clip-receiver';
 import { desktop } from '../../../desktop';
@@ -217,6 +218,7 @@ function Unlock() {
           {t('vaultUnlock.useRecoveryKey')}
         </Link>
       </form>
+      <OtherAccounts />
     </AuthCard>
   );
 }

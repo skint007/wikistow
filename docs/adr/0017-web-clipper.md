@@ -129,7 +129,7 @@ Every message has `v: 1`, an `id` of its own, which the answer repeats, and a `t
 
 | From the extension | The app's answer |
 | --- | --- |
-| `hello` `{extension, browser}` | `status` `{app: "closed" \| "starting" \| "signed-out" \| "locked" \| "ready", offline, appVersion, protocols}`, where `protocols` is the lowest and highest `v` the app takes. The helper answers `closed` itself. |
+| `hello` `{extension, browser}` | `status` `{app: "closed" \| "starting" \| "signed-out" \| "locked" \| "ready", offline, appVersion, protocols, account}`, where `protocols` is the lowest and highest `v` the app takes, and `account`, sent once the app has several, is the name and server of the one in use (#1883). The helper answers `closed` itself. |
 | `open` | The helper starts a closed app. A running app shows its window. Either way, a `status` under the same `id` each time the state changes, until `ready` or the port closes. |
 | `folders` `{query}` | `folders` `{recent, matches}`: the five folders clips last went to and at most 50 matches, each `{spaceId, folderId, path}`. Only while unlocked. |
 | `clip` (decision 5) | `accepted` `{waits}`, where `waits` is `null`, `"starting"` or `"unlock"`, then `saved` `{spaceId, pageId, title, path, images: {saved, skipped}, faithful}`, or `error` `{code, message}` |

@@ -169,6 +169,9 @@ function chatQuiet(): Promise<boolean> {
 const quiet = (): Promise<boolean> =>
   Promise.all([chatQuiet(), opened(), commentsSent(), nothingUnderway()]).then(([sent]) => sent);
 
+/** `quiet`, for as long as leaving these pages waits for it: false where something didn't finish. */
+export const leftToFinish = (): Promise<boolean> => inTime(quiet()).catch(() => false);
+
 /** Whether `quiet` has nothing to wait for now. */
 const quietNow = (): Promise<boolean> =>
   Promise.race([
