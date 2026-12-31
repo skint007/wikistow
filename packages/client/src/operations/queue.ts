@@ -1538,6 +1538,9 @@ export class OfflineQueue {
   #held: ((pageId: PageId) => Promise<boolean>) | undefined;
   // When each file held here was last uploaded from this session, by hash.
   readonly #uploaded = new Map<string, number>();
+  // The pages whose change waits for a file that can't be read here for now:
+  // as it is tried again, the files that went up lately don't go again (#1840).
+  readonly #unread = new Set<string>();
 
   constructor(store: KeptStore, sealer: KeptSealer, installationId: InstallationId) {
     this.#store = store;
@@ -3044,7 +3047,8 @@ export class OfflineQueue {
    * their page's draft that names them: staged uploads last a day on the
    * server. With `skipRecent`, not those this queue uploaded within the
    * hour (`UPLOADED_MS`), which the server still has, as for a save online
-   * just after its files were attached. A queue that can't be listed for
+   * just after its files were attached, or a send tried again while one of
+   * its files can't be read. A queue that can't be listed for
    * now, or a file in it that can't be read, fails it (`QueueReadFailed`)
    * once the others went up. The draft's own request goes all the same, as
    * the server may have the file: only `missing-blob` says it is needed,
@@ -3600,6 +3604,8 @@ export class OfflineQueue {
       // The server's limit: what is left goes once it has passed (#1111).
       if (typeof sent === 'object') return sent;
       if (sent === 'held' || sent === 'unread') holding.add(next.id);
+      if (sent === 'unread') this.#unread.add(next.id);
+      else this.#unread.delete(next.id);
       unread ||= sent === 'unread';
     }
     return unread ? 'offline' : 'sent';
@@ -4176,8 +4182,10 @@ export class OfflineQueue {
       // As for a page's change (`#sendPage`): files refused for good don't
       // stop its request, whose answer says whether it landed.
       try {
-        await this.upload(draft.payload.attachments, (blob) =>
-          uploadBlob(ctx, page, 'draft', blob),
+        await this.upload(
+          draft.payload.attachments,
+          (blob) => uploadBlob(ctx, page, 'draft', blob),
+          { skipRecent: this.#unread.has(entry.id) },
         );
       } catch (error) {
         if (!goesWithout(error)) throw error;
@@ -4524,8 +4532,10 @@ export class OfflineQueue {
           const still = async () =>
             (await this.#sendTurn(() => this.#page(entry.id)))?.sending?.revisionId ===
             attempt.revisionId;
-          await this.upload(attempt.payload.attachments, (blob) =>
-            uploadBlob(this.#waitingOut(ctx, still), page, 'draft', blob),
+          await this.upload(
+            attempt.payload.attachments,
+            (blob) => uploadBlob(this.#waitingOut(ctx, still), page, 'draft', blob),
+            { skipRecent: this.#unread.has(entry.id) },
           );
         } catch (error) {
           if (!goesWithout(error)) throw error;

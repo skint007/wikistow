@@ -7634,7 +7634,20 @@ describe('a device whose storage fails for now', () => {
     const undo = failFiles(made, 'read', (name) => damaged.has(name));
 
     // The server lacks the file: its change waits, and the one behind it goes.
-    expect(await queue.send(ctx)).toBe('offline');
+    // Tried again meanwhile, its other file doesn't go up each time.
+    let uploads = 0;
+    const counting: ClientContext = {
+      ...ctx,
+      api: {
+        ...ctx.api,
+        upload: (...args) => {
+          uploads += 1;
+          return ctx.api.upload(...args);
+        },
+      },
+    };
+    for (let tries = 0; tries < 3; tries++) expect(await queue.send(counting)).toBe('offline');
+    expect(uploads).toBe(1);
     expect((await draft(other)).markdown).toBe('typed after');
     expect(await queue.entries()).toMatchObject([{ id: page.pageId, failure: null }]);
 
