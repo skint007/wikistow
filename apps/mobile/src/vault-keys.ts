@@ -259,7 +259,9 @@ export class LockedMeanwhile extends Error {
  * to is kept. A lock, by itself or by hand, and signing out never cut a
  * write short, which would lose the only word of which passphrase works:
  * they hold the changes (`hold`), so no write not yet sent goes, and wait
- * for the one in flight. Only the write is guarded, never what comes
+ * for the one in flight. Only as the app is left on Android does the wait
+ * end sooner, for a new passphrase (`AWAY_WAIT_MS`): the lock then says
+ * nobody can tell. Only the write is guarded, never what comes
  * before it, such as reading the vault or a recent sign-in still being
  * asked for: the lock goes on, and that change is refused at the moment it
  * would write (`LockedMeanwhile`).
