@@ -31,7 +31,8 @@ import type { OfflineQueue } from './operations/queue.ts';
 import type { PageRef } from './operations/pages.ts';
 import { paced, type Pace, type Paced } from './paced.ts';
 
-// What the phone's reader reads a tick by, beside the rest.
+// What the phone's reader reads a tick by, and says it changed, beside the rest.
+export { summarizeChange } from './change.ts';
 export { forgetTaskItems, taskAt, taskIndex } from './markdown/tasks.ts';
 import type { PageHeads, View, Viewer } from './page-view.ts';
 import { revisePayload, type OpenedPayload, type PagePayload } from './payload.ts';
@@ -914,11 +915,12 @@ export async function ticksOnDevice(
   if (made.markdown === now.markdown || (onlyTicks && tickedBack(now, ticked))) {
     return { outcome: 'unchanged', dropped };
   }
-  // Never over a draft with changes of its own, which publishing would publish too.
+  // Never over a draft with changes of its own, which publishing would publish
+  // too. One on its way goes first, under its ID, and this on top of it: the
+  // draft the server names may be that one, landed already (#1910).
+  const landed = heads?.draftHead !== undefined && heads.draftHead === change?.sending?.revisionId;
   const clean =
-    !heads?.draftChanges &&
-    (!change || (!change.sending && onlyTicked(based, change.payload))) &&
-    onlyTicks;
+    (!heads?.draftChanges || landed) && (!change || onlyTicked(based, change.payload)) && onlyTicks;
   // Saved and published at once, so another window can't type in between (#700).
   const saved = await queue
     .saveTicked(

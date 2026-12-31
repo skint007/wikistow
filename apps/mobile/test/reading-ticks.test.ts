@@ -1,6 +1,6 @@
 import { ApiError } from '@wikistow/client/api';
 import * as reading from '@wikistow/client/reading-changes';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   boxesOf,
   shownByTicks,
@@ -12,6 +12,7 @@ import {
   tapped,
   tickAvailable,
   tickedPublishOf,
+  ticksPublishing,
   ticksQueued,
   undoOffered,
   undoneAlready,
@@ -149,6 +150,7 @@ function server(text: string) {
   const heads = { draftHead: 'd1', publishedHead: 'p1' as string | null, draftChanges: false };
   const calls: string[] = [];
   let next = 1;
+  let made = 0;
   const library = {
     loadPage: async () => ({ heads: { ...heads } }),
     openRevisionOf: async (_ctx: unknown, _page: unknown, _audience: unknown, id: string) => ({
@@ -172,6 +174,7 @@ function server(text: string) {
     publicLinks: async () => [],
     editing: {
       revisePayload: (opened: { payload: { markdown: string } }) => ({ ...opened.payload }),
+      newRevisionId: () => `new${++made}`,
     },
   } as unknown as FlushSteps['library'];
   return { library, drafts, heads, calls };
@@ -227,6 +230,138 @@ describe('a flush of what was ticked', () => {
     });
     await expect(flush([sow], [null])).rejects.toThrow('no');
     expect(refreshed).toBe(1);
+  });
+
+  // As a lock on leaving the app gives them up: what was sent may have landed.
+  describe('whose answer is lost (#1910)', () => {
+    const lost = async () => {
+      throw new ApiError(0, 'network', 'No answer');
+    };
+    const flushing = (over: object, { draftChanges = false } = {}) => {
+      const at = server(TEXT);
+      at.heads.draftChanges = draftChanges;
+      const kept: unknown[] = [];
+      const queue = {
+        waiting: async () => [],
+        saveTicked: async (save: unknown, publish: unknown) => {
+          kept.push(['saveTicked', save, publish]);
+          return 1;
+        },
+      };
+      const flush = flushOf({
+        ctx: { keptContent: { queue } } as unknown as FlushSteps['ctx'],
+        page: { ...page, pageId: 'page-lost' } as FlushSteps['page'],
+        title: () => 'Jobs',
+        library: { ...at.library, ...over } as FlushSteps['library'],
+        reading,
+        online: () => true,
+        // As the screen loaded them, before this flush's own save.
+        heads: () => ({ draftHead: 'd1', publishedHead: 'p1', draftChanges }) as never,
+        words,
+        refreshed: async () => {},
+      });
+      return { flush: () => flush([sow], [null]), kept };
+    };
+    const order = {
+      page: { ...page, pageId: 'page-lost' },
+      title: 'Jobs',
+      publishedOn: 'p1',
+      change: { ticked: 1, unticked: 0, properties: [] },
+    };
+    const save = {
+      page: order.page,
+      basedOn: 'd1',
+      region: { kind: 'owner' },
+      payload: { markdown: expect.stringContaining('- [x] sow peas') },
+      seen: null,
+      revisionId: 'new1',
+    };
+
+    it('keeps the save under the ID it was sent with, and its publish', async () => {
+      const sent: unknown[] = [];
+      const { flush, kept } = flushing({
+        saveDraft: (_ctx: unknown, input: { revisionId?: string }) => {
+          sent.push(input.revisionId);
+          return lost();
+        },
+      });
+      reading.ownSaves('page-lost').clear();
+      expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
+      expect(sent).toEqual([save.revisionId]);
+      // Ticks made meanwhile, on the page with nothing waiting, go on top of it.
+      expect(reading.ownSaves('page-lost').get(null)).toBe(1);
+    });
+
+    // Someone changed the draft since the page was shown: tried again, as before.
+    it('keeps nothing where the draft has changes of its own', async () => {
+      const { flush, kept } = flushing({ saveDraft: lost }, { draftChanges: true });
+      await expect(flush()).rejects.toThrow('No answer');
+      expect(kept).toEqual([]);
+    });
+
+    it('keeps the save too where it was answered and the publish wasn’t sent', async () => {
+      const { flush, kept } = flushing({ publicLinks: lost });
+      expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
+    });
+
+    it('keeps the save too where the publish fell silent before its request went', async () => {
+      const { flush, kept } = flushing({ publishPage: lost });
+      expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
+      expect(ticksPublishing()).toBe(false);
+    });
+
+    // It may have landed: as before, the flush fails, and nothing is kept for it.
+    it('keeps nothing once the publish was sent, and says it is on its way till then', async () => {
+      let giveUp!: () => void;
+      const { flush, kept } = flushing({
+        publishPage: async (_ctx: unknown, _page: unknown, how: { sending(): Promise<void> }) => {
+          await how.sending();
+          // Tried again, as after the keys moved on: counted once.
+          await how.sending();
+          await new Promise<void>((resolve) => (giveUp = resolve));
+          return lost();
+        },
+      });
+      const flushed = flush();
+      await vi.waitFor(() => expect(ticksPublishing()).toBe(true));
+      giveUp();
+      await expect(flushed).rejects.toThrow('No answer');
+      expect(kept).toEqual([]);
+      expect(ticksPublishing()).toBe(false);
+    });
+
+    it('keeps ticks offline where a save refused as out of date is followed by silence', async () => {
+      let reads = 0;
+      const { flush, kept } = flushing({
+        saveDraft: async () => {
+          throw new ApiError(409, 'stale-head', 'moved');
+        },
+        openRevisionOf: async () => ({
+          opened: {
+            kind: 'current',
+            payload: {
+              format: { major: 1, minor: 1 },
+              title: 'Jobs',
+              markdown: TEXT,
+              attachments: [],
+              extensions: {},
+            },
+          },
+          region: { kind: 'owner' },
+        }),
+        loadPage: async () => {
+          reads += 1;
+          if (reads > 1) return lost();
+          return { heads: { draftHead: 'd1', publishedHead: 'p1', draftChanges: false } };
+        },
+      });
+      expect((await flush())?.outcome).toBe('on-device');
+      const [[, saved]] = kept as [[string, { revisionId?: string }]];
+      expect(saved.revisionId).toBeUndefined();
+    });
   });
 });
 
@@ -368,6 +503,9 @@ describe('when Undo is offered (#1385)', () => {
     // A newer draft saved since the load: offered once the page shows it.
     expect(undoOffered({ undoable: true, change }, { version: 3 })).toBe(false);
     expect(undoOffered({ undoable: false, change }, { version: 4 })).toBe(false);
+    // On its way, it may have landed: `undoTicked` refuses it (#1910).
+    const sent = { ...(change as object), sending: { revisionId: 'r1' } } as typeof change;
+    expect(undoOffered({ undoable: true, change: sent }, { version: 4 })).toBe(false);
   });
 });
 

@@ -40,6 +40,16 @@ export interface Link {
   lost(since: number): void;
   /** True if taken: false for a request from before the last turn, which stays that old. */
   heard(since: number): boolean;
+  /** Told of each request until it is over, when the returned function is called (`Connection.giveUp`). */
+  waits?(request: Waits): () => void;
+}
+
+/** A request not over yet, as its link can end it. */
+export interface Waits {
+  /** When it is given up, by the clock, if nothing comes till then; null while it waits for nothing. */
+  due(): number | null;
+  /** Give it up now, as its deadline would. */
+  giveUp(): void;
 }
 
 /** A request's deadline and how it ends, shared by its headers and its body. */
@@ -47,6 +57,10 @@ class Waiting {
   readonly stop = new AbortController();
   #over: { reason: unknown } | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** When `#timer` runs out, by the clock; null while none is set. */
+  #due: number | null = null;
+  /** Tells the link the request is over. */
+  readonly #told: () => void;
   readonly ms: number;
   /** The signals that give the request up from outside, each with the listener it has. */
   readonly #outside: [AbortSignal, () => void][];
@@ -65,6 +79,15 @@ class Waiting {
       signal.addEventListener('abort', forward);
       return [signal, forward];
     });
+    this.#told =
+      link?.waits?.({ due: () => this.#due, giveUp: () => this.#unanswered() }) ?? (() => {});
+  }
+
+  /** Given up for want of an answer, which the link hears. */
+  #unanswered() {
+    const first = !this.#over;
+    this.giveUp(noAnswer());
+    if (first) this.#link?.lost(this.#since);
   }
 
   /**
@@ -132,21 +155,20 @@ class Waiting {
   /** Waits `ms` again, and `more` besides, for the headers or the body's next part. */
   wait(more = 0) {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => {
-      const first = !this.#over;
-      this.giveUp(noAnswer());
-      if (first) this.#link?.lost(this.#since);
-    }, this.ms + more);
+    this.#due = Date.now() + this.ms + more;
+    this.#timer = setTimeout(() => this.#unanswered(), this.ms + more);
   }
 
   /** Nothing is waited for now: the part came. */
   pause() {
     clearTimeout(this.#timer);
+    this.#due = null;
   }
 
   /** The request is over: nothing more waits on it, or listens to the caller. */
   end() {
-    clearTimeout(this.#timer);
+    this.pause();
+    this.#told();
     for (const [signal, forward] of this.#outside) signal.removeEventListener('abort', forward);
   }
 }

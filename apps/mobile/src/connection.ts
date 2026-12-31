@@ -1,4 +1,5 @@
 import { ApiError, noAnswer } from '@wikistow/client/api';
+import type { Waits } from './deadline';
 
 // Whether the server answers (ADR 0009, decision 4), as the browser tells
 // (`packages/ui/src/data/connection.ts`): offline from the first request
@@ -64,6 +65,8 @@ export class Connection {
   // Whether something failed by itself while that waited.
   #failedSince = false;
   #stopped = false;
+  // The requests under way that `answerWithin` waits for.
+  #waiting = new Set<Waits>();
   // How many times the app went offline or came back online: a request
   // from before the last time says nothing of the server now.
   #turns = 0;
@@ -114,6 +117,27 @@ export class Connection {
   lost(since?: number): void {
     if (since !== undefined && since !== this.#turns) return;
     this.#goOffline(PROBE_MS);
+  }
+
+  waits(request: Waits): () => void {
+    this.#waiting.add(request);
+    return () => void this.#waiting.delete(request);
+  }
+
+  /**
+   * Waits for the server no longer, as the app is left and the vault is to
+   * lock (#1910): every request that waits is given up as its own deadline
+   * would, and the app is offline, so what is saved next goes into this
+   * phone's queue. With `overdue`, only those past their deadline, which
+   * Android runs no timer for in the background.
+   */
+  giveUp({ overdue }: { overdue: boolean }): void {
+    const now = Date.now();
+    for (const request of [...this.#waiting]) {
+      const due = request.due();
+      if (due !== null && (!overdue || due <= now)) request.giveUp();
+    }
+    if (!overdue) this.lost();
   }
 
   /** Offline, asking the server whether it is back in `wait`, then every `PROBE_MS`. */

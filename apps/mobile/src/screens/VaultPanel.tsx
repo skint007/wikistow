@@ -79,8 +79,10 @@ import {
 import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
 import { useAskToDrop } from './ask-to-drop';
+import { ticksPublishing } from '../reading-ticks';
 import { keepEditsBeforeLock, settleEdits, type Wanted } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
+import { awayTimer } from '../../modules/wikistow-page';
 import { Hint, Notice as NoticeLine, SwitchRow } from './settings-parts';
 import { noteActivity, onActivity } from '../activity';
 import { finishLanded, HeldRotation, sameKeyring, type RotationOutcome } from '../replace-keys';
@@ -1644,6 +1646,20 @@ export function VaultPanel({
         if (setupHeld.current || openingKey.current) endSetup();
         return true;
       },
+      away: awayTimer
+        ? {
+            timer: awayTimer,
+            giveUp: () => {
+              // Never a publish of ticks, nor anything while one is on its way:
+              // with the app away and offline, ticks made since would be left
+              // out of the queue, which go to the server once it is back.
+              if (ticksPublishing()) return;
+              // A key change sent keeps its whole deadline: its answer is the
+              // only word of which passphrase opens the vault.
+              connection.giveUp({ overdue: changes.current?.writing() ?? false });
+            },
+          }
+        : undefined,
     });
     auto.choose(lockChoice);
     autoLock.current = auto;
@@ -1658,7 +1674,7 @@ export function VaultPanel({
       listening.remove();
       if (autoLock.current === auto) autoLock.current = null;
     };
-  }, [keysHeld, lockChoice, lockWhenQuiet, endSetup]);
+  }, [keysHeld, lockChoice, lockWhenQuiet, endSetup, connection]);
 
   const checkName = check ? words.biometrics[check] : '';
   const noticeText = (notice: Notice, keptAt?: string): string => {

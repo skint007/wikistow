@@ -42,6 +42,7 @@ import {
   type ClientContext,
   type QueuedPage,
 } from '@wikistow/client';
+import * as reading from '@wikistow/client/reading-changes';
 import { FAST_KDF } from '@wikistow/client/testing';
 import {
   contactsRoutes,
@@ -6585,6 +6586,91 @@ describe('moves and publishes made offline', () => {
       unticked: 0,
       properties: [],
     });
+  });
+
+  // Ticks whose save landed with its answer lost, as when the
+  // phone gives the server up on leaving with a lock to follow, and more
+  // ticked before the page showed it (#1910).
+  const ticking = async () => {
+    const it = await device();
+    const { ctx, queue, page, based, losing, payload } = it;
+    await pages.saveDraft(ctx, {
+      page,
+      basedOn: based,
+      payload: payload('- [ ] milk\n- [ ] bread'),
+    });
+    await pages.publishPage(ctx, page);
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    const { publishedHead, draftHead } = heads;
+    if (!publishedHead || !draftHead) throw new Error('Not published');
+    const order = {
+      page,
+      title: 'Plan',
+      publishedOn: publishedHead,
+      change: { ticked: 1, unticked: 0, properties: [] },
+    };
+    const revisionId = newId(RevisionId);
+    const ticked = { page, basedOn: draftHead, payload: payload('- [x] milk\n- [ ] bread') };
+    const saveLost = async () => {
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      await expect(pages.saveDraft(losing(path), { ...ticked, revisionId })).rejects.toThrow();
+      const saved = await queue.saveTicked(
+        { ...ticked, region: null, seen: null, revisionId },
+        { ...order, draftHead },
+      );
+      reading.ownSaves(page.pageId).set(null, saved);
+    };
+    // Made on the page as it was shown before any of it, and saved offline.
+    // `heard`: the change stream said what landed before the answer was given up.
+    const more = (line: string, offset: number, { checked = true, heard = false } = {}) =>
+      reading.ticksOnDevice(
+        {
+          page,
+          title: () => 'Plan',
+          queue,
+          online: () => false,
+          heads: () => ({
+            draftHead: heard ? revisionId : draftHead,
+            publishedHead,
+            draftChanges: heard,
+          }),
+          openDraft: (at) => pages.openRevisionOf(ctx, page, 'draft', at),
+          queueChanged: async () => {},
+          words: {
+            ...reading.ENGLISH,
+            elsewhere: () => 'elsewhere',
+            waiting: () => 'waiting',
+            noPublication: () => 'none',
+          },
+        },
+        [{ kind: 'task', offset, line, checked }],
+        [{ version: null, publishedOn: publishedHead }],
+      );
+    return { ...it, saveLost, more };
+  };
+
+  it.each([false, true])(
+    'publish more ticks on top of ones whose save landed with its answer lost, heard of by the change stream: %s (#1910)',
+    async (heard) => {
+      const { ctx, queue, page, saveLost, more } = await ticking();
+      await saveLost();
+      expect(await more('bread', 11, { heard })).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).toEqual({
+        markdown: '- [x] milk\n- [x] bread',
+        count: 2,
+      });
+    },
+  );
+
+  it('publish a tick taken back after its save landed with its answer lost (#1910)', async () => {
+    const { ctx, queue, page, saveLost, more } = await ticking();
+    await saveLost();
+    expect((await more('milk', 0, { checked: false }))?.outcome).toBe('on-device');
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: '- [ ] milk\n- [ ] bread' });
   });
 
   it('move a save onto a change that just landed only where the caller saw it (#1235)', async () => {

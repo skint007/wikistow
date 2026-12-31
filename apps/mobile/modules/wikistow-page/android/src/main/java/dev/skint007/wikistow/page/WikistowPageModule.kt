@@ -3,14 +3,19 @@
 // commands with the frames it draws, and draws none then. And for a file
 // chosen for that page (#1891), what Expo's `File` doesn't do: says its
 // name, and gives up the access to it that Expo's picker keeps for good.
+// And a timer that runs in the background too (#1910), where React Native
+// holds its own until the app is back.
 package dev.skint007.wikistow.page
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -27,6 +32,13 @@ class WikistowPageModule : Module() {
       page?.evaluateJavascript(script, null)
       Unit
     }.runOnQueue(Queues.MAIN)
+
+    // Answers once `ms` have passed, the app in front or not, for as long
+    // as Android lets its process run.
+    AsyncFunction("wait") { ms: Double, promise: Promise ->
+      Handler(Looper.getMainLooper()).postDelayed({ promise.resolve(null) }, ms.toLong())
+      Unit
+    }
 
     // The name of a file from the system's picker, as the app it is from
     // says it; null if it says none.
