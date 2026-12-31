@@ -52,6 +52,7 @@ import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
 import { runInPage } from '../../modules/wikistow-page';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
+import { settleEditor } from '../settle-editor';
 import { beingKept, editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, useShownLanguage } from '../words';
@@ -861,9 +862,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // All of what it holds: the text, the title as typed, and what was typed in an open merge.
   const readAll = useCallback(
     // `settled`: work under way goes in first, as for a plugin's change
-    // (#1270); `pastes`, only a long paste still being checked, as recovery
-    // (#1395), Lock and Sign out read it, not files being added, which may
-    // take minutes.
+    // (#1270); `pastes`, only a long paste still being checked, as every
+    // save of all it holds reads it (`settleEditor`), and recovery (#1395),
+    // not files being added, which may take minutes.
     (settled: boolean | 'pastes' = false) =>
       new Promise<Said | null>((resolve) => {
         if (!readied.current) return resolve(null);
@@ -875,10 +876,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         }, READ_MS);
       }),
     [post],
-  );
-  const readText = useCallback(
-    async (settled: boolean | 'pastes' = false) => (await readAll(settled))?.markdown ?? null,
-    [readAll],
   );
   // What the editor's page said of a plugin's change (`revise`), by its number.
   const revisions = useRef(new Map<number, (ok: boolean) => void>());
@@ -918,27 +915,26 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     }
     return stalled;
   }, []);
-  /**
-   * Save what the editor holds now. False if it didn't say, once open:
-   * what it holds may not be saved, whatever the session says.
-   */
+  /** Save what the editor holds now, a long paste still being checked too (`settleEditor`). */
   const settle = useCallback(
-    async (hurry = false, settled: boolean | 'pastes' = false): Promise<boolean> => {
+    async (how?: Parameters<typeof settleEditor>[1]): Promise<boolean> => {
       const editing = session.current;
       if (!editing) return true;
-      // Files being added first: their links then go in before the text is read.
-      // Lock and Sign out (`hurry`) don't wait for them, which may take minutes:
-      // files still being added count as unsaved, and the person is asked.
-      const stalled = await filesIn(hurry);
-      // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
-      post({ type: 'hold', on: true });
-      const text = await readText(settled);
-      lastRead.current = text;
-      if (text !== null) editing.edit(text);
-      await editing.flush();
-      return !stalled && (text !== null || !readied.current);
+      return settleEditor(
+        {
+          filesIn,
+          // `resume` lets go.
+          hold: () => post({ type: 'hold', on: true }),
+          read: async (work) =>
+            (lastRead.current = (await readAll(work === 'all' ? true : work))?.markdown ?? null),
+          open: () => readied.current,
+          edit: (text) => editing.edit(text),
+          flush: () => editing.flush(),
+        },
+        how,
+      );
     },
-    [readText, post, filesIn],
+    [readAll, post, filesIn],
   );
   // Not once its text is being kept to copy (`rescueEdits`): what was typed
   // after that read would go with the editor.
@@ -970,7 +966,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const editing = session.current;
       if (!editing || editing.closed) throw closed();
       try {
-        const spoke = await settle(false, true);
+        const spoke = await settle({ work: 'all' });
         if (editing.closed || session.current !== editing) throw closed();
         if (mergePhase.current) throw changedSince();
         if (!spoke || !editing.done) throw notSaved(editing);
@@ -1081,9 +1077,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       editorOpened(
         (registered.current = {
           settle: async () => {
-            // A long paste still being checked goes in first: the text read
-            // without it would count as saved, and the paste would be lost.
-            answered.current = await settle(true, 'pastes');
+            answered.current = await settle({ hurry: true });
           },
           // A merge open is the person's choices, not saved anywhere yet.
           unsaved: () =>
@@ -2199,9 +2193,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // The text not saved, to keep elsewhere before choosing in the browser.
   const copyText = () =>
-    void readText().then((read) => {
+    void readAll().then((read) => {
       // As the editor says it, or, not answering, as last said or saved.
-      const text = read ?? session.current?.unsaved() ?? session.current?.saved;
+      const text = read?.markdown ?? session.current?.unsaved() ?? session.current?.saved;
       if (text) void Share.share({ message: text }).catch(() => {});
     });
 
