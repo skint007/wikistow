@@ -49,14 +49,18 @@ type Job = {
   steps?: unknown[];
 };
 
+/** GitHub's answer that it won't, as opposed to one that failed or never came. */
+export class Refused extends Error {}
+
 /** GitHub's API for this repository, and the clock. */
 export type Hub = {
   /** Throws if GitHub gives no answer, or an error. */
-  get(path: string): unknown;
-  post(path: string): void;
-  wait(ms: number): Promise<unknown>;
-  now(): number;
-  say(text: string): void;
+  get: (path: string) => unknown;
+  /** Throws too, `Refused` if GitHub won't do it. */
+  post: (path: string) => void;
+  wait: (ms: number) => Promise<unknown>;
+  now: () => number;
+  say: (text: string) => void;
 };
 
 /** What `ask` answers, asked again a few times: GitHub's API fails now and then. */
@@ -84,12 +88,23 @@ function readJobs(hub: Hub, run: number, attempt: number): Job[] {
   }
 }
 
-/** Why a try's end is no want of a Mac, or null if that is all it was. */
-async function otherwise(hub: Hub, run: Run, jobs: Job[]): Promise<string | null> {
-  const failed = jobs.filter((job) => job.conclusion !== 'success' && job.conclusion !== 'skipped');
+const unfinished = (jobs: Job[]) =>
+  jobs.filter((job) => job.conclusion !== 'success' && job.conclusion !== 'skipped');
+
+/** Why the end of the try `attempt` is no want of a Mac, or null if that is all it was. */
+async function otherwise(hub: Hub, run: Run, attempt: number, jobs: Job[]): Promise<string | null> {
+  const failed = unfinished(jobs);
   if (failed.length === 0) return 'No job failed.';
   for (const job of failed) {
     if (!MAC_JOBS.includes(job.name.replace(/^ci \/ /, ''))) return `${job.name} failed.`;
+    if (job.labels.includes(ourLabel(run.id))) {
+      // Our Mac may have gone to sleep or run out of disk in the middle of
+      // it, which looks like any other failure: GitHub's Macs tell.
+      if (job.conclusion === 'failure') continue;
+      // Left from the try before, which `watch` cancelled. Cancelled in this
+      // one, it was by `watch`, which goes on by itself, or by a person.
+      if (job.conclusion === 'cancelled' && !asksOurs(attempt)) continue;
+    }
     const notes = await patiently(
       hub,
       () => hub.get(`check-runs/${job.id}/annotations`) as { message: string }[],
@@ -99,10 +114,7 @@ async function otherwise(hub: Hub, run: Run, jobs: Job[]): Promise<string | null
       job.conclusion === 'cancelled' &&
       !job.steps?.length &&
       said.includes('not acquired by Runner');
-    // Our Mac went to sleep, or off, in the middle of it.
-    const lost =
-      job.labels.includes(ourLabel(run.id)) && said.includes('lost communication with the server');
-    if (!none && !lost) return `${job.name} ran, or was cancelled.`;
+    if (!none) return `${job.name} ran, or was cancelled.`;
   }
   return null;
 }
@@ -124,17 +136,16 @@ async function unwanted(hub: Hub, run: Run): Promise<string | null> {
   return main.object.sha === run.head_sha ? null : 'main has moved on from this commit.';
 }
 
-/** Starts the run's next try with `paths`, the first of them GitHub takes. */
+/** Starts the run's next try with `paths`, the first of them GitHub doesn't refuse. */
 async function start(hub: Hub, run: Run, paths: string[]) {
   await patiently(hub, () => {
     for (const [at, path] of paths.entries()) {
       try {
-        hub.post(path);
-        return;
+        return hub.post(path);
       } catch (error) {
-        // An answer lost on its way, not a refusal: the try is there.
+        // Its answer was lost on the way, or someone was quicker.
         if (readRun(hub, run.id).run_attempt > run.run_attempt) return;
-        if (at === paths.length - 1) throw error;
+        if (!(error instanceof Refused) || at === paths.length - 1) throw error;
       }
     }
   });
@@ -142,12 +153,13 @@ async function start(hub: Hub, run: Run, paths: string[]) {
 
 /** Tries the run's failed jobs again, and sees our Mac take them if it is asked. */
 async function again(hub: Hub, run: Run, jobs: Job[]) {
-  const failed = jobs.find((job) => job.conclusion !== 'success' && job.conclusion !== 'skipped');
   await start(hub, run, [
     `actions/runs/${run.id}/rerun-failed-jobs`,
     // If GitHub counts none of them as failed, one of them by itself: the end
     // of that try brings this back for the next.
-    ...(failed ? [`actions/jobs/${failed.id}/rerun`] : []),
+    ...unfinished(jobs)
+      .slice(0, 1)
+      .map((job) => `actions/jobs/${job.id}/rerun`),
   ]);
   const attempt = run.run_attempt + 1;
   hub.say(`Try ${attempt} asks for ${asksOurs(attempt) ? 'our Mac' : 'GitHub’s Macs'}.`);
@@ -171,7 +183,9 @@ async function watch(hub: Hub, id: number, attempt: number): Promise<void> {
     } catch {
       continue;
     }
-    if (run.run_attempt !== attempt) return hub.say('It was tried again meanwhile.');
+    if (run.run_attempt > attempt) return hub.say('It was tried again meanwhile.');
+    // GitHub hasn't caught up with the new try yet.
+    if (run.run_attempt < attempt) continue;
     if (run.status === 'completed') return hub.say(`Try ${attempt} is over: ${run.conclusion}.`);
     if (jobs.some((job) => job.status === 'in_progress')) since = hub.now();
     if (hub.now() - since < TAKE_MS) continue;
@@ -193,10 +207,17 @@ async function backToGitHub(hub: Hub, run: Run) {
       if (readRun(hub, run.id).status !== 'completed') throw error;
     }
   });
-  const began = hub.now();
+  let by = hub.now() + END_MS;
+  let forced = false;
   let now = run;
   while (now.status !== 'completed') {
-    if (hub.now() - began > END_MS) throw new Error(`Run ${run.id} didn’t end when cancelled.`);
+    if (hub.now() > by) {
+      if (forced) throw new Error(`Run ${run.id} didn’t end when cancelled.`);
+      // As when our Mac took a job just then, and went to sleep with it.
+      forced = true;
+      by = hub.now() + END_MS;
+      await patiently(hub, () => hub.post(`actions/runs/${run.id}/force-cancel`));
+    }
     await hub.wait(5000);
     now = await patiently(hub, () => readRun(hub, run.id));
     if (now.run_attempt !== run.run_attempt) return hub.say('It was tried again meanwhile.');
@@ -211,7 +232,7 @@ export async function retry(hub: Hub, id: number, attempt: number) {
   if (attempt >= LAST_TRY) return hub.say(`Try ${attempt} was the last.`);
   const jobs = await patiently(hub, () => readJobs(hub, id, attempt));
   const run = await patiently(hub, () => readRun(hub, id));
-  const no = await otherwise(hub, run, jobs);
+  const no = await otherwise(hub, run, attempt, jobs);
   if (no) return hub.say(no);
   // Tried again by hand meanwhile: that try's own end is looked at next.
   if (run.run_attempt !== attempt || run.status !== 'completed')
@@ -244,13 +265,22 @@ export async function ours(hub: Hub) {
 if (import.meta.main) {
   const repo = process.env['GH_REPO'];
   if (!repo) throw new Error('GH_REPO names no repository.');
-  const gh = (args: string[]) =>
-    execFileSync('gh', ['api', ...args], {
-      encoding: 'utf8',
-      timeout: 60_000,
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'inherit'],
-    });
+  const gh = (args: string[]) => {
+    try {
+      return execFileSync('gh', ['api', ...args], {
+        encoding: 'utf8',
+        timeout: 60_000,
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      const said = (error as { stderr?: string }).stderr ?? '';
+      process.stderr.write(said);
+      // `gh: … (HTTP 403)`. Asked too often (429) isn't a no.
+      if (/\(HTTP 4(?!29)\d\d\)/.test(said)) throw new Refused(said.trim());
+      throw error;
+    }
+  };
   const hub: Hub = {
     get: (path) => JSON.parse(gh([`repos/${repo}/${path}`])),
     post: (path) => void gh(['-X', 'POST', `repos/${repo}/${path}`]),

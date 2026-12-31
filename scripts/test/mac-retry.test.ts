@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vite-plus/test';
-import { asksOurs, LAST_TRY, ours, ourLabel, retry, TAKE_MS, type Hub } from '../mac-retry.ts';
+import {
+  asksOurs,
+  LAST_TRY,
+  ours,
+  ourLabel,
+  Refused,
+  retry,
+  TAKE_MS,
+  type Hub,
+} from '../mac-retry.ts';
 
 const ID = 42;
 const SHA = 'a'.repeat(40);
@@ -47,7 +56,8 @@ function github(options: {
   let clock = 0;
   let began = 0;
   let jobs = options.jobs;
-  const failing = { posts: 0, gets: 0 };
+  /** How many answers fail, how many looks at the run still show the try before, and what is refused. */
+  const failing = { posts: 0, gets: 0, stale: 0, refused: '', cancels: 0 };
   const run = {
     id: ID,
     path: options.path ?? '.github/workflows/ci.yml',
@@ -74,7 +84,10 @@ function github(options: {
     },
     get: (path) => {
       if (failing.gets-- > 0) throw new Error('HTTP 502');
-      if (path === `actions/runs/${ID}`) return { ...run };
+      if (path === `actions/runs/${ID}`)
+        return failing.stale > 0 && run.run_attempt > 1 && failing.stale--
+          ? { ...run, run_attempt: run.run_attempt - 1, status: 'completed' }
+          : { ...run };
       if (path.startsWith(`actions/runs/${ID}/attempts/`)) return { jobs: structuredClone(jobs) };
       if (path.startsWith('actions/workflows/ci.yml/runs?')) return { workflow_runs: [{ ...run }] };
       if (path === 'git/ref/heads/main') return { object: { sha: options.main ?? SHA } };
@@ -86,7 +99,10 @@ function github(options: {
     post: (path) => {
       posts.push(path);
       if (failing.posts-- > 0) throw new Error('HTTP 502');
-      if (path.endsWith('/cancel')) {
+      if (failing.refused && path.endsWith(failing.refused)) throw new Refused('HTTP 403');
+      if (path.endsWith('cancel')) {
+        if (run.status === 'completed') throw new Refused('HTTP 409');
+        if (path.endsWith('/cancel') && failing.cancels-- > 0) return;
         for (const each of jobs)
           if (each.status !== 'completed')
             Object.assign(each, { status: 'completed', conclusion: 'cancelled', note: '' });
@@ -98,7 +114,12 @@ function github(options: {
       run.status = 'queued';
       run.conclusion = null;
       began = clock;
-      jobs = options.next?.(run.run_attempt) ?? jobs;
+      // A job tried by itself leaves the others as the last try had them.
+      const one = jobs.find((each) => path === `actions/jobs/${each.id}/rerun`);
+      const made = options.next?.(run.run_attempt) ?? jobs;
+      jobs = one
+        ? jobs.map((each) => (each === one ? made.find((job) => job.name === one.name)! : each))
+        : made;
     },
   };
   return { hub, said, posts, run, failing, time: () => clock };
@@ -184,11 +205,63 @@ describe('a run GitHub had no Mac for', () => {
     expect(at.posts).toEqual([RERUN]);
   });
 
-  test('is one our Mac left in the middle, too', async () => {
+  test('is one whose job failed on our Mac, too, which may have gone to sleep', async () => {
     const left = job('macos-app (arm64)', 'failure', { labels: [ourLabel(ID)], note: LOST });
     const at = github({ jobs: [left], attempt: 2, next: waiting });
     await retry(at.hub, ID, 2);
     expect(at.posts).toEqual([RERUN]);
+  });
+
+  test('has all its jobs tried when one request fails after our Mac took none', async () => {
+    const at = github({ jobs: noMac(), next: waiting });
+    const { post } = at.hub;
+    at.hub.post = (path) => {
+      if (path === CANCEL) at.failing.posts = 0;
+      post(path);
+      if (path === CANCEL) at.failing.posts = 1;
+    };
+    await retry(at.hub, ID, 1);
+    expect(at.posts).toEqual([RERUN, CANCEL, RERUN, RERUN]);
+  });
+
+  test('is tried one job at a time when GitHub counts none as failed', async () => {
+    const at = github({ jobs: noMac(), attempt: 2, next: waiting });
+    at.failing.refused = '/rerun-failed-jobs';
+    await retry(at.hub, ID, 2);
+    expect(at.posts).toEqual([RERUN, `actions/jobs/${noMac()[1]!.id}/rerun`]);
+    // The other, cancelled as our Mac took none, has its turn once that one is done.
+    const left = job('macos-app (arm64)', 'cancelled', { labels: [ourLabel(ID)], note: '' });
+    const then = github({ jobs: [job('clip-host-mac', 'success'), left], attempt: 3 });
+    then.failing.refused = '/rerun-failed-jobs';
+    then.hub.wait = () => Promise.reject(new Error('Enough: try 4 is being watched.'));
+    await expect(retry(then.hub, ID, 3)).rejects.toThrow('Enough');
+    expect(then.posts).toEqual([RERUN, `actions/jobs/${left.id}/rerun`]);
+  });
+
+  test('is watched though GitHub shows the try before at first', async () => {
+    const at = github({ jobs: noMac(), next: waiting });
+    at.failing.stale = 2;
+    await retry(at.hub, ID, 1);
+    expect(at.posts).toEqual([RERUN, CANCEL, RERUN]);
+  });
+
+  test('is left alone when it passed just as it was cancelled', async () => {
+    const at = github({ jobs: noMac(), next: waiting });
+    const { post } = at.hub;
+    at.hub.post = (path) => {
+      if (path === CANCEL) Object.assign(at.run, { status: 'completed', conclusion: 'success' });
+      post(path);
+    };
+    await retry(at.hub, ID, 1);
+    expect(at.posts).toEqual([RERUN, CANCEL]);
+    expect(at.said.at(-1)).toBe('It passed after all.');
+  });
+
+  test('is cancelled by force when a cancel does nothing', async () => {
+    const at = github({ jobs: noMac(), next: waiting });
+    at.failing.cancels = 1;
+    await retry(at.hub, ID, 1);
+    expect(at.posts).toEqual([RERUN, CANCEL, `actions/runs/${ID}/force-cancel`, RERUN]);
   });
 
   test('is tried again though GitHub’s API fails now and then', async () => {
@@ -218,6 +291,13 @@ describe('a run left as it is', () => {
   });
 
   test('was cancelled by someone', async () => {
+    const mine = { labels: [ourLabel(ID)], note: '' };
+    expect(await left({ jobs: [job('clip-host-mac', 'cancelled', mine)], attempt: 2 }, 2)).toMatch(
+      'cancelled',
+    );
+    expect(await left({ jobs: [job('clip-host-mac', 'cancelled', { steps: [{}] })] })).toMatch(
+      'cancelled',
+    );
     expect(await left({ jobs: [job('clip-host-mac', 'cancelled', { note: '' })] })).toMatch(
       'cancelled',
     );
@@ -269,13 +349,22 @@ describe('the check of our Mac by hand', () => {
   });
 });
 
-test('the workflows ask for our Mac on the same tries', () => {
-  const read = (name: string) =>
-    readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
-  const lists = [...read('ci').matchAll(/fromJSON\('(\[[^']*\])'\), github\.run_attempt/g)];
-  const tries = Array.from({ length: LAST_TRY + 5 }, (_, at) => at + 1);
-  expect(lists).toHaveLength(2);
-  for (const [, list] of lists)
-    expect(JSON.parse(list!)).toEqual(tries.filter(asksOurs).map(String));
-  expect(read('mac-retry')).toContain(`run_attempt < ${LAST_TRY}\n`);
+test('the workflows ask for our Mac on the tries that are watched, and no others', () => {
+  const read = (path: string) =>
+    readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  const tries = Array.from({ length: LAST_TRY + 5 }, (_, at) => at + 1).filter(asksOurs);
+  const asked = [...read('.github/workflows/ci.yml').matchAll(/runs-on: >- \$\{\{ (.*?) \}\}/g)];
+  const ask =
+    "github.event_name == 'push' && github.triggering_actor == 'github-actions[bot]' && " +
+    `contains(fromJSON('[${tries.map((each) => `"${each}"`).join(', ')}]'), github.run_attempt) && ` +
+    "format('wikistow-mac-{0}', github.run_id) || ";
+  expect(asked.map(([, expression]) => expression)).toEqual([
+    `${ask}'macos-15'`,
+    `matrix.arch == 'arm64' && ${ask}matrix.runner`,
+  ]);
+  expect(ourLabel(ID)).toBe(`wikistow-mac-${ID}`);
+  expect(read('scripts/mac-runner/mac-runner.sh')).toContain(
+    'LABEL=${MAC_RUNNER_LABEL:-wikistow-mac}',
+  );
+  expect(read('.github/workflows/mac-retry.yml')).toContain(`run_attempt < ${LAST_TRY} runs-on`);
 });

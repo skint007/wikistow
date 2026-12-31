@@ -42,7 +42,8 @@ function taken(
     [`${at}/actions/runs/${ID}`]: run,
     [`${at}/git/ref/heads/main`]: { object: { sha: MAIN } },
   };
-  if (compare) answers[`${at}/compare/${SHA}...${MAIN}?per_page=1`] = { status: compare };
+  if (compare)
+    answers[`${at}/compare/${String(run['head_sha'])}...${MAIN}?per_page=1`] = { status: compare };
   if (tag) answers[`${at}/commits/refs/tags/${String(run['head_branch'])}`] = { sha: tag };
   const { stdout, stderr, error } = spawnSync(
     'bash',

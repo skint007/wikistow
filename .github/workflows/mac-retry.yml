@@ -1,8 +1,8 @@
 # Tries the Mac jobs of main and of releases again when GitHub had no Mac for
 # them: it gives up on a job after about 15 minutes, with nothing run. Every
 # second try asks for our own Mac, and goes back to GitHub's if ours takes
-# none (docs/testing.md#mac-jobs). A job that ran and failed is left. Pull
-# requests have no Mac jobs.
+# none (docs/testing.md#mac-jobs). A job that ran and failed on GitHub's is
+# left. Pull requests have no Mac jobs.
 name: Mac retry
 
 on:
