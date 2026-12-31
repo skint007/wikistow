@@ -1033,6 +1033,16 @@ export function whileKeptBy(accountId: string, work: () => Promise<void>): Promi
 }
 
 /**
+ * Whether what's kept is someone else's than `accountId`'s, as once they
+ * signed in in another tab: the unlock the browser remembers is then theirs.
+ * Not where nothing is kept, or whose it is can't be read.
+ */
+export async function keptByAnother(accountId: string): Promise<boolean> {
+  const id = await keptAccountId().catch(() => null);
+  return id !== null && id !== accountId;
+}
+
+/**
  * At sign-out (ADR 0009, decision 10): tell the browser's other tabs, which
  * lock and stop keeping, then delete everything kept. The desktop app's main
  * process deletes its folders as it signs out; this clears what it held in

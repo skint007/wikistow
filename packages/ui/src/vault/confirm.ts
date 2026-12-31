@@ -2,7 +2,7 @@ import { confirmSession, CryptoError, type ClientContext } from '@wikistow/clien
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PROBE_MS, useConnection } from '../data/connection';
-import { whileKeptBy } from '../data/kept-store';
+import { keptByAnother, whileKeptBy } from '../data/kept-store';
 import { checkKeptKeys } from './open';
 import { PLAIN, useVault, vaultStore } from './store';
 
@@ -22,22 +22,33 @@ let confirmed = 0;
  * that fails against the mark, which the next online unlock then reports.
  * With no answer again, it waits for the next one; any other failure, or
  * a lock an edit that can't be saved keeps off, is tried again shortly.
+ *
+ * Whatever it comes to, or fails with, is for the session it checked alone:
+ * once that one is over, as after someone else signed in in another tab,
+ * nothing locks and nothing is forgotten, as the vault open now, and the
+ * unlock this browser remembers, may be the next person's (#1885).
  */
 export function useConfirmSession() {
   const vault = useVault();
   const { online } = useConnection();
   const ctx = vault.status === 'unlocked' ? vault.ctx : null;
+  const accountId = vault.status === 'unlocked' ? vault.vault.accountId : null;
   const queryClient = useQueryClient();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!ctx?.unconfirmed || !online || confirming.has(ctx)) return;
+    if (!ctx?.unconfirmed || accountId === null || !online || confirming.has(ctx)) return;
     confirming.add(ctx);
+    const current = () => {
+      const now = vaultStore.get();
+      return now.status === 'unlocked' && now.ctx === ctx;
+    };
     let retry: ReturnType<typeof setTimeout> | undefined;
     // Of what others wrote, it showed no titles till now (#1560).
     const { byOwnOnly } = ctx.trust;
     // Someone else may sign in in another tab before the server answers (#1846).
     void confirmSession(ctx, { whileKeptBy })
       .then(async (outcome) => {
+        if (!current()) return;
         if (outcome === 'confirmed' && byOwnOnly)
           for (const kind of ['tree', 'trash'])
             void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
@@ -49,24 +60,30 @@ export function useConfirmSession() {
           const check =
             outcome === 'passphrase-changed' ? await checkKeptKeys().catch(() => null) : null;
           const replaced = check !== null && check.kind !== 'same';
+          // A tab the browser suspended may not have heard yet who signed in since.
+          const another = await keptByAnother(accountId);
           await vaultStore.requestLock(() => false, {
-            forget: outcome !== 'update-app' && !replaced,
+            forget: outcome !== 'update-app' && !replaced && !another,
+            // Nor once it is over since, as while what is typed was being saved.
+            goOn: async () => current(),
           });
         }
       })
-      .catch((error: unknown) => {
-        if (error instanceof CryptoError) vaultStore.lock();
+      .catch(async (error: unknown) => {
+        if (!(error instanceof CryptoError)) return;
+        const another = await keptByAnother(accountId);
+        if (current()) vaultStore.lock({ forget: !another });
       })
       .finally(() => {
         confirming.delete(ctx);
         confirmed += 1;
         for (const listener of listeners) listener();
-        if (ctx.unconfirmed && vaultStore.get().status === 'unlocked') {
+        if (ctx.unconfirmed && current()) {
           retry = setTimeout(() => setAttempt((count) => count + 1), PROBE_MS);
         }
       });
     return () => clearTimeout(retry);
-  }, [ctx, online, attempt, queryClient]);
+  }, [ctx, accountId, online, attempt, queryClient]);
 }
 
 /**
