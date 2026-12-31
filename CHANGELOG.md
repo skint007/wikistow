@@ -25,7 +25,8 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 - Added: several accounts in the desktop app, with **Add an account** in the account menu. (#1883)
 - In the desktop app, signing in to another account no longer deletes the pages and unsent changes kept for the first. (#1883)
-- The web clipper says which account a clip goes to when the desktop app has several. (#1883)
+- In the desktop app, signing out also deletes that account's settings on this computer. (#1883)
+- From version 0.1.5, the web clipper says which account a clip goes to when the desktop app has several. (#1883)
 
 ##### Offline changes and drafts
 
