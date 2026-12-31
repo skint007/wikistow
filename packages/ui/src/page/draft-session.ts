@@ -425,6 +425,8 @@ export class DraftSession {
   // another window's (`#sharedPicks`). The others came with a change waiting
   // here, and another window's later choice replaces them.
   readonly #ownPicks = new Set<string>();
+  // Those a save has sent since they were picked: only these may another window have had.
+  readonly #sentPicks = new Set<string>();
   // The picks kept beside the text this view's grew from, whose table lacks
   // them: with them in it, that text's table tells what others chose since.
   // None once that text is a draft the server has, which worked them in.
@@ -725,6 +727,7 @@ export class DraftSession {
     if (!this.linkTargets()?.has(pageId)) return false;
     this.#picks.set(key, pageId);
     this.#ownPicks.add(key);
+    this.#sentPicks.delete(key);
     this.#participant?.change({
       entries: [{ root: 'links', key, value: JSON.stringify(pageId) }],
     });
@@ -773,14 +776,14 @@ export class DraftSession {
   }
 
   /**
-   * Both texts of a merge between two windows grew from `base`: a pick made
-   * here that it holds already is one the other window had, so what that
-   * chose since is newer (#1858).
+   * Both texts of a merge between two windows grew from `base`: a pick saved
+   * from here that it holds already is one the other window had, so what
+   * that chose since is newer (#1858). One not saved yet is the latest.
    */
   #sharedPicks(base: PagePayload) {
     const held = linkTableOf(base);
     for (const [key, pageId] of this.#picks) {
-      if (held.get(key) === pageId) this.#ownPicks.delete(key);
+      if (this.#sentPicks.has(key) && held.get(key) === pageId) this.#ownPicks.delete(key);
     }
   }
 
@@ -858,6 +861,8 @@ export class DraftSession {
         this.#putBack = null;
       }
       this.#known.add(revisionId);
+      for (const [key, pageId] of sent)
+        if (this.#picks.get(key) === pageId) this.#sentPicks.add(key);
       this.#windowBase = null;
       // A save into this device's queue keeps its base, and one sent from
       // there may have landed meanwhile (`landed`): that one stays the base.
@@ -1544,7 +1549,7 @@ export class DraftSession {
    * put back to the base's. A link another draft chose a page for since the
    * base keeps that page, as the merge's table has it, over a pick here that
    * no save took in (#1296). Between two windows, a pick made in this one
-   * stays, and one the base held already, or a waiting change came with,
+   * stays, and one saved that the base holds, or a waiting change came with,
    * gives way (#1765, #1858). If someone saved again meanwhile, it stops at
    * the conflict as usual, with theirs as read the base: so too, saving
    * nothing, where another window's change landed since with more than the
