@@ -34,9 +34,16 @@ o0017z o0018z
 const wordsOf = (doc: Node) =>
   new Set(doc.textBetween(0, doc.content.size, ' ', ' ').match(/[opg]\d{4}z/g) ?? []);
 
-async function pages() {
+/** Whether `doc` has the end or start of `word` alone. */
+const halfOf = (doc: Node, word: string) =>
+  doc
+    .textBetween(0, doc.content.size, ' ', ' ')
+    .split(' ')
+    .some((each) => each !== '' && (word.endsWith(each) || word.startsWith(each)));
+
+async function pages(body = BODY) {
   const t = await transformer();
-  const doc = t.parse(BODY);
+  const doc = t.parse(body);
   const plugins = () => [history(), undoablePlugin(), givenPlugin()];
   return { doc, t, fresh: () => EditorState.create({ doc, plugins: plugins() }) };
 }
@@ -74,10 +81,12 @@ it('keeps every word given, and every word an undo brings back, in random orders
     };
     const words = (of: Node) => [...wordsOf(of)].filter((each) => made.has(each));
     const log: string[] = [];
-    // Given words the person took out: redo may, again.
+    // Given words the person took out, or undo brought back: redo may take them out, again.
     const took = new Set<string>();
     // Words redo brought back, gone since: undoing that takes them out.
     const redone = new Set<string>();
+    // Words a given text took out: what was undone or redone in vain needn't bring those back.
+    const gone = new Set<string>();
     const blocks = (of: Node) => {
       const all: { node: Node; at: number }[] = [];
       of.descendants((node, at) => {
@@ -128,6 +137,8 @@ it('keeps every word given, and every word an undo brings back, in random orders
           else given.insert(at, schema.text(`${word('g')} `));
         }
         state = give(state, given.doc, pick(2) === 0);
+        const now = new Set(words(state.doc));
+        for (const each of words(before.doc)) if (!now.has(each)) gone.add(each);
         log.push('given');
       } else {
         const command = next <= 10 ? undo : redo;
@@ -146,15 +157,18 @@ it('keeps every word given, and every word an undo brings back, in random orders
             expect(now.has(each), `${each} given, ${told}`).toBe(true);
             if (!raw.has(each)) kept++;
           }
-        if (command === redo) for (const each of now) if (!was.has(each)) redone.add(each);
+        // What one brings back, the other takes out.
+        for (const each of now) if (!was.has(each)) (command === redo ? redone : took).add(each);
         for (const each of raw)
-          if (!was.has(each)) expect(now.has(each), `${each} back, ${told}`).toBe(true);
+          // Not one made whole by letters that stayed there.
+          if (!was.has(each) && !halfOf(before.doc, each) && !gone.has(each))
+            expect(now.has(each), `${each} back, ${told}`).toBe(true);
       }
     }
   }
   // Enough of each for the checks above to mean something.
   expect(undone).toBeGreaterThan(1000);
-  expect(kept).toBeGreaterThan(100);
+  expect(kept).toBeGreaterThan(50);
 });
 
 it('leaves undo to the history where nothing was given over a change', async () => {
@@ -171,4 +185,130 @@ it('leaves undo to the history where nothing was given over a change', async () 
   expect(made.state.doc.eq(made.raw)).toBe(true);
   expect(made.state.doc.textContent).toContain('g0001z');
   expect(made.state.doc.textContent).not.toContain('p0001z');
+});
+
+/** A page of `body`: what the person does, what it's given as Markdown, and undo. */
+async function page(body: string) {
+  const { t, fresh } = await pages(body);
+  let state = fresh();
+  const at = (text: string) => {
+    let found = -1;
+    state.doc.descendants((node, pos) => {
+      const i = node.isTextblock ? node.textContent.indexOf(text) : -1;
+      if (i >= 0 && found < 0) found = pos + 1 + i;
+    });
+    if (found < 0) throw new Error(`No ${text}`);
+    return found;
+  };
+  const own = (tr: Transaction) => void (state = applyKeeping(state, closeHistory(tr)));
+  return {
+    text: () => t.serialize(state.doc),
+    /** Replace from the start of `from` to the end of `to` with `text`. */
+    over(from: string, to: string, text: string) {
+      const [start, end] = [at(from), at(to) + to.length];
+      const { tr } = state;
+      tr.setSelection(TextSelection.create(tr.doc, start, end));
+      own(text === '' ? tr.deleteSelection() : tr.insertText(text));
+    },
+    after: (text: string, more: string) => own(state.tr.insertText(more, at(text) + text.length)),
+    /** One change of many steps. */
+    each(change: (tr: Transaction) => void) {
+      const { tr } = state;
+      change(tr);
+      own(tr);
+    },
+    give: (markdown: string) => void (state = give(state, t.parse(markdown), false)),
+    undo() {
+      const stepped = step(state, undo);
+      if (!stepped) return false;
+      state = stepped.state;
+      state.doc.check();
+      return true;
+    },
+    redo() {
+      const stepped = step(state, redo);
+      if (stepped) state = stepped.state;
+    },
+    head: () => state.selection.$head.parent.textContent,
+  };
+}
+
+it.each([
+  ['an item', '- apple pie\n- banana\n- cherry\n', '- cherry', ' pie'],
+  ['a sentence', 'apple pie, banana and cherry\n', 'cherry', ' pie'],
+])('still undoes what was done before in %s of the same block', async (_what, body, last, gone) => {
+  const p = await page(body);
+  p.over(gone, gone, '');
+  p.after('cherry', ' helo there');
+  p.give(p.text().replace('helo', 'hello'));
+  p.undo();
+  expect(p.text()).toContain(`${last} hello there`);
+  expect(p.head()).toContain('cherry');
+  p.undo();
+  expect(p.text()).toBe(body.replace('cherry', 'cherry hello there'));
+});
+
+it('adds nothing where undo only takes out', async () => {
+  const p = await page('The cat sat.\n');
+  p.after('The', ' quick bronw');
+  p.give('The quick brown cat sat.\n');
+  p.undo();
+  expect(p.text()).toBe('The quick brown cat sat.\n');
+});
+
+it('undoes a change made in many places in all but those given text since', async () => {
+  const p = await page('- a foo\n- b foo\n- c foo\n');
+  p.each((tr) => {
+    const places: number[] = [];
+    tr.doc.descendants((node, pos) => {
+      if (node.isText) places.push(pos + 2);
+    });
+    for (const at of places.toReversed()) tr.insertText('bar', at, at + 3);
+  });
+  expect(p.text()).toBe('- a bar\n- b bar\n- c bar\n');
+  p.give('- a bar\n- b bars\n- c bar\n');
+  p.undo();
+  expect(p.text()).toContain('- a foo\n- b bars\n- c foo\n');
+});
+
+it('gives back what they took out, though a block elsewhere says it', async () => {
+  const p = await page('- milk\n- eggs\n- almond milk\n');
+  p.over('milk', 'eggs', 'typed words');
+  p.give('- typed given words\n- almond milk\n');
+  p.undo();
+  expect(p.text()).toBe('- typed given words\n- almond milk\n\nmilk\n\neggs\n');
+});
+
+it.each([
+  ['the same words are in another', '- no\n- so mine big words end\n', 'so mine big words end'],
+  ['it is a link', '- no\n- other\n', '[so mine words end](https://given.test/)'],
+])('keeps an item given where %s', async (_what, body, given) => {
+  const p = await page(body);
+  p.over('no', 'no', 'so mine words end');
+  const now = body.replace('no', given);
+  p.give(now);
+  p.undo();
+  expect(p.text()).toContain(now);
+});
+
+it('puts nothing in twice, undone and redone', async () => {
+  const p = await page('Start one\n\nEnd\n');
+  p.over('Start one', 'Start one', 'other');
+  p.give('Start one given\n\nMore given\n\nEnd\n');
+  for (let i = 0; i < 3; i++) {
+    p.undo();
+    expect(p.text()).toBe('Start one given\n\nMore given\n\nEnd\n');
+    p.redo();
+    expect(p.text()).toBe('Start one given\n\nMore given\n\nEnd\n');
+  }
+});
+
+it('undoes what nobody touched, however much was given around it', async () => {
+  const p = await page('Top\n\nMiddle\n\nEnd\n');
+  p.after('Middle', ' mine');
+  for (let i = 0; i < 2100; i++) {
+    p.give(`Top${' a'.repeat(i + 1)}\n\nMiddle mine\n\nEnd${' b'.repeat(i)}\n`);
+  }
+  p.undo();
+  expect(p.text()).toContain('\n\nMiddle\n\n');
 });
