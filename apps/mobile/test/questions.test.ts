@@ -26,6 +26,20 @@ describe('a question something waits for', () => {
     expect(questionNow()).toBeNull();
   });
 
+  it('goes, answered no, with the screen that asked', async () => {
+    const screen = new AbortController();
+    const left = ask(about('Left'), screen.signal);
+    const other = ask(about('Other'));
+    screen.abort();
+    expect(await left).toBe(false);
+    expect(questionNow()?.title).toBe('Other');
+    questionNow()?.answer(true);
+    expect(await other).toBe(true);
+    // Asked once it had gone: nobody could say what of.
+    expect(await ask(about('Late'), screen.signal)).toBe(false);
+    expect(questionNow()).toBeNull();
+  });
+
   it('waits its turn behind another, which keeps its own answer', async () => {
     const shown: (string | undefined)[] = [];
     const stop = onQuestions(() => shown.push(questionNow()?.title));

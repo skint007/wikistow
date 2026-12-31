@@ -471,8 +471,9 @@ export default function App() {
                 />
               </View>
             )}
-            {saying && <SaidScreen saying={saying} words={words} />}
-            {asking && <QuestionScreen question={asking} />}
+            {/* One at a time, so Back answers the one that shows. */}
+            {saying && !asking && <SaidScreen saying={saying} words={words} />}
+            {asking && <QuestionScreen key={asking.id} question={asking} />}
             {/* Over everything: what couldn't be saved, until copied or discarded. */}
             <RecoveryScreen words={words} />
             <StatusBar style={colors.scheme === 'dark' ? 'light' : 'dark'} />

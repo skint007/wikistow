@@ -1,18 +1,27 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BackHandler, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Question } from '../questions';
 import { space, themed } from '../theme';
 import { Button } from './parts';
 
+/** How long a question's buttons wait, so a tap meant for the one before can't answer it. */
+const SETTLE_MS = 500;
+
 /**
  * A question something waits for the answer to (`ask`), over what it is
  * about. Part of the app's own screen, not a `Modal`, which iOS can't show
- * over another one open. Back says no.
+ * over another one open: a sheet opened meanwhile covers it until it is
+ * closed. Back says no. Drawn afresh for each question, by its `id`.
  */
 export function QuestionScreen({ question }: { question: Question }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(true), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   useEffect(() => {
     // A field under it lets go of the keyboard, which would cover the buttons.
     Keyboard.dismiss();
@@ -39,10 +48,16 @@ export function QuestionScreen({ question }: { question: Question }) {
         <Button
           testID="question-keep"
           quiet
+          disabled={!settled}
           label={question.keep}
           onPress={() => question.answer(false)}
         />
-        <Button testID="question-go" label={question.go} onPress={() => question.answer(true)} />
+        <Button
+          testID="question-go"
+          disabled={!settled}
+          label={question.go}
+          onPress={() => question.answer(true)}
+        />
       </View>
     </View>
   );

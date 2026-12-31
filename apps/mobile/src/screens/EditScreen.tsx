@@ -42,7 +42,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
 import { editorPageFor } from '../editor-page';
-import { askToDrop } from './ask-to-drop';
+import { useAskToDrop } from './ask-to-drop';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
 import { coverMark, picks } from '../held-picks';
@@ -1118,6 +1118,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const guarding = prepared?.kind === 'draft' && !free;
   // One at a time: Back pressed again while it saves or asks asks nothing more.
   const leavingNow = useRef(false);
+  const askToDrop = useAskToDrop();
   usePreventRemove(guarding, ({ data }) => {
     if (withdrawn || leavingNow.current) return;
     leavingNow.current = true;
