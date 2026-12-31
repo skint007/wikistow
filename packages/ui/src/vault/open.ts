@@ -175,7 +175,7 @@ export async function unlockWith(
 /** The wrapper this device keeps now, or null: read before the server is asked (`keepWrapper`, #1886). */
 export async function keptWrapper() {
   const content = await keptContent();
-  return content ? keptUnlock(content).vault() : null;
+  return content ? keptUnlock(content).vaultBefore() : null;
 }
 
 /**

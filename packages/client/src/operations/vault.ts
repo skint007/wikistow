@@ -137,7 +137,7 @@ export async function vaultWrapper(
   kept: KeptStore | null,
   { keep = true }: { keep?: boolean } = {},
 ): Promise<Served & { keptAt: string | null }> {
-  const before = kept && (await keptUnlock(kept).vault());
+  const before = kept && (await keptUnlock(kept).vaultBefore());
   try {
     const served: Served = { ...(await api.call(vaultRoutes.getVault)), before };
     if (kept && keep) await keepWrapper(kept, served);
@@ -209,8 +209,8 @@ export async function changeVaultPassphrase({
   vault: UnlockedVault;
   passphrase: string;
   kdf?: KdfParams;
-  keptNow?: () => Promise<KeptVault | null>;
-}): Promise<{ wrapper: VaultWrapper; version: number; before?: KeptVault | null }> {
+  keptNow?: () => Promise<KeptVault | null | undefined>;
+}): Promise<{ wrapper: VaultWrapper; version: number; before?: KeptVault | null | undefined }> {
   // The vault key as it is now, before anything waits: a lock meanwhile
   // zeroes the open vault's, and a wrap of zeroes would replace the
   // passphrase with one that opens nothing. A worker reads its input only
@@ -240,7 +240,7 @@ export async function changeVaultPassphrase({
         if (!landed) throw error;
         return landed;
       });
-    return { wrapper: next, version: replaced.version, ...(before !== undefined && { before }) };
+    return { wrapper: next, version: replaced.version, before };
   } finally {
     vaultKey.fill(0);
   }

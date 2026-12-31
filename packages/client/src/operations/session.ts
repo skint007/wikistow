@@ -364,7 +364,7 @@ export async function confirmSession(
   const store = keep ? ctx.keptContent?.store : undefined;
   // What is kept as the server is asked, so a slow answer never goes over a
   // wrapper kept since, as after a passphrase change in another tab (#1886).
-  const keptBefore = store && (await keptUnlock(store).vault());
+  const keptBefore = store && (await keptUnlock(store).vaultBefore());
   const served = await ctx.api.call(vaultRoutes.getVault);
   if (!unlocks(served.wrapper)) return 'update-app';
   // A passphrase changed elsewhere keeps the keyring as it was: its new

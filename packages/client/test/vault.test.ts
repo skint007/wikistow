@@ -453,6 +453,17 @@ describe('the wrapper kept to unlock offline, with a slow answer (#1886)', () =>
     expect(await opensWith()).toEqual(['the third']);
   });
 
+  it('is a restored server’s, though the one kept couldn’t be read as it was asked', async () => {
+    const { store, ask, opensWith } = await device(second, first);
+    const read = store.unlock.read.bind(store.unlock);
+    store.unlock.read = async () => {
+      store.unlock.read = read;
+      throw new Error('I/O error');
+    };
+    await ask();
+    expect(await opensWith()).toEqual(['the first']);
+  });
+
   it('is the newer one served, whatever was kept meanwhile', async () => {
     const { store, ask, opensWith } = await device(null, second);
     await ask(() => keepWrapper(store, first));

@@ -46,7 +46,7 @@ const pages = vi.hoisted(() => ({
   /** The vault keys a new passphrase was asked for. */
   rewrapped: [] as Uint8Array[],
   /** A wrapper kept for unlocking offline. */
-  keep: vi.fn(async () => {}),
+  keep: vi.fn(async (_store: unknown, _served: { before?: unknown }) => {}),
   /** Before an unlock's session starts, as while the server answers. */
   beforeSession: async () => {},
   /** The wrapper an unlock opens: by default the one kept, as offline. */
@@ -123,10 +123,14 @@ vi.mock('@wikistow/client', async (original) => {
     },
     spaceOperations: { ...client.spaceOperations, createSpace: async () => {} },
     openVault: async () => vault(),
-    changeVaultPassphrase: async (given: { vault: UnlockedVault }) => {
+    changeVaultPassphrase: async (given: {
+      vault: UnlockedVault;
+      keptNow?: () => Promise<unknown>;
+    }) => {
+      const before = await given.keptNow?.();
       await pages.beforeRewrap();
       pages.rewrapped.push(given.vault.vaultKey.slice());
-      return {};
+      return { before };
     },
   };
 });
@@ -491,6 +495,8 @@ it.each([false, true])(
     await submit(container);
     await expect.poll(() => container.textContent).toContain('Your passphrase is changed');
     expect(pages.keep).toHaveBeenCalledTimes(elsewhere ? 0 : 1);
+    // With what was kept as it was sent, nothing here, so a later change is never undone (#1886).
+    if (!elsewhere) expect(pages.keep.mock.calls[0]![1].before).toBeNull();
   },
 );
 
@@ -533,6 +539,7 @@ it.each(['never', 'before the anchor', 'before the wrapper'])(
     await submit(container);
     await expect.poll(() => container.textContent).toContain('Your keys are replaced');
     expect(pages.keep).toHaveBeenCalledTimes(when === 'never' ? 1 : 0);
+    if (when === 'never') expect(pages.keep.mock.calls[0]![1].before).toBeNull();
     expect(anchor).toBe(when === 'before the anchor' ? null : pages.keys[0]!.identity.public.id);
   },
 );
@@ -864,6 +871,16 @@ it.each([
     expect(pages.keep).not.toHaveBeenCalled();
   },
 );
+
+it('keeps the wrapper recovery made with what was kept as it was sent (#1886)', async () => {
+  const { container } = await mount(Recover.options.component as ComponentType);
+  await submit(container);
+  await expect.poll(() => container.querySelector('#recovery-key')).toBeNull();
+  await submit(container);
+  await expect.poll(() => vaultStore.get().status).toBe('unlocked');
+  expect(pages.keep).toHaveBeenCalledOnce();
+  expect(pages.keep.mock.calls[0]![1].before).toBeNull();
+});
 
 it('keeps the wrapper setup registered for unlocking offline', async () => {
   const { container } = await mount(Setup.options.component as ComponentType);
