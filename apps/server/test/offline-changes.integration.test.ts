@@ -42,6 +42,7 @@ import {
   type ClientContext,
   type QueuedPage,
 } from '@wikistow/client';
+import * as reading from '@wikistow/client/reading-changes';
 import { FAST_KDF } from '@wikistow/client/testing';
 import {
   contactsRoutes,
@@ -6587,51 +6588,98 @@ describe('moves and publishes made offline', () => {
     });
   });
 
-  // A tick's own request, given up as the phone's app is left with a lock to follow (#1910).
-  it.each([
-    ['save', true],
-    ['save', false],
-    ['publish', true],
-    ['publish', false],
-  ] as const)(
-    'publish what was ticked once where the answer to its %s was lost, landed: %s (#1910)',
-    async (what, lands) => {
-      const { ctx, queue, page, based, losing, payload } = await device();
-      await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('- [ ] milk') });
-      await pages.publishPage(ctx, page);
-      const { heads } = await pages.loadPage(ctx, page.pageId);
-      const { publishedHead, draftHead } = heads;
-      if (!publishedHead || !draftHead) throw new Error('Not published');
-      const change = { ticked: 1, unticked: 0, properties: [] };
-      const order = { page, title: 'Plan', publishedOn: publishedHead, change };
-      const revisionId = newId(RevisionId);
-      const ticked = { page, basedOn: draftHead, payload: payload('- [x] milk') };
-      if (what === 'save') {
-        const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
-        if (lands) {
-          await expect(pages.saveDraft(losing(path), { ...ticked, revisionId })).rejects.toThrow();
-        }
-        await queue.saveTicked(
-          { ...ticked, region: null, seen: null, revisionId },
-          { ...order, draftHead },
-        );
-      } else {
-        const saved = (await pages.saveDraft(ctx, ticked)).revisionId;
-        const path = pageRoutes.publish.path.replace(':pageId', page.pageId);
-        const expected = { draftHead: saved, publishedHead };
-        if (lands) {
-          await expect(
-            pages.publishPage(losing(path), page, { expected, change, revisionId }),
-          ).rejects.toThrow();
-        }
-        await queue.publish({ ...order, draftHead: saved, revisionId });
-      }
-      expect(await queue.send(ctx)).toBe('sent');
-      // Nothing asked, and one publication more, not two.
-      expect(await queue.entries()).toEqual([]);
-      expect(await published(ctx, page)).toEqual({ markdown: '- [x] milk', count: 2 });
-    },
-  );
+  // Ticks whose save or publish landed with its answer lost, as when the
+  // phone gives the server up on leaving with a lock to follow, and more
+  // ticked before the page showed it (#1910).
+  const ticking = async () => {
+    const it = await device();
+    const { ctx, queue, page, based, losing, payload } = it;
+    await pages.saveDraft(ctx, {
+      page,
+      basedOn: based,
+      payload: payload('- [ ] milk\n- [ ] bread'),
+    });
+    await pages.publishPage(ctx, page);
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    const { publishedHead, draftHead } = heads;
+    if (!publishedHead || !draftHead) throw new Error('Not published');
+    const order = {
+      page,
+      title: 'Plan',
+      publishedOn: publishedHead,
+      change: { ticked: 1, unticked: 0, properties: [] },
+    };
+    const revisionId = newId(RevisionId);
+    const ticked = { page, basedOn: draftHead, payload: payload('- [x] milk\n- [ ] bread') };
+    const saveLost = async () => {
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      await expect(pages.saveDraft(losing(path), { ...ticked, revisionId })).rejects.toThrow();
+      const saved = await queue.saveTicked(
+        { ...ticked, region: null, seen: null, revisionId },
+        { ...order, draftHead },
+      );
+      reading.ownSaves(page.pageId).set(null, saved);
+    };
+    const publishLost = async () => {
+      const saved = (await pages.saveDraft(ctx, ticked)).revisionId;
+      const path = pageRoutes.publish.path.replace(':pageId', page.pageId);
+      const expected = { draftHead: saved, publishedHead };
+      await expect(
+        pages.publishPage(losing(path), page, { expected, change: order.change, revisionId }),
+      ).rejects.toThrow();
+      await queue.publish({ ...order, draftHead: saved, revisionId });
+    };
+    // Made on the page as it was shown before any of it, and saved offline.
+    const more = (line: string, offset: number, checked = true) =>
+      reading.ticksOnDevice(
+        {
+          page,
+          title: () => 'Plan',
+          queue,
+          online: () => false,
+          heads: () => ({ draftHead, publishedHead, draftChanges: false }),
+          openDraft: (at) => pages.openRevisionOf(ctx, page, 'draft', at),
+          queueChanged: async () => {},
+          words: {
+            ...reading.ENGLISH,
+            elsewhere: () => 'elsewhere',
+            waiting: () => 'waiting',
+            noPublication: () => 'none',
+          },
+        },
+        [{ kind: 'task', offset, line, checked }],
+        [{ version: null, publishedOn: publishedHead }],
+      );
+    return { ...it, saveLost, publishLost, more };
+  };
+
+  it('publish more ticks on top of ones whose save landed with its answer lost, asking nothing (#1910)', async () => {
+    const { ctx, queue, page, saveLost, more } = await ticking();
+    await saveLost();
+    expect(await more('bread', 11)).toEqual({ outcome: 'on-device', dropped: [] });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toEqual({ markdown: '- [x] milk\n- [x] bread', count: 2 });
+  });
+
+  it('publish a tick taken back after its save landed with its answer lost (#1910)', async () => {
+    const { ctx, queue, page, saveLost, more } = await ticking();
+    await saveLost();
+    expect((await more('milk', 0, false))?.outcome).toBe('on-device');
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: '- [ ] milk\n- [ ] bread' });
+  });
+
+  it('take ticks as published once where the publish landed with its answer lost, and keep more in the draft (#1910)', async () => {
+    const { ctx, queue, page, draft, publishLost, more } = await ticking();
+    await publishLost();
+    expect(await more('bread', 11)).toEqual({ outcome: 'in-draft', dropped: [] });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toEqual({ markdown: '- [x] milk\n- [ ] bread', count: 2 });
+    expect((await draft()).markdown).toBe('- [x] milk\n- [x] bread');
+  });
 
   it('move a save onto a change that just landed only where the caller saw it (#1235)', async () => {
     for (const saw of [true, false]) {

@@ -83,6 +83,8 @@ export class AutoLock {
   #owed = false;
   /** Back in front while a lock was still settling: one more try once it ends. */
   #again = false;
+  /** The app is in the background, left with the lock on leaving on. */
+  #left = false;
   /** Ends the wait set as the app was left (`#limit`). */
   #unlimit: () => void = () => {};
   readonly #tools: AutoLockTools;
@@ -115,12 +117,14 @@ export class AutoLock {
     if (state === 'background') {
       if (this.#choice.background) {
         this.#owed = true;
+        this.#left = true;
         this.#limit();
         void this.#attempt();
       }
       return;
     }
     if (state !== 'active') return;
+    this.#left = false;
     this.#unlimit();
     if (this.#locking) this.#again = this.#owed || this.#due();
     else if (this.#owed || this.#due()) void this.#attempt();
@@ -186,7 +190,11 @@ export class AutoLock {
       this.#owed = false;
       return;
     }
-    if (again) return this.#attempt();
+    if (again) {
+      // Left again meanwhile: this try is limited too.
+      if (this.#left) this.#limit();
+      return this.#attempt();
+    }
     // Kept open: the delay starts again, as on the web.
     this.#lastActive = this.#tools.now();
     this.#schedule();

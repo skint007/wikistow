@@ -276,6 +276,35 @@ describe('the limit on a lock as the app is left (#1910)', () => {
     expect(c.given).toEqual([]);
   });
 
+  // The first try's save is refused while the app is away again.
+  it('limits the try after one that failed as the app was left a second time', async () => {
+    let now = 0;
+    const set: (() => void)[] = [];
+    const tries: ((locked: boolean) => void)[] = [];
+    const auto = new AutoLock({
+      now: () => now,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      lock: () => new Promise<boolean>((resolve) => tries.push(resolve)),
+      away: {
+        timer: (run) => {
+          set.push(run);
+          return () => void set.splice(set.indexOf(run), 1);
+        },
+        giveUp: () => {},
+      },
+    });
+    auto.choose(ON);
+    auto.appState('background');
+    now += 1_000;
+    auto.appState('active');
+    auto.appState('background');
+    tries[0]!(false);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(tries).toHaveLength(2);
+    expect(set).toHaveLength(1);
+  });
+
   it('gives nothing up with the setting off, or once stopped', async () => {
     const off = leaving();
     off.auto.choose({ idle: 5, background: false });

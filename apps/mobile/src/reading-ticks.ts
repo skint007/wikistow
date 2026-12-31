@@ -208,8 +208,10 @@ export function flushOf(steps: FlushSteps) {
   // The page's heads and the changes' own text, as this flush read them.
   let found: Awaited<ReturnType<FlushOperations['heads']>> | null = null;
   // Keeps on the phone what is left of the flush, given no answer from here
-  // on: what was sent last, under its ID, and what would follow it.
-  let keep: ((queue: Queue) => Promise<Flushed['outcome']>) | null = null;
+  // on: its save under the ID it was sent with, landed or not, and its
+  // publish to follow, so ticks made since go on top; or, once that was sent
+  // too, the publish alone, under its own.
+  let keep: ((queue: Queue) => Promise<void>) | null = null;
   const operations: FlushOperations = {
     heads: async () => {
       keep = null;
@@ -232,30 +234,33 @@ export function flushOf(steps: FlushSteps) {
       wrote = true;
       const payload = { ...draft.payload, markdown };
       const revisionId = library.editing.newRevisionId();
-      // Published after only where the draft had no changes of its own (`flushChanges`).
+      // Published after only where the draft had no changes of its own
+      // (`flushChanges`): nothing is kept of one that had, which someone
+      // changed since the page was shown.
       const publishedOn = found?.draftChanges ? null : (found?.publishedHead as RevisionId | null);
-      const publish = publishedOn && {
-        page,
-        title: steps.title(),
-        publishedOn,
-        change: reading.summarizeChange(draft.payload.markdown, markdown),
-      };
-      keep = async (queue) => {
-        const saved = await queue.saveTicked(
-          {
-            page,
-            basedOn: basedOn as RevisionId,
-            region: draft.region,
-            payload,
-            seen: null,
-            revisionId,
-          },
-          publish ? { ...publish, draftHead: basedOn as RevisionId } : null,
-        );
-        // Ticks made before the page shows it go on top of it.
-        reading.ownSaves(page.pageId).set(null, saved);
-        return publish ? 'on-device' : 'in-draft';
-      };
+      keep = publishedOn
+        ? async (queue) => {
+            const saved = await queue.saveTicked(
+              {
+                page,
+                basedOn: basedOn as RevisionId,
+                region: draft.region,
+                payload,
+                seen: null,
+                revisionId,
+              },
+              {
+                page,
+                title: steps.title(),
+                draftHead: basedOn as RevisionId,
+                publishedOn,
+                change: reading.summarizeChange(draft.payload.markdown, markdown),
+              },
+            );
+            // Ticks made before the page shows it go on top of it.
+            reading.ownSaves(page.pageId).set(null, saved);
+          }
+        : null;
       const written = await library.saveDraft(ctx, {
         page,
         basedOn: basedOn as RevisionId,
@@ -263,12 +268,6 @@ export function flushOf(steps: FlushSteps) {
         payload,
         revisionId,
       });
-      keep = publish
-        ? async (queue) => {
-            await queue.publish({ ...publish, draftHead: written.revisionId });
-            return 'on-device';
-          }
-        : null;
       return written.revisionId;
     },
     publish: async ({ draftHead, publishedHead }, change) => {
@@ -283,7 +282,6 @@ export function flushOf(steps: FlushSteps) {
           change,
           revisionId,
         });
-        return 'on-device';
       };
       const written = await library.publishPage(ctx, page, {
         expected: {
@@ -329,9 +327,9 @@ export function flushOf(steps: FlushSteps) {
   /** What this flush sent and got no answer to, kept on the phone; null where it can't be. */
   const asSent = async (changes: readonly ReadingChange[]): Promise<Flushed | null> => {
     if (!queue || !keep) return null;
-    const outcome = await keep(queue);
+    await keep(queue);
     const before = [...opened.values()].at(-1)?.payload.markdown ?? '';
-    return { outcome, dropped: reading.applyChanges(before, changes, said).dropped };
+    return { outcome: 'on-device', dropped: reading.applyChanges(before, changes, said).dropped };
   };
   return async (given: readonly ReadingChange[], madeOn: readonly (MadeOn | null)[]) => {
     try {
@@ -446,7 +444,10 @@ export function undoOffered(
   queued: { undoable: boolean; change: queueOperations.QueuedPage | null },
   ticked: { version: number } | null,
 ): boolean {
-  return queued.undoable && ticked !== null && ticked.version === queued.change?.version;
+  const { change } = queued;
+  // Not while it may have landed: nothing takes it back then (`undoTicked`).
+  if (!change || change.sending) return false;
+  return queued.undoable && ticked !== null && ticked.version === change.version;
 }
 
 /**

@@ -283,19 +283,23 @@ describe('a flush of what was ticked', () => {
       expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
     });
 
-    it('keeps the save alone where the draft has changes of its own', async () => {
+    // Someone changed the draft since the page was shown: tried again, as before.
+    it('keeps nothing where the draft has changes of its own', async () => {
       const { flush, kept } = flushing({ saveDraft: lost }, true);
-      expect(await flush()).toEqual({ outcome: 'in-draft', dropped: [] });
-      expect(kept).toEqual([['saveTicked', save, null]]);
+      await expect(flush()).rejects.toThrow('No answer');
+      expect(kept).toEqual([]);
     });
 
-    it('keeps the publish of the draft it saved, before it was sent and after', async () => {
-      const before = flushing({ publicLinks: lost });
-      expect(await before.flush()).toEqual({ outcome: 'on-device', dropped: [] });
-      expect(before.kept).toEqual([['publish', { ...order, draftHead: 'd2' }]]);
-      const after = flushing({ publishPage: lost });
-      expect(await after.flush()).toEqual({ outcome: 'on-device', dropped: [] });
-      expect(after.kept).toEqual([['publish', { ...order, draftHead: 'd2', revisionId: 'new2' }]]);
+    it('keeps the save too where it was answered and the publish wasn’t sent', async () => {
+      const { flush, kept } = flushing({ publicLinks: lost });
+      expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
+    });
+
+    it('keeps the publish alone once it was sent, under its own ID', async () => {
+      const { flush, kept } = flushing({ publishPage: lost });
+      expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(kept).toEqual([['publish', { ...order, draftHead: 'd2', revisionId: 'new2' }]]);
     });
   });
 });
@@ -438,6 +442,9 @@ describe('when Undo is offered (#1385)', () => {
     // A newer draft saved since the load: offered once the page shows it.
     expect(undoOffered({ undoable: true, change }, { version: 3 })).toBe(false);
     expect(undoOffered({ undoable: false, change }, { version: 4 })).toBe(false);
+    // On its way, it may have landed: `undoTicked` refuses it (#1910).
+    const sent = { ...(change as object), sending: { revisionId: 'r1' } } as typeof change;
+    expect(undoOffered({ undoable: true, change: sent }, { version: 4 })).toBe(false);
   });
 });
 
