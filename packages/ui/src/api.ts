@@ -18,7 +18,7 @@ import { changeKeptMe, keptMe, meKeeper } from './data/kept-store';
 import { overHttp2 } from './data/over-http2';
 import { desktop } from './desktop';
 import { signedInAs } from './vault/account-switch';
-import { vaultStore } from './vault/store';
+import { unlocksKept, vaultStore } from './vault/store';
 
 // How long a read waits for the answer's headers, and then for each part of
 // its body, before it counts as no answer (ADR 0009, decision 4): a home
@@ -338,6 +338,7 @@ export const meQuery = queryOptions({
     // (#929, #951).
     const asking = ++asked;
     const last = () => asking === asked;
+    const forgetUnlocks = unlocksKept();
     const keep = await meKeeper();
     try {
       const me = await api.call(accountRoutes.me);
@@ -346,7 +347,9 @@ export const meQuery = queryOptions({
       return await keep(me);
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        if (last()) await keep(null);
+        // The session ended while nobody was here (revoked from another
+        // device, say): the kept unlock goes with it.
+        if (last()) await Promise.all([keep(null), forgetUnlocks()]);
         return null;
       }
       const kept = noAnswer(error) ? await keptMe() : null;

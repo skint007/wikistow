@@ -22,8 +22,8 @@ import { notSigningOut, openUnlessSigningOut } from '../auth/signing-out';
 import { browserTrustMarks, keptStore, tellKeysReplaced, whileKeptBy } from '../data/kept-store';
 import { desktop } from '../desktop';
 import { lockedForSignOut } from './other-tabs';
-import { forgetKeptUnlock, vaultStore, zeroVault } from './store';
-import { forgetInBrowser, rememberedInTab, rememberInBrowser } from './tab-unlock';
+import { vaultStore, zeroVault } from './store';
+import { forgetCopy, forgetInBrowser, rememberedInTab, rememberInBrowser } from './tab-unlock';
 import { workerVaultCrypto } from './worker-crypto';
 import { sharingT } from '../sharing/text';
 
@@ -329,7 +329,10 @@ export async function rememberOpenVault(vault: UnlockedVault) {
     return kept;
   });
   if (vaultStore.epoch() === started) {
-    await rememberInBrowser(vault.accountId, vault.vaultKey, version);
+    // Never over the unlock of someone who signed in in another tab meanwhile (#1918).
+    await whileKeptBy(vault.accountId, () =>
+      rememberInBrowser(vault.accountId, vault.vaultKey, version),
+    );
   }
 }
 
@@ -365,7 +368,7 @@ async function restore(accountId: string) {
       // whether the person did it (section 4.6).
       const check = await checkKeptKeys().catch(() => null);
       if (check && check.kind !== 'same') return;
-      await forgetInBrowser();
+      await forgetInBrowser(accountId, version);
       return;
     }
     await unlockWith({ kind: 'vault-key', vaultKey }, started, {
@@ -373,8 +376,12 @@ async function restore(accountId: string) {
     });
   } catch (caught) {
     // A key that no longer opens this vault is no use to keep. Anything
-    // else, such as the server being away, leaves it for the next load.
-    if (noLongerOpens(caught)) await forgetKeptUnlock();
+    // else, such as the server being away, leaves it for the next load. Only
+    // the copy tried goes: another tab may have remembered a newer one, or
+    // the vault served be that of someone who signed in there (#1918).
+    if (noLongerOpens(caught)) {
+      await (version === undefined ? forgetCopy(accountId) : forgetInBrowser(accountId, version));
+    }
   } finally {
     vaultKey.fill(0);
   }

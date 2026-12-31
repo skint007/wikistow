@@ -2,7 +2,7 @@ import { closeSession, type ClientContext, type UnlockedVault } from '@wikistow/
 import type { QueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { desktop } from '../desktop';
-import { forgetInTab, rememberInTab } from './tab-unlock';
+import { forgetInTab, rememberInTab, unlocksKeptFor } from './tab-unlock';
 import { sharingT } from '../sharing/text';
 
 /**
@@ -34,6 +34,8 @@ let queryClient: QueryClient | null = null;
 let epoch = 0;
 // The epoch a vault was last opened in.
 let openedIn = 0;
+// Whose session this tab last knew the browser to hold.
+let account: string | null = null;
 
 /**
  * Runs before a requested lock, while the keys still work: save what can be
@@ -92,8 +94,11 @@ type Settling = {
   limit?: LockLimit;
 };
 
-/** Whether a lock forgets the unlock kept between loads, and what may find it is someone else's. */
-type Forgetting = { forget?: boolean; unless?: () => Promise<boolean> };
+/** Whether a lock forgets the unlock kept between loads, and up to which vault version (`forgetKeptUnlock`). */
+type Forgetting = { forget?: boolean; upTo?: number };
+
+/** Whose unlock a lock forgets: the open vault's, or else that of whoever this tab last knew signed in. */
+const whose = () => (state.status === 'unlocked' ? state.vault.accountId : account);
 
 /** Run every guard, then `goOn`, as `requestLock` says: whether all agreed, with the vault still open. */
 async function settle(
@@ -140,13 +145,27 @@ const emit = () => {
 };
 
 /**
- * Forget the unlock kept between loads: the desktop app's remembered one, or
- * the browser's copies, its tabs' and any it remembers (`tab-unlock.ts`).
- * With `unless`, not where it finds they are someone else's by now, which
- * they never are in the desktop app, where each account keeps its own.
+ * Forget the unlock kept for `accountId` between loads: the desktop app's
+ * remembered one, where each account keeps its own, or the browser's copies,
+ * its tabs' and any it remembers (`tab-unlock.ts`). Never another account's,
+ * whose person may have signed in in another tab since (#1918). With `upTo`,
+ * not one remembered at a later vault version, which what was found out of
+ * that version says nothing about.
  */
-export function forgetKeptUnlock(unless?: () => Promise<boolean>): Promise<void> {
-  return (desktop ? desktop.forgetVault() : forgetInTab(unless)).catch(() => {});
+export async function forgetKeptUnlock(accountId: string | null, upTo?: number): Promise<void> {
+  if (desktop) await desktop.forgetVault().catch(() => {});
+  else if (accountId !== null) await forgetInTab(accountId, upTo).catch(() => {});
+}
+
+/**
+ * As who is signed in is asked: what forgets the unlocks kept by then, once
+ * the answer is nobody. One kept since is of whoever signed in meanwhile.
+ */
+export function unlocksKept(): () => Promise<void> {
+  const accounts = desktop ? [null] : unlocksKeptFor();
+  return async () => {
+    for (const accountId of accounts) await forgetKeptUnlock(accountId);
+  };
 }
 
 /**
@@ -225,19 +244,24 @@ export const vaultStore = {
   /**
    * Lock the vault the way a person asks to: every guard runs first, and any
    * of them can keep it open. Guards ask with `ask`, by default a confirm
-   * dialog. Resolves whether it locked. `forget` and `unless` as for `lock`. `goOn` is
+   * dialog. Resolves whether it locked. `forget` and `upTo` as for `lock`. `goOn` is
    * asked last, once every guard has saved what it could and with the vault
    * still open: false keeps it open too. `limit` keeps a guard from holding
    * it up. One still waiting once the vault locked some other way and opened
    * again, as after a sign-out, is over, and answers false: it was asked of
-   * the session before (#1654).
+   * the session before (#1654). Where the vault only locked meanwhile, there is
+   * nothing left to lock, but the unlock kept for the session it was asked of
+   * goes as asked: whoever signed in since keeps theirs (#1918).
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
-    { forget = true, unless, ...settling }: Settling & Forgetting = {},
+    { forget = true, upTo, ...settling }: Settling & Forgetting = {},
   ): Promise<boolean> {
+    const own = whose();
+    const wasOpen = state.status === 'unlocked';
     if (!(await settle(ask, settling))) return false;
-    vaultStore.lock({ forget, ...(unless && { unless }) });
+    if (forget) void forgetKeptUnlock(own, upTo);
+    if (!wasOpen || state.status === 'unlocked') vaultStore.lock({ forget: false });
     return true;
   },
   /**
@@ -277,12 +301,12 @@ export const vaultStore = {
    * Lock now, without asking anyone: for a session that has already ended.
    * The kept unlock goes too, so the next launch or load asks for the
    * passphrase again, unless `forget` is false: as for a vault this
-   * version can't unlock, which says nothing about the key kept. Nor does
-   * it go if `unless` says it is someone else's (`forgetKeptUnlock`).
+   * version can't unlock, which says nothing about the key kept. Only this
+   * tab's own person's goes (`forgetKeptUnlock`).
    */
-  lock({ forget = true, unless }: Forgetting = {}) {
+  lock({ forget = true, upTo }: Forgetting = {}) {
     epoch += 1;
-    if (forget) void forgetKeptUnlock(unless);
+    if (forget) void forgetKeptUnlock(whose(), upTo);
     if (state.status === 'unlocked') {
       closeSession(state.ctx);
       zeroVault(state.vault);
@@ -312,6 +336,12 @@ export const vaultStore = {
   revoke(url: string) {
     URL.revokeObjectURL(url);
     blobUrls.delete(url);
+  },
+  /** Whose session the browser holds, as this tab knows; answers whose it knew before. */
+  signedIn(accountId: string): string | null {
+    const before = account;
+    account = accountId;
+    return before;
   },
   get: () => state,
   /** Changes on every lock: compare a value taken earlier to know the keys are gone. */

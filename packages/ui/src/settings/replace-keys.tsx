@@ -570,7 +570,7 @@ async function sendAndFinish(
   try {
     // The old vault key opens nothing served now: a remembered unlock goes,
     // whoever is signed in, so nothing reopens the old vault on its own.
-    await forgetKeptUnlock();
+    await forgetKeptUnlock(accountId);
     // Asked afresh: another tab may have signed in as someone else meanwhile.
     const me = await api.call(accountRoutes.me).catch(() => null);
     // They may yet, between any two of these: each is kept only over what is

@@ -142,7 +142,9 @@ function Unlock() {
         else await desktop.forgetVault();
       } else {
         // The vault is open by now: failing to remember it isn't failing to unlock.
-        await (remember ? rememberOpenVault(vault) : forgetInBrowser()).catch(() => {});
+        await (remember ? rememberOpenVault(vault) : forgetInBrowser(vault.accountId)).catch(
+          () => {},
+        );
       }
       await navigate({ to: safeRedirect(redirect) });
     } catch (caught) {
