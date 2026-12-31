@@ -35,12 +35,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ##### Editor
 
-- A page picked for a link in one window is no longer put back by an earlier pick in another window. (#1858)
+- A page you pick for a link in one window is no longer replaced by an earlier pick from another window. (#1858)
 - Merging with another window's change no longer puts a link back to its old page where that window never chose it. (#1852)
 
 ##### Phone
 
-- **Lock when you leave the app** no longer waits until you come back when an editor is open. (#1855)
+- On Android, **Lock when you leave the app** no longer waits until you come back when an editor is open. (#1855)
 - Leaving the editor, and **Save as a new page**, wait for a long paste still being checked. (#1859)
 - A question about unsaved text, on **Lock vault**, **Sign out**, a switch of accounts or leaving the editor, is still there when you come back to the app. (#1878)
 
