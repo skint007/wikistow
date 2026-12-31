@@ -161,7 +161,7 @@ async function settleEditsNow(
  * `lock`, given what it asks the person with (`ask`): whether to go on with
  * what the lock was for. A question answered no stays, though the vault
  * locked by itself while it was up, as once a file being added had landed
- * (#1904): a Cancel never switches accounts.
+ * (#1904). So does one that closed unanswered as its screen went.
  */
 export async function lockUnlessStayed(
   lock: (ask: () => Promise<boolean>) => Promise<boolean>,
