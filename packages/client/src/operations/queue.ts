@@ -1203,8 +1203,8 @@ export async function readListed(
 /**
  * What `items` holds as `name`, or null if it holds none, for a caller that
  * lets go of what it doesn't get: one there that can't be read for now, or
- * not to be told from none, throws (`QueueReadFailed`), as the desktop
- * app's files read every failure as nothing.
+ * not to be told from none, throws (`QueueReadFailed`), whether its store
+ * answers a failed read with a throw or as nothing.
  */
 export async function readOrFail(
   items: Pick<KeptItems, 'read' | 'list' | 'listOrFail'>,
@@ -3351,11 +3351,14 @@ export class OfflineQueue {
     const here = new Map<string, Uint8Array>();
     const missing: AttachmentRef[] = [];
     for (const ref of entry.payload.attachments) {
-      const blob = orFail
-        ? ((await this.#blobOrFail(ref.blobHash)) ??
-          (await ctx.keptContent?.blobOrFail(ref.blobHash)))
-        : ((await this.blob(ref.blobHash)) ??
-          (await ctx.keptContent?.blob(ref.blobHash).catch(() => null)));
+      const blob =
+        (await this.blob(ref.blobHash)) ??
+        (await ctx.keptContent?.blob(ref.blobHash).catch(() => null)) ??
+        // Neither gave it: each says whether it has one it couldn't read.
+        (orFail
+          ? ((await this.#blobOrFail(ref.blobHash)) ??
+            (await ctx.keptContent?.blobOrFail(ref.blobHash)))
+          : null);
       if (blob) here.set(ref.blobHash, blob);
       else missing.push(ref);
     }

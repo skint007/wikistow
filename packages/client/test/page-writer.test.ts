@@ -1701,6 +1701,17 @@ describe('a change saved as a new page, a file of it not to be read (#1884)', ()
     },
   );
 
+  it('takes the copy the kept pages hold where the queue’s can’t be read', async () => {
+    const made = await changeWithFiles();
+    const { queue, page, ctx, here, name, content, store } = made;
+    await content.keepBlob(here.blobHash, (await queue.blob(here.blobHash))!);
+    unread['fails to be read'](store.queue, name);
+    const copy = await queue.saveAsNewPage(ctx, page.pageId, page.spaceId);
+    expect(await queue.entry(copy)).toMatchObject({
+      payload: { attachments: [{ name: file.name }] },
+    });
+  });
+
   it('leaves out a file damaged for good, as it can never be read', async () => {
     const { queue, page, ctx, name, store } = await changeWithFiles();
     await store.queue.write(name, new Uint8Array([1, 2, 3]));
