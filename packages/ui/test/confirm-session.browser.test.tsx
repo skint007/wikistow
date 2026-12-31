@@ -164,7 +164,6 @@ async function samChecking() {
   return {
     ctx,
     loadAgain,
-    asked: () => asked,
     /** Answer it, and wait until all that follows is over. */
     answer: async (outcome: string | Error) => {
       await act(async () => {
@@ -229,6 +228,57 @@ describe('a check answered once its session is over (#1885)', () => {
     await settled();
     drop();
     expect(await alexIsRemembered()).toBe(true);
+  });
+
+  it('forgets the unlock of the same person’s vault, locked for a sign-out given up', async () => {
+    const sam = await samChecking();
+    await rememberInBrowser(SAM, new Uint8Array(32).fill(7), 1);
+    vaultStore.lock({ forget: false });
+    await sam.answer('passphrase-changed');
+    // Neither this tab's own copy, which names no version, nor the browser's.
+    expect(await rememberedInTab(SAM)).toBeNull();
+  });
+
+  it('finds the next person’s unlock though they signed in as what is typed was being saved', async () => {
+    const sam = await samChecking();
+    let saved = () => {};
+    const guard = vi.fn(() => new Promise<boolean>((resolve) => (saved = () => resolve(true))));
+    const drop = vaultStore.guardLock(guard);
+    await sam.answer('passphrase-changed');
+    await expect.poll(() => guard.mock.calls.length).toBe(1);
+    // Suspended meanwhile: this tab hasn't heard of them.
+    await alexInTheOtherTab();
+    saved();
+    await expect.poll(() => vaultStore.get().status).toBe('locked');
+    drop();
+    expect(await alexIsRemembered()).toBe(true);
+  });
+
+  it('leaves the session opened over it, with no lock between, as what is typed was being saved', async () => {
+    const sam = await samChecking();
+    let saved = () => {};
+    const guard = vi.fn(() => new Promise<boolean>((resolve) => (saved = () => resolve(true))));
+    const drop = vaultStore.guardLock(guard);
+    await sam.answer('passphrase-changed');
+    await expect.poll(() => guard.mock.calls.length).toBe(1);
+    // As Replace my keys opens one.
+    const replaced = sessionOf(false);
+    vaultStore.unlock(replaced, keysOf(SAM));
+    saved();
+    await settled();
+    drop();
+    expect(vaultStore.get()).toMatchObject({ status: 'unlocked', ctx: replaced });
+  });
+
+  it('leaves the unlock of the same person, who unlocked again since', async () => {
+    const sam = await samChecking();
+    vaultStore.lock({ forget: false });
+    vaultStore.unlock(sessionOf(false), keysOf(SAM));
+    await rememberInBrowser(SAM, new Uint8Array(32).fill(7), 2);
+    await sam.answer('passphrase-changed');
+    expect(vaultStore.get().status).toBe('unlocked');
+    sessionStorage.clear();
+    expect((await rememberedInTab(SAM))?.version).toBe(2);
   });
 
   // A tab the browser suspended can take the answer before it hears who signed in.

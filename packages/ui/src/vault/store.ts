@@ -92,6 +92,9 @@ type Settling = {
   limit?: LockLimit;
 };
 
+/** Whether a lock forgets the unlock kept between loads, and what may find it is someone else's. */
+type Forgetting = { forget?: boolean; unless?: () => Promise<boolean> };
+
 /** Run every guard, then `goOn`, as `requestLock` says: whether all agreed, with the vault still open. */
 async function settle(
   ask: Ask,
@@ -139,9 +142,11 @@ const emit = () => {
 /**
  * Forget the unlock kept between loads: the desktop app's remembered one, or
  * the browser's copies, its tabs' and any it remembers (`tab-unlock.ts`).
+ * With `unless`, not where it finds they are someone else's by now, which
+ * they never are in the desktop app, where each account keeps its own.
  */
-export function forgetKeptUnlock(): Promise<void> {
-  return (desktop ? desktop.forgetVault() : forgetInTab()).catch(() => {});
+export function forgetKeptUnlock(unless?: () => Promise<boolean>): Promise<void> {
+  return (desktop ? desktop.forgetVault() : forgetInTab(unless)).catch(() => {});
 }
 
 /**
@@ -220,7 +225,7 @@ export const vaultStore = {
   /**
    * Lock the vault the way a person asks to: every guard runs first, and any
    * of them can keep it open. Guards ask with `ask`, by default a confirm
-   * dialog. Resolves whether it locked. `forget` as for `lock`. `goOn` is
+   * dialog. Resolves whether it locked. `forget` and `unless` as for `lock`. `goOn` is
    * asked last, once every guard has saved what it could and with the vault
    * still open: false keeps it open too. `limit` keeps a guard from holding
    * it up. One still waiting once the vault locked some other way and opened
@@ -229,10 +234,10 @@ export const vaultStore = {
    */
   async requestLock(
     ask: Ask = (question) => window.confirm(question),
-    { forget = true, ...settling }: Settling & { forget?: boolean } = {},
+    { forget = true, unless, ...settling }: Settling & Forgetting = {},
   ): Promise<boolean> {
     if (!(await settle(ask, settling))) return false;
-    vaultStore.lock({ forget });
+    vaultStore.lock({ forget, ...(unless && { unless }) });
     return true;
   },
   /**
@@ -272,11 +277,12 @@ export const vaultStore = {
    * Lock now, without asking anyone: for a session that has already ended.
    * The kept unlock goes too, so the next launch or load asks for the
    * passphrase again, unless `forget` is false: as for a vault this
-   * version can't unlock, which says nothing about the key kept.
+   * version can't unlock, which says nothing about the key kept. Nor does
+   * it go if `unless` says it is someone else's (`forgetKeptUnlock`).
    */
-  lock({ forget = true }: { forget?: boolean } = {}) {
+  lock({ forget = true, unless }: Forgetting = {}) {
     epoch += 1;
-    if (forget) void forgetKeptUnlock();
+    if (forget) void forgetKeptUnlock(unless);
     if (state.status === 'unlocked') {
       closeSession(state.ctx);
       zeroVault(state.vault);
