@@ -399,6 +399,21 @@ describe('the look of each account (#1866)', () => {
     expect(readKept(shown.kept.text).theme).toBe('warm');
   });
 
+  it('takes no choice of the same account ID on another server for its own', async () => {
+    const claimed = { choice: 'nb', chosenAt: '2026-12-20T10:00:00.000Z', accountId: ME };
+    const shown = memory(JSON.stringify({ language: claimed, theme: 'slate' }));
+    const look = new Look(accountLook(memory(), shown), () => NOW);
+    await look.read;
+    expect(look.get().language).toBe('nb');
+    const saves = saver();
+    look.connect(saves.saving);
+    const chosenAt = '2026-12-10T10:00:00.000Z';
+    look.heard(account({ language: 'de', languageChosenAt: chosenAt }), look.mark());
+    await settle();
+    expect(look.get().language).toBe('de');
+    expect(saves.languages).toEqual([]);
+  });
+
   it('keeps a language chosen offline while another account is open, and sends it as its own', async () => {
     const shown = memory();
     const [mine, theirs] = [memory(), memory()];

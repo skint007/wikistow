@@ -476,14 +476,17 @@ describe('signing out and starting with the note', () => {
     expect(away.did).toMatchObject({ kept: 0, keptByServer: 0 });
   });
 
-  it('takes a note an app closed while writing as a sign-out of the session kept', async () => {
+  it('takes a note an app closed while writing as a sign-out that deletes the least', async () => {
     const secret = store(kept(SESSION));
     const note = plainNote();
     note.text = '';
     const away = leaving();
     expect(await startingSession(secret, note, sha256, away)).toBeNull();
-    expect(away.did).toMatchObject({ keys: 1, kept: 1 });
+    expect(away.did).toMatchObject({ keys: 1, kept: 0, keptByServer: 1 });
     expect(secret.text).toBeNull();
+    note.text = 'signing-out:';
+    expect(await finishLeftOver(note, away)).toBe(true);
+    expect(away.did).toMatchObject({ kept: 0, keptByServer: 2 });
   });
 });
 

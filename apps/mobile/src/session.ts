@@ -168,8 +168,8 @@ function noteSays(text: string | null): NoteSays {
 /**
  * Who began the unfinished sign-out of `session`: the person, the server,
  * or `none` begun; null if the note can't be read. A note that says
- * nothing whole is taken as about this session, by the person: one sign-in
- * too many at worst.
+ * nothing whole is taken as about this session, by the server: one sign-in
+ * too many at worst, with nothing deleted.
  */
 export function signedOutBy(
   note: PlainNote,
@@ -182,16 +182,17 @@ export function signedOutBy(
   } catch {
     return null;
   }
-  if (says.kind === 'unknown') return 'person';
+  if (says.kind === 'unknown') return 'server';
   if (says.kind === 'none' || says.tag !== sessionTag(session, sha256)) return 'none';
   return says.kind;
 }
 
 /**
  * Who began the sign-out a note names, whichever session it is about; null
- * for none. A note that says nothing whole counts as the person's, whose
- * sign-out deletes the most: nobody can say it was the server's. One that
- * can't be read says nothing at all.
+ * for none. A note that says nothing whole counts as the server's, whose
+ * sign-out deletes the least (#1866): nobody can say the person asked for
+ * more, and the account can still be removed. One that can't be read says
+ * nothing at all.
  */
 function leftOver(note: PlainNote): 'person' | 'server' | 'unread' | null {
   let says: NoteSays;
@@ -201,7 +202,7 @@ function leftOver(note: PlainNote): 'person' | 'server' | 'unread' | null {
     return 'unread';
   }
   if (says.kind === 'none') return null;
-  return says.kind === 'unknown' ? 'person' : says.kind;
+  return says.kind === 'unknown' ? 'server' : says.kind;
 }
 
 /** The sign-out is done, or the note is about some other session: it goes. */
@@ -337,10 +338,12 @@ export async function finishLeftOver(
  */
 export function storeTurns(secret: SecretText, tellServer: (session: Session) => void) {
   let turn: Promise<unknown> = Promise.resolve();
-  // How many sign-outs began here, and how many had as each session opened:
-  // one from before the last is left, whichever screen of the account it was.
-  let leaves = 0;
-  const openedAt = new WeakMap<Session, number>();
+  // The account's session, one object from when it opens until it is left or
+  // another sign-in takes its place: every screen that opens the account
+  // meanwhile has the same one, so a cookie answered late reaches them all.
+  // Any session but that is left.
+  let live: Session | null = null;
+  const left = new WeakSet<Session>();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
     const next = turn.then(run, run);
     turn = next.catch(() => {});
@@ -356,7 +359,7 @@ export function storeTurns(secret: SecretText, tellServer: (session: Session) =>
       // Decided as it comes, before anything takes the new cookie: one that
       // came before the sign-out began is kept, and the sign-out's clearing,
       // in turn after it, clears it. One after is never taken at all.
-      if ((openedAt.get(session) ?? 0) !== leaves) {
+      if (left.has(session)) {
         tellServer(next);
         return 'left';
       }
@@ -371,12 +374,20 @@ export function storeTurns(secret: SecretText, tellServer: (session: Session) =>
     },
     /** Leave `session`: from now on no new cookie for it is kept, and `clear` runs in turn. */
     leave: <T>(session: Session, clear: () => Promise<T>): Promise<T> => {
-      leaves += 1;
-      openedAt.set(session, leaves - 1);
+      left.add(session);
+      if (live) left.add(live);
+      live = null;
       return inTurn(clear);
     },
-    /** `session` opens now: a new cookie for it is kept until the account is next left. */
-    opened: (session: Session): void => void openedAt.set(session, leaves),
+    /** Whether `session` was left, or replaced, since it opened. */
+    isLeft: (session: Session): boolean => left.has(session),
+    /** The account opens with `kept`, read from the store: the session every screen of it goes with. */
+    opened: (kept: Session): Session => (live ??= kept),
+    /** `next`, from a new sign-in to the account, takes the place of any session it had. */
+    replaced: (next: Session): void => {
+      if (live && live !== next) left.add(live);
+      live = next;
+    },
     /** `work` with the store to itself, as opening the account, or signing in to it again. */
     run: inTurn,
   };

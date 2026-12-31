@@ -54,7 +54,14 @@ type Kept = { language: KeptLanguage<LanguageChoice>; theme: ThemeChoice };
  * answers with its own.
  */
 export const accountLook = (own: ChoiceStore, shown: ChoiceStore): ChoiceStore => ({
-  read: async () => (await own.read()) ?? (await shown.read()),
+  read: async () => {
+    const mine = await own.read();
+    if (mine !== null) return mine;
+    // Shown alone, as no account's choice: another's, even one with the same
+    // ID on another server, is never taken for this one's.
+    const { language, theme } = readKept(await shown.read());
+    return JSON.stringify({ language: unclaimed(language.choice), theme });
+  },
   write: async (text) => {
     await Promise.all([own.write(text), shown.write(text)]);
   },

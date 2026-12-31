@@ -134,6 +134,12 @@ export class AccountList {
     return [...new Set([...slotsIn(text), ...folders.filter(isSlot)])];
   }
 
+  /** As `slots`, but throws where one may be missed, as nothing that says them can be read. */
+  async slotsNow(): Promise<Slot[]> {
+    const [text, folders] = await Promise.all([this.#list.read(), this.#folders()]);
+    return [...new Set([...slotsIn(text), ...folders.filter(isSlot)])];
+  }
+
   /** Lists `slot`, with every other a folder names. Throws if the list couldn't be read, or written: nothing may be kept in it then. */
   add(slot: Slot): Promise<void> {
     return this.#inTurn(async () => {
@@ -240,6 +246,8 @@ export class PhoneAccounts {
       // and its settings, for the account's next sign-in: only what opens
       // them offline goes.
       forgetKept: async (byServer) => {
+        const last = (await this.#others(stores.slot)) === 0;
+        await this.#tools.forgetOutside(stores.slot, { byServer, last }).catch(() => {});
         const gone = byServer ? await stores.kept.forgetMe() : await stores.kept.forgetAll();
         if (!byServer) await this.#forgetSettings(stores);
         return gone;
@@ -303,8 +311,7 @@ export class PhoneAccounts {
         await this.#dropEmpty(stores);
         return null;
       }
-      stores.turns.opened(session);
-      return { stores, session };
+      return { stores, session: stores.turns.opened(session) };
     });
   }
 
@@ -337,7 +344,7 @@ export class PhoneAccounts {
   async #find(server: string, id: string): Promise<Slot | null> {
     let unread: unknown = null;
     const unnamed: AccountStores[] = [];
-    for (const slot of await this.#tools.list.slots()) {
+    for (const slot of await this.#tools.list.slotsNow()) {
       const stores = this.#tools.stores(slot);
       let failed: unknown = null;
       const orFailed = <T>(reading: Promise<T>): Promise<T | null> =>
@@ -412,14 +419,17 @@ export class PhoneAccounts {
         stores.about.reopen();
         const before = await keptSession(stores.text.session).catch(() => null);
         await keepSession(stores.text.session, session);
-        stores.turns.opened(session);
+        // The same one again, as when it is moved twice at once, stays one session.
+        const same = before?.cookie === session.cookie;
+        const opened = same ? stores.turns.opened(session) : session;
+        if (!same) stores.turns.replaced(session);
         const since = stores.kept.signOuts();
         // Asked again as the account opens, which says so if this fails.
         if ((await stores.kept.keptFor(account, session, since)) === 'kept')
           await stores.kept.keepMe(found.me, session, since);
         await stores.about.write(aboutOf(session.server, account));
-        if (before && before.cookie !== session.cookie) this.#tools.tellServer(before);
-        return { stores, session };
+        if (before && !same) this.#tools.tellServer(before);
+        return { stores, session: opened };
       } catch (error) {
         if (here === null) await this.#dropEmpty(stores);
         throw error;
@@ -435,6 +445,11 @@ export class PhoneAccounts {
    */
   async moved({ stores, session }: OpenAccount): Promise<OpenAccount> {
     const placed = await this.place({ ...session });
+    // Signed out of while its server was asked whose it is: so it is there too.
+    if (stores.turns.isLeft(session)) {
+      await this.leave(placed, false);
+      throw new Error('Signed out meanwhile');
+    }
     if (placed.stores.slot !== stores.slot)
       await stores.turns.run(async () => {
         const kept = await keptSession(stores.text.session).catch(() => null);
@@ -478,10 +493,6 @@ export class PhoneAccounts {
     await stores.turns.leave(session, async () => {
       const own = this.#surelyOwn(open) || (await stores.kept.holds(session).catch(() => false));
       const asServer = byServer || !own;
-      const others = await this.#others(stores.slot);
-      await this.#tools
-        .forgetOutside(stores.slot, { byServer: asServer, last: others === 0 })
-        .catch(() => {});
       await endSession(
         stores.text.session,
         stores.note,
