@@ -71,6 +71,7 @@ export function useQueuedPublish(
           const change =
             entries.find((entry): entry is queueOperations.QueuedPage => entry.kind === 'page') ??
             null;
+          const queued = ticksQueued(entries);
           setShown({
             pageId,
             publishes: {
@@ -78,7 +79,8 @@ export function useQueuedPublish(
               stopped: publishes.find((entry) => entry.failure !== null) ?? null,
               change,
               needsChoice: pageStopped(entries),
-              undoable: ticksQueued(entries) !== null,
+              // Not in place of a publish that may have landed (`undoTicked`, #1913).
+              undoable: queued !== null && !queued.publish.orOn,
             },
           });
         })

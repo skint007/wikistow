@@ -273,6 +273,11 @@ const QueuedPublishJson = z.strictObject({
    * unpublished, or published by someone, meanwhile.
    */
   publishedOn: RevisionId.exactOptional(),
+  /**
+   * Publications this device sent over `publishedOn`, whose answers it never
+   * got, before this took their place: it publishes over any of these too (#1913).
+   */
+  orOn: z.array(RevisionId).exactOptional(),
   /** What it ticked, for history to say as it does online (ADR 0008, #700). */
   change: z
     .strictObject({
@@ -1500,6 +1505,8 @@ type PublishOrder = {
   publishedOn?: RevisionId;
   /** What it ticks, for history (`QueuedPublish.change`). */
   change?: ChangeSummary;
+  /** Sent already, under this ID, and its answer lost: kept as sent, of `draftHead` (#1913). */
+  revisionId?: RevisionId;
 };
 
 /**
@@ -2111,7 +2118,7 @@ export class OfflineQueue {
       const waiting = await this.#publish(save.page.pageId);
       if (
         (before?.version ?? null) !== save.seen ||
-        (waiting && (!waiting.publishedOn || waiting.draft?.version !== save.seen))
+        (waiting && (!waiting.publishedOn || (waiting.draft?.version ?? null) !== save.seen))
       ) {
         throw new ApiError(409, 'stale-head', 'This page was changed in another window');
       }
@@ -2787,9 +2794,12 @@ export class OfflineQueue {
   // What `publish` writes, given the page's change and publish as they are,
   // or as the writes before these leave them.
   #publishSteps(
-    { page, title, draftHead, version, publishedOn, change: ticked }: PublishOrder,
-    { change, before }: { change: QueuedPage | null; before: QueuedPublish | null },
+    { page, title, draftHead, version, publishedOn, change: ticked, revisionId }: PublishOrder,
+    { change: waiting, before }: { change: QueuedPage | null; before: QueuedPublish | null },
   ): Step[] {
+    // One sent already is of the server's draft, and takes the place of none.
+    const change = revisionId ? null : waiting;
+    if (revisionId && before) throw new ApiError(409, 'stale-head', 'Another publish waits');
     if (change?.newPage) throw new Error('A page made offline is published once it is made');
     if (version !== undefined && change?.version !== version) {
       throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
@@ -2803,6 +2813,14 @@ export class OfflineQueue {
       before.draftHead === draftHead &&
       before.publishedOn === publishedOn &&
       JSON.stringify(before.change) === JSON.stringify(ticked);
+    // Over what it was ticked on, or what a publish it takes the place of made
+    // of that, which may have landed: once its own draft is saved, that one
+    // lands no more, as the server takes a publish of the page's draft only (#1913).
+    const over = publishedOn && before?.publishedOn === publishedOn ? before : null;
+    const orOn = [
+      ...(over?.orOn ?? []),
+      ...(over && !over.draft && over.sending ? [over.sending.revisionId] : []),
+    ];
     const publish: QueuedPublish = {
       kind: 'publish',
       id: page.pageId,
@@ -2810,8 +2828,9 @@ export class OfflineQueue {
       title: change?.payload.title ?? title,
       draftHead: change ? null : draftHead,
       draft: change ? { version: change.version, payload: change.payload } : null,
-      sending: same ? before.sending : null,
+      sending: revisionId ? { revisionId } : same ? before.sending : null,
       ...(publishedOn && { publishedOn }),
+      ...(orOn.length > 0 && { orOn }),
       ...(ticked && { change: ticked }),
       failure: null,
       // Its own, never that of one it takes the place of, which a send of
@@ -3236,6 +3255,8 @@ export class OfflineQueue {
         change?.version !== version ||
         change.sending ||
         !publish?.publishedOn ||
+        // It took the place of one that may have published nothing yet (#1913).
+        publish.orOn ||
         publish.sending ||
         publish.draft?.version !== version
       ) {
@@ -4031,7 +4052,8 @@ export class OfflineQueue {
       heads = before?.heads ?? (await loadPage(ctx, entry.id)).heads;
       if (before?.became !== 'published') {
         // What was ticked publishes only over what it was ticked on (#695).
-        if (entry.publishedOn && heads.publishedHead !== entry.publishedOn) {
+        const on = heads.publishedHead;
+        if (entry.publishedOn && on !== entry.publishedOn && !(on && entry.orOn?.includes(on))) {
           return stop(TICKED_ON_CHANGED);
         }
         // Its public copy changes too, which the person checks online (ADR 0005).

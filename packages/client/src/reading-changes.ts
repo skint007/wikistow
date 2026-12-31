@@ -27,7 +27,7 @@ import {
   type TaskItem,
 } from './markdown/tasks.ts';
 import type { RevisionId } from '@wikistow/contracts';
-import type { OfflineQueue } from './operations/queue.ts';
+import type { OfflineQueue, QueueEntry } from './operations/queue.ts';
 import type { PageRef } from './operations/pages.ts';
 import { paced, type Pace, type Paced } from './paced.ts';
 
@@ -806,6 +806,26 @@ export type DeviceTicks = {
 };
 
 /**
+ * The publish `waiting`, a page's entries in the queue, holds of what was
+ * ticked, with no change of the page's beside it: its draft is on the
+ * server, `draftHead`, and it may have landed itself, its answer lost
+ * (#1913). `over`, the publications the page may have by then that are the
+ * ticks' own: the one they were made on, and those sent over it.
+ */
+export function publishAlone(
+  waiting: readonly QueueEntry[],
+): { draftHead: RevisionId; over: RevisionId[] } | null {
+  const publish = waiting.find((each) => each.kind === 'publish');
+  if (publish?.kind !== 'publish' || waiting.some((each) => each.kind === 'page')) return null;
+  const { draft, draftHead, publishedOn, orOn, sending, change, failure } = publish;
+  if (draft || !draftHead || !publishedOn || !change || failure) return null;
+  return {
+    draftHead,
+    over: [publishedOn, ...(orOn ?? []), ...(sending ? [sending.revisionId] : [])],
+  };
+}
+
+/**
  * Save `changes` on the device, as an ordinary offline draft of the page and
  * its publish (#695), where they go there: offline, or online while a change
  * to the page waits on this device (or `unanswered`, the server didn't
@@ -840,10 +860,13 @@ export async function ticksOnDevice(
   // change already on its way, which would leave out what it holds
   // (#695), nor a draft the person published themselves (#700).
   const others = waiting.filter((each) => each !== entry && each !== publish);
+  // More ticks go into its draft, and are published in its place, over
+  // whichever publication the page has by then (`orOn`, #1913).
+  const alone = publishAlone(waiting);
   // Its publish of the draft as it is: one saved over since, as from the
   // draft view, would publish the version before.
   const stalePublish =
-    publish && (!publish.publishedOn || publish.draft?.version !== change?.version);
+    publish && !alone && (!publish.publishedOn || publish.draft?.version !== change?.version);
   // A draft waiting with no publish its ticks queued, as one whose Publish
   // was cancelled, or one ticked in while the draft had changes: not the
   // ticks' own, which more go on top of (`ticksOnly`), whatever the page
@@ -852,7 +875,13 @@ export async function ticksOnDevice(
   const unpublished = change !== null && publish === null;
   // Left out, not kept to try again: tried once nothing waits, they would
   // go online over whatever the change waiting made of the page (#700).
-  if (others.length > 0 || (publish && !change) || unpublished || stalePublish || change?.failure) {
+  if (
+    others.length > 0 ||
+    (publish && !change && !alone) ||
+    unpublished ||
+    stalePublish ||
+    change?.failure
+  ) {
     return {
       outcome: 'unchanged',
       dropped: changes.map((made) => leftOut(made, words.waiting)),
@@ -860,7 +889,7 @@ export async function ticksOnDevice(
   }
   // Over the publication the first of them was ticked on, not one their own publish made.
   const publishedOn = publish?.publishedOn ?? heads?.publishedHead;
-  const head = change?.basedOn ?? heads?.draftHead;
+  const head = change?.basedOn ?? alone?.draftHead ?? heads?.draftHead;
   if (!head || !publishedOn) throw new Error(words.noPublication());
   // Each only where it was made: on this draft as it is now, or as this
   // app's own saves left it, and on this publication (#700). One made
@@ -869,11 +898,16 @@ export async function ticksOnDevice(
   const mine = ownSaves(pageId);
   const ownPublished = ownPublications(pageId);
   const version = change?.version ?? null;
+  // Or on what a publish of theirs without an answer made of it (#1913).
+  const over = alone?.over ?? [publishedOn, ...(publish?.orOn ?? [])];
   const madeHere = (index: number) => {
     const made = on[index];
     return (
       !made ||
-      (reaches(mine, made.version, version) && reaches(ownPublished, made.publishedOn, publishedOn))
+      // Alone, the draft its publish is of is what ticks on `publishedOn` made,
+      // whichever version of it the page showed.
+      ((alone !== null || reaches(mine, made.version, version)) &&
+        over.some((each) => reaches<string>(ownPublished, made.publishedOn, each)))
     );
   };
   // Those after a property left out were made in text that held it, its
@@ -903,7 +937,9 @@ export async function ticksOnDevice(
   const sending = change?.sending || publish?.sending;
   // Told by text only where ticks alone made it: a property set to `x` from `X` is a change.
   const onlyTicks = kept.every((each) => each.kind === 'task');
-  if (change && publish && !sending && onlyTicks && tickedBack(based, ticked)) {
+  // Nor in place of a publish without an answer, whose ticks this one publishes too.
+  const back = !sending && !publish?.orOn && onlyTicks && tickedBack(based, ticked);
+  if (change && publish && back) {
     if ((await queue.undoTicked(page, change.version).catch(refusedHere)) === null) {
       return { outcome: 'unchanged', dropped: everyChangeLeftOut };
     }
@@ -918,7 +954,9 @@ export async function ticksOnDevice(
   // Never over a draft with changes of its own, which publishing would publish
   // too. One on its way goes first, under its ID, and this on top of it: the
   // draft the server names may be that one, landed already (#1910).
-  const landed = heads?.draftHead !== undefined && heads.draftHead === change?.sending?.revisionId;
+  // So is the draft of a publish without an answer (#1913).
+  const own = [change?.sending?.revisionId, alone?.draftHead, publish?.orOn && change?.basedOn];
+  const landed = !!heads?.draftHead && own.includes(heads.draftHead as RevisionId);
   const clean =
     (!heads?.draftChanges || landed) && (!change || onlyTicked(based, change.payload)) && onlyTicks;
   // Saved and published at once, so another window can't type in between (#700).
@@ -945,6 +983,7 @@ export async function ticksOnDevice(
     .catch(refusedHere);
   if (saved === null) return { outcome: 'unchanged', dropped: everyChangeLeftOut };
   mine.set(version, saved);
+  if (alone) for (const made of on) if (made) mine.set(made.version, saved);
   // Shown from the queue before they leave this one, as the draft opens from it.
   await input.queueChanged();
   return { outcome: clean ? 'on-device' : 'in-draft', dropped };
