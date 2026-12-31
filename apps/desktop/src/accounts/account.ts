@@ -233,8 +233,10 @@ export function desktopAccount({ slot, folder, cipher, files = FILES }: AccountO
         checked = kept.account !== null && kept.account === about?.id;
       }
       const damaged = read !== null && read.there && !read.value;
-      const holds = about || hasSession(cookie) || unread || damaged || (queued?.length ?? 0) > 0;
-      // A server alone is what an app from before left as its person signed out.
+      // An app from before leaves the config as its person signs out in the
+      // data folder: with nothing else there, not even the pages' note, it says nothing.
+      const named = about && (whose || slot !== FIRST);
+      const holds = named || hasSession(cookie) || unread || damaged || (queued?.length ?? 0) > 0;
       return holds ? 'here' : 'none';
     },
 

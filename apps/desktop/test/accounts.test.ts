@@ -236,6 +236,13 @@ describe('updating from an app that kept one account', () => {
     expect(accounts.lastServer()).toBe(HOME);
     // The next account goes there, where the old app finds it too.
     expect((await signIn(HOME, SAM, 'new')).slot).toBe(FIRST);
+    await accounts.settled();
+
+    // Signed out of in the old app, which leaves the config this one wrote.
+    await rm(join(userData, 'secrets.json'));
+    const again = await start(userData);
+    expect(again.accounts.all()).toEqual([]);
+    expect(again.accounts.lastServer()).toBe(HOME);
   });
 
   it('lets what waits in either of one account’s two slots be sent, by the pages it is asked on', async () => {
@@ -358,6 +365,23 @@ describe('signing in', () => {
     const again = await next.signIn(HOME, SAM, 'again');
     expect(again.slot).toBe(sam.slot);
     expect(await again.kept('queue')!.list()).toHaveLength(1);
+  });
+
+  it('refuses while which server an account is on can’t be read, whoever the pages’ note names', async () => {
+    const userData = await newFolder();
+    const first = await start(userData);
+    await first.signIn(HOME, KIM, 'kim');
+    const sam = await first.signIn(HOME, SAM, 'sam');
+    await sam.keepKeptAccount({ id: 'sam', name: 'Sam' });
+    await sam.keptToWrite('queue')!.write('eSam', text('Sam’s'));
+    await first.accounts.settled();
+    const config = join(userData, 'accounts', sam.slot, 'config.json');
+    await rm(config);
+    await mkdir(config);
+    const next = await start(userData);
+    // A copy of that server has the same IDs, so the ID alone doesn't say it is this one.
+    await expect(next.signIn(WORK, SAM, 'work')).rejects.toThrow(AccountUnread);
+    expect(await next.accounts.at(sam.slot)!.kept('queue')!.list()).toHaveLength(1);
   });
 
   it('finds an account whose config is damaged by what else it keeps', async () => {

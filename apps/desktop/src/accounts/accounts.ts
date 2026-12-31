@@ -157,12 +157,14 @@ export async function desktopAccounts(options: AccountsOptions) {
     const found =
       its.find((each) => each === asked && each.server() === server) ??
       its.find((each) => each.server() === server) ??
-      its.find((each) => each.server() === null);
+      its.find((each) => each.server() === null && !each.unread());
     if (found) return found;
     // An app from before kept the server without saying whose the session is.
     const unnamed = all.find((each) => !each.about() && each.server() === server && !each.unread());
     if (unnamed && !unnamed.hasSession()) return unnamed;
-    if (unlisted || all.some((each) => each.unread() && !each.about())) throw new AccountUnread();
+    // Its own by the ID, but on which server can't be read, nor whether its person signed out.
+    const maybe = all.some((each) => each.unread() && (!each.about() || its.includes(each)));
+    if (unlisted || maybe) throw new AccountUnread();
     return null;
   }
 
