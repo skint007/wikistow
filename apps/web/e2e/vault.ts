@@ -446,3 +446,15 @@ export async function watchKeeping(page: Page) {
     });
   });
 }
+
+/** Has the keeper's turn from now on, as another tab may, so what's kept stays as it is. */
+export const holdKeeper = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((held) => {
+        void navigator.locks.request('wikistow-kept', () => {
+          held();
+          return new Promise(() => {});
+        });
+      }),
+  );
