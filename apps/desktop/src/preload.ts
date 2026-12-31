@@ -2,9 +2,11 @@
 // is bundled on its own as CommonJS and may only use `electron`.
 import {
   DESKTOP_CHANNELS,
+  SHOWN_LOOK,
   type ClipRequest,
   type DesktopBridge,
   type DesktopResult,
+  type ShownLook,
   type WindowState,
 } from '@wikistow/contracts/desktop-bridge';
 import { contextBridge, ipcRenderer } from 'electron';
@@ -91,3 +93,17 @@ const bridge: DesktopBridge = {
 };
 
 contextBridge.exposeInMainWorld('wikistowDesktop', bridge);
+
+// Before the page's first script reads them: pages of an account new here, or
+// the sign-in page's, start as the last ones looked (`ShownLook`).
+try {
+  if (location.host === SHOWN_LOOK.signIn || localStorage.getItem(SHOWN_LOOK.theme) === null) {
+    const look = ipcRenderer.sendSync(SHOWN_LOOK.channel) as ShownLook | null;
+    for (const key of ['theme', 'language'] as const) {
+      const value = look?.[key];
+      if (value) localStorage.setItem(SHOWN_LOOK[key], value);
+    }
+  }
+} catch {
+  // They start in the computer's palette and language.
+}

@@ -90,6 +90,7 @@ function SignIn() {
  * Before a sign-in as someone else deletes them (ADR 0009, decision 10):
  * the changes made offline this device holds that haven't been sent, by
  * whose they are, or that it may hold some, where that couldn't be read (#1599).
+ * Not in the desktop app, where each account keeps its own (#1883).
  */
 function ChangesNotSent() {
   const { t } = useT('routes');
@@ -288,7 +289,6 @@ function DesktopSignIn({ onDone }: { onDone: () => Promise<void> }) {
   return (
     <AuthCard title={t('form.signIn')} description={t('signIn.desktopDescription')}>
       <form onSubmit={submit} noValidate className="grid gap-4">
-        <ChangesNotSent />
         <Field
           id="server"
           label={t('signIn.server')}

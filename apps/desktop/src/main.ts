@@ -1,7 +1,7 @@
-// The desktop app's main process. It serves the built web app from
-// `app://wikistow`, forwards that origin's API requests to the server with
-// the session only it holds, signs in through the system browser, keeps
-// and serves the plugins installed on this computer and copies of those
+// The desktop app's main process. It serves the built web app to each
+// account's pages from an origin of their own (accounts/, #1883), forwards
+// that origin's API requests to the account's server with the session only
+// it holds, signs in through the system browser, keeps and serves the plugins installed on this computer and copies of those
 // approved from the server's library, serves the builds the plugin
 // workshop previews, checks for a newer release, and opens its window where
 // it was last left. The window has no system frame: the pages draw its
@@ -9,14 +9,15 @@
 // bar (mac-menu.ts) and the system's window buttons.
 import {
   DESKTOP_CHANNELS,
-  KEPT_FOLDERS,
   KEPT_ITEM_NAME,
   SECURITY_HEADERS,
+  SHOWN_LOOK,
   securityHeadersFor,
   serverOrigin,
   WINDOW_ACTIONS,
   type DesktopBridge,
   type DesktopResult,
+  type ShownLook,
   type WindowAction,
   type WindowState,
 } from '@wikistow/contracts';
@@ -33,22 +34,25 @@ import {
   shell,
   type IpcMainInvokeEvent,
   type OpenDialogOptions,
+  type WebContents,
 } from 'electron';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { APP_ORIGIN, appFile } from './app-files.ts';
+import { FIRST, type DesktopAccount } from './accounts/account.ts';
+import { AccountUnread, desktopAccounts, type DesktopAccounts } from './accounts/accounts.ts';
+import { accountRequests, signInFirst, whoIs } from './accounts/requests.ts';
+import { appFile, appHost, originOf } from './app-files.ts';
 import { clipSession, desktopClipping } from './clip/clipping.ts';
+import type { ClipDesk } from './clip/desk.ts';
 import { contextMenu } from './context-menu.ts';
 import { APP_NAMES, desktopApp, windowIcon } from './install.ts';
-import { cookieChange, cookiesAfter, forward } from './forward.ts';
-import { keptFile, keptFolder, keptJson } from './kept-file.ts';
 import { PluginFolderError } from './plugins/folder.ts';
 import { macMenu, type MenuAction } from './mac-menu.ts';
 import { libraryPlugins } from './plugins/library.ts';
 import { desktopPlugins, pluginAddress } from './plugins/plugins.ts';
-import { sealedByKeyring, secretFile, type Cipher, type Secrets } from './secrets.ts';
+import { sealedByKeyring, type Cipher } from './secrets.ts';
 import { serverFetch } from './server-fetch.ts';
 import { shortcut } from './shortcuts.ts';
 import {
@@ -128,50 +132,20 @@ const packedWeb = join(app.getAppPath(), 'web');
 const webDist = existsSync(join(packedWeb, 'index.html'))
   ? packedWeb
   : join(app.getAppPath(), '..', 'web', 'dist');
-const Config = z.object({ server: z.string().nullable() });
-const config = keptJson(join(app.getPath('userData'), 'config.json'), Config);
 
-/** The server chosen at the last sign-in. Not a secret. */
-let server: string | null = null;
-/** The server's cookies, the session among them (`Upstream`). Only ever in this process. */
-let cookie: string | null = null;
-/** The remembered vault key, if the person asked for one (`rememberVault`). */
-let vault: Secrets['vault'] = null;
-/** Where the cookies and the vault key are kept between launches, sealed by a trusted store. */
-let store: ReturnType<typeof secretFile> | null = null;
-let writing: Promise<void> = Promise.resolve();
-/** The last config write (`saveConfig`), settled either way; quitting waits for it too. */
-let configWriting: Promise<void> = Promise.resolve();
-/** Writes queued or running, which quitting waits for. */
-let unwritten = 0;
-/** The session quitting is ending on the server, which quitting also waits for. */
-let signingOut: Promise<void> | null = null;
+/** The accounts on this computer, once the app is ready: main's own requests and the bridge need them. */
+let accounts: DesktopAccounts;
+/** The account whose pages the window shows, or the sign-in page's (`accounts.nobody`). */
+let open: DesktopAccount;
+/** Whether the computer has a secret store worth trusting (`systemCipher`). */
+let secure = false;
+/** The sessions quitting is ending on their servers, which quitting also waits for. */
+let signingOut: Promise<unknown> | null = null;
 /** Quitting's wait for plugin saves and removals, at most `QUIT_PLUGINS_MS`. */
 let pluginsWaiting: Promise<void> | null = null;
 /** Set once that wait ran out with work still running: quitting no longer waits for it. */
 let pluginsGivenUp = false;
 
-/**
- * Keep the latest cookies and unlock, one write at a time. It never fails:
- * when a write does, the file goes, so the app forgets rather than keeps.
- */
-function persist(): Promise<void> {
-  unwritten += 1;
-  writing = writing
-    .then(() => store?.write({ origin: server, cookie, vault }))
-    .catch(() => store?.clear())
-    .catch(() => {})
-    .finally(() => {
-      unwritten -= 1;
-    });
-  return writing;
-}
-
-/** Drop the remembered vault key, overwriting the copy held here. */
-function forget() {
-  vault?.key.fill(0);
-  vault = null;
-}
 /** The sign-in waiting for its link back from the browser. */
 let pending: {
   origin: string;
@@ -184,27 +158,43 @@ let pending: {
 let signInRun = 0;
 let window: BrowserWindow | null = null;
 const plugins = desktopPlugins(app.getPath('userData'));
-// Library plugins download through the session, each request given a minute.
-const library = libraryPlugins(app.getPath('userData'), (path) =>
-  toServer(new Request(`${APP_ORIGIN}${path}`), (url, init) =>
-    fetch(url, { ...init, signal: AbortSignal.timeout(LIBRARY_REQUEST_MS) }),
-  ),
-);
-const workshop = desktopWorkshop(app.getPath('userData'));
-const updates = desktopUpdates(app.getPath('userData'), app.getVersion(), app.getAppPath());
-const searchIndex = keptFile(join(app.getPath('userData'), 'search-index'));
-// Search by meaning's vectors (ADR 0016, decision 4), kept as the index is.
-const meaningIndex = keptFile(join(app.getPath('userData'), 'meaning-index'));
-const trustMarks = keptFile(join(app.getPath('userData'), 'trust-marks'));
-// What the pages keep for offline use (ADR 0009): pages, trees and images
-// in `kept`, changes made offline in `queue`, what unlocking offline reads
-// in `unlock`, and whose they are.
-const keptFolders = {
-  kept: keptFolder(join(app.getPath('userData'), 'kept')),
-  queue: keptFolder(join(app.getPath('userData'), 'queue')),
-  unlock: keptFolder(join(app.getPath('userData'), 'unlock')),
+const endOnServer = (server: string, cookie: string) => void signOutSession(server, cookie);
+const toServer = accountRequests({ endOnServer });
+
+/** What main holds for an account besides its files, made as it is first asked for. */
+type Extras = {
+  /** Its clips (ADR 0017). */
+  desk: ClipDesk;
+  /** Copies of the library plugins it approved, downloaded through its session, each request given a minute. */
+  library: ReturnType<typeof libraryPlugins>;
+  /** The builds its workshop previews. */
+  workshop: ReturnType<typeof desktopWorkshop>;
 };
-const keptAccountFile = keptFile(join(app.getPath('userData'), 'kept-account'));
+const extras = new WeakMap<DesktopAccount, Extras>();
+function of(account: DesktopAccount): Extras {
+  const made = extras.get(account);
+  if (made) return made;
+  // The sign-in page has none of these, so nothing is written there.
+  const data = account.folder ?? join(app.getPath('userData'), 'accounts', account.slot);
+  const now: Extras = {
+    // Signed out is known before the window loads: the session is read first.
+    desk: clipping.newDesk(() =>
+      clipSession(
+        Boolean(!account.gone() && account.server() && account.cookie()),
+        open === account ? (window?.webContents ?? null) : null,
+      ),
+    ),
+    library: libraryPlugins(data, (path) =>
+      toServer(account, new Request(`${originOf(account.slot)}${path}`), (url, init) =>
+        fetch(url, { ...init, signal: AbortSignal.timeout(LIBRARY_REQUEST_MS) }),
+      ),
+    ),
+    workshop: desktopWorkshop(data),
+  };
+  extras.set(account, now);
+  return now;
+}
+const updates = desktopUpdates(app.getPath('userData'), app.getVersion(), app.getAppPath());
 const place = windowPlace(app.getPath('userData'));
 // The web clipper's socket and host manifests, and its clips (ADR 0017).
 // Main knows whether the page has loaded and whether there is a session;
@@ -221,45 +211,33 @@ const clipping = desktopClipping({
   execPath: process.execPath,
   version: app.getVersion(),
   argv: process.argv,
-  // Signed out is known before the window loads: the session is read first.
-  session: () => clipSession(Boolean(server && cookie), window?.webContents ?? null),
+  desk: () => of(open).desk,
   show: () => bringForward(),
   userAgent: app.userAgentFallback,
   words: () => words.clip,
 });
 
 /**
- * Delete the search index, search by meaning's vectors and the trust marks
- * the pages kept sealed, as at every new sign-in. Pages kept for offline
- * stay: the pages delete them once the server names another account (ADR
- * 0009, decision 10).
+ * The name an account's choices for the plugins on this computer are kept
+ * under in `plugins.json`: its ID for the one from before there were
+ * several, as an older app reads it, and its slot too for the rest, as a
+ * copy of a server has the same IDs.
  */
-async function removeSignInKept() {
-  await Promise.all([searchIndex.remove(), meaningIndex.remove(), trustMarks.remove()]).catch(
-    () => {},
-  );
-}
+const pluginsName = ({ slot }: DesktopAccount, accountId: string) =>
+  slot === FIRST ? accountId : `${slot}:${accountId}`;
 
-/**
- * Delete what the pages kept that needs a trusted keyring: the search
- * index, search by meaning's vectors, the trust marks, the pages kept for
- * offline and what unlocking offline reads. Changes made offline, and
- * whose they are, stay: they are kept with or without a keyring, and are
- * never lost to one that didn't open.
- */
-async function removeKept() {
+/** Deletes what `account`, signed out of, keeps outside its folder, once its pages are gone. */
+async function forgetOutside(account: DesktopAccount) {
+  const { slot } = account;
+  const id = account.about()?.id;
   await Promise.all([
-    removeSignInKept(),
-    keptFolders.kept.clear(),
-    keptFolders.unlock.clear(),
-  ]).catch(() => {});
-}
-
-/** Delete everything the pages kept, as signing out does. */
-async function removeAllKept() {
-  await Promise.all([removeKept(), keptFolders.queue.clear(), keptAccountFile.remove()]).catch(
-    () => {},
-  );
+    session.defaultSession.clearStorageData({ origin: originOf(slot) }),
+    of(account).library.clear(),
+    of(account).workshop.clear(),
+    plugins.forgetAccounts((name) =>
+      slot === FIRST ? name === id : name.startsWith(pluginsName(account, '')),
+    ),
+  ]);
 }
 
 /**
@@ -272,91 +250,98 @@ let safeMode = process.argv.includes('--safe-mode');
 /** A plugin file's response is refused everything a response's policy governs, as the server's library route does. */
 const PLUGIN_FILE_CSP = "default-src 'none'";
 
-// A missing or damaged file means no server chosen yet, never a dead app.
-async function loadConfig() {
-  server = serverOrigin((await config.read())?.server ?? '');
+/** The window is leaving for another account's pages: for good (`forced`), or if its page lets it. */
+let moving: { forced: boolean } | null = null;
+
+/** The palette and language the pages last left showed; null until any were (`ShownLook`). */
+let look: ShownLook | null = null;
+/** How long leaving waits for them. */
+const LOOK_MS = 300;
+/** Any world but the page's (0) and the preload's (999). */
+const LOOK_WORLD = 1_883;
+
+async function noteLook(contents: WebContents) {
+  const read = (key: string) => `localStorage.getItem(${JSON.stringify(key)})`;
+  // In a world of its own, which a plugin in the page can't change.
+  const code = `[${read(SHOWN_LOOK.theme)}, ${read(SHOWN_LOOK.language)}]`;
+  const kept: unknown = await Promise.race([
+    contents.executeJavaScriptInIsolatedWorld(LOOK_WORLD, [{ code }]),
+    new Promise((resolve) => setTimeout(resolve, LOOK_MS, null)),
+  ]).catch(() => null);
+  const Look = z.tuple([z.string().max(100).nullable(), z.string().max(100).nullable()]);
+  const parsed = Look.safeParse(kept);
+  if (parsed.success) look = { theme: parsed.data[0], language: parsed.data[1] };
 }
 
 /**
- * Keep the server chosen, which quitting waits for. A failed write rejects;
- * each caller says what that means.
+ * Show `account`'s pages, or the sign-in page's, in place of those open: a
+ * document of another origin, so nothing in the memory of the last one, or
+ * in what it stored, crosses over. Whether it did: a page with something
+ * typed since it was last saved keeps the window, unless `forced`, as when
+ * its account is signed out of. `open` changes as the document does.
  */
-function saveConfig(): Promise<void> {
-  unwritten += 1;
-  const done = config.write({ server });
-  // Written one at a time, so the last one settles after any before it.
-  configWriting = done
-    .catch(() => {})
-    .finally(() => {
-      unwritten -= 1;
-    });
-  return done;
+async function show(account: DesktopAccount, forced = false): Promise<boolean> {
+  if (!window) return false;
+  const mine = { forced };
+  moving = mine;
+  await noteLook(window.webContents);
+  // Refused by the page, or another load took its place: `open` says which shows.
+  await window?.loadURL(`${originOf(account.slot)}/`).catch(() => {});
+  if (moving === mine) moving = null;
+  return open === account;
 }
 
-// The server's answer to signing out already cleared the session cookie;
-// its other cookies stay, as a browser's would. The unlock goes with it.
-async function signedOut() {
-  clipping.desk.signedOut();
-  forget();
-  await persist();
-  await removeAllKept();
-}
-
-/**
- * Sign out on this computer only, when the server no longer answers as
- * WikiStow (#257): what signing out forgets, and the server's cookies and the
- * server chosen too, so sign-in asks for a server. Nothing goes to the
- * server, whose session stays alive until it expires or is revoked.
- */
-async function signOutHere() {
-  cookie = null;
-  server = null;
-  await signedOut();
-  // A failed write brings the old server back at the next launch, where this
-  // can be done again.
-  await saveConfig().catch(() => {});
+/** The window's document changed: whose it is, from its address. */
+function shown(contents: WebContents, address: string) {
+  // A workshop's previews last as long as the page that made them.
+  for (const account of accounts.all()) void of(account).workshop.clear();
+  const next = accounts.at(appHost(address) ?? '');
+  // An account signed out of, as by a reload that came just before its pages went.
+  if (!next) return void show(accounts.start(), true);
+  if (next === open) return;
+  of(open).desk.detach();
+  open = next;
+  of(open).desk.attach(contents);
+  accounts.use(open);
+  // Going back would show the last account's pages again.
+  contents.navigationHistory.clear();
 }
 
 /**
- * Send `request` on to the server with the session, keeping any cookie the
- * server changes. Fails when there is no server, or no answer.
+ * Sign out of `account` on this computer, once the server ended its
+ * session, or when it no longer answers as WikiStow (#257), whose session
+ * then stays alive until it expires or is revoked. All it keeps here goes,
+ * and nothing of another's; the last used of those signed in opens, or the
+ * sign-in page.
  */
-async function toServer(request: Request, send: typeof fetch = fetch): Promise<Response> {
-  if (!server) throw new Error('No server');
-  const upstream = { origin: server, cookie };
-  const sent = await forward(request, upstream, send);
-  // Into the cookies held now, which other answers may have changed
-  // meanwhile; the session's only if nothing replaced it (`cookiesAfter`).
-  const next =
-    server === upstream.origin ? cookiesAfter(cookie, upstream.cookie, sent.setCookies) : undefined;
-  if (next !== undefined) {
-    cookie = next;
-    void persist();
-  }
-  return sent.response;
+async function signOutHere(account: DesktopAccount) {
+  of(account).desk.signedOut();
+  await accounts.leave(account, async () => {
+    if (open === account) await show(accounts.after(account), true);
+  });
 }
 
 async function serve(request: Request): Promise<Response> {
   const url = new URL(request.url);
-  // Node gives custom schemes no origin (`null`), so the parts are compared.
-  if (`${url.protocol}//${url.host}` !== APP_ORIGIN) return new Response(null, { status: 404 });
+  // Whose pages ask: an account's own, whichever the window shows by now.
+  const account = accounts.at(appHost(request.url) ?? '');
+  if (!account) return new Response(null, { status: 404 });
+  const origin = originOf(account.slot);
   if (url.pathname.startsWith('/api/')) {
     // No server yet: to the pages that is being signed out, so they ask for one.
-    if (!server) {
-      const error = { code: 'unauthenticated', message: 'Sign in first' };
-      return Response.json({ error }, { status: 401 });
-    }
+    if (!account.server()) return signInFirst();
     // Only the app's own pages may use its session.
     const from = request.headers.get('origin');
     const site = request.headers.get('sec-fetch-site');
-    if ((from !== null && from !== APP_ORIGIN) || (site !== null && site !== 'same-origin')) {
+    if ((from !== null && from !== origin) || (site !== null && site !== 'same-origin')) {
       return new Response(null, { status: 403 });
     }
-    return toServer(request).catch(() => Response.error());
+    return toServer(account, request).catch(() => Response.error());
   }
   if (url.pathname.startsWith('/plugins/')) {
     // An installed plugin's file, a library plugin's copy, or a workshop build's.
     const address = safeMode ? null : pluginAddress(url.pathname);
+    const { library, workshop } = of(account);
     const plugin =
       address && (plugins.file(address) ?? library.file(address) ?? workshop.file(address));
     const found = plugin
@@ -373,7 +358,7 @@ async function serve(request: Request): Promise<Response> {
   if (!found?.ok) return new Response(null, { status: 404 });
   const headers = new Headers(found.headers);
   // The plugin and diagram host frames' files get the server's exceptions (ADR 0002, 0010).
-  for (const [name, value] of Object.entries(securityHeadersFor(url.pathname, APP_ORIGIN))) {
+  for (const [name, value] of Object.entries(securityHeadersFor(url.pathname, origin))) {
     headers.set(name, value);
   }
   return new Response(found.body, { status: 200, headers });
@@ -388,19 +373,27 @@ async function chooseFolder(options: OpenDialogOptions) {
   return chosen.canceled || !folder ? null : folder;
 }
 
-// Only the app's own pages may call the bridge.
-function fromApp(event: IpcMainInvokeEvent) {
-  return event.senderFrame?.url.startsWith(`${APP_ORIGIN}/`) === true;
-}
+/**
+ * The account whose pages call the bridge, by the frame that called, which
+ * stays its own even once the window shows another's: null for any page
+ * but the app's own, and for an account signed out of.
+ */
+const callerOf = (event: IpcMainInvokeEvent) =>
+  accounts.at(appHost(event.senderFrame?.url ?? '') ?? '');
 
+/** Answer `channel` with `run`, given the account whose pages asked. */
 function handle<K extends keyof DesktopBridge>(
   channel: K,
-  run: (...args: unknown[]) => Promise<Awaited<ReturnType<DesktopBridge[K]>>>,
+  run: (
+    account: DesktopAccount,
+    ...args: unknown[]
+  ) => Promise<Awaited<ReturnType<DesktopBridge[K]>>>,
 ) {
   ipcMain.handle(DESKTOP_CHANNELS[channel], async (event, ...args) => {
-    if (!fromApp(event)) return { ok: false, message: 'Refused' } satisfies DesktopResult<never>;
+    const account = callerOf(event);
+    if (!account) return { ok: false, message: 'Refused' } satisfies DesktopResult<never>;
     try {
-      return { ok: true, value: await run(...args) };
+      return { ok: true, value: await run(account, ...args) };
     } catch (error) {
       const shown =
         error instanceof SignInError ||
@@ -462,26 +455,26 @@ async function linkArrived(link: string) {
   if (!code || !waiting || waiting.redeeming) return;
   waiting.redeeming = true;
   const redeemed = await redeem(waiting.origin, code, waiting.verifier).catch(() => null);
-  waiting.redeeming = false;
-  if (!redeemed) return;
-  // Given up on while it was redeemed: the session goes unused, so end it.
-  if (pending !== waiting) return void signOutSession(waiting.origin, redeemed);
-  // As does one held already, say from a sign-in cancelled just as it finished.
-  if (server && cookie) void signOutSession(server, cookie);
-  // The server's other cookies stay, if it is the same server.
-  const kept = server === waiting.origin ? cookie : null;
-  cookie = cookieChange(kept, [redeemed]) ?? kept;
-  // A new sign-in starts with no unlock, search index or marks kept, whoever
-  // it is for. Pages kept for offline wait for the pages to learn whose it is.
-  // Clips held from before go, as they may have been someone else's.
-  forget();
-  clipping.desk.signedOut();
-  server = waiting.origin;
-  waiting.done({ ok: true, value: undefined });
-  // Signed in either way; a failed write only means signing in again next time.
-  // Both start at once, so quitting meanwhile waits for both.
-  await Promise.all([saveConfig().catch(() => {}), persist()]);
-  await removeSignInKept();
+  if (!redeemed) return void (waiting.redeeming = false);
+  const { origin } = waiting;
+  // Its server says whose it is before anything is kept, so it goes to that account and no other.
+  const who = pending === waiting ? await whoIs(origin, redeemed) : null;
+  // Given up on meanwhile, or nobody's: the session goes unused, so end it.
+  if (pending !== waiting) return endOnServer(origin, redeemed);
+  const failed = (message: string) => {
+    endOnServer(origin, redeemed);
+    waiting.done({ ok: false, message });
+  };
+  if (!who) return failed(`Couldn’t reach ${origin} to finish signing in.`);
+  try {
+    const cookies = [redeemed, ...who.cookies];
+    const account = await accounts.place({ server: origin, cookies, about: who.about });
+    // The page that asked goes on as this account's, or this account's pages open.
+    if (account !== open) await show(account, true);
+    waiting.done({ ok: true, value: undefined });
+  } catch (error) {
+    failed(error instanceof AccountUnread ? words.accounts.unread : 'Something went wrong.');
+  }
 }
 
 function openWindow() {
@@ -563,7 +556,9 @@ function openWindow() {
     if (window && !keepClips(window)) return event.preventDefault();
     closing = true;
   });
-  clipping.desk.attach(window.webContents);
+  const { webContents } = window;
+  of(open).desk.attach(webContents);
+  accounts.use(open);
   // A draft with changes still to save asks before it is left. Electron
   // refuses that silently, so main asks the person instead: for a close,
   // whether to close once they're saved, and for a reload, whether to lose
@@ -574,6 +569,9 @@ function openWindow() {
     closing = false;
     reloading = false;
     if (!window) return;
+    // Its account is signed out of, so nothing typed there can be kept;
+    // otherwise the page stays, and with it what was typed.
+    if (moving) return moving.forced ? event.preventDefault() : undefined;
     if (closed && !switching) return askToClose(window, event);
     if (!switching && !reloaded) return;
     // The page answered, so it isn't stuck; the person decides.
@@ -599,12 +597,12 @@ function openWindow() {
     safeMode = switching.before;
     switching = null;
   });
-  // A workshop's previews last as long as the page that made them: a new
-  // document committed ends them, and a navigation `will-navigate` refuses doesn't.
-  window.webContents.on('did-navigate', () => void workshop.clear());
+  // A new document committed; a navigation `will-navigate` refuses is none.
+  webContents.on('did-navigate', (_event, address) => shown(webContents, address));
   window.webContents.on('render-process-gone', (_event, details) => {
     clearTimeout(stuck);
     // A workshop's preview runs plugin code too.
+    const { workshop } = of(open);
     const previewing = workshop.previewing();
     void workshop.clear();
     const forced = ended;
@@ -625,7 +623,7 @@ function openWindow() {
     clearInterval(closeRetry);
     window = null;
   });
-  void window.loadURL(`${APP_ORIGIN}/`);
+  void window.loadURL(`${originOf(open.slot)}/`);
 }
 
 /**
@@ -652,7 +650,8 @@ const clipsLetGo = new Set<string>();
 
 /** Whether to close with clips still to save, which only memory holds: true unless the person stays. */
 function keepClips(window: BrowserWindow) {
-  const held = clipping.desk.holding();
+  // Every account's: those not open wait in memory too.
+  const held = accounts.all().flatMap((account) => of(account).desk.holding());
   if (held.every((id) => clipsLetGo.has(id))) return true;
   const count = held.length;
   const answer = dialog.showMessageBoxSync(window, {
@@ -814,10 +813,11 @@ app.on('second-instance', (_event, argv) => {
   if (argv.includes('--safe-mode') && !safeMode) setSafeMode(true);
 });
 
-// Pages never leave the app: other links open in the system browser.
+// Pages never leave the app, nor go to another account's by themselves:
+// other links open in the system browser.
 app.on('web-contents-created', (_event, contents) => {
   const stayInApp = (event: { preventDefault(): void }, url: string) => {
-    if (!url.startsWith(`${APP_ORIGIN}/`)) event.preventDefault();
+    if (!url.startsWith(`${originOf(open.slot)}/`)) event.preventDefault();
   };
   contents.on('will-navigate', stayInApp);
   contents.on('will-redirect', stayInApp);
@@ -843,8 +843,8 @@ app.on('will-quit', () => clipping.stopNow());
 // the next launch would unlock with the key the person asked to forget. So
 // must the server chosen, and a plugin change or removal half done, for a
 // few seconds at most (`QUIT_PLUGINS_MS`).
-// Without a trusted store nothing keeps the session, so no later launch can
-// use it: it ends on the server, as signing out does. That is best effort,
+// Without a trusted store nothing keeps the sessions, so no later launch can
+// use them: each ends on its server, as signing out does. That is best effort,
 // so a server that doesn't answer never holds the app open. A second quit
 // meanwhile waits for it too.
 app.on('before-quit', (event) => {
@@ -853,27 +853,34 @@ app.on('before-quit', (event) => {
     window.close();
     return;
   }
-  if (!store?.secure && server && cookie) {
-    const ending = signOutSession(server, cookie, AbortSignal.timeout(QUIT_SIGN_OUT_MS)).finally(
-      () => {
+  // Quit before it was ready, as a second launch is.
+  if (!accounts) return;
+  if (!secure) {
+    const signal = AbortSignal.timeout(QUIT_SIGN_OUT_MS);
+    const ending = accounts.all().flatMap((account) => {
+      const server = account.server();
+      const cookie = account.takeSession();
+      return server && cookie ? [signOutSession(server, cookie, signal)] : [];
+    });
+    if (ending.length > 0) {
+      const ended = Promise.all([signingOut, ...ending]).finally(() => {
         // Not one started since, for a sign-in that landed meanwhile.
-        if (signingOut === ending) signingOut = null;
-      },
-    );
-    signingOut = ending;
-    cookie = null;
+        if (signingOut === ended) signingOut = null;
+      });
+      signingOut = ended;
+    }
   }
   // Once the wait ran out, the next quit (the one it calls) must not wait
   // again for the same stalled work, or the app would never close.
   const pluginsBusy = plugins.busy() && !pluginsGivenUp;
-  if (unwritten === 0 && !signingOut && !pluginsBusy) return;
+  if (!accounts.busy() && !signingOut && !pluginsBusy) return;
   event.preventDefault();
   if (pluginsBusy)
     pluginsWaiting ??= plugins.settled(QUIT_PLUGINS_MS).then(() => {
       pluginsGivenUp = plugins.busy();
       pluginsWaiting = null;
     });
-  void Promise.all([writing, configWriting, signingOut, pluginsWaiting]).then(() => app.quit());
+  void Promise.all([accounts.settled(), signingOut, pluginsWaiting]).then(() => app.quit());
 });
 
 /**
@@ -897,21 +904,21 @@ async function systemCipher(): Promise<Cipher | null> {
 }
 
 const VaultKey = z.instanceof(Uint8Array).refine((key) => key.length === 32);
-const KeptAccountJson = z.strictObject({ id: z.string().max(100), name: z.string().max(200) });
+const Bytes = z.instanceof(Uint8Array);
+const AccountId = z.string().min(1).max(100);
+const KeptName = z.string().regex(KEPT_ITEM_NAME);
 
 void app.whenReady().then(async () => {
-  await loadConfig();
   await plugins.load();
-  store = secretFile(join(app.getPath('userData'), 'secrets.json'), await systemCipher());
-  const kept = await store.read();
-  // Kept for another server than the one chosen (a write cut short between
-  // the two files): those cookies must not go to this one.
-  if (kept.origin === server) ({ cookie, vault } = kept);
-  if (!store.secure) {
-    await store.clear();
-    // Sealed by the vault, but kept no more than the sign-in is.
-    await removeKept();
-  }
+  const cipher = await systemCipher();
+  secure = cipher !== null;
+  accounts = await desktopAccounts({
+    userData: app.getPath('userData'),
+    cipher,
+    forgetOutside,
+    endOnServer,
+  });
+  open = accounts.start();
   // Copying a command or a recovery key is the one thing pages may ask for.
   session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) =>
     allow(permission === 'clipboard-sanitized-write'),
@@ -925,85 +932,49 @@ void app.whenReady().then(async () => {
   Menu.setApplicationMenu(mac ? Menu.buildFromTemplate(macMenu(act, words)) : null);
   updates.start();
   handle('update', () => updates.state());
-  handle('server', async () => server);
-  handle('signIn', (origin) => signIn(origin));
+  // Its pages' own document asks, before any of its scripts run.
+  ipcMain.on(SHOWN_LOOK.channel, (event) => (event.returnValue = look));
+  handle('server', async (account) => account.server());
+  handle('signIn', (_account, origin) => signIn(origin));
   handle('cancelSignIn', async () => {
     signInRun += 1;
     pending?.done({ ok: false, message: 'Signing in was canceled.' });
   });
-  handle('signedOut', signedOut);
+  // Each settles once other pages show, if they were the account's own.
+  handle('signedOut', signOutHere);
   handle('signOutHere', signOutHere);
-  handle('secureStorage', async () => store?.secure === true);
-  handle('rememberVault', async (accountId, key) => {
-    // The pages only offer this with a trusted store.
-    if (!store?.secure) throw new Error('No secret store');
-    const remembered = { accountId: z.string().parse(accountId), key: VaultKey.parse(key) };
-    forget();
-    vault = remembered;
-    await persist();
-  });
-  handle('rememberedVault', async (accountId) =>
-    vault && vault.accountId === accountId ? vault.key : null,
+  handle('secureStorage', async () => secure);
+  // The pages only offer this with a trusted store.
+  handle('rememberVault', (account, accountId, key) =>
+    account.rememberVault(AccountId.parse(accountId), VaultKey.parse(key)),
   );
-  handle('forgetVault', async () => {
-    forget();
-    await persist();
-  });
-  handle('searchIndex', async () => (store?.secure ? searchIndex.read() : null));
-  handle('keepSearchIndex', async (sealed) => {
-    if (store?.secure) await searchIndex.write(z.instanceof(Uint8Array).parse(sealed));
-  });
-  handle('dropSearchIndex', async () => {
-    await searchIndex.remove();
-  });
+  handle('rememberedVault', async (account, accountId) => account.rememberedVault(accountId));
+  handle('forgetVault', (account) => account.forgetVault());
+  handle('searchIndex', (account) => account.searchIndex.read());
+  handle('keepSearchIndex', (account, sealed) => account.searchIndex.write(Bytes.parse(sealed)));
+  handle('dropSearchIndex', (account) => account.searchIndex.remove());
   // One that can't be read fails, so the pages don't write over it (ADR 0016).
-  handle('meaningIndex', async () => (store?.secure ? meaningIndex.readIfThere() : null));
-  handle('keepMeaningIndex', async (sealed) => {
-    if (store?.secure) await meaningIndex.write(z.instanceof(Uint8Array).parse(sealed));
-  });
-  handle('dropMeaningIndex', async () => {
-    await meaningIndex.remove();
-  });
-  handle('trustMarks', async () => (store?.secure ? trustMarks.read() : null));
-  handle('keepTrustMarks', async (sealed) => {
-    if (store?.secure) await trustMarks.write(z.instanceof(Uint8Array).parse(sealed));
-  });
-  // Pages, and what unlocking offline reads, are kept on disk only with a
-  // trusted keyring, as the session is; changes made offline, and whose
-  // they are, either way (ADR 0009).
-  const keptIn = (folder: unknown) => {
-    const name = z.enum(KEPT_FOLDERS).parse(folder);
-    return name === 'queue' || store?.secure ? keptFolders[name] : null;
-  };
-  const KeptName = z.string().regex(KEPT_ITEM_NAME);
-  handle('keptItems', async (folder) => (await keptIn(folder)?.list()) ?? []);
-  handle('keptItem', async (folder, name) => {
+  handle('meaningIndex', (account) => account.meaningIndex.readIfThere());
+  handle('keepMeaningIndex', (account, sealed) => account.meaningIndex.write(Bytes.parse(sealed)));
+  handle('dropMeaningIndex', (account) => account.meaningIndex.remove());
+  handle('trustMarks', (account) => account.trustMarks.read());
+  handle('keepTrustMarks', (account, sealed) => account.trustMarks.write(Bytes.parse(sealed)));
+  handle('keptItems', async (account, folder) => (await account.kept(folder)?.list()) ?? []);
+  handle('keptItem', async (account, folder, name) => {
     const parsed = KeptName.parse(name);
-    return (await keptIn(folder)?.read(parsed)) ?? null;
+    return (await account.kept(folder)?.read(parsed)) ?? null;
   });
-  handle('keepItem', async (folder, name, sealed) => {
-    const parsed = { name: KeptName.parse(name), sealed: z.instanceof(Uint8Array).parse(sealed) };
-    await keptIn(folder)?.write(parsed.name, parsed.sealed);
+  handle('keepItem', async (account, folder, name, sealed) => {
+    const parsed = { name: KeptName.parse(name), sealed: Bytes.parse(sealed) };
+    await account.keptToWrite(folder)?.write(parsed.name, parsed.sealed);
   });
-  handle('dropKeptItems', async (folder, names) => {
-    await keptIn(folder)?.remove(z.array(KeptName).parse(names));
+  handle('dropKeptItems', async (account, folder, names) => {
+    await account.kept(folder)?.remove(z.array(KeptName).parse(names));
   });
-  handle('keptAccount', async () => {
-    const kept = await keptAccountFile.read();
-    if (!kept) return null;
-    try {
-      return KeptAccountJson.parse(JSON.parse(Buffer.from(kept).toString('utf8')));
-    } catch {
-      return null;
-    }
-  });
-  handle('keepKeptAccount', async (account) => {
-    const parsed = KeptAccountJson.parse(account);
-    await keptAccountFile.write(Buffer.from(JSON.stringify(parsed)));
-  });
-  handle('clearKept', removeAllKept);
+  handle('keptAccount', (account) => account.keptAccount());
+  handle('keepKeptAccount', (account, whose) => account.keepKeptAccount(whose));
   handle('plugins', async () => plugins.list(safeMode));
-  handle('pickPlugin', async (kind) => {
+  handle('pickPlugin', async (_account, kind) => {
     const development = kind === 'development';
     const folder = await chooseFolder({
       title: development ? 'Load a plugin folder for development' : 'Install a plugin',
@@ -1012,26 +983,33 @@ void app.whenReady().then(async () => {
     });
     return folder === null ? null : plugins.pick(folder, development);
   });
-  handle('approvePlugin', (token) => plugins.approve(token));
-  handle('setPluginEnabled', (id, enabled) => plugins.setEnabled(id, enabled));
-  handle('setPluginOwnParts', (id, regions) => plugins.setOwnParts(id, regions));
-  handle('reloadPlugin', (id) => plugins.reload(id));
-  handle('removePlugin', (id) => plugins.remove(id));
-  handle('pluginAccess', async (accountId) => plugins.access(accountId));
-  handle('setPluginAccess', (accountId, pluginId, scopes) =>
-    plugins.setAccess(accountId, pluginId, scopes),
+  handle('approvePlugin', (_account, token) => plugins.approve(token));
+  handle('setPluginEnabled', (_account, id, enabled) => plugins.setEnabled(id, enabled));
+  handle('setPluginOwnParts', (_account, id, regions) => plugins.setOwnParts(id, regions));
+  handle('reloadPlugin', (_account, id) => plugins.reload(id));
+  handle('removePlugin', (_account, id) => plugins.remove(id));
+  // Plugins installed from a folder are the computer's; what each may do is an account's.
+  const named = (account: DesktopAccount, accountId: unknown) =>
+    pluginsName(account, AccountId.parse(accountId));
+  handle('pluginAccess', async (account, id) => plugins.access(named(account, id)));
+  handle('setPluginAccess', (account, id, pluginId, scopes) =>
+    plugins.setAccess(named(account, id), pluginId, scopes),
   );
-  handle('pluginSettings', async (accountId) => plugins.settings(accountId));
-  handle('setPluginSettings', (accountId, pluginId, settings) =>
-    plugins.setSettings(accountId, pluginId, settings),
+  handle('pluginSettings', async (account, id) => plugins.settings(named(account, id)));
+  handle('setPluginSettings', (account, id, pluginId, settings) =>
+    plugins.setSettings(named(account, id), pluginId, settings),
   );
-  handle('pluginsOffHere', async (accountId) => plugins.offHere(accountId));
-  handle('setPluginsOffHere', (accountId, pluginIds) => plugins.setOffHere(accountId, pluginIds));
-  handle('libraryPlugins', (approved) => library.sync(approved));
-  handle('pluginUpload', (id) => plugins.uploadFiles(id));
-  handle('setSafeMode', async (on) => setSafeMode(on === true));
-  handle('windowAction', async (action) => windowAction(z.enum(WINDOW_ACTIONS).parse(action)));
-  handle('setLanguage', async (language) => {
+  handle('pluginsOffHere', async (account, id) => plugins.offHere(named(account, id)));
+  handle('setPluginsOffHere', (account, id, pluginIds) =>
+    plugins.setOffHere(named(account, id), pluginIds),
+  );
+  handle('libraryPlugins', (account, approved) => of(account).library.sync(approved));
+  handle('pluginUpload', (_account, id) => plugins.uploadFiles(id));
+  handle('setSafeMode', async (_account, on) => setSafeMode(on === true));
+  handle('windowAction', async (_account, action) =>
+    windowAction(z.enum(WINDOW_ACTIONS).parse(action)),
+  );
+  handle('setLanguage', async (_account, language) => {
     const next = wordsFor(z.string().max(35).parse(language));
     if (JSON.stringify(next) === JSON.stringify(words)) return;
     words = next;
@@ -1040,10 +1018,10 @@ void app.whenReady().then(async () => {
   handle('windowState', async () =>
     window ? windowState(window) : { maximized: false, fullScreen: false },
   );
-  await workshop.load();
-  handle('workshopPreview', (files) => workshop.preview(files));
-  handle('workshopExport', (files, hash) =>
-    workshop.exportTo(files, hash, () =>
+  for (const account of accounts.all()) await of(account).workshop.load();
+  handle('workshopPreview', (account, files) => of(account).workshop.preview(files));
+  handle('workshopExport', (account, files, hash) =>
+    of(account).workshop.exportTo(files, hash, () =>
       chooseFolder({
         title: 'Export the plugin into a folder',
         buttonLabel: 'Export here',
@@ -1051,16 +1029,16 @@ void app.whenReady().then(async () => {
       }),
     ),
   );
-  handle('clipping', () => clipping.state());
-  handle('setClipping', async (on) => clipping.set(z.boolean().parse(on)));
-  handle('setClipState', async (state) => clipping.desk.setPageState(state));
-  handle('waitingClips', async () => clipping.desk.waiting());
-  handle('clipMade', async (clipId, page) => clipping.desk.made(clipId, page));
-  handle('clipDone', async (clipId, outcome) => clipping.desk.done(clipId, outcome));
-  handle('clipFolders', async (requestId, folders) =>
-    clipping.desk.answerFolders(requestId, folders),
+  handle('clipping', (account) => clipping.state(of(account).desk));
+  handle('setClipping', (account, on) => clipping.set(z.boolean().parse(on), of(account).desk));
+  handle('setClipState', async (account, state) => of(account).desk.setPageState(state));
+  handle('waitingClips', async (account) => of(account).desk.waiting());
+  handle('clipMade', async (account, clipId, page) => of(account).desk.made(clipId, page));
+  handle('clipDone', async (account, clipId, outcome) => of(account).desk.done(clipId, outcome));
+  handle('clipFolders', async (account, requestId, folders) =>
+    of(account).desk.answerFolders(requestId, folders),
   );
-  handle('clipImage', (clipId, url) => clipping.desk.image(clipId, url));
+  handle('clipImage', (account, clipId, url) => of(account).desk.image(clipId, url));
   // Listening before the window loads, as a helper may be waiting to connect.
   if (firstInstance) await clipping.start();
   openWindow();

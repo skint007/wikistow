@@ -31,5 +31,8 @@
     "tooManySearches": "For mange søk. Vent et minutt og prøv igjen.",
     "noAnswer": "WikiStow svarte ikke.",
     "notClippedHere": "Bare en side som er klippet etter at WikiStow ble åpnet, kan vises."
+  },
+  "accounts": {
+    "unread": "Datamaskinen kan ikke lese en av kontoene sine akkurat nå, så du ble ikke logget på. Ingenting er slettet. Start WikiStow på nytt, og prøv igjen."
   }
 }

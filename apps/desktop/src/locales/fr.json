@@ -31,5 +31,8 @@
     "tooManySearches": "Trop de recherches. Attendez une minute et réessayez.",
     "noAnswer": "WikiStow n’a pas répondu.",
     "notClippedHere": "Seule une page extraite depuis l’ouverture de WikiStow peut être affichée."
+  },
+  "accounts": {
+    "unread": "Cet ordinateur ne peut pas lire l’un de ses comptes pour le moment, vous n’avez donc pas été connecté. Rien n’a été supprimé. Redémarrez WikiStow, puis réessayez."
   }
 }

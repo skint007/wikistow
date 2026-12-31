@@ -1,10 +1,24 @@
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 
-/** The app's own origin. Its pages, workers and API requests all live here. */
-export const APP_ORIGIN = 'app://wikistow';
+/**
+ * The origin of an account's pages (`Slot`), workers and API requests, or
+ * the sign-in page's. One each, so the browser itself keeps apart what
+ * they store, and each request and bridge call says whose it is (#1883).
+ */
+export const originOf = (slot: string) => `app://${slot}`;
+
+/** The host of an `app:` address, or null for any other. */
+export function appHost(address: string): string | null {
+  try {
+    const { protocol, host } = new URL(address);
+    return protocol === 'app:' && host ? host : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * The built web app's file for a path under `app://wikistow`, as the server
+ * The built web app's file for a path under an account's origin, as the server
  * serves it: the file itself, or `index.html` for any extensionless path, so
  * a reload on a nested route still loads the app. Null for API paths and for
  * anything outside the build.

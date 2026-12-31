@@ -1,0 +1,209 @@
+// The accounts on this computer (#1883), one object each for as long as the
+// app runs (`desktopAccount`): finding them at the start, giving a sign-in
+// its account, and signing out of one. Nothing here touches Electron:
+// main.ts gives it what does.
+import { randomBytes } from 'node:crypto';
+import { mkdir, readdir, rm, rmdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import type { Cipher } from '../secrets.ts';
+import { cookieChange } from '../forward.ts';
+import {
+  desktopAccount,
+  FILES,
+  FIRST,
+  isSlot,
+  NOBODY,
+  type About,
+  type DesktopAccount,
+  type Files,
+  type Slot,
+} from './account.ts';
+
+/** The computer's own note: which accounts were open last, the latest first. */
+const Used = z.object({ used: z.array(z.string()) });
+
+/** One of the accounts can't be read for now, and may be the one asked for. */
+export class AccountUnread extends Error {
+  constructor() {
+    super('An account on this computer can’t be read for now');
+    this.name = 'AccountUnread';
+  }
+}
+
+export type AccountsOptions = {
+  userData: string;
+  cipher: Cipher | null;
+  files?: Files;
+  /** Deletes what an account keeps outside its folder: its pages' browser storage, and its plugins' choices. */
+  forgetOutside: (account: DesktopAccount) => Promise<void>;
+  /** Ends a session on its server; nobody waits for the answer. */
+  endOnServer: (server: string, cookie: string) => void;
+};
+
+export async function desktopAccounts(options: AccountsOptions) {
+  const { userData, cipher, files = FILES, forgetOutside, endOnServer } = options;
+  const root = join(userData, 'accounts');
+  const usedFile = files.json(join(userData, 'accounts.json'), Used);
+  const make = (slot: Slot) =>
+    desktopAccount({
+      slot,
+      folder: slot === FIRST ? userData : join(root, slot),
+      cipher,
+      files,
+    });
+
+  const here = new Map<Slot, DesktopAccount>();
+  /** The sign-in page's: it has no server, and keeps nothing. */
+  const nobody = desktopAccount({ slot: NOBODY, folder: null, cipher, files });
+  /** The accounts' folders couldn't be listed, so there may be more than `here`. */
+  let unlisted = false;
+  /**
+   * Whether the data folder itself holds no account, so the next new one may
+   * have it, where an app from before #1883 finds it too. Only as the app
+   * starts: once signed out of, writes still under way could reach the next.
+   */
+  let firstFree = false;
+  let used: Slot[] = [];
+  /** Signed out of, with files still going, which quitting waits for. */
+  const leaving = new Set<Promise<unknown>>();
+
+  /** Sign-ins and sign-outs, one at a time, so two of one account find one slot. */
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const done = turn.then(work);
+    turn = done.catch(() => {});
+    return done;
+  };
+
+  /**
+   * Everything `account` keeps goes: its own files, then, once `away` has
+   * left its pages, what is outside its folder. False if some of it
+   * wouldn't: the next start finishes it.
+   */
+  async function forget(account: DesktopAccount, away = async () => {}): Promise<boolean> {
+    let all = true;
+    const tried = (work: Promise<unknown>) => work.catch(() => void (all = false));
+    await tried(account.leave());
+    await away();
+    await tried(forgetOutside(account));
+    if (!all) return false;
+    await tried(
+      account.slot === FIRST
+        ? account.left()
+        : rm(join(root, account.slot), { recursive: true, force: true }),
+    );
+    return all;
+  }
+
+  const listed = await readdir(root).catch((error: unknown) => {
+    unlisted = (error as NodeJS.ErrnoException | null)?.code !== 'ENOENT';
+    return [];
+  });
+  for (const slot of [FIRST, ...listed.filter(isSlot).sort()]) {
+    const account = make(slot);
+    const found = await account.load();
+    if (found === 'here') here.set(slot, account);
+    const gone = found === 'none' || (found === 'left' && (await forget(account)));
+    if (slot === FIRST) firstFree = gone;
+    // A folder a sign-in cut short left empty; one that holds anything stays.
+    else if (found === 'none') await rmdir(join(root, slot)).catch(() => {});
+  }
+  used = (await usedFile.read())?.used ?? [];
+
+  const byUse = () => {
+    const at = ({ slot }: DesktopAccount) => (used.includes(slot) ? used.indexOf(slot) : Infinity);
+    return [...here.values()].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+  };
+
+  /**
+   * The account `id` on `server`, if it is here. One whose server nobody can
+   * tell is it by its ID. Throws where one that may be it can't be read for
+   * now: a second slot would strand what the first has not sent.
+   */
+  async function find(server: string, id: string): Promise<DesktopAccount | null> {
+    // Not one with a session, which only its file could set back.
+    for (const account of here.values())
+      if (account.unread() && !account.cookie()) await account.load();
+    const all = [...here.values()];
+    const found =
+      all.find((each) => each.about()?.id === id && each.server() === server) ??
+      all.find((each) => each.about()?.id === id && each.server() === null);
+    if (found) return found;
+    // An app from before kept the server without saying whose the session is.
+    const unnamed = all.find((each) => !each.about() && each.server() === server && !each.unread());
+    if (unnamed && !unnamed.cookie()) return unnamed;
+    if (unlisted || all.some((each) => each.unread() && !each.about())) throw new AccountUnread();
+    return null;
+  }
+
+  function fresh(): DesktopAccount {
+    if (!firstFree) return make(`a${randomBytes(8).toString('hex')}`);
+    firstFree = false;
+    return make(FIRST);
+  }
+
+  return {
+    nobody,
+    all: () => [...here.values()],
+    /** The account whose pages are at `host`, the sign-in page's too; null for none here. */
+    at: (host: string): DesktopAccount | null =>
+      host === NOBODY ? nobody : (here.get(host) ?? null),
+
+    /** What to open the app on: the account used last, or the sign-in page. */
+    start: () => byUse().find((account) => account.server() !== null) ?? nobody,
+    /** What to open in place of `left`, which was signed out of: the last used of those signed in. */
+    after: (left: DesktopAccount) =>
+      byUse().find((account) => account !== left && account.server() && account.cookie()) ?? nobody,
+    /** `account` is open: the app opens on it next. */
+    use(account: DesktopAccount) {
+      if (account === nobody || used[0] === account.slot) return;
+      used = [account.slot, ...used.filter((slot) => slot !== account.slot)];
+      void usedFile.write({ used }).catch(() => {});
+    },
+
+    /**
+     * Give the session `redeemed`, which `server` just made, to its account
+     * on this computer: the one here already takes it in place of the one it
+     * had, which ends on the server, and keeps everything else; another gets
+     * a slot of its own. The remembered unlock goes, as the passphrase is
+     * asked for again, unless the account is open and stays so (`stays`).
+     * No other account's files are written to.
+     */
+    place: (
+      { server, cookies, about }: { server: string; cookies: string[]; about: About },
+      stays: (account: DesktopAccount) => boolean = () => false,
+    ): Promise<DesktopAccount> =>
+      inTurn(async () => {
+        const found = await find(server, about.id);
+        const account = found ?? fresh();
+        const before = account.cookie();
+        account.signedIn(server, cookieChange(before, cookies) ?? before ?? '', about);
+        here.set(account.slot, account);
+        await mkdir(account.folder ?? '', { recursive: true, mode: 0o700 }).catch(() => {});
+        // Its config first, which says there is an account. Signed in either
+        // way: a failed write only means signing in again next time.
+        await account.saveConfig().catch(() => {});
+        await (stays(account) ? account.persist() : account.forgetVault());
+        if (before) endOnServer(server, before);
+        return account;
+      }),
+
+    /**
+     * Sign out of `account` on this computer: it and all it keeps go, and
+     * nothing of another's. `away` opens something else in place of its pages.
+     */
+    leave(account: DesktopAccount, away?: () => Promise<void>): Promise<boolean> {
+      if (account === nobody || !here.delete(account.slot)) return Promise.resolve(true);
+      const done = forget(account, away);
+      leaving.add(done);
+      return done.finally(() => leaving.delete(done));
+    },
+
+    busy: () => leaving.size > 0 || [...here.values()].some((account) => account.busy()),
+    settled: () =>
+      Promise.all([...leaving, ...[...here.values()].map((account) => account.settled())]),
+  };
+}
+
+export type DesktopAccounts = Awaited<ReturnType<typeof desktopAccounts>>;

@@ -75,6 +75,7 @@ function setup({
   desk.attach(contents);
   return {
     desk,
+    contents,
     shown,
     requests,
     fetches,
@@ -349,6 +350,38 @@ describe('a clip', () => {
     desk.setPageState({ vault: 'locked', offline: false });
     expect(replies[1]).toMatchObject({ type: 'error', code: 'signed-out' });
     expect(desk.holding()).toEqual([]);
+  });
+
+  it('waits for its account’s pages while another account is open', async () => {
+    const { desk, contents, requests } = setup();
+    desk.setPageState({ vault: 'unlocked', offline: false });
+    const { open, replies } = connection();
+    desk.answer(clipMessage(), open);
+    const search = connection();
+    desk.answer(
+      { v: 1, id: 'search', type: 'folders', query: '' } as Parameters<typeof desk.answer>[0],
+      search.open,
+    );
+    const asked = requests.length;
+
+    desk.detach();
+    // The folders asked for are this account's: the search ends, rather than answer over the next one's.
+    await expect
+      .poll(() => search.replies)
+      .toEqual([{ id: 'search', type: 'error', code: 'locked', message: expect.any(String) }]);
+    // What its pages still say as they go changes nothing.
+    desk.setPageState({ vault: 'unlocked', offline: false });
+    expect(desk.state()).toBe('starting');
+    expect(desk.recent()).toEqual([]);
+    expect(desk.waiting()).toHaveLength(1);
+    expect(requests).toHaveLength(asked);
+    expect(replies).toEqual([expect.objectContaining({ type: 'accepted' })]);
+
+    desk.attach(contents);
+    desk.setPageState({ vault: 'unlocked', offline: false });
+    const [clip] = desk.waiting();
+    desk.done(clip!.id, { ok: false, code: 'failed', message: 'No' });
+    expect(replies.at(-1)).toMatchObject({ type: 'error', code: 'failed' });
   });
 
   it('is let go once the person signs out, and the page told', () => {

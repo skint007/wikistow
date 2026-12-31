@@ -583,5 +583,20 @@ export const DESKTOP_CHANNELS = {
   clipImage: 'wikistow:clip-image',
 } as const satisfies Record<keyof DesktopBridge, string>;
 
+/**
+ * The palette and language the last account's pages showed, as their storage
+ * kept them, which the preload asks main for as an account's pages, or the
+ * sign-in page, first load: each has storage of its own (#1883), and would
+ * start in the computer's. The account's own choices win once they are read.
+ */
+export type ShownLook = { theme: string | null; language: string | null };
+export const SHOWN_LOOK = {
+  channel: 'wikistow:shown-look',
+  theme: 'wikistow.theme',
+  language: 'wikistow.language',
+  /** Where the sign-in page's are, which takes the look of whatever showed last. */
+  signIn: 'sign-in',
+} as const;
+
 /** What a channel answers: the value, or the message for a failure. */
 export type DesktopResult<T> = { ok: true; value: T } | { ok: false; message: string };

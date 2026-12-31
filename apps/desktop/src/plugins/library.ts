@@ -34,7 +34,9 @@ class NotInstalled extends Error {
 
 /**
  * The library plugins the account approved, as copies on this computer
- * (ADR 0002), in `<data>/library-plugins/<id>/<hash>/`. The pages say
+ * (ADR 0002), in `<data>/library-plugins/<id>/<hash>/`, where `data` is
+ * the account's own folder, so matching one account's never deletes
+ * another's (#1883). The pages say
  * which are approved, since the approvals are encrypted; a copy is
  * downloaded through the app's session, from the library's own file route,
  * and kept only if every file hashes to the approved hash, so the server
@@ -161,6 +163,18 @@ export function libraryPlugins(data: string, upstream: Upstream) {
     /** Match the copies here to `approved` (`LibraryApproval[]`), one sync at a time. */
     sync(approved: unknown): Promise<LibraryCopies> {
       const next = running.then(() => sync(approved));
+      running = next.catch(() => {});
+      return next;
+    },
+
+    /** Delete every copy, as the account is signed out of; one being made goes first. */
+    clear(): Promise<void> {
+      held = [];
+      checked.clear();
+      const next = running.then(async () => {
+        await rm(staging, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
+      });
       running = next.catch(() => {});
       return next;
     },

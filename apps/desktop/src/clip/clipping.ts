@@ -10,7 +10,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { packagedFolder } from '../install.ts';
 import { keptJson } from '../kept-file.ts';
-import { clipDesk } from './desk.ts';
+import { clipDesk, type ClipDesk } from './desk.ts';
 import { imageFetcher, type Resolve } from './images.ts';
 import { clipListener, type ClipConnection, type ClipEndpoint } from './listener.ts';
 import {
@@ -45,8 +45,8 @@ export type ClippingOptions = {
   version: string;
   /** The launch's switches: `--clip-manifests` and `--clip-extension=…`. */
   argv: readonly string[];
-  /** What main knows of the app's state itself; the page tells it the vault's. */
-  session: () => 'starting' | 'signed-out' | 'signed-in';
+  /** The clips of the account in use, which the extension's go to: one `newDesk` made. */
+  desk: () => ClipDesk;
   /** Bring the window forward. */
   show: () => void;
   /** The user agent images are fetched with. */
@@ -69,7 +69,7 @@ const Setting = z.object({ on: z.boolean() });
 export function clipSession(
   signedIn: boolean,
   contents: { isLoadingMainFrame(): boolean } | null,
-): ReturnType<ClippingOptions['session']> {
+): 'starting' | 'signed-out' | 'signed-in' {
   if (!signedIn) return 'signed-out';
   return !contents || contents.isLoadingMainFrame() ? 'starting' : 'signed-in';
 }
@@ -114,14 +114,9 @@ export function desktopClipping(options: ClippingOptions) {
   const xdgConfig = env['XDG_CONFIG_HOME'];
   const configHome = xdgConfig && isAbsolute(xdgConfig) ? xdgConfig : join(options.home, '.config');
   const targets = manifestTargets({ platform, home: options.home, configHome, userData, hostName });
-  const desk = clipDesk({
-    session: options.session,
-    show: options.show,
-    ...(options.words && { words: options.words }),
-    fetcher: imageFetcher({
-      userAgent: options.userAgent,
-      ...(options.resolve && { resolve: options.resolve }),
-    }),
+  const fetcher = imageFetcher({
+    userAgent: options.userAgent,
+    ...(options.resolve && { resolve: options.resolve }),
   });
   const listener = clipListener({
     endpoint: endpoint(),
@@ -166,7 +161,8 @@ export function desktopClipping(options: ClippingOptions) {
     return development ? 'development' : null;
   }
 
-  const state = (): ClippingState => ({
+  /** The setting, the computer's, with the clips `desk`'s account saved. */
+  const state = (desk: ClipDesk): ClippingState => ({
     on,
     problem: problem(),
     browsers: on ? browsers : [],
@@ -199,6 +195,7 @@ export function desktopClipping(options: ClippingOptions) {
   }
 
   function status(id: string): Reply {
+    const desk = options.desk();
     return {
       id,
       type: 'status',
@@ -217,17 +214,17 @@ export function desktopClipping(options: ClippingOptions) {
         options.show();
         return watch(message.id, connection);
       default:
-        return desk.answer(message, connection);
+        return options.desk().answer(message, connection);
     }
   }
 
   /** Answer `open` with the state, then again each time it changes, until `ready`. */
   function watch(id: string, connection: ClipConnection) {
-    let last = desk.state();
+    let last = options.desk().state();
     connection.reply(status(id));
     if (last === 'ready') return;
     const timer = setInterval(() => {
-      const now = desk.state();
+      const now = options.desk().state();
       if (now === last) return;
       last = now;
       connection.reply(status(id));
@@ -249,24 +246,30 @@ export function desktopClipping(options: ClippingOptions) {
       // Off the launch's way: the browsers read them only when asked to clip.
       changing = manifests();
     },
-    async state(): Promise<ClippingState> {
+    async state(desk: ClipDesk): Promise<ClippingState> {
       await changing;
-      return state();
+      return state(desk);
     },
-    set(next: boolean): Promise<ClippingState> {
+    set(next: boolean, desk: ClipDesk): Promise<ClippingState> {
       const run = changing.then(async () => {
         await setting.write({ on: next });
         on = next;
         await apply();
         await manifests();
-        return state();
+        return state(desk);
       });
       changing = run.catch(() => {});
       return run;
     },
     /** As the app quits: delete clip-host.json and the socket, so the helper finds it closed. */
     stopNow: () => listener.removeFiles(),
-    /** The clips, folder searches and images the page deals with (desk.ts). */
-    desk,
+    /** An account's clips, folder searches and images, which its pages deal with (desk.ts). */
+    newDesk: (session: Parameters<typeof clipDesk>[0]['session']): ClipDesk =>
+      clipDesk({
+        session,
+        show: options.show,
+        ...(options.words && { words: options.words }),
+        fetcher,
+      }),
   };
 }

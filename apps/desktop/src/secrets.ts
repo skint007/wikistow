@@ -14,11 +14,21 @@ export type Cipher = {
 export type Secrets = {
   /** The server the cookies are for, so they never reach another. */
   origin: string | null;
+  /**
+   * The account the session is known to be, by ID. Null where nobody checked,
+   * as in a file an app from before #1883 wrote, which drops it.
+   */
+  account: string | null;
   cookie: string | null;
   vault: { accountId: string; key: Uint8Array } | null;
 };
 
-export const NO_SECRETS: Secrets = { origin: null, cookie: null, vault: null };
+export const NO_SECRETS: Secrets = {
+  origin: null,
+  account: null,
+  cookie: null,
+  vault: null,
+};
 
 // On Linux, Chromium starts what it seals with the name of the key it used.
 // `v11` is the key the keyring holds (Secret Service or KWallet); `v10` is the
@@ -35,6 +45,7 @@ export const sealedByKeyring = (sealed: Buffer) =>
 const Sealed = z.object({
   version: z.literal(2),
   origin: z.string().optional(),
+  account: z.string().optional(),
   cookie: z.string().optional(),
   vault: z.object({ accountId: z.string(), key: z.string() }).optional(),
 });
@@ -43,19 +54,20 @@ const Sealed = z.object({
  * The secrets file, each value sealed by `cipher`. Without a cipher nothing
  * is kept: `write` removes the file, so an older one can't linger.
  */
-export function secretFile(path: string, cipher: Cipher | null) {
+export function secretFile(path: string, cipher: Cipher | null, json = keptJson) {
   const seal = async (text: string) => (await cipher?.encrypt(text))?.toString('base64') ?? '';
   const open = async (sealed: string) =>
     (await cipher?.decrypt(Buffer.from(sealed, 'base64'))) ?? '';
-  const file = keptJson(path, Sealed);
+  const file = json(path, Sealed);
   // A write cut short leaves its sealed copy beside the file; it goes too.
   const clear = () => file.remove();
   return {
     secure: cipher !== null,
     clear,
     /**
-     * What was kept, or nothing if the file is missing, unreadable, or the
-     * store won't open it. A file it can't use is removed.
+     * What was kept, or nothing if the file is missing or damaged, or the
+     * store won't open it: one it can't use is removed. One that can't be
+     * read for now fails, and stays.
      */
     async read(): Promise<Secrets> {
       if (!cipher) return NO_SECRETS;
@@ -63,11 +75,12 @@ export function secretFile(path: string, cipher: Cipher | null) {
         await clear().catch(() => {});
         return NO_SECRETS;
       };
-      const stored = await file.read();
+      const { value: stored } = await file.look();
       if (!stored) return forget();
       try {
         return {
           origin: stored.origin ?? null,
+          account: stored.account ?? null,
           cookie: stored.cookie ? await open(stored.cookie) : null,
           vault: stored.vault
             ? {
@@ -85,6 +98,7 @@ export function secretFile(path: string, cipher: Cipher | null) {
       const sealed: z.infer<typeof Sealed> = {
         version: 2,
         ...(secrets.origin && { origin: secrets.origin }),
+        ...(secrets.account && { account: secrets.account }),
         ...(secrets.cookie && { cookie: await seal(secrets.cookie) }),
         ...(secrets.vault && {
           vault: {

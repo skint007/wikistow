@@ -31,5 +31,8 @@
     "tooManySearches": "Demasiadas búsquedas. Espera un minuto e inténtalo de nuevo.",
     "noAnswer": "WikiStow no respondió.",
     "notClippedHere": "Solo se puede mostrar una página recortada desde que se abrió WikiStow."
+  },
+  "accounts": {
+    "unread": "Este ordenador no puede leer ahora una de sus cuentas, así que no se ha iniciado la sesión. No se borró nada. Reinicia WikiStow e inténtalo de nuevo."
   }
 }

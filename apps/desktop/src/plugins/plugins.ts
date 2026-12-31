@@ -336,6 +336,17 @@ export function desktopPlugins(data: string) {
       await save();
     },
 
+    /** Forget the access and settings of the accounts `whose` names, as they are signed out of. */
+    async forgetAccounts(whose: (account: string) => boolean) {
+      const kinds = [state.access, state.settings ?? {}, state.offHere ?? {}];
+      const named = kinds.flatMap((kind) => Object.keys(kind)).filter(whose);
+      if (named.length === 0) return;
+      for (const kind of kinds) for (const account of named) delete kind[account];
+      for (const optional of ['settings', 'offHere'] as const)
+        if (Object.keys(state[optional] ?? {}).length === 0) delete state[optional];
+      await save();
+    },
+
     /**
      * The file at `address`: an enabled plugin's, at its current key, inside
      * its folder. Null for anything else.
