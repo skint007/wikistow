@@ -7543,6 +7543,56 @@ describe('a device whose storage fails for now', () => {
     expect((await draft()).markdown).toBe('typed offline');
   });
 
+  for (const kind of ['page', 'publish'] as const) {
+    for (const fails of ['listing', 'read'] as const) {
+      it(`waits, unstopped, when a file’s ${fails} fails as a ${kind} goes (#1840)`, async () => {
+        const { ctx, store, queue, page, based, draft, payload, attach } = await device();
+        const ref = await attach('map.txt');
+        const version = await queue.saveDraft({
+          page,
+          basedOn: based,
+          region: null,
+          payload: { ...payload('with a map'), attachments: [ref] },
+          seen: null,
+        });
+        if (kind === 'publish') {
+          await queue.publish({ page, title: 'Plan', draftHead: based });
+          await queue.saveDraft({
+            page,
+            basedOn: based,
+            region: null,
+            payload: { ...payload('typed after'), attachments: [ref] },
+            seen: version,
+          });
+        }
+        // Once, right as its files are about to go up, as while another program holds it.
+        const { read } = store.queue;
+        let undo = () => {};
+        const stop = queue.subscribe((event) => {
+          if (event.kind !== 'recorded') return;
+          stop();
+          if (fails === 'listing') undo = failListing(store);
+          else {
+            store.queue.read = async (name) => {
+              if (name.startsWith('b')) throw new Error('EBUSY');
+              return read(name);
+            };
+            undo = () => void (store.queue.read = read);
+          }
+        });
+        expect(await queue.send(ctx)).toBe('offline');
+        undo();
+        const entries = await queue.entries();
+        expect(entries.map((entry) => entry.failure)).toEqual(entries.map(() => null));
+        expect(entries).not.toEqual([]);
+        expect((await draft()).markdown).toBe('first words');
+        expect(await queue.send(ctx)).toBe('sent');
+        expect(await queue.entries()).toEqual([]);
+        expect((await draft()).attachments.map((file) => file.name)).toEqual(['map.txt']);
+      });
+    }
+  }
+
   it('sends no folder’s delete while what waits beside it can’t be listed (#1740)', async () => {
     const { ctx, person, store, queue, spaceId, page, old, tree } = await stoppedInOld();
     await queue.retry({ kind: 'delete', id: old });

@@ -3044,7 +3044,9 @@ export class OfflineQueue {
    * their page's draft that names them: staged uploads last a day on the
    * server. With `skipRecent`, not those this queue uploaded within the
    * hour (`UPLOADED_MS`), which the server still has, as for a save online
-   * just after its files were attached.
+   * just after its files were attached. A queue that can't be listed for
+   * now, or a file in it that can't be read, fails it (`QueueReadFailed`):
+   * taken for no file, the change would stop for want of one it has (#1840).
    */
   async upload(
     refs: readonly AttachmentRef[],
@@ -3055,13 +3057,23 @@ export class OfflineQueue {
     // that takes no `hash` may refuse one it has, and the draft's own
     // request, sent anyway, says whether it needs it (`missing-blob`).
     let refused: { error: unknown } | null = null;
-    for (const ref of await this.held(refs)) {
+    if (refs.length === 0) return;
+    const listed = new Set((await this.#listNow()).map((item) => item.name));
+    // Named before any goes up, as a lock meanwhile wipes the keys.
+    const files = refs
+      .map((ref) => ({ ref, name: this.#blobName(ref.blobHash) }))
+      .filter(({ name }) => listed.has(name));
+    for (const { ref, name } of files) {
       // From when it started, so one whose answer came late, as in a tab
       // suspended meanwhile, never counts as fresher than it is.
       const at = this.#uploaded.get(ref.blobHash);
       const since = at === undefined ? Infinity : Date.now() - at;
       if (skipRecent && since >= 0 && since < UPLOADED_MS) continue;
-      const blob = await this.blob(ref.blobHash);
+      const sealed = await readListed(this.#store.queue, name).catch((error: unknown) => {
+        throw new QueueReadFailed({ cause: error });
+      });
+      // Damaged for good: the draft's own request says whether the server has it.
+      const blob = this.#sealer.open(name, sealed);
       if (!blob) continue;
       const started = Date.now();
       try {
