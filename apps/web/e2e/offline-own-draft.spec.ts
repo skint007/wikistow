@@ -3,6 +3,7 @@ import { expect, test } from './fixtures';
 import {
   expectSource,
   fillSource,
+  holdKeeper,
   memberWithVault,
   newPage,
   sameAccountElsewhere,
@@ -22,18 +23,6 @@ async function keptNotes(page: Page, text: string) {
   await expectSource(page, text);
   await expect(page.locator('html')).toHaveAttribute('data-keeping', 'done', { timeout: 30_000 });
 }
-
-/** Has the keeper's turn from now on, as another tab may, so what's kept stays as it is. */
-const holdKeeper = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<void>((held) => {
-        void navigator.locks.request('wikistow-kept', () => {
-          held();
-          return new Promise(() => {});
-        });
-      }),
-  );
 
 async function awayAndBack(page: Page) {
   await page.getByRole('treeitem', { name: 'Other' }).click();
