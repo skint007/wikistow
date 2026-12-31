@@ -39,6 +39,8 @@ import {
 import { askToDrop } from './src/screens/ask-to-drop';
 import { RecoveryScreen } from './src/screens/RecoveryScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
+import { onQuestions, questionNow } from './src/questions';
+import { QuestionScreen } from './src/screens/QuestionScreen';
 import { SaidScreen, useSaid } from './src/screens/Said';
 import { SignInScreen } from './src/screens/SignInScreen';
 import type { Session } from './src/session';
@@ -100,6 +102,7 @@ export default function App() {
   useEffect(() => promptWith(() => wordsNow.current.unlock.prompt), []);
 
   const { saying, say } = useSaid();
+  const asking = useSyncExternalStore(onQuestions, questionNow);
 
   /** `open`'s screen, once its own language and palette are read: the first draw is in them. */
   const showAccount = useCallback(async (open: OpenAccount, from: (now: Showing) => boolean) => {
@@ -425,7 +428,7 @@ export default function App() {
               <View
                 style={styles.app}
                 pointerEvents={adding === null ? 'auto' : 'none'}
-                {...hidden(adding !== null || saying !== null)}
+                {...hidden(adding !== null || saying !== null || asking !== null)}
               >
                 <AccountScreen
                   // A new session is a new screen: nothing of the last one's carries over.
@@ -449,7 +452,11 @@ export default function App() {
               // Outside the account's own screen, which can lock while the
               // browser is in front, and one element whether over an account
               // or alone: a sign-in under way outlasts that account's session.
-              <View key="sign-in" style={StyleSheet.absoluteFill} {...hidden(saying !== null)}>
+              <View
+                key="sign-in"
+                style={StyleSheet.absoluteFill}
+                {...hidden(saying !== null || asking !== null)}
+              >
                 <SignInScreen
                   // Signing in to an account again starts with its address.
                   key={signingIn.first}
@@ -465,6 +472,7 @@ export default function App() {
               </View>
             )}
             {saying && <SaidScreen saying={saying} words={words} />}
+            {asking && <QuestionScreen question={asking} />}
             {/* Over everything: what couldn't be saved, until copied or discarded. */}
             <RecoveryScreen words={words} />
             <StatusBar style={colors.scheme === 'dark' ? 'light' : 'dark'} />
