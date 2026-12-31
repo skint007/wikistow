@@ -32,7 +32,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ##### Desktop app
 
-- A page always gets the settings stored on this computer, also when the computer is busy. (#1915)
+- The app no longer opens with its default theme and settings when the computer is busy. (#1915)
 
 ##### Vault, keys and agents
 
