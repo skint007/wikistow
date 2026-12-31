@@ -370,15 +370,18 @@ function piecesOf(
     }
     const all = changes.slice(first, last + 1);
     const [a, b] = [all[0] ?? change, all.at(-1) ?? change];
-    const piece = { from: a.from, start: a.start, to: b.to, end: b.end, changes: all, keeps };
-    const beside = pieces.at(-1);
-    if (!beside || !all.some((each) => beside.changes.includes(each))) pieces.push(piece);
-    // The same step's other end, or one between its ends.
-    else
-      pieces[pieces.length - 1] = {
-        ...(piece.changes.length > beside.changes.length ? piece : beside),
-        keeps: keeps || beside.keeps,
+    let piece: Piece = { from: a.from, start: a.start, to: b.to, end: b.end, changes: all, keeps };
+    // One with those it's between, or that are between its ends: as many as it covers.
+    for (let beside = pieces.at(-1); beside; beside = pieces.at(-1)) {
+      const { changes: others } = beside;
+      if (!piece.changes.some((each) => others.includes(each))) break;
+      pieces.pop();
+      piece = {
+        ...(piece.changes.length > others.length ? piece : beside),
+        keeps: piece.keeps || beside.keeps,
       };
+    }
+    pieces.push(piece);
   });
   return pieces;
 }
@@ -498,7 +501,7 @@ function putBack(
       last = put(blocks.from, blocks.to, whole);
       done = blocks.to;
     }
-    const spot = { slice: before.slice(from, to), from: tr.mapping.map(at, -1), to: last };
+    const spot = { slice: before.slice(from, to), from: at, to: last };
     // The other way now, it's the last change of those.
     meta.spent.push(
       redone ? { ...spot, undo: undoDepth(state) } : { ...spot, redo: redoDepth(state) },

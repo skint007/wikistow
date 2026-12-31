@@ -51,7 +51,7 @@ const wordsOf = (doc: Node) =>
 const timesIn = (doc: Node, word: string) => textOf(doc).split(word).length;
 
 /** `doc` as it shows, but for empty paragraphs, which the page's Markdown has none of. */
-const shownIn = (doc: Node) => doc.toString().replace(/\bparagraph(?!\()(, )?/g, '');
+const shownIn = (doc: Node) => doc.toString().replace(/(, )?\bparagraph(?!\()/g, '');
 
 /** Whether a table's row in `doc` has no cells. */
 function cellless(doc: Node): boolean {
@@ -601,3 +601,36 @@ it.each([
     expect(p.text()).toBe(now);
   },
 );
+
+it('keeps all that was given in several places one step wrapped', async () => {
+  const p = await page('one\n\ntwo\n\nthree\n\nend\n');
+  p.each((tr) => {
+    const { schema } = tr.doc.type;
+    const line = schema.nodes['paragraph']!.create(null, schema.text('mineC words'));
+    const ends: number[] = [];
+    tr.doc.forEach((node, at) => void ends.push(at + node.nodeSize));
+    tr.insert(ends[2]!, line);
+    tr.insertText(' mineB', ends[1]! - 1).insertText(' mineA', ends[0]! - 1);
+    const range = tr.doc.resolve(1).blockRange(tr.doc.resolve(tr.doc.content.size - 6))!;
+    tr.wrap(range, findWrapping(range, schema.nodes['blockquote']!)!);
+  });
+  const now = p.text();
+  p.give(now.replace('mineA', 'mineGAA').replace('mineB', 'mineGBB').replace('mineC', 'mineC GC'));
+  p.undo();
+  for (const given of ['mineGAA', 'mineGBB', 'GC']) expect(p.text()).toContain(given);
+});
+
+it('puts nothing beside a table where a column kept is redone', async () => {
+  const p = await page(tableOf(LETTERS));
+  p.command('a1', addColumnAfter);
+  p.give(
+    tableOf(rowsOf(p.text()).map((row, i) => (i > 0 ? [row[0]!, 'given', ...row.slice(2)] : row))),
+  );
+  const now = p.text();
+  for (let i = 0; i < 2; i++) {
+    p.undo();
+    expect(p.text()).toBe(now);
+    p.redo();
+    expect(p.text()).toBe(now);
+  }
+});
