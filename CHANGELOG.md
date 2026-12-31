@@ -4,6 +4,32 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.49.0-beta.1 - 2026-12-31
+
+### Highlights
+
+#### Features
+
+- On the phone, sign in to several accounts, on one server or more, and switch between them in **You**. Each keeps its own settings, offline pages and unsent changes.
+
+### Changes
+
+#### App
+
+##### Phone
+
+- Added: several accounts in the phone app, with **Add an account** in **You**. (#1866)
+- Signing in to another account no longer deletes the pages and unsent changes kept for the first. (#1866)
+- Signing out also deletes that account's settings on the phone. (#1866)
+
+##### Signing in
+
+- The page in the browser that approves an app's sign-in has **Use another account**, for an account other than the one signed in there. (#1866)
+
+#### Development
+
+- The e2e specs share one `holdKeeper` helper. (#1876)
+
 ## 0.48.0 - 2026-12-31
 
 ### Highlights
