@@ -2191,6 +2191,20 @@ describe('saving before a lock, in a live session (#1896)', () => {
     expect([s.saves, s.withdrawn, s.awaitingLoss()]).toEqual([[], [], 0]);
   });
 
+  it('goes on in the session where the lock was refused, and lets what it kept go once saved', async () => {
+    const s = await typed();
+    s.loseConnection();
+    void s.lock();
+    await pass(0);
+    expect([s.done(), s.withdrawn]).toEqual([true, []]);
+    // Another guard kept the vault open, and the server answers again.
+    s.type('A, typed more');
+    expect(s.draft.hasUnsaved()).toBe(true);
+    s.live.set({ saved: true });
+    await pass(0);
+    expect([s.draft.hasUnsaved(), s.withdrawn, s.saves]).toEqual([false, [41], []]);
+  });
+
   it('waits for the save while online, and keeps what is typed once the connection is lost', async () => {
     const s = await typed();
     void s.lock();

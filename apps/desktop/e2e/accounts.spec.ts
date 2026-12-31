@@ -218,9 +218,14 @@ test('adds an account, switches between them, and opens on the last used', async
     memberWithVault(page, admin, 'Sam'),
     memberWithVault(kims, admin, 'Kim'),
   ]);
-  await newPage(page, 'Bean soup');
-  await fillSource(page, 'Beans and stock.');
-  await waitForSave(page);
+  for (const [title, text] of [
+    ['Lentil soup', 'Lentils and stock.'],
+    ['Bean soup', 'Beans and stock.'],
+  ] as const) {
+    await newPage(page, title);
+    await fillSource(page, text);
+    await waitForSave(page);
+  }
 
   const profile = await newProfile();
   const desktop = await open(profile);
@@ -271,16 +276,17 @@ test('adds an account, switches between them, and opens on the last used', async
   });
 
   const { online, joins } = await connection(desktop);
-  /** Open Sam's page, and wait until it is in its live session: what is typed goes there from then on. */
-  const openPage = async (text: string) => {
+  /** Open Sam's page, and wait until it is in its live session, all saved: what is typed goes there from then on. */
+  const openPage = async (title: string, text: string) => {
     const before = await joins();
-    await window.getByRole('treeitem', { name: 'Bean soup' }).click();
+    await window.getByRole('treeitem', { name: title }).click();
     await expect(window.getByText(text)).toBeVisible();
     await expect.poll(joins).toBeGreaterThan(before);
+    await waitForSave(window);
   };
   await test.step('switching back opens by the remembered unlock, with what was typed', async () => {
     await (await accountRow(window, new RegExp(`^Switch to ${sam.name}`))).click();
-    await openPage('Beans, stock and thyme.');
+    await openPage('Bean soup', 'Beans, stock and thyme.');
   });
 
   /** Switch to Kim's offline: Sam's change waits in Sam's account, which Kim's page says. */
@@ -294,18 +300,17 @@ test('adds an account, switches between them, and opens on the last used', async
   // In a live session, whose save would get no answer until it gave up (#1896).
   await test.step('changes made offline wait in their account, and the other says so', async () => {
     await online(false);
-    await fillSource(window, 'Beans, stock, thyme and pepper.');
+    await fillSource(window, 'Beans, stock, thyme and salt.');
     await leaveOffline();
   });
 
   await test.step('so do those already saved on this device', async () => {
     await online(true);
     await window.getByRole('button', { name: new RegExp(`^Switch to ${sam.name}`) }).click();
-    await openPage('Beans, stock, thyme and pepper.');
-    // The session took it in, and saved it.
     await expect.poll(() => queued(profile), { timeout: 30_000 }).toBe(0);
+    await openPage('Lentil soup', 'Lentils and stock.');
     await online(false);
-    await fillSource(window, 'Beans, stock, thyme and salt.');
+    await fillSource(window, 'Lentils, stock and cumin.');
     // The session keeps it here once its save has had no answer for 10 seconds.
     await expect(window.getByText('Saved on this device').first()).toBeVisible({ timeout: 30_000 });
     await leaveOffline();
@@ -318,6 +323,8 @@ test('adds an account, switches between them, and opens on the last used', async
     await expect(again.window.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
     await unlock(again.window);
     await accountMenu(again.window, 'Sign out');
+    await again.window.getByRole('treeitem', { name: 'Lentil soup' }).click();
+    await expect(again.window.getByText('Lentils, stock and cumin.')).toBeVisible();
     await again.window.getByRole('treeitem', { name: 'Bean soup' }).click();
     await expect(again.window.getByText('Beans, stock, thyme and salt.')).toBeVisible();
     await expect.poll(() => queued(profile), { timeout: 30_000 }).toBe(0);
