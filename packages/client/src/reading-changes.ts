@@ -925,9 +925,11 @@ export async function ticksOnDevice(
     return { outcome: 'unchanged', dropped };
   }
   // Never over a draft with changes of its own, which publishing would publish
-  // too. One on its way goes first, under its ID, and this on top of it (#1910).
+  // too. One on its way goes first, under its ID, and this on top of it: the
+  // draft the server names may be that one, landed already (#1910).
+  const landed = heads?.draftHead !== undefined && heads.draftHead === change?.sending?.revisionId;
   const clean =
-    !heads?.draftChanges &&
+    (!heads?.draftChanges || landed) &&
     !onItsWay &&
     (!change || onlyTicked(based, change.payload)) &&
     onlyTicks;

@@ -6630,14 +6630,19 @@ describe('moves and publishes made offline', () => {
       await queue.publish({ ...order, draftHead: saved, revisionId });
     };
     // Made on the page as it was shown before any of it, and saved offline.
-    const more = (line: string, offset: number, checked = true) =>
+    // `heard`: the change stream said what landed before the answer was given up.
+    const more = (line: string, offset: number, { checked = true, heard = false } = {}) =>
       reading.ticksOnDevice(
         {
           page,
           title: () => 'Plan',
           queue,
           online: () => false,
-          heads: () => ({ draftHead, publishedHead, draftChanges: false }),
+          heads: () => ({
+            draftHead: heard ? revisionId : draftHead,
+            publishedHead,
+            draftChanges: heard,
+          }),
           openDraft: (at) => pages.openRevisionOf(ctx, page, 'draft', at),
           queueChanged: async () => {},
           words: {
@@ -6653,19 +6658,25 @@ describe('moves and publishes made offline', () => {
     return { ...it, saveLost, publishLost, more };
   };
 
-  it('publish more ticks on top of ones whose save landed with its answer lost, asking nothing (#1910)', async () => {
-    const { ctx, queue, page, saveLost, more } = await ticking();
-    await saveLost();
-    expect(await more('bread', 11)).toEqual({ outcome: 'on-device', dropped: [] });
-    expect(await queue.send(ctx)).toBe('sent');
-    expect(await queue.entries()).toEqual([]);
-    expect(await published(ctx, page)).toEqual({ markdown: '- [x] milk\n- [x] bread', count: 2 });
-  });
+  it.each([false, true])(
+    'publish more ticks on top of ones whose save landed with its answer lost, heard of by the change stream: %s (#1910)',
+    async (heard) => {
+      const { ctx, queue, page, saveLost, more } = await ticking();
+      await saveLost();
+      expect(await more('bread', 11, { heard })).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).toEqual({
+        markdown: '- [x] milk\n- [x] bread',
+        count: 2,
+      });
+    },
+  );
 
   it('publish a tick taken back after its save landed with its answer lost (#1910)', async () => {
     const { ctx, queue, page, saveLost, more } = await ticking();
     await saveLost();
-    expect((await more('milk', 0, false))?.outcome).toBe('on-device');
+    expect((await more('milk', 0, { checked: false }))?.outcome).toBe('on-device');
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await published(ctx, page)).toMatchObject({ markdown: '- [ ] milk\n- [ ] bread' });
