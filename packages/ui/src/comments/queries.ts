@@ -1,6 +1,12 @@
-import { commentOperations, type ClientContext, type PageId, type Region } from '@wikistow/client';
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { treeQuery } from '../data/queries';
+import {
+  commentOperations,
+  type ClientContext,
+  type PageId,
+  type Region,
+  type SpaceId,
+} from '@wikistow/client';
+import { isCancelledError, queryOptions, type QueryClient } from '@tanstack/react-query';
+import { fetchLatest, treeQuery } from '../data/queries';
 import { PLAIN } from '../vault/store';
 import { sharingT } from '../sharing/text';
 
@@ -32,14 +38,40 @@ export const pageCommentsQuery = (
     networkMode: 'online',
   });
 
+/**
+ * The space's tree as the sidebar shows it, but never one marked out of
+ * date, or loading again: as read from what the device keeps, just after an
+ * offline spell, it may lack the very page a comment is on, which is then
+ * left out (#1785). A save cancels a load to put the page's new title in and
+ * loads the tree again (`contentChanged`): that load is waited for in turn,
+ * as a cancellation passed on would end New comments' own load, saying
+ * nothing. A tree that goes on so is taken as it is.
+ */
+async function currentTree(client: QueryClient, ctx: ClientContext, spaceId: SpaceId) {
+  const tree = treeQuery(ctx, spaceId);
+  let cancelled = false;
+  for (let tries = 1; tries <= 5; tries++) {
+    try {
+      return await fetchLatest(client, {
+        ...tree,
+        staleTime: ({ state }) =>
+          cancelled || state.fetchStatus === 'fetching' ? 0 : Number.POSITIVE_INFINITY,
+      });
+    } catch (error) {
+      // Dropped, as when locking, it isn't asked for again.
+      if (!isCancelledError(error) || !client.getQueryState(tree.queryKey)) throw error;
+      cancelled = true;
+    }
+  }
+  return client.ensureQueryData(tree);
+}
+
 /** New comments (decision 8), each page's title from the tree the sidebar shows. */
 export const newCommentsQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'new-comments'],
     queryFn: ({ client }) =>
-      commentOperations.newComments(ctx, (spaceId) =>
-        client.ensureQueryData(treeQuery(ctx, spaceId)),
-      ),
+      commentOperations.newComments(ctx, (spaceId) => currentTree(client, ctx, spaceId)),
     networkMode: 'online',
   });
 
