@@ -611,6 +611,11 @@ export async function checkKept(
   if (!keeping) return null;
   const { lib } = keeping;
   const unlock = lib.keptUnlock(keeping.content);
+  // Keys this phone made itself, with no session on them yet.
+  const ownKeys = async (anchor: PublicIdentity) => {
+    const own = await unlock.replacedKeys();
+    return own !== null && lib.sameKeys(own.to, anchor);
+  };
   let before: Awaited<ReturnType<typeof unlock.anchor>> = null;
   try {
     before = await unlock.anchor();
@@ -628,12 +633,11 @@ export async function checkKept(
     if (followed === 'substituted') return 'substituted';
     if (!followed) return 'same';
     if (followed.kept.successor) return 'replaced';
-    // Its own, taken just now or before, with no session on them yet.
-    const own = await unlock.replacedKeys();
-    return own && lib.sameKeys(own.to, followed.kept.anchor) ? 'replacedHere' : 'same';
+    return (await ownKeys(followed.kept.anchor)) ? 'replacedHere' : 'same';
   } catch {
     // Without a clear answer, what the phone noted before stands.
-    return before?.successor ? 'replaced' : null;
+    if (before?.successor) return 'replaced';
+    return before && (await ownKeys(before.anchor)) ? 'replacedHere' : null;
   }
 }
 

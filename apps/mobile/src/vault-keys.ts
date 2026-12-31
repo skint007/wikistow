@@ -248,20 +248,56 @@ export async function sendPassphraseChange<T>(
 }
 
 /**
+ * A passphrase change this phone sent and had no answer to, for as long as
+ * the app runs. Whether it landed is unknown until the server shows whether
+ * the vault moved. That it was this phone's is kept past that, until the
+ * vault opens online: offline the one kept still opens with the passphrase
+ * from before, and the server shows it moved once more (#1936).
+ */
+export class UnansweredChange {
+  #unknown = false;
+  #ours = false;
+
+  /** Nobody can tell which passphrase the server takes: the locked screen says so. */
+  get unknown(): boolean {
+    return this.#unknown;
+  }
+
+  /** The vault locked, with a change nobody can tell of (`unknown`) or none. */
+  locked(unknown: boolean): void {
+    this.#unknown = unknown;
+    if (unknown) this.#ours = true;
+  }
+
+  /** The server showed that the vault moved. Whether this phone may have moved it. */
+  moved(): boolean {
+    this.#unknown = false;
+    return this.#ours;
+  }
+
+  /** The vault opened online, or its passphrase or keys changed with an answer. */
+  settled(): void {
+    this.#unknown = false;
+    this.#ours = false;
+  }
+}
+
+/**
  * What the locked screen says once the server showed that the vault an
  * offline unlock opened has moved since. Another device is named only where
- * this phone sent no change itself: a passphrase change it had no answer to
- * (`cantTell`), or keys it replaced (`news`), is most likely what moved it
- * (#1936). Should another device have changed the passphrase after all, what
- * is said then still holds: it changed, and the old one opens nothing.
+ * this phone knows of no change of its own: a passphrase change it had no
+ * answer to (`ours`, `UnansweredChange`), or keys it replaced (`news`), is
+ * most likely what moved it (#1936). Should another device have changed the
+ * passphrase after all, what is said still holds: the server's vault opens
+ * with the new one alone.
  */
 export function movedNotice(
   news: KeysNews,
-  cantTell: boolean,
+  ours: boolean,
 ): 'keysRollback' | 'lockedReplaced' | 'lockedChanged' | 'changedElsewhere' {
   if (news === 'substituted') return 'keysRollback';
   if (news === 'replacedHere') return 'lockedReplaced';
-  return cantTell ? 'lockedChanged' : 'changedElsewhere';
+  return ours ? 'lockedChanged' : 'changedElsewhere';
 }
 
 /** A key change wasn't sent: the vault it was for locked, or began to. */

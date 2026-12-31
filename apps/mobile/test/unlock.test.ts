@@ -1276,11 +1276,18 @@ describe('opening with what the phone kept', () => {
     });
 
     it('opens the old vault no more once the new keys opened a session', async () => {
-      const { land, online, offline } = await replacedHere();
+      const { land, online, offline, lib } = await replacedHere();
       land();
       await checkKept(SESSION, online);
-      // Said until then, as after the app was closed meanwhile.
+      // Said until then, as after the app was closed meanwhile, also with no answer.
       expect(await checkKept(SESSION, online)).toBe('replacedHere');
+      const { offline: answered } = lib;
+      lib.offline = {
+        ...answered!,
+        checkKeys: () => Promise.reject(new ApiError(0, 'network', 'No answer')),
+      };
+      expect(await checkKept(SESSION, online)).toBe('replacedHere');
+      lib.offline = answered!;
       expect((await open(SESSION, passphrase(NEW), online)).ok).toBe(true);
       expect(await open(SESSION, passphrase(), offline)).toMatchObject({ problem: 'keptRefused' });
       expect(await checkKept(SESSION, online)).toBe('same');
