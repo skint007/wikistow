@@ -466,6 +466,8 @@ async function saveOwn(
     // none: carried, so the save keeps that pick (`writeLinks`, #1102).
     // With the region it opens in, which its entries were checked for.
     saving = { payload: withLinkTable(payload, now.payload), tableRegion: now.region };
+    // Holding what it was made with, though another window's version of it (#1817).
+    drafts.onTopOf(own.revisionId);
   }
   try {
     await drafts.save({ basedOn: own.revisionId, ...saving, asBased: true });
@@ -802,6 +804,8 @@ async function finishPartly(
   // Main hears first that it may be in: a reload or a lock before the
   // answer leaves the next unlock unable to say it isn't (`unsure`).
   if (there) await deps.made?.({ ...made, unsure: true }).catch(() => {});
+  // Read from the server just now, whatever version of its change was seen here before.
+  if (there) drafts.onTopOf(basedOn);
   try {
     // On the page as read, never moved onto a change that landed meanwhile (#1059).
     await drafts.save({ basedOn, payload, asBased: true, ...there, ...picked });

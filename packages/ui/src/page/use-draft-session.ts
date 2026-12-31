@@ -271,6 +271,7 @@ export function appPorts(
     keep: (input) => drafts.keep(input),
     entryNow: () => drafts.entryNow(),
     joinEntry: () => drafts.joinEntry(),
+    lacksFirst: (basedOn) => drafts.lacksFirst(basedOn),
     inDoubt: (entry) => drafts.inDoubt(entry),
     markPutIn: (version, live) => drafts.markPutIn(version, live),
     seen: () => drafts.seen(),

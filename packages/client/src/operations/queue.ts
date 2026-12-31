@@ -51,6 +51,7 @@ import { countQueued, QUEUED_CHANGE as ENTRY } from '../queued-names.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
 import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
+import { FirstLanded, firstLandedName } from './first-landed.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
 import { pause } from './patience.ts';
@@ -922,6 +923,8 @@ export async function sealQueueAgain(
     // So does its send-later deadline: under `to`, a send finds the limit afresh.
     const oldLater = laterName(from);
     if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
+    const oldFirsts = firstLandedName(from);
+    if (listed.has(oldFirsts)) await store.queue.remove([oldFirsts]).catch(() => {});
   }
   return [];
 }
@@ -1559,6 +1562,8 @@ export class OfflineQueue {
     PageId,
     { base: RevisionId; landed: RevisionId; version: number; at: number }
   >();
+  /** Which version of its change each page made here was made with (#1817). */
+  readonly firstLanded: FirstLanded;
   #closed = false;
   // Aborted as the queue closes, which ends a wait for the rate limit.
   readonly #closing = new AbortController();
@@ -1577,6 +1582,7 @@ export class OfflineQueue {
     this.#store = store;
     this.#sealer = sealer;
     this.#installationId = installationId;
+    this.firstLanded = new FirstLanded(store.queue, sealer);
   }
 
   /** Hear of each change to the queue made here, until the returned function is called. */
@@ -2195,6 +2201,10 @@ export class OfflineQueue {
     const read = await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }));
     const before = read?.kind === 'page' ? read : null;
     if (before && before.version !== seen) {
+      throw new ApiError(409, 'stale-head', 'This page was changed in another window');
+    }
+    // On a page's first draft, made with text the caller never saw (#1817).
+    if (!before && !onTop && (await this.firstLanded.lacks(page.pageId, basedOn, seen))) {
       throw new ApiError(409, 'stale-head', 'This page was changed in another window');
     }
     // Only a page the server has: one made offline goes on top of nothing.
@@ -4818,6 +4828,8 @@ export class OfflineQueue {
         if (madeIn && current) await this.#madeAfterAll(current, entry, sent, madeIn);
         return false;
       }
+      // Not its first step alone, without its files, which this change still holds.
+      if (current.newPage && !sent.partial) await this.firstLanded.note(current.id, sent);
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
         // When it went, timed before its removal, which may take a while
