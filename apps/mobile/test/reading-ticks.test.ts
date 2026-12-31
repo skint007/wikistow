@@ -237,10 +237,7 @@ describe('a flush of what was ticked', () => {
     const lost = async () => {
       throw new ApiError(0, 'network', 'No answer');
     };
-    const flushing = (
-      over: object,
-      { draftChanges = false } = {},
-    ) => {
+    const flushing = (over: object, { draftChanges = false } = {}) => {
       const at = server(TEXT);
       at.heads.draftChanges = draftChanges;
       const kept: unknown[] = [];
@@ -281,9 +278,19 @@ describe('a flush of what was ticked', () => {
     };
 
     it('keeps the save under the ID it was sent with, and its publish', async () => {
-      const { flush, kept } = flushing({ saveDraft: lost });
+      const sent: unknown[] = [];
+      const { flush, kept } = flushing({
+        saveDraft: (_ctx: unknown, input: { revisionId?: string }) => {
+          sent.push(input.revisionId);
+          return lost();
+        },
+      });
+      reading.ownSaves('page-lost').clear();
       expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
       expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
+      expect(sent).toEqual([save.revisionId]);
+      // Ticks made meanwhile, on the page with nothing waiting, go on top of it.
+      expect(reading.ownSaves('page-lost').get(null)).toBe(1);
     });
 
     // Someone changed the draft since the page was shown: tried again, as before.
