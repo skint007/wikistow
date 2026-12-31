@@ -1,7 +1,7 @@
 import { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import { z } from 'zod';
 import { decodeUtf8, utf8 } from '../encoding.ts';
-import { inTurn, type KeptItems, type KeptSealer } from '../kept-store.ts';
+import { inTurn, listOrFail, type KeptItems, type KeptSealer } from '../kept-store.ts';
 import type { PageRef } from './pages.ts';
 
 /** What each is named after, beside its page's own tag, for any session to know it by. */
@@ -42,8 +42,9 @@ export class LandedDrafts {
   // pages goes by these, never by a read for each.
   #known: Known = new Map();
   // Pages the server named another head of, whose item couldn't be let go of
-  // for now: it counts as none till a newer one takes its place.
-  readonly #over = new Set<PageId>();
+  // for now, with which draft that was, or null if it couldn't be read: that
+  // one counts as none. Another tab may have put a newer one in its place.
+  readonly #over = new Map<PageId, RevisionId | null>();
   #closed = false;
 
   constructor(items: KeptItems, sealer: KeptSealer) {
@@ -66,10 +67,17 @@ export class LandedDrafts {
   }
 
   async #read(pageId: PageId): Promise<LandedDraft | null> {
-    const landed = this.#over.has(pageId) ? null : await this.#open(this.#name(pageId));
+    const found = await this.#open(this.#name(pageId));
+    const landed = found && !this.#isOver(found) ? found : null;
     if (landed) this.#known.set(pageId, { id: landed.id, older: landed.older });
     else this.#known.delete(pageId);
     return landed;
+  }
+
+  // Whether `landed` is the one its page was to let go of.
+  #isOver({ pageId, id }: LandedDraft): boolean {
+    const over = this.#over.get(pageId);
+    return over !== undefined && (over === null || over === id);
   }
 
   // One that can't be read or written for now is as none: the page is shown as the keeper kept it.
@@ -84,7 +92,7 @@ export class LandedDrafts {
       for (const { name } of await this.#items.list()) {
         if (!name.startsWith(LANDED_PREFIX)) continue;
         const landed = await this.#open(name).catch(() => null);
-        if (landed && !this.#over.has(landed.pageId)) {
+        if (landed && !this.#isOver(landed)) {
           known.set(landed.pageId, { id: landed.id, older: landed.older });
         }
       }
@@ -127,15 +135,23 @@ export class LandedDrafts {
       // A live session names its head with each line: read again only where it may matter.
       const known = this.#known.get(pageId);
       if (known && covers(known)) return;
-      const over = this.#over.has(pageId);
+      const before = this.#over.get(pageId);
       // Counted as none until it is known to be, or is gone.
-      this.#over.add(pageId);
-      const landed = await this.#open(this.#name(pageId));
-      // One known of that reads as missing may be a read that failed, as some stores answer it.
-      if (known && !landed) return;
-      if (landed && (over || !covers(landed))) {
+      if (before === undefined) this.#over.set(pageId, known?.id ?? null);
+      const name = this.#name(pageId);
+      const landed = await this.#open(name);
+      if (landed) {
+        const over = before !== undefined && this.#isOver(landed);
+        if (over || !covers(landed)) {
+          this.#over.set(pageId, landed.id);
+          this.#known.delete(pageId);
+          await this.#items.remove([name]);
+        }
+      } else if (known || before !== undefined) {
+        // Missing may be a read that failed, as some stores answer it: gone once it isn't listed.
+        const listed = await listOrFail(this.#items);
+        if (listed.some((item) => item.name === name)) return;
         this.#known.delete(pageId);
-        await this.#items.remove([this.#name(pageId)]);
       }
       this.#over.delete(pageId);
     });
@@ -175,7 +191,7 @@ export class LandedDrafts {
         } catch {
           continue;
         }
-        const head = landed && !this.#over.has(landed.pageId) && listed(landed);
+        const head = landed && !this.#isOver(landed) && listed(landed);
         if (landed && head && landed.older.includes(head)) continue;
         if (this.#closed) return;
         await this.#items.remove([name]);

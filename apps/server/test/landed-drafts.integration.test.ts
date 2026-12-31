@@ -173,6 +173,9 @@ describe('a draft saved before the keeper followed it (#1868)', () => {
       const shown = async () =>
         (await keptOperations.keptPageNow(ctx, page.pageId)).heads.draftHead;
       expect(await shown()).toBe(first);
+      // Named again while it still fails.
+      await pages.loadPage(ctx, page.pageId);
+      expect(await shown()).toBe(first);
       Object.assign(store.items, { read, remove });
       expect(await shown()).toBe(first);
       // Named again, it goes.
@@ -182,6 +185,25 @@ describe('a draft saved before the keeper followed it (#1868)', () => {
       expect(theirs).not.toBe(one);
     });
   }
+
+  it('takes another tab’s newer save, once that tab let go of the one before', async () => {
+    const { person, store, ctx, page, first, save, other, again } = await keptPage();
+    const tab = await openSession(person.api, person.vault, { content: store });
+    const one = await save('one', first);
+    const theirs = await save('theirs', one, other);
+    await pages.loadPage(tab, page.pageId);
+    expect((await again()).head).toBe(first);
+    // This one hears of it only now, with nothing left to let go of.
+    await pages.loadPage(ctx, page.pageId);
+    expect((await again()).head).toBe(first);
+    // Followed as far as theirs, before the other tab saves on top of it.
+    await keptOperations.keep(ctx, { scope: 'every' });
+    const mine = await save('mine', theirs, tab);
+    await pages.loadPage(ctx, page.pageId);
+    const here = await keptOperations.keptPageNow(ctx, page.pageId);
+    expect(here.heads.draftHead).toBe(mine);
+    expect((await again()).head).toBe(mine);
+  });
 
   it('stands under a change waiting on it, but not one refused', async () => {
     const { person, ctx, page, first, save, other, again, payload } = await keptPage();
