@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { meaningWanted, NotPlaced } from '../src/accounts.ts';
+import { swapsOf } from '../src/account-security.ts';
 import { accountKey, FIRST, KEYS } from '../src/fresh-install.ts';
 import { bytes, HOME, PAT, phone, SAM, updated, WORK } from './phone-accounts.ts';
 
@@ -72,15 +73,6 @@ describe('a second account', () => {
     expect((await held.start().accounts.start())?.session).toEqual(next);
     expect(await placed.stores.kept.changesNotSent()).toBe(1);
     expect(held.ended).toEqual([held.pats.cookie]);
-  });
-
-  it('that is open takes it in the session its requests go with', async () => {
-    const held = updated();
-    const { accounts } = held.start();
-    const next = held.session(HOME, PAT, 'later');
-    const taken: unknown[] = [];
-    await accounts.place(next, { slot: FIRST, take: async (session) => void taken.push(session) });
-    expect(taken).toEqual([next]);
   });
 
   it('is kept nowhere while its server can’t say whose the session is', async () => {
@@ -273,17 +265,37 @@ describe('signing out', () => {
     expect(await held.start().accounts.open(slot)).toBeNull();
   });
 
-  it('keeps no cookie answered late for a session another sign-in took the place of', async () => {
+  it('goes on with whichever cookie came last, of a sign-in again and a change answered late', async () => {
     const held = await two();
-    const { slot, turns } = held.sam.stores;
+    const { stores, session } = held.sam;
+    const stored = () => JSON.parse(held.secure.get(accountKey(stores.slot, 'session')) ?? '{}');
     const again = await held.accounts.place(held.session(WORK, SAM, 'again'));
+    expect(again.session).toBe(session);
+    expect(stored().cookie).toBe(session.cookie);
+    // A password change sent with the cookie before ends every other session: its own is the one left.
     const late = held.session(WORK, SAM, 'late');
-    expect(turns.keep(held.sam.session, late, { ...held.sam.session })).toBe('left');
-    expect(JSON.parse(held.secure.get(accountKey(slot, 'session')) ?? '')).toEqual(again.session);
-    // The new one's own changes are kept, as after signing out and in again.
-    const next = held.session(WORK, SAM, 'swapped');
-    await turns.keep(again.session, next, { ...again.session });
-    expect(JSON.parse(held.secure.get(accountKey(slot, 'session')) ?? '')).toEqual(next);
+    const placing = held.accounts.place(held.session(WORK, SAM, 'third'));
+    const keeping = stores.turns.keep(session, late, { ...session });
+    await Promise.all([keeping, placing]);
+    expect(session.cookie).toBe(stored().cookie);
+    // Signing out leaves neither.
+    await held.accounts.leave({ stores, session }, false);
+    expect(held.keeps(stores.slot)).toEqual(NOTHING);
+  });
+
+  it('tells the screen of an account open that a sign-in gave it a new cookie', async () => {
+    const held = await two();
+    const { stores, session } = held.pat;
+    const swaps = swapsOf(session, stores.turns.keep);
+    let asked = 0;
+    swaps.subscribe(() => (asked += 1));
+    expect(swaps.unsure()).toBe(false);
+    await held.accounts.place(held.session(HOME, PAT, 'again'));
+    expect(session.cookie).toBe('s=again');
+    // A refusal of the cookie before is then asked about again, not taken for a sign-out.
+    expect(swaps.unsure()).toBe(true);
+    expect(asked).toBe(1);
+    expect(swapsOf(session, stores.turns.keep)).toBe(swaps);
   });
 
   it('keeps the changes of a session signed in after signing out', async () => {
@@ -429,29 +441,6 @@ describe('an account that can’t be read', () => {
   });
 });
 
-describe('a session kept with another account’s stores', () => {
-  it('goes to its own, and what was kept stays for its account', async () => {
-    // Pat's pages from before, and Sam signed in as the app was updated.
-    const held = updated();
-    const sams = held.session(HOME, SAM, 'sam');
-    held.secure.set('wikistow.session', JSON.stringify(sams));
-    const { accounts } = held.start();
-    const open = await accounts.start();
-    if (!open) throw new Error('Nobody is signed in');
-    const { kept } = open.stores;
-    expect(await kept.keptFor(SAM, open.session, kept.signOuts())).toBe('other');
-    const moved = await accounts.moved(open);
-    expect(moved.stores.slot).not.toBe(FIRST);
-    expect(moved.session).toEqual(sams);
-    expect(held.ended).toEqual([]);
-    expect(await kept.changesNotSent()).toBe(1);
-    expect(await kept.whose()).toMatchObject({ id: PAT.id });
-    // Pat's is signed out, and the app opens on Sam's.
-    expect((await held.start().accounts.start())?.stores.slot).toBe(moved.stores.slot);
-    expect(held.secure.has('wikistow.session')).toBe(false);
-  });
-});
-
 describe('signing out with a session kept with another account’s stores', () => {
   /** Pat's pages and changes from before, and Sam signed in as the app was updated. */
   function crossed() {
@@ -480,6 +469,22 @@ describe('signing out with a session kept with another account’s stores', () =
     }
   });
 
+  it('keeps everything for its account, and the session’s own signs in to a slot of its own', async () => {
+    const held = crossed();
+    const { accounts } = held.start();
+    const open = await accounts.start();
+    if (!open) throw new Error('Nobody is signed in');
+    const { kept } = open.stores;
+    // What the open screen finds, and does: ends the session, as its server would.
+    expect(await kept.keptFor(SAM, open.session, kept.signOuts())).toBe('other');
+    await accounts.leave(open, true);
+    const again = await accounts.place(held.session(HOME, SAM, 'again'));
+    expect(again.stores.slot).not.toBe(FIRST);
+    expect(held.pats()).toEqual(['eAAAA', 'page']);
+    expect(await kept.whose()).toMatchObject({ id: PAT.id });
+    expect((await accounts.place(held.session(HOME, PAT, 'back'))).stores.slot).toBe(FIRST);
+  });
+
   it('deletes what is the account’s own, known by the last answer kept, with no answer now', async () => {
     const held = updated();
     held.state.offline = true;
@@ -487,23 +492,6 @@ describe('signing out with a session kept with another account’s stores', () =
     const open = await accounts.start();
     if (open) await accounts.leave(open, false);
     expect(held.keeps(FIRST)).toEqual({ note: null, secure: {}, files: {} });
-  });
-});
-
-describe('signing out while a session is being moved', () => {
-  it('leaves that account nowhere on the phone', async () => {
-    const held = updated();
-    const sams = held.session(HOME, SAM, 'sam');
-    held.secure.set('wikistow.session', JSON.stringify(sams));
-    const { accounts, list } = held.start();
-    const open = await accounts.start();
-    if (!open) throw new Error('Nobody is signed in');
-    const moving = accounts.moved(open);
-    await accounts.leave(open, false);
-    await expect(moving).rejects.toThrow('Signed out meanwhile');
-    expect(await held.start().accounts.start()).toBeNull();
-    expect(await list.slots()).toEqual([FIRST]);
-    expect(await open.stores.kept.changesNotSent()).toBe(1);
   });
 });
 

@@ -338,10 +338,10 @@ export async function finishLeftOver(
  */
 export function storeTurns(secret: SecretText, tellServer: (session: Session) => void) {
   let turn: Promise<unknown> = Promise.resolve();
-  // The account's session, one object from when it opens until it is left or
-  // another sign-in takes its place: every screen that opens the account
-  // meanwhile has the same one, so a cookie answered late reaches them all.
-  // Any session but that is left.
+  // The account's session, one object from when it opens until it is left:
+  // every screen that opens the account meanwhile, and a sign-in to it
+  // again, has the same one, so whichever cookie the store ends up with is
+  // the one its requests go with.
   let live: Session | null = null;
   const left = new WeakSet<Session>();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -370,23 +370,26 @@ export function storeTurns(secret: SecretText, tellServer: (session: Session) =>
           await forgetSession(secret, before).catch(() => false);
           throw error;
         }
+        // As it is kept, too: a sign-in's cookie kept before it came between.
+        session.cookie = next.cookie;
       });
     },
     /** Leave `session`: from now on no new cookie for it is kept, and `clear` runs in turn. */
     leave: <T>(session: Session, clear: () => Promise<T>): Promise<T> => {
       left.add(session);
-      if (live) left.add(live);
-      live = null;
+      if (live === session) live = null;
       return inTurn(clear);
     },
-    /** Whether `session` was left, or replaced, since it opened. */
-    isLeft: (session: Session): boolean => left.has(session),
     /** The account opens with `kept`, read from the store: the session every screen of it goes with. */
     opened: (kept: Session): Session => (live ??= kept),
-    /** `next`, from a new sign-in to the account, takes the place of any session it had. */
-    replaced: (next: Session): void => {
-      if (live && live !== next) left.add(live);
-      live = next;
+    /**
+     * `next`, from a new sign-in to the account, is kept in the store now:
+     * the session it has open goes on with that cookie, and is the answer.
+     */
+    signedIn: (next: Session): Session => {
+      live ??= next;
+      live.cookie = next.cookie;
+      return live;
     },
     /** `work` with the store to itself, as opening the account, or signing in to it again. */
     run: inTurn,

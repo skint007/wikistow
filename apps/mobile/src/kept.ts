@@ -335,7 +335,7 @@ export function phoneKept(
      * that account's on that server, and note whose it is where nothing is
      * kept yet. `kept` once it is; `other` where it is another account's, or
      * where nobody can say whose: nothing is deleted, and the session
-     * belongs elsewhere (`PhoneAccounts.moved`); `signedOut` if a sign-out
+     * can't open here; `signedOut` if a sign-out
      * came since `since`; `failed` if it couldn't be read or noted, when
      * nobody can say whose what's kept, and its anchor, is.
      */

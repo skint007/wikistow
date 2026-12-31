@@ -173,13 +173,8 @@ export default function App() {
     return {
       signedOut: (byServer: boolean) => void signedOut(open, byServer),
       noteSignedOut: () => accounts.noteLeaving(open, true),
-      moved: async () =>
-        showAccount(
-          await accounts.moved(open),
-          (now) => now.screen === 'account' && now.open === open,
-        ),
     };
-  }, [showing, signedOut, showAccount]);
+  }, [showing, signedOut]);
 
   return (
     <ColorsContext value={colors}>
@@ -210,7 +205,6 @@ export default function App() {
               send={send}
               signedOut={accountLeaving.signedOut}
               noteSignedOut={accountLeaving.noteSignedOut}
-              moved={accountLeaving.moved}
               onReturn={onReturn}
               phone={PHONE}
               pagesLibrary={pagesLibrary}

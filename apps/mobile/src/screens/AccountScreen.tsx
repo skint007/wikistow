@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { OneAtATime, securityTurns, SessionSwaps } from '../account-security';
+import { OneAtATime, securityTurns, swapsOf } from '../account-security';
 import { avatarAddress, lookSaver } from '../account-settings';
 import { aboutOf, type AccountStores } from '../accounts';
 import { Connection } from '../connection';
@@ -56,7 +56,6 @@ export function AccountScreen({
   send,
   signedOut,
   noteSignedOut,
-  moved,
   onReturn,
   phone,
   pagesLibrary,
@@ -75,11 +74,6 @@ export function AccountScreen({
    * waits, so a sign-out cut short is finished at the next start.
    */
   noteSignedOut: () => void;
-  /**
-   * The session is another account's than the one these stores are for
-   * (`keptFor`): it goes to its own, and this screen with it. Throws if it couldn't.
-   */
-  moved: () => Promise<void>;
   /** Calls its listener each time the person comes back to the app. Answers how to stop. */
   onReturn: (listener: () => void) => () => void;
   /** What the vault needs of the phone, whichever account is open. */
@@ -92,7 +86,6 @@ export function AccountScreen({
   const colors = useColors();
   const styles = useStyles();
   const { kept, look, about } = stores;
-  const keepSwapped = stores.turns.keep;
   const vault = useMemo<VaultTools>(
     () => ({
       ...phone,
@@ -133,14 +126,8 @@ export function AccountScreen({
   // account check runs again once it is kept, so what opens offline is
   // kept for the new one (`keepMe`).
   const askAgain = useRef(() => {});
-  const swaps = useMemo(
-    () =>
-      new SessionSwaps(session, (next, before) => {
-        const keeping = keepSwapped(session, next, before);
-        return keeping === 'left' ? keeping : keeping.finally(() => askAgain.current());
-      }),
-    [session, keepSwapped],
-  );
+  const swaps = useMemo(() => swapsOf(session, stores.turns.keep), [session, stores]);
+  useEffect(() => swaps.subscribe(() => askAgain.current()), [swaps]);
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   // The open vault's key changes: Sign out never cuts one short (`OpenKeyChanges`).
   const [openChanges] = useState(() => new OpenKeyChanges());
@@ -231,15 +218,17 @@ export function AccountScreen({
           await kept.keepMe(found.me, session, since);
           await about.write(aboutOf(session.server, found.account));
         } else if (keeps === 'other') {
-          // Another's: this session goes to stores of its own, and nothing
-          // here opens with it, nor takes its language or palette.
+          // Another account's pages, from before the app kept several, or
+          // nobody can say whose: they stay, and this session ends, for its
+          // account to sign in to stores of its own.
           if (over.current || mine !== asked.current) return true;
-          const left = await moved().then(
-            () => true,
-            () => false,
+          void signOutSession(
+            session.server,
+            session.cookie,
+            AbortSignal.timeout(SERVER_WAIT_MS),
+            send,
           );
-          if (!left && !over.current && mine === asked.current)
-            setWho({ state: 'notReady', account: found.account });
+          leaveForGood();
           return true;
         }
         if (over.current || mine !== asked.current || keeps === 'signedOut') return true;
@@ -285,7 +274,7 @@ export function AccountScreen({
       setWho((shown) => (quietly && shown ? shown : (offline ?? found)));
       return false;
     },
-    [session, send, kept, about, moved, connection, swaps, leaveForGood, look, recheckNow],
+    [session, send, kept, about, connection, swaps, leaveForGood, look, recheckNow],
   );
   askAgain.current = () => void ask(true);
   // Once this screen goes, nothing saves the choices to its account.

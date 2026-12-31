@@ -6,6 +6,7 @@
 // phone's own (docs/mobile.md, What the phone keeps). Nothing here names the
 // phone: `device.ts` supplies the stores, and tests supply maps.
 import { z } from 'zod';
+import { signedInAgain } from './account-security';
 import type { OwedDeclines } from './declined';
 import { FIRST, isSlot, slotsIn, type AccountKey, type Slot } from './fresh-install';
 import { readJsonNow, writeJson, type PhoneKept, type PlainFolder } from './kept';
@@ -379,32 +380,22 @@ export class PhoneAccounts {
    * phone: the account that is here already takes it in place of the one it
    * had, which ends on the server, and keeps everything else; another gets a
    * slot of its own. The server says whose it is first, so without its word
-   * nothing is kept (`NotPlaced`). `live` takes it for an account that is
-   * open, whose requests go with the session it has. No other account's
-   * stores are written to, however this ends.
+   * nothing is kept (`NotPlaced`). An account that is open goes on, its
+   * requests with the new cookie. No other account's stores are written to,
+   * however this ends.
    */
-  place(
-    session: Session,
-    live?: { slot: Slot; take: (next: Session) => Promise<void> },
-  ): Promise<OpenAccount> {
-    const placed = this.#placing.then(() => this.#place(session, live));
+  place(session: Session): Promise<OpenAccount> {
+    const placed = this.#placing.then(() => this.#place(session));
     this.#placing = placed.catch(() => {});
     return placed;
   }
 
-  async #place(
-    session: Session,
-    live?: { slot: Slot; take: (next: Session) => Promise<void> },
-  ): Promise<OpenAccount> {
+  async #place(session: Session): Promise<OpenAccount> {
     const found = await whoAmI(session, this.#tools.send, this.#tools.waitMs ?? SERVER_WAIT_MS);
     if (found.state !== 'signed-in')
       throw new NotPlaced(found.state === 'unreachable' ? 'unreachable' : 'failed');
     const { account } = found;
     const here = await this.#find(session.server, account.id);
-    if (here !== null && here === live?.slot) {
-      await live.take(session);
-      return { stores: this.#tools.stores(here), session };
-    }
     const stores = this.#tools.stores(here ?? this.#tools.newSlot());
     return stores.turns.run(async () => {
       try {
@@ -419,43 +410,20 @@ export class PhoneAccounts {
         stores.about.reopen();
         const before = await keptSession(stores.text.session).catch(() => null);
         await keepSession(stores.text.session, session);
-        // The same one again, as when it is moved twice at once, stays one session.
-        const same = before?.cookie === session.cookie;
-        const opened = same ? stores.turns.opened(session) : session;
-        if (!same) stores.turns.replaced(session);
+        const mine = stores.turns.signedIn(session);
+        signedInAgain(mine);
         const since = stores.kept.signOuts();
         // Asked again as the account opens, which says so if this fails.
-        if ((await stores.kept.keptFor(account, session, since)) === 'kept')
-          await stores.kept.keepMe(found.me, session, since);
+        if ((await stores.kept.keptFor(account, mine, since)) === 'kept')
+          await stores.kept.keepMe(found.me, mine, since);
         await stores.about.write(aboutOf(session.server, account));
-        if (before && !same) this.#tools.tellServer(before);
-        return { stores, session: opened };
+        if (before && before.cookie !== session.cookie) this.#tools.tellServer(before);
+        return { stores, session: mine };
       } catch (error) {
         if (here === null) await this.#dropEmpty(stores);
         throw error;
       }
     });
-  }
-
-  /**
-   * `open`'s session turned out to be another account's than the one its
-   * stores are for (`keptFor`'s `other`), as where the app was updated right
-   * after signing in to another account: it goes to stores of its own, and
-   * what was kept stays for its account's next sign-in.
-   */
-  async moved({ stores, session }: OpenAccount): Promise<OpenAccount> {
-    const placed = await this.place({ ...session });
-    // Signed out of while its server was asked whose it is: so it is there too.
-    if (stores.turns.isLeft(session)) {
-      await this.leave(placed, false);
-      throw new Error('Signed out meanwhile');
-    }
-    if (placed.stores.slot !== stores.slot)
-      await stores.turns.run(async () => {
-        const kept = await keptSession(stores.text.session).catch(() => null);
-        if (kept?.cookie === session.cookie) await stores.text.session.clear();
-      });
-    return placed;
   }
 
   /** `open` is on screen: the app opens on it next. */
@@ -483,7 +451,7 @@ export class PhoneAccounts {
    * the account keeps here goes, and it with it; ended by the server
    * (`byServer`), it stays, signed out, with its pages, changes and settings.
    * So does what is kept where the session sits with another account's
-   * stores (`moved`), or nobody can tell: only the session goes.
+   * stores (`keptFor`'s `other`), or nobody can tell: only the session goes.
    */
   async leave(open: OpenAccount, byServer: boolean): Promise<void> {
     const { stores, session } = open;
