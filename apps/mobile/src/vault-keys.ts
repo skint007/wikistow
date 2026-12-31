@@ -38,6 +38,14 @@ export async function readAutoLock(store: SecretText): Promise<AutoLockChoice> {
 export const writeAutoLock = (store: SecretText, choice: AutoLockChoice) =>
   store.write(JSON.stringify(choice));
 
+/**
+ * How long a lock on leaving the app waits for the server (#1910): longer
+ * than a save takes on a working connection, and short enough that the
+ * lock is done before Android freezes the app, some ten seconds after it
+ * was left, when nothing here runs.
+ */
+export const AWAY_WAIT_MS = 5_000;
+
 /** What locking by itself needs: the clock, a timer, and the lock. */
 export interface AutoLockTools {
   now(): number;
@@ -49,6 +57,11 @@ export interface AutoLockTools {
    * saved first, and if some can't be, the vault stays open. True if it locked.
    */
   lock(): Promise<boolean>;
+  /**
+   * Where no timer runs in the background, as on Android, one that does,
+   * and what ends the lock's wait for the server (`Connection.giveUp`).
+   */
+  away?: { timer(run: () => void, ms: number): () => void; giveUp(): void } | undefined;
 }
 
 /**
@@ -70,6 +83,8 @@ export class AutoLock {
   #owed = false;
   /** Back in front while a lock was still settling: one more try once it ends. */
   #again = false;
+  /** Ends the wait set as the app was left (`#limit`). */
+  #unlimit: () => void = () => {};
   readonly #tools: AutoLockTools;
 
   constructor(tools: AutoLockTools) {
@@ -100,11 +115,13 @@ export class AutoLock {
     if (state === 'background') {
       if (this.#choice.background) {
         this.#owed = true;
+        this.#limit();
         void this.#attempt();
       }
       return;
     }
     if (state !== 'active') return;
+    this.#unlimit();
     if (this.#locking) this.#again = this.#owed || this.#due();
     else if (this.#owed || this.#due()) void this.#attempt();
     else this.#schedule();
@@ -113,7 +130,23 @@ export class AutoLock {
   /** The vault locked, or the panel went: nothing more is done. */
   stop() {
     this.#stopped = true;
+    this.#unlimit();
     this.#clear();
+  }
+
+  /**
+   * While the app is away and a lock settles, the server is given up each
+   * `AWAY_WAIT_MS`: more than once, as a key change sent keeps its own
+   * deadline, and what follows it may wait again.
+   */
+  #limit() {
+    this.#unlimit();
+    const { away } = this.#tools;
+    if (!away) return;
+    this.#unlimit = away.timer(() => {
+      away.giveUp();
+      this.#limit();
+    }, AWAY_WAIT_MS);
   }
 
   #due(): boolean {
@@ -146,6 +179,7 @@ export class AutoLock {
     this.#locking = true;
     const locked = await this.#tools.lock().catch(() => false);
     this.#locking = false;
+    this.#unlimit();
     const again = this.#again;
     this.#again = false;
     if (locked || this.#stopped) {

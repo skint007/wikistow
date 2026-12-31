@@ -3,6 +3,7 @@ import { vaultRoutes } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   AutoLock,
+  AWAY_WAIT_MS,
   KeyChanges,
   LockedMeanwhile,
   NO_AUTO_LOCK,
@@ -192,6 +193,101 @@ describe('locking by itself', () => {
     c.auto.active();
     await c.settle();
     expect(c.asked).toEqual([]);
+  });
+});
+
+// On Android, where no timer of React Native's runs while the app is away.
+describe('the limit on a lock as the app is left (#1910)', () => {
+  /** A lock that waits for the server, `needs` times, until it is given up. */
+  const leaving = (needs = 1) => {
+    let now = 0;
+    let set: { at: number; run: () => void } | null = null;
+    let waiting: (() => void) | null = null;
+    const given: number[] = [];
+    let locked: number | null = null;
+    const auto = new AutoLock({
+      now: () => now,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      lock: async () => {
+        for (let left = needs; left > 0; left -= 1)
+          await new Promise<void>((resolve) => (waiting = resolve));
+        locked = now;
+        return true;
+      },
+      away: {
+        timer: (run, ms) => {
+          const mine = { at: now + ms, run };
+          set = mine;
+          return () => {
+            if (set === mine) set = null;
+          };
+        },
+        giveUp: () => {
+          given.push(now);
+          waiting?.();
+        },
+      },
+    });
+    const pass = async (ms: number) => {
+      for (const until = now + ms; now < until;) {
+        now = Math.min(until, set?.at ?? until);
+        if (set && set.at <= now) {
+          const { run } = set;
+          set = null;
+          run();
+        }
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+    return { auto, pass, given, locked: () => locked, set: () => set !== null };
+  };
+  const ON = { idle: null, background: true };
+
+  it('gives the server up once the wait is over, and locks', async () => {
+    const c = leaving();
+    c.auto.choose(ON);
+    c.auto.appState('background');
+    await c.pass(AWAY_WAIT_MS - 1);
+    expect(c.locked()).toBeNull();
+    await c.pass(1);
+    expect(c.locked()).toBe(AWAY_WAIT_MS);
+    // Done: nothing is given up after.
+    expect(c.set()).toBe(false);
+    await c.pass(60_000);
+    expect(c.given).toEqual([AWAY_WAIT_MS]);
+  });
+
+  it('gives it up again where what follows waits too, as after a key change', async () => {
+    const c = leaving(3);
+    c.auto.choose(ON);
+    c.auto.appState('background');
+    await c.pass(60_000);
+    expect(c.locked()).toBe(3 * AWAY_WAIT_MS);
+  });
+
+  it('leaves the server its whole deadline once the app is back', async () => {
+    const c = leaving();
+    c.auto.choose(ON);
+    c.auto.appState('background');
+    await c.pass(AWAY_WAIT_MS - 1);
+    c.auto.appState('active');
+    await c.pass(60_000);
+    expect(c.given).toEqual([]);
+  });
+
+  it('gives nothing up with the setting off, or once stopped', async () => {
+    const off = leaving();
+    off.auto.choose({ idle: 5, background: false });
+    off.auto.appState('background');
+    await off.pass(60_000);
+    expect(off.given).toEqual([]);
+    const stopped = leaving();
+    stopped.auto.choose(ON);
+    stopped.auto.appState('background');
+    stopped.auto.stop();
+    await stopped.pass(60_000);
+    expect(stopped.given).toEqual([]);
   });
 });
 

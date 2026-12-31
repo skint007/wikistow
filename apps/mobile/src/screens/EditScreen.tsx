@@ -53,7 +53,7 @@ import { pageScripts } from '../page-scripts';
 import { pickFiles, type FileToAdd, type PickedFiles } from '../picked-files';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
-import { runInPage } from '../../modules/wikistow-page';
+import { runAfter, runInPage } from '../../modules/wikistow-page';
 import { NATIVE_HEADER, useNativeHeader } from './native-header';
 import { settleEditor } from '../settle-editor';
 import { beingKept, editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
@@ -906,7 +906,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         const id = reads.current.size + Date.now();
         reads.current.set(id, resolve);
         post({ type: 'read', id, ...(settled && { settled }) });
-        setTimeout(() => {
+        // In the background too, as a lock on leaving reads it (#1910).
+        runAfter(() => {
           if (reads.current.delete(id)) resolve(null);
         }, READ_MS);
       }),

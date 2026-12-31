@@ -169,6 +169,86 @@ describe('the connection', () => {
   });
 });
 
+// Android runs no timer in the background, so a lock on leaving ends them itself (#1910).
+describe('giving up the server as the app is left', () => {
+  const held = () => {
+    const connection = new Connection();
+    const sent: AbortSignal[] = [];
+    const never: typeof fetch = (_url, init) => {
+      sent.push(init!.signal!);
+      return new Promise(() => {});
+    };
+    const send = answerWithin(connection.watch(never), 30_000, undefined, connection);
+    const ended: string[] = [];
+    const ask = (name: string) =>
+      void send(`https://w/${name}`).catch((error: Error) => ended.push(`${name} ${error.name}`));
+    return { connection, sent, ended, ask };
+  };
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('ends each request that waits as its deadline would, and is offline', async () => {
+    const { connection, sent, ended, ask } = held();
+    ask('save');
+    ask('read');
+    connection.giveUp({ overdue: false });
+    await turn();
+    expect(ended).toEqual(['save TimeoutError', 'read TimeoutError']);
+    expect(sent.every((signal) => signal.aborted)).toBe(true);
+    expect(connection.get().online).toBe(false);
+  });
+
+  it('is offline though nothing waits now, so what is saved next asks no server', () => {
+    const { connection } = held();
+    connection.giveUp({ overdue: false });
+    expect(connection.get().online).toBe(false);
+  });
+
+  it('ends with `overdue` only what is past its deadline, and stays online for none', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 0 });
+    try {
+      const { connection, ended, ask } = held();
+      ask('early');
+      vi.setSystemTime(10_000);
+      ask('late');
+      vi.setSystemTime(29_999);
+      connection.giveUp({ overdue: true });
+      await turn();
+      expect(ended).toEqual([]);
+      expect(connection.get().online).toBe(true);
+      vi.setSystemTime(30_000);
+      connection.giveUp({ overdue: true });
+      await turn();
+      expect(ended).toEqual(['early TimeoutError']);
+      expect(connection.get().online).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves alone an answer read to its end, and one between two parts', async () => {
+    const connection = new Connection();
+    let more!: (text: string | null) => void;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        more = (text) =>
+          text === null ? controller.close() : controller.enqueue(new TextEncoder().encode(text));
+      },
+    });
+    const send = answerWithin(async () => new Response(body), 30_000, undefined, connection);
+    const reader = (await send('https://w/feed')).body!.getReader();
+    more('a');
+    await reader.read();
+    // Nothing asked for: it waits for nothing.
+    connection.giveUp({ overdue: false });
+    more('b');
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('b');
+    more(null);
+    expect((await reader.read()).done).toBe(true);
+    connection.giveUp({ overdue: false });
+    expect((await reader.read()).done).toBe(true);
+  });
+});
+
 describe('requests that fail while the server answers others (#1688)', () => {
   const STATEMENTS = '/api/spaces/garden/owner-statements';
 

@@ -149,6 +149,7 @@ function server(text: string) {
   const heads = { draftHead: 'd1', publishedHead: 'p1' as string | null, draftChanges: false };
   const calls: string[] = [];
   let next = 1;
+  let made = 0;
   const library = {
     loadPage: async () => ({ heads: { ...heads } }),
     openRevisionOf: async (_ctx: unknown, _page: unknown, _audience: unknown, id: string) => ({
@@ -172,6 +173,7 @@ function server(text: string) {
     publicLinks: async () => [],
     editing: {
       revisePayload: (opened: { payload: { markdown: string } }) => ({ ...opened.payload }),
+      newRevisionId: () => `new${++made}`,
     },
   } as unknown as FlushSteps['library'];
   return { library, drafts, heads, calls };
@@ -227,6 +229,74 @@ describe('a flush of what was ticked', () => {
     });
     await expect(flush([sow], [null])).rejects.toThrow('no');
     expect(refreshed).toBe(1);
+  });
+
+  // As a lock on leaving the app gives them up: what was sent may have landed.
+  describe('whose answer is lost (#1910)', () => {
+    const lost = async () => {
+      throw new ApiError(0, 'network', 'No answer');
+    };
+    const flushing = (over: object, draftChanges = false) => {
+      const at = server(TEXT);
+      at.heads.draftChanges = draftChanges;
+      const kept: unknown[] = [];
+      const queue = {
+        waiting: async () => [],
+        saveTicked: async (save: unknown, publish: unknown) => {
+          kept.push(['saveTicked', save, publish]);
+          return 1;
+        },
+        publish: async (order: unknown) => void kept.push(['publish', order]),
+      };
+      const flush = flushOf({
+        ctx: { keptContent: { queue } } as unknown as FlushSteps['ctx'],
+        page: { ...page, pageId: 'page-lost' } as FlushSteps['page'],
+        title: () => 'Jobs',
+        library: { ...at.library, ...over } as FlushSteps['library'],
+        reading,
+        online: () => true,
+        // As the screen loaded them, before this flush's own save.
+        heads: () => ({ draftHead: 'd1', publishedHead: 'p1', draftChanges }) as never,
+        words,
+        refreshed: async () => {},
+      });
+      return { flush: () => flush([sow], [null]), kept };
+    };
+    const order = {
+      page: { ...page, pageId: 'page-lost' },
+      title: 'Jobs',
+      publishedOn: 'p1',
+      change: { ticked: 1, unticked: 0, properties: [] },
+    };
+    const save = {
+      page: order.page,
+      basedOn: 'd1',
+      region: { kind: 'owner' },
+      payload: { markdown: expect.stringContaining('- [x] sow peas') },
+      seen: null,
+      revisionId: 'new1',
+    };
+
+    it('keeps the save under the ID it was sent with, and its publish', async () => {
+      const { flush, kept } = flushing({ saveDraft: lost });
+      expect(await flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(kept).toEqual([['saveTicked', save, { ...order, draftHead: 'd1' }]]);
+    });
+
+    it('keeps the save alone where the draft has changes of its own', async () => {
+      const { flush, kept } = flushing({ saveDraft: lost }, true);
+      expect(await flush()).toEqual({ outcome: 'in-draft', dropped: [] });
+      expect(kept).toEqual([['saveTicked', save, null]]);
+    });
+
+    it('keeps the publish of the draft it saved, before it was sent and after', async () => {
+      const before = flushing({ publicLinks: lost });
+      expect(await before.flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(before.kept).toEqual([['publish', { ...order, draftHead: 'd2' }]]);
+      const after = flushing({ publishPage: lost });
+      expect(await after.flush()).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(after.kept).toEqual([['publish', { ...order, draftHead: 'd2', revisionId: 'new2' }]]);
+    });
   });
 });
 

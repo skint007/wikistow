@@ -31,7 +31,8 @@ import type { OfflineQueue } from './operations/queue.ts';
 import type { PageRef } from './operations/pages.ts';
 import { paced, type Pace, type Paced } from './paced.ts';
 
-// What the phone's reader reads a tick by, beside the rest.
+// What the phone's reader reads a tick by, and says it changed, beside the rest.
+export { summarizeChange } from './change.ts';
 export { forgetTaskItems, taskAt, taskIndex } from './markdown/tasks.ts';
 import type { PageHeads, View, Viewer } from './page-view.ts';
 import { revisePayload, type OpenedPayload, type PagePayload } from './payload.ts';

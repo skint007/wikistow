@@ -9,6 +9,7 @@ import { noAnswer } from '@wikistow/client/api';
 import type { pageOperations } from '@wikistow/client';
 
 type PageRef = pageOperations.PageRef;
+type Queue = queueOperations.OfflineQueue;
 import type {
   DeviceTicks,
   Flushed,
@@ -193,8 +194,9 @@ export type FlushSteps = {
  * The page's flush, as the web's (`useReadingQueue`): on the phone where it
  * goes there (offline, or while a change waits; `ticksOnDevice`), else to
  * the server (`flushChanges`), and on the phone after all where the server
- * didn't answer before anything was sent. However it went, the page is
- * loaded again before it settles.
+ * didn't answer: a save or publish sent waits there under the ID it was
+ * sent with, so one that landed is taken as saved, never as someone else's
+ * (#1910). However it went, the page is loaded again before it settles.
  */
 export function flushOf(steps: FlushSteps) {
   const { ctx, page, library, reading, words } = steps;
@@ -203,8 +205,16 @@ export function flushOf(steps: FlushSteps) {
   const opened = new Map<string, { payload: PagePayload; region: Region }>();
   // Whether this flush sent a save or a publish, which may have landed without an answer.
   let wrote = false;
+  // The page's heads and the changes' own text, as this flush read them.
+  let found: Awaited<ReturnType<FlushOperations['heads']>> | null = null;
+  // Keeps on the phone what is left of the flush, given no answer from here
+  // on: what was sent last, under its ID, and what would follow it.
+  let keep: ((queue: Queue) => Promise<Flushed['outcome']>) | null = null;
   const operations: FlushOperations = {
-    heads: async () => (await library.loadPage(ctx, page.pageId)).heads,
+    heads: async () => {
+      keep = null;
+      return (found = (await library.loadPage(ctx, page.pageId)).heads);
+    },
     openDraft: async (revisionId) => {
       const draft = await library.openRevisionOf(ctx, page, 'draft', revisionId as RevisionId, {
         fresh: true,
@@ -220,22 +230,68 @@ export function flushOf(steps: FlushSteps) {
       // Its publish would be refused, with the draft saved already.
       await ctx.heldChanges?.refuse([page.pageId]);
       wrote = true;
+      const payload = { ...draft.payload, markdown };
+      const revisionId = library.editing.newRevisionId();
+      // Published after only where the draft had no changes of its own (`flushChanges`).
+      const publishedOn = found?.draftChanges ? null : (found?.publishedHead as RevisionId | null);
+      const publish = publishedOn && {
+        page,
+        title: steps.title(),
+        publishedOn,
+        change: reading.summarizeChange(draft.payload.markdown, markdown),
+      };
+      keep = async (queue) => {
+        const saved = await queue.saveTicked(
+          {
+            page,
+            basedOn: basedOn as RevisionId,
+            region: draft.region,
+            payload,
+            seen: null,
+            revisionId,
+          },
+          publish ? { ...publish, draftHead: basedOn as RevisionId } : null,
+        );
+        // Ticks made before the page shows it go on top of it.
+        reading.ownSaves(page.pageId).set(null, saved);
+        return publish ? 'on-device' : 'in-draft';
+      };
       const written = await library.saveDraft(ctx, {
         page,
         basedOn: basedOn as RevisionId,
         basedOnRegion: draft.region,
-        payload: { ...draft.payload, markdown },
+        payload,
+        revisionId,
       });
+      keep = publish
+        ? async (queue) => {
+            await queue.publish({ ...publish, draftHead: written.revisionId });
+            return 'on-device';
+          }
+        : null;
       return written.revisionId;
     },
     publish: async ({ draftHead, publishedHead }, change) => {
       wrote = true;
+      const revisionId = library.editing.newRevisionId();
+      keep = async (queue) => {
+        await queue.publish({
+          page,
+          title: steps.title(),
+          draftHead: draftHead as RevisionId,
+          ...(publishedHead && { publishedOn: publishedHead as RevisionId }),
+          change,
+          revisionId,
+        });
+        return 'on-device';
+      };
       const written = await library.publishPage(ctx, page, {
         expected: {
           draftHead: draftHead as RevisionId,
           publishedHead: publishedHead as RevisionId | null,
         },
         change,
+        revisionId,
       });
       reading.ownPublications(page.pageId).set(publishedHead, written.revisionId);
       return written.revisionId;
@@ -243,6 +299,7 @@ export function flushOf(steps: FlushSteps) {
     publicLink: async () =>
       (await library.publicLinks(ctx, page.spaceId)).some((link) => link.pageId === page.pageId),
   };
+  const queue = ctx.keptContent?.queue as Queue | undefined;
   const device = (
     changes: readonly ReadingChange[],
     on: readonly (MadeOn | null)[],
@@ -252,7 +309,7 @@ export function flushOf(steps: FlushSteps) {
       {
         page,
         title: steps.title,
-        queue: ctx.keptContent?.queue as queueOperations.OfflineQueue | undefined,
+        queue,
         online: steps.online,
         heads: steps.heads,
         openDraft: (head) => library.openRevisionOf(ctx, page, 'draft', head),
@@ -269,6 +326,13 @@ export function flushOf(steps: FlushSteps) {
       on,
       unanswered,
     );
+  /** What this flush sent and got no answer to, kept on the phone; null where it can't be. */
+  const asSent = async (changes: readonly ReadingChange[]): Promise<Flushed | null> => {
+    if (!queue || !keep) return null;
+    const outcome = await keep(queue);
+    const before = [...opened.values()].at(-1)?.payload.markdown ?? '';
+    return { outcome, dropped: reading.applyChanges(before, changes, said).dropped };
+  };
   return async (given: readonly ReadingChange[], madeOn: readonly (MadeOn | null)[]) => {
     try {
       const changes = given;
@@ -282,10 +346,13 @@ export function flushOf(steps: FlushSteps) {
       } catch (error) {
         // The first changes after the connection dropped, before the app
         // knew: kept on the phone, as offline, if nothing was sent that may
-        // have landed (#700).
-        const kept =
-          noAnswer(error) && !wrote ? await device(changes, on, true).catch(() => null) : null;
-        if (kept) return kept;
+        // have landed (#700); else what was sent, as it was (`keep`).
+        if (noAnswer(error)) {
+          const kept = wrote
+            ? await asSent(changes).catch(() => null)
+            : await device(changes, on, true).catch(() => null);
+          if (kept) return kept;
+        }
         throw error;
       } finally {
         opened.clear();

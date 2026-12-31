@@ -6587,6 +6587,52 @@ describe('moves and publishes made offline', () => {
     });
   });
 
+  // A tick's own request, given up as the phone's app is left with a lock to follow (#1910).
+  it.each([
+    ['save', true],
+    ['save', false],
+    ['publish', true],
+    ['publish', false],
+  ] as const)(
+    'publish what was ticked once where the answer to its %s was lost, landed: %s (#1910)',
+    async (what, lands) => {
+      const { ctx, queue, page, based, losing, payload } = await device();
+      await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('- [ ] milk') });
+      await pages.publishPage(ctx, page);
+      const { heads } = await pages.loadPage(ctx, page.pageId);
+      const { publishedHead, draftHead } = heads;
+      if (!publishedHead || !draftHead) throw new Error('Not published');
+      const change = { ticked: 1, unticked: 0, properties: [] };
+      const order = { page, title: 'Plan', publishedOn: publishedHead, change };
+      const revisionId = newId(RevisionId);
+      const ticked = { page, basedOn: draftHead, payload: payload('- [x] milk') };
+      if (what === 'save') {
+        const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+        if (lands) {
+          await expect(pages.saveDraft(losing(path), { ...ticked, revisionId })).rejects.toThrow();
+        }
+        await queue.saveTicked(
+          { ...ticked, region: null, seen: null, revisionId },
+          { ...order, draftHead },
+        );
+      } else {
+        const saved = (await pages.saveDraft(ctx, ticked)).revisionId;
+        const path = pageRoutes.publish.path.replace(':pageId', page.pageId);
+        const expected = { draftHead: saved, publishedHead };
+        if (lands) {
+          await expect(
+            pages.publishPage(losing(path), page, { expected, change, revisionId }),
+          ).rejects.toThrow();
+        }
+        await queue.publish({ ...order, draftHead: saved, revisionId });
+      }
+      expect(await queue.send(ctx)).toBe('sent');
+      // Nothing asked, and one publication more, not two.
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).toEqual({ markdown: '- [x] milk', count: 2 });
+    },
+  );
+
   it('move a save onto a change that just landed only where the caller saw it (#1235)', async () => {
     for (const saw of [true, false]) {
       const { ctx, queue, page, head, based, payload } = await device();

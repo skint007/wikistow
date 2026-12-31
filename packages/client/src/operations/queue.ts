@@ -1500,6 +1500,12 @@ type PublishOrder = {
   publishedOn?: RevisionId;
   /** What it ticks, for history (`QueuedPublish.change`). */
   change?: ChangeSummary;
+  /**
+   * An ID a request for this very publish may have gone under already, its
+   * answer lost: it waits as being sent under it, so one that landed is
+   * taken as published (#1910). Not of a change waiting here.
+   */
+  revisionId?: RevisionId;
 };
 
 /**
@@ -2787,7 +2793,15 @@ export class OfflineQueue {
   // What `publish` writes, given the page's change and publish as they are,
   // or as the writes before these leave them.
   #publishSteps(
-    { page, title, draftHead, version, publishedOn, change: ticked }: PublishOrder,
+    {
+      page,
+      title,
+      draftHead,
+      version,
+      publishedOn,
+      change: ticked,
+      revisionId: tried,
+    }: PublishOrder,
     { change, before }: { change: QueuedPage | null; before: QueuedPublish | null },
   ): Step[] {
     if (change?.newPage) throw new Error('A page made offline is published once it is made');
@@ -2810,7 +2824,7 @@ export class OfflineQueue {
       title: change?.payload.title ?? title,
       draftHead: change ? null : draftHead,
       draft: change ? { version: change.version, payload: change.payload } : null,
-      sending: same ? before.sending : null,
+      sending: same ? before.sending : tried && !change ? { revisionId: tried } : null,
       ...(publishedOn && { publishedOn }),
       ...(ticked && { change: ticked }),
       failure: null,
