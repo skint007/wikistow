@@ -4,6 +4,40 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Features
+
+- Point the assistant at a page or folder: type `@` in its chat and choose one from the list. It shows as a badge in your message, with its full path on hover. In the phone app, tap the badge for its path.
+
+#### Fixes
+
+- Leaving a page while offline is instant, and what you typed is kept.
+- A page made as the connection dropped is no longer stuck when you moved it somewhere else and the folder it was in was deleted.
+- A folder or page made as the connection dropped now shows where you moved it, rather than in its old place until it is sent.
+
+### Changes
+
+#### App
+
+##### AI assistant
+
+- In the assistant chat, refer to pages and folders with `@`. The list has what that assistant can read, and it gets exactly which page or folder you mean. A message that names one deleted, renamed or out of its reach since isn't sent, and says so. (#1982)
+- On the phone, refer to pages and folders with `@` in the assistant too, with the same list and badges as the web. (#1982)
+
+##### Offline changes and drafts
+
+- Leaving a page offline while it is edited live no longer waits up to 25 seconds. What you typed is kept on this device at once, and the page goes on from it when you open it again. (#1906)
+- Two changes typed offline to the same page in a row no longer come back for **Review** as an overlap with your own text. (#1905)
+- A page that may not have reached the server, moved offline out of a folder deleted since, is made where it was moved, with its text and files, instead of stopping for good. (#1961)
+- The tree shows a folder or page that may not have reached the server where it was moved offline, also out of a folder deleted since. (#1962)
+- A space's pages in the sidebar no longer miss a change made while the tab was hidden or the app offline, if they were still loading as you came back. (#1966)
+
+##### Vault, keys and agents
+
+- A damaged index of the kept pages could lose the version and the pictures a change still waiting on the device was based on, also without replaced keys. They now stay until the change is sent or discarded. (#1967)
+- After you replaced your keys, the version a change still waiting on the device was based on could be lost if the device had it only as its last save. It now comes along, and it also stays once someone else saves a newer draft. (#1975)
+
 ## 0.53.0 - 2027-01-01
 
 ### Highlights
