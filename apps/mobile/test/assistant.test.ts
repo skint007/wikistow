@@ -5,9 +5,11 @@ import { ChangesHeld, QueueReadFailed, SendsFirst } from '@wikistow/client';
 import type { ClientContext } from '@wikistow/client';
 import {
   ACTIVITY_TOOLS,
+  matchMentions,
   proposalLabel,
   refusalOf,
   toolActivityOf,
+  type Mention,
 } from '@wikistow/client/assistant';
 import { describe, expect, it } from 'vite-plus/test';
 import {
@@ -18,6 +20,11 @@ import {
   diffLines,
   failureText,
   labelText,
+  mentionChoices,
+  mentionLabel,
+  mentionPath,
+  mentionRow,
+  mentionsChanged,
   outputText,
   pieces,
   placeText,
@@ -199,5 +206,53 @@ describe('before any other approved change (#1655)', () => {
     expect(heldChange(words, new QueueReadFailed())).toBe(w.chatChangeFirst);
     expect(heldChange(words, new ChangesHeld())).toBe(words.offlineChanges.heldFirst);
     expect(heldChange(words, new Error('no answer'))).toBe(words.pagePublish.generic);
+  });
+});
+
+describe('pages and folders referred to with @', () => {
+  const page = {
+    kind: 'page',
+    id: 'soup',
+    spaceId: 'space',
+    name: 'Soup',
+    path: ['Recipes'],
+    above: ['Home'],
+    look: { emoji: '🍲', icon: null, symbol: null },
+  } as unknown as Mention;
+  const untitled = { ...page, name: '' } as Mention;
+  const unreadable = { ...page, name: 'So\nup\u202e' } as Mention;
+  const library = { matchMentions };
+
+  it('shows each by its own name and look, and its whole path, safe to show', () => {
+    expect(mentionRow(page, words)).toMatchObject({ kind: 'page', name: 'Soup', emoji: '🍲' });
+    expect(mentionPath(page, words)).toEqual(['Home', 'Recipes', 'Soup']);
+    expect(mentionLabel(untitled, words)).toBe('@Untitled');
+    expect(mentionLabel(unreadable, words)).toBe('@So[U+000A]up[U+202E]');
+    const folder = { ...page, kind: 'folder', name: 'Stock', look: null } as unknown as Mention;
+    expect(mentionRow(folder, words)).toMatchObject({ kind: 'folder', name: 'Stock' });
+  });
+
+  it('offers what matches, or says why nothing does, and lets go of what is only text', () => {
+    const choices = (query: string, all: Mention[] | null = [page], failed = false) =>
+      mentionChoices(library, words, query, { all, failed });
+    expect(choices('so')).toEqual({ options: [page], status: null });
+    expect(choices('so', null)?.status).toBe(w.mentionLoading);
+    expect(choices('so', null, true)?.status).toBe(w.mentionFailed);
+    // A list read before serves, though reading it again failed.
+    expect(choices('so', [page], true)?.options).toEqual([page]);
+    expect(choices('stew')?.status).toContain('“stew”');
+    expect(choices('', [])?.status).toBe(w.mentionEmpty);
+    expect(choices('stew is good')).toBeNull();
+  });
+
+  it('says which changed since they were chosen, and that nothing was sent', () => {
+    expect(
+      mentionsChanged(words, [
+        { was: page, now: null },
+        { was: page, now: 'Broth' },
+      ]),
+    ).toBe(
+      `“Soup” was deleted, or moved where this assistant can’t read it. “Soup” is now called “Broth”. ${w.mentionNotSent}`,
+    );
   });
 });

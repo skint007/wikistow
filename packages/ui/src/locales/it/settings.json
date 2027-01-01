@@ -580,6 +580,17 @@
     "including": "Includo «<title/>»",
     "placeholder": "Chiedi delle tue pagine, o chiedi una modifica",
     "sendFailed": "Impossibile inviare.",
+    "mention": {
+      "list": "Pagine e cartelle",
+      "loading": "Caricamento di pagine e cartelle…",
+      "failed": "Impossibile caricare le pagine e le cartelle. Controlla la connessione, poi digita di nuovo @.",
+      "none": "Niente di ciò che questo assistente può leggere ha “{{query}}” nel nome.",
+      "empty": "Questo assistente non ha ancora pagine o cartelle a cui fare riferimento.",
+      "gone": "“{{name}}” è stato eliminato o spostato dove questo assistente non può leggerlo.",
+      "renamed": "“{{was}}” ora si chiama “{{now}}”.",
+      "notSent": "Non è stato inviato nulla. Toglilo dal messaggio o sceglilo di nuovo con @, poi invia.",
+      "unchecked": "Impossibile controllare le pagine e le cartelle nel messaggio, quindi non è stato inviato nulla. Controlla la connessione e riprova."
+    },
     "label": {
       "newPage": "Nuova pagina «{{title}}»",
       "edit": "Modifica «{{title}}»",

@@ -106,13 +106,34 @@ export async function followLoad(
  * followed are done.
  */
 export async function invalidateFollowing(queryClient: QueryClient, queryKey: QueryKey) {
-  const goingOn = queryClient
+  const followed = followRunning(
+    queryClient,
+    queryKey,
+    (query) => query.state.data === undefined || !query.isActive(),
+  );
+  void queryClient.invalidateQueries({ queryKey });
+  await followed;
+}
+
+/**
+ * Follow (`followLoad`) each load of the queries under `queryKey` running
+ * as this is called, or those `which` picks, and start none now. Resolves
+ * once they are done.
+ */
+export async function followRunning(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  which: (query: Query) => boolean = () => true,
+) {
+  const running = queryClient
     .getQueryCache()
     .findAll({ queryKey, fetchStatus: 'fetching' })
-    .filter((query) => query.state.data === undefined || !query.isActive())
-    .map((query) => ({ queryKey: query.queryKey, running: query.promise ?? Promise.resolve() }));
-  void queryClient.invalidateQueries({ queryKey });
-  await Promise.all(goingOn.map((each) => followLoad(queryClient, each.queryKey, each.running)));
+    .filter(which);
+  await Promise.all(
+    running.map((query) =>
+      followLoad(queryClient, query.queryKey, query.promise ?? Promise.resolve()),
+    ),
+  );
 }
 
 /**

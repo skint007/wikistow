@@ -371,7 +371,7 @@ type Content = Pick<PagePayload, 'title' | 'markdown' | 'attachments'>;
  */
 export class DraftSession {
   readonly #ports: DraftPorts;
-  readonly #surface: { readonly current: EditorSurfaceHandle | null };
+  #surface: { readonly current: EditorSurfaceHandle | null };
   readonly #autosave: Autosave<() => PagePayload>;
   // The draft the next save builds on, every draft this session has seen as
   // its own (the one it opened and those it saved), and the newer draft
@@ -496,6 +496,8 @@ export class DraftSession {
         if (trimming) await trimming;
         // Stopped meanwhile, as for Merge… once a session left settled: nothing goes.
         if (this.#autosave.isStopped()) return false;
+        // Over, its text the queue's or discarded: nothing goes, nor stays for a flush to try again.
+        if (this.#dropped) return;
         // Built only now, it takes what was typed while it waited (#661).
         this.#autosave.takeWaiting();
         return this.#save(build());
@@ -996,6 +998,81 @@ export class DraftSession {
     } finally {
       stop?.();
     }
+  }
+
+  // Leaving the page last kept its typing on this device rather than saving it (`flushOrKeep`).
+  #leftKept = false;
+  // The page is off screen, this session going on (`goOn`).
+  #away = false;
+
+  /**
+   * Save everything outstanding (`flush`), as before leaving the page. In a
+   * live session, offline, no save is answered until the session gives up:
+   * what is typed is kept on this device at once instead, and the session
+   * goes on without its editor (`unfinished`, #1906). What can't be kept
+   * waits for that end, as before.
+   */
+  async flushOrKeep(): Promise<void> {
+    this.#leftKept = false;
+    await Promise.all(this.#uploads);
+    const saved = this.flushSaves();
+    if (this.#participant && (await this.#offlineBefore(saved))) {
+      await this.#keepUnsaved();
+      if (!this.hasUnsaved()) {
+        this.#leftKept = this.#kept !== null;
+        return;
+      }
+    }
+    await saved;
+  }
+
+  /**
+   * Whether this session, its page left with its typing kept on this device
+   * (`flushOrKeep`), still has to save it: it is in its live session, and no
+   * draft it compared holds what was kept, or it is on the way back into
+   * one. Not once the person has to choose, which the change kept says as
+   * the page is opened again.
+   */
+  unfinished(): boolean {
+    if (!this.#leftKept || this.#dropped || this.#autosave.isStopped()) return false;
+    if (this.#settling || this.#joining) return true;
+    if (this.#participant) return this.#kept !== null || this.#ownUnsaved();
+    return (
+      this.#rejoinHold !== null || this.#autosave.isSaving() || this.#autosave.unsaved() !== null
+    );
+  }
+
+  /** The page is on screen, in the editor at `surface`, maybe again (`goOn`). */
+  showIn(surface: { readonly current: EditorSurfaceHandle | null }) {
+    this.#surface = surface;
+    this.#away = false;
+    this.#showParts();
+  }
+
+  // Shown again in its live session, the editor read the text whole: body
+  // text that reads like frontmatter is the body's, as the document has it.
+  #showParts() {
+    if (this.#participant) this.#fromDocument(true);
+  }
+
+  /** The page is off screen, and this session goes on, as it is `unfinished`. */
+  goOn() {
+    this.#away = true;
+    // Typed since it was kept, as the page was going.
+    if (this.hasUnsaved()) void this.keepOnDevice();
+  }
+
+  /**
+   * Whether what this session kept on this device waits there as it was
+   * kept: true with nothing kept. Throws where that can't be read for now.
+   */
+  async asKept(): Promise<boolean> {
+    // One being kept now has its version once it is.
+    while (this.#keeping) await this.#keeping.catch(() => false);
+    const kept = this.#kept;
+    if (!kept) return true;
+    const entry = (await this.#ports.joinEntry?.())?.entry;
+    return this.#kept !== kept || entry?.version === kept.version;
   }
 
   /** Save everything outstanding, including files still uploading once they're added. */
@@ -1846,6 +1923,8 @@ export class DraftSession {
   /** The draft is on screen; saves and uploads finishing now show in it. */
   open() {
     this.#live = true;
+    this.#dropped = false;
+    this.#showParts();
     void this.#trim();
     void this.joinLive();
   }
@@ -1948,6 +2027,31 @@ export class DraftSession {
   /** Dismiss a note: theirs in its parts is dropped for good. */
   dismissNote(revision: RevisionId) {
     this.#participant?.dismissNote(revision);
+  }
+
+  // Work under way, as settling a session left, keeps and saves nothing from here on.
+  #dropped = false;
+
+  // Whether this session, off screen, is over, as what it kept was discarded
+  // or saved into since: then dropped, if nothing told it so yet.
+  async #goneAway(): Promise<boolean> {
+    if (!this.#away || this.#dropped) return this.#dropped;
+    const kept = await this.asKept().catch(() => true);
+    // Shown again meanwhile, it goes on with what it shows, as the person may type on.
+    if (!kept && this.#away) this.drop();
+    return this.#dropped;
+  }
+
+  /**
+   * The page, left with its session going on (`unfinished`), is over at
+   * once, saving and keeping nothing more: what it kept on this device is
+   * the queue's now, or was discarded there.
+   */
+  drop() {
+    this.#dropped = true;
+    this.#autosave.discard();
+    this.lock();
+    this.close();
   }
 
   /** The vault locked: leave the live session at once, its key wiped, saving nothing more. */
@@ -2675,7 +2779,7 @@ export class DraftSession {
     if (this.#keeping) return this.#keeping.then(() => this.#keepNow(participant));
     const run = (async () => {
       // Its typing held for Merge… is kept already, as the view has it: never the document over it.
-      if (this.#keptHeld.has(participant)) return false;
+      if (this.#keptHeld.has(participant) || this.#dropped) return false;
       const changes = this.#changes;
       const putBack = participant.putBack();
       if (!putBack.ours || !putBack.outside) return false;
@@ -2737,6 +2841,7 @@ export class DraftSession {
     // would be refused as another window's, or keep less than this does.
     this.#keptHeld.add(participant);
     while (this.#keeping) await this.#keeping.catch(() => false);
+    if (await this.#goneAway()) return;
     // An edit the editor hasn't reported yet, as the visual editor's, typed as the head was read.
     this.#pull();
     try {
@@ -2833,7 +2938,8 @@ export class DraftSession {
       this.#keepTimer = setTimeout(() => {
         this.#keepTimer = null;
         const now = this.#participant;
-        if (!now || now.status().saved) return;
+        // Off screen, nothing is typed: what was kept stands, or was discarded since.
+        if (!now || now.status().saved || this.#away) return;
         this.#pull();
         void this.#keepNow(now).then(() => this.#liveStatus());
       }, 10_000);
@@ -3247,6 +3353,8 @@ export class DraftSession {
     if (!this.#claimed && this.#ports.live?.claim) {
       this.#claimed = (await this.#ports.live.claim().catch(() => null)) ?? null;
     }
+    // Nothing more to go on with: neither kept again nor saved.
+    if (await this.#goneAway()) return true;
     if (!(await this.#keepNow(participant))) return false;
     this.#rejoinKept = true;
     const checked = participant.checkedDraft;

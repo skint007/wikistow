@@ -2,6 +2,7 @@ import {
   ownerRoutes,
   structureRoutes,
   type FolderId,
+  type PageId,
   type Position,
   type ShareId,
   type SpaceId,
@@ -214,9 +215,10 @@ export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
   return openNames(ctx, spaceId, await listTree(ctx, spaceId));
 }
 
-/** Whether the server lists the folder in the space now, wherever in it, readable here or not. */
-export async function listsFolder(ctx: ClientContext, spaceId: SpaceId, folderId: FolderId) {
-  return (await listTree(ctx, spaceId)).folders.some((folder) => folder.id === folderId);
+/** Whether the server lists the folder or page in the space now, wherever in it, readable here or not. */
+export async function listsNode(ctx: ClientContext, spaceId: SpaceId, nodeId: FolderId | PageId) {
+  const { folders, pages } = await listTree(ctx, spaceId);
+  return [...folders, ...pages].some((node) => node.id === nodeId);
 }
 
 /**

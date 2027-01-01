@@ -169,6 +169,14 @@ export function onQueueChanged(listener: (pageId: string) => void): () => void {
   return () => void pageChanges.delete(listener);
 }
 
+const saves = new Set<() => void>();
+
+/** Hear of each save into a change waiting here, whichever page's, from this tab or another, until the returned function is called. */
+export function onQueueSaved(listener: () => void): () => void {
+  saves.add(listener);
+  return () => void saves.delete(listener);
+}
+
 /** Hear of versions the queue sends, until the returned function is called. */
 export function onSent(listener: (sent: SentVersion) => void): () => void {
   sessions.add(listener);
@@ -233,7 +241,10 @@ export function persist() {
 export function followQueue(queryClient: QueryClient, ctx: ClientContext, event: Told) {
   // Even during its first load, which may have listed the queue before this.
   void invalidateAfresh(queryClient, queueQuery(ctx).queryKey);
-  if (event.kind === 'saved') return;
+  if (event.kind === 'saved') {
+    for (const listener of saves) listener();
+    return;
+  }
   if (event.kind === 'recorded') return tellSessions(event);
   // Sent by another tab, it is this person's own here too (#1920). What it
   // changed is told next, as the publish goes from the queue.

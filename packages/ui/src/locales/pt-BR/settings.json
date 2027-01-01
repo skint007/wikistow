@@ -580,6 +580,17 @@
     "including": "Incluindo “<title/>”",
     "placeholder": "Pergunte sobre suas páginas ou peça uma alteração",
     "sendFailed": "Não foi possível enviar.",
+    "mention": {
+      "list": "Páginas e pastas",
+      "loading": "Carregando páginas e pastas…",
+      "failed": "Não foi possível carregar as páginas e pastas. Verifique sua conexão e digite @ de novo.",
+      "none": "Nada do que este assistente pode ler tem “{{query}}” no nome.",
+      "empty": "Este assistente ainda não tem páginas nem pastas para mencionar.",
+      "gone": "“{{name}}” foi excluído ou movido para onde este assistente não pode ler.",
+      "renamed": "“{{was}}” agora se chama “{{now}}”.",
+      "notSent": "Nada foi enviado. Tire isso da sua mensagem ou escolha de novo com @ e envie.",
+      "unchecked": "Não foi possível verificar as páginas e pastas da sua mensagem, então nada foi enviado. Verifique sua conexão e tente de novo."
+    },
     "label": {
       "newPage": "Nova página “{{title}}”",
       "edit": "Editar “{{title}}”",

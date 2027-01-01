@@ -13,6 +13,8 @@ import type { aiRoutes } from '@wikistow/contracts';
 import type * as agentTools from '../src/agent-tools.ts';
 import {
   AssistantChat,
+  ChatMentionsChanged,
+  ChatMentionsUnchecked,
   ChatUnreadable,
   MAX_PENDING,
   proposalLabel,
@@ -30,6 +32,7 @@ import { aiFailureMessage } from '../src/ai.ts';
 import { ApiError } from '../src/api/client.ts';
 import { FolderId, IdentityId, InstallationId, newId, PageId, SpaceId } from '../src/ids.ts';
 import { generateIdentity, memoryKeptStore } from '../src/index.ts';
+import type { Mention } from '../src/mentions.ts';
 import { KeptContent } from '../src/operations/kept.ts';
 import type { ClientContext } from '../src/operations/session.ts';
 import { newPayload } from '../src/payload.ts';
@@ -81,12 +84,14 @@ async function chatWith({
   }),
   agents = () => [agent],
   readPage,
+  listMentions = async () => [],
   stream,
   person = nobody,
 }: {
   applied?: (merge?: agentTools.ApplyOptions['merge']) => Promise<agentTools.Applied>;
   agents?: () => { agentId: IdentityId }[];
   readPage?: AssistantChatPorts['readPage'];
+  listMentions?: AssistantChatPorts['listMentions'];
   /** A real AI session, whose model answers each request with the next of these. */
   stream?: aiRoutes.AiEvent[][];
   person?: ClientContext;
@@ -133,6 +138,7 @@ async function chatWith({
       listScope: async () => [
         { spaceId: 'space' as SpaceId, folderId: null, name: 'Notes', access: 'editor' as const },
       ],
+      listMentions,
       agentTools: (options) => {
         propose = options.propose;
         return [
@@ -539,6 +545,86 @@ describe('the page chat', () => {
     await expect(
       chat.send('Look', { spaceId: 's' as SpaceId, pageId: 'p' as PageId, title: 'P' }, HOST),
     ).rejects.toBeInstanceOf(ChatUnreadable);
+  });
+
+  describe('with a page referred to by @ (#1982)', () => {
+    const soup: Mention = {
+      kind: 'page',
+      id: 'soup' as PageId,
+      spaceId: 'space' as SpaceId,
+      name: 'Soup',
+      path: ['Recipes'],
+      above: ['Home'],
+      look: { emoji: null, icon: null, symbol: null },
+    };
+    const message = ['Shorten ', soup];
+
+    it('offers what the agent lists, and sends which page is meant, in its present place', async () => {
+      const asked: unknown[] = [];
+      const moved = { ...soup, path: ['Recipes', 'Winter'] };
+      const { chat, sent } = await chatWith({
+        listMentions: async (_ctx, _person, spaceIds) => {
+          asked.push(spaceIds);
+          return spaceIds ? [moved] : [soup];
+        },
+      });
+      expect(await chat.mentionable()).toEqual([soup]);
+      await chat.send(message, null, HOST);
+      // Only the spaces it refers to are read again.
+      expect(asked).toEqual([undefined, ['space']]);
+      expect(sent).toEqual([
+        'Shorten <ref>{"kind":"page","pageId":"soup","spaceId":"space","name":"Soup","path":["Recipes","Winter"]}</ref>',
+      ]);
+      expect(chat.state().turns).toEqual([
+        { text: 'Shorten @Soup', message: ['Shorten ', moved], context: null, notes: [] },
+      ]);
+    });
+
+    it('sends nothing once it is gone or renamed, and says which', async () => {
+      const failures: unknown[] = [];
+      for (const now of [[], [{ ...soup, name: 'Stew' }]]) {
+        const { chat, sent } = await chatWith({ listMentions: async () => now });
+        await chat.send(message, null, HOST).catch((error: unknown) => failures.push(error));
+        expect(sent).toEqual([]);
+        expect(chat.state()).toMatchObject({ turns: [], sending: false });
+      }
+      expect(failures.every((error) => error instanceof ChatMentionsChanged)).toBe(true);
+      expect(failures.map((error) => (error as ChatMentionsChanged).changed)).toEqual([
+        [{ was: soup, now: null }],
+        [{ was: soup, now: 'Stew' }],
+      ]);
+    });
+
+    it('sends nothing while that can’t be checked, and ends revoked for a refused token', async () => {
+      const offline = await chatWith({
+        listMentions: async () => Promise.reject(new TypeError('Failed to fetch')),
+      });
+      await expect(offline.chat.send(message, null, HOST)).rejects.toThrow(ChatMentionsUnchecked);
+      expect(offline.sent).toEqual([]);
+      expect(offline.chat.state().phase).toBe('ready');
+      // Text alone needs no check.
+      await offline.chat.send('Hello', null, HOST);
+      expect(offline.sent).toEqual(['Hello']);
+
+      const refused = new ApiError(401, 'unauthenticated', 'No');
+      const revoked = await chatWith({ listMentions: async () => Promise.reject(refused) });
+      const error = await revoked.chat.send(message, null, HOST).catch((caught: unknown) => caught);
+      expect(refusalOf((error as Error).message)).toBe('revoked');
+      expect(revoked.chat.state().phase).toBe('revoked');
+    });
+
+    it('sends nothing once the chat is closed while it is checked', async () => {
+      let answer = (_now: Mention[]) => {};
+      const { chat, sent } = await chatWith({
+        listMentions: () => new Promise((resolve) => (answer = resolve)),
+      });
+      const sending = chat.send(message, null, HOST);
+      expect(chat.state().sending).toBe(true);
+      chat.revoked();
+      answer([soup]);
+      await sending;
+      expect(sent).toEqual([]);
+    });
   });
 
   it('takes the chat while an included page is read: a second message waits (#1411)', async () => {

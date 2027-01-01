@@ -31,6 +31,16 @@ const origin = (event: Event) => {
 
 const hinted = (event: Event) => origin(event)?.closest<HTMLElement>('[data-hint]') ?? null;
 
+const ASKED = 'wikistow-hint';
+
+/**
+ * Show `element`'s hint now, as its focus does: for one that can't take the
+ * focus, such as a badge in a text box that the cursor moved beside. It
+ * goes at the next key, press or scroll, as any hint.
+ */
+export const showHint = (element: HTMLElement) =>
+  void element.dispatchEvent(new Event(ASKED, { bubbles: true }));
+
 /** Whether scrolling `scrolled` moves `element`, which may be in a shadow root. */
 const moves = (scrolled: EventTarget | null, element: HTMLElement) => {
   const root = element.getRootNode();
@@ -125,6 +135,13 @@ export function HintLayer() {
       target = element;
       show(element);
     };
+    const asked = (event: Event) => {
+      const element = hinted(event);
+      if (!element) return;
+      hide();
+      target = element;
+      show(element);
+    };
     const focusOut = (event: FocusEvent) => {
       if (target && hinted(event) === target) close();
     };
@@ -141,6 +158,7 @@ export function HintLayer() {
     document.addEventListener('pointerout', out, options);
     document.addEventListener('pointerdown', press, options);
     document.addEventListener('focusin', focusIn, options);
+    document.addEventListener(ASKED, asked, options);
     document.addEventListener('focusout', focusOut, options);
     document.addEventListener('keydown', hide, options);
     document.addEventListener('scroll', scroll, options);

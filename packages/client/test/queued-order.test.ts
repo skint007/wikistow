@@ -99,6 +99,153 @@ describe('withQueued and a folder’s order', () => {
   });
 });
 
+// A folder and a page in `folder` that may be on the server already, as the
+// connection dropped while they were made, each moved since (#1962).
+describe('withQueued and a move of what may not have been made', () => {
+  const plans = FolderId.parse('plans');
+  const withPlans = {
+    ...tree,
+    space: { id: spaceId, role: 'owner' },
+    folders: [...tree.folders, { ...tree.folders[0]!, id: plans }],
+  } as unknown as Tree;
+  // `folder`, deleted elsewhere since.
+  const withoutFolder = {
+    ...withPlans,
+    folders: withPlans.folders.filter(({ id }) => id !== folder),
+    pages: [],
+  } as unknown as Tree;
+  const payload = {
+    format: { major: 1, minor: 0 },
+    title: 'Lisbon',
+    markdown: '',
+    attachments: [],
+    extensions: {},
+  };
+  const common = { spaceId, failure: null, at: 1 };
+  const made = {
+    folder: {
+      ...common,
+      kind: 'folder',
+      id: FolderId.parse('trip'),
+      parentId: folder,
+      metadata: { format: { major: 1, minor: 0 }, name: 'Trip', extensions: {} },
+      head: 'h1',
+      tried: true,
+    },
+    page: {
+      ...common,
+      kind: 'page',
+      id: PageId.parse('lisbon'),
+      newPage: { parentId: folder, revisionId: 'r1' },
+      basedOn: null,
+      payload,
+      sending: { revisionId: 'r1', version: 1, payload, partial: false },
+    },
+  } as unknown as Record<'folder' | 'page', queueOperations.QueueEntry>;
+  const moved = (node: 'folder' | 'page', to: FolderId | null, more = {}) =>
+    ({
+      ...common,
+      kind: 'move',
+      id: made[node].id,
+      node,
+      name: 'Moved',
+      parentId: to,
+      at: 2,
+      ...more,
+    }) as queueOperations.QueueEntry;
+  const find = (shown: Tree, id: string) =>
+    [...shown.folders, ...shown.pages].filter((node) => node.id === id);
+
+  for (const node of ['folder', 'page'] as const) {
+    const { id } = made[node];
+
+    it(`shows a ${node} where it was moved, in its place there`, () => {
+      const top = queueOperations.withQueued(withPlans, spaceId, [
+        made[node],
+        moved(node, null, { position: 'a4' }),
+      ]);
+      expect(find(top, id)).toMatchObject([{ parentId: null, position: 'a4' }]);
+      const inPlans = queueOperations.withQueued(withPlans, spaceId, [
+        made[node],
+        moved(node, plans),
+      ]);
+      expect(find(inPlans, id)).toMatchObject([{ parentId: plans, position: null }]);
+    });
+
+    it(`shows a ${node} where it was moved, out of a folder deleted since`, () => {
+      const shown = queueOperations.withQueued(withoutFolder, spaceId, [
+        made[node],
+        moved(node, plans),
+      ]);
+      expect(find(shown, id)).toMatchObject([{ parentId: plans }]);
+    });
+
+    it(`shows who can read a ${node} by where it was moved`, () => {
+      const share = { shareId: 'share', rootId: plans, spaceId };
+      const shared = { ...withPlans, shares: [share] } as unknown as Tree;
+      const shown = queueOperations.withQueued(shared, spaceId, [made[node], moved(node, plans)]);
+      const [found] = find(shown, id);
+      const region = found && ('region' in found ? found.region : found.metadata?.region);
+      expect(region).toMatchObject({ kind: 'share', shareId: 'share' });
+    });
+
+    it(`shows a ${node} moved out of a folder whose delete waits`, () => {
+      const trash = {
+        ...common,
+        kind: 'delete',
+        id: folder,
+        node: 'folder',
+        name: 'Folder',
+        at: 3,
+      };
+      const shown = queueOperations.withQueued(withPlans, spaceId, [
+        made[node],
+        moved(node, plans),
+        trash as queueOperations.QueueEntry,
+      ]);
+      expect(find(shown, folder)).toEqual([]);
+      expect(find(shown, id)).toMatchObject([{ parentId: plans }]);
+    });
+
+    it(`shows a ${node} where it was made while its move stopped, or goes nowhere the tree has`, () => {
+      for (const move of [
+        moved(node, plans, { failure: { kind: 'gone' } }),
+        moved(node, FolderId.parse('unknown')),
+      ]) {
+        const shown = queueOperations.withQueued(withPlans, spaceId, [made[node], move]);
+        expect(find(shown, id)).toMatchObject([{ parentId: folder }]);
+      }
+    });
+  }
+
+  it('shows what was made in a folder with it, where it was moved', () => {
+    const inside = {
+      ...made.page,
+      newPage: { parentId: made.folder.id, revisionId: 'r1' },
+      sending: null,
+    } as queueOperations.QueueEntry;
+    const shown = queueOperations.withQueued(withoutFolder, spaceId, [
+      made.folder,
+      inside,
+      moved('folder', plans),
+    ]);
+    expect(find(shown, made.folder.id)).toMatchObject([{ parentId: plans }]);
+    expect(find(shown, inside.id)).toMatchObject([{ parentId: made.folder.id }]);
+  });
+
+  it('shows folders moved into each other, the later move left out', () => {
+    const other = { ...made.folder, id: FolderId.parse('other') } as queueOperations.QueueEntry;
+    const shown = queueOperations.withQueued(withPlans, spaceId, [
+      made.folder,
+      other,
+      moved('folder', FolderId.parse('other')),
+      { ...moved('folder', FolderId.parse('trip'), { at: 3 }), id: other.id } as never,
+    ]);
+    expect(find(shown, made.folder.id)).toMatchObject([{ parentId: other.id }]);
+    expect(find(shown, other.id)).toMatchObject([{ parentId: folder }]);
+  });
+});
+
 describe('withQueued and a draft changed offline', () => {
   // Listed as a discard left it: the publication restored, on the server's word (#978).
   const restored = {
