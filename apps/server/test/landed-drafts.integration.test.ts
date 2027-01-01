@@ -87,6 +87,22 @@ describe('a draft saved before the keeper followed it (#1868)', () => {
     expect(await again()).toMatchObject({ head: two, text: 'two' });
   });
 
+  it('tells which draft each save it goes on from was on, loaded again, until it is let go of (#1903)', async () => {
+    const { ctx, page, first, save, other, again } = await keptPage();
+    const one = await save('one', first);
+    const two = await save('two', one);
+    const three = await save('three', two);
+    const { keptContent } = (await again()).ctx;
+    expect(await keptContent!.landedOn(page, two)).toBe(one);
+    expect(await keptContent!.landedOn(page, one)).toBe(first);
+    // Not known from it: what the first was on, nor of any other draft.
+    expect(await keptContent!.landedOn(page, first)).toBeUndefined();
+    const theirs = await save('theirs', three, other);
+    expect(await keptContent!.landedOn(page, theirs)).toBeUndefined();
+    await pages.loadPage(ctx, page.pageId);
+    expect(await ctx.keptContent!.landedOn(page, two)).toBeUndefined();
+  });
+
   it('stays when a keeper’s run listed the page before it landed', async () => {
     const { ctx, page, first, save, again } = await keptPage();
     const source = keptOperations.serverSource(ctx);

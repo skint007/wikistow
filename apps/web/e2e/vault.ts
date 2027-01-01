@@ -1,4 +1,4 @@
-import { request, type APIRequestContext, type Page } from '@playwright/test';
+import { request, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import { accountRoutes, adminRoutes } from '@wikistow/contracts';
 import {
   AccountId,
@@ -450,6 +450,15 @@ export async function watchKeeping(page: Page) {
       },
     });
   });
+}
+
+/** The page open in a second tab of the same browser, which shares its queue of changes. */
+export async function secondTab(context: BrowserContext, page: Page) {
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other.getByLabel('Vault passphrase').fill(PASSPHRASE);
+  await other.getByRole('button', { name: 'Unlock' }).click();
+  return other;
 }
 
 /** Has the keeper's turn from now on, as another tab may, so what's kept stays as it is. */

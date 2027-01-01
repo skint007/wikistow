@@ -1211,6 +1211,11 @@ export class KeptContent {
     return goesOn ? landed.id : null;
   }
 
+  /** The draft that `draft`, not kept, was saved on, where this device's last save tells (`LandedDrafts.basedOn`, #1903). */
+  landedOn(page: PageRef, draft: RevisionId): Promise<RevisionId | undefined> {
+    return this.#landed.basedOn(page, draft);
+  }
+
   /** `pages` of a kept space, each with the draft this device saved last (`landedDraft`). */
   async withLanded(spaceId: SpaceId, pages: KeptTree['pages']): Promise<KeptTree['pages']> {
     return Promise.all(
