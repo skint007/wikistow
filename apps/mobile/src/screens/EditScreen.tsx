@@ -52,6 +52,7 @@ import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-p
 import { pageScripts } from '../page-scripts';
 import { fileProblem } from '../file-problem';
 import { pickFiles, type FileToAdd, type PickedFiles } from '../picked-files';
+import { ReadTooLarge } from '../transfer';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
 import { runAfter, runInPage } from '../../modules/wikistow-page';
@@ -112,7 +113,7 @@ const fromBase64 = (data: string): Uint8Array => {
 /** A file the editor's page read and sent, decoded only once it is known not to be too large. */
 const sentFile = (sent: { name: string; mediaType: string; data: string }): FileToAdd => ({
   read: async (max) => {
-    if (base64Bytes(sent.data) > max) throw new Error('Too large');
+    if (base64Bytes(sent.data) > max) throw new ReadTooLarge();
     return { name: sent.name, mediaType: sent.mediaType, bytes: fromBase64(sent.data) };
   },
 });
@@ -293,7 +294,7 @@ type Message =
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   | { type: 'upload'; id: number; key: number }
   | { type: 'choose'; id: number }
-  | { type: 'fileRefused'; name: string }
+  | { type: 'fileRefused'; name: string; tooLarge: boolean }
   | { type: 'pick'; key: string; pageId: string }
   | { type: 'create'; title: string }
   | { type: 'adding'; on: boolean }
@@ -381,7 +382,7 @@ function messageOf(data: string): Message | null {
       return typeof message['id'] === 'number' ? { type: 'choose', id: message['id'] } : null;
     case 'fileRefused':
       return typeof message['name'] === 'string'
-        ? { type: 'fileRefused', name: message['name'] }
+        ? { type: 'fileRefused', name: message['name'], tooLarge: message['tooLarge'] === true }
         : null;
     case 'adding':
       return typeof message['on'] === 'boolean' ? { type: 'adding', on: message['on'] } : null;
@@ -1967,7 +1968,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         stir();
       });
     } else if (message.type === 'fileRefused') {
-      Alert.alert(words.edit.fileNotAdded);
+      Alert.alert(message.tooLarge ? words.edit.fileOverPhoneLimit : words.edit.fileNotAdded);
     } else if (message.type === 'merged') {
       saveMerge(message.payload);
     } else if (message.type === 'mergeCancelled') {

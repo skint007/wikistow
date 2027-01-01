@@ -1,11 +1,12 @@
 // A file the server says it won't take is refused before it is encrypted and
 // sent (#1953), by what the server says at that moment, never by an old answer.
-import { InstallationId, pageRoutes, systemRoutes } from '@wikistow/contracts';
-import { describe, expect, it } from 'vite-plus/test';
-import { ApiError, type ApiClient } from '../src/api/client.ts';
+import { InstallationId, systemRoutes } from '@wikistow/contracts';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
+  createApiClient,
   createPageWriter,
   generateIdentity,
+  hash,
   IdentityId,
   keptOperations,
   memoryKeptStore,
@@ -17,6 +18,8 @@ import {
   SpaceId,
   type ClientContext,
 } from '../src/index.ts';
+
+afterEach(() => void vi.useRealTimers());
 
 const SEALING = 40;
 const file = (size: number) => ({
@@ -31,28 +34,40 @@ async function session({
   says = heard,
 }: {
   heard: number | undefined;
-  says?: number | 'nothing of it' | 'no answer' | undefined;
+  says?: number | 'nothing of it' | 'no answer' | 'nothing yet' | undefined;
 }) {
   const installationId = newId(InstallationId);
   const store = memoryKeptStore();
   const identity = generateIdentity({ id: newId(IdentityId), kind: 'human' });
   const content = await keptOperations.KeptContent.open(store, { identity, installationId });
-  const state = { online: true, asked: 0, uploaded: [] as number[] };
-  const api = {
-    call: async (route: unknown) => {
-      expect(route).toBe(systemRoutes.installation);
+  const state = { online: true, asked: 0, uploaded: [] as number[], givenUp: null as Error | null };
+  const api = createApiClient({
+    fetch: async (path, init) => {
+      if (path !== systemRoutes.installation.path) {
+        const blob = init.body as Uint8Array;
+        state.uploaded.push(blob.length);
+        return Response.json({ hash: hash(blob), size: blob.length }, { status: 201 });
+      }
       state.asked += 1;
+      if (says === 'nothing yet') {
+        return new Promise((_, reject) =>
+          init.signal?.addEventListener('abort', () => {
+            state.givenUp = init.signal?.reason as Error;
+            reject(state.givenUp);
+          }),
+        );
+      }
       if (says === 'no answer') {
         state.online = false;
-        throw new ApiError(0, 'network', 'No answer');
+        throw new TypeError('No answer');
       }
-      return { installationId, ...(typeof says === 'number' && { maxUploadBytes: says }) };
+      return Response.json({
+        installationId,
+        publicRegistration: false,
+        ...(typeof says === 'number' && { maxUploadBytes: says }),
+      });
     },
-    upload: async (_path: string, blob: Uint8Array) => {
-      state.uploaded.push(blob.length);
-      return pageRoutes.BlobUploadResult;
-    },
-  } as unknown as ApiClient;
+  });
   const ctx = { api, installationId, identity, maxUploadBytes: heard } as ClientContext;
   const writer = createPageWriter({
     queue: content.queue,
@@ -111,7 +126,18 @@ describe('a file over the server’s limit', () => {
     // Put back to an older version since.
     const since = await session({ heard: 100, says: 'nothing of it' });
     await since.writer.attach(since.page, file(100));
-    expect(since.state.uploaded).toEqual([140]);
+    expect(since.state).toMatchObject({ asked: 1, uploaded: [140] });
+  });
+
+  it('goes to the server where asking takes long, given up before the app would count as offline', async () => {
+    vi.useFakeTimers();
+    const { state, writer, page } = await session({ heard: 100, says: 'nothing yet' });
+    const attached = writer.attach(page, file(100));
+    await vi.advanceTimersByTimeAsync(4_999);
+    await attached;
+    expect(state).toMatchObject({ online: true, asked: 1, uploaded: [140] });
+    // The phone takes a `TimeoutError` for a server that doesn't answer.
+    expect(state.givenUp?.name).toBe('AbortError');
   });
 
   it('waits on this device offline, also where asking finds the app offline', async () => {

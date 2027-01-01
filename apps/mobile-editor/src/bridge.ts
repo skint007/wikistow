@@ -222,8 +222,8 @@ export type FromEditor =
   | { type: 'upload'; id: number; key: number }
   /** Open the app's picker for files to add to the page (`appPicker`), answered with `chosen`. */
   | { type: 'choose'; id: number }
-  /** A file the person chose that isn't sent: too large, or it couldn't be read. */
-  | { type: 'fileRefused'; name: string }
+  /** A file the person chose that isn't sent: too large (`tooLarge`), or not now, as one that couldn't be read. */
+  | { type: 'fileRefused'; name: string; tooLarge: boolean }
   /** Files being added (`on`), until their links are in and said (`off`), which leaving waits for. */
   | { type: 'adding'; on: boolean }
   /** Links written `key` mean this page (`LinkAssist.pick`, or the chooser). */
@@ -353,14 +353,14 @@ export async function upload(file: File): Promise<AttachmentRef | null> {
     return answered;
   }
   if (file.size > FILE_LIMIT) {
-    send({ type: 'fileRefused', name: file.name });
+    send({ type: 'fileRefused', name: file.name, tooLarge: true });
     return null;
   }
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
-    send({ type: 'fileRefused', name: file.name });
+    send({ type: 'fileRefused', name: file.name, tooLarge: false });
     return null;
   }
   const id = (uploadsAsked += 1);

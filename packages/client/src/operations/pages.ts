@@ -1230,19 +1230,30 @@ export async function downloadBlob(ctx: ClientContext, blobHash: string): Promis
   );
 }
 
+/** How long adding a file waits to hear the server's limit (`checkFileSize`). */
+const LIMIT_WAIT_MS = 3_000;
+
 /**
  * Refuse a file of `size` bytes the server wouldn't take, as it refuses it
  * (`payload-too-large`), before the work of encrypting and sending it
  * (#1953). Only by what the server says now: a file over the limit this
  * session heard has it asked again, as it may take more since. One that
- * doesn't say, or can't be asked, refuses nothing here, nor does a limit
- * lowered since: the upload tells.
+ * doesn't say, or doesn't answer soon, refuses nothing here, nor does a
+ * limit lowered since: the upload tells.
  */
 export async function checkFileSize(ctx: ClientContext, size: number): Promise<void> {
   const over = () =>
     ctx.maxUploadBytes !== undefined && sealedAttachmentSize(size) > ctx.maxUploadBytes;
   if (!over()) return;
-  const now = await ctx.api.call(systemRoutes.installation).catch(() => null);
+  // Given up before an app's own wait for an answer ends (5 s), which would
+  // take it offline, and with it what else it is sending on a slow link. Not
+  // by `AbortSignal.timeout`, which the phone takes for no answer.
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), LIMIT_WAIT_MS);
+  const now = await ctx.api
+    .call(systemRoutes.installation, {}, { signal: late.signal })
+    .catch(() => null)
+    .finally(() => clearTimeout(timer));
   if (!now) return;
   ctx.maxUploadBytes = now.maxUploadBytes;
   if (over()) throw new ApiError(413, 'payload-too-large', 'The file is too large');
