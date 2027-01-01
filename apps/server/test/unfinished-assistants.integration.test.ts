@@ -30,7 +30,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault, rejection } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
-import { library, lyingServer } from './support/sharing.ts';
+import { library, lyingServer, type Answer } from './support/sharing.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -609,6 +609,48 @@ describe('a CLI agent turned down offline', () => {
     expect(live(ctx)).toEqual(['Helper']);
     expect(live(await next(alice))).toEqual(['Helper']);
   });
+
+  // The first approval is still on its way as the second try fails.
+  it.each(['is refused', 'gets no answer to its enrolling write'] as const)(
+    'is never forgotten as a second try at approving it %s (#1845)',
+    async (second) => {
+      const alice = await personWithVault(t);
+      let approvals = 0;
+      let arrive: (() => Promise<unknown>) | null = null;
+      const { ctx } = lyingServer(
+        alice.ctx,
+        new Map<RouteDef, Answer>([
+          [
+            agentRoutes.approveEnrollment,
+            async (input, send) => {
+              approvals += 1;
+              if (approvals > 1) throw new ApiError(404, 'not-found', 'No such share');
+              arrive = () => send(input);
+              throw lost;
+            },
+          ],
+          [
+            contactsRoutes.putContacts,
+            async (input, send) => {
+              const answer = await send(input);
+              if (approvals > 0 && second !== 'is refused') throw lost;
+              return answer;
+            },
+          ],
+          [agentRoutes.rejectEnrollment, () => Promise.reject(lost)],
+        ]),
+      );
+      const claim = await confirmedClaim(ctx);
+      await expect(approveAs(ctx, claim, 'Helper')).rejects.toBe(lost);
+      await expect(approveAs(ctx, claim, 'Other')).rejects.toBeInstanceOf(ApiError);
+      await expect(agentOperations.rejectEnrollment(ctx, claim)).rejects.toBe(lost);
+      await arrive!();
+      const unlocked = await nextIn(alice, 2 * HOUR);
+      await agentOperations.agentWork(unlocked);
+      expect(live(unlocked)).toEqual(['Other']);
+      expect((await listed(alice)).map((agent) => agent.revokedAt)).toEqual([null]);
+    },
+  );
 
   it('leaves an assistant noted as being added to its own take-back (#1845)', async () => {
     const alice = await personWithVault(t);

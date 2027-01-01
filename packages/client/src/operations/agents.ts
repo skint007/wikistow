@@ -14,7 +14,7 @@ import {
   type SpaceId,
 } from '@wikistow/contracts';
 import type { z } from 'zod';
-import { ApiError } from '../api/client.ts';
+import { ApiError, outcomeUnknown } from '../api/client.ts';
 import { picksOffRecord } from '../agent-model.ts';
 import { addingAppAgents } from '../app-agents.ts';
 import { sealForAgent, type MissingVersions } from '../agents.ts';
@@ -75,16 +75,17 @@ export async function claimEnrollment(
   now: () => Date = () => new Date(),
 ): Promise<Claim> {
   requirePerson(ctx);
-  const startedAt = now();
-  const claimed = await ctx.api.call(agentRoutes.claimEnrollment, { body: { lookupCode } });
-  const keys = { boxPublicKey: claimed.boxPublicKey, signPublicKey: claimed.signPublicKey };
-  requireUsableKeys(keys);
   // Best effort: a name still held says so as it is typed.
+  // Before the code is used, so one that stalls here can be claimed again.
   if (ctx.contacts.pending.length > 0) await saveContacts(ctx).catch(() => {});
   for (const before of [...turnedDown(ctx).values()]) {
     await rejectEnrollment(ctx, before, now).catch(() => {});
   }
   await recordRevokedAgents(ctx).catch(() => {});
+  const startedAt = now();
+  const claimed = await ctx.api.call(agentRoutes.claimEnrollment, { body: { lookupCode } });
+  const keys = { boxPublicKey: claimed.boxPublicKey, signPublicKey: claimed.signPublicKey };
+  requireUsableKeys(keys);
   const agent: PublicIdentity = {
     id: agentIdentityId({
       installationId: ctx.installationId,
@@ -270,16 +271,27 @@ export async function approveEnrollment(
     throw error;
   }
   unsure(ctx).delete(enrollment.agent.id);
+  const sent = approvalSent(ctx);
+  const sentBefore = sent.has(enrollment.agent.id);
   try {
     const envelopes: FolderKeyEnvelope[] = [];
     for (const pick of resolved) envelopes.push(...(await sealPick(ctx, enrollment.agent, pick)));
+    sent.add(enrollment.agent.id);
     const { agentId } = await ctx.api.call(agentRoutes.approveEnrollment, {
       params: { enrollmentId: claim.enrollmentId },
       body: { enrollment, name, grants: resolved.map(grantOf), envelopes },
     });
     return agentId;
   } catch (error) {
-    if (endsEnrollment(error)) await forgetUnmade(ctx, enrollment.agent.id, { over: true, now });
+    if (!sentBefore && !outcomeUnknown(error)) sent.delete(enrollment.agent.id);
+    if (endsEnrollment(error)) {
+      // A refusal of this try says nothing of one sent before, which may still
+      // arrive, unless the enrollment itself is over.
+      const over =
+        !sent.has(enrollment.agent.id) ||
+        (error instanceof ApiError && error.code === 'enrollment-state');
+      await forgetUnmade(ctx, enrollment.agent.id, { over, now });
+    }
     throw error;
   }
 }
@@ -782,6 +794,14 @@ const turnedDown = (ctx: ClientContext) => {
   return claims;
 };
 
+/** Each session's agents with an approval sent that got no answer, or none yet: it may still arrive. */
+const approvalSentIn = new WeakMap<ClientContext['contacts'], Set<string>>();
+const approvalSent = (ctx: ClientContext): Set<string> => {
+  const sent = approvalSentIn.get(ctx.contacts) ?? new Set();
+  approvalSentIn.set(ctx.contacts, sent);
+  return sent;
+};
+
 /** Each session's agents whose enrolling write failed, so it may have landed or not. */
 const unsureOf = new WeakMap<ClientContext['contacts'], Set<string>>();
 const unsure = (ctx: ClientContext): Set<string> => {
@@ -792,8 +812,8 @@ const unsure = (ctx: ClientContext): Set<string> => {
 
 /**
  * Whether the write that enrolls `agentId` failed in this session, which
- * then can't tell whether the newest record lists it (#1816). It was never
- * approved: that follows the write. Giving up on it writes that it is taken
+ * then can't tell whether the newest record lists it (#1816). That try was
+ * never approved: that follows the write. Giving up on it writes that it is taken
  * back if it is listed, which also makes the server refuse the first write
  * should that still be on its way.
  */
@@ -823,9 +843,9 @@ const endsEnrollment = (error: unknown): boolean =>
  * with a later write if this one fails. Best effort: what ended the
  * enrollment is what the caller reports.
  *
- * `over`: the server said the enrollment ended. Without that, an approval
- * sent before may still arrive, so an agent listed live stays, unless none
- * was sent (`mayBeRecorded`). Whether nothing is left to do.
+ * `over`: no approval can be made any more. Without that, one sent with no
+ * answer may still arrive (`approvalSent`), and the agent stays as it is.
+ * Whether nothing is left to do.
  */
 export async function forgetUnmade(
   ctx: ClientContext,
@@ -835,6 +855,7 @@ export async function forgetUnmade(
   const { shared } = ctx.contacts.book.payloads;
   const listed = shared.agents.some((agent) => agent.enrollment.agent.id === agentId);
   if (shared.revokedAgents.some((revoked) => revoked.agentId === agentId)) return true;
+  if (!over && approvalSent(ctx).has(agentId)) return false;
   if (!listed) {
     if (!mayBeRecorded(ctx, agentId)) return over;
     const revokedAt = now().toISOString();
@@ -844,7 +865,6 @@ export async function forgetUnmade(
     // Failed, it waits among the session's own changes.
     return over;
   }
-  if (!over && !mayBeRecorded(ctx, agentId)) return false;
   try {
     if ((await listAgents(ctx)).some((agent) => agent.agentId === agentId)) return over;
     await recordRevoked(ctx, agentId, now().toISOString());
