@@ -51,6 +51,7 @@ import { countQueued, QUEUED_CHANGE as ENTRY } from '../queued-names.ts';
 import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
 import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
+import { TicksSent, type TicksPublished } from '../ticks-sent.ts';
 import { FirstLanded, firstLandedName } from './first-landed.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
@@ -72,6 +73,7 @@ import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
 import {
   createFolderAs,
+  listsFolder,
   loadFolderName,
   loadStructure,
   updateMetadata,
@@ -389,6 +391,8 @@ export type QueueEvent =
   | { kind: 'saved'; entry: QueuedPage }
   | { kind: 'changed'; spaceId: SpaceId; id: PageId | FolderId | SpaceId; putBack?: true }
   | { kind: 'sent'; spaceId: SpaceId }
+  /** A publish of ticks landed: the person's own, in every tab (`ticksSent`, #1920). */
+  | ({ kind: 'ticked'; spaceId: SpaceId; pageId: PageId } & TicksPublished)
   | { kind: 'discarded'; spaceId: SpaceId; pageId: PageId }
   /** A try about to go, told again before each request under its ID, on `basedOn`: null for a new page's. */
   | {
@@ -1564,6 +1568,8 @@ export class OfflineQueue {
   >();
   /** Which version of its change each page made here was made with (#1817). */
   readonly firstLanded: FirstLanded;
+  /** What was published of the person's ticks since the vault opened (#1920). */
+  readonly ticksSent = new TicksSent();
   #closed = false;
   // Aborted as the queue closes, which ends a wait for the rate limit.
   readonly #closing = new AbortController();
@@ -3789,6 +3795,22 @@ export class OfflineQueue {
       }
       const failure = failureOf(error);
       if (!failure) return 'offline';
+      // Where it goes is gone, which is found before the server can answer
+      // `duplicate`: sent before, it may be there all the same, moved out
+      // since (#1759). Not one refused (`forbidden`), where it was made in is
+      // there still, and what waits in it would be refused too.
+      if (error instanceof ApiError && error.code === 'not-found' && current.tried) {
+        let listed = false;
+        try {
+          listed = await listsFolder(ctx, spaceId, folderId);
+        } catch (error) {
+          const unread = failureOf(error);
+          if (!unread) return 'offline';
+          // Not a word on whether it is there, unless the space is gone too.
+          if (unread.kind !== 'gone') return this.#stop(entry, unread);
+        }
+        if (listed) return this.#madeBefore(ctx, entry);
+      }
       // An empty folder made offline whose parent is gone just goes.
       const holds = entries.some(
         (other) => other.id !== entry.id && madeOffline(other) && parentOf(other) === entry.id,
@@ -4190,6 +4212,20 @@ export class OfflineQueue {
         if (!failure) return { later: lookAgainIn(error) };
         return stop(failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
       }
+    }
+    // Known as the person's own before it leaves the queue, so a tick being
+    // saved never finds it gone and takes it for someone else's (#1920).
+    if (entry.publishedOn && entry.change) {
+      const went = this.#landedOn.get(entry.id);
+      const published = {
+        pageId: entry.id,
+        revisionId: sending.revisionId,
+        draftHead,
+        over: [entry.publishedOn, ...(entry.orOn ?? [])],
+        version: went?.landed === draftHead ? went.version : null,
+      };
+      this.ticksSent.add(published);
+      this.#emit({ kind: 'ticked', spaceId: entry.spaceId, ...published });
     }
     await this.#sendTurn(async () => {
       const current = await this.#publish(entry.id);

@@ -900,6 +900,9 @@ export class LiveParticipant {
   readonly #publishingJoins = new Set<string>();
   readonly #heldFor = new Map<IdentityId, number>();
   #retryAt = 0;
+  // When to save what was left to another app, the saver then, should it not
+  // have. It waits only while that isn't this app: the saver may go first (#1934).
+  #takeOverAt = 0;
   #bytesSinceSnapshot = 0;
   #snapshotBytes: number;
   #tooLarge: PageTooLarge | null = null;
@@ -4730,8 +4733,11 @@ export class LiveParticipant {
     if (this.#saveTimer) clearTimeout(this.#saveTimer);
     if (this.#unsavedSince === null || this.#status.state.kind !== 'live') return;
     const now = Date.now();
+    const saver = this.#takeOverAt > now ? this.#saver() : null;
+    const mine = saver !== null && key(saver) === key(this.#me);
     const due = Math.max(
       this.#retryAt,
+      mine ? 0 : this.#takeOverAt,
       Math.min(this.#changedAt + DEBOUNCE_MS, this.#unsavedSince + MAX_WAIT_MS),
     );
     this.#saveTimer = setTimeout(
@@ -4983,7 +4989,7 @@ export class LiveParticipant {
     if (!force && !mine && !waited) {
       // Someone else saves; look again in case they don't.
       if (this.#unsavedSince !== null) {
-        this.#retryAt = this.#unsavedSince + TAKE_OVER_MS;
+        this.#takeOverAt = this.#unsavedSince + TAKE_OVER_MS;
         this.#scheduleSave();
       }
       return false;

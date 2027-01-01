@@ -281,6 +281,19 @@ describe('a check answered once its session is over (#1885)', () => {
     expect((await rememberedInTab(SAM))?.version).toBe(2);
   });
 
+  it.each([true, false])(
+    'leaves the unlock the same person remembered with the new passphrase in another tab, open here: %s (#1918)',
+    async (open) => {
+      const sam = await samChecking();
+      if (!open) vaultStore.lock({ forget: false });
+      await rememberInBrowser(SAM, new Uint8Array(32).fill(7), 2);
+      await sam.answer('passphrase-changed');
+      expect(vaultStore.get().status).toBe('locked');
+      // This tab's own copy goes; the newer one opens the vault at the next load.
+      expect((await rememberedInTab(SAM))?.version).toBe(2);
+    },
+  );
+
   // A tab the browser suspended can take the answer before it hears who signed in.
   it.each(ANSWERS.slice(1, 5))(
     'locks, and forgets nothing of the next person’s, before it hears of them: %s',

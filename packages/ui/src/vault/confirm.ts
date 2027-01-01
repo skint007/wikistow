@@ -2,7 +2,7 @@ import { confirmSession, CryptoError, type ClientContext } from '@wikistow/clien
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PROBE_MS, useConnection } from '../data/connection';
-import { keptByAnother, whileKeptBy } from '../data/kept-store';
+import { whileKeptBy } from '../data/kept-store';
 import { checkKeptKeys } from './open';
 import { forgetKeptUnlock, PLAIN, useVault, vaultStore } from './store';
 
@@ -26,8 +26,9 @@ let confirmed = 0;
  * Whatever it comes to, or fails with, is for the session it checked alone,
  * which may be over by then, as after someone else signed in in another tab:
  * the vault open now may be the next person's, and so may the unlock this
- * browser remembers, so the one is left alone and the other forgotten only
- * where it isn't known to be another account's (#1885).
+ * browser remembers, so the one is left alone and only its own person's
+ * unlock is forgotten (#1885, #1918). Nor, for a passphrase changed
+ * elsewhere, one they remembered with the new passphrase meanwhile.
  */
 export function useConfirmSession() {
   const vault = useVault();
@@ -43,8 +44,7 @@ export function useConfirmSession() {
       const now = vaultStore.get();
       return now.status === 'unlocked' && now.ctx === ctx;
     };
-    // A tab the browser suspended may not have heard yet who signed in since.
-    const unless = () => keptByAnother(accountId);
+    const { vaultVersion } = ctx.unconfirmed;
     let retry: ReturnType<typeof setTimeout> | undefined;
     // Of what others wrote, it showed no titles till now (#1560).
     const { byOwnOnly } = ctx.trust;
@@ -64,17 +64,19 @@ export function useConfirmSession() {
           outcome === 'passphrase-changed' ? await checkKeptKeys().catch(() => null) : null;
         const replaced = check !== null && check.kind !== 'same';
         const forget = outcome !== 'update-app' && !replaced;
+        const upTo = outcome === 'passphrase-changed' ? { upTo: vaultVersion } : {};
         // As an idle lock: nobody is asked, and an edit that can't be saved keeps it open.
         // Asked again once what is typed is saved, as the session may be over by then.
         const goOn = async () => current();
-        if (current() && (await vaultStore.requestLock(() => false, { forget, unless, goOn })))
+        if (current() && (await vaultStore.requestLock(() => false, { forget, ...upTo, goOn })))
           return;
         // Locked before the answer came, as for a sign-out since given up,
         // which forgets nothing: the unlock kept opens the vault no more either.
-        if (forget && vaultStore.get().status === 'locked') await forgetKeptUnlock(unless);
+        if (forget && vaultStore.get().status === 'locked')
+          await forgetKeptUnlock(accountId, upTo.upTo);
       })
       .catch((error: unknown) => {
-        if (error instanceof CryptoError && current()) vaultStore.lock({ unless });
+        if (error instanceof CryptoError && current()) vaultStore.lock();
       })
       .finally(() => {
         confirming.delete(ctx);

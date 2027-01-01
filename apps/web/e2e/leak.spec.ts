@@ -20,16 +20,16 @@ async function browserStorage(page: Page) {
           storage.getItem(key),
         ]),
       );
-    // The tab's kept unlock: its wrapping key, as the page can see it.
+    // The tab's kept unlock: its wrapping key, the only one there, as the page can see it.
     const wrappingKey = (await indexedDB.databases()).some((db) => db.name === 'wikistow-vault')
       ? await new Promise<CryptoKey | undefined>((resolve, reject) => {
           const open = indexedDB.open('wikistow-vault');
           open.onerror = () => reject(open.error);
           open.onsuccess = () => {
-            const get = open.result.transaction('keys').objectStore('keys').get('tab-unlock');
+            const get = open.result.transaction('keys').objectStore('keys').getAll();
             get.onsuccess = () => {
               open.result.close();
-              resolve(get.result);
+              resolve(get.result.length === 1 ? get.result[0] : undefined);
             };
           };
         })

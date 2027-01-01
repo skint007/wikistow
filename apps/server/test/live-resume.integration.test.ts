@@ -172,4 +172,43 @@ describe('offline in a live session', () => {
       await expect.poll(() => body(mine)).toBe('Owner.\n\ndraft words sent unsent');
     },
   );
+
+  // Left with no answer, as when a page is left or the vault locked offline
+  // (#1934). Each wait here is well under the 20 s after which any app saves,
+  // whoever the saver is, which is what the person waited for before.
+  it('left in a short break, says so once back, so the page opened again saves at once', async () => {
+    const { owner, page } = await sharedPage(t);
+    const net = network(owner);
+    const left = await join(owner, page, net);
+    await expect.poll(() => left.status().connected).toBe(true);
+    net.cut();
+    left.close();
+    net.restore();
+
+    const again = await join(owner, page, net);
+    type(again, 'end', ' typed after');
+    await expect.poll(() => again.status().saved, { timeout: 10_000 }).toBe(true);
+    expect(again.status().saver).toBe('me');
+    expect(again.status().state).toEqual({ kind: 'live' });
+  });
+
+  it('saves as soon as the app it left its save to is listed as gone', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    const net = network(owner);
+    const left = await join(owner, page, net);
+    const theirs = await join(editor, page);
+    await expect.poll(() => theirs.status().saver).toBe(owner.ctx.identity.public.id);
+    net.cut();
+    left.close();
+    type(theirs, 'end', ' typed meanwhile');
+    // Past the pause after typing, so the save was left to the one that went:
+    // that has no signal, and the participant's timers take no clock.
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    expect(theirs.status().saver).toBe(owner.ctx.identity.public.id);
+    expect(theirs.status().saved).toBe(false);
+    net.restore();
+
+    await expect.poll(() => theirs.status().saver, { timeout: 8_000 }).toBe('me');
+    await expect.poll(() => theirs.status().saved, { timeout: 6_000 }).toBe(true);
+  });
 });

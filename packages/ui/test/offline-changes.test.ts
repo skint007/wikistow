@@ -89,6 +89,25 @@ describe('following the queue', () => {
     expect(sessions).toEqual([]);
   });
 
+  it('takes ticks another tab published as the person’s own (#1920)', () => {
+    const add = vi.fn();
+    const hearing = { keptContent: { queue: { ticksSent: { add } } } } as unknown as ClientContext;
+    vi.mocked(contentChanged).mockClear();
+    const event = {
+      kind: 'ticked' as const,
+      spaceId,
+      pageId,
+      revisionId: RevisionId.parse('p1'),
+      draftHead: RevisionId.parse('d1'),
+      over: [RevisionId.parse('p0')],
+      version: 7,
+    };
+    followQueue(new QueryClient(), hearing, event);
+    expect(add).toHaveBeenCalledWith(event);
+    // Its `changed` and `sent` come next, and load the page again.
+    expect(contentChanged).not.toHaveBeenCalled();
+  });
+
   it('reads the queue again when it changes during its first read (#1312)', async () => {
     const queryClient = new QueryClient();
     const reads = [Promise.withResolvers<unknown[]>(), Promise.withResolvers<unknown[]>()];

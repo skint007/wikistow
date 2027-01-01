@@ -8,6 +8,7 @@ import type { ApiClient } from '@wikistow/client/api';
 import { ApiError, outcomeUnknown } from '@wikistow/client/api';
 import { accountRoutes, vaultRoutes } from '@wikistow/contracts';
 import type { SecretText } from './session';
+import type { KeysNews } from './unlock';
 
 /** The delays the setting offers, in minutes, as the web's (`IDLE_DELAYS`). */
 export const IDLE_DELAYS = [5, 15, 30, 60] as const;
@@ -140,8 +141,8 @@ export class AutoLock {
 
   /**
    * While the app is away and a lock settles, the server is given up each
-   * `AWAY_WAIT_MS`: more than once, as replaced keys on their way aren't
-   * ended so, and what follows may wait again.
+   * `AWAY_WAIT_MS`: more than once, as what follows may wait again, such
+   * as an editor's save after a key change.
    */
   #limit() {
     this.#unlimit();
@@ -246,6 +247,59 @@ export async function sendPassphraseChange<T>(
   }
 }
 
+/**
+ * A passphrase change this phone sent and had no answer to, for as long as
+ * the app runs. Whether it landed is unknown until the server shows whether
+ * the vault moved. That it was this phone's is kept past that, until the
+ * vault opens online: offline the one kept still opens with the passphrase
+ * from before, and the server shows it moved once more (#1936).
+ */
+export class UnansweredChange {
+  #unknown = false;
+  #ours = false;
+
+  /** Nobody can tell which passphrase the server takes: the locked screen says so. */
+  get unknown(): boolean {
+    return this.#unknown;
+  }
+
+  /** The vault locked, with a change nobody can tell of (`unknown`) or none. */
+  locked(unknown: boolean): void {
+    this.#unknown = unknown;
+    if (unknown) this.#ours = true;
+  }
+
+  /** The server showed that the vault moved. Whether this phone may have moved it. */
+  moved(): boolean {
+    this.#unknown = false;
+    return this.#ours;
+  }
+
+  /** The vault opened online, or its passphrase or keys changed with an answer. */
+  settled(): void {
+    this.#unknown = false;
+    this.#ours = false;
+  }
+}
+
+/**
+ * What the locked screen says once the server showed that the vault an
+ * offline unlock opened has moved since. Another device is named only where
+ * this phone knows of no change of its own: a passphrase change it had no
+ * answer to (`ours`, `UnansweredChange`), or keys it replaced (`news`), is
+ * most likely what moved it (#1936). Should another device have changed the
+ * passphrase after all, what is said still holds: the server's vault opens
+ * with the new one alone.
+ */
+export function movedNotice(
+  news: KeysNews,
+  ours: boolean,
+): 'keysRollback' | 'lockedReplaced' | 'lockedChanged' | 'changedElsewhere' {
+  if (news === 'substituted') return 'keysRollback';
+  if (news === 'replacedHere') return 'lockedReplaced';
+  return ours ? 'lockedChanged' : 'changedElsewhere';
+}
+
 /** A key change wasn't sent: the vault it was for locked, or began to. */
 export class LockedMeanwhile extends Error {
   constructor() {
@@ -260,7 +314,7 @@ export class LockedMeanwhile extends Error {
  * write short, which would lose the only word of which passphrase works:
  * they hold the changes (`hold`), so no write not yet sent goes, and wait
  * for the one in flight. Only as the app is left on Android does the wait
- * end sooner, for a new passphrase (`AWAY_WAIT_MS`): the lock then says
+ * end sooner (`AWAY_WAIT_MS`): the lock then says
  * nobody can tell. Only the write is guarded, never what comes
  * before it, such as reading the vault or a recent sign-in still being
  * asked for: the lock goes on, and that change is refused at the moment it
