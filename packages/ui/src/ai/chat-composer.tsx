@@ -136,7 +136,7 @@ const BOX =
 export type OwnBox = {
   /** The box itself, which scrolls. */
   box: RefObject<HTMLElement | null>;
-  /** What is in it, as tall as its text. */
+  /** Its text, whose lines are its children: how tall they are is how tall the box may grow. */
   content: RefObject<HTMLElement | null>;
   label: string;
   placeholder: string;
@@ -231,9 +231,14 @@ export function ChatComposer({
     const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
     const least = copy.offsetHeight;
     const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-    const inner = owned ? content.current : null;
-    const own = inner ? Math.ceil(inner.getBoundingClientRect().height + padding + borders) : 0;
-    const next = { least, text: Math.max(least, copy.scrollHeight + borders, own) };
+    const lines = owned ? content.current : null;
+    const [first, last] = [lines?.firstElementChild, lines?.lastElementChild];
+    const own =
+      first && last ? last.getBoundingClientRect().bottom - first.getBoundingClientRect().top : 0;
+    const next = {
+      least,
+      text: Math.max(least, copy.scrollHeight + borders, Math.ceil(own + padding + borders)),
+    };
     setFit((fit) => (fit?.least === next.least && fit.text === next.text ? fit : next));
   };
   useLayoutEffect(measureFit);

@@ -158,7 +158,7 @@ export type MentionBoxProps = {
   label: string;
   placeholder: string;
   disabled: boolean;
-  /** The box, which scrolls, and what is in it, as tall as its text. */
+  /** The box, which scrolls, and its text, whose lines are its children. */
   box: Ref<HTMLElement | null>;
   content: Ref<HTMLElement | null>;
   style: CSSProperties | undefined;
@@ -379,9 +379,15 @@ export function MentionBox({
         // The key itself: on iPads and Android, ProseMirror gives `handleKeyDown` an Enter
         // of its own making later, which doesn't say that Shift was down.
         keydown: (editor, event) => {
-          if (event.key !== 'Enter' || !event.shiftKey || composingKey(event)) return false;
+          if (composingKey(event)) return false;
+          // Kept from ProseMirror, which would take it from the sheet the chat may be in.
+          if (event.key === 'Escape') return !now.current.open;
+          if (event.key !== 'Enter' || !event.shiftKey) return false;
           event.preventDefault();
-          return splitBlock(editor.state, editor.dispatch);
+          // In place of what is selected, which all of it selected isn't split as.
+          if (!editor.state.selection.empty) editor.dispatch(editor.state.tr.deleteSelection());
+          splitBlock(editor.state, editor.dispatch);
+          return true;
         },
         blur: () => {
           offer(null);
@@ -402,7 +408,9 @@ export function MentionBox({
         const at = editor.posAtCoords({ left: event.clientX, top: event.clientY });
         if (text === null || !at) return false;
         const { tr } = editor.state;
-        if (text) editor.dispatch(closeHistory(tr).replace(at.pos, at.pos, linesOf(text)));
+        // In the line nearest, when it is dropped beside one.
+        const { from } = Selection.near(tr.doc.resolve(at.pos));
+        if (text) editor.dispatch(closeHistory(tr).replace(from, from, linesOf(text)));
         editor.focus();
         return true;
       },
@@ -438,7 +446,8 @@ export function MentionBox({
     view.current?.setProps({
       editable: () => !disabled,
       attributes: {
-        class: 'min-h-[1lh] whitespace-pre-wrap wrap-anywhere outline-none',
+        // The whole box, its padding too, so a click, a drop or a menu anywhere in it is the text's.
+        class: 'min-h-full px-3 py-2 whitespace-pre-wrap wrap-anywhere outline-none',
         'aria-label': label,
         'aria-placeholder': placeholder,
         ...(disabled && { 'aria-disabled': 'true' }),
@@ -463,16 +472,8 @@ export function MentionBox({
     <div
       ref={outer}
       style={style}
-      onMouseDown={(event) => {
-        // Under the last line there is still the box.
-        const editor = view.current;
-        if (event.target !== event.currentTarget || !editor || disabled) return;
-        event.preventDefault();
-        editor.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
-        editor.focus();
-      }}
       // Its width is the column's, never a long name's, which is cut short in it.
-      className={cn(className, 'relative cursor-text overflow-y-auto contain-inline-size')}
+      className={cn(className, 'relative cursor-text overflow-y-auto p-0 contain-inline-size')}
     >
       {messageText(message, untitled) === '' && (
         <span aria-hidden className="pointer-events-none absolute inset-x-3 top-2 opacity-50">

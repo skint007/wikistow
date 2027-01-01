@@ -187,6 +187,30 @@ it('closes the list on Escape, for that @ alone, and sends with the next Enter',
   await pollActing(() => options().length).toBe(2);
 });
 
+it('leaves Escape to the sheet the chat may be in while no list is open', async () => {
+  const { box, keys } = await show();
+  const prevented = vi.fn();
+  document.addEventListener('keydown', (event) => prevented(event.defaultPrevented), {
+    once: true,
+  });
+  await keys('{Escape}');
+  // A browser closes a modal dialog by an Escape nobody took.
+  expect(prevented).toHaveBeenCalledWith(false);
+});
+
+it('is a text field all over, however tall', async () => {
+  const { box, keys } = await show();
+  await keys('one');
+  const { left, right, top, bottom } = box.parentElement!.getBoundingClientRect();
+  for (const [x, y] of [
+    // In its padding, clear of its round corners and the handle on its top edge.
+    [left + 4, top + 14],
+    [right - 10, bottom - 4],
+  ] as const) {
+    expect(document.elementFromPoint(x, y)?.closest('[contenteditable="true"]')).toBe(box);
+  }
+});
+
 it('waits for the list on an Enter before it comes, and lets go when it can’t', async () => {
   let fail = (_error: Error) => {};
   const load = vi.fn(() => new Promise<never>((_resolve, reject) => (fail = reject)));
@@ -276,6 +300,10 @@ it('sends on Enter, but starts a line on Shift+Enter and leaves an IME its own',
   const { box, keys, message, onSend } = await show();
   await keys('one{Shift>}{Enter}{/Shift}two');
   expect(message()).toEqual(['one\ntwo']);
+  // In place of whatever is selected, all of it too.
+  await keys('{Control>}a{/Control}{Shift>}{Enter}{/Shift}three');
+  expect(message()).toEqual(['\nthree']);
+  await keys('{Control>}a{/Control}one{Shift>}{Enter}{/Shift}two');
   for (const composed of [{ isComposing: true }, { keyCode: 229 }]) {
     await act(async () => {
       box.dispatchEvent(
