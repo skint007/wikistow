@@ -14,6 +14,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, sendWatched, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
+import { fileCame, followFiles, unfollowFiles } from './data/files-coming';
 import { changeKeptMe, keptMe, meKeeper } from './data/kept-store';
 import { overHttp2 } from './data/over-http2';
 import { desktop } from './desktop';
@@ -96,6 +97,19 @@ vaultStore.subscribe(() => {
 // back meanwhile (#1750). Files that come say the server answers, and once
 // they stop, a read waits no longer than ever.
 const heldBack = new Set<() => void>();
+const waitAgain = () => {
+  for (const again of heldBack) again();
+};
+// The browser's other tabs take of the same six (#1849). One that went
+// offline comes back as another's file does, since its own checks of the
+// server may be held back too.
+vaultStore.subscribe(() => {
+  if (vaultStore.get().status !== 'unlocked') return unfollowFiles();
+  followFiles(() => {
+    connection.heard();
+    waitAgain();
+  });
+});
 const besideFiles: NonNullable<Wait['send']> = (url, init, moved) => {
   heldBack.add(moved);
   return fetch(url, init).finally(() => heldBack.delete(moved));
@@ -160,7 +174,8 @@ async function withDeadline(
   const stop = new AbortController();
   // A write is given up offline until all of its answer came, body too.
   if (!reading) writes.add(stop);
-  return fetchWithin(url, sent, {
+  let ok = false;
+  const response = await fetchWithin(url, sent, {
     ms,
     stop,
     // Other requests may well be answered: one of these alone doesn't take the app offline.
@@ -170,10 +185,16 @@ async function withDeadline(
     ...told,
     progressed: () => {
       told.progressed?.();
-      if (blob) for (const again of heldBack) again();
+      if (!blob) return;
+      waitAgain();
+      // A proxy's error page isn't a file.
+      if (ok) fileCame();
     },
     settled: () => writes.delete(stop),
   });
+  // Before any part of its body is read.
+  ok = response.ok;
+  return response;
 }
 
 /**
