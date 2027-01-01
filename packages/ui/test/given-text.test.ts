@@ -302,6 +302,34 @@ describe('text given, and what is written meanwhile', () => {
       expect(merged(page(a, b(LIST), c), page(a, b(TICKED), c), given)).toBe(page(b(TICKED), c, a));
     });
 
+    it('leaves those under one heading that what’s above them tells apart', () => {
+      const page = (...sections: string[]) => sections.join('\n');
+      const [one, two] = [(list: string) => `One\n\n${list}`, (list: string) => `Two\n\n${list}`];
+      const b = `# B\n\n${LIST}`;
+      expect(
+        merged(
+          page('# A\n', one(LIST), two(LIST), b),
+          page('# A\n', one(LIST), two(TICKED), b),
+          page(b, '# A\n', two(LIST), one(LIST)),
+        ),
+      ).toBe(page(b, '# A\n', two(TICKED), one(LIST)));
+    });
+
+    it('goes by order where an underlined heading has text right under it', () => {
+      const page = (...sections: string[]) => sections.join('\n');
+      const [a, c] = [`# A\n\n${LIST}`, `# C\n\n${LIST}`];
+      const [b, d] = ['B', 'D'].map(
+        (name) => (list: string) => `${name}\n===\nIntro ${name}\n\n${list}`,
+      ) as [(list: string) => string, (list: string) => string];
+      expect(
+        merged(
+          page(a, b(LIST), c, d(LIST)),
+          page(a, b(TICKED), c, d(LIST)),
+          page(b(LIST), a, d(LIST)),
+        ),
+      ).toBe(page(b(TICKED), a, d(LIST)));
+    });
+
     it('goes by order once they made one list two', () => {
       const [three, rest] = [`${LIST}- [ ] tea\n`, '- [ ] tea\n'];
       const text = merged(

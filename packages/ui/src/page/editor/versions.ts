@@ -174,8 +174,10 @@ export function byHeading(
   now: readonly string[],
   from: readonly number[],
 ): number[] {
-  // A heading further in may be in the block before it here, its section not told from that one's.
-  if ([...was, ...now].some((text) => /^ {1,3}#{1,6}(?=\s|$)/m.test(text))) return [...from];
+  // A heading this can't see, its section not told from the one before: further
+  // in, it may be in the block before it; underlined, have text right under it.
+  const unseen = /^ {1,3}#{1,6}(?=\s|$)|[^\n]\n {0,3}(?:=+|-+)[ \t]*\n/m;
+  if ([...was, ...now].some((text) => unseen.test(text))) return [...from];
   const [olds, news] = [placesOf(was), placesOf(now)];
   const found = [...from];
   const taken = new Map(from.map((old, i) => [old, i]));
@@ -185,14 +187,16 @@ export function byHeading(
     if (!before || (countOf(before) < 2 && countOf(under) < 2)) continue;
     for (const [path, at] of under) {
       const old = before.get(path) ?? [];
-      // As many there as before, one or more of them taken for another's.
+      if (old.length !== at.length) continue;
+      // As many there as before: those taken for another's are the ones left, in order.
       const own = new Set(old);
-      if (old.length !== at.length || at.every((i) => own.has(from[i] ?? -1))) continue;
-      for (const one of old) {
+      const kept = new Set(at.map((i) => from[i] ?? -1).filter((one) => own.has(one)));
+      const left = old.filter((one) => !kept.has(one));
+      for (const one of left) {
         const other = taken.get(one);
         if (other !== undefined && found[other] === one) found[other] = -1;
       }
-      for (const [k, i] of at.entries()) found[i] = old[k] ?? -1;
+      for (const i of at) if (!own.has(from[i] ?? -1)) found[i] = left.shift() ?? -1;
     }
   }
   return found;
