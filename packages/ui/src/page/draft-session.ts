@@ -948,6 +948,15 @@ export class DraftSession {
   }
 
   /**
+   * Save everything outstanding (`flush`) unless the app is offline, or goes
+   * offline first, when a live session has no answer to wait for (#1906).
+   * Whether it stayed online.
+   */
+  async flushOnline(): Promise<boolean> {
+    return !(await this.#offlineBefore(this.flush()));
+  }
+
+  /**
    * Save what's typed before a lock, or else keep it on this device, to be
    * put back on the next join. In a live session, offline, nothing sent is
    * answered until the session gives up, 25 s after its stream broke: what is

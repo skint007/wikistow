@@ -29,7 +29,7 @@ import { pageQuery, queueOf, revisionQuery, treeQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { vaultStore } from '../vault/store';
 import { connection, worthAsking } from '../data/connection';
-import { availability, waitingOf } from '../shell/availability';
+import { availability, needsConnection, waitingOf } from '../shell/availability';
 import { useAppPlugins } from '../plugins/app-plugins';
 import { DraftSession, type DraftPorts } from './draft-session';
 import type { EditorSurfaceHandle } from './editor/surface';
@@ -223,7 +223,8 @@ const openDrafts = new Map<PageId, DraftSession>();
 export async function saveOpenDraft(pageId: PageId): Promise<string | null> {
   const session = openDrafts.get(pageId);
   if (session) {
-    await session.flush().catch(() => {});
+    // Offline, a live session has no answer to wait for (#1906).
+    if (!(await session.flushOnline())) return needsConnection();
     if (session.hasUnsaved()) return said('draft.ownEditUnsaved');
   }
   // Not offline, nor with the page's change saved on this device only,
