@@ -4,6 +4,46 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.52.0 - 2027-01-01
+
+### Highlights
+
+#### Fixes
+
+- The desktop app no longer goes offline, and stays there, after you add a large file.
+- If your connection drops while you replace your keys on the phone, your old passphrase still opens what the phone kept until you are back online.
+- A task checked off just as the one before it is being sent is no longer left out when the connection drops.
+- A folder made as the connection dropped keeps its new name and its pages, even if it was moved elsewhere and the folder it was in was deleted.
+- A page opened again after a short connection drop saves at once, rather than saying "Saving…" for 20 seconds.
+- An agent's name can be used again after you turned its code down while offline.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- A task checked off just as the offline queue publishes the one before it is no longer left out as changed elsewhere when the connection drops. (#1920)
+- A folder made as the connection dropped, then moved elsewhere while the folder it was made in was deleted, no longer loses its new name or stops for good with the pages made in it. (#1759)
+- Leaving a page or locking the vault offline tells the server once it is back. The page opened again, or someone else editing it, then saves without waiting 20 seconds. (#1934)
+- On a server without HTTP/2, large images loading in one tab no longer make the browser's other tabs say they are offline. (#1849)
+
+##### Phone
+
+- After replaced keys landed with no answer, neither passphrase opened the vault offline, and the old one got a false attack warning. The old one now opens it until the first unlock online with the new one. (#1924)
+- On Android, with **Lock when you leave the app** on, replaced keys the server hasn't answered no longer keep the vault open after you leave. The locked screen says to try the new passphrase, then the old one. (#1911)
+- A slow unlock no longer puts back the vault from before a passphrase change, which had the old passphrase open it offline and the new one refused. (#1928)
+- After a passphrase change or replaced keys with no answer, the locked screen no longer says that another device made the change. (#1936)
+
+##### Desktop app
+
+- A file over about 10 MB no longer takes the app offline while it goes up, and one too large for the server says so. On Arch, the app could stay offline after that until it was restarted. (#1940)
+
+##### Vault, keys and agents
+
+- A browser tab left open by someone who signed out no longer makes the next person type their passphrase again. (#1918)
+- A CLI agent whose code was turned down as the connection dropped no longer holds its name for good. The name is free as you add the next agent, or about an hour later if the vault locked meanwhile. (#1845)
+
 ## 0.52.0-beta.1 - 2027-01-01
 
 ### Highlights
