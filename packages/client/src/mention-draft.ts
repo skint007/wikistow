@@ -65,8 +65,9 @@ export function editDraft(
   let change = changeIn(drawn.text, next, cursor);
   if (box) {
     // From what it had before the draft was drawn in it, when that is the lesser change.
+    // None at all is no change from it: it has the draft by now.
     const before = changeIn(box.text, next, cursor);
-    if (sizeOf(before) < sizeOf(change)) [base, change] = [box, before];
+    if (sizeOf(before) > 0 && sizeOf(before) < sizeOf(change)) [base, change] = [box, before];
   }
   const { from, to, added } = change;
   const over = added === '' ? [] : base.of.slice(from, to);

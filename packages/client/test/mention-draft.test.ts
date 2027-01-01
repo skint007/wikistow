@@ -137,7 +137,11 @@ describe('a draft in a box of text', () => {
       message: ['Mix ', soup, 'xy now'],
       text: 'Mix @Soupxy| now',
     });
-    // And from the draft once it is drawn.
+    // And from the draft once it is drawn, even where the key gives the text it had before.
+    expect(after(message, 'Mix @| now', 'Mix @| now', 'Mix @s| now')).toEqual({
+      message: ['Mix @s now'],
+      text: 'Mix @s| now',
+    });
     expect(after(message, 'Mix @Sou| now', 'Mix x| now').message).toEqual(['Mix x now']);
     expect(after(message, 'Mix @Sox|up now', 'Mix @Soupxy| now').message).toEqual([
       'Mix ',

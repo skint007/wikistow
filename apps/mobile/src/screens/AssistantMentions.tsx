@@ -60,18 +60,14 @@ export function MentionList({
   const styles = useStyles();
   const { options, status } = choices;
   const label = tools.words.assistant.mentionList;
-  const offered = options.length > 0;
-  // Said as it opens, as the focus stays in the message box.
+  const said = options.length > 0 ? label : status;
+  // Said as it opens, or why it is empty, as the focus stays in the message box.
   useEffect(() => {
-    if (offered) AccessibilityInfo.announceForAccessibility(label);
-  }, [offered, label]);
+    if (said) AccessibilityInfo.announceForAccessibility(said);
+  }, [said]);
   return (
     <View style={styles.list}>
-      {status !== null && (
-        <Text style={[parts.small, styles.status]} accessibilityLiveRegion="polite">
-          {status}
-        </Text>
-      )}
+      {status !== null && <Text style={[parts.small, styles.status]}>{status}</Text>}
       {options.length > 0 && (
         <ScrollView keyboardShouldPersistTaps="always" testID="assistant-mentions">
           {options.map((mention) => {

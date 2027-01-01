@@ -25,6 +25,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -48,6 +49,7 @@ import {
   labelText,
   mentionChoices,
   mentionLabel,
+  mentionPath,
   mentionsChanged,
   outputText,
   pieces,
@@ -822,9 +824,18 @@ function BadgedMessage({
     .map((part) => (typeof part === 'string' ? part : mentionLabel(part, words)))
     .join('');
   const mentions = message.filter((part) => typeof part !== 'string');
+  // Told apart by their paths where two have one name: iOS finds an action by its label.
+  const actionLabel = (mention: Mention) => {
+    const name = mentionLabel(mention, words);
+    const same = mentions.filter((other) => mentionLabel(other, words) === name);
+    return same.length > 1 ? `${name}, ${mentionPath(mention, words).join(' / ')}` : name;
+  };
   const copy = () =>
     void Clipboard.setStringAsync(plain).then(
-      () => setCopied(true),
+      () => {
+        setCopied(true);
+        AccessibilityInfo.announceForAccessibility(w.copiedMessage);
+      },
       () => setCopied(false),
     );
   return (
@@ -835,7 +846,7 @@ function BadgedMessage({
         accessibilityActions={[
           ...mentions.map((mention, index) => ({
             name: `mention-${index}`,
-            label: mentionLabel(mention, words),
+            label: actionLabel(mention),
           })),
           { name: 'copy', label: w.copyMessage },
         ]}
@@ -864,11 +875,7 @@ function BadgedMessage({
           )}
         </Text>
       </Pressable>
-      {copied && (
-        <Text style={parts.small} accessibilityLiveRegion="polite">
-          {w.copiedMessage}
-        </Text>
-      )}
+      {copied && <Text style={parts.small}>{w.copiedMessage}</Text>}
     </>
   );
 }
@@ -1099,14 +1106,28 @@ function TextBox({ children }: { children: string }) {
 }
 
 const EMPTY: MentionDraft = { text: '', at: [] };
+const UNSPACED = { letterSpacing: 0 };
 
 /** Each page or folder in `draft` once, for the badges over the box. */
 const chosenOf = (draft: MentionDraft) => [
   ...new Map(draft.at.map(({ mention }) => [`${mention.kind}:${mention.id}`, mention])).values(),
 ];
 
-/** The box's text, with the name of each page or folder chosen in color. */
-function DraftText({ draft, style }: { draft: MentionDraft; style: StyleProp<TextStyle> }) {
+/**
+ * The box's text, with the name of each page or folder chosen in color.
+ * React Native leaves a box as it is when it is given the text it was last
+ * given, though what was typed since isn't that: `redraws` makes each
+ * differ from the last, by a spacing of none said or left out.
+ */
+function DraftText({
+  draft,
+  redraws,
+  style,
+}: {
+  draft: MentionDraft;
+  redraws: number;
+  style: StyleProp<TextStyle>;
+}) {
   const pieces: ReactNode[] = [];
   let from = 0;
   for (const { start, end } of draft.at) {
@@ -1119,10 +1140,10 @@ function DraftText({ draft, style }: { draft: MentionDraft; style: StyleProp<Tex
     from = end;
   }
   return (
-    <>
+    <Text style={redraws % 2 === 1 && UNSPACED}>
       {pieces}
       {draft.text.slice(from)}
-    </>
+    </Text>
   );
 }
 
@@ -1196,6 +1217,8 @@ function Composer({
     latest.current = next;
     setDraft(next.draft);
   };
+  // Counts the drafts that aren't what the box has, each to be drawn in it (`DraftText`).
+  const [redraws, setRedraws] = useState(0);
   const box = useRef<ComponentRef<typeof TextInput>>(null);
   // Where the cursor goes when the text isn't as the box had it, once that is drawn: put
   // there before, Android moves it again as it takes the text, and left alone, to the start.
@@ -1203,12 +1226,16 @@ function Composer({
   useEffect(() => {
     const at = cursorTo.current;
     if (at === null) return;
-    const frame = requestAnimationFrame(() => {
+    let frame = requestAnimationFrame(() => {
       cursorTo.current = null;
       box.current?.setSelection(at, at);
+      // Drawn by the next frame: what the box had before is no more.
+      frame = requestAnimationFrame(() => {
+        latest.current = lib.written(latest.current.draft);
+      });
     });
     return () => cancelAnimationFrame(frame);
-  }, [draft]);
+  }, [draft, lib]);
   const mentions = useMentions(chat);
   const choices =
     mentions.typed && !disabled
@@ -1338,6 +1365,7 @@ function Composer({
             const edited = lib.editDraft(latest.current, text, selection?.end ?? null);
             const { draft } = edited.written;
             cursorTo.current = draft.text === text ? null : edited.cursor;
+            if (draft.text !== text) setRedraws((count) => count + 1);
             write(edited.written);
             mentions.offer(lib.typedInDraft(draft, edited.cursor));
           }}
@@ -1355,7 +1383,7 @@ function Composer({
           multiline
           editable={!disabled}
         >
-          <DraftText draft={draft} style={styles.named} />
+          <DraftText draft={draft} redraws={redraws} style={styles.named} />
         </TextInput>
         {running ? (
           <SmallButton testID="assistant-stop" label={w.stop} onPress={() => chat.stop()} />
