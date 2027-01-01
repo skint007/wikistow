@@ -4564,6 +4564,36 @@ describe('renames and deletes made offline', () => {
     expect((await placeOf(plans))?.parentId).toBe(folderId);
   });
 
+  it('stop a folder moved into one to be made in it, never leaving them to wait unseen (#1951)', async () => {
+    const { ctx, queue, spaceId, folderId, moveTo, placeOf } = await neverMade();
+    const metadata = newFolderMetadata('Plans');
+    const { id: plans } = await queue.newFolder({
+      spaceId,
+      parentId: folderId,
+      metadata,
+      tried: true,
+    });
+    await queue.move({ spaceId, id: plans, node: 'folder', name: 'Plans', parentId: null });
+    await moveTo(plans);
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    // Each stop asks for another send, which finds what waits on it: Plans, the move into it, Old.
+    for (let sends = 0; sends < 3; sends += 1) expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entries()).map(({ failure }) => failure?.kind)).not.toContain(undefined);
+    expect(await placeOf(old)).toBeUndefined();
+  });
+
+  it('make a folder in one the server has, though that one’s own move into it stopped (#1951)', async () => {
+    const { ctx, queue, spaceId, folderId, moveTo, placeOf } = await neverMade();
+    const plans = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+    await queue.move({ spaceId, id: plans, node: 'folder', name: 'Plans', parentId: folderId });
+    await queue.send(ctx);
+    await moveTo(plans);
+    await queue.retry({ kind: 'folder', id: folderId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await placeOf(folderId))?.parentId).toBe(plans);
+  });
+
   it('make a folder where it was moved again while the place before it was refused (#1951)', async () => {
     const { ctx, queue, spaceId, moveTo, folderId, placeOf } = await neverMade({ page: false });
     const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });

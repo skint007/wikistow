@@ -3656,7 +3656,16 @@ export class OfflineQueue {
         next = entry;
         break;
       }
-      if (!next) return unread ? 'offline' : 'sent';
+      if (!next) {
+        // What one waits behind can't go, as folders moved into each other:
+        // it stops, for the person to move out, and never waits unseen.
+        const stuck = entries.find(
+          (entry) => entry.kind === 'folder' && !entry.failure && behind.delete(entry.id),
+        );
+        if (!stuck) return unread ? 'offline' : 'sent';
+        await this.#stop(stuck, { kind: 'gone' }, 'parent');
+        continue;
+      }
       // What was typed in a folder since its delete goes before that delete,
       // which keeps its place before all else, as that may go by the tree
       // without the folder. A delete in it goes by its own turn.
@@ -3867,33 +3876,21 @@ export class OfflineQueue {
   // Where a move takes `folder`, which was never made, as where it was to be
   // made is gone: `'behind'` while that place is a folder made offline
   // itself, still to be made. Null with no move to go by, or for one back to
-  // where it was, or into itself. A move that stopped as gone, as it found
-  // nothing to move, goes again once the folder is made.
+  // where it was. A move that stopped as gone, as it found nothing to move,
+  // goes again once the folder is made.
   async #movedTo(
     folder: QueuedFolder,
   ): Promise<{ to: { parentId: FolderId | null }; at: number } | 'behind' | null> {
     const { id, spaceId } = folder;
-    const goes = ({ failure }: QueuedMove) => failure === null || failure.kind === 'gone';
     const move = await this.#sendTurn(async () => {
       const move = await this.#keyed({ kind: 'move', id });
-      if (move?.kind !== 'move' || move.parentId === folder.parentId || !goes(move)) return null;
-      const { parentId } = move;
-      // Each by where its own move takes it, as it may come to go there too.
-      const entries = await this.entriesNow();
-      const places = new Map<string, FolderId | null>([
-        ...entries.flatMap((entry) =>
-          madeOffline(entry) ? [[entry.id, parentOf(entry)] as const] : [],
-        ),
-        ...entries.flatMap((entry) =>
-          entry.kind === 'move' && goes(entry) ? [[entry.id, entry.parentId] as const] : [],
-        ),
-      ]);
-      if (parentId && foldersFrom(parentId, places).has(id)) return null;
+      if (move?.kind !== 'move' || move.parentId === folder.parentId) return null;
+      if (move.failure && move.failure.kind !== 'gone') return null;
+      const into = move.parentId && (await this.#entry(move.parentId));
       if (move.failure) await this.#write({ ...move, failure: null });
-      const made = entries.some((entry) => entry.kind === 'folder' && entry.id === parentId);
-      return { parentId, at: move.at, behind: made, again: move.failure !== null };
+      return { ...move, behind: into ? into.kind === 'folder' : false };
     });
-    if (move?.again) this.#emit({ kind: 'changed', spaceId, id });
+    if (move?.failure) this.#emit({ kind: 'changed', spaceId, id });
     if (!move) return null;
     return move.behind ? 'behind' : { to: { parentId: move.parentId }, at: move.at };
   }
