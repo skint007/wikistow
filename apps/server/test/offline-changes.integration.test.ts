@@ -4375,6 +4375,36 @@ describe('renames and deletes made offline', () => {
     expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
   });
 
+  it('keep a folder made before to send where the device can’t write that it is there for a moment (#1759)', async () => {
+    const { ctx, queue, store, spaceId, folderId } = await outOfTravel();
+    vi.spyOn(store.queue, 'remove').mockRejectedValueOnce(new Error('EBUSY: storage'));
+    await expect(queue.send(ctx)).rejects.toThrow(/EBUSY/);
+    expect((await queue.entries()).map(({ failure }) => failure)).not.toContainEqual(
+      expect.anything(),
+    );
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+  });
+
+  it('stop a folder made before, with what is in it, where its person may only read now (#1759)', async () => {
+    const { ctx, queue, spaceId, folderId } = await outOfTravel();
+    const inner = await queue.newFolder({
+      spaceId,
+      parentId: folderId,
+      metadata: newFolderMetadata('Inner'),
+    });
+    const call = ((route, input) =>
+      (route as unknown) === structureRoutes.target
+        ? Promise.reject(new ApiError(403, 'forbidden', 'Refused'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('sent');
+    expect((await queue.entries()).map(({ id, failure }) => [id, failure?.kind])).toEqual([
+      [folderId, 'gone'],
+      [inner.id, 'gone'],
+    ]);
+  });
+
   it('still let go of a folder made before that went to the trash with its parent, or stop it for what is in it (#1759)', async () => {
     const empty = await outOfTravel({ moved: false });
     expect(await empty.queue.send(empty.ctx)).toBe('sent');
