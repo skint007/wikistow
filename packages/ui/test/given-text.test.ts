@@ -359,6 +359,27 @@ describe('text given, and what is written meanwhile', () => {
       expect(merged(shown, written, given)).toBe(page);
     });
 
+    it('puts both parts of a paragraph made two in one place', () => {
+      const call = 'Call the shop today\n';
+      const parts = 'Call\n\nthe shop today\n';
+      expect(
+        merged(
+          two('# A', call, '# B', call),
+          two('# A', parts, '# B', call),
+          two('# B', call, '# A', call),
+        ),
+      ).toBe(`${parts}\n${two('# B', call, '# A', call)}`);
+    });
+
+    it('goes by order where a heading is right under a line of HTML', () => {
+      const note = '<b>Note</b> this\n';
+      const page = (one: string, list: string, other: string) =>
+        two(one, `${note}# B\n\n${list}`, other, `${note}# D\n\n${LIST}`);
+      expect(
+        merged(page('# A', LIST, '# C'), page('# A', TICKED, '# C'), page('# C', LIST, '# A')),
+      ).toBe(page('# C', TICKED, '# A'));
+    });
+
     it('goes by order once they made one list two', () => {
       const [three, rest] = [`${LIST}- [ ] tea\n`, '- [ ] tea\n'];
       const text = merged(
@@ -370,16 +391,6 @@ describe('text given, and what is written meanwhile', () => {
       expect(text).toContain(`# B\n\n${three}`);
       expect(text).toContain(`# A\n\n${three}`);
       expect(text).toContain('Typed');
-    });
-
-    it('keeps it with a paragraph written besides', () => {
-      expect(
-        merged(
-          two('# A', LIST, '# B', LIST),
-          two('# A', LIST, '# B\n\nTyped', TICKED),
-          two('# B', LIST, '# A', LIST),
-        ),
-      ).toBe(two('# B\n\nTyped', TICKED, '# A', LIST));
     });
 
     it('goes by their order where no heading tells', () => {

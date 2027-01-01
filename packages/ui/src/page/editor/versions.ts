@@ -199,25 +199,21 @@ export function byHeading(
 }
 
 /**
- * Whether `now`, whose blocks were those `from` says of `was`, has each of
- * them still, its headings as they were, and no part of one in a block of its
- * own, as a list made two: words were changed in them, and others put in.
+ * Whether only words were changed in `was`, as a box checked is, for it to
+ * read `now`: no block put in, taken out or made two, and no heading changed.
+ * `from` says which of `was` each of `now` was.
  */
-export function onlyAdded(
+export function onlyWords(
   was: readonly string[],
   now: readonly string[],
   from: readonly number[],
 ): boolean {
-  const added = now.filter((_, i) => (from[i] ?? -1) < 0);
-  if (now.length - added.length !== was.length) return false;
-  for (const [i, text] of now.entries()) {
-    const old = was[from[i] ?? -1];
-    if (text !== old && (levelOf(text) > 0 || levelOf(old ?? '') > 0)) return false;
-  }
-  if (added.length === 0) return true;
-  const lines = new Set(was.flatMap((text) => text.split('\n')));
-  return !added.some((text) =>
-    text.split('\n').some((line) => line.trim() !== '' && lines.has(line)),
+  return (
+    was.length === now.length &&
+    now.every((text, i) => {
+      const old = was[i] ?? '';
+      return from[i] === i && (text === old || (levelOf(text) === 0 && levelOf(old) === 0));
+    })
   );
 }
 
@@ -244,11 +240,12 @@ const UNDERLINED = /[^\n]\n {0,3}(=+|-+)[ \t]*$/;
 
 /**
  * Whether a block that reads `text` may hold a heading `levelOf` doesn't see,
- * its section not told from the one before: one further in, or underlined
- * with text right under it or a mark of another block before it.
+ * its section not told from the one before: one further in or under another
+ * line, as of HTML, or underlined with text right under it or a mark of
+ * another block before it.
  */
 const hidesHeading = (text: string) =>
-  /^ {1,3}#{1,6}(?=\s|$)|[^\n]\n {0,3}(?:=+|-+)[ \t]*\n/m.test(text) ||
+  /(?:^ {1,3}|\n)#{1,6}(?=\s|$)|[^\n]\n {0,3}(?:=+|-+)[ \t]*\n/m.test(text) ||
   (levelOf(text) === 0 && UNDERLINED.test(text));
 
 /** The level of the heading a block that reads `text` is, or 0. */

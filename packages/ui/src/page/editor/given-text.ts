@@ -1,5 +1,5 @@
 import { apartFrom, isHeading, markedAs, topBlocks, type TopBlocks } from './top-blocks';
-import { byHeading, onlyAdded, versions } from './versions';
+import { byHeading, onlyWords, versions } from './versions';
 import { placed, withWords } from './with-words';
 
 /**
@@ -89,9 +89,9 @@ export class GivenText {
     const [old, now] = [base.blocks.map(read), mine.blocks.map(read)];
     // What each block the editor had is in the text given, and what each written was.
     const was = versions(old, now);
-    // Which of two that read the same was written in is told by order, so
-    // theirs only go by their headings while all are where they were.
-    const from = onlyAdded(old, now, was) ? this.#fromByHeading : this.#from;
+    // Which of two that read the same was written in is told by order, so they
+    // only go by their headings while each block is where it was.
+    const from = onlyWords(old, now, was) ? this.#fromByHeading : this.#from;
     const there: (Put | undefined)[] = old.map(() => undefined);
     for (const [at, i] of from.entries()) if (i >= 0) there[i] = out[at];
     // The one last written or passed, which the next goes after.
