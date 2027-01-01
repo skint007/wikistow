@@ -113,13 +113,7 @@ class FakeParticipant {
       connected: true,
     };
   }
-  started = 0;
-  start() {
-    this.started++;
-  }
-  /** Settles once the document holds the draft the view shows; null with nothing to wait for. */
-  taking: Promise<void> | null = null;
-  takesIn = () => this.taking;
+  start() {}
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
@@ -335,7 +329,6 @@ function session(
     readsLinks = false,
     inDoubt = false,
     placed = () => 0,
-    taking = null,
     publishTry = false,
     reads = () => entry ?? null,
   }: {
@@ -358,8 +351,6 @@ function session(
     inDoubt?: boolean;
     /** What each join says it placed of an old join's messages, asked as it joins. */
     placed?: () => number | null;
-    /** Settles once each join's document holds the draft the view shows, where it doesn't yet (`takesIn`). */
-    taking?: Promise<void> | null;
     /** The page's publish holds a try of that change's draft, which the change may take on (#1226). */
     publishTry?: boolean;
     /** What each read of that change finds as it is to be put in; throws where it can't be read. */
@@ -552,7 +543,6 @@ function session(
         }
         const participant = new FakeParticipant(shared);
         participant.placed = placed();
-        participant.taking = taking;
         joins.push(participant);
         return participant as unknown as LiveParticipant;
       },
@@ -2168,105 +2158,6 @@ describe('putting typing back from a live session', () => {
     draft.close();
     await pass(10);
     expect(kept.at(-1)?.payload.markdown).toBe('A, typed more');
-  });
-});
-
-describe('a session that lacks the draft the view shows (#1905)', () => {
-  /** The view shows "One. Two.", as this device's queue sent it; the session holds "One." still. */
-  function behind(options: Parameters<typeof session>[2] = {}) {
-    const taken = Promise.withResolvers<void>();
-    const s = session(page('One. Two.'), page('One.'), { taking: taken.promise, ...options });
-    /** The session folds that draft in. */
-    const fold = () => {
-      s.joins[0]!.theirs('One. Two.');
-      taken.resolve();
-    };
-    return { ...s, fold };
-  }
-
-  it('keeps the view’s text until the session has it, editing outside it meanwhile', async () => {
-    const s = behind();
-    const joining = s.draft.joinLive();
-    await pass(0);
-    expect([s.joins[0]?.started, s.draft.participant, s.surface.read()]).toEqual([
-      1,
-      null,
-      'One. Two.',
-    ]);
-    expect(s.draft.snapshot().markdown).toBe('One. Two.');
-    s.fold();
-    await joining;
-    expect([s.draft.participant === null, s.joins[0]?.started]).toEqual([false, 1]);
-    expect(s.draft.snapshot().markdown).toBe('One. Two.');
-  });
-
-  it('puts in what was typed while it waited', async () => {
-    const s = behind();
-    const joining = s.draft.joinLive();
-    await pass(0);
-    s.type('One. Two. Three.');
-    s.fold();
-    await joining;
-    expect(s.joins[0]?.currentPayload().markdown).toBe('One. Two. Three.');
-  });
-
-  it('stays out of it, on its own text, where the connection goes first', async () => {
-    const s = behind();
-    const joining = s.draft.joinLive();
-    await pass(0);
-    s.loseConnection();
-    await joining;
-    expect([s.draft.participant, s.joins[0]?.closed, s.held()]).toEqual([null, true, 0]);
-    expect(s.draft.snapshot().markdown).toBe('One. Two.');
-  });
-
-  /** What ends the view's part in a session, as the app calls it. */
-  const ends = {
-    lock: (s: ReturnType<typeof behind>) => {
-      s.nextEpoch();
-      s.draft.lock();
-    },
-    close: (s: ReturnType<typeof behind>) => s.draft.close(),
-    restore: (s: ReturnType<typeof behind>) => void s.draft.leaveLive(),
-  };
-  const how = Object.keys(ends) as (keyof typeof ends)[];
-
-  it.each(how)('is over at once as it waits: %s', async (end) => {
-    const s = behind();
-    const joining = s.draft.joinLive();
-    await pass(0);
-    ends[end](s);
-    expect(s.joins[0]?.closed).toBe(true);
-    s.fold();
-    await joining;
-    expect([s.draft.participant, s.held()]).toEqual([null, 0]);
-  });
-
-  it.each(['lock', 'close'] as const)(
-    'takes no part where the view went first: %s',
-    async (end) => {
-      const s = behind();
-      const answer = s.holdJoin();
-      const joining = s.draft.joinLive();
-      await pass(0);
-      ends[end](s);
-      answer();
-      await joining;
-      expect([s.joins[0]?.started, s.joins[0]?.closed, s.held()]).toEqual([0, true, 0]);
-    },
-  );
-
-  it('joins again once what was saved meanwhile is the draft it opens on', async () => {
-    const s = behind();
-    const joining = s.draft.joinLive();
-    await pass(0);
-    // Typing pauses for long enough to save, outside the session, before it is in.
-    s.type('One. Two. Three.');
-    await pass(10);
-    s.fold();
-    await joining;
-    expect([s.saves.length, s.draft.participant, s.joins[0]?.closed]).toEqual([1, null, true]);
-    expect([s.draft.snapshot().status, s.held()]).toEqual(['saved', 0]);
   });
 });
 

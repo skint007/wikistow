@@ -2618,64 +2618,6 @@ export class LiveParticipant {
     return this.#placedSeq.get(join) ?? (covered ? null : 0);
   }
 
-  // Whether the document holds the draft `revisionId`, as opened (`payload`), or one that grew from it.
-  #holdsDraft({ revisionId, payload }: { revisionId: RevisionId; payload: PagePayload }): boolean {
-    try {
-      const state = this.document.state();
-      const known = this.#drafts.get(revisionId)?.state;
-      const own = known ?? sessionState(payload, revisionId, this.sessionId);
-      if (own) return holdsState(state, own);
-      const last = this.#lastHead;
-      if (last && this.#ancestors.has(revisionId)) return holdsState(state, last.state);
-      // From outside, folded in already though that doesn't count here yet.
-      return samePayload(this.document.payload(payload), payload);
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * For an app alone in the session, whose document lacks `draft`, which its
-   * editor shows, as the device's queue sent it: settles once the document
-   * holds it, as this app takes part (`start`). Until this app folds it in,
-   * an editor bound to the document would go back to the text without it
-   * (#1905). Null, or settled at once, where there is nothing to wait for:
-   * anyone else is in the session, the person's own other window too, as
-   * what they type is to be shown; or the session holds changes no draft
-   * does, as that fold makes a draft of its own. Settles too once the app
-   * left, and after `ms`.
-   */
-  takesIn(
-    draft: { revisionId: RevisionId; payload: PagePayload },
-    ms: number,
-  ): Promise<void> | null {
-    const alone = () =>
-      ![...this.#present].some(
-        ([join, present]) => present && join !== key(this.#me) && !this.#further.has(join),
-      );
-    const over = () => this.#status.state.kind !== 'live' || !alone() || this.#holdsDraft(draft);
-    if (over()) return null;
-    const unsaved = async () => {
-      const base = await this.#countedBase(await this.#ports.openDraft(draft.revisionId));
-      if (base === null || typeof base === 'string') return true;
-      return !this.#holdsDraft(draft) && !sameState(base.state, this.document.state());
-    };
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        for (const stop of stops) stop();
-        resolve();
-      };
-      const look = () => over() && done();
-      const timer = setTimeout(done, ms);
-      const stops = [this.subscribe(look), this.onChange(look)];
-      unsaved().then(
-        (held) => (held ? done() : look()),
-        () => done(),
-      );
-    });
-  }
-
   /** This app's join. */
   get ownJoin(): JoinId {
     return this.#me.joinId;

@@ -306,52 +306,6 @@ describe('a draft saved from outside a live session', () => {
     expect(late.status().state).toEqual({ kind: 'live' });
   });
 
-  it('says when a newcomer alone has taken in the draft its editor shows (#1905)', async () => {
-    const { owner, page } = await sharedPage(t);
-    const before = await join(owner, page, { leaves: true });
-    setBody(before, 'One.');
-    expect(await before.saveNow()).toBe(true);
-    await before.leave();
-    // The session's own draft, held as the newcomer starts.
-    const held = await join(owner, page, { leaves: true });
-    expect(held.takesIn(await draftOf(owner.ctx, page), 1_000)).toBeNull();
-    await held.leave();
-    await saveOutside(owner, page, () => 'One. Two.');
-    const shown = await draftOf(owner.ctx, page);
-    const late = await join(owner, page, { leaves: true });
-    const taken = late.takesIn(shown, 30_000);
-    expect([taken === null, body(late)]).toEqual([false, 'One.']);
-    await taken;
-    expect(body(late)).toBe('One. Two.');
-    // Its fold made no draft: the one the editor shows is the head still.
-    expect((await draftOf(owner.ctx, page)).revisionId).toBe(shown.revisionId);
-    late.close();
-    expect(late.takesIn({ ...shown, revisionId: late.startedFrom }, 30_000)).toBeNull();
-  });
-
-  it('waits for no draft where the person’s own other window is in, or the session holds more (#1905)', async () => {
-    const { owner, page } = await sharedPage(t);
-    const other = await join(owner, page, { leaves: true });
-    setBody(other, 'One.');
-    expect(await other.saveNow()).toBe(true);
-    // Typed, and in no draft, as where the connection went in mid-sentence.
-    setBody(other, 'One. Mid');
-    await other.flush();
-    await saveOutside(owner, page, () => 'One. Mid Two.');
-    const shown = await draftOf(owner.ctx, page);
-    const beside = await join(owner, page, { leaves: true });
-    expect(beside.takesIn(shown, 60_000)).toBeNull();
-    await beside.leave();
-    other.close();
-    const alone = await join(owner, page, { leaves: true });
-    await expect
-      .poll(async () => {
-        const waits = alone.takesIn(shown, 60_000);
-        return waits === null ? 'never' : await waits.then(() => 'over at once');
-      })
-      .toMatch(/never|over at once/);
-  });
-
   it('ends the session when a fold’s save is too large only for the session’s state (#1096)', async () => {
     const { owner, editor, page } = await sharedPage(t);
     // Quotes take two bytes each in the payload: the page some 30 KB under its limit.
