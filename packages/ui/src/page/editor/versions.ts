@@ -174,6 +174,8 @@ export function byHeading(
   now: readonly string[],
   from: readonly number[],
 ): number[] {
+  // A heading further in may be in the block before it here, its section not told from that one's.
+  if ([...was, ...now].some((text) => /^ {1,3}#{1,6}(?=\s|$)/m.test(text))) return [...from];
   const [olds, news] = [placesOf(was), placesOf(now)];
   const found = [...from];
   const taken = new Map(from.map((old, i) => [old, i]));
@@ -194,6 +196,29 @@ export function byHeading(
     }
   }
   return found;
+}
+
+/**
+ * Whether `now`, whose blocks were those `from` says of `was`, has each of
+ * them still, its headings as they were, and no part of one in a block of its
+ * own, as a list made two: words were changed in them, and others put in.
+ */
+export function onlyAdded(
+  was: readonly string[],
+  now: readonly string[],
+  from: readonly number[],
+): boolean {
+  const added = now.filter((_, i) => (from[i] ?? -1) < 0);
+  if (now.length - added.length !== was.length) return false;
+  for (const [i, text] of now.entries()) {
+    const old = was[from[i] ?? -1];
+    if (text !== old && (levelOf(text) > 0 || levelOf(old ?? '') > 0)) return false;
+  }
+  if (added.length === 0) return true;
+  const lines = new Set(was.flatMap((text) => text.split('\n')));
+  return !added.some((text) =>
+    text.split('\n').some((line) => line.trim() !== '' && lines.has(line)),
+  );
 }
 
 const countOf = (places: ReadonlyMap<string, readonly number[]>) =>

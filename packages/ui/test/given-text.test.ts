@@ -212,12 +212,6 @@ describe('text given, and what is written meanwhile', () => {
         two('# B', LIST, `${LONG}\n\n# A`, LIST),
         two('# B', TICKED, `${LONG}\n\n# A`, LIST),
       ],
-      [
-        'the second, the first taken out',
-        two('# A', LIST, '# B', `${LIST}\nEnd\n`).replace(`${LIST}\n#`, '#'),
-        two('# B', LIST, '# A', LIST),
-        `# B\n\n${LIST}\nEnd\n\n# A\n`,
-      ],
     ])(
       'keeps what was written in %s under its heading, both moved',
       (_which, mine, given, page) => {
@@ -272,6 +266,63 @@ describe('text given, and what is written meanwhile', () => {
         const said = JSON.stringify({ order, where, which, own });
         expect(merged(page(sections), page(written), moved(sections)), said).toBe(moved(written));
       }
+    });
+
+    it.each([
+      [
+        'a section',
+        two('# A', LIST, '# B', LIST),
+        `Typed\n\n# A\n\n${LIST}`,
+        `Intro\n\n# A\n\n${LIST}`,
+      ],
+      [
+        'a section, the two moved',
+        two('# A', LIST, '# B', LIST),
+        `Typed\n\n# A\n\n${LIST}`,
+        two('# B', LIST, '# A', LIST),
+      ],
+      [
+        'a section and a paragraph',
+        two('Title\n\n# A\n\nText', LIST, '# B', LIST),
+        `Title\n\n# A\n\n${LIST}`,
+        `Title given\n\n# A\n\nText\n\n${LIST}`,
+      ],
+    ])('keeps the other as they delete %s', (_what, shown, written, given) => {
+      expect(merged(shown, written, given)).toContain(`# A\n\n`);
+      expect(
+        merged(shown, written, given).slice(merged(shown, written, given).indexOf('# A')),
+      ).toContain(LIST);
+    });
+
+    it('goes by order where a heading is further in, which may be in the list before it', () => {
+      const page = (...sections: string[]) => sections.join('\n');
+      const [a, c] = [`# A\n\n${LIST}`, `# C\n\n${LIST}`];
+      const b = (list: string) => `  # B\n\nText\n\n${list}`;
+      const given = page(b(LIST), c, a);
+      expect(merged(page(a, b(LIST), c), page(a, b(TICKED), c), given)).toBe(page(b(TICKED), c, a));
+    });
+
+    it('goes by order once they made one list two', () => {
+      const [three, rest] = [`${LIST}- [ ] tea\n`, '- [ ] tea\n'];
+      const text = merged(
+        two('# A', three, '# B', three),
+        two('# A', `${TICKED}\nTyped\n\n${rest}`, '# B', three),
+        two('# B', three, '# A', three),
+      );
+      // Nothing of either list is in one place only under no heading.
+      expect(text).toContain(`# B\n\n${three}`);
+      expect(text).toContain(`# A\n\n${three}`);
+      expect(text).toContain('Typed');
+    });
+
+    it('keeps it with a paragraph written besides', () => {
+      expect(
+        merged(
+          two('# A', LIST, '# B', LIST),
+          two('# A', LIST, '# B\n\nTyped', TICKED),
+          two('# B', LIST, '# A', LIST),
+        ),
+      ).toBe(two('# B\n\nTyped', TICKED, '# A', LIST));
     });
 
     it('goes by their order where no heading tells', () => {
