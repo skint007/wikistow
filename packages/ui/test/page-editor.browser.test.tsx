@@ -1742,6 +1742,74 @@ describe('the page editor', () => {
         expect(now).toBe(`**Start${LINK} here.**\n`);
       });
 
+      /** Delete the top-level block numbered `index`, as its text selected with its breaks is. */
+      const without = (index: number) => (view: ReturnType<typeof viewOf>) => {
+        let from = 0;
+        for (let i = 0; i < index; i++) from += view.state.doc.child(i).nodeSize;
+        view.dispatch(view.state.tr.delete(from, from + view.state.doc.child(index).nodeSize));
+      };
+
+      it.each([
+        ['text', 'End\n', 'End\n'],
+        ['text that starts alike', 'More\n', 'More\n'],
+        ['a heading', '# End\n', '# End\n'],
+        ['a fence', '```\nx\n```\n', '```\nx\n```\n'],
+        ['a table', '| A |\n| - |\n| b |\n', '| A |\n| - |\n| b |\n'],
+        ['a list', '- one\n- two\n', '- one\n- two\n'],
+      ])(
+        'goes in a paragraph of its own before %s, its own deleted (#1829)',
+        async (_what, next, page) => {
+          const added = await addingAfter('Middle', `Start\n\nMiddle\n\n${next}`, 'split');
+          expect(await editing(added, without(1))).toBe(`Start\n\n${LINK}\n\n${page}`);
+        },
+      );
+
+      it('goes in a paragraph of its own at the end, its own, the last, deleted (#1829)', async () => {
+        const added = await addingAfter('Middle', 'Start\n\nMiddle\n', 'split');
+        expect(await editing(added, without(1))).toBe(`Start\n\n${LINK}\n`);
+      });
+
+      it('goes in a paragraph of its own before one begun where it was added (#1829)', async () => {
+        const added = await addingAfter('Start\n\n', 'Start\n\n', 'split');
+        const now = await editing(added, (view) => {
+          const { schema, doc, tr } = view.state;
+          const more = schema.nodes['paragraph']?.create(null, schema.text('More'));
+          view.dispatch(tr.insert(doc.content.size, more ?? []));
+        });
+        expect(now.trimEnd()).toBe(`Start\n\n${LINK}\n\nMore`);
+      });
+
+      it('goes after its list, its item deleted (#1829)', async () => {
+        const page = '- one\n- two\n- three\n\nEnd\n';
+        const added = await addingAfter('two', page, 'split');
+        const now = await editing(added, (view) => {
+          const list = view.state.doc.child(0);
+          const from = 1 + list.child(0).nodeSize;
+          view.dispatch(view.state.tr.delete(from, from + list.child(1).nodeSize));
+        });
+        expect(now).toBe(`- one\n- three\n\n${LINK}\n\nEnd\n`);
+      });
+
+      it.each([
+        ['header', 'Name', '| Name~ |'],
+        ['row', 'ann', '| ann~ |'],
+      ])(
+        'stays in its cell of a table’s %s as another makes the table wider (#1829)',
+        async (_where, word, cell) => {
+          const page = '| Name | Job |\n| --- | --- |\n| ann | cook |\n| bob | baker |\n';
+          const added = await addingAfter(word, page, 'split');
+          const now = await editing(added, (view) => {
+            let at = 0;
+            view.state.doc.descendants((node, pos) => {
+              if (node.text === 'cook') at = pos + 4;
+            });
+            view.dispatch(view.state.tr.insertText(' of the whole house', at));
+          });
+          expect(now).toContain('cook of the whole house');
+          expect(now.replace(LINK, '~').replace(/ +/g, ' ')).toContain(cell);
+        },
+      );
+
       it('stays after its word as one like it is taken out before', async () => {
         const added = await addingAfter('go go', 'go go go\n', 'split');
         const now = await editing(added, (view) => view.dispatch(view.state.tr.delete(1, 4)));
@@ -2018,6 +2086,30 @@ describe('in a live session', () => {
     await expect.poll(() => text.toJSON().endsWith('Two.!\n')).toBe(true);
     expect(text.toJSON().split('Sam added this.')).toHaveLength(2);
   });
+
+  it.each([
+    ['in the visual side', null],
+    ['by someone else', 'sam'],
+  ])(
+    'in split, puts a file in a paragraph of its own, its own deleted %s (#1829)',
+    async (_who, by) => {
+      const page = 'Start\n\nMiddle\n\n# End\n';
+      const { text, live, theirs } = liveBody(page);
+      const { m, place } = await addingAfter('Middle', page, 'split', live);
+      const editor = visual(m);
+      if (!editor) throw new Error('No visual editor');
+      act(() => {
+        if (by) return theirs(by, (body) => body.delete('Start\n\n'.length, 'Middle\n\n'.length));
+        editor.focus();
+        const { state, dispatch } = viewOf(editor);
+        dispatch(state.tr.delete(7, 15));
+      });
+      await expect.poll(() => text.toJSON()).toBe('Start\n\n# End\n');
+      act(() => expect(place(LINK)).toBe(true));
+      await expect.poll(() => text.toJSON()).toBe(`Start\n\n${LINK}\n\n# End\n`);
+      await expect.poll(() => editor.textContent).toContain('photo.png');
+    },
+  );
 
   it('turns to the visual editor while others type, opening on the text it checked', async () => {
     const { text, live, theirs } = liveBody('One.\n\nTwo.\n');

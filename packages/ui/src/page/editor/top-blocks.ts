@@ -1,3 +1,5 @@
+import type { TextEdit } from '../link-renames';
+
 /** A top-level block of a page's text: a whole list, quote, table, footnote, paragraph or fence. */
 export type TopBlock = {
   readonly text: string;
@@ -118,6 +120,31 @@ export function topBlocks(text: string): TopBlocks {
     html ||= /^ {0,3}<[a-z/]/i.test(line);
   }
   return { lead, blocks, open: closes.some((each) => each !== null) };
+}
+
+/**
+ * Where `markdown` goes in `text`, LF text, as a block of its own, and with
+ * what blank lines around it: at `at` if that's between two blocks, else
+ * after the one it's in, or before if nothing closes that.
+ */
+export function asBlock(text: string, at: number, markdown: string): TextEdit {
+  const { lead, blocks, open } = topBlocks(text);
+  let place = at;
+  let start = lead.length;
+  for (const [i, block] of blocks.entries()) {
+    const end = start + block.text.length;
+    if (at <= start) break;
+    place = open && i === blocks.length - 1 ? start : Math.max(at, end);
+    if (at <= end) break;
+    start = end + block.gap.length;
+  }
+  const [before, after] = [text.slice(0, place), text.slice(place)];
+  const first = before.trim() === '';
+  const over = /^[ \t]*\n[ \t]*(?:\n|$)/.test(after);
+  const breaks = after.trim() !== '' ? (over ? 0 : /^[ \t]*\n/.test(after) ? 1 : 2) : 0;
+  const ends = after === '' && before.endsWith('\n') ? 1 : breaks;
+  const begins = first || /\n[ \t]*\n[ \t]*$/.test(before) ? 0 : /\n[ \t]*$/.test(before) ? 1 : 2;
+  return { from: place, to: place, insert: '\n'.repeat(begins) + markdown + '\n'.repeat(ends) };
 }
 
 /** Each item line of `text` that's in no other item, and not in code, by where it starts, and its marker. */
