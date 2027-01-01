@@ -10,11 +10,13 @@ import {
   type GroupId,
   type IdentityId,
   type ShareId,
+  systemRoutes,
   type SpaceId,
 } from '@wikistow/contracts';
 import type { z } from 'zod';
 import { ApiError } from '../api/client.ts';
 import { picksOffRecord } from '../agent-model.ts';
+import { addingAppAgents } from '../app-agents.ts';
 import { sealForAgent, type MissingVersions } from '../agents.ts';
 import type { AgentShare, ContactsChange, ContactsPayloads, OwnAgent } from '../contacts.ts';
 import { enrollmentDeadline } from '../enrollment.ts';
@@ -61,7 +63,9 @@ export type Claim = {
 /**
  * Step 2: claim the enrollment a lookup code names (after a recent
  * sign-in). The agent's keys come from the server, so the fingerprint is
- * what the person compares with the CLI's before approving.
+ * what the person compares with the CLI's before approving. What earlier
+ * enrollments left holding a name is taken back before this answers, as
+ * the name is chosen next (#1845).
  */
 export async function claimEnrollment(
   ctx: ClientContext,
@@ -73,6 +77,11 @@ export async function claimEnrollment(
   const claimed = await ctx.api.call(agentRoutes.claimEnrollment, { body: { lookupCode } });
   const keys = { boxPublicKey: claimed.boxPublicKey, signPublicKey: claimed.signPublicKey };
   requireUsableKeys(keys);
+  // Best effort: a name still held says so as it is typed.
+  for (const before of [...turnedDown(ctx).values()]) {
+    await rejectEnrollment(ctx, before, now).catch(() => {});
+  }
+  await recordRevokedAgents(ctx).catch(() => {});
   const agent: PublicIdentity = {
     id: agentIdentityId({
       installationId: ctx.installationId,
@@ -109,19 +118,28 @@ export async function enrollmentState(ctx: ClientContext, claim: Pick<Claim, 'en
  * approval tried earlier with this claim may have left a live entry for
  * its agent in the record (a refusal a retry could pass); turned down, it
  * never will be made, so it is recorded as revoked (`forgetUnmade`), even
- * if the server already let the enrollment go.
+ * if the server already let the enrollment go. What gets no answer, as
+ * offline, is done again as the next code is claimed in this session, or
+ * else at a later unlock (`recordRevokedAgents`, #1845).
  */
 export async function rejectEnrollment(
   ctx: ClientContext,
   claim: Pick<Claim, 'enrollmentId' | 'agent'>,
   now: () => Date = () => new Date(),
 ): Promise<void> {
+  const owed = turnedDown(ctx);
+  owed.set(claim.agent.id, claim);
+  let over = false;
   try {
     await ctx.api.call(agentRoutes.rejectEnrollment, {
       params: { enrollmentId: claim.enrollmentId },
     });
+    over = true;
+  } catch (error) {
+    over = endsEnrollment(error);
+    throw error;
   } finally {
-    await forgetUnmade(ctx, claim.agent.id, now);
+    if ((await forgetUnmade(ctx, claim.agent.id, now)) && over) owed.delete(claim.agent.id);
   }
 }
 
@@ -184,6 +202,7 @@ export async function approveEnrollment(
   if (now().getTime() >= claim.deadline.getTime()) {
     throw new CryptoError('binding-mismatch', 'The enrollment has expired; start again');
   }
+  turnedDown(ctx).delete(claim.agent.id);
   // What an earlier try left waiting, as taking its agent back, goes first,
   // so the names below are as the newest record has them (#1816).
   if (ctx.contacts.pending.length > 0) await saveContacts(ctx);
@@ -468,7 +487,8 @@ export async function removeAgentPick(
  *
  * Agents the server revoked with every other credential of the account (a
  * password reset, an administrator, section 9.7) go into `revokedAgents`
- * first, in a confirmed write, so no app of this person's seals to them.
+ * first, in a confirmed write, so no app of this person's seals to them,
+ * and so do those never made (`recordRevokedAgents`).
  */
 export async function resealAgents(ctx: ClientContext): Promise<number> {
   requirePerson(ctx);
@@ -638,20 +658,47 @@ export async function leaveAgentGroup(
   await ctx.api.call(agentRoutes.leaveAgentGroup, { params: { agentId, groupId } });
 }
 
+/**
+ * How long after an agent was recorded one the server doesn't know was never
+ * made: its enrollment ends within ten minutes, and the rest is for a device
+ * whose clock was behind as it recorded it.
+ */
+const UNMADE_AFTER_MS = 60 * 60_000;
+
 // Agents on this person's record that the server lists as revoked but the
-// record doesn't yet, added to `revokedAgents`.
+// record doesn't yet, added to `revokedAgents`. So are those it doesn't know
+// that it can't be asked to approve any more, by its own time: turned down
+// offline, or left as the app closed, they would hold their names for good
+// (#1845). The server lists every agent it made, revoked ones too. An
+// assistant still noted as being added is `removeUnfinishedAgents`'.
 async function recordRevokedAgents(ctx: ClientContext): Promise<void> {
-  const { shared } = ctx.contacts.book.payloads;
+  const { shared, private: own } = ctx.contacts.book.payloads;
   const recorded = new Set(shared.revokedAgents.map((entry) => entry.agentId));
   const onRecord = new Set(
     shared.agents.map((agent) => agent.enrollment.agent.id).filter((id) => !recorded.has(id)),
   );
   if (onRecord.size === 0) return;
-  const changes: ContactsChange[] = (await listAgents(ctx)).flatMap((listed) =>
+  const known = await listAgents(ctx);
+  const changes: ContactsChange[] = known.flatMap((listed) =>
     listed.revokedAt !== null && onRecord.has(listed.agentId)
       ? [{ kind: 'revoke-agent', agentId: listed.agentId, revokedAt: listed.revokedAt }]
       : [],
   );
+  const made = new Set<string>(known.map((listed) => listed.agentId));
+  const adding = new Set<string>(addingAppAgents(own).map((each) => each.agentId));
+  const unmade = shared.agents.filter(
+    ({ enrollment: { agent } }) =>
+      onRecord.has(agent.id) && !made.has(agent.id) && !adding.has(agent.id),
+  );
+  if (unmade.length > 0) {
+    const { now: revokedAt } = await ctx.api.call(systemRoutes.installation);
+    for (const { enrollment, label } of unmade) {
+      // Not said by an older server: they stay.
+      if (!revokedAt) break;
+      if (Date.parse(revokedAt) - Date.parse(label.enrolledAt) < UNMADE_AFTER_MS) continue;
+      changes.push({ kind: 'revoke-agent', agentId: enrollment.agent.id, revokedAt });
+    }
+  }
   if (changes.length === 0) return;
   await saveContacts(ctx, changes, {
     holds: (payloads) =>
@@ -701,6 +748,17 @@ export async function renameAgent(
   });
 }
 
+/** Each session's claims turned down with no answer yet to that, or to whether their agents were made, by agent. */
+const turnedDownIn = new WeakMap<
+  ClientContext['contacts'],
+  Map<string, Pick<Claim, 'enrollmentId' | 'agent'>>
+>();
+const turnedDown = (ctx: ClientContext) => {
+  const claims = turnedDownIn.get(ctx.contacts) ?? new Map();
+  turnedDownIn.set(ctx.contacts, claims);
+  return claims;
+};
+
 /** Each session's agents whose enrolling write failed, so it may have landed or not. */
 const unsureOf = new WeakMap<ClientContext['contacts'], Set<string>>();
 const unsure = (ctx: ClientContext): Set<string> => {
@@ -740,29 +798,32 @@ const endsEnrollment = (error: unknown): boolean =>
  * anything the record doesn't list live. Where this session can't tell
  * whether the record lists it (`mayBeRecorded`), it is revoked if it does,
  * with a later write if this one fails. Best effort: what ended the
- * enrollment is what the caller reports.
+ * enrollment is what the caller reports. Whether nothing is left to do.
  */
 export async function forgetUnmade(
   ctx: ClientContext,
   agentId: IdentityId,
   now: () => Date = () => new Date(),
-): Promise<void> {
+): Promise<boolean> {
   const { shared } = ctx.contacts.book.payloads;
   const listed = shared.agents.some((agent) => agent.enrollment.agent.id === agentId);
-  if (shared.revokedAgents.some((revoked) => revoked.agentId === agentId)) return;
+  if (shared.revokedAgents.some((revoked) => revoked.agentId === agentId)) return true;
   if (!listed) {
-    if (!mayBeRecorded(ctx, agentId)) return;
+    if (!mayBeRecorded(ctx, agentId)) return true;
     const revokedAt = now().toISOString();
     await saveContacts(ctx, [{ kind: 'revoke-agent', agentId, revokedAt, ifListed: true }]).catch(
       () => {},
     );
-    return;
+    // Failed, it waits among the session's own changes.
+    return true;
   }
   try {
-    if ((await listAgents(ctx)).some((agent) => agent.agentId === agentId)) return;
+    if ((await listAgents(ctx)).some((agent) => agent.agentId === agentId)) return true;
     await recordRevoked(ctx, agentId, now().toISOString());
+    return true;
   } catch {
-    // The entry stays; resealing skips an agent the server doesn't know.
+    // The entry stays for now; resealing skips an agent the server doesn't know.
+    return false;
   }
 }
 
