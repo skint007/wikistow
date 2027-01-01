@@ -11,6 +11,7 @@ import { pageFlushing } from '../page/reading-changes-model';
 import {
   dialogLinksAfresh,
   historyQuery,
+  invalidateFollowing,
   loadPageInfo,
   pageQuery,
   publicLinksChanged,
@@ -49,7 +50,7 @@ export function useTreeChanges(ctx: ClientContext | null) {
     // Gone offline: the trees and lists shown read what's kept at once, so
     // the sidebar shows the kept pages only (ADR 0009, decision 4).
     if (offline) {
-      void queryClient.invalidateQueries({ queryKey: [PLAIN, 'tree'] });
+      void invalidateFollowing(queryClient, [PLAIN, 'tree']);
       void queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
       void queryClient.invalidateQueries({ queryKey: sharedWithMeQuery(ctx).queryKey });
       // The index too, which then holds the kept pages only.
@@ -91,7 +92,8 @@ export function useTreeChanges(ctx: ClientContext | null) {
         keepChanged(ctx, { spaces: spaceIds });
       },
       onMissed: () => {
-        void queryClient.invalidateQueries({ queryKey: [PLAIN, 'tree'] });
+        // One loading now may have read before what went unheard (#1742).
+        void invalidateFollowing(queryClient, [PLAIN, 'tree']);
         void publicLinksChanged(queryClient, [PLAIN, 'public-links']);
         reloadLists();
         searchIndexChanged(queryClient);

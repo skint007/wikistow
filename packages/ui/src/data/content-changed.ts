@@ -36,7 +36,8 @@ export type SavedDraft = searchOperations.SavedVersion & { payload: PagePayload;
  * again, and so do the pages' info and history, and the search index notes
  * the spaces or the saves (`searchIndexChanged`). What is shown loads again,
  * or with `unshown`, everything kept for them, shown or not. Resolves once
- * those loads are done.
+ * those loads are done, but for a tree off screen still loading for the
+ * first time, which loads again after that.
  *
  * What's particular to one change, such as the trash, a page's copies or
  * the spaces listed, the caller loads again itself.
@@ -87,7 +88,8 @@ export async function contentChanged(
 // forever on a large tree. A load of a tree off screen, as of a space left
 // meanwhile, is followed too, but not waited for, as nothing shows it: the
 // invalidation alone only marks the tree, and that load clears the mark as
-// it ends (#1697).
+// it ends (#1697). So too with `all`, for a first load nothing shows, which
+// an invalidation skips, neither loading it nor waiting for it (#1742).
 async function reloadTree(
   queryClient: QueryClient,
   queryKey: ReturnType<typeof treeQuery>['queryKey'],
@@ -95,8 +97,9 @@ async function reloadTree(
 ) {
   const running = queryClient.isFetching({ queryKey }) > 0;
   const tree = queryClient.getQueryCache().find({ queryKey, exact: true });
-  if (running && tree?.promise && refetchType === 'active' && !tree.isActive()) {
-    void followLoad(queryClient, queryKey, tree.promise);
+  const skipped = tree && !tree.isActive() && (refetchType === 'active' || tree.isDisabled());
+  if (running && skipped && tree.promise) {
+    void followLoad(queryClient, queryKey, tree.promise, refetchType);
   }
   await queryClient.invalidateQueries({ queryKey, refetchType }, { cancelRefetch: false });
   if (running) {

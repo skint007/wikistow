@@ -84,15 +84,37 @@ export async function invalidateAfresh(queryClient: QueryClient, queryKey: Query
  * Once `running` ends, a load of the queries under `queryKey` that may have
  * read before a change, mark them out of date again: its answer cleared the
  * mark the change made. Shown by then, they load again, once for all the
- * changes that follow the same load; else as they are next shown.
+ * changes that follow the same load; else as they are next shown, or at
+ * once too with `refetchType` `all`.
  */
 export async function followLoad(
   queryClient: QueryClient,
   queryKey: QueryKey,
   running: Promise<unknown>,
+  refetchType: 'all' | 'active' = 'active',
 ) {
   await running.catch(() => {});
-  await queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
+  await queryClient.invalidateQueries({ queryKey, refetchType }, { cancelRefetch: false });
+}
+
+/**
+ * Load the queries under `queryKey` again for a change any load running may
+ * have read before. One on screen, shown already, starts over. Any other
+ * load running, a first one (#1592) or one off screen (#1657), goes on, as
+ * cancelling it (`invalidateAfresh`) would fail whoever awaits it, as a copy
+ * does (`fetchQuery`), and is followed (`followLoad`). Resolves once those
+ * followed are done.
+ */
+export async function invalidateFollowing(queryClient: QueryClient, queryKey: QueryKey) {
+  const goingOn = queryClient
+    .getQueryCache()
+    .findAll({ queryKey, fetchStatus: 'fetching' })
+    .filter((query) => query.state.data === undefined || !query.isActive())
+    .map((query) => ({ queryKey: query.queryKey, running: query.promise }));
+  void queryClient.invalidateQueries({ queryKey });
+  await Promise.all(
+    goingOn.map((each) => each.running && followLoad(queryClient, each.queryKey, each.running)),
+  );
 }
 
 /**
