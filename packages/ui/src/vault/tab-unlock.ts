@@ -42,16 +42,16 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-/** Run `use` on the key store, closing the database after, so deleting it is never blocked. */
+/** Run `work` on the key store, closing the database after, so deleting it is never blocked. */
 async function withStore<T>(
   mode: IDBTransactionMode,
-  use: (store: IDBObjectStore) => IDBRequest<T>,
+  work: (store: IDBObjectStore) => IDBRequest<T>,
 ) {
   const open = indexedDB.open(DATABASE, 1);
   open.onupgradeneeded = () => open.result.createObjectStore(STORE);
   const db = await request(open);
   try {
-    return await request(use(db.transaction(STORE, mode).objectStore(STORE)));
+    return await request(work(db.transaction(STORE, mode).objectStore(STORE)));
   } finally {
     db.close();
   }

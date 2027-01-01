@@ -606,7 +606,9 @@ function PageBody({
   const besideEditor = () => {
     if (wide) setExpandedTo(false);
   };
-  const beside = useChatColumn() || useCommentsColumn();
+  const chatBeside = useChatColumn();
+  const commentsBeside = useCommentsColumn();
+  const beside = chatBeside || commentsBeside;
   const [wasBeside, setWasBeside] = useState(beside);
   if (beside !== wasBeside) {
     setWasBeside(beside);

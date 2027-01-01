@@ -4,6 +4,20 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- Opening the Assistant beside a page no longer shows "Something went wrong".
+
+### Changes
+
+#### App
+
+##### Pages, copies and comments
+
+- In a window at least 1200 pixels wide, opening the Assistant on a page showed "Something went wrong" in place of the app until you pressed **Try again**. It happened since 0.46.0. (#1978)
+
 ## 0.53.0-beta.1 - 2027-01-01
 
 ### Highlights

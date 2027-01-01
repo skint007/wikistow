@@ -52,6 +52,7 @@ export async function resumeLook<T>({
     const served = await confirm(place);
     if (!shown()) return;
     if (served !== null) return say(served);
+    // oxlint-disable-next-line react/rules-of-hooks -- no hook: what the caller does with the image
     use(image, place);
   } catch (error) {
     if (shown()) say(refusal(error));
