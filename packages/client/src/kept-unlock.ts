@@ -54,6 +54,13 @@ export type SentRotation = z.infer<typeof SentRotation>;
 export const ReplacedKeys = z.strictObject({ from: PublicIdentity, to: PublicIdentity });
 export type ReplacedKeys = z.infer<typeof ReplacedKeys>;
 
+/**
+ * The person's public key whose session last sealed what the device keeps
+ * again (`sealKeptAgain`), kept from before anything moves: an older session
+ * of theirs, in a window still open, then lets go of nothing (#1967).
+ */
+export const SealedFor = z.strictObject({ identity: PublicIdentity });
+
 async function read<T>(store: KeptStore, name: string, schema: z.ZodType<T, unknown>) {
   return parsed(await store.unlock.read(name).catch(() => null), schema);
 }
@@ -101,6 +108,8 @@ export const keptUnlock = (store: KeptStore) => ({
   replacedKeys: () => read(store, 'replaced-keys', ReplacedKeys),
   keepReplacedKeys: (keys: ReplacedKeys) => write(store, 'replaced-keys', keys),
   forgetReplacedKeys: () => store.unlock.remove('replaced-keys'),
+  sealedFor: async () => (await read(store, 'sealed-for', SealedFor))?.identity ?? null,
+  keepSealedFor: (identity: PublicIdentity) => write(store, 'sealed-for', { identity }),
   /**
    * The version of the contacts record this device kept, noted as the newest
    * it knew (#1560): null once the note was forgotten, as the record kept is
