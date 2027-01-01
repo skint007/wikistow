@@ -4320,7 +4320,7 @@ describe('renames and deletes made offline', () => {
   });
 
   // Made on the server in a folder since deleted, its answer lost; moved out before that, or not.
-  const outOfTravel = async ({ moved = true } = {}) => {
+  const outOfTravel = async ({ moved = true, deleted = true } = {}) => {
     const made = await device();
     const { ctx, queue, spaceId } = made;
     const parentId = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Travel' });
@@ -4339,7 +4339,7 @@ describe('renames and deletes made offline', () => {
       const preview = await moves.previewMove(ctx, { spaceId, nodeId: folderId, parentId: null });
       await moves.moveNode(ctx, { preview });
     }
-    await pages.deleteNode(ctx, { spaceId, nodeId: parentId });
+    if (deleted) await pages.deleteNode(ctx, { spaceId, nodeId: parentId });
     return { ...made, folderId };
   };
   const addTent = (
@@ -4388,7 +4388,8 @@ describe('renames and deletes made offline', () => {
   });
 
   it('stop a folder made before, with what is in it, where its person may only read now (#1759)', async () => {
-    const { ctx, queue, spaceId, folderId } = await outOfTravel();
+    // Refused so only while the folder it was made in is there: one deleted isn't found.
+    const { ctx, queue, spaceId, folderId } = await outOfTravel({ deleted: false });
     const inner = await queue.newFolder({
       spaceId,
       parentId: folderId,
