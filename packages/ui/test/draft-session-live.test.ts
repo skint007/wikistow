@@ -2161,6 +2161,120 @@ describe('putting typing back from a live session', () => {
   });
 });
 
+describe('leaving the page offline, in a live session (#1906)', () => {
+  /** In a session, offline, with text typed that its save gets no answer for until `answer`. */
+  async function typed() {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    const live = s.joins[0];
+    if (!live) throw new Error('not joined');
+    live.outside = page('A');
+    const answer = Promise.withResolvers<void>();
+    live.savingNow = answer.promise;
+    s.type('A, typed');
+    s.loseConnection();
+    return { ...s, live, answer: answer.resolve };
+  }
+
+  /** The page is left: its editor goes. */
+  async function left() {
+    const s = await typed();
+    s.draft.showIn({ current: null });
+    await s.draft.flushOrKeep();
+    return s;
+  }
+
+  it('keeps what is typed at once, and goes on in the session until a draft holds it', async () => {
+    const s = await typed();
+    await s.draft.flushOrKeep();
+    expect([s.draft.hasUnsaved(), s.draft.isBusy(), s.kept.length]).toEqual([false, false, 1]);
+    expect([s.draft.unfinished(), s.live.left, s.live.closed, s.held()]).toEqual([
+      true,
+      false,
+      false,
+      1,
+    ]);
+    // Back within the join's time, the session saves it: nothing is left to send or merge.
+    s.live.set({ saved: true });
+    expect([s.draft.unfinished(), s.withdrawn, s.saves]).toEqual([false, [41], []]);
+  });
+
+  it('is over as before where the session saved everything, or the person types on after all', async () => {
+    const saved = session(page('A'));
+    await saved.draft.joinLive();
+    saved.type('A, typed');
+    await saved.draft.flushOrKeep();
+    expect([saved.draft.unfinished(), saved.kept.length]).toEqual([false, 0]);
+    // Something else kept the page on screen.
+    const s = await typed();
+    await s.draft.flushOrKeep();
+    s.type('A, typed more');
+    expect([s.draft.unfinished(), s.draft.hasUnsaved()]).toEqual([false, true]);
+  });
+
+  it('waits for the session where the device can’t keep it', async () => {
+    const s = await typed();
+    s.ports.keep = async () => {
+      throw new Error('disk full');
+    };
+    let done = false;
+    void s.draft.flushOrKeep().then(() => (done = true));
+    await pass(0);
+    expect(done).toBe(false);
+    s.answer();
+    await pass(0);
+    expect([done, s.draft.hasUnsaved(), s.draft.unfinished()]).toEqual([true, true, false]);
+  });
+
+  it('waits for a file still uploading, which nothing else would add', async () => {
+    const s = await typed();
+    const upload = Promise.withResolvers<void>();
+    void s.draft.track(upload.promise);
+    let done = false;
+    void s.draft.flushOrKeep().then(() => (done = true));
+    await pass(0);
+    expect([done, s.kept.length]).toEqual([false, 0]);
+    upload.resolve();
+    await pass(0);
+    expect([done, s.kept.length]).toEqual([true, 1]);
+  });
+
+  it('keeps nothing again, and saves nothing, once dropped, as where its change was discarded', async () => {
+    const s = await left();
+    // The session stops, as its join went, and is being settled as the change is discarded.
+    const settling = Promise.withResolvers<void>();
+    s.live.settling = settling.promise;
+    s.live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(0);
+    expect(s.draft.unfinished()).toBe(true);
+    s.draft.drop();
+    settling.resolve();
+    await pass(5_000);
+    expect([s.draft.unfinished(), s.kept.length, s.saves, s.held()]).toEqual([false, 1, [], 0]);
+  });
+
+  it('leaves the session at once when dropped, without saving', async () => {
+    const s = await left();
+    s.draft.drop();
+    await pass(10);
+    expect([s.live.closed, s.live.left, s.kept.length, s.saves, s.held()]).toEqual([
+      true,
+      false,
+      1,
+      [],
+      0,
+    ]);
+  });
+
+  it('goes on to join again once its join went, as on screen', async () => {
+    const s = await left();
+    s.live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(0);
+    // Kept for the next join, which the queue leaves it to.
+    expect([s.draft.unfinished(), s.held()]).toEqual([true, 1]);
+  });
+});
+
 describe('saving before a lock, in a live session (#1896)', () => {
   /** In a session, with text typed that its save never gets an answer for, until `giveUp`. */
   async function typed(text = 'A, typed') {
