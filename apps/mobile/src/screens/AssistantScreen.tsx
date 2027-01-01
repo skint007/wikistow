@@ -10,6 +10,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { QueryObserver, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AiFailure, AiMessage, AiSession } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import type { ChatMessage, Mention, MentionDraft } from '@wikistow/client/assistant';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
 import {
   memo,
@@ -20,6 +21,7 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentRef,
+  type ReactNode,
 } from 'react';
 import {
   ActivityIndicator,
@@ -30,6 +32,8 @@ import {
   Text,
   TextInput,
   View,
+  type StyleProp,
+  type TextStyle,
 } from 'react-native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
@@ -41,6 +45,9 @@ import {
   diffLines,
   failureText,
   labelText,
+  mentionChoices,
+  mentionLabel,
+  mentionsChanged,
   outputText,
   pieces,
   placeText,
@@ -61,6 +68,7 @@ import { SESSION_WAIT_MS } from '../unlock';
 import { filled, type Words } from '../words';
 import type { PageShown } from './PageActions';
 import { live, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { ChosenMentions, MentionBadge, MentionList } from './AssistantMentions';
 import { Button, Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
 import { Line, SmallButton, Status, useStyles as useParts } from './sharing-parts';
@@ -397,6 +405,14 @@ function Conversation({
       }),
     [navigation],
   );
+  const openMention = useCallback(
+    (mention: Mention) => {
+      const { spaceId } = mention;
+      if (mention.kind === 'page') openPage({ spaceId, pageId: mention.id, title: mention.name });
+      else navigation.push('Tree', { spaceId, folderId: mention.id, title: mention.name });
+    },
+    [navigation, openPage],
+  );
   return (
     <View style={{ flex: 1 }}>
       <About tools={tools} state={state} provider={provider} />
@@ -426,6 +442,7 @@ function Conversation({
           at={provider.generation}
           page={page}
           openPage={openPage}
+          openMention={openMention}
           stale={stale}
         />
       )}
@@ -612,6 +629,7 @@ function Messages({
   at,
   page,
   openPage,
+  openMention,
   stale,
 }: {
   tools: PagesTools;
@@ -623,6 +641,7 @@ function Messages({
   at: number;
   page: PageRef | null;
   openPage: OpenPage;
+  openMention: (mention: Mention) => void;
   stale: Stale;
 }) {
   const parts = useParts();
@@ -670,8 +689,9 @@ function Messages({
             return (
               <UserMessage
                 key={index}
-                words={words}
-                text={sent?.text ?? message.text}
+                tools={tools}
+                message={sent?.message ?? [message.text]}
+                openMention={openMention}
                 included={sent?.context ? includedTitle(sent.context, trustNow, w.untitled) : null}
               />
             );
@@ -747,12 +767,14 @@ function Messages({
 }
 
 function UserMessage({
-  words,
-  text,
+  tools,
+  message,
+  openMention,
   included,
 }: {
-  words: Words;
-  text: string;
+  tools: PagesTools;
+  message: ChatMessage;
+  openMention: (mention: Mention) => void;
   included: string | null;
 }) {
   const parts = useParts();
@@ -761,11 +783,26 @@ function UserMessage({
     <View style={styles.mine}>
       {included !== null && (
         <Text style={parts.small}>
-          {filled(words.assistant.included, { title: shown(included) })}
+          {filled(tools.words.assistant.included, { title: shown(included) })}
         </Text>
       )}
-      <Text style={styles.bubble} selectable>
-        {text}
+      <Text
+        style={[styles.bubble, message.some((part) => typeof part !== 'string') && styles.badged]}
+        selectable
+      >
+        {message.map((part, index) =>
+          typeof part === 'string' ? (
+            part
+          ) : (
+            <MentionBadge
+              key={index}
+              tools={tools}
+              mention={part}
+              open={() => openMention(part)}
+              inText
+            />
+          ),
+        )}
       </Text>
     </View>
   );
@@ -996,6 +1033,58 @@ function TextBox({ children }: { children: string }) {
   );
 }
 
+const EMPTY: MentionDraft = { text: '', at: [] };
+
+/** Each page or folder in `draft` once, for the badges over the box. */
+const chosenOf = (draft: MentionDraft) => [
+  ...new Map(draft.at.map(({ mention }) => [`${mention.kind}:${mention.id}`, mention])).values(),
+];
+
+/** The box's text, with the name of each page or folder chosen in color. */
+function DraftText({ draft, style }: { draft: MentionDraft; style: StyleProp<TextStyle> }) {
+  const pieces: ReactNode[] = [];
+  let from = 0;
+  for (const { start, end } of draft.at) {
+    pieces.push(draft.text.slice(from, start));
+    pieces.push(
+      <Text key={start} style={style}>
+        {draft.text.slice(start, end)}
+      </Text>,
+    );
+    from = end;
+  }
+  return (
+    <>
+      {pieces}
+      {draft.text.slice(from)}
+    </>
+  );
+}
+
+/** What is typed after an `@` in the message box, and what the assistant can read, read as each starts. */
+function useMentions(chat: Chat) {
+  const [typed, setTyped] = useState<Typed>(null);
+  const [listed, setListed] = useState<{ all: readonly Mention[] | null; failed: boolean }>({
+    all: null,
+    failed: false,
+  });
+  const now = useRef<Typed>(null);
+  const offer = (next: Typed) => {
+    const before = now.current;
+    now.current = next;
+    setTyped(next);
+    if (!next || next.from === before?.from) return;
+    setListed(({ all }) => ({ all, failed: false }));
+    chat.mentionable().then(
+      (all) => setListed({ all, failed: false }),
+      // One read before still serves: sending checks each.
+      () => setListed(({ all }) => ({ all, failed: true })),
+    );
+  };
+  return { typed, listed, offer };
+}
+type Typed = { from: number; to: number; query: string } | null;
+
 /**
  * The message box, with the page the chat was opened from offered to
  * include: it goes only with the next message, and only if included.
@@ -1031,7 +1120,40 @@ function Composer({
   const { words, library } = tools;
   const w = words.assistant;
   const lib = library.assistant;
-  const [text, setText] = useState('');
+  const [draft, setDraft] = useState<MentionDraft>(EMPTY);
+  // As it is now: the box may report two changes before it is drawn again.
+  const latest = useRef(draft);
+  const write = (next: MentionDraft) => {
+    latest.current = next;
+    setDraft(next);
+  };
+  const box = useRef<ComponentRef<typeof TextInput>>(null);
+  // Where the cursor goes when the text isn't as the box had it, once that is drawn: put
+  // there before, Android moves it again as it takes the text, and left alone, to the start.
+  const cursorTo = useRef<number | null>(null);
+  useEffect(() => {
+    const at = cursorTo.current;
+    if (at === null) return;
+    const frame = requestAnimationFrame(() => {
+      cursorTo.current = null;
+      box.current?.setSelection(at, at);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [draft]);
+  const mentions = useMentions(chat);
+  const choices =
+    mentions.typed && !disabled
+      ? mentionChoices(lib, words, mentions.typed.query, mentions.listed)
+      : null;
+  const label = (mention: Mention) => mentionLabel(mention, words);
+  const pick = (mention: Mention) => {
+    if (!mentions.typed) return;
+    noteActivity();
+    const chosen = lib.chooseInDraft(latest.current, mentions.typed, mention, label(mention));
+    cursorTo.current = chosen.cursor;
+    write(chosen.draft);
+    mentions.offer(null);
+  };
   // Included for the next message only: chosen at a turn of the conversation, it
   // lapses once any message goes, from this screen or another one over it.
   const turns = useSyncExternalStore(chat.subscribe, () => chat.state().turns.length);
@@ -1046,10 +1168,10 @@ function Composer({
   const running = replying || applying;
   const busy = running || taken;
   const send = async () => {
-    const message = text.trim();
+    const message = lib.trimMessage(lib.messageOfDraft(latest.current));
     // The chat as it is now, not as last drawn: a second press comes before that.
     const now = chat.state();
-    if (!message || disabled || now.sending || now.applying) return;
+    if (message.length === 0 || disabled || now.sending || now.applying) return;
     if (chat.session()?.state().status === 'running') return;
     // Under the provider shown, as it is now: a save may have started since this was drawn.
     // Only a message that goes confirms it, so no other send's word can stand for this one's.
@@ -1059,21 +1181,30 @@ function Composer({
     setStarting(true);
     try {
       const sent = chat.send(message, including ? page : null, host);
-      setText('');
+      write(EMPTY);
+      mentions.offer(null);
       setIncluding(false);
       await sent;
     } catch (caught) {
       // Back in the box, unless something new was typed meanwhile, which stays.
-      setText((now) => (now.trim() === '' ? message : now));
+      if (latest.current.text.trim() === '') {
+        write(lib.draftOf(message, label));
+        // With the page that was to go with it.
+        if (including) setIncluding(true);
+      }
       const refusal = caught instanceof Error ? lib.refusalOf(caught.message) : null;
       setError(
         caught instanceof lib.ChatUnreadable
           ? w.unreadable
-          : refusal
-            ? outputText(w, refusal, '', lib.MAX_PENDING)
-            : caught instanceof Error
-              ? caught.message
-              : w.sendFailed,
+          : caught instanceof lib.ChatMentionsChanged
+            ? mentionsChanged(words, caught.changed)
+            : caught instanceof lib.ChatMentionsUnchecked
+              ? w.mentionUnchecked
+              : refusal
+                ? outputText(w, refusal, '', lib.MAX_PENDING)
+                : caught instanceof Error
+                  ? caught.message
+                  : w.sendFailed,
       );
     } finally {
       setStarting(false);
@@ -1081,7 +1212,8 @@ function Composer({
   };
   return (
     <View style={styles.composer}>
-      {page && (
+      {/* While the list is open it has the room over the keyboard, small phones having little. */}
+      {page && !choices && (
         <Pressable
           testID="assistant-include"
           accessibilityRole="button"
@@ -1117,29 +1249,38 @@ function Composer({
           <Text style={parts.small}>{w.working}</Text>
         </View>
       )}
+      {!choices && <ChosenMentions tools={tools} mentions={chosenOf(draft)} />}
+      {choices && <MentionList tools={tools} choices={choices} onPick={pick} />}
       <View style={styles.sendLine}>
         <TextInput
+          ref={box}
           testID="assistant-message"
           accessibilityLabel={w.message}
           style={[styles.input, changed && styles.shorter]}
-          value={text}
           onChangeText={(typed) => {
             // Typing is someone using the app, for locking when idle.
             noteActivity();
-            setText(typed);
+            // The text just put in it, said back.
+            if (typed === latest.current.text) return;
+            const { draft, cursor } = lib.editDraft(latest.current, typed);
+            cursorTo.current = draft.text === typed ? null : cursor;
+            write(draft);
+            mentions.offer(lib.typedInDraft(draft, cursor));
           }}
           placeholder={w.placeholder}
           placeholderTextColor={colors.muted}
           multiline
           editable={!disabled}
-        />
+        >
+          <DraftText draft={draft} style={styles.named} />
+        </TextInput>
         {running ? (
           <SmallButton testID="assistant-stop" label={w.stop} onPress={() => chat.stop()} />
         ) : (
           <SmallButton
             testID="assistant-send"
             label={w.send}
-            disabled={disabled || busy || text.trim() === ''}
+            disabled={disabled || busy || draft.text.trim() === ''}
             onPress={() => void send()}
           />
         )}
@@ -1174,6 +1315,9 @@ const useStyles = themed((colors) => ({
     color: colors.onPrimary,
     fontSize: 15,
   },
+  // Room for a badge in each line.
+  badged: { lineHeight: 26 },
+  named: { color: colors.primary, fontWeight: '700' },
   chip: {
     fontSize: 12,
     fontWeight: '700',
@@ -1194,6 +1338,8 @@ const useStyles = themed((colors) => ({
   added: { backgroundColor: colors.published, color: colors.onPublished },
   removed: { textDecorationLine: 'line-through', color: colors.problem },
   composer: {
+    // The list in it gives way, so the message box stays above the keyboard.
+    flexShrink: 1,
     gap: space.small,
     padding: space.small,
     borderTopWidth: 1,
@@ -1210,7 +1356,7 @@ const useStyles = themed((colors) => ({
     borderColor: colors.border,
   },
   including: { borderColor: colors.primary },
-  sendLine: { flexDirection: 'row', alignItems: 'flex-end', gap: space.small },
+  sendLine: { flexShrink: 0, flexDirection: 'row', alignItems: 'flex-end', gap: space.small },
   // Beside the line on where messages go now, so Send stays above the keyboard.
   shorter: { maxHeight: 80 },
   input: {

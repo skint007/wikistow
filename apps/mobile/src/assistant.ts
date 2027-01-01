@@ -16,6 +16,7 @@ import type {
 } from '@wikistow/client';
 import type * as assistant from '@wikistow/client/assistant';
 import type { headingId, readComment, streamingMarkdown } from '@wikistow/client/reader';
+import { folderRow, pageRow, shown, type NodeRow, type Unnamed } from './pages';
 import { heldText } from './publishing';
 import { filled, type Words } from './words';
 
@@ -25,6 +26,15 @@ type AssistantWords = Words['assistant'];
 export type AssistantLibrary = {
   AssistantChat: typeof assistant.AssistantChat;
   ChatUnreadable: typeof assistant.ChatUnreadable;
+  ChatMentionsChanged: typeof assistant.ChatMentionsChanged;
+  ChatMentionsUnchecked: typeof assistant.ChatMentionsUnchecked;
+  matchMentions: typeof assistant.matchMentions;
+  trimMessage: typeof assistant.trimMessage;
+  draftOf: typeof assistant.draftOf;
+  messageOfDraft: typeof assistant.messageOfDraft;
+  editDraft: typeof assistant.editDraft;
+  typedInDraft: typeof assistant.typedInDraft;
+  chooseInDraft: typeof assistant.chooseInDraft;
   createAiSession: typeof createAiSession;
   listAppAgents: typeof listAppAgents;
   proposalLabel: typeof assistant.proposalLabel;
@@ -180,6 +190,69 @@ export function heldChange(words: Words, error: unknown): string {
   const name = error instanceof Error ? error.name : '';
   if (name === 'SendsFirst' || name === 'QueueReadFailed') return words.assistant.chatChangeFirst;
   return heldText(words, error) ?? words.pagePublish.generic;
+}
+
+const unnamed = (words: Words): Unnamed => ({
+  space: words.pages.space,
+  folder: words.pages.unreadableFolder,
+  page: words.assistant.untitled,
+});
+
+/** A page or folder referred to with `@` (#1982), by its name and look, as its row in the tree has them. */
+export const mentionRow = (mention: assistant.Mention, words: Words): NodeRow =>
+  mention.kind === 'page'
+    ? pageRow({ ...mention.look, id: mention.id, title: mention.name } as never, unnamed(words))
+    : {
+        ...folderRow({ id: mention.id, metadata: mention.look } as never, unnamed(words)),
+        name: shown(mention.name),
+      };
+
+/** Its whole path for the person: the space, the folders, then its own name. */
+export const mentionPath = (mention: assistant.Mention, words: Words): string[] => [
+  ...[...mention.above, ...mention.path].map(shown),
+  mentionRow(mention, words).name,
+];
+
+/** How a mention is written in the message box, which holds only text. */
+export const mentionLabel = (mention: assistant.Mention, words: Words): string =>
+  `@${mentionRow(mention, words).name}`;
+
+/**
+ * What an `@` with `query` typed after it offers, of `listed`, or why
+ * nothing (`status`); null where it is only text, as once it goes on past
+ * any name. As the web's box has it.
+ */
+export function mentionChoices(
+  library: Pick<AssistantLibrary, 'matchMentions'>,
+  words: Words,
+  query: string,
+  listed: { all: readonly assistant.Mention[] | null; failed: boolean },
+): { options: assistant.Mention[]; status: string | null } | null {
+  const w = words.assistant;
+  if (listed.all === null && !listed.failed) return { options: [], status: w.mentionLoading };
+  const options = listed.all ? library.matchMentions(listed.all, query, w.untitled) : [];
+  if (options.length > 0) return { options, status: null };
+  if (/\s/u.test(query)) return null;
+  const status = !listed.all
+    ? w.mentionFailed
+    : query
+      ? filled(w.mentionNone, { query: shown(query) })
+      : w.mentionEmpty;
+  return { options, status };
+}
+
+/** Why a message with pages or folders in it wasn't sent (`ChatMentionsChanged`), and what to do. */
+export function mentionsChanged(words: Words, changed: readonly assistant.MentionChanged[]) {
+  const w = words.assistant;
+  const named = (name: string) => shown(name.trim() ? name : w.untitled);
+  return [
+    ...changed.map(({ was, now }) =>
+      now === null
+        ? filled(w.mentionGone, { name: named(was.name) })
+        : filled(w.mentionRenamed, { was: named(was.name), now: named(now) }),
+    ),
+    w.mentionNotSent,
+  ].join(' ');
 }
 
 /** What a proposal does, in a few words (`proposalLabel`), in the phone's words. */
