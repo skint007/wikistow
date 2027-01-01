@@ -2176,11 +2176,16 @@ describe('leaving the page offline, in a live session (#1906)', () => {
     return { ...s, live, answer: answer.resolve };
   }
 
-  /** The page is left: its editor goes. */
+  /** The page is left: its editor goes, and what was kept waits in the queue. */
   async function left() {
     const s = await typed();
+    s.ports.joinEntry = async () => ({
+      entry: { version: 40 + s.kept.length } as QueuedPage,
+      publishTry: false,
+    });
     s.draft.showIn({ current: null });
     await s.draft.flushOrKeep();
+    s.draft.goOn();
     return s;
   }
 
@@ -2199,17 +2204,67 @@ describe('leaving the page offline, in a live session (#1906)', () => {
     expect([s.draft.unfinished(), s.withdrawn, s.saves]).toEqual([false, [41], []]);
   });
 
-  it('is over as before where the session saved everything, or the person types on after all', async () => {
-    const saved = session(page('A'));
-    await saved.draft.joinLive();
-    saved.type('A, typed');
-    await saved.draft.flushOrKeep();
-    expect([saved.draft.unfinished(), saved.kept.length]).toEqual([false, 0]);
-    // Something else kept the page on screen.
+  it('is over as before where the session saved everything', async () => {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    s.type('A, typed');
+    await s.draft.flushOrKeep();
+    expect([s.draft.unfinished(), s.kept.length]).toEqual([false, 0]);
+  });
+
+  it('keeps what is typed as the page goes, after the rest was kept', async () => {
     const s = await typed();
     await s.draft.flushOrKeep();
     s.type('A, typed more');
-    expect([s.draft.unfinished(), s.draft.hasUnsaved()]).toEqual([false, true]);
+    expect([s.draft.unfinished(), s.draft.hasUnsaved()]).toEqual([true, true]);
+    s.draft.goOn();
+    await pass(0);
+    expect(s.kept.map((each) => each.payload.markdown)).toEqual(['A, typed', 'A, typed more']);
+    expect([s.draft.unfinished(), s.draft.hasUnsaved()]).toEqual([true, false]);
+  });
+
+  it('keeps it once, as off screen nothing is typed, and a change discarded would come back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const s = await left();
+      // Past the 10 s after which an unsaved document is kept again on screen.
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect([s.kept.length, s.draft.unfinished()]).toEqual([1, true]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says whether what it kept still waits as it kept it', async () => {
+    const s = await left();
+    const entry = (version: number) => ({ version }) as QueuedPage;
+    let read: () => QueuedPage | null = () => entry(41);
+    s.ports.joinEntry = async () => ({ entry: read(), publishTry: false });
+    expect(await s.draft.asKept()).toBe(true);
+    // Saved into, as by another window, and discarded.
+    read = () => entry(42);
+    expect(await s.draft.asKept()).toBe(false);
+    read = () => null;
+    expect(await s.draft.asKept()).toBe(false);
+    // Unread, it is never taken for discarded.
+    read = () => {
+      throw new Error('unread');
+    };
+    await expect(s.draft.asKept()).rejects.toThrow('unread');
+  });
+
+  it('shows the document’s own parts in an editor that read its text whole', async () => {
+    const s = await left();
+    const text = '---\nstatus: open\n---\nA, typed';
+    s.live.change({ texts: { body: text } });
+    // As the page editor splits it: the block in Properties, and the session's body in the editor.
+    const again = new FakeSurface(text);
+    again.frontmatter = '---\nstatus: open\n---\n';
+    s.draft.showIn({ current: again });
+    s.draft.open();
+    expect(again.parts()).toEqual({ frontmatter: null, body: text });
+    await s.draft.flushOrKeep();
+    expect(s.live.currentPayload().markdown).toBe(text);
   });
 
   it('waits for the session where the device can’t keep it', async () => {
@@ -2249,6 +2304,8 @@ describe('leaving the page offline, in a live session (#1906)', () => {
     expect(s.draft.unfinished()).toBe(true);
     s.draft.drop();
     settling.resolve();
+    // The save leaving had asked for is answered now too, and asks again outside the session.
+    s.answer();
     await pass(5_000);
     expect([s.draft.unfinished(), s.kept.length, s.saves, s.held()]).toEqual([false, 1, [], 0]);
   });

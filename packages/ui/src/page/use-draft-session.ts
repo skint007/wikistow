@@ -20,6 +20,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore
 import { contentChanged } from '../data/content-changed';
 import {
   onQueueChanged,
+  onQueueSaved,
   onSent,
   pageWriter,
   queueChoices,
@@ -251,7 +252,12 @@ function follow(opened: Opened, pageId: PageId) {
 function goOnLeft(opened: Opened, pageId: PageId) {
   const { ctx, session } = opened;
   leaveDraft(pageId, opened, {
-    onQueueChanged: (listener) => onQueueChanged((id) => id === pageId && listener()),
+    onQueueChanged(listener) {
+      const stops = [onQueueChanged((id) => id === pageId && listener()), onQueueSaved(listener)];
+      return () => {
+        for (const stop of stops) stop();
+      };
+    },
     async asKept() {
       // One that can't be read for now is looked at again as the queue next changes.
       const entries = await queueOf(ctx)
@@ -262,7 +268,8 @@ function goOnLeft(opened: Opened, pageId: PageId) {
     },
     onLock: (listener) =>
       vaultStore.subscribe(() => {
-        if (vaultStore.get().status !== 'unlocked') listener();
+        const vault = vaultStore.get();
+        if (vault.status !== 'unlocked' || vault.ctx !== ctx) listener();
       }),
   });
 }

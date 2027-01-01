@@ -21,10 +21,11 @@ function left() {
     listeners.add(listener);
     return () => void listeners.delete(listener);
   };
-  const state = { unfinished: true, asKept: true };
+  const state = { unfinished: true, asKept: true, away: false };
   const opened = {
     session: {
       unfinished: () => state.unfinished,
+      goOn: () => void (state.away = true),
       subscribe: on(heard.session),
       close: () => void ended.push('closed'),
       drop: () => void ended.push('dropped'),
@@ -50,7 +51,7 @@ it('goes on until what was typed is saved, then leaves as any page does', async 
   const s = left();
   await s.tell('session');
   await s.tell('queue');
-  expect([leftDraft(s.page) === s.opened, s.ended]).toEqual([true, []]);
+  expect([leftDraft(s.page) === s.opened, s.state.away, s.ended]).toEqual([true, true, []]);
   s.state.unfinished = false;
   await s.tell('session');
   expect([leftDraft(s.page), s.ended, s.listening()]).toEqual([null, ['unheard', 'closed'], 0]);
@@ -83,6 +84,22 @@ it.each(['lock', 'queue'] as const)(
     expect([leftDraft(s.page), s.ended, s.listening()]).toEqual([null, ['unheard', 'dropped'], 0]);
   },
 );
+
+it('drops one the page was left with before and never showed again', () => {
+  const s = left();
+  const quiet = () => () => undefined;
+  const next = {
+    session: { ...s.opened.session, subscribe: quiet, drop: () => {} },
+    stop: () => {},
+  };
+  leaveDraft(s.page, next, { onQueueChanged: quiet, onLock: quiet, asKept: async () => true });
+  expect([leftDraft(s.page) === next, s.ended, s.listening()]).toEqual([
+    true,
+    ['unheard', 'dropped'],
+    0,
+  ]);
+  showLeft(s.page, next);
+});
 
 it('goes on with the page opened again, ended by nothing heard before', async () => {
   const s = left();

@@ -495,7 +495,9 @@ export class DraftSession {
         const trimming = this.#trim();
         if (trimming) await trimming;
         // Stopped meanwhile, as for Merge… once a session left settled: nothing goes.
-        if (this.#autosave.isStopped() || this.#dropped) return false;
+        if (this.#autosave.isStopped()) return false;
+        // Over, its text the queue's or discarded: nothing goes, nor stays for a flush to try again.
+        if (this.#dropped) return;
         // Built only now, it takes what was typed while it waited (#661).
         this.#autosave.takeWaiting();
         return this.#save(build());
@@ -998,8 +1000,10 @@ export class DraftSession {
     }
   }
 
-  // The page is left with its typing kept on this device, and nothing typed since (`flushOrKeep`).
+  // Leaving the page last kept its typing on this device rather than saving it (`flushOrKeep`).
   #leftKept = false;
+  // The page is off screen, this session going on (`goOn`).
+  #away = false;
 
   /**
    * Save everything outstanding (`flush`), as before leaving the page. In a
@@ -1009,6 +1013,7 @@ export class DraftSession {
    * waits for that end, as before.
    */
   async flushOrKeep(): Promise<void> {
+    this.#leftKept = false;
     await Promise.all(this.#uploads);
     const saved = this.flushSaves();
     if (this.#participant && (await this.#offlineBefore(saved))) {
@@ -1037,19 +1042,29 @@ export class DraftSession {
     );
   }
 
-  /** The page is on screen again, in the editor at `surface`. */
+  /** The page is on screen, in the editor at `surface`, maybe again (`goOn`). */
   showIn(surface: { readonly current: EditorSurfaceHandle | null }) {
     this.#surface = surface;
-    this.#leftKept = false;
+    this.#away = false;
   }
 
-  /** Whether what this session kept on this device waits there as it was kept: true with nothing kept. */
+  /** The page is off screen, and this session goes on, as it is `unfinished`. */
+  goOn() {
+    this.#away = true;
+    // Typed since it was kept, as the page was going.
+    if (this.hasUnsaved()) void this.keepOnDevice();
+  }
+
+  /**
+   * Whether what this session kept on this device waits there as it was
+   * kept: true with nothing kept. Throws where that can't be read for now.
+   */
   async asKept(): Promise<boolean> {
     // One being kept now has its version once it is.
     while (this.#keeping) await this.#keeping.catch(() => false);
     const kept = this.#kept;
     if (!kept) return true;
-    const entry = await this.#ports.entryNow?.();
+    const entry = (await this.#ports.joinEntry?.())?.entry;
     return this.#kept !== kept || entry?.version === kept.version;
   }
 
@@ -1902,6 +1917,9 @@ export class DraftSession {
   open() {
     this.#live = true;
     this.#dropped = false;
+    // Shown again in its live session, the editor read the text whole: body
+    // text that reads like frontmatter is the body's, as the document has it.
+    if (this.#participant) this.#fromDocument(true);
     void this.#trim();
     void this.joinLive();
   }
@@ -2637,8 +2655,6 @@ export class DraftSession {
       participant.onChange((local) => {
         this.#keptFresh = false;
         this.#changes++;
-        // Typed on, as where the page stayed after all: not what putting kept typing back changes.
-        if (local && this.#surface.current) this.#leftKept = false;
         // The status now may not count this change yet, as a deletion's:
         // only one worked out after it can say it's saved.
         if (local) this.#typedLive = participant.status();
@@ -2906,7 +2922,8 @@ export class DraftSession {
       this.#keepTimer = setTimeout(() => {
         this.#keepTimer = null;
         const now = this.#participant;
-        if (!now || now.status().saved) return;
+        // Off screen, nothing is typed: what was kept stands, or was discarded since.
+        if (!now || now.status().saved || this.#away) return;
         this.#pull();
         void this.#keepNow(now).then(() => this.#liveStatus());
       }, 10_000);
@@ -3320,6 +3337,8 @@ export class DraftSession {
     if (!this.#claimed && this.#ports.live?.claim) {
       this.#claimed = (await this.#ports.live.claim().catch(() => null)) ?? null;
     }
+    // Off screen, it may have been discarded since it was kept.
+    if (this.#away && !(await this.asKept().catch(() => true))) return false;
     if (!(await this.#keepNow(participant))) return false;
     this.#rejoinKept = true;
     const checked = participant.checkedDraft;

@@ -9,7 +9,7 @@ import type { DraftSession } from './draft-session';
 
 /** A draft session with what its view holds beside it, as the page is left and opened again. */
 export type OpenedDraft = {
-  session: Pick<DraftSession, 'unfinished' | 'subscribe' | 'close' | 'drop'>;
+  session: Pick<DraftSession, 'unfinished' | 'subscribe' | 'goOn' | 'close' | 'drop'>;
   /** Stop telling the session what the queue says of its page. */
   stop: () => void;
 };
@@ -20,7 +20,7 @@ type Ends = {
   onQueueChanged(listener: () => void): () => void;
   /** Whether what the session kept still waits as it kept it, with nothing of the page's beside it. */
   asKept(): Promise<boolean>;
-  /** Hear of the vault locking. */
+  /** Hear of the vault locking, or opening as another session, as replacing the keys opens one. */
   onLock(listener: () => void): () => void;
 };
 
@@ -31,7 +31,7 @@ type Ends = {
  */
 export const LEFT_MS = 120_000;
 
-const left = new Map<PageId, { opened: OpenedDraft; release: () => void }>();
+const left = new Map<PageId, { opened: OpenedDraft; release: () => void; drop: () => void }>();
 
 /** The session `pageId`'s view was left with, while it goes on. */
 export const leftDraft = (pageId: PageId): OpenedDraft | null => left.get(pageId)?.opened ?? null;
@@ -54,6 +54,8 @@ export function showLeft(pageId: PageId, opened: OpenedDraft) {
  */
 export function leaveDraft(pageId: PageId, opened: OpenedDraft, ends: Ends) {
   const { session } = opened;
+  // One left before, which the page didn't show again, is over.
+  left.get(pageId)?.drop();
   const end = ({ saving }: { saving: boolean }) => {
     if (left.get(pageId)?.opened !== opened) return;
     showLeft(pageId, opened);
@@ -80,6 +82,8 @@ export function leaveDraft(pageId: PageId, opened: OpenedDraft, ends: Ends) {
     release: () => {
       for (const stop of stops) stop();
     },
+    drop: () => end({ saving: false }),
   });
+  session.goOn();
   look();
 }
