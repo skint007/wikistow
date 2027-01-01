@@ -24,7 +24,7 @@ import { connection, useConnection } from './connection';
 import { contentChanged } from './content-changed';
 import { keepChanged, pageOpened } from './keeper';
 import {
-  followLoad,
+  invalidateFollowing,
   invalidateAfresh,
   pageQuery,
   queued,
@@ -228,27 +228,6 @@ export function persist() {
   void navigator.storage?.persist?.().catch(() => {});
 }
 
-/**
- * Load the tree again for a change queued. A load of a tree on screen, shown
- * already, starts over, reading the queue afresh. Any other load running, a
- * first one (#1592) or one of a tree off screen (#1657), goes on, as
- * cancelling it (`invalidateAfresh`) would fail whoever awaits it, as a copy
- * does (`fetchQuery`). It may have read the queue before the change, and its
- * answer clears the mark that the tree is out of date. So once it ends, the
- * tree is marked again: on screen by then, it loads again, once for all the
- * changes heard meanwhile, else as it is next shown (`followLoad`).
- */
-async function treeQueued(
-  queryClient: QueryClient,
-  queryKey: ReturnType<typeof treeQuery>['queryKey'],
-) {
-  const tree = queryClient.getQueryCache().find({ queryKey, exact: true });
-  const startsOver = tree?.state.data !== undefined && tree.isActive();
-  const running = startsOver ? undefined : tree?.promise;
-  void queryClient.invalidateQueries({ queryKey });
-  if (running) await followLoad(queryClient, queryKey, running);
-}
-
 /** What the app does as it hears of `event` in the queue, from this tab or another. */
 export function followQueue(queryClient: QueryClient, ctx: ClientContext, event: Told) {
   // Even during its first load, which may have listed the queue before this.
@@ -260,7 +239,7 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   if (event.kind === 'ticked') return ctx.keptContent?.queue.ticksSent.add(event);
   if (event.kind === 'changed') {
     for (const listener of pageChanges) listener(event.id);
-    void treeQueued(queryClient, treeQuery(ctx, event.spaceId).queryKey);
+    void invalidateFollowing(queryClient, treeQuery(ctx, event.spaceId).queryKey);
     void queryClient.invalidateQueries({
       queryKey: pageQuery(ctx, PageId.parse(event.id)).queryKey,
     });

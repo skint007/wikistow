@@ -1,5 +1,5 @@
 import { SpaceId, type ClientContext } from '@wikistow/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
@@ -13,6 +13,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const heard = vi.hoisted(() => ({
   onChange: null as null | ((spaceIds: string[]) => void),
+  onMissed: null as null | (() => void),
   fetch: null as null | ((url: string, init: RequestInit) => Promise<Response>),
 }));
 
@@ -20,9 +21,11 @@ vi.mock('@wikistow/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@wikistow/client')>()),
   watchTreeChanges: (options: {
     onChange: (spaceIds: string[]) => void;
+    onMissed: () => void;
     fetch: (url: string, init: RequestInit) => Promise<Response>;
   }) => {
     heard.onChange = options.onChange;
+    heard.onMissed = options.onMissed;
     heard.fetch = options.fetch;
     return new Promise(() => {});
   },
@@ -47,6 +50,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   heard.onChange = null;
+  heard.onMissed = null;
+  connection.heard();
   heard.fetch = null;
 });
 
@@ -174,3 +179,47 @@ it('marks the trees nothing shows out of date once it is back online, as they ar
   expect(read).toHaveBeenCalledTimes(1);
   expect(queryClient.isFetching({ queryKey })).toBe(0);
 });
+
+// What changed while the stream was down, a load still running may have read
+// before: its end clears the mark that the tree is out of date (#1742).
+for (const missed of ['the stream opens again', 'the app goes offline'] as const) {
+  for (const shown of [true, false]) {
+    it(`loads a tree again after its first load, running as ${missed}, ${shown ? 'on' : 'off'} screen`, async () => {
+      const queryClient = new QueryClient();
+      const ctx = {} as ClientContext;
+      const { queryKey } = treeQuery(ctx, SpaceId.parse('work'));
+      const answers = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+      let loads = 0;
+      const tree = new QueryObserver(queryClient, {
+        queryKey: queryKey as readonly unknown[],
+        queryFn: () => answers[loads++]!.promise,
+        retry: false,
+        staleTime: Infinity,
+      });
+      await listening(ctx, queryClient);
+      await expect.poll(() => heard.onMissed).not.toBeNull();
+      let stop = tree.subscribe(() => {});
+      if (!shown) stop();
+      // More than once, as on a poor connection: still one load more, not one for each.
+      act(() => {
+        if (missed === 'the app goes offline') connection.lost();
+        else for (let times = 0; times < 3; times++) heard.onMissed!();
+      });
+      expect(loads).toBe(1);
+      await act(async () => answers[0]!.resolve(['before the change']));
+      if (!shown) {
+        // Nothing shows it: only out of date, until something does.
+        await expect.poll(() => queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+        expect(loads).toBe(1);
+        stop = tree.subscribe(() => {});
+      }
+      await expect.poll(() => loads).toBe(2);
+      await act(async () => answers[1]!.resolve(['changed']));
+      await expect.poll(() => tree.getCurrentResult().data).toEqual(['changed']);
+      expect(queryClient.isFetching({ queryKey })).toBe(0);
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+      expect(loads).toBe(2);
+      stop();
+    });
+  }
+}
