@@ -1751,15 +1751,21 @@ export class OfflineQueue {
     });
   }
 
-  // Keep `region` again as the one `entry`'s page was made in, where a try
-  // of it sealed in another, refused since, left none known (`#sealedIn`).
-  async #keepAgain(entry: QueuedPage, region: Region) {
+  // Stop `entry`, a page its try `attempt` made that is in the trash. That
+  // try stays recorded: once what the page was made in is restored, it is
+  // found made, and what was typed since goes on top of it. `madeIn`, the
+  // region kept for that try, is kept again after, as one sealed elsewhere
+  // since left none known (`#sealedIn`). Best effort, and only once it has
+  // stopped: left as none known, its files wait for the person.
+  async #stopTrashed(entry: QueuedPage, attempt: RevisionId, madeIn: Region | null) {
+    await this.#stop(entry, { kind: 'gone' }, { attempt, keep: true });
+    if (!madeIn) return;
     await this.#sendTurn(async () => {
       const current = await this.#page(entry.id);
       if (current?.at !== entry.at || !current.newPage) return;
       const kept = await this.#keptMadeIn(current);
-      if (kept !== 'damaged' && kept?.region === null) await this.#keepMadeIn(current, region);
-    });
+      if (kept !== 'damaged' && kept?.region === null) await this.#keepMadeIn(current, madeIn);
+    }).catch(() => {});
   }
 
   #inDoubtName = (pageId: PageId) => inDoubtNameOf(this.#sealer, pageId);
@@ -4737,15 +4743,13 @@ export class OfflineQueue {
           await make(entry.newPage.parentId);
         } catch (error) {
           if (!isNotFound(error)) throw error;
-          const kept = await this.#keptMadeIn(entry);
+          // Read before a try elsewhere, for the one before it; none if it can't be for now.
+          const kept = await this.#keptMadeIn(entry).catch(() => null);
           const made = await this.#makeWhereMoved(ctx, entry, earlier, make);
           if (made === 'behind') return 'behind';
-          // Its try stays recorded: once what it was made in is restored, it
-          // is found made, and what was typed since goes on top of it.
           if (made === 'trashed') {
-            // Made by the earlier try, then, in the region kept before this one.
-            if (kept !== 'damaged' && kept?.region) await this.#keepAgain(entry, kept.region);
-            return this.#stop(entry, { kind: 'gone' }, { attempt: attempt.revisionId, keep: true });
+            const region = kept === 'damaged' ? null : (kept?.region ?? null);
+            return this.#stopTrashed(entry, attempt.revisionId, region);
           }
           if (made === 'moved again') return;
           if (made === null) throw error;
