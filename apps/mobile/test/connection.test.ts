@@ -190,7 +190,7 @@ describe('giving up the server as the app is left', () => {
     const { connection, sent, ended, ask } = held();
     ask('save');
     ask('read');
-    connection.giveUp({ overdue: false });
+    connection.giveUp();
     await turn();
     expect(ended).toEqual(['save TimeoutError', 'read TimeoutError']);
     expect(sent.every((signal) => signal.aborted)).toBe(true);
@@ -199,30 +199,8 @@ describe('giving up the server as the app is left', () => {
 
   it('is offline though nothing waits now, so what is saved next asks no server', () => {
     const { connection } = held();
-    connection.giveUp({ overdue: false });
+    connection.giveUp();
     expect(connection.get().online).toBe(false);
-  });
-
-  it('ends with `overdue` only what is past its deadline, and stays online for none', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: 0 });
-    try {
-      const { connection, ended, ask } = held();
-      ask('early');
-      vi.setSystemTime(10_000);
-      ask('late');
-      vi.setSystemTime(29_999);
-      connection.giveUp({ overdue: true });
-      await turn();
-      expect(ended).toEqual([]);
-      expect(connection.get().online).toBe(true);
-      vi.setSystemTime(30_000);
-      connection.giveUp({ overdue: true });
-      await turn();
-      expect(ended).toEqual(['early TimeoutError']);
-      expect(connection.get().online).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('leaves alone an answer read to its end, and one between two parts', async () => {
@@ -239,12 +217,12 @@ describe('giving up the server as the app is left', () => {
     more('a');
     await reader.read();
     // Nothing asked for: it waits for nothing.
-    connection.giveUp({ overdue: false });
+    connection.giveUp();
     more('b');
     expect(new TextDecoder().decode((await reader.read()).value)).toBe('b');
     more(null);
     expect((await reader.read()).done).toBe(true);
-    connection.giveUp({ overdue: false });
+    connection.giveUp();
     expect((await reader.read()).done).toBe(true);
   });
 });

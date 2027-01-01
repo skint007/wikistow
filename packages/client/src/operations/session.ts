@@ -159,12 +159,19 @@ export class MemoryAgentPins implements AgentPins {
  * point (`unseenRestore`); the app tells the person itself. Without `kept`
  * each session starts with none. With `content`, the session reads and
  * keeps pages there (`keptContent`), and keeps the installation ID for
- * opening offline (`openKeptSession`).
+ * opening offline (`openKeptSession`). `beforeSealing` runs once the server
+ * has answered all it is asked, before what `content` keeps under an earlier
+ * key is sealed again: a device that still opened with that key offline
+ * stops there (#1924).
  */
 export async function openSession(
   api: ApiClient,
   vault: UnlockedVault,
-  { kept: file, content }: { kept?: KeptFile; content?: KeptStore } = {},
+  {
+    kept: file,
+    content,
+    beforeSealing,
+  }: { kept?: KeptFile; content?: KeptStore; beforeSealing?: () => Promise<void> } = {},
 ): Promise<ClientContext> {
   const { installationId, restore, now } = await api.call(systemRoutes.installation);
   // The vault's retired keys open what was sealed to them (section 4.6).
@@ -178,7 +185,14 @@ export async function openSession(
       ...(content && { store: content }),
     }));
   try {
-    return await sessionFrom(api, vault, { installationId, restore, now, kept, content });
+    return await sessionFrom(api, vault, {
+      installationId,
+      restore,
+      now,
+      kept,
+      content,
+      beforeSealing,
+    });
   } catch (error) {
     // A session that never started leaves no marks listening.
     kept?.close();
@@ -195,6 +209,7 @@ async function sessionFrom(
     now,
     kept,
     content,
+    beforeSealing,
   }: {
     installationId: InstallationId;
     restore: Parameters<typeof unseenRestore>[0];
@@ -202,6 +217,7 @@ async function sessionFrom(
     now: string | undefined;
     kept: KeptMarks | undefined;
     content: KeptStore | undefined;
+    beforeSealing: (() => Promise<void>) | undefined;
   },
 ): Promise<ClientContext> {
   const unseen = kept && unseenRestore(restore, kept.restoredAt);
@@ -213,6 +229,7 @@ async function sessionFrom(
   kept?.keepContacts(book);
   trust.load(book.payloads);
   const who = { identity: vault.identity, installationId };
+  await beforeSealing?.();
   // What this device kept under an earlier key is sealed again under this
   // one first (section 4.6). If that fails, the session keeps nothing there,
   // so it stays for the next one, and nothing goes ahead of the changes

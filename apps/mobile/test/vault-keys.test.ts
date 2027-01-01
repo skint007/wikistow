@@ -6,11 +6,13 @@ import {
   AWAY_WAIT_MS,
   KeyChanges,
   LockedMeanwhile,
+  movedNotice,
   NO_AUTO_LOCK,
   OpenKeyChanges,
   passphraseFailure,
   readAutoLock,
   sendPassphraseChange,
+  UnansweredChange,
   writeAutoLock,
 } from '../src/vault-keys.ts';
 import type { SecretText } from '../src/session.ts';
@@ -585,6 +587,38 @@ describe('a key change and the locks', () => {
     expect(await changes.send(async (writing) => (writing(), 'x'))).toBe('x');
     open.use(null);
     expect(open.busy()).toBe(false);
+  });
+});
+
+describe('what the locked screen says once the vault an offline unlock opened has moved', () => {
+  it('blames another device only where this phone sent no change itself (#1936)', () => {
+    expect(movedNotice('same', false)).toBe('changedElsewhere');
+    expect(movedNotice(null, false)).toBe('changedElsewhere');
+    // A passphrase change it had no answer to, and keys it replaced itself.
+    expect(movedNotice('same', true)).toBe('lockedChanged');
+    expect(movedNotice(null, true)).toBe('lockedChanged');
+    expect(movedNotice('replacedHere', false)).toBe('lockedReplaced');
+    expect(movedNotice('replacedHere', true)).toBe('lockedReplaced');
+  });
+
+  it('blames no other device however often it moves, until the vault opens online (#1936)', () => {
+    const change = new UnansweredChange();
+    expect(change.moved()).toBe(false);
+    change.locked(true);
+    expect(change.unknown).toBe(true);
+    // Back online after an offline unlock: it is known to have moved.
+    expect(movedNotice('same', change.moved())).toBe('lockedChanged');
+    expect(change.unknown).toBe(false);
+    // The connection drops, and the passphrase from before opens the vault kept once more.
+    change.locked(false);
+    expect(movedNotice('same', change.moved())).toBe('lockedChanged');
+    change.settled();
+    expect(movedNotice('same', change.moved())).toBe('changedElsewhere');
+  });
+
+  it('warns of keys put in place of its own, whatever this phone sent', () => {
+    expect(movedNotice('substituted', false)).toBe('keysRollback');
+    expect(movedNotice('substituted', true)).toBe('keysRollback');
   });
 });
 
