@@ -1829,6 +1829,33 @@ describe('the page editor', () => {
         },
       );
 
+      it.each([
+        ['added after it', 0],
+        ['added over it', 3],
+      ])(
+        'goes in a paragraph of its own, the next starting with all its text, %s (#1829)',
+        async (_how, selected) => {
+          const added = await addingAfter(
+            'App',
+            'Start\n\nApp\n\nApp store\n',
+            'split',
+            null,
+            selected,
+          );
+          expect(await editing(added, without(1))).toBe(`Start\n\n${LINK}\n\nApp store\n`);
+        },
+      );
+
+      it('stays by its own text, the block before it, which starts with that, deleted (#1829)', async () => {
+        const added = await addingAfter('May\n\nNotes', 'Notes for May\n\nNotes\n\nEnd\n', 'split');
+        expect(await editing(added, without(0))).toBe(`Notes${LINK}\n\nEnd\n`);
+      });
+
+      it('stays by the first of two lines alike that end the page, the second deleted (#1829)', async () => {
+        const added = await addingAfter('App', 'App\n\nApp', 'split');
+        expect(await editing(added, without(1))).toBe(`App${LINK}`);
+      });
+
       it('goes in a paragraph of its own before all it was added over, made bold (#1829)', async () => {
         const was = 'One here\n\nTwo here';
         const added = await addingAfter(was, `${was}\n`, 'split', null, was.length);

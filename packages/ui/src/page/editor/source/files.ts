@@ -36,13 +36,13 @@ function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number 
   // Text only taken out may be told as from one line's middle to the next's,
   // where those start alike, or as several pieces: so by what both texts are.
   let within = false;
-  changes.iterChangedRanges((from, to) => (within ||= from < end && to > start));
+  changes.iterChangedRanges((from, to) => (within ||= from <= end && to > start));
   // Not where all of it is elsewhere, as in a line that reads the same.
   const text = within ? was.toString() : '';
   const [out, more] = within ? textEdits(text, now.toString()) : [];
   if (out && !more && out.insert === '') {
-    const { from, to } = wholeLines(text, out);
-    if (from <= start && to >= end) return from;
+    const lines = wholeLines(text, out);
+    if (lines) return lines.from <= start && lines.to >= end ? lines.from : null;
   }
   let place: number | null = null;
   changes.iterChangedRanges((from, to, nowFrom, nowTo) => {
@@ -65,12 +65,15 @@ function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number 
   return place;
 }
 
-/** What's taken out of `text` from `from` to `to`, as the whole lines nearest to it that leave the same, if any do. */
+/** What's taken out of `text` from `from` to `to`, as the whole lines nearest to it that leave the same; null if none do. */
 function wholeLines(text: string, { from, to }: { from: number; to: number }) {
+  const breaks = (at: number) => at === text.length || text[at] === '\n';
+  // From one line's end to another's.
+  if (text[from] === '\n' && breaks(to)) return { from, to };
   for (let [start, end] = [from, to]; ; [start, end] = [start - 1, end - 1]) {
     const starts = start === 0 || text[start - 1] === '\n';
     if (starts && (end === text.length || text[end - 1] === '\n')) return { from: start, to: end };
-    if (start === 0 || text[start - 1] !== text[end - 1]) return { from, to };
+    if (start === 0 || text[start - 1] !== text[end - 1]) return null;
   }
 }
 
