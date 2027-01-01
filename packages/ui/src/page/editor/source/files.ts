@@ -34,11 +34,18 @@ type Spot = {
 function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number | null {
   const { from: start, to: end } = was.lineAt(spot.from);
   // Text only taken out may be told as from one line's middle to the next's,
-  // where those start alike, or as several pieces: so by what both texts are.
+  // where those start alike, or as several pieces: so by what both texts are,
+  // unless it's told as whole lines, which may be one of two alike.
+  const text = was.toString();
   let within = false;
-  changes.iterChangedRanges((from, to) => (within ||= from <= end && to > start));
+  let told: number | null = null;
+  changes.iterChangedRanges((from, to, nowFrom, nowTo) => {
+    within ||= from <= end && to > start;
+    const covers = from <= start && to >= end && (spot.from === spot.to || to > spot.from);
+    if (covers && nowFrom === nowTo && areLines(text, from, to)) told ??= nowFrom;
+  });
+  if (told !== null) return told;
   // Not where all of it is elsewhere, as in a line that reads the same.
-  const text = within ? was.toString() : '';
   const [out, more] = within ? textEdits(text, now.toString()) : [];
   if (out && !more && out.insert === '') {
     const lines = wholeLines(text, out);
@@ -65,16 +72,19 @@ function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number 
   return place;
 }
 
+/** Whether `text` has whole lines from `from` to `to`, with the break after them or the one before. */
+const areLines = (text: string, from: number, to: number) =>
+  ((from === 0 || text[from - 1] === '\n') && (to === text.length || text[to - 1] === '\n')) ||
+  (text[from] === '\n' && (to === text.length || text[to] === '\n'));
+
 /** What's taken out of `text` from `from` to `to`, as the whole lines nearest to it that leave the same; null if none do. */
 function wholeLines(text: string, { from, to }: { from: number; to: number }) {
-  const breaks = (at: number) => at === text.length || text[at] === '\n';
-  // From one line's end to another's.
-  if (text[from] === '\n' && breaks(to)) return { from, to };
-  for (let [start, end] = [from, to]; ; [start, end] = [start - 1, end - 1]) {
-    const starts = start === 0 || text[start - 1] === '\n';
-    if (starts && (end === text.length || text[end - 1] === '\n')) return { from: start, to: end };
+  let [start, end] = [from, to];
+  while (!areLines(text, start, end)) {
     if (start === 0 || text[start - 1] !== text[end - 1]) return null;
+    [start, end] = [start - 1, end - 1];
   }
+  return { from: start, to: end };
 }
 
 function mapSpot(spot: Spot, changes: ChangeDesc) {
