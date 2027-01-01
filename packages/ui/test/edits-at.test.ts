@@ -56,16 +56,6 @@ describe('edits made in the visual side', () => {
     expect(editsAt(old, next, () => [end])).toEqual(editsAt(old, next));
   });
 
-  it.each([
-    ['text that starts alike', 'Start\n\nMiddle\n\nMore\n', 'Start\n\nMore\n', 7, 15],
-    ['an item that does', '- one\n- two\n- three\n', '- one\n- three\n', 6, 12],
-    ['the first lines', '- one\n- two\n', '- two\n', 0, 6],
-    // No whole lines: from the end of one.
-    ['nothing, its last line with no break', 'Start\n\nEnd', 'Start', 5, 10],
-  ])('take whole lines out as those, before %s (#1829)', (_what, old, next, from, to) => {
-    expect(editsAt(old, next)).toEqual([{ from, to, insert: '' }]);
-  });
-
   describe('in a table', () => {
     const table = '| A | B |\n| - | - |\n| x \\| y | z |\n';
 

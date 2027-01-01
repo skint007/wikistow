@@ -1800,6 +1800,13 @@ describe('the page editor', () => {
         expect(await editing(added, without(1))).toBe(`Start\n\n${LINK}\n\n## End\n`);
       });
 
+      it('goes in a paragraph of its own, added over blocks of which the first was deleted (#1829)', async () => {
+        const over = 'Middle\n\n# More';
+        const page = `Start\n\n${over}\n\nEnd\n`;
+        const added = await addingAfter(over, page, 'split', null, over.length);
+        expect(await editing(added, without(1))).toBe(`Start\n\n${LINK}\n\n# More\n\nEnd\n`);
+      });
+
       it('goes after its list, its item deleted (#1829)', async () => {
         const page = '- one\n- two\n- three\n\nEnd\n';
         const added = await addingAfter('two', page, 'split');
@@ -2128,25 +2135,42 @@ describe('in a live session', () => {
   });
 
   it.each([
-    ['in the visual side', null],
-    ['by someone else', 'sam'],
+    ['in the visual side', 'Middle', '# End', []],
+    ['in the visual side, the next starting alike', '## the', '## things', []],
+    ['by someone else', 'Middle', '# End', [[7, 8]]],
+    // As their visual editor writes it, by characters.
+    ['by someone else, the next starting alike', '## the', '## things', [[12, 8]]],
+    [
+      'by someone else, the next much alike',
+      'of End here',
+      'next here',
+      [
+        [16, 6],
+        [12, 3],
+        [7, 4],
+      ],
+    ],
   ])(
     'in split, puts a file in a paragraph of its own, its own deleted %s (#1829)',
-    async (_who, by) => {
-      const page = 'Start\n\nMiddle\n\n# End\n';
+    async (_who, own, next, pieces) => {
+      const page = `Start\n\n${own}\n\n${next}\n`;
       const { text, live, theirs } = liveBody(page);
-      const { m, place } = await addingAfter('Middle', page, 'split', live);
+      const { m, place } = await addingAfter(own, page, 'split', live);
       const editor = visual(m);
       if (!editor) throw new Error('No visual editor');
       act(() => {
-        if (by) return theirs(by, (body) => body.delete('Start\n\n'.length, 'Middle\n\n'.length));
+        if (pieces.length > 0)
+          return theirs('sam', (body) => {
+            for (const [at = 0, length = 0] of pieces) body.delete(at, length);
+          });
         editor.focus();
         const { state, dispatch } = viewOf(editor);
-        dispatch(state.tr.delete(7, 15));
+        const from = state.doc.child(0).nodeSize;
+        dispatch(state.tr.delete(from, from + state.doc.child(1).nodeSize));
       });
-      await expect.poll(() => text.toJSON()).toBe('Start\n\n# End\n');
+      await expect.poll(() => text.toJSON()).toBe(`Start\n\n${next}\n`);
       act(() => expect(place(LINK)).toBe(true));
-      await expect.poll(() => text.toJSON()).toBe(`Start\n\n${LINK}\n\n# End\n`);
+      await expect.poll(() => text.toJSON()).toBe(`Start\n\n${LINK}\n\n${next}\n`);
       await expect.poll(() => editor.textContent).toContain('photo.png');
     },
   );

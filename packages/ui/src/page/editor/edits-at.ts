@@ -9,8 +9,6 @@ import type { EditEnds } from './surface';
  * - where a run put in or taken out of a line could have been at several
  *   places, as `approved ` before `app`, or `roved app` after it, at the one
  *   `ends`, asked only then, says they made it;
- * - whole lines taken out as those, not from one's middle to the next's
- *   where the two start alike (#1829);
  * - a table written wider or narrower a cell at a time, so a place in a
  *   cell stays in it (#1829).
  */
@@ -23,20 +21,9 @@ export function editsAt(old: string, next: string, ends: EditEnds = () => []): T
   if (taken !== '' && insert !== '')
     return inCells(old, next, edit, ends) ?? around(edit, taken) ?? edits;
   const run = taken || insert;
-  if (run.includes('\n')) return [taken ? wholeLines(old, edit) : edit];
+  if (run.includes('\n')) return edits;
   const at = slid(old, edit, run, ends);
   return [{ from: at, to: at + taken.length, insert: turned(insert, at - from) }];
-}
-
-/** `edit`, which only takes text out, as the whole lines nearest to it that leave the same, if any do. */
-function wholeLines(old: string, edit: TextEdit): TextEdit {
-  let { from, to } = edit;
-  for (;;) {
-    const starts = from === 0 || old[from - 1] === '\n';
-    if (starts && (to === old.length || old[to - 1] === '\n')) return { ...edit, from, to };
-    if (from === 0 || old[from - 1] !== old[to - 1]) return edit;
-    [from, to] = [from - 1, to - 1];
-  }
 }
 
 /**

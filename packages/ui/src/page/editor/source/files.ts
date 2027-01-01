@@ -1,6 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import type { ChangeDesc, EditorSelection, Text } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
+import { textEdits } from '../../link-renames';
 import { pastedFiles } from '../pasted-files';
 import { whenUploaded, type EditorSurfaceProps } from '../surface';
 import { asBlock } from '../top-blocks';
@@ -26,25 +27,43 @@ type Spot = {
   gone?: boolean;
 };
 
-/** Whether `changes`, made outside this editor from `was` to `now`, take `spot`'s place. */
-function goes(spot: Spot, changes: ChangeDesc, was: Text, now: Text): boolean {
-  const start = was.lineAt(spot.from).from;
-  // A line selected with its break ends before the next.
-  const last = was.lineAt(spot.to);
-  const end = spot.to > spot.from && last.from === spot.to ? spot.to - 1 : last.to;
-  let gone = false;
+/**
+ * Where in `now` the files of `spot` go, if `changes`, made outside this
+ * editor from `was`, took the line they'd go in; else null.
+ */
+function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number | null {
+  const { from: start, to: end } = was.lineAt(spot.from);
+  // Text only taken out may be told as from one line's middle to the next's,
+  // where those start alike, or as several pieces: so by what both texts are.
+  const text = was.toString();
+  const [out, more] = textEdits(text, now.toString());
+  if (out && !more && out.insert === '') {
+    const { from, to } = wholeLines(text, out);
+    if (from <= start && to >= end) return from;
+  }
+  let place: number | null = null;
   changes.iterChangedRanges((from, to, nowFrom, nowTo) => {
-    // Its line whole, but for its own words written anew, or for other text
-    // from a line before it to past it.
-    const anew = nowTo > nowFrom;
-    if (to > from)
-      gone ||=
-        (from <= start && to >= end && !(anew && from === start && to === end)) ||
-        (anew && from < start && to > spot.to);
-    // Or it was an empty line, which text was put in.
-    else gone ||= start === end && from === start && now.sliceString(nowFrom, nowTo).trim() !== '';
+    const gone =
+      to > from
+        ? // Its line whole, but for its own words written anew, or for other
+          // text from a line before it to past it.
+          nowTo > nowFrom
+          ? (from < start && (to > spot.from || to >= end)) || (from === start && to > end)
+          : from <= start && to >= end
+        : // Or it was an empty line, which text was put in.
+          start === end && from === start && now.sliceString(nowFrom, nowTo).trim() !== '';
+    if (gone) place ??= nowFrom;
   });
-  return gone;
+  return place;
+}
+
+/** What's taken out of `text` from `from` to `to`, as the whole lines nearest to it that leave the same, if any do. */
+function wholeLines(text: string, { from, to }: { from: number; to: number }) {
+  for (let [start, end] = [from, to]; ; [start, end] = [start - 1, end - 1]) {
+    const starts = start === 0 || text[start - 1] === '\n';
+    if (starts && (end === text.length || text[end - 1] === '\n')) return { from: start, to: end };
+    if (start === 0 || text[start - 1] !== text[end - 1]) return { from, to };
+  }
 }
 
 function mapSpot(spot: Spot, changes: ChangeDesc) {
@@ -94,7 +113,7 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
       const insert = state.toText(withLineBreaks(markdown, state.lineBreak));
       const { from, to } = spot;
       const still = to > from && !spot.touched && state.sliceDoc(from, to) === spot.selected;
-      const own = spot.gone && !still ? asBlock(state.doc.toString(), from, markdown) : null;
+      const own = spot.gone ? asBlock(state.doc.toString(), from, markdown) : null;
       // The cursor still where the files went, or the person still on the
       // selection, though edits beside it or in it, as another's in a live
       // session, moved it, goes after them, as after any paste; anywhere
@@ -159,8 +178,9 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
         (tr) => !tr.docChanged || tr.annotation(sessionChange) || tr.annotation(remoteChange),
       );
       for (const spot of spots) {
-        if (outside) spot.gone ||= goes(spot, changes, startState.doc, state.doc);
+        const to = outside ? movedTo(spot, changes, startState.doc, state.doc) : null;
         mapSpot(spot, changes);
+        if (to !== null) Object.assign(spot, { from: to, to, touched: true, gone: true });
       }
     }),
     // The view goes; an upload finishing later lands elsewhere.
