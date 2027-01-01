@@ -366,9 +366,19 @@ function targetRanges(event: InputEvent, view: EditorView): { from: number; to: 
   return ranges;
 }
 
-// Where an offset in `text` is in the editor: a position counts each line break once, however it's written.
-const positionsIn = (text: string, lineBreak: string) => (offset: number) =>
-  offset - (lineBreak.length - 1) * (text.slice(0, offset).split(lineBreak).length - 1);
+// Where an offset in `text` is in the editor: a position counts each line
+// break once, however it's written. Each is counted on from the last asked for.
+const positionsIn = (text: string, lineBreak: string) => {
+  const more = lineBreak.length - 1;
+  let [last, breaks] = [0, 0];
+  return (offset: number) => {
+    if (more === 0) return offset;
+    if (offset < last) [last, breaks] = [0, 0];
+    breaks += text.slice(Math.max(0, last - more), offset).split(lineBreak).length - 1;
+    last = offset;
+    return offset - more * breaks;
+  };
+};
 
 /** Where the person is in `editor`, their cursor included if `cursor` (`EditorSurfaceHandle.place`). */
 function placeOf(editor: EditorView, cursor: boolean): EditorPlace {

@@ -90,6 +90,30 @@ const pageTexts = {
 };
 
 describe('the source surface', () => {
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+  ])(
+    'holds exactly each text split’s visual side gives it, its %s rows edited (#1829)',
+    (_name, lineBreak) => {
+      let seed = 7;
+      const pick = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
+      const cells = ['', ' ', ' a ', ' a', 'b  ', ' ab ', '😀 ', ' - ', '\\|'];
+      const row = (count: number) =>
+        Array.from({ length: count }, () => cells[pick(cells.length)]).join('|');
+      const m = mount(`Top${lineBreak}`);
+      for (let run = 0; run < 1500; run++) {
+        // Mostly as many rows, of as many cells.
+        const rows = Array.from({ length: 1 + pick(4) }, () => row(pick(5) ? 3 : 2));
+        const text = `${pick(3) ? `Top${lineBreak}` : ''}${rows.join(lineBreak)}${pick(4) ? lineBreak : ''}`;
+        const was = m.handle.read();
+        act(() => m.handle.replace(text, () => [pick(20), pick(20)]));
+        expect(m.handle.read(), JSON.stringify({ was, text })).toBe(text);
+      }
+      expect(m.changes).toEqual([]);
+    },
+  );
+
   // The phone's headings are a lookup that mustn't be kept (#1355): the
   // source editor offers no other page's, and this page's own as before.
   describe('another page’s headings after `[[Page#`', () => {
