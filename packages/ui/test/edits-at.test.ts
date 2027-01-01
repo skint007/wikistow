@@ -99,6 +99,20 @@ describe('edits made in the visual side', () => {
       expect(applied(was, editsAt(was, now))).toBe(now);
     });
 
+    it('never edit a CRLF line break, whichever side of it a cell’s spaces are (#1829)', () => {
+      for (const [old, next] of [
+        ['cat a |\r\nsort |\r\n', 'cat b | x\r\nsort | y\r\n'],
+        ['cat b | x\r\nsort | y\r\n', 'cat a |\r\nsort |\r\n'],
+        ['a | b\r\nc | d', 'a | bb\r\nc | dd\r\n'],
+      ] as const) {
+        const edits = editsAt(old, next);
+        expect(applied(old, edits)).toBe(next);
+        if (edits.length > 1)
+          for (const { from, to, insert } of edits)
+            expect(`${old.slice(from, to)}${insert}`).not.toMatch(/[\r\n]/);
+      }
+    });
+
     it.each([
       ['a row', '| A  | B |\n| -- | - |\n| x  | z |\n| ww | v |\n'],
       ['a column', '| A  | B | C |\n| -- | - | - |\n| x \\| yy | z | |\n'],

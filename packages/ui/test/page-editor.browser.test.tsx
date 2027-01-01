@@ -1779,6 +1779,27 @@ describe('the page editor', () => {
         expect(now.trimEnd()).toBe(`Start\n\n${LINK}\n\nMore`);
       });
 
+      it('goes in a paragraph of its own before one begun under it, its line the last (#1829)', async () => {
+        const added = await addingAfter('Start\n', 'Start\n', 'split');
+        const now = await editing(added, (view) => {
+          const { schema, doc, tr } = view.state;
+          const more = schema.nodes['paragraph']?.create(null, schema.text('More'));
+          view.dispatch(tr.insert(doc.content.size, more ?? []));
+        });
+        expect(now).toBe(`Start\n\n${LINK}\n\nMore\n`);
+      });
+
+      it('goes in a paragraph of its own, added over a whole line with its break, since deleted (#1829)', async () => {
+        const added = await addingAfter(
+          '# Mid\n',
+          'Start\n\n# Mid\n## End\n',
+          'split',
+          null,
+          '# Mid\n'.length,
+        );
+        expect(await editing(added, without(1))).toBe(`Start\n\n${LINK}\n\n## End\n`);
+      });
+
       it('goes after its list, its item deleted (#1829)', async () => {
         const page = '- one\n- two\n- three\n\nEnd\n';
         const added = await addingAfter('two', page, 'split');
@@ -1816,6 +1837,25 @@ describe('the page editor', () => {
         expect(now).toBe(`go${LINK} go\n`);
       });
     });
+
+    it.each([
+      ['filled', 'cat a |\r\nsort |', 'cat b | x\nsort | y'],
+      ['emptied', 'cat b | x\r\nsort | y', 'cat a |\nsort |'],
+      ['widened', '| a | b |\r\n| c | d |', '| a  | bb |\n| cc | d  |'],
+    ])(
+      'gives the source just what the page has, rows of a CRLF page %s (#1829)',
+      async (_how, was, now) => {
+        const m = mount(`Top\r\n\r\n\`\`\`\r\n${was}\r\n\`\`\`\r\n`, 'split');
+        await expect.poll(() => !!visual(m) && !!sourceView(m)).toBe(true);
+        const view = viewOf(visual(m) as HTMLElement);
+        const from = view.state.doc.child(0).nodeSize + 1;
+        const to = from + view.state.doc.child(1).content.size;
+        act(() => view.dispatch(view.state.tr.insertText(now, from, to)));
+        const page = `Top\r\n\r\n\`\`\`\r\n${now.replaceAll('\n', '\r\n')}\r\n\`\`\`\r\n`;
+        await expect.poll(() => m.changes.at(-1)).toBe(page);
+        expect(sourceView(m)?.state.sliceDoc()).toBe(page);
+      },
+    );
 
     it('keeps it for a file added before the page was turned to split', async () => {
       const { m, place } = await addingAfter('Middle', 'Start\n\nMiddle\n\nEnd\n', 'source');

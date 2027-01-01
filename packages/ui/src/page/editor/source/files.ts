@@ -28,7 +28,10 @@ type Spot = {
 
 /** Whether `changes`, made outside this editor from `was` to `now`, take `spot`'s place. */
 function goes(spot: Spot, changes: ChangeDesc, was: Text, now: Text): boolean {
-  const [start, end] = [was.lineAt(spot.from).from, was.lineAt(spot.to).to];
+  const start = was.lineAt(spot.from).from;
+  // A line selected with its break ends before the next.
+  const last = was.lineAt(spot.to);
+  const end = spot.to > spot.from && last.from === spot.to ? spot.to - 1 : last.to;
   let gone = false;
   changes.iterChangedRanges((from, to, nowFrom, nowTo) => {
     // Its line whole, but for its own words written anew, or for other text
@@ -39,7 +42,7 @@ function goes(spot: Spot, changes: ChangeDesc, was: Text, now: Text): boolean {
         (from <= start && to >= end && !(anew && from === start && to === end)) ||
         (anew && from < start && to > spot.to);
     // Or it was an empty line, which text was put in.
-    else gone ||= start === end && from === start && now.lineAt(nowFrom).length > 0;
+    else gone ||= start === end && from === start && now.sliceString(nowFrom, nowTo).trim() !== '';
   });
   return gone;
 }

@@ -62,7 +62,12 @@ function inCells(
   let made: readonly number[] | null = null;
   let [at, nextAt] = [start, start];
   for (const [i, line] of was.entries()) {
-    const [cells, nextCells] = [cellsOf(line), cellsOf(now[i] ?? '')];
+    const nextLine = now[i] ?? '';
+    // A CRLF is one line break, which no edit may be inside of.
+    const end = line.endsWith('\r') ? 1 : 0;
+    if (nextLine.endsWith('\r') !== line.endsWith('\r')) return null;
+    const cells = cellsOf(line.slice(0, line.length - end));
+    const nextCells = cellsOf(nextLine.slice(0, nextLine.length - end));
     if (cells.length < 2 || cells.length !== nextCells.length) return null;
     for (const [j, cell] of cells.entries()) {
       const nextCell = nextCells[j] ?? '';
@@ -79,6 +84,7 @@ function inCells(
       // The `|` or line break after it.
       [at, nextAt] = [at + 1, nextAt + 1];
     }
+    [at, nextAt] = [at + end, nextAt + end];
   }
   return edits;
 }
