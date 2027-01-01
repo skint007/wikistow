@@ -2035,7 +2035,10 @@ export class DraftSession {
   // Whether this session, off screen, is over, as what it kept was discarded
   // or saved into since: then dropped, if nothing told it so yet.
   async #goneAway(): Promise<boolean> {
-    if (this.#away && !this.#dropped && !(await this.asKept().catch(() => true))) this.drop();
+    if (!this.#away || this.#dropped) return this.#dropped;
+    const kept = await this.asKept().catch(() => true);
+    // Shown again meanwhile, it goes on with what it shows, as the person may type on.
+    if (!kept && this.#away) this.drop();
     return this.#dropped;
   }
 

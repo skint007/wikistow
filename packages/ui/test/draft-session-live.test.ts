@@ -2330,6 +2330,28 @@ describe('leaving the page offline, in a live session (#1906)', () => {
     expect([s.draft.unfinished(), s.kept.length, s.saves, s.held()]).toEqual([false, 1, [], 0]);
   });
 
+  it('never drops a page shown again while it asks whether its change still waits', async () => {
+    const s = await left();
+    const reading = Promise.withResolvers<void>();
+    s.ports.joinEntry = async () => {
+      await reading.promise;
+      return { entry: null, publishTry: false };
+    };
+    s.live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(0);
+    // The page is opened again, and only then the answer comes: that change was discarded.
+    const again = new FakeSurface('A, typed');
+    s.draft.showIn({ current: again });
+    s.draft.open();
+    reading.resolve();
+    await pass(0);
+    again.text = 'A, typed, and a lot more';
+    s.draft.edit(again.text);
+    expect(s.draft.hasUnsaved()).toBe(true);
+    await pass(10);
+    expect(s.saves.at(-1)?.payload.markdown).toBe('A, typed, and a lot more');
+  });
+
   it('leaves the session at once when dropped, without saving', async () => {
     const s = await left();
     s.draft.drop();
