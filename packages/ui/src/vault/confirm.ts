@@ -64,7 +64,10 @@ export function useConfirmSession() {
           outcome === 'passphrase-changed' ? await checkKeptKeys().catch(() => null) : null;
         const replaced = check !== null && check.kind !== 'same';
         const forget = outcome !== 'update-app' && !replaced;
-        const upTo = outcome === 'passphrase-changed' ? { upTo: vaultVersion } : {};
+        // Opened against no version, as with keys this device replaced: one remembered may
+        // be of the new vault, opened in another tab meanwhile, and the next load checks it.
+        const remembered = Number.isNaN(vaultVersion) ? -1 : vaultVersion;
+        const upTo = outcome === 'passphrase-changed' ? { upTo: remembered } : {};
         // As an idle lock: nobody is asked, and an edit that can't be saved keeps it open.
         // Asked again once what is typed is saved, as the session may be over by then.
         const goOn = async () => current();

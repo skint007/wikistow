@@ -12,16 +12,17 @@ import {
   unlocks,
   type ClientContext,
   type KeptFile,
+  type KeptStore,
   type UnlockedVault,
   type VaultSecret,
 } from '@wikistow/client';
-import { noAnswer } from '@wikistow/client/api';
+import { ApiError, noAnswer } from '@wikistow/client/api';
 import { vaultRoutes } from '@wikistow/contracts';
 import { api, quietApi } from '../api';
 import { notSigningOut, openUnlessSigningOut } from '../auth/signing-out';
 import { browserTrustMarks, keptStore, tellKeysReplaced, whileKeptBy } from '../data/kept-store';
 import { desktop } from '../desktop';
-import { lockedForSignOut } from './other-tabs';
+import { lockedForSignOut, otherTabsLocked } from './other-tabs';
 import { vaultStore, zeroVault } from './store';
 import { forgetCopy, forgetInBrowser, rememberedInTab, rememberInBrowser } from './tab-unlock';
 import { workerVaultCrypto } from './worker-crypto';
@@ -42,31 +43,178 @@ async function keptMarks(): Promise<KeptFile | null> {
 /** This device's store for offline use, or null if it can't keep anything. */
 const keptContent = async () => (await keptStore().catch(() => null))?.store ?? null;
 
+/** A vault wrapper as the server answered (`vaultWrapper`). */
+type Served = Parameters<typeof keepWrapper>[1];
+
 /**
  * Start the session for an unlocked vault. It keeps its marks and pages
  * for offline use where the device can (`keptMarks`, `keptStore`). With no
  * answer from the server, it opens from what the device kept (ADR 0009,
  * decision 5), to be confirmed once the server answers (`confirmSession`):
- * `vaultVersion` is the vault version it unlocked against.
+ * `vaultVersion` is the vault version it unlocked against. `served` is the
+ * vault's wrapper, kept for unlocking offline: at once, or where it holds
+ * newer keys than the one kept, once the session has its answers (`movingTo`).
  */
 export async function startSession(
   vault: UnlockedVault,
-  { vaultVersion }: { vaultVersion?: number } = {},
+  { vaultVersion, served }: { vaultVersion?: number; served?: Served } = {},
 ): Promise<ClientContext> {
   const [kept, content] = await Promise.all([keptMarks(), keptContent()]);
+  // Opened with the vault kept, as with no answer: that is this one already.
+  const fromKept = vaultVersion !== undefined && !served;
+  const moving = content && !fromKept ? await movingTo(content, kept, vault, served) : null;
   try {
     return await openSession(api, vault, {
-      ...(kept && { kept }),
+      ...(kept && { kept: moving?.marks ?? kept }),
       ...(content && { content }),
+      ...(moving && { beforeSealing: moving.move }),
     });
   } catch (error) {
+    moving?.giveUp();
+    // While it moves, nothing is kept under the new keys yet for them to open.
     const offline =
-      noAnswer(error) && kept && content && vaultVersion !== undefined
+      noAnswer(error) && !moving && kept && content && vaultVersion !== undefined
         ? await openKeptSession(api, vault, { kept, content, vaultVersion })
         : null;
     if (!offline) throw error;
     return offline;
   }
+}
+
+// How long the first session with new keys waits for the browser's other
+// tabs, which hold the old ones, to save and lock.
+const TABS_LOCK_MS = 5_000;
+
+/**
+ * How what this device keeps moves from the old keys' vault to `vault`, whose
+ * keys replaced them, or null where there is nothing to move. Everything kept
+ * is sealed under the old keys until a session with the new ones has opened,
+ * so until the server has answered that session the old vault stays the one
+ * kept: it alone opens anything offline (#1948). The vault kept is what says
+ * whose keys the rest is under, for every tab:
+ *
+ * - `marks` are sealed under the new keys as soon as a session begins, so
+ *   their writes wait for `move`: an old vault opened meanwhile would find
+ *   none, and trust a server that went back on them (section 6.8).
+ * - `move`, before the pages and the queue are sealed again, keeps the new
+ *   vault in the old one's place. Opened on what is half moved, the old one
+ *   would hide changes not sent yet. Then the tabs that have it open save and
+ *   lock, so what was typed there is in the queue as that is sealed again.
+ */
+async function movingTo(
+  content: KeptStore,
+  kept: KeptFile | null,
+  vault: UnlockedVault,
+  served: Served | undefined,
+) {
+  const unlock = keptUnlock(content);
+  const [old, replaced] = await Promise.all([unlock.vault(), unlock.replacedKeys()]);
+  const noted = replaced !== null && sameKeys(replaced.to, vault.identity.public);
+  const same = served && (!old || sameKeyring(old.wrapper, served.wrapper));
+  if (same) {
+    await whileKeptBy(vault.accountId, async () => {
+      await keepWrapper(content, served);
+      // Left by a move cut short.
+      if (noted) await unlock.forgetReplacedKeys().catch(() => {});
+    });
+  }
+  // Without `served`, only the note tells that the vault kept is the old one.
+  if (same || !old || (!served && !noted)) return null;
+  let moved = () => {};
+  let giveUp = () => {};
+  const settled = new Promise<void>((resolve, reject) => {
+    moved = resolve;
+    giveUp = () => reject(new Error('The session with the new keys didn’t open'));
+  });
+  // Given up with no write waiting, nobody hears of it.
+  settled.catch(() => {});
+  const marks: KeptFile | null = kept && {
+    ...kept,
+    exclusive: (work) => settled.then(() => (kept.exclusive ? kept.exclusive(work) : work())),
+  };
+  const move = async () => {
+    let how: 'refused' | 'here' | 'elsewhere' = 'refused';
+    await whileKeptBy(vault.accountId, async () => {
+      // Locked as it opened: its keys are wiped, and seal nothing again.
+      if (vault.vaultKey.every((byte) => byte === 0)) return;
+      const isOld = async () => {
+        const now = await unlock.vault();
+        return now !== null && sameKeyring(now.wrapper, old.wrapper);
+      };
+      how = (await isOld()) ? 'here' : 'elsewhere';
+      if (served) await keepWrapper(content, served);
+      // One that couldn't be kept, as on a full device: nothing opens offline
+      // until the next unlock online, rather than the old vault.
+      if (await isOld()) await unlock.forgetVault();
+      await unlock.forgetReplacedKeys().catch(() => {});
+    });
+    // Nor where someone else signed in meanwhile: what is kept is theirs.
+    if (how === 'refused') throw new Error(sharingT()('vault.errors.lockedWhileOpening'));
+    // Where another tab moved it first, it told them, and has the new vault open itself.
+    if (how === 'here') await otherTabsLocked(tellKeysReplaced, TABS_LOCK_MS);
+    moved();
+  };
+  return { marks, move, giveUp };
+}
+
+/**
+ * The vault version of a session on keys this device replaced: equal to
+ * none, itself included, so `confirmSession` never confirms it, whatever
+ * version the server serves. It locks once the server answers.
+ */
+const NO_VERSION = NaN;
+
+/**
+ * `judgeUnlock` for the `wrapper` this device kept, opened with no answer
+ * from the server. `replaced-here` where its keys are the ones this device
+ * replaced itself, and no session with the new ones has opened here yet
+ * (`replacedKeys`), so the rest of what it keeps opens with them alone
+ * (#1948); not once the directory showed someone else's keys after its own.
+ * `replaced-elsewhere` too where another tab has moved what is kept to newer
+ * keys since the wrapper was read. Read in this order, as the anchor moves
+ * only after the note is made, and the note goes only after the vault moved.
+ */
+async function judgeKept(
+  vault: UnlockedVault,
+  wrapper: Served['wrapper'],
+): Promise<'ok' | 'replaced-here' | 'replaced-elsewhere' | 'rollback'> {
+  const content = await keptContent();
+  if (!content) return 'ok';
+  const unlock = keptUnlock(content);
+  const kept = await unlock.anchor();
+  const replaced = await unlock.replacedKeys();
+  const now = await unlock.vault();
+  if (now && !sameKeyring(now.wrapper, wrapper)) return 'replaced-elsewhere';
+  if (
+    kept &&
+    replaced &&
+    sameKeys(replaced.to, kept.anchor) &&
+    sameKeys(replaced.from, vault.identity.public)
+  ) {
+    return kept.successor ? 'replaced-elsewhere' : 'replaced-here';
+  }
+  return replaceKeysOperations.judgeUnlock(kept, vault);
+}
+
+/**
+ * The session of a vault whose keys this device replaced (`judgeKept`),
+ * from what it kept alone: it asks the server nothing, and is never confirmed.
+ * Nor does it write the marks, which the first session with the new keys seals
+ * again, in another tab maybe: written after that, they would take its place.
+ */
+async function startReplaced(vault: UnlockedVault): Promise<ClientContext> {
+  const [kept, content] = await Promise.all([keptMarks(), keptContent()]);
+  const write = () => Promise.reject(new Error('These keys were replaced'));
+  const ctx =
+    kept &&
+    content &&
+    (await openKeptSession(api, vault, {
+      kept: { ...kept, write },
+      content,
+      vaultVersion: NO_VERSION,
+    }));
+  if (!ctx) throw new ApiError(0, 'network', 'Nothing kept here opens without the server');
+  return ctx;
 }
 
 /**
@@ -145,13 +293,16 @@ export async function unlockWith(
   try {
     // Never down from the keys this device last unlocked with, nor below keys
     // the directory showed replaced them (section 4.6).
-    const judged = await judgeOpened(vault, { online: !opened.keptAt });
-    if (judged !== 'ok') throw new KeysRefused(judged);
-    if (content && !opened.keptAt) {
-      await whileKeptBy(vault.accountId, () => keepWrapper(content, opened));
-    }
-    const vaultVersion = version ?? opened.version;
-    const started = await startSession(vault, { vaultVersion }).catch((error: unknown) => {
+    const judge = () =>
+      opened.keptAt ? judgeKept(vault, opened.wrapper) : judgeOpened(vault, { online: true });
+    const judged = await judge();
+    const replaced = judged === 'replaced-here';
+    if (judged !== 'ok' && !replaced) throw new KeysRefused(judged);
+    const vaultVersion = replaced ? NO_VERSION : (version ?? opened.version);
+    const starting = replaced
+      ? startReplaced(vault)
+      : startSession(vault, { vaultVersion, ...(!opened.keptAt && { served: opened }) });
+    const started = await starting.catch((error: unknown) => {
       // Wiped keys open nothing, which says nothing of the key given (`noLongerOpens`).
       throw wiped() ? refused() : error;
     });
@@ -163,6 +314,15 @@ export async function unlockWith(
       if (wiped()) throw refused();
       vaultStore.unlock(started, vault);
     });
+    // Another tab may have moved what is kept to the new keys as this opened.
+    // Only now: one that moves it from here on finds this vault open (`move`).
+    if (opened.keptAt && (await judge()) !== judged) {
+      const now = vaultStore.get();
+      if (now.status === 'unlocked' && now.ctx === started) vaultStore.lock({ forget: false });
+      throw new KeysRefused('replaced-elsewhere');
+    }
+    // The anchor stays at the new keys.
+    if (replaced) return vault;
   } catch (error) {
     if (ctx) closeSession(ctx);
     vaultStore.dropStaged(vault);
@@ -254,6 +414,22 @@ export async function keepAnchor(identity: UnlockedVault['identity']['public']) 
 }
 
 /**
+ * `keepAnchor` for keys this device just replaced its own with, which it
+ * notes: what it keeps opens offline with the old ones until a session with
+ * the new has opened (`judgeKept`).
+ */
+export async function keepReplacedAnchor(identity: UnlockedVault['identity']['public']) {
+  const content = await keptContent();
+  if (!content) return;
+  const unlock = keptUnlock(content);
+  const before = await unlock.anchor();
+  if (before && !sameKeys(before.anchor, identity)) {
+    await unlock.keepReplacedKeys({ from: before.anchor, to: identity });
+  }
+  await keepAnchor(identity);
+}
+
+/**
  * Keep the hash of the rotation statement about to be sent, or forget it
  * once there is a definite answer (section 4.6): a reload in the middle of
  * the send then knows the statement the server shows as this device's own.
@@ -291,7 +467,9 @@ export async function checkKeptKeys(): Promise<replaceKeysOperations.KeysCheck |
     if (check.kind === 'replaced' && check.own && now && sameKeys(now.anchor, kept.anchor)) {
       // This device's own rotation, landed while the tab that sent it
       // reloaded or left (#764): the anchor moves as if it had answered,
-      // and the page asks for the new passphrase.
+      // and the page asks for the new passphrase. First, the keys it came
+      // from: the vault kept is still theirs (`judgeKept`).
+      await keptUnlock(content).keepReplacedKeys({ from: now.anchor, to: check.current });
       await keptUnlock(content).keepAnchor({ anchor: check.current, successor: null });
       await keptUnlock(content).forgetSentRotation();
       tellKeysReplaced();
@@ -325,15 +503,24 @@ export async function rememberOpenVault(vault: UnlockedVault) {
   // from after a passphrase change its check is about to find.
   const now = vaultStore.get();
   const unlockedAt = now.status === 'unlocked' ? now.ctx.unconfirmed?.vaultVersion : undefined;
+  const keptVersion = async () => {
+    const content = await keptContent();
+    return (content && (await keptUnlock(content).vault()))?.version;
+  };
   // Offline, the version of the wrapper kept (ADR 0009, decision 5).
-  const served = () =>
-    api.call(vaultRoutes.getVault).catch(async (error: unknown) => {
-      const content = noAnswer(error) ? await keptContent() : null;
-      const kept = content && (await keptUnlock(content).vault());
-      if (!kept) throw error;
-      return kept;
-    });
-  const version = unlockedAt ?? (await served()).version;
+  const served = async () => {
+    try {
+      return (await api.call(vaultRoutes.getVault)).version;
+    } catch (error) {
+      const version = noAnswer(error) ? await keptVersion() : undefined;
+      if (version === undefined) throw error;
+      return version;
+    }
+  };
+  // Keys this device replaced were opened against none (`NO_VERSION`): never
+  // the version served, which is the new vault's.
+  const version = Number.isNaN(unlockedAt) ? await keptVersion() : (unlockedAt ?? (await served()));
+  if (version === undefined) return;
   // Never over the unlock of someone who signed in in another tab meanwhile (#1918).
   await whileKeptBy(vault.accountId, async () => {
     if (vaultStore.epoch() !== started) return;
