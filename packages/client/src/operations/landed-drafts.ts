@@ -117,9 +117,12 @@ export class LandedDrafts {
       // Another tab saved on top of this one, and was answered first.
       if (before?.older.includes(id)) return;
       const older = [...(before?.id === basedOn ? before.older : []), basedOn];
-      if (before && before.id !== id) await this.#letGo(before);
-      const landed = { spaceId, pageId, id, older, version };
       const name = this.#name(pageId);
+      // The one whose place it takes, also one to let go of that couldn't be for now. Where its
+      // version can't be kept, as on a full device, this save is still.
+      const there = await this.#open(name).catch(() => null);
+      if (there && there.id !== id) await this.#letGo(there).catch(() => {});
+      const landed = { spaceId, pageId, id, older, version };
       // Named and sealed at once, as a lock wipes the keys.
       const sealed = this.#sealer.seal(name, utf8(JSON.stringify(landed)));
       if (this.#closed) return;
@@ -234,12 +237,11 @@ export class LandedDrafts {
       const names = listed.filter((name) => name.startsWith(LANDED_PREFIX));
       this.#known.clear();
       for (const name of names) {
-        // The server may not have it any more. One that can't be kept goes all the same: left
-        // here, its page would show it as the newest.
+        // The server may not have it any more. One that can't be kept, as once the vault locks,
+        // goes all the same: left here, its page would show it as the newest from then on.
         const landed = await this.#open(name).catch(() => null);
         if (landed) await this.#letGo(landed).catch(() => {});
       }
-      if (this.#closed) return;
       await this.#items.remove(names);
     });
   }

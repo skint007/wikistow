@@ -896,9 +896,10 @@ export class KeptContent {
     this.queue = new OfflineQueue(store, sealer, installationId);
     this.#landed = new LandedDrafts(store.items, sealer, async ({ pageId, id, version }) => {
       if (this.hasVersion(id)) return;
-      // The queue is under newer keys then: whether a change needs it can't be told here.
-      if (await this.movedOn()) throw new KeepingStopped();
       const base = (await this.queue.bases([pageId])).get(pageId);
+      // The queue is under newer keys then: whether a change needs it can't be told here. Asked
+      // last, as this is noted before the queue moves.
+      if (await this.movedOn()) throw new KeepingStopped();
       // Listed by the next `collect` (`#relist`).
       if (base !== id && base !== 'unread') return;
       await this.#writeBytes(versionItem(id), utf8(JSON.stringify(version)));
