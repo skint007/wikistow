@@ -7,7 +7,7 @@ import {
   peopleRoutes,
   pluginRoutes,
 } from '@wikistow/contracts';
-import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { afterEach, expect, it, onTestFinished, vi } from 'vite-plus/test';
 import { api } from '../src/api.ts';
 import { connection } from '../src/data/connection.ts';
 import { vaultStore } from '../src/vault/store.ts';
@@ -282,7 +282,7 @@ it('gives up a write waiting offline for the server to answer once its caller gi
 });
 
 /** A server that sends a file part by part, as `more` says, and nothing else, as while the browser holds other requests back. */
-function onlyFiles() {
+function onlyFiles(status = 200) {
   let file!: ReadableStreamDefaultController<Uint8Array>;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     if (!(input as string).includes(BLOB)) return silent(input, init);
@@ -292,6 +292,7 @@ function onlyFiles() {
           file = controller;
         },
       }),
+      { status },
     );
   });
   return { more: () => file.enqueue(new Uint8Array(2)) };
@@ -380,3 +381,93 @@ it('asks whether the server is back no longer than ever while images come', asyn
   await vi.advanceTimersByTimeAsync(1_000);
   expect(checked).toBe(true);
 });
+
+/** The browser's other tabs, as this one hears them and they hear it. */
+function otherTabs() {
+  const channel = new BroadcastChannel('wikistow-files-coming');
+  let heard = 0;
+  channel.onmessage = () => (heard += 1);
+  onTestFinished(() => channel.close());
+  // Messages come by themselves, not by the fake clock: one sent back says those before it came.
+  const arrived = () =>
+    new Promise<void>((resolve) => {
+      const [from, to] = [new BroadcastChannel('settled'), new BroadcastChannel('settled')];
+      to.onmessage = () => {
+        from.close();
+        to.close();
+        resolve();
+      };
+      from.postMessage(null);
+    });
+  return {
+    fileComes: () => {
+      channel.postMessage(null);
+      return arrived();
+    },
+    heard: async () => {
+      await arrived();
+      return heard;
+    },
+  };
+}
+
+// The browser's tabs share its six connections to a server (#1849).
+it('stays online while another tab’s images hold a read back, and notices as soon once they stop', async () => {
+  vi.useFakeTimers();
+  openOver('http/1.1');
+  vi.spyOn(globalThis, 'fetch').mockImplementation(silent);
+  const tabs = otherTabs();
+  const read = api.call(pluginRoutes.privatePlugins).catch((e: unknown) => e);
+  for (let part = 0; part < 3; part += 1) {
+    await vi.advanceTimersByTimeAsync(9_000);
+    await tabs.fileComes();
+  }
+  await vi.advanceTimersByTimeAsync(9_999);
+  expect(connection.get().online).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await read).toMatchObject({ status: 0, code: 'network' });
+  expect(connection.get().online).toBe(false);
+});
+
+it('comes back online as another tab’s file comes, unless the vault is locked', async () => {
+  openOver('http/1.1');
+  const tabs = otherTabs();
+  connection.lost();
+  await tabs.fileComes();
+  expect(connection.get().online).toBe(true);
+  connection.lost();
+  vaultStore.lock();
+  await tabs.fileComes();
+  expect(connection.get().online).toBe(false);
+});
+
+it('tells the other tabs that a file comes, every two seconds at most', async () => {
+  vi.useFakeTimers();
+  openOver('http/1.1');
+  const tabs = otherTabs();
+  const { more } = onlyFiles();
+  void api.download(BLOB).catch(() => {});
+  await vi.advanceTimersByTimeAsync(2_000);
+  for (let part = 0; part < 8; part += 1) {
+    more();
+    await vi.advanceTimersByTimeAsync(500);
+  }
+  expect(await tabs.heard()).toBe(2);
+});
+
+for (const [what, protocol, status] of [
+  ['over HTTP/2, where the browser holds none back', 'h2', 200],
+  ['of a proxy’s error page', 'http/1.1', 502],
+] as const) {
+  it(`tells the other tabs nothing ${what}`, async () => {
+    vi.useFakeTimers();
+    openOver(protocol);
+    const tabs = otherTabs();
+    const { more } = onlyFiles(status);
+    void api.download(BLOB).catch(() => {});
+    await vi.advanceTimersByTimeAsync(2_000);
+    more();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await tabs.heard()).toBe(0);
+  });
+}
