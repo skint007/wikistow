@@ -3353,8 +3353,14 @@ describe('changes made offline', () => {
     });
 
     // Refused as out of reach, which the server checks before whether it
-    // landed: it stops as gone, still recorded as that first draft.
-    expect(await queue.send(failing(path, 'not-found', 404))).toBe('sent');
+    // landed, as is the space's tree, which would say it is there (#1961): it
+    // stops as gone, still recorded as that first draft.
+    const { api, ...refusing } = failing(path, 'not-found', 404);
+    const call = ((route, input) =>
+      (route as unknown) === structureRoutes.tree
+        ? Promise.reject(new ApiError(404, 'not-found', 'Refused'))
+        : api.call(route, input as never)) as typeof api.call;
+    expect(await queue.send({ ...refusing, api: { ...api, call } })).toBe('sent');
     const [stopped] = await queue.entries();
     expect(stopped?.failure).toEqual({ kind: 'gone' });
     expect(stopped?.kind === 'page' && stopped.sending?.payload.markdown).toBe('first');
@@ -4656,6 +4662,206 @@ describe('renames and deletes made offline', () => {
       expect(listed.find(({ id }) => id === inside.id)?.parentId).toBe(folderId);
     },
   );
+
+  // A page whose request to make it in "Travel" got no answer, and either
+  // never got there or did (`landed`), and was moved out then elsewhere
+  // (`movedOut`). "Travel" was deleted elsewhere since.
+  const pageMaybeMade = async ({ landed = false, movedOut = false } = {}) => {
+    const made = await device();
+    const { ctx, queue, spaceId } = made;
+    const parentId = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Travel' });
+    const pageId = newId(PageId);
+    const revisionId = newId(RevisionId);
+    const first = { title: 'Lisbon', markdown: 'first' };
+    if (landed) await pages.createPage(ctx, { spaceId, parentId, ...first, pageId, revisionId });
+    if (movedOut) {
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: pageId, parentId: null });
+      await moves.moveNode(ctx, { preview });
+    }
+    const payload = newPayload(first);
+    const ids = { pageId, revisionId, sent: true, madeIn: { kind: 'owner' as const } };
+    const entry = await queue.newPage({ spaceId, parentId, payload, ...ids });
+    await pages.deleteNode(ctx, { spaceId, nodeId: parentId });
+    const at = { spaceId, pageId };
+    const ref = await queue.attach(at, {
+      name: 'map.txt',
+      mediaType: 'text/plain',
+      bytes: utf8('map'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: revisionId,
+      region: null,
+      payload: { ...payload, markdown: 'first, and typed after', attachments: [ref] },
+      seen: entry.version,
+    });
+    const moveTo = (to: FolderId | null, position?: Position) =>
+      queue.move({
+        spaceId,
+        id: pageId,
+        node: 'page',
+        name: 'Lisbon',
+        parentId: to,
+        ...(position !== undefined && { position }),
+      });
+    const placeOf = async (id: string) => {
+      const { folders, pages: listed } = await spaces.loadStructure(ctx, spaceId);
+      return [...folders, ...listed].find((node) => node.id === id);
+    };
+    const waiting = async () =>
+      (await queue.entries()).map(({ kind, failure }) => [kind, failure?.kind]);
+    // All of it on the server, in `to`, and nothing left here.
+    const wentTo = async (to: FolderId | null) => {
+      expect(await queue.entries()).toEqual([]);
+      expect((await placeOf(pageId))?.parentId).toBe(to);
+      const now = await made.draft(at);
+      expect(now).toMatchObject({ markdown: 'first, and typed after', basedOn: revisionId });
+      expect(now.attachments.map(({ name }) => name)).toEqual(['map.txt']);
+    };
+    return { ...made, at, pageId, revisionId, parentId, moveTo, placeOf, waiting, wentTo };
+  };
+
+  it('make a page that may never have been made where it was moved, in its place there, out of a folder deleted since (#1961)', async () => {
+    const { ctx, queue, pageId, moveTo, placeOf, wentTo } = await pageMaybeMade();
+    const position = positionsBetween(null, null, 1)[0]!;
+    await moveTo(null, position);
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(null);
+    expect((await placeOf(pageId))?.position).toBe(position);
+  });
+
+  it('make a page that may never have been made in a folder made offline after it, where it was moved (#1961)', async () => {
+    const { ctx, queue, spaceId, moveTo, wentTo } = await pageMaybeMade();
+    const metadata = newFolderMetadata('Plans');
+    const { id: plans } = await queue.newFolder({ spaceId, parentId: null, metadata });
+    await moveTo(plans);
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(plans);
+  });
+
+  it('stop a page with the folder made offline it was moved into, and make it where it is moved next (#1961)', async () => {
+    const { ctx, queue, spaceId, pageId, moveTo, wentTo } = await pageMaybeMade();
+    const work = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Work' });
+    const metadata = newFolderMetadata('Plans');
+    const { id: plans } = await queue.newFolder({ spaceId, parentId: work, metadata });
+    await addTent(queue, spaceId, plans);
+    await moveTo(plans);
+    await pages.deleteNode(ctx, { spaceId, nodeId: work });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entry(pageId)).toMatchObject({ failure: { kind: 'gone' } });
+    for (const { kind, id } of await queue.entries()) {
+      if (id === plans || (kind === 'page' && id !== pageId)) await queue.discard({ kind, id });
+    }
+    await moveTo(null);
+    await retryAll(queue);
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(null);
+  });
+
+  it('make a page stopped as gone where it is moved then, once tried again (#1961)', async () => {
+    const { ctx, queue, pageId, moveTo, waiting, wentTo } = await pageMaybeMade();
+    expect(await queue.send(ctx)).toBe('sent');
+    await moveTo(null);
+    // The page still stopped, the move finds nothing to move.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await waiting()).toEqual([
+      ['page', 'gone'],
+      ['move', 'gone'],
+    ]);
+    await queue.retry({ kind: 'page', id: pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(null);
+  });
+
+  it('make a page where it was moved once there is room, though refused there before (#1961)', async () => {
+    const { ctx, queue, spaceId, pageId, moveTo, wentTo, failing } = await pageMaybeMade();
+    await moveTo(null);
+    const path = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    expect(await queue.send(failing(path, 'page-limit', 409))).toBe('sent');
+    expect(await queue.entry(pageId)).toMatchObject({ failure: { kind: 'refused' } });
+    await queue.retry({ kind: 'page', id: pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(null);
+  });
+
+  it('make a page where it was moved last, though refused where it was moved before (#1961)', async () => {
+    const { ctx, queue, spaceId, pageId, moveTo, wentTo, failing } = await pageMaybeMade();
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+    await moveTo(null);
+    const path = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    expect(await queue.send(failing(path, 'page-limit', 409))).toBe('sent');
+    await moveTo(to);
+    await queue.retry({ kind: 'page', id: pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(to);
+  });
+
+  it('send what was typed in a page made before, moved out of a folder deleted since (#1961)', async () => {
+    const { ctx, queue, wentTo } = await pageMaybeMade({ landed: true, movedOut: true });
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(null);
+  });
+
+  it('wait where whether a page made before is still there gets no answer (#1961)', async () => {
+    const { ctx, queue, pageId, moveTo, wentTo } = await pageMaybeMade();
+    await moveTo(null);
+    const call = ((route, input) =>
+      (route as unknown) === structureRoutes.tree
+        ? Promise.reject(new ApiError(0, 'network', 'No answer'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('offline');
+    expect(await queue.entry(pageId)).toMatchObject({ failure: null });
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(null);
+  });
+
+  it('keep a page that may never have been made where the folder it was moved into is gone too, for once the first is restored (#1961)', async () => {
+    const { ctx, queue, spaceId, parentId, moveTo, waiting, placeOf, pageId } =
+      await pageMaybeMade();
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+    await moveTo(to);
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await waiting()).toEqual([
+      ['page', 'gone'],
+      ['move', 'gone'],
+    ]);
+    await trash.restoreDeleted(ctx, parentId);
+    await queue.retry({ kind: 'page', id: pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await placeOf(pageId))?.parentId).toBe(parentId);
+    expect(await waiting()).toEqual([['move', 'gone']]);
+  });
+
+  it('keep what was typed in a page made before that is in the trash with its folder, for once that is restored (#1961)', async () => {
+    const { ctx, queue, parentId, moveTo, waiting, wentTo } = await pageMaybeMade({ landed: true });
+    await moveTo(null);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await waiting()).toEqual([
+      ['page', 'gone'],
+      ['move', 'gone'],
+    ]);
+    await trash.restoreDeleted(ctx, parentId);
+    await retryAll(queue);
+    expect(await queue.send(ctx)).toBe('sent');
+    await wentTo(null);
+  });
+
+  it('make a page where it was moved again while the place before it was refused (#1961)', async () => {
+    const { ctx, queue, spaceId, moveTo, wentTo } = await pageMaybeMade();
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+    await moveTo(to);
+    const call = (async (route, input) => {
+      const { query } = input as { query?: { nodeId?: string } };
+      if ((route as unknown) === structureRoutes.target && query?.nodeId === to) {
+        await pages.deleteNode(ctx, { spaceId, nodeId: to });
+        await moveTo(null);
+      }
+      return ctx.api.call(route, input as never);
+    }) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('sent');
+    await wentTo(null);
+  });
 
   it('never ask about the person’s own rename of a folder made offline, though each answer is lost (#1726)', async () => {
     const { ctx, queue, spaceId, folderId, now, losing } = await madeBefore();
