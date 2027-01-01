@@ -29,7 +29,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 ##### Phone
 
 - After replaced keys landed with no answer, neither passphrase opened the vault offline, and the old one got a false attack warning. The old one now opens it until the first unlock online with the new one. (#1924)
-- On Android, replaced keys the server hasn't answered no longer keep the vault open after you leave the app. The locked screen says to try the new passphrase, then the old one. (#1911)
+- On Android, with **Lock when you leave the app** on, replaced keys the server hasn't answered no longer keep the vault open after you leave. The locked screen says to try the new passphrase, then the old one. (#1911)
 - A slow unlock no longer puts back the vault from before a passphrase change, which had the old passphrase open it offline and the new one refused. (#1928)
 - After a passphrase change or replaced keys with no answer, the locked screen no longer says that another device made the change. (#1936)
 
@@ -40,7 +40,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 ##### Vault, keys and agents
 
 - A browser tab left open by someone who signed out no longer makes the next person type their passphrase again. (#1918)
-- A CLI agent whose code was turned down as the connection dropped no longer holds its name for good. (#1845)
+- A CLI agent whose code was turned down as the connection dropped no longer holds its name for good. The name is free as you add the next agent, or about an hour later if the vault locked meanwhile. (#1845)
 
 ## 0.51.0 - 2026-12-31
 
