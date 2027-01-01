@@ -16,10 +16,11 @@ import {
 import { noAnswer, refusedForNow } from '@wikistow/client/api';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { contentChanged } from '../data/content-changed';
 import {
   onQueueChanged,
+  onQueueSaved,
   onSent,
   pageWriter,
   queueChoices,
@@ -33,6 +34,7 @@ import { availability, needsConnection, waitingOf } from '../shell/availability'
 import { useAppPlugins } from '../plugins/app-plugins';
 import { DraftSession, type DraftPorts } from './draft-session';
 import type { EditorSurfaceHandle } from './editor/surface';
+import { leaveDraft, leftDraft, showLeft, type OpenedDraft } from './left-drafts';
 import { readOpeningLinks, readWikilinks } from './page-reader';
 import { livePorts } from './live/live-ports';
 import { said } from './editor/said';
@@ -78,7 +80,10 @@ export function useDraftSession({
 }) {
   const queryClient = useQueryClient();
   const { editorSaved } = useAppPlugins().runtime;
-  const [{ session, drafts, openedAt }] = useState(() => {
+  const [opened] = useState((): Opened => {
+    // Left offline, its session goes on still: the page shows that one (#1906).
+    const going = leftDraft(page.pageId) as Opened | null;
+    if (going?.ctx === ctx) return going;
     const drafts = pageWriter(ctx).draft(page, {
       seen: queued?.version ?? null,
       at: queued?.at ?? null,
@@ -97,31 +102,31 @@ export function useDraftSession({
     );
     if (queued?.sending) session.own(queued.sending);
     for (const revisionId of own) session.own(revisionId);
-    return { session, drafts, openedAt: queued?.at ?? null };
+    return { ctx, session, drafts, openedAt: queued?.at ?? null, following: null, stop: () => {} };
   });
+  const { session, drafts } = opened;
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot);
 
+  // Before the editor writes into it.
+  useLayoutEffect(() => {
+    showLeft(page.pageId, opened);
+    session.showIn(surface);
+  }, [opened, session, page.pageId, surface]);
+
   useEffect(() => {
-    // What this device's queue sends of the page is this session's own: from
-    // now on, and since what this view opened on was read (#1235).
-    const stop = onSent((sent) => {
-      if (sent.pageId !== page.pageId) return;
-      if (sent.kind === 'recorded') session.own(sent.revisionId, sent.basedOn);
-      else session.landed(sent.revisionId, sent.version, sent.at);
-    });
-    session.sentBefore(sentBefore(page.pageId), openedAt);
+    follow(opened, page.pageId);
     session.open();
     openDrafts.set(page.pageId, session);
-    const stopChanged = onQueueChanged((id) => {
-      if (id === page.pageId) session.queueChanged();
-    });
     return () => {
-      stop();
-      stopChanged();
       if (openDrafts.get(page.pageId) === session) openDrafts.delete(page.pageId);
+      // Not past a lock, nor a change of keys, which opens another session.
+      const vault = vaultStore.get();
+      const open = vault.status === 'unlocked' && vault.ctx === opened.ctx;
+      if (open && session.unfinished()) return goOnLeft(opened, page.pageId);
+      opened.stop();
       session.close();
     };
-  }, [session, page.pageId, openedAt]);
+  }, [opened, session, page.pageId]);
 
   // Locking (or signing out) saves what's typed first, and asks if it can't.
   // A file still uploading may take long or never finish, so the lock asks
@@ -150,15 +155,16 @@ export function useDraftSession({
     [session],
   );
 
-  // Leaving the page saves first too. Text that still can't be saved (a
-  // conflict, or no connection) is only left behind if the person says so.
+  // Leaving the page saves first too, or in a live session keeps what it
+  // can't save on this device, at once offline (#1906). Text that is neither
+  // (a conflict, or no connection) is only left behind if the person says so.
   // Closing or reloading the tab can't wait for a save, so the browser asks
   // whenever anything is unsaved, including the moment before autosave, a
   // save still waiting for its answer, and a file still uploading.
   const shouldBlockFn = useCallback(async () => {
     // A lock already saved or asked; the vault's pages are closing.
     if (vaultStore.get().status !== 'unlocked') return false;
-    await session.flush();
+    await session.flushOrKeep();
     return session.hasUnsaved() && !window.confirm(said('draft.leaveUnsaved'));
   }, [session]);
   const enableBeforeUnload = useCallback(() => session.hasUnsaved() || session.isBusy(), [session]);
@@ -207,6 +213,68 @@ export type Queued = {
   /** Made from a live session's document: its base's text, which Merge… starts from. */
   live?: KeptLive | null;
 };
+
+/** A view's session, and what goes with it if the page is left and opened again. */
+type Opened = OpenedDraft & {
+  ctx: ClientContext;
+  session: DraftSession;
+  drafts: DraftWriter;
+  /** Which change waiting here the view opened on (its `at`), if one. */
+  openedAt: number | null;
+  /** Stops telling the session what the queue says of its page; null while nothing does. */
+  following: (() => void) | null;
+};
+
+// What this device's queue sends of the page is its session's own: from now
+// on, and since what the view opened on was read (#1235).
+function follow(opened: Opened, pageId: PageId) {
+  if (opened.following) return;
+  const { session, openedAt } = opened;
+  const stops = [
+    onSent((sent) => {
+      if (sent.pageId !== pageId) return;
+      if (sent.kind === 'recorded') session.own(sent.revisionId, sent.basedOn);
+      else session.landed(sent.revisionId, sent.version, sent.at);
+    }),
+    onQueueChanged((id) => {
+      if (id === pageId) session.queueChanged();
+    }),
+  ];
+  session.sentBefore(sentBefore(pageId), openedAt);
+  opened.following = () => {
+    for (const stop of stops) stop();
+  };
+  opened.stop = () => {
+    opened.following?.();
+    opened.following = null;
+  };
+}
+
+// The page was left with its session unfinished: it goes on, heard by nobody (`leaveDraft`).
+function goOnLeft(opened: Opened, pageId: PageId) {
+  const { ctx, session } = opened;
+  leaveDraft(pageId, opened, {
+    onQueueChanged(listener) {
+      const stops = [onQueueChanged((id) => id === pageId && listener()), onQueueSaved(listener)];
+      return () => {
+        for (const stop of stops) stop();
+      };
+    },
+    async asKept() {
+      // One that can't be read for now is looked at again as the queue next changes.
+      const entries = await queueOf(ctx)
+        ?.waiting(pageId)
+        .catch(() => []);
+      if (entries?.some((entry) => entry.kind === 'publish')) return false;
+      return session.asKept().catch(() => true);
+    },
+    onLock: (listener) =>
+      vaultStore.subscribe(() => {
+        const vault = vaultStore.get();
+        if (vault.status !== 'unlocked' || vault.ctx !== ctx) listener();
+      }),
+  });
+}
 
 // The draft on screen for each page, for work from outside the editor.
 const openDrafts = new Map<PageId, DraftSession>();

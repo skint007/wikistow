@@ -2161,6 +2161,219 @@ describe('putting typing back from a live session', () => {
   });
 });
 
+describe('leaving the page offline, in a live session (#1906)', () => {
+  /** In a session, offline, with text typed that its save gets no answer for until `answer`. */
+  async function typed() {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    const live = s.joins[0];
+    if (!live) throw new Error('not joined');
+    live.outside = page('A');
+    const answer = Promise.withResolvers<void>();
+    live.savingNow = answer.promise;
+    s.type('A, typed');
+    s.loseConnection();
+    return { ...s, live, answer: answer.resolve };
+  }
+
+  /** The page is left: its editor goes, and what was kept waits in the queue. */
+  async function left() {
+    const s = await typed();
+    s.ports.joinEntry = async () => ({
+      entry: { version: 40 + s.kept.length } as QueuedPage,
+      publishTry: false,
+    });
+    s.draft.showIn({ current: null });
+    await s.draft.flushOrKeep();
+    s.draft.goOn();
+    return s;
+  }
+
+  it('keeps what is typed at once, and goes on in the session until a draft holds it', async () => {
+    const s = await typed();
+    await s.draft.flushOrKeep();
+    expect([s.draft.hasUnsaved(), s.draft.isBusy(), s.kept.length]).toEqual([false, false, 1]);
+    expect([s.draft.unfinished(), s.live.left, s.live.closed, s.held()]).toEqual([
+      true,
+      false,
+      false,
+      1,
+    ]);
+    // Back within the join's time, the session saves it: nothing is left to send or merge.
+    s.live.set({ saved: true });
+    expect([s.draft.unfinished(), s.withdrawn, s.saves]).toEqual([false, [41], []]);
+  });
+
+  it('is over as before where the session saved everything', async () => {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    s.type('A, typed');
+    await s.draft.flushOrKeep();
+    expect([s.draft.unfinished(), s.kept.length]).toEqual([false, 0]);
+  });
+
+  it('keeps what is typed as the page goes, after the rest was kept', async () => {
+    const s = await typed();
+    await s.draft.flushOrKeep();
+    s.type('A, typed more');
+    expect([s.draft.unfinished(), s.draft.hasUnsaved()]).toEqual([true, true]);
+    s.draft.goOn();
+    await pass(0);
+    expect(s.kept.map((each) => each.payload.markdown)).toEqual(['A, typed', 'A, typed more']);
+    expect([s.draft.unfinished(), s.draft.hasUnsaved()]).toEqual([true, false]);
+  });
+
+  it('keeps it once, as off screen nothing is typed, and a change discarded would come back', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const s = await left();
+      // Past the 10 s after which an unsaved document is kept again on screen.
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect([s.kept.length, s.draft.unfinished()]).toEqual([1, true]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says whether what it kept still waits as it kept it', async () => {
+    const s = await left();
+    const entry = (version: number) => ({ version }) as QueuedPage;
+    let read: () => QueuedPage | null = () => entry(41);
+    s.ports.joinEntry = async () => ({ entry: read(), publishTry: false });
+    expect(await s.draft.asKept()).toBe(true);
+    // Saved into, as by another window, and discarded.
+    read = () => entry(42);
+    expect(await s.draft.asKept()).toBe(false);
+    read = () => null;
+    expect(await s.draft.asKept()).toBe(false);
+    // Unread, it is never taken for discarded.
+    read = () => {
+      throw new Error('unread');
+    };
+    await expect(s.draft.asKept()).rejects.toThrow('unread');
+  });
+
+  it('shows the document’s own parts in an editor that read its text whole', async () => {
+    const s = await left();
+    const text = '---\nstatus: open\n---\nA, typed';
+    s.live.change({ texts: { body: text } });
+    // As the page editor splits it: the block in Properties, and the session's body in the editor.
+    const again = new FakeSurface(text);
+    again.frontmatter = '---\nstatus: open\n---\n';
+    s.draft.showIn({ current: again });
+    expect(again.parts()).toEqual({ frontmatter: null, body: text });
+    await s.draft.flushOrKeep();
+    expect(s.live.currentPayload().markdown).toBe(text);
+  });
+
+  it('waits for the session where the device can’t keep it', async () => {
+    const s = await typed();
+    s.ports.keep = async () => {
+      throw new Error('disk full');
+    };
+    let done = false;
+    void s.draft.flushOrKeep().then(() => (done = true));
+    await pass(0);
+    expect(done).toBe(false);
+    s.answer();
+    await pass(0);
+    expect([done, s.draft.hasUnsaved(), s.draft.unfinished()]).toEqual([true, true, false]);
+  });
+
+  it('waits for a file still uploading, which nothing else would add', async () => {
+    const s = await typed();
+    const upload = Promise.withResolvers<void>();
+    void s.draft.track(upload.promise);
+    let done = false;
+    void s.draft.flushOrKeep().then(() => (done = true));
+    await pass(0);
+    expect([done, s.kept.length]).toEqual([false, 0]);
+    upload.resolve();
+    await pass(0);
+    expect([done, s.kept.length]).toEqual([true, 1]);
+  });
+
+  it('keeps nothing again, and saves nothing, once dropped, as where its change was discarded', async () => {
+    const s = await left();
+    // The session stops, as its join went, and is being settled as the change is discarded.
+    const settling = Promise.withResolvers<void>();
+    s.live.settling = settling.promise;
+    s.live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(0);
+    expect(s.draft.unfinished()).toBe(true);
+    s.draft.drop();
+    settling.resolve();
+    // The save leaving had asked for is answered now too, and asks again outside the session.
+    s.answer();
+    await pass(5_000);
+    expect([s.draft.unfinished(), s.kept.length, s.saves, s.held()]).toEqual([false, 1, [], 0]);
+  });
+
+  it.each([
+    ['as it is settled', false],
+    ['with its document provisional', true],
+  ])('brings no discarded change back, though nothing told it: %s', async (_when, provisional) => {
+    const s = await left();
+    // Discarded, as the queue couldn't be read when it said so.
+    s.ports.joinEntry = async () => ({ entry: null, publishTry: false });
+    s.live.headGone = true;
+    s.live.settled = {
+      base: { revisionId: R0, payload: page('A') },
+      payload: page('A, typed'),
+      saved: false,
+      mine: true,
+      provisional,
+      atHead: false,
+    };
+    s.live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(5_000);
+    expect([s.draft.unfinished(), s.kept.length, s.saves, s.held()]).toEqual([false, 1, [], 0]);
+  });
+
+  it('never drops a page shown again while it asks whether its change still waits', async () => {
+    const s = await left();
+    const reading = Promise.withResolvers<void>();
+    s.ports.joinEntry = async () => {
+      await reading.promise;
+      return { entry: null, publishTry: false };
+    };
+    s.live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(0);
+    // The page is opened again, and only then the answer comes: that change was discarded.
+    const again = new FakeSurface('A, typed');
+    s.draft.showIn({ current: again });
+    s.draft.open();
+    reading.resolve();
+    await pass(0);
+    again.text = 'A, typed, and a lot more';
+    s.draft.edit(again.text);
+    expect(s.draft.hasUnsaved()).toBe(true);
+    await pass(10);
+    expect(s.saves.at(-1)?.payload.markdown).toBe('A, typed, and a lot more');
+  });
+
+  it('leaves the session at once when dropped, without saving', async () => {
+    const s = await left();
+    s.draft.drop();
+    await pass(10);
+    expect([s.live.closed, s.live.left, s.kept.length, s.saves, s.held()]).toEqual([
+      true,
+      false,
+      1,
+      [],
+      0,
+    ]);
+  });
+
+  it('goes on to join again once its join went, as on screen', async () => {
+    const s = await left();
+    s.live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(0);
+    // Kept for the next join, which the queue leaves it to.
+    expect([s.draft.unfinished(), s.held()]).toEqual([true, 1]);
+  });
+});
+
 describe('saving before a lock, in a live session (#1896)', () => {
   /** In a session, with text typed that its save never gets an answer for, until `giveUp`. */
   async function typed(text = 'A, typed') {
