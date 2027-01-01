@@ -1,5 +1,10 @@
 import { SpaceId, type ClientContext } from '@wikistow/client';
-import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
@@ -49,6 +54,7 @@ afterEach(() => {
   for (const unmount of unmounts.splice(0)) unmount();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   heard.onChange = null;
   heard.onMissed = null;
   connection.heard();
@@ -223,3 +229,133 @@ for (const missed of ['the stream opens again', 'the app goes offline'] as const
     });
   }
 }
+
+// A tab out of view, or offline, hears of no change, and what loads the
+// trees again as it is back joins a load still running, which may have read
+// before one, or only what is kept (#1966).
+function comesBack(queryClient: QueryClient) {
+  // As the app's router has it.
+  onlineManager.setEventListener((setOnline) =>
+    connection.subscribe(() => setOnline(connection.get().online)),
+  );
+  unmounts.push(() => onlineManager.setEventListener(() => undefined));
+  const view = vi.spyOn(document, 'visibilityState', 'get');
+  const turn = (to: DocumentVisibilityState) =>
+    act(async () => {
+      view.mockReturnValue(to);
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    });
+  const { queryKey } = treeQuery({} as ClientContext, SpaceId.parse('work'));
+  const answers: ((tree: string[]) => void)[] = [];
+  const tree = new QueryObserver(queryClient, {
+    queryKey: queryKey as readonly unknown[],
+    queryFn: () => new Promise<string[]>((resolve) => answers.push(resolve)),
+    retry: false,
+    refetchOnReconnect: true,
+    networkMode: 'always',
+  });
+  const answer = (load: number, said: string) => act(async () => answers[load]!([said]));
+  const idle = () => expect.poll(() => queryClient.isFetching({ queryKey })).toBe(0);
+  return {
+    queryKey,
+    tree,
+    answers,
+    answer,
+    idle,
+    away: {
+      'the tab is out of view': { leave: () => turn('hidden'), back: () => turn('visible') },
+      'the app is offline': {
+        leave: () => act(async () => connection.lost()),
+        back: () => act(async () => connection.heard()),
+      },
+    },
+  };
+}
+
+for (const while_ of ['the tab is out of view', 'the app is offline'] as const) {
+  for (const shown of [true, false]) {
+    it(`loads a tree again after a load still running from while ${while_}, ${shown ? 'on' : 'off'} screen`, async () => {
+      const queryClient = new QueryClient();
+      const { queryKey, tree, answers, answer, idle, away } = comesBack(queryClient);
+      await listening({} as ClientContext, queryClient);
+      let stop = tree.subscribe(() => {});
+      await answer(0, 'at first');
+      await away[while_].leave();
+      // One starts while nothing is heard, as for a change made here.
+      if (answers.length === 1) void tree.refetch();
+      expect(answers).toHaveLength(2);
+      if (!shown) stop();
+      await away[while_].back();
+      expect(answers).toHaveLength(2);
+      await answer(1, 'before the change');
+      if (!shown) {
+        await expect.poll(() => queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+        expect(answers).toHaveLength(2);
+        stop = tree.subscribe(() => {});
+      }
+      await expect.poll(() => answers.length).toBe(3);
+      await answer(2, 'changed');
+      await idle();
+      expect(tree.getCurrentResult().data).toEqual(['changed']);
+      expect(answers).toHaveLength(3);
+      stop();
+    });
+  }
+
+  it(`loads a tree on screen once as it comes back from while ${while_}, with no load running`, async () => {
+    const queryClient = new QueryClient();
+    const { tree, answers, answer, idle, away } = comesBack(queryClient);
+    await listening({} as ClientContext, queryClient);
+    const stop = tree.subscribe(() => {});
+    await answer(0, 'at first');
+    await away[while_].leave();
+    // Offline, it read what is kept.
+    if (answers.length > 1) await answer(1, 'kept');
+    await idle();
+    const before = answers.length;
+    await away[while_].back();
+    await expect.poll(() => answers.length).toBe(before + 1);
+    await answer(before, 'changed');
+    await idle();
+    expect(answers).toHaveLength(before + 1);
+    stop();
+  });
+}
+
+it('loads a tree once more after a first load running through several returns to the tab', async () => {
+  const queryClient = new QueryClient();
+  const { tree, answers, answer, idle, away } = comesBack(queryClient);
+  await listening({} as ClientContext, queryClient);
+  const stop = tree.subscribe(() => {});
+  for (let times = 0; times < 3; times++) {
+    await away['the tab is out of view'].leave();
+    await away['the tab is out of view'].back();
+  }
+  expect(answers).toHaveLength(1);
+  await answer(0, 'before the change');
+  await expect.poll(() => answers.length).toBe(2);
+  await answer(1, 'changed');
+  await idle();
+  expect(answers).toHaveLength(2);
+  expect(tree.getCurrentResult().data).toEqual(['changed']);
+  stop();
+});
+
+it('follows a load once the app is both back in view and online, not before', async () => {
+  const queryClient = new QueryClient();
+  const { tree, answers, answer, idle, away } = comesBack(queryClient);
+  await listening({} as ClientContext, queryClient);
+  const stop = tree.subscribe(() => {});
+  await answer(0, 'at first');
+  await away['the tab is out of view'].leave();
+  await away['the app is offline'].leave();
+  await expect.poll(() => answers.length).toBe(2);
+  await away['the app is offline'].back();
+  await away['the tab is out of view'].back();
+  await answer(1, 'kept');
+  await expect.poll(() => answers.length).toBe(3);
+  await answer(2, 'changed');
+  await idle();
+  expect(answers).toHaveLength(3);
+  stop();
+});

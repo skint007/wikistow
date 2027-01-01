@@ -4,12 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { streamFetch } from '../api';
 import { PLAIN } from '../vault/store';
-import { useOffline } from './connection';
+import { connection, useOffline } from './connection';
 import { contentChanged } from './content-changed';
 import { keepChanged } from './keeper';
 import { pageFlushing } from '../page/reading-changes-model';
 import {
   dialogLinksAfresh,
+  followRunning,
   historyQuery,
   invalidateFollowing,
   loadPageInfo,
@@ -38,13 +39,27 @@ import {
  * space again, once. Offline it stops listening too, and what is shown reads
  * what's kept at once; back online
  * (ADR 0009, decision 4) it starts again as when back in view, after what's
- * shown loads again (`refetchOnReconnect`). A stream refused for want of a
+ * shown loads again (`refetchOnReconnect`). Either joins a load of a tree
+ * still running, which may have read before a change that went unheard, or
+ * only what's kept, so that one is followed by another (#1966). A stream refused for want of a
  * session re-checks who is signed in (`streamFetch`).
  */
 export function useTreeChanges(ctx: ClientContext | null) {
   const queryClient = useQueryClient();
   const visible = useSyncExternalStore(onVisibility, () => document.visibilityState === 'visible');
   const offline = useOffline();
+  useEffect(() => {
+    if (!ctx) return;
+    // Heard as the tab is back in view, or the app online, before the loads
+    // that starts, which read late enough: only those running since before
+    // are followed, so no tree loads twice at every return.
+    const back = () => {
+      if (document.visibilityState !== 'visible' || !connection.get().online) return;
+      void followRunning(queryClient, [PLAIN, 'tree']);
+    };
+    const stops = [onVisibility(back), connection.subscribe(back)];
+    return () => stops.forEach((stop) => stop());
+  }, [ctx, queryClient]);
   useEffect(() => {
     if (!ctx) return;
     // Gone offline: the trees and lists shown read what's kept at once, so
