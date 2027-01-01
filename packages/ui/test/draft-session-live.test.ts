@@ -2280,6 +2280,31 @@ describe('saving before a lock, in a live session (#1896)', () => {
   });
 });
 
+describe('saving before the page chat’s change, in a live session (#1906)', () => {
+  it('doesn’t wait for the session to say it is offline', async () => {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    s.joins[0]!.savingNow = new Promise(() => {});
+    s.type('A, typed');
+    s.loseConnection();
+    expect(await s.draft.flushOnline()).toBe(false);
+    // Neither kept nor saved for it: the session goes on.
+    expect([s.kept, s.saves, s.draft.hasUnsaved()]).toEqual([[], [], true]);
+    expect(s.awaitingLoss()).toBe(0);
+  });
+
+  it('flushes while online, saved or not', async () => {
+    const s = session(page('A'));
+    await s.draft.joinLive();
+    s.type('A, typed');
+    expect([await s.draft.flushOnline(), s.draft.hasUnsaved()]).toEqual([true, false]);
+    // Its save is refused.
+    s.joins[0]!.savingNow = Promise.resolve();
+    s.type('A, typed more');
+    expect([await s.draft.flushOnline(), s.draft.hasUnsaved()]).toEqual([true, true]);
+  });
+});
+
 function waitingEntry(payload: PagePayload, base: PagePayload): QueuedPage {
   return {
     kind: 'page',
