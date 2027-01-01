@@ -1,24 +1,15 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   expectSource,
   fillSource,
   memberWithVault,
   newPage,
-  PASSPHRASE,
   saveStatus,
+  secondTab,
   sourceOf,
   waitForSave,
 } from './vault';
-
-/** The page open in a second tab of the same browser, which shares its queue of changes. */
-async function secondTab(context: BrowserContext, page: Page) {
-  const other = await context.newPage();
-  await other.goto(page.url());
-  await other.getByLabel('Vault passphrase').fill(PASSPHRASE);
-  await other.getByRole('button', { name: 'Unlock' }).click();
-  return other;
-}
 
 /** What a tab's draft view shows, and says: a conflict, or old text with nothing said, read apart in a failure. */
 const shownIn = async (page: Page) => ({

@@ -8,6 +8,7 @@ import {
   newPage,
   sameAccountElsewhere,
   saveStatus,
+  secondTab,
   waitForSave,
   watchKeeping,
 } from './vault';
@@ -203,4 +204,39 @@ test('loaded again offline, a draft shows its last save, and goes on from it', a
   await expect(conflict(page)).toBeHidden();
   const other = await sameAccountElsewhere(freshPage, email, page.url());
   await expectSource(other, 'One. Two. Three. Four. Five.', { timeout: 30_000 });
+});
+
+/**
+ * Two tabs of one browser, one loaded again offline after saves the device's
+ * keeper hadn't followed (#1903): only real tabs share what the device keeps,
+ * and only a browser loads the app with nothing in memory. Which draft each of
+ * those saves was on is tested in the server's `landed-drafts.integration.test.ts`.
+ */
+test('loaded again offline two saves on, a draft still merges with another tab’s change', async ({
+  page,
+  context,
+  admin,
+}) => {
+  test.setTimeout(120_000);
+  await memberWithVault(page, admin);
+  await keptNotes(page, 'Top.\n\nMiddle.\n\nEnd.');
+  const other = await secondTab(context, page);
+  await expectSource(other, 'Top.\n\nMiddle.\n\nEnd.');
+  // The other tab hears of neither save, and holds the keeper while this one loads again.
+  await holdKeeper(other);
+  await other.route('**/api/**', (route) => route.abort());
+  for (const text of ['Top, one.\n\nMiddle.\n\nEnd.', 'Top, two.\n\nMiddle.\n\nEnd.']) {
+    await fillSource(page, text);
+    await waitForSave(page);
+  }
+  await context.setOffline(true);
+  await page.reload();
+  await expectSource(page, 'Top, two.\n\nMiddle.\n\nEnd.');
+  await typeOffline(other, 'Top.\n\nMiddle.\n\nEnd, by the other.');
+  await fillSource(page, 'Top, two.\n\nMiddle, by this.\n\nEnd.');
+  await page.getByRole('button', { name: 'Merge…' }).click();
+  const save = page.getByRole('button', { name: 'Save merged draft' });
+  await save.click();
+  await expect(save).toBeHidden();
+  await expectSource(page, 'Top, two.\n\nMiddle, by this.\n\nEnd, by the other.');
 });
