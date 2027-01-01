@@ -32,6 +32,7 @@ import {
 import * as Y from 'yjs';
 import { CARET_COLOURS } from './live-colours';
 import { resolveIn } from '../live-cursor';
+import { changeInPlace } from './in-place';
 
 export { CARET_COLOURS, colourOf } from './live-colours';
 export { resolveIn } from '../live-cursor';
@@ -453,7 +454,7 @@ export function liveBinding(source: LiveSource): Extension {
         const before = view.state;
         const changes = changesFrom(before, delta);
         if (changes.length > 0) {
-          view.dispatch({
+          changeInPlace(view, {
             changes,
             annotations: [remoteChange.of(true), Transaction.addToHistory.of(false)],
           });
@@ -506,7 +507,7 @@ export function liveBinding(source: LiveSource): Extension {
           toY = offsetOf(doc, to, breakLength);
         }
         const insert = wanted.slice(fromY, wanted.length - (now.length - toY));
-        view.dispatch({
+        changeInPlace(view, {
           changes: { from, to, insert: view.state.toText(insert) },
           annotations: [
             remoteChange.of(true),

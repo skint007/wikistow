@@ -360,4 +360,89 @@ describe('the source editor in a live session', () => {
     expect(s.text.toJSON()).toBe('🨀c');
     expect(caretsShown(m)).toEqual([resolveIn(s.text, sam.head)]);
   });
+
+  it.each([
+    ['once it’s narrower, as split opens', 450],
+    ['at the same width', 900],
+  ])(
+    'keeps the cursor’s line at its height as someone adds one above, %s (#1790)',
+    async (_when, width) => {
+      // The whole text is compared on a timer: faked, so the test runs past it at once.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      onTestFinished(() => void vi.useRealTimers());
+      const style = document.createElement('style');
+      style.textContent = `
+      .sized { width: 900px; height: 600px; font: 16px/1.5 monospace; } .sized .h-full { height: 100%; }
+      .sized .flex { display: flex; } .sized .flex-col { flex-direction: column; }
+      .sized .flex-1 { flex: 1 1 0%; } .sized .min-h-0 { min-height: 0; }`;
+      document.head.append(style);
+      onTestFinished(() => style.remove());
+      const filler = Array.from(
+        { length: 200 },
+        (_, i) => `Line ${i} ${'some words that fill it '.repeat((i * 7) % 13)}`,
+      );
+      const s = session([...filler, 'The cursor is here.', ...filler].join('\n\n'));
+      const m = await mount(s);
+      const { view } = m;
+      const container = view.dom.getRootNode() as ShadowRoot;
+      const sized = container.host.closest<HTMLElement>('body > div')!;
+      sized.className = 'sized';
+      const at = view.state.doc.toString().indexOf('The cursor');
+      const frames = async () => {
+        for (let i = 0; i < 10; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+      };
+      // Read from the page: asked itself, the editor would measure first.
+      const top = () => {
+        const line = [...view.contentDOM.querySelectorAll('.cm-line')].find((each) =>
+          each.textContent?.startsWith('The cursor'),
+        );
+        return (
+          line && line.getBoundingClientRect().top - view.scrollDOM.getBoundingClientRect().top
+        );
+      };
+      await frames();
+      act(() =>
+        view.dispatch({
+          selection: { anchor: at },
+          effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 200 }),
+        }),
+      );
+      await frames();
+      sized.style.width = `${width}px`;
+      await frames();
+      const was = top() ?? NaN;
+      expect(was).toBeGreaterThan(0);
+      s.setCarets([caretAt(s, 3)]);
+      s.theirs((text) => text.insert(text.toJSON().indexOf('Line 3 '), 'Someone put this in.\n\n'));
+      await frames();
+      expect(Math.abs((top() ?? NaN) - was)).toBeLessThan(5);
+      // And two in one frame.
+      s.theirs((text) => text.insert(text.toJSON().indexOf('Line 5 '), 'Another.\n\n'));
+      s.theirs((text) => text.insert(0, 'And one more.\n\n'));
+      await frames();
+      expect(Math.abs((top() ?? NaN) - was)).toBeLessThan(5);
+      // Just after one the editor has yet to measure, the person's own.
+      act(() =>
+        view.dispatch({
+          changes: { from: 0, insert: 'Put in here.\n\n' },
+          userEvent: 'input.paste',
+        }),
+      );
+      s.theirs((text) => text.insert(text.toJSON().indexOf('Line 7 '), 'After that.\n\n'));
+      await frames();
+      expect(Math.abs((top() ?? NaN) - was)).toBeLessThan(5);
+      // And lines put back as the whole text is compared, a second after a change.
+      const lines = view.state.doc.toString().indexOf('Line 9 ');
+      act(() =>
+        view.dispatch({ changes: { from: 0, to: lines }, annotations: sessionChange.of(true) }),
+      );
+      s.theirs((text) => text.insert(text.length, ' The end.'));
+      await frames();
+      const before = top() ?? NaN;
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(view.state.sliceDoc()).toBe(s.text.toJSON());
+      await frames();
+      expect(Math.abs((top() ?? NaN) - before)).toBeLessThan(5);
+    },
+  );
 });
