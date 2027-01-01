@@ -48,11 +48,13 @@ function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number 
   changes.iterChangedRanges((from, to, nowFrom, nowTo) => {
     const gone =
       to > from
-        ? // Its line whole, but for its own words written anew, or for other
-          // text from a line before it to past it.
-          nowTo > nowFrom
-          ? (from < start && to > spot.from) || (from === start && to > end)
-          : from <= start && to >= end
+        ? nowTo > nowFrom
+          ? // For other text, from a line before it to past what was selected, or
+            // from its start to past it, unless only up to where the files go.
+            (from < start && to > spot.to) ||
+            (from === start && to > end && (to > spot.to || spot.from === start))
+          : // Its line whole: an empty one a selection starts with, with some of that.
+            from <= start && to >= end && (spot.from === spot.to || to > spot.from)
         : // Or it was an empty line, which text was put in.
           spot.from === spot.to &&
           start === end &&

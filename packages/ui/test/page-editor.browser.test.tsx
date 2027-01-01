@@ -1810,10 +1810,16 @@ describe('the page editor', () => {
       it.each([
         ['paragraphs', 'One here\n\nTwo here\n', `**One here**\n\n**Two here**${LINK}\n`],
         ['items', '- One here\n- Two here\n', `- **One here**\n- **Two here**${LINK}\n`],
+        [
+          'paragraphs, its word selected',
+          'One here\n\nTwo here\n',
+          `**One here**\n\n**Two here**${LINK}\n`,
+          4,
+        ],
       ])(
         'stays at the end of its own as all %s are made bold (#1829)',
-        async (_what, was, page) => {
-          const added = await addingAfter('Two here', was, 'split');
+        async (_what, was, page, selected = 0) => {
+          const added = await addingAfter('Two here', was, 'split', null, selected);
           const now = await editing(added, (view) => {
             const strong = view.state.schema.marks['strong'];
             if (!strong) throw new Error('No bold');
@@ -1822,6 +1828,17 @@ describe('the page editor', () => {
           expect(now).toBe(page);
         },
       );
+
+      it('goes in a paragraph of its own before all it was added over, made bold (#1829)', async () => {
+        const was = 'One here\n\nTwo here';
+        const added = await addingAfter(was, `${was}\n`, 'split', null, was.length);
+        const now = await editing(added, (view) => {
+          const strong = view.state.schema.marks['strong'];
+          if (!strong) throw new Error('No bold');
+          view.dispatch(view.state.tr.addMark(0, view.state.doc.content.size, strong.create()));
+        });
+        expect(now).toBe(`${LINK}\n\n**One here**\n\n**Two here**\n`);
+      });
 
       it('goes after its list, its item deleted (#1829)', async () => {
         const page = '- one\n- two\n- three\n\nEnd\n';
@@ -2207,6 +2224,14 @@ describe('in a live session', () => {
       7,
       (body: Y.Text) => body.insert(6, 'x'),
       `Start\nx${LINK}\n\nEnd\n`,
+    ],
+    [
+      'over what was selected, from an empty line, someone deleting the line before that',
+      'A\nB\n\nTwo\n\nEnd\n',
+      8,
+      4,
+      (body: Y.Text) => body.delete(2, 2),
+      `A\n${LINK}\n\nEnd\n`,
     ],
   ])('in split, puts a file %s (#1829)', async (_where, page, head, selected, change, after) => {
     const { text, live, theirs } = liveBody(page);
