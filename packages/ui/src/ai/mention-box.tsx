@@ -453,7 +453,8 @@ export function MentionBox({
         editor.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
         editor.focus();
       }}
-      className={cn(className, 'relative cursor-text overflow-y-auto')}
+      // Its width is the column's, never a long name's, which is cut short in it.
+      className={cn(className, 'relative cursor-text overflow-y-auto contain-inline-size')}
     >
       {messageText(message, untitled) === '' && (
         <span aria-hidden className="pointer-events-none absolute inset-x-3 top-2 opacity-50">

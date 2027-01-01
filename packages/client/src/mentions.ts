@@ -71,7 +71,7 @@ export function trimMessage(message: ChatMessage): ChatMessage {
 const MAX_NAME = 200;
 
 const shortened = (name: string) => {
-  const chars = [...name];
+  const chars = Array.from(name);
   return chars.length > MAX_NAME ? `${chars.slice(0, MAX_NAME).join('')}…` : name;
 };
 

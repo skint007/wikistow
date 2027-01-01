@@ -416,7 +416,7 @@ function UserMessage({
 }) {
   const { t } = useT('settings');
   return (
-    <div className="grid justify-items-end gap-1">
+    <div className="grid min-w-0 grid-cols-1 justify-items-end gap-1">
       {turn?.context && (
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
           <FileText className="size-3" strokeWidth={1.75} />

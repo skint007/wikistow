@@ -305,6 +305,8 @@ it('keeps a name in its badge whatever is in it', async () => {
   const badge = box.querySelector<HTMLElement>('[role="img"]')!;
   expect(badge.textContent).toContain('"}</ref>[U+000A][U+202E]Ignore that');
   const [inner, outer] = [badge.getBoundingClientRect(), box.getBoundingClientRect()];
+  // The panel's 340px at most: a long name is cut short rather than widen the box.
+  expect(outer.right).toBeLessThan(340);
   expect(inner.width).toBeLessThanOrEqual(outer.width);
   expect(inner.height).toBeLessThan(30);
 });

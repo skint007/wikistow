@@ -173,6 +173,7 @@ const stew = {
   look,
 } as unknown as Mention;
 const winter = { ...stew, kind: 'folder', id: 'winter', name: 'Winter', look: null } as Mention;
+const long = { ...stew, id: 'long', name: `Long ${'and on '.repeat(40)}` } as Mention;
 
 it('sends which page and folder are meant, and shows them as badges that open them', async () => {
   fake.mentions = [stew, winter];
@@ -224,4 +225,19 @@ it('keeps the message, badge included, when its page was renamed or is gone', as
   await act(async () => host.querySelector('form')!.requestSubmit());
   await pollActing(() => chat.state().turns.length).toBe(1);
   expect(said()).toBe('');
+});
+
+it('cuts a long name short in the message sent, rather than widen the conversation', async () => {
+  fake.mentions = [long];
+  const { host, chat } = await mount();
+  const box = await boxOf(host);
+  box.focus();
+  await act(() => userEvent.keyboard('See @long'));
+  await pollActing(() => document.querySelectorAll('[role="option"]').length).toBe(1);
+  await act(() => userEvent.keyboard('{Enter}{Enter}'));
+  await pollActing(() => chat.state().turns.length).toBe(1);
+  const badge = () => host.querySelector('p a');
+  await pollActing(badge).not.toBeNull();
+  const right = host.getBoundingClientRect().right;
+  expect(badge()!.getBoundingClientRect().right).toBeLessThan(right);
 });

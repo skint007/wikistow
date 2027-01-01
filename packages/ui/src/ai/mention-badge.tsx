@@ -15,7 +15,7 @@ import { PageRowIcon } from '../shell/sidebar';
  * in the dark themes, so it lies on the card's own color.
  */
 const BADGE =
-  'inline-flex max-w-full items-center gap-1 rounded-row bg-card bg-linear-to-r from-primary-soft to-primary-soft px-1.5 align-bottom font-bold whitespace-nowrap text-primary-ink';
+  'inline-flex max-w-full items-center gap-1 rounded-row bg-card bg-linear-to-r from-primary-soft to-primary-soft px-1.5 align-bottom font-bold whitespace-nowrap text-primary-ink ring-1 ring-primary-ink/25 ring-inset';
 
 /** Where a page or folder is, for the person: the space, its folders and its own name. */
 export function useFullPath() {
