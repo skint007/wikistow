@@ -1146,18 +1146,21 @@ describe('a kept index that is there but doesn’t open (#1967)', () => {
     await whole(w, await w.keepAgain());
   });
 
-  it('keeps the picture where the index and base are damaged as the session is open', async () => {
-    const w = await waiting();
-    await w.damage('index');
-    await w.damage(`version ${w.a.draft.revisionId}`);
-    const { read } = w.store.queue;
-    w.store.queue.read = async (name) => (name.startsWith('e') ? null : read(name));
-    const keep = () => keptOperations.keep(w.ctx, { scope: 'every', source: w.server.source });
-    for (const _ of [1, 2]) await keep();
-    w.store.queue.read = read;
-    await keep();
-    expect(await w.ctx.keptContent!.queue.blob(w.a.draft.blobHash)).not.toBeNull();
-  });
+  it.each(['index', 'space'])(
+    'keeps the picture where the %s and base are damaged as the session is open',
+    async (what) => {
+      const w = await waiting();
+      await w.damage(what === 'index' ? what : `space ${w.spaceId}`);
+      await w.damage(`version ${w.a.draft.revisionId}`);
+      const { read } = w.store.queue;
+      w.store.queue.read = async (name) => (name.startsWith('e') ? null : read(name));
+      const keep = () => keptOperations.keep(w.ctx, { scope: 'every', source: w.server.source });
+      for (const _ of [1, 2]) await keep();
+      w.store.queue.read = read;
+      await keep();
+      expect(await w.ctx.keptContent!.queue.blob(w.a.draft.blobHash)).not.toBeNull();
+    },
+  );
 
   it('holds and reads nothing more at each run where the change can never be read', async () => {
     const w = await waiting();
@@ -2510,6 +2513,267 @@ describe('after replacing keys (section 4.6)', () => {
         expect(await after.queue.blob(a.draft.blobHash)).toBeNull();
       },
     );
+
+    describe('a change based on what is kept only as the last save (#1975)', () => {
+      /** A save of page `a` that landed, not followed by the keeper, and a change typed on it offline. */
+      async function onLastSave() {
+        const d = await replaced();
+        const { a } = d.pages;
+        const spaceId = d.spaces.one;
+        const kept = d.before.keptContent!;
+        const save = async (text: string, basedOn: RevisionId) => {
+          const id = d.server.saveDraft(spaceId, a.pageId, text);
+          const wanted = new Map([[id, { pageId: a.pageId, audience: 'draft' as const }]]);
+          const found = (await d.server.source.versions(spaceId, wanted)).get(id)!();
+          if (found.opened.kind !== 'current') throw new Error('expected the save');
+          const opened = { ...found, opened: found.opened };
+          await kept.draftLanded(opened, basedOn);
+          return { id, opened };
+        };
+        const first = await save('mine', a.draft.revisionId);
+        const { id: saved, opened } = await save('mine too', first.id);
+        await kept.queue.saveDraft({
+          page: { spaceId, pageId: a.pageId },
+          basedOn: saved,
+          region: { kind: 'owner' },
+          payload: { ...opened.opened.payload, attachments: [], markdown: 'Typed offline' },
+          seen: null,
+        });
+        const wanted = { ...versionOf(a, spaceId), revisionId: saved };
+        const page = { spaceId, pageId: a.pageId };
+        /** Someone saved on top since, and the server let go of the save. */
+        const gone = () => {
+          d.server.forget({ revisionId: saved, blobHash: '' });
+          return d.server.saveDraft(spaceId, a.pageId, 'theirs');
+        };
+        return { ...d, land: save, earlier: first.id, saved, wanted, page, gone };
+      }
+
+      it.each(['whole', 'damaged', 'given up'])(
+        'brings it along, with the drafts before it, the index %s',
+        async (how) => {
+          const d = await onLastSave();
+          if (how === 'damaged') await d.store.items.write(d.name('index'), utf8('damaged'));
+          if (how === 'given up') d.damage('index');
+          for (const hours of how === 'given up' ? [0, 1, 24] : [0]) await d.unlock(hours);
+          const ctx = await session(d.second, d.store);
+          const kept = ctx.keptContent!;
+          // At once, before the keeper has run: an offline merge needs both.
+          expect(await kept.version(d.wanted)).toBeDefined();
+          expect(await kept.landedOn(d.page, d.earlier)).toBe(d.pages.a.draft.revisionId);
+          const theirs = d.gone();
+          // The tree's answer comes first.
+          kept.headNamed(d.page.pageId, theirs);
+          for (const scope of ['opened', 'every'] as const) {
+            await keptOperations.keep(ctx, { scope, source: d.server.source });
+            const next = await session(d.second, d.store);
+            expect(await next.keptContent!.version(d.wanted)).toBeDefined();
+          }
+          // Nothing of it is left once the change is resolved.
+          await kept.queue.discard({ kind: 'page', id: d.page.pageId });
+          const after = await keepAll(d);
+          expect(after.holds(d.saved)).toBe(false);
+          expect((await d.items()).filter((name) => name.startsWith('landed-'))).toEqual([]);
+          expect(await d.items()).toHaveLength(1 + 2 + 6 + 6);
+        },
+      );
+
+      it('waits for it while it can’t be read, and gives it up like any other', async () => {
+        const d = await onLastSave();
+        const { read } = d.store.items;
+        d.store.items.read = async (name) => {
+          if (name.startsWith('landed-')) throw new Error('Input/output error');
+          return read(name);
+        };
+        expect(await d.unlock(0)).toBe(false);
+        expect(await d.unlock(1)).toBe(false);
+        d.store.items.read = read;
+        expect(await d.unlock(2)).toBe(true);
+        const kept = (await session(d.second, d.store)).keptContent!;
+        expect(await kept.version(d.wanted)).toBeDefined();
+        const lost = await onLastSave();
+        const plain = lost.store.items.read;
+        lost.store.items.read = async (name) => {
+          if (name.startsWith('landed-')) throw new Error('Input/output error');
+          return plain(name);
+        };
+        const unlocks = [];
+        for (const hours of [0, 1, 24]) unlocks.push(await lost.unlock(hours));
+        expect(unlocks).toEqual([false, false, true]);
+      });
+
+      it.each(['a tree’s answer', 'the keeper'])(
+        'keeps it with no keys replaced too, once %s names a newer draft',
+        async (who) => {
+          const d = await onLastSave();
+          const kept = d.before.keptContent!;
+          const theirs = d.gone();
+          if (who === 'a tree’s answer') kept.headNamed(d.page.pageId, theirs);
+          for (const _ of [1, 2]) {
+            await keptOperations.keep(d.before, { scope: 'every', source: d.server.source });
+            const next = await session(d.first, d.store);
+            expect(await next.keptContent!.version(d.wanted)).toBeDefined();
+          }
+        },
+      );
+
+      it.each(['a tree’s answer', 'the keeper'])(
+        'loses nothing where the vault locks at any read as %s names a newer draft',
+        async (who) => {
+          for (let step = 1; ; step += 1) {
+            const d = await onLastSave();
+            const key = { ...d.first, boxSecretKey: d.first.boxSecretKey.slice() };
+            const ctx = await session(key, d.store);
+            const kept = ctx.keptContent!;
+            const theirs = d.gone();
+            const plain = { items: d.store.items.read, queue: d.store.queue.read };
+            let reads = 0;
+            const at = (read: typeof plain.items) => async (name: string) => {
+              const sealed = await read(name);
+              reads += 1;
+              if (reads === step) {
+                kept.close();
+                key.boxSecretKey.fill(0);
+              }
+              return sealed;
+            };
+            d.store.items.read = at(plain.items);
+            d.store.queue.read = at(plain.queue);
+            if (who === 'a tree’s answer') {
+              kept.headNamed(d.page.pageId, theirs);
+              // In turn after it.
+              await kept.landedOn(d.page, d.earlier);
+            } else {
+              await keptOperations
+                .keep(ctx, { scope: 'every', source: d.server.source })
+                .catch(() => {});
+            }
+            d.store.items.read = plain.items;
+            d.store.queue.read = plain.queue;
+            const again = await session(d.first, d.store);
+            await keptOperations.keep(again, { scope: 'every', source: d.server.source });
+            expect(await again.keptContent!.version(d.wanted), `locked at ${step}`).toBeDefined();
+            if (reads < step) return expect(step).toBeGreaterThan(2);
+          }
+        },
+      );
+
+      it.each([false, true])(
+        'stays as the server is restored from a backup before it, the keys replaced: %s',
+        async (keysReplaced) => {
+          const d = await onLastSave();
+          if (keysReplaced) expect(await d.unlock(0)).toBe(true);
+          const identity = keysReplaced ? d.second : d.first;
+          const ctx = await session(identity, d.store);
+          await ctx.keptContent!.forgetLanded();
+          expect(ctx.keptContent!.holds(d.saved)).toBe(false);
+          d.gone();
+          await keptOperations.keep(ctx, { scope: 'every', source: d.server.source });
+          const next = await session(identity, d.store);
+          expect(await next.keptContent!.version(d.wanted)).toBeDefined();
+          expect((await d.items()).filter((name) => name.startsWith('landed-'))).toEqual([]);
+        },
+      );
+
+      it('stays for the new keys as an old window hears of a newer draft in the middle of the move', async () => {
+        const d = await onLastSave();
+        // The changes move, and then the run stops.
+        d.damage(`version ${d.pages.b.draft.revisionId}`);
+        expect(await d.unlock(0)).toBe(false);
+        const old = d.before.keptContent!;
+        old.headNamed(d.page.pageId, d.gone());
+        // In turn after it.
+        await old.landedOn(d.page, d.earlier);
+        d.mend();
+        expect(await d.unlock(1)).toBe(true);
+        const after = await keepAll(d);
+        expect(after.hasVersion(d.saved)).toBe(true);
+      });
+
+      it('stays for the new keys as the move begins while an old window lets go of it', async () => {
+        const d = await onLastSave();
+        d.damage(`version ${d.pages.b.draft.revisionId}`);
+        const old = d.before.keptContent!;
+        const { list } = d.store.queue;
+        // The queue moves as the old window is about to look for the change there.
+        d.store.queue.list = async () => {
+          d.store.queue.list = list;
+          expect(await d.unlock(0)).toBe(false);
+          return list();
+        };
+        old.headNamed(d.page.pageId, d.gone());
+        await old.landedOn(d.page, d.earlier);
+        d.mend();
+        expect(await d.unlock(1)).toBe(true);
+        expect((await keepAll(d)).hasVersion(d.saved)).toBe(true);
+      });
+
+      it('leaves none shown as the newest where the vault locks as a restore is heard of', async () => {
+        for (let step = 1; ; step += 1) {
+          const d = await onLastSave();
+          const key = { ...d.first, boxSecretKey: d.first.boxSecretKey.slice() };
+          const kept = (await session(key, d.store)).keptContent!;
+          const plain = { items: d.store.items.read, queue: d.store.queue.read };
+          let reads = 0;
+          const at = (read: typeof plain.items) => async (name: string) => {
+            const sealed = await read(name);
+            reads += 1;
+            if (reads === step) {
+              kept.close();
+              key.boxSecretKey.fill(0);
+            }
+            return sealed;
+          };
+          d.store.items.read = at(plain.items);
+          d.store.queue.read = at(plain.queue);
+          await kept.forgetLanded();
+          d.store.items.read = plain.items;
+          d.store.queue.read = plain.queue;
+          const next = (await session(d.first, d.store)).keptContent!;
+          expect(next.holds(d.saved), `locked at ${step}`).toBe(false);
+          if (reads < step) return expect(step).toBeGreaterThan(1);
+        }
+      });
+
+      it('gives way to a later save where the device has no room for both', async () => {
+        const d = await onLastSave();
+        const { write } = d.store.items;
+        const there = new Set(await d.items());
+        d.store.items.write = async (name, sealed) => {
+          if (!there.has(name)) throw new Error('No room');
+          return write(name, sealed);
+        };
+        const later = await d.land('later', d.saved);
+        d.store.items.write = write;
+        const next = (await session(d.first, d.store)).keptContent!;
+        expect(next.holds(later.id)).toBe(true);
+      });
+
+      it('stays as a later save takes its place once it couldn’t be let go of', async () => {
+        const d = await onLastSave();
+        const kept = d.before.keptContent!;
+        const { write } = d.store.items;
+        d.store.items.write = async () => {
+          throw new Error('No room');
+        };
+        kept.headNamed(d.page.pageId, d.gone());
+        await kept.landedOn(d.page, d.earlier);
+        d.store.items.write = write;
+        await d.land('later', d.saved);
+        await keptOperations.keep(d.before, { scope: 'every', source: d.server.source });
+        const next = await session(d.first, d.store);
+        expect(await next.keptContent!.version(d.wanted)).toBeDefined();
+      });
+
+      it('stays as a later save takes its place', async () => {
+        const d = await onLastSave();
+        await d.land('by another window', d.saved);
+        d.gone();
+        await keptOperations.keep(d.before, { scope: 'every', source: d.server.source });
+        const next = await session(d.first, d.store);
+        expect(await next.keptContent!.version(d.wanted)).toBeDefined();
+      });
+    });
 
     describe('with no index under an earlier key that opens (#1851)', () => {
       const lose = async (d: Replaced, how: string) => {

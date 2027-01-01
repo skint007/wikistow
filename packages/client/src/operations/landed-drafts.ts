@@ -6,6 +6,8 @@ import type { PageRef } from './pages.ts';
 
 /** What each is named after, beside its page's own tag, for any session to know it by. */
 export const LANDED_PREFIX = 'landed-';
+/** What the item of a page's is named for, under `LANDED_PREFIX`. */
+export const landedItem = (pageId: PageId) => `landed ${pageId}`;
 
 const LandedJson = z.strictObject({
   spaceId: SpaceId,
@@ -30,11 +32,14 @@ type Known = Map<PageId, Pick<LandedDraft, 'id' | 'older'>>;
  * page's head, and no head goes back to an earlier ID. So `older` are older
  * than it, and it stands in for one of those alone. Once the server names any
  * other head, which may be someone else's newer draft, it is let go of: the
- * page is then shown, and a conflict told, by what the keeper kept.
+ * page is then shown, and a conflict told, by what the keeper kept. First
+ * `letGo` is given it, for the version to stay where a change waiting here is
+ * based on it, as the server may let go of it too (#1975).
  */
 export class LandedDrafts {
   readonly #items: KeptItems;
   readonly #sealer: KeptSealer;
+  readonly #letGo: (landed: LandedDraft) => Promise<void>;
   // Reads and writes in the order asked, so what the server named after a
   // save landed is never overtaken by the write of that save.
   readonly #turn = inTurn();
@@ -47,12 +52,13 @@ export class LandedDrafts {
   readonly #over = new Map<PageId, RevisionId | null>();
   #closed = false;
 
-  constructor(items: KeptItems, sealer: KeptSealer) {
+  constructor(items: KeptItems, sealer: KeptSealer, letGo: (landed: LandedDraft) => Promise<void>) {
     this.#items = items;
     this.#sealer = sealer;
+    this.#letGo = letGo;
   }
 
-  #name = (pageId: PageId) => LANDED_PREFIX + this.#sealer.name(`landed ${pageId}`);
+  #name = (pageId: PageId) => LANDED_PREFIX + this.#sealer.name(landedItem(pageId));
 
   // The item under `name`; null if there is none, or it doesn't open or isn't one.
   async #open(name: string): Promise<LandedDraft | null> {
@@ -111,8 +117,12 @@ export class LandedDrafts {
       // Another tab saved on top of this one, and was answered first.
       if (before?.older.includes(id)) return;
       const older = [...(before?.id === basedOn ? before.older : []), basedOn];
-      const landed = { spaceId, pageId, id, older, version };
       const name = this.#name(pageId);
+      // The one whose place it takes, also one to let go of that couldn't be for now. Where its
+      // version can't be kept, as on a full device, this save is still.
+      const there = await this.#open(name).catch(() => null);
+      if (there && there.id !== id) await this.#letGo(there).catch(() => {});
+      const landed = { spaceId, pageId, id, older, version };
       // Named and sealed at once, as a lock wipes the keys.
       const sealed = this.#sealer.seal(name, utf8(JSON.stringify(landed)));
       if (this.#closed) return;
@@ -145,6 +155,8 @@ export class LandedDrafts {
         if (over || !covers(landed)) {
           this.#over.set(pageId, landed.id);
           this.#known.delete(pageId);
+          await this.#letGo(landed);
+          if (this.#closed) return;
           await this.#items.remove([name]);
         }
       } else if (known || before !== undefined) {
@@ -204,6 +216,11 @@ export class LandedDrafts {
         }
         const head = landed && !this.#isOver(landed) && listed(landed);
         if (landed && head && landed.older.includes(head)) continue;
+        try {
+          if (landed) await this.#letGo(landed);
+        } catch {
+          continue;
+        }
         if (this.#closed) return;
         await this.#items.remove([name]);
         if (!landed) continue;
@@ -216,9 +233,16 @@ export class LandedDrafts {
   /** Let go of every one, as once the server was restored from a backup, whose heads went back. */
   async clear(): Promise<void> {
     await this.#inTurn(async () => {
-      const names = (await this.#items.list()).map((item) => item.name);
+      const listed = (await this.#items.list()).map((item) => item.name);
+      const names = listed.filter((name) => name.startsWith(LANDED_PREFIX));
       this.#known.clear();
-      await this.#items.remove(names.filter((name) => name.startsWith(LANDED_PREFIX)));
+      for (const name of names) {
+        // The server may not have it any more. One that can't be kept, as once the vault locks,
+        // goes all the same: left here, its page would show it as the newest from then on.
+        const landed = await this.#open(name).catch(() => null);
+        if (landed) await this.#letGo(landed).catch(() => {});
+      }
+      await this.#items.remove(names);
     });
   }
 
