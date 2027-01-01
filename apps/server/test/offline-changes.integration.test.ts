@@ -4417,6 +4417,10 @@ describe('renames and deletes made offline', () => {
     expect((await queue.entries()).map(({ failure }) => failure?.kind)).toEqual(['gone', 'gone']);
   });
 
+  const retryAll = async (queue: Awaited<ReturnType<typeof device>>['queue']) => {
+    for (const { kind, id } of await queue.entries()) await queue.retry({ kind, id });
+  };
+
   // One whose request to make it in "Travel" got no answer, and may never have
   // got there, with a page made in it or not. "Travel" was deleted elsewhere since.
   const neverMade = async ({ page = true } = {}) => {
@@ -4440,7 +4444,7 @@ describe('renames and deletes made offline', () => {
       const { folders, pages: listed } = await spaces.loadStructure(ctx, spaceId);
       return [...folders, ...listed].find((node) => node.id === id);
     };
-    return { ...made, folderId, inside, moveTo, placeOf };
+    return { ...made, folderId, parentId, inside, moveTo, placeOf };
   };
 
   it.each([true, false])(
@@ -4500,25 +4504,73 @@ describe('renames and deletes made offline', () => {
     ]);
   });
 
-  it('keep the new name, pages and move of a folder made before that is in the trash with its parent, for once it is restored (#1951)', async () => {
-    const { ctx, queue, spaceId, folderId, parentId } = await outOfTravel({ moved: false });
-    const inside = await addTent(queue, spaceId, folderId);
-    await queue.move({ spaceId, id: folderId, node: 'folder', name: 'Rome', parentId: null });
-    expect(await queue.send(ctx)).toBe('sent');
-    expect((await queue.entries()).map(({ kind, failure }) => [kind, failure?.kind])).toEqual([
-      ['folder', 'gone'],
-      ['page', 'gone'],
-      ['move', 'gone'],
-    ]);
+  it('make it in the folder it was to be made in, once restored, where the one it was moved into is gone (#1951)', async () => {
+    const { ctx, queue, spaceId, folderId, parentId, inside, moveTo, placeOf } = await neverMade();
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+    await moveTo(to);
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    await queue.send(ctx);
     await trash.restoreDeleted(ctx, parentId);
-    for (const { kind, id } of await queue.entries()) await queue.retry({ kind, id });
+    await retryAll(queue);
     expect(await queue.send(ctx)).toBe('sent');
-    expect(await queue.entries()).toEqual([]);
-    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
-    const { folders, pages: listed } = await spaces.loadStructure(ctx, spaceId);
-    expect(folders.filter(({ id }) => id === folderId).map((f) => f.parentId)).toEqual([null]);
-    expect(listed.find(({ id }) => id === inside.id)?.parentId).toBe(folderId);
+    expect((await placeOf(folderId))?.parentId).toBe(parentId);
+    expect((await placeOf(inside!.id))?.parentId).toBe(folderId);
+    expect(await queue.entries()).toMatchObject([{ kind: 'move', failure: { kind: 'gone' } }]);
   });
+
+  it('stop it with a folder made offline it was moved into, and make it where it is moved next (#1951)', async () => {
+    const { ctx, queue, spaceId, folderId, inside, moveTo, placeOf } = await neverMade();
+    const work = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Work' });
+    const metadata = newFolderMetadata('Plans');
+    const { id: plans } = await queue.newFolder({ spaceId, parentId: work, metadata });
+    await addTent(queue, spaceId, plans);
+    await moveTo(plans);
+    await pages.deleteNode(ctx, { spaceId, nodeId: work });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entry(folderId)).toMatchObject({ failure: { kind: 'gone' } });
+    await moveTo(null);
+    await retryAll(queue);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await placeOf(folderId))?.parentId).toBeNull();
+    expect((await placeOf(inside!.id))?.parentId).toBe(folderId);
+    // What is left is Plans, and the page in it.
+    expect((await queue.entries()).map(({ kind }) => kind)).toEqual(['folder', 'page']);
+  });
+
+  it.each(['moved once', 'moved again', 'its move discarded'])(
+    'keep the new name and pages of a folder made before that is in the trash with its parent, for once it is restored: %s (#1951)',
+    async (then) => {
+      const { ctx, queue, spaceId, folderId, parentId } = await outOfTravel({ moved: false });
+      const inside = await addTent(queue, spaceId, folderId);
+      const moveTo = (to: FolderId | null) =>
+        queue.move({ spaceId, id: folderId, node: 'folder', name: 'Rome', parentId: to });
+      await moveTo(null);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect((await queue.entries()).map(({ kind, failure }) => [kind, failure?.kind])).toEqual([
+        ['folder', 'gone'],
+        ['page', 'gone'],
+        ['move', 'gone'],
+      ]);
+      let end: FolderId | null = null;
+      if (then === 'moved again') {
+        end = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+        await moveTo(end);
+      } else if (then === 'its move discarded') {
+        end = parentId;
+        await queue.discard({ kind: 'move', id: folderId });
+      }
+      await retryAll(queue);
+      expect(await queue.send(ctx)).toBe('sent');
+      await trash.restoreDeleted(ctx, parentId);
+      await retryAll(queue);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+      const { folders, pages: listed } = await spaces.loadStructure(ctx, spaceId);
+      expect(folders.filter(({ id }) => id === folderId).map((f) => f.parentId)).toEqual([end]);
+      expect(listed.find(({ id }) => id === inside.id)?.parentId).toBe(folderId);
+    },
+  );
 
   it('never ask about the person’s own rename of a folder made offline, though each answer is lost (#1726)', async () => {
     const { ctx, queue, spaceId, folderId, now, losing } = await madeBefore();
