@@ -508,9 +508,6 @@ describe('a CLI agent turned down offline', () => {
       // Before the form, which refuses a live agent's name.
       const again = await confirmedClaim(ctx);
       expect(live(ctx)).toEqual([]);
-      // One whose write got no answer is known only once the record is read again.
-      if (landed) await saveContacts(ctx);
-      expect(live(ctx)).toEqual([]);
       const freed = { agentId: claim.agent.id, name: 'Helper (revoked)' };
       await approveAs(ctx, again, 'Helper', [], freed);
       expect(live(await next(alice))).toEqual(['Helper']);
@@ -530,6 +527,87 @@ describe('a CLI agent turned down offline', () => {
     await agentOperations.agentWork(unlocked);
     expect(live(unlocked)).toEqual(['Helper']);
     expect((await listed(alice)).map((agent) => agent.revokedAt)).toEqual([null]);
+  });
+
+  // Another device unlocks between the write that enrolls the agent and its approval.
+  it('is never forgotten where it is approved as another device looks, long asleep meanwhile (#1845)', async () => {
+    const alice = await personWithVault(t);
+    const held = Promise.withResolvers<void>();
+    const written = Promise.withResolvers<void>();
+    const { ctx } = lyingServer(
+      alice.ctx,
+      new Map([
+        [
+          agentRoutes.approveEnrollment,
+          async (input, send) => {
+            written.resolve();
+            await held.promise;
+            return send(input);
+          },
+        ],
+      ]),
+    );
+    const approving = approveAs(ctx, await confirmedClaim(ctx), 'Helper');
+    await written.promise;
+    let asked = 0;
+    const waking = lyingServer(
+      await nextIn(alice, 2 * HOUR),
+      new Map([
+        [
+          agentRoutes.myAgents,
+          async (input, send) => {
+            const answer = await send(input);
+            asked += 1;
+            // Asleep once it has the first list.
+            if (asked === 1) {
+              held.resolve();
+              await approving;
+            }
+            return answer;
+          },
+        ],
+      ]),
+    ).ctx;
+    await agentOperations.agentWork(waking);
+    expect(live(waking)).toEqual(['Helper']);
+  });
+
+  it.each([-61 * 60_000, 400 * 24 * HOUR])(
+    'goes by the server’s time, the approving device’s clock off by %s ms (#1845)',
+    async (off) => {
+      const alice = await personWithVault(t);
+      const { ctx } = goingOffline(alice.ctx, agentRoutes.approveEnrollment, false);
+      const claim = await confirmedClaim(ctx);
+      const approval = { claim, comparedFingerprint: claim.fingerprint, name: 'Helper', picks: [] };
+      // That device goes by its own clock throughout, its deadline too.
+      const now = later(off);
+      const deadline = new Date(now().getTime() + 600_000);
+      const own = { ...approval, claim: { ...claim, deadline }, now };
+      await expect(agentOperations.approveEnrollment(ctx, own)).rejects.toBe(lost);
+      const early = await nextIn(alice, 0);
+      await agentOperations.agentWork(early);
+      expect(live(early)).toEqual(['Helper']);
+      const unlocked = await nextIn(alice, 2 * HOUR);
+      await agentOperations.agentWork(unlocked);
+      expect(live(unlocked)).toEqual([]);
+    },
+  );
+
+  it('is never forgotten while its approval may still arrive, as turning it down got no answer (#1845)', async () => {
+    const alice = await personWithVault(t);
+    const { ctx } = lyingServer(
+      alice.ctx,
+      new Map<RouteDef, () => Promise<never>>([
+        [agentRoutes.approveEnrollment, () => Promise.reject(lost)],
+        [agentRoutes.rejectEnrollment, () => Promise.reject(lost)],
+      ]),
+    );
+    const claim = await confirmedClaim(ctx);
+    await expect(approveAs(ctx, claim, 'Helper')).rejects.toBe(lost);
+    await expect(agentOperations.rejectEnrollment(ctx, claim)).rejects.toBe(lost);
+    await confirmedClaim(ctx);
+    expect(live(ctx)).toEqual(['Helper']);
+    expect(live(await next(alice))).toEqual(['Helper']);
   });
 
   it('leaves an assistant noted as being added to its own take-back (#1845)', async () => {
@@ -624,14 +702,8 @@ describe('an assistant added again after a lost connection', () => {
       };
       await expect(add('Helper')).rejects.toBe(lost);
       back();
-      let agentId: string;
-      if (landed && offlineAfter && name === 'Helper') {
-        // The app couldn't know the name went: it hears so, and the form then frees it.
-        await expect(add(name)).rejects.toMatchObject({ code: 'duplicate' });
-        agentId = await add(name);
-      } else {
-        agentId = await add(name);
-      }
+      // The name went as the next enrollment was claimed (#1845).
+      const agentId = await add(name);
       // Nothing waits, and an unrelated change of the person's still goes.
       const spaceId = newId(SpaceId);
       await saveContacts(ctx, [acceptIn(spaceId)]);
