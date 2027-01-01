@@ -1,5 +1,5 @@
 import { apartFrom, isHeading, markedAs, topBlocks, type TopBlocks } from './top-blocks';
-import { versions } from './versions';
+import { byHeading, onlyWords, versions } from './versions';
 import { placed, withWords } from './with-words';
 
 /**
@@ -17,8 +17,9 @@ export class GivenText {
   readonly #lineBreak: string;
   /** The editor's text as this was given, whose edits it has; null until the editor is there. */
   #base: TopBlocks | null = null;
-  /** Which of the blocks of `#base` each of the text given is, or -1. */
+  /** Which of the blocks of `#base` each of the text given is, or -1, and so by their headings (`byHeading`). */
   #from: readonly number[] = [];
+  #fromByHeading: readonly number[] = [];
   /** The editor's text as last told. */
   #written: string | null = null;
   #merged: string;
@@ -52,7 +53,9 @@ export class GivenText {
   shows(written: string): void {
     this.#written = this.#broken(written);
     this.#base = topBlocks(this.#written);
-    this.#from = versions(this.#base.blocks.map(read), this.#given.blocks.map(read));
+    const [was, now] = [this.#base.blocks.map(read), this.#given.blocks.map(read)];
+    this.#from = versions(was, now);
+    this.#fromByHeading = byHeading(was, now, this.#from);
     this.#merge(this.#base, this.#base);
   }
 
@@ -85,9 +88,12 @@ export class GivenText {
     }));
     const [old, now] = [base.blocks.map(read), mine.blocks.map(read)];
     // What each block the editor had is in the text given, and what each written was.
-    const there: (Put | undefined)[] = old.map(() => undefined);
-    for (const [at, i] of this.#from.entries()) if (i >= 0) there[i] = out[at];
     const was = versions(old, now);
+    // Which of two that read the same was written in is told by order, so they
+    // only go by their headings while each block is where it was.
+    const from = onlyWords(old, now, was) ? this.#fromByHeading : this.#from;
+    const there: (Put | undefined)[] = old.map(() => undefined);
+    for (const [at, i] of from.entries()) if (i >= 0) there[i] = out[at];
     // The one last written or passed, which the next goes after.
     let last: Put | undefined;
     const putIn = (text: string) => {
@@ -102,7 +108,7 @@ export class GivenText {
     /** The same, put in there too in the text given, as once it's saved. */
     const known = (reads: string) => {
       for (const each of out.slice(last ? out.indexOf(last) + 1 : 0)) {
-        if (each.given < 0 || (this.#from[each.given] ?? -1) >= 0) return undefined;
+        if (each.given < 0 || (from[each.given] ?? -1) >= 0) return undefined;
         if (read(each) === reads) return each;
       }
       return undefined;
