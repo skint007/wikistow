@@ -110,11 +110,9 @@ export async function invalidateFollowing(queryClient: QueryClient, queryKey: Qu
     .getQueryCache()
     .findAll({ queryKey, fetchStatus: 'fetching' })
     .filter((query) => query.state.data === undefined || !query.isActive())
-    .map((query) => ({ queryKey: query.queryKey, running: query.promise }));
+    .map((query) => ({ queryKey: query.queryKey, running: query.promise ?? Promise.resolve() }));
   void queryClient.invalidateQueries({ queryKey });
-  await Promise.all(
-    goingOn.map((each) => each.running && followLoad(queryClient, each.queryKey, each.running)),
-  );
+  await Promise.all(goingOn.map((each) => followLoad(queryClient, each.queryKey, each.running)));
 }
 
 /**
