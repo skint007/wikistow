@@ -3828,14 +3828,19 @@ export class OfflineQueue {
         if (moved === 'behind') return 'behind';
         if (moved) {
           try {
-            await createFolderAs(ctx, { ...moved, spaceId, folderId, metadata });
+            await createFolderAs(ctx, { ...moved.to, spaceId, folderId, metadata });
             failure = null;
           } catch (error) {
-            // Refused as there already, it is in the trash, unlisted, with
-            // what it was made in: gone, unless that is restored.
-            const trashed = error instanceof ApiError && error.code === 'duplicate';
-            failure = trashed ? { kind: 'gone' } : failureOf(error);
+            // There already, so in the trash, unlisted, with what it was made
+            // in: stopped, its name kept here in case that is restored.
+            if (error instanceof ApiError && error.code === 'duplicate') {
+              return this.#stop(entry, { kind: 'gone' });
+            }
+            failure = failureOf(error);
             if (!failure) return 'offline';
+            // Moved again meanwhile: the next round makes it there.
+            const move = await this.#keyed({ kind: 'move', id: folderId });
+            if (move && move.at !== moved.at) return;
           }
         }
       }
@@ -3864,26 +3869,33 @@ export class OfflineQueue {
   // itself, still to be made. Null with no move to go by, or for one back to
   // where it was, or into itself. A move that stopped as gone, as it found
   // nothing to move, goes again once the folder is made.
-  async #movedTo(folder: QueuedFolder): Promise<{ parentId: FolderId | null } | 'behind' | null> {
+  async #movedTo(
+    folder: QueuedFolder,
+  ): Promise<{ to: { parentId: FolderId | null }; at: number } | 'behind' | null> {
     const { id, spaceId } = folder;
-    const { to, again } = await this.#sendTurn(async () => {
+    const goes = ({ failure }: QueuedMove) => failure === null || failure.kind === 'gone';
+    const move = await this.#sendTurn(async () => {
       const move = await this.#keyed({ kind: 'move', id });
-      const none = { to: null, again: false };
-      if (move?.kind !== 'move' || move.parentId === folder.parentId) return none;
-      if (move.failure && move.failure.kind !== 'gone') return none;
+      if (move?.kind !== 'move' || move.parentId === folder.parentId || !goes(move)) return null;
       const { parentId } = move;
-      const made = new Map(
-        (await this.entriesNow()).flatMap((entry) =>
+      // Each by where its own move takes it, as it may come to go there too.
+      const entries = await this.entriesNow();
+      const places = new Map<string, FolderId | null>([
+        ...entries.flatMap((entry) =>
           madeOffline(entry) ? [[entry.id, parentOf(entry)] as const] : [],
         ),
-      );
-      if (parentId && foldersFrom(parentId, made).has(id)) return none;
+        ...entries.flatMap((entry) =>
+          entry.kind === 'move' && goes(entry) ? [[entry.id, entry.parentId] as const] : [],
+        ),
+      ]);
+      if (parentId && foldersFrom(parentId, places).has(id)) return null;
       if (move.failure) await this.#write({ ...move, failure: null });
-      const to = parentId && made.has(parentId) ? ('behind' as const) : { parentId };
-      return { to, again: move.failure !== null };
+      const made = entries.some((entry) => entry.kind === 'folder' && entry.id === parentId);
+      return { parentId, at: move.at, behind: made, again: move.failure !== null };
     });
-    if (again) this.#emit({ kind: 'changed', spaceId, id });
-    return to;
+    if (move?.again) this.#emit({ kind: 'changed', spaceId, id });
+    if (!move) return null;
+    return move.behind ? 'behind' : { to: { parentId: move.parentId }, at: move.at };
   }
 
   // A folder made offline, on the server already: its entry goes. Where its

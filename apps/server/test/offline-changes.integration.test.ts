@@ -4537,6 +4537,61 @@ describe('renames and deletes made offline', () => {
     expect((await queue.entries()).map(({ kind }) => kind)).toEqual(['folder', 'page']);
   });
 
+  it('stop folders never made that were moved into each other, holding up no other delete (#1951)', async () => {
+    const { ctx, queue, spaceId, folderId, parentId, moveTo, placeOf } = await neverMade();
+    const metadata = newFolderMetadata('Plans');
+    const { id: plans } = await queue.newFolder({ spaceId, parentId, metadata, tried: true });
+    await addTent(queue, spaceId, plans);
+    await queue.move({ spaceId, id: plans, node: 'folder', name: 'Plans', parentId: folderId });
+    await queue.send(ctx);
+    // Plans’ own move has stopped, so this one isn't refused.
+    await moveTo(plans);
+    await retryAll(queue);
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    await queue.delete({ spaceId, id: old, node: 'folder', name: 'Old' });
+    expect(await queue.send(ctx)).toBe('sent');
+    // The delete goes once it finds the moves stopped, in the send their stop asks for.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entry(folderId)).toMatchObject({ failure: { kind: 'gone' } });
+    expect(await queue.entry(plans)).toMatchObject({ failure: { kind: 'gone' } });
+    expect(await placeOf(old)).toBeUndefined();
+    // One moved out of it, both are made.
+    await moveTo(null);
+    await retryAll(queue);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await placeOf(folderId))?.parentId).toBeNull();
+    expect((await placeOf(plans))?.parentId).toBe(folderId);
+  });
+
+  it('make a folder where it was moved again while the place before it was refused (#1951)', async () => {
+    const { ctx, queue, spaceId, moveTo, folderId, placeOf } = await neverMade({ page: false });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+    await moveTo(to);
+    const call = (async (route, input) => {
+      const { query } = input as { query?: { nodeId?: string } };
+      if ((route as unknown) === structureRoutes.target && query?.nodeId === to) {
+        await pages.deleteNode(ctx, { spaceId, nodeId: to });
+        await moveTo(null);
+      }
+      return ctx.api.call(route, input as never);
+    }) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await placeOf(folderId))?.parentId).toBeNull();
+  });
+
+  it('keep the new name of an empty folder made before that is in the trash with its parent (#1951)', async () => {
+    const { ctx, queue, spaceId, folderId, parentId } = await outOfTravel({ moved: false });
+    await queue.move({ spaceId, id: folderId, node: 'folder', name: 'Rome', parentId: null });
+    expect(await queue.send(ctx)).toBe('sent');
+    await trash.restoreDeleted(ctx, parentId);
+    await retryAll(queue);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+  });
+
   it.each(['moved once', 'moved again', 'its move discarded'])(
     'keep the new name and pages of a folder made before that is in the trash with its parent, for once it is restored: %s (#1951)',
     async (then) => {
