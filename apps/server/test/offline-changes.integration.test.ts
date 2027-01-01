@@ -30,6 +30,7 @@ import {
   queueOperations,
   sharingOperations as sharing,
   type FolderId,
+  type Position,
   type SpaceId,
   RevisionId,
   serverWrites,
@@ -4340,7 +4341,7 @@ describe('renames and deletes made offline', () => {
       await moves.moveNode(ctx, { preview });
     }
     if (deleted) await pages.deleteNode(ctx, { spaceId, nodeId: parentId });
-    return { ...made, folderId };
+    return { ...made, folderId, parentId };
   };
   const addTent = (
     queue: Awaited<ReturnType<typeof device>>['queue'],
@@ -4414,6 +4415,109 @@ describe('renames and deletes made offline', () => {
     await addTent(queue, spaceId, folderId);
     expect(await queue.send(ctx)).toBe('sent');
     expect((await queue.entries()).map(({ failure }) => failure?.kind)).toEqual(['gone', 'gone']);
+  });
+
+  // One whose request to make it in "Travel" got no answer, and may never have
+  // got there, with a page made in it or not. "Travel" was deleted elsewhere since.
+  const neverMade = async ({ page = true } = {}) => {
+    const made = await device();
+    const { ctx, queue, spaceId } = made;
+    const parentId = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Travel' });
+    const metadata = newFolderMetadata('Trip');
+    const { id: folderId } = await queue.newFolder({ spaceId, parentId, metadata, tried: true });
+    const inside = page ? await addTent(queue, spaceId, folderId) : null;
+    await pages.deleteNode(ctx, { spaceId, nodeId: parentId });
+    const moveTo = (to: FolderId | null, position?: Position) =>
+      queue.move({
+        spaceId,
+        id: folderId,
+        node: 'folder',
+        name: 'Trip',
+        parentId: to,
+        ...(position !== undefined && { position }),
+      });
+    const placeOf = async (id: string) => {
+      const { folders, pages: listed } = await spaces.loadStructure(ctx, spaceId);
+      return [...folders, ...listed].find((node) => node.id === id);
+    };
+    return { ...made, folderId, inside, moveTo, placeOf };
+  };
+
+  it.each([true, false])(
+    'make a folder that may never have been made where it was moved, out of one deleted since, with a page in it: %s (#1951)',
+    async (page) => {
+      const { ctx, queue, spaceId, folderId, inside, moveTo, placeOf } = await neverMade({ page });
+      await moveTo(null);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Trip');
+      expect((await placeOf(folderId))?.parentId).toBeNull();
+      if (inside) expect((await placeOf(inside.id))?.parentId).toBe(folderId);
+    },
+  );
+
+  it('make a folder that may never have been made in one made offline after it, where it was moved (#1951)', async () => {
+    const { ctx, queue, spaceId, folderId, inside, moveTo, placeOf } = await neverMade();
+    const metadata = newFolderMetadata('Plans');
+    const { id: plans } = await queue.newFolder({ spaceId, parentId: null, metadata });
+    await moveTo(plans);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await placeOf(folderId))?.parentId).toBe(plans);
+    expect((await placeOf(inside!.id))?.parentId).toBe(folderId);
+  });
+
+  it('make a folder stopped as gone where it is moved then, in its place there, once tried again (#1951)', async () => {
+    const { ctx, queue, folderId, inside, moveTo, placeOf } = await neverMade();
+    expect(await queue.send(ctx)).toBe('sent');
+    const position = positionsBetween(null, null, 1)[0]!;
+    await moveTo(null, position);
+    // The folder still stopped, the move finds nothing to move.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entries()).map(({ kind, failure }) => [kind, failure?.kind])).toEqual([
+      ['folder', 'gone'],
+      ['page', 'gone'],
+      ['move', 'gone'],
+    ]);
+    await queue.retry({ kind: 'folder', id: folderId });
+    await queue.retry({ kind: 'page', id: inside!.id });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await placeOf(folderId)).toMatchObject({ parentId: null, position });
+    expect((await placeOf(inside!.id))?.parentId).toBe(folderId);
+  });
+
+  it('stop a folder that may never have been made where the one it was moved into is gone too (#1951)', async () => {
+    const { ctx, queue, spaceId, moveTo } = await neverMade();
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+    await moveTo(to);
+    await pages.deleteNode(ctx, { spaceId, nodeId: to });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entries()).map(({ kind, failure }) => [kind, failure?.kind])).toEqual([
+      ['folder', 'gone'],
+      ['page', 'gone'],
+      ['move', 'gone'],
+    ]);
+  });
+
+  it('keep the new name, pages and move of a folder made before that is in the trash with its parent, for once it is restored (#1951)', async () => {
+    const { ctx, queue, spaceId, folderId, parentId } = await outOfTravel({ moved: false });
+    const inside = await addTent(queue, spaceId, folderId);
+    await queue.move({ spaceId, id: folderId, node: 'folder', name: 'Rome', parentId: null });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entries()).map(({ kind, failure }) => [kind, failure?.kind])).toEqual([
+      ['folder', 'gone'],
+      ['page', 'gone'],
+      ['move', 'gone'],
+    ]);
+    await trash.restoreDeleted(ctx, parentId);
+    for (const { kind, id } of await queue.entries()) await queue.retry({ kind, id });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+    const { folders, pages: listed } = await spaces.loadStructure(ctx, spaceId);
+    expect(folders.filter(({ id }) => id === folderId).map((f) => f.parentId)).toEqual([null]);
+    expect(listed.find(({ id }) => id === inside.id)?.parentId).toBe(folderId);
   });
 
   it('never ask about the person’s own rename of a folder made offline, though each answer is lost (#1726)', async () => {

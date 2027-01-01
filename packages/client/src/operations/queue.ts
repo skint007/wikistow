@@ -3789,17 +3789,21 @@ export class OfflineQueue {
     try {
       await createFolderAs(ctx, { spaceId, parentId, folderId, metadata });
     } catch (error) {
-      // Made by an earlier request whose answer was lost.
-      if (error instanceof ApiError && error.code === 'duplicate') {
-        return this.#madeBefore(ctx, entry);
-      }
-      const failure = failureOf(error);
+      const code = error instanceof ApiError ? error.code : null;
+      const made = code === 'duplicate';
+      const missing = code === 'not-found';
+      const move = made || missing ? await this.#moveTaking(folderId) : null;
+      // Made by an earlier request whose answer was lost. One refused so in
+      // the very place its move names, as once sent there
+      // (`#makeWhereMoved`), may be in the trash, with the folder it was made in.
+      if (made && move?.parentId !== parentId) return this.#madeBefore(ctx, entry);
+      const failure: QueueFailure | null = made ? { kind: 'gone' } : failureOf(error);
       if (!failure) return 'offline';
       // Where it goes is gone, which is found before the server can answer
       // `duplicate`: sent before, it may be there all the same, moved out
       // since (#1759). Not one refused (`forbidden`), where it was made in is
       // there still, and what waits in it would be refused too.
-      if (error instanceof ApiError && error.code === 'not-found' && current.tried) {
+      if (made || (missing && (current.tried || move))) {
         let listed = false;
         try {
           listed = await listsFolder(ctx, spaceId, folderId);
@@ -3810,6 +3814,8 @@ export class OfflineQueue {
           if (unread.kind !== 'gone') return this.#stop(entry, unread);
         }
         if (listed) return this.#madeBefore(ctx, entry);
+        // Never made, or in the trash: to be made where the person moved it.
+        if (move && (await this.#makeWhereMoved(entry, move))) return;
       }
       // An empty folder made offline whose parent is gone just goes.
       const holds = entries.some(
@@ -3827,6 +3833,43 @@ export class OfflineQueue {
       }
     });
     this.#emit({ kind: 'changed', spaceId, id: folderId });
+  }
+
+  // The move of `folderId` waiting here, one that stopped only as it found
+  // nothing to move, or nowhere to go, included.
+  async #moveTaking(folderId: FolderId): Promise<QueuedMove | null> {
+    const move = await this.#keyed({ kind: 'move', id: folderId });
+    if (move?.kind !== 'move') return null;
+    return move.failure === null || move.failure.kind === 'gone' ? move : null;
+  }
+
+  // Have `folder`, which may never have been made, and the folder it was to
+  // be made in is gone, made where `move` takes it, in a later round, after
+  // that place where it is made offline too (#1951). Its move stays, to put
+  // it in its place there, or to take it there where the server turns out to
+  // have it elsewhere: one ID is never made twice. False where that changes
+  // nothing, or would put it inside itself.
+  async #makeWhereMoved(folder: QueuedFolder, move: QueuedMove): Promise<boolean> {
+    const { id, parentId } = folder;
+    if (move.parentId === parentId) return false;
+    const moved = await this.#sendTurn(async () => {
+      const now = await this.#entry(id);
+      const taking = await this.#moveTaking(id);
+      // Changed meanwhile: the next round looks again.
+      if (now?.kind !== 'folder' || now.at !== folder.at || now.failure) return true;
+      if (taking?.at !== move.at) return true;
+      const made = (await this.entriesNow()).flatMap((entry) =>
+        madeOffline(entry) ? [[entry.id, parentOf(entry)] as const] : [],
+      );
+      if (move.parentId && foldersFrom(move.parentId, new Map(made)).has(id)) return false;
+      await this.#together([
+        ...(taking.failure ? [{ write: { ...taking, failure: null }, was: taking }] : []),
+        { write: { ...now, parentId: move.parentId }, was: now },
+      ]);
+      return true;
+    });
+    if (moved) this.#emit({ kind: 'changed', spaceId: folder.spaceId, id });
+    return moved;
   }
 
   // A folder made offline, on the server already: its entry goes. Where its
