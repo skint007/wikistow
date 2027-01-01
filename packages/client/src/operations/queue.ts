@@ -1139,7 +1139,7 @@ export async function bringBackWiped(
 }
 
 // A change's plaintext as this app reads it, or null if it doesn't.
-function parsedEntry(plaintext: Uint8Array): QueueEntry | null {
+export function parsedEntry(plaintext: Uint8Array): QueueEntry | null {
   try {
     return QueueEntryJson.parse(JSON.parse(decodeUtf8(plaintext, 'queued change')));
   } catch {

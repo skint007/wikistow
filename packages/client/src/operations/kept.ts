@@ -31,6 +31,8 @@ import {
 } from '../kept-store.ts';
 import { requireKeys } from '../device-seal.ts';
 import { foundAgain, noteLost } from '../kept-lost.ts';
+import { QUEUED_CHANGE } from '../queued-names.ts';
+import { keptUnlock } from '../kept-unlock.ts';
 import { UnreadCount } from '../kept-unread.ts';
 import type { PrivateIdentity } from '../identity.ts';
 import type { InstallationId } from '../ids.ts';
@@ -39,6 +41,7 @@ import {
   bringBackWiped,
   LISTING,
   OfflineQueue,
+  parsedEntry,
   readListed,
   readOrFail,
   sealQueueAgain,
@@ -429,6 +432,14 @@ export async function sealKeptAgain(
   if (retired.length === 0) return;
   const to = keptSealer({ identity, installationId });
   await store.exclusive(async () => {
+    // Before anything moves, for the keeper of a window still open on the old keys: it
+    // can't read what has moved, and would delete it, or what it needs (#1967). One that
+    // can't be kept holds up nothing.
+    const unlock = keptUnlock(store);
+    const before = await unlock.sealedFor();
+    if (before?.id !== identity.public.id || before.keyVersion < identity.public.keyVersion) {
+      await unlock.keepSealedFor(identity.public).catch(() => {});
+    }
     const index = await readIndex(store, to);
     // One listing for all that moves the pages, so what it leaves out never
     // moves. One that fails stops the run: read as empty, as the desktop app's
@@ -842,6 +853,7 @@ const landedHeads = (draftHead: RevisionId) => ({
 export class KeptContent {
   readonly store: KeptStore;
   readonly queue: OfflineQueue;
+  readonly #identity: PrivateIdentity;
   readonly #sealer: KeptSealer;
   // The drafts this device saved last, which the keeper may not have followed yet (#1868).
   readonly #landed: LandedDrafts;
@@ -850,6 +862,11 @@ export class KeptContent {
   // Every kept version, by the page that keeps it, and every kept blob.
   #versions = new Map<RevisionId, { spaceId: SpaceId; pageId: PageId }>();
   #blobs = new Set<string>();
+  // Every blob a kept version named since the index, or a space it names, was
+  // last found lost: one no longer named was let go of, not lost (`#relist`).
+  #wereKept = new Set<string>();
+  // The names of those that were lost, as found while a change can't be read.
+  #lostBlobs = new Set<string>();
   // Blobs the reader downloaded that no kept version names yet, for the
   // keeper to keep, so they aren't downloaded twice. Memory only.
   #recent = new Map<string, Uint8Array>();
@@ -859,8 +876,14 @@ export class KeptContent {
   #unread = false;
   #closed = false;
 
-  private constructor(store: KeptStore, sealer: KeptSealer, installationId: InstallationId) {
+  private constructor(
+    store: KeptStore,
+    who: { identity: PrivateIdentity; installationId: InstallationId },
+  ) {
+    const { installationId } = who;
+    const sealer = keptSealer(who);
     this.store = store;
+    this.#identity = who.identity;
     this.#sealer = sealer;
     this.queue = new OfflineQueue(store, sealer, installationId);
     this.#landed = new LandedDrafts(store.items, sealer);
@@ -875,7 +898,7 @@ export class KeptContent {
     store: KeptStore,
     who: { identity: PrivateIdentity; installationId: InstallationId },
   ): Promise<KeptContent> {
-    const kept = new KeptContent(store, keptSealer(who), who.installationId);
+    const kept = new KeptContent(store, who);
     await kept.#uncount();
     await kept.#landed.load();
     const { list, spaces } = await kept.#load();
@@ -944,11 +967,14 @@ export class KeptContent {
     };
     const index = await read(INDEX, KeptIndexJson);
     const spaces = new Map<SpaceId, KeptSpace>();
+    let lost = !index;
     for (const spaceId of index?.spaces ?? []) {
       const json = await read(spaceItem(spaceId), KeptSpaceJson);
       if (json) spaces.set(spaceId, keptSpaceOf(json));
+      else lost = true;
     }
     this.#unread = failures.size > 0;
+    if (lost && !this.#unread) this.#wereKept.clear();
     return { list: index?.list ?? null, spaces, failures };
   }
 
@@ -1287,27 +1313,177 @@ export class KeptContent {
   }
 
   /**
+   * Whether a later session of this person's, with newer keys, has sealed
+   * what the device keeps again, or begun to (`sealKeptAgain`): this one can't
+   * read what moved, so it neither keeps nor lets go of anything any more.
+   */
+  async movedOn(): Promise<boolean> {
+    const now = await keptUnlock(this.store).sealedFor();
+    const { id, keyVersion } = this.#identity.public;
+    return now !== null && now.id === id && now.keyVersion > keyVersion;
+  }
+
+  /**
    * Delete every item the index no longer names: versions and blobs let go
    * of, items another run wrote and never named, a space dropped. Nothing
    * while what the store keeps couldn't be read whole (`KeptReadFailed`), as
-   * what couldn't be read isn't named here.
+   * what couldn't be read isn't named here. What a queued change needs is
+   * listed again first, where the index that named it was lost (`#relist`).
    */
   async collect(): Promise<void> {
     if (this.#closed || this.#unread) return;
-    const name = (what: string) => this.#sealer.name(what);
-    const named = new Set([name(INDEX)]);
-    for (const spaceId of this.#spaces.keys()) named.add(name(spaceItem(spaceId)));
-    for (const revisionId of this.#versions.keys()) named.add(name(versionItem(revisionId)));
-    for (const blobHash of this.#blobs) named.add(name(blobItem(blobHash)));
+    const named = () => {
+      const name = (what: string) => this.#sealer.name(what);
+      const names = new Set([name(INDEX)]);
+      for (const spaceId of this.#spaces.keys()) names.add(name(spaceItem(spaceId)));
+      for (const revisionId of this.#versions.keys()) names.add(name(versionItem(revisionId)));
+      for (const blobHash of this.#blobs) names.add(name(blobItem(blobHash)));
+      return names;
+    };
     const names = (await listOrFail(this.store.items)).map((item) => item.name);
+    if (this.#closed) return;
     // These the index never names: each goes once it stands in for nothing.
     const landed = (item: string) => item.startsWith(LANDED_PREFIX);
-    const unnamed = names.filter((item) => !named.has(item) && !landed(item));
-    if (unnamed.length > 0 && !this.#closed) await this.store.items.remove(unnamed);
+    const unnamedOf = (by: ReadonlySet<string>) =>
+      names.filter((item) => !by.has(item) && !landed(item));
+    const unnamed = unnamedOf(named());
+    if (unnamed.length > 0) {
+      const later = await this.#relist(new Set(unnamed));
+      if (this.#closed) return;
+      // What didn't open for keys wiped by then isn't damaged.
+      requireKeys(this.#identity);
+      const gone = unnamedOf(named()).filter((item) => !later.has(item));
+      if (gone.length > 0) await this.store.items.remove(gone);
+    }
     await this.#landed.collect(names.filter(landed), ({ spaceId, pageId }) => {
       const page = this.page(spaceId, pageId);
       return page && this.#spaces.get(spaceId)?.tree.pages.find((p) => p.id === pageId)?.draftHead;
     });
+  }
+
+  /**
+   * Of the items `unnamed`, which nothing kept names, list again what queued
+   * changes need, as after the index or a space's item was damaged (#1967):
+   * the version each is based on, with the files of it that are here, and
+   * beside the change those it names that no version holds. The server may
+   * have let go of both. Changes name what they need, so nothing says what was
+   * lost: whatever let go of it, it is looked for before it is deleted. A
+   * change that can't be read for now may be based on any draft of its page,
+   * so those are listed, as the keeper keeps them (`holdingBases`), and a
+   * picture stays that nothing here has named since a list was lost, so only
+   * what was lost waits for that change, not all that goes after. Answers
+   * which items couldn't be told, or listed, for now: each stays until the
+   * next `collect`, which goes on without them.
+   */
+  async #relist(unnamed: ReadonlySet<string>): Promise<ReadonlySet<string>> {
+    const later = new Set<string>();
+    const open = async (name: string) => {
+      try {
+        return this.#sealer.open(name, await readListed(this.store.items, name));
+      } catch {
+        later.add(name);
+        return null;
+      }
+    };
+    const find = async (what: string) => {
+      const name = this.#sealer.name(what);
+      return unnamed.has(name) ? open(name) : null;
+    };
+    // Each change is read once, which says both what it needs and whether it could be read: one
+    // listed that reads as missing couldn't, as some stores answer it.
+    let unread = false;
+    const queued: QueueEntry[] = [];
+    try {
+      for (const { name } of await listOrFail(this.store.queue)) {
+        if (!name.startsWith(QUEUED_CHANGE)) continue;
+        const sealed = await readListed(this.store.queue, name).catch(() => null);
+        const plaintext = sealed && this.#sealer.open(name, sealed);
+        const entry = plaintext && parsedEntry(plaintext);
+        if (entry) queued.push(entry);
+        unread ||= !sealed;
+      }
+    } catch {
+      unread = true;
+    }
+    const needs = queued.flatMap((entry) => needOf(entry, queued));
+    const bases = new Map<RevisionId, PageRef>();
+    for (const { page, basedOn } of needs) if (page && basedOn) bases.set(basedOn, page);
+    if (unread) {
+      const drafts: { id: RevisionId; page: PageRef }[] = [];
+      const letGo = new Set([...this.#wereKept].map((hash) => this.#sealer.name(blobItem(hash))));
+      for (const name of unnamed) {
+        // Found before: not opened again at every run.
+        if (this.#lostBlobs.has(name)) {
+          later.add(name);
+          continue;
+        }
+        const plaintext = await open(name);
+        const record = this.#parse(plaintext, KeptVersionJson)?.record;
+        // A picture it may name, where no list says what it was of.
+        if (plaintext && !record && !letGo.has(name) && !this.#parse(plaintext, KeptSpaceJson)) {
+          this.#lostBlobs.add(name);
+          later.add(name);
+        }
+        if (record?.audience !== 'draft') continue;
+        const { revisionId: id, spaceId, pageId } = record;
+        drafts.push({ id, page: { spaceId, pageId } });
+      }
+      const waiting = await this.queue.bases(new Set(drafts.map(({ page }) => page.pageId)));
+      for (const { id, page } of drafts) {
+        const base = waiting.get(page.pageId);
+        if (base === 'unread' || base === id) bases.set(id, page);
+      }
+    }
+    for (const [id, { spaceId, pageId }] of bases) {
+      const before = this.page(spaceId, pageId)?.versions.find((version) => version.id === id);
+      let version = before;
+      if (!version) {
+        const json = this.#parse(await find(versionItem(id)), KeptVersionJson);
+        const files = json?.record.pageId === pageId ? filesIn(json.payload) : null;
+        if (files) version = { id, ...files, blobs: [] };
+      }
+      if (!version) continue;
+      const blobs = [...version.blobs];
+      for (const blobHash of new Set(version.files)) {
+        if (blobs.includes(blobHash)) continue;
+        if (this.#blobs.has(blobHash) || (await find(blobItem(blobHash)))) blobs.push(blobHash);
+      }
+      if (before && blobs.length === before.blobs.length) continue;
+      // As it is now: on the phone, a refused page's versions may have gone meanwhile.
+      const page = this.page(spaceId, pageId);
+      const space = this.#spaces.get(spaceId) ?? {
+        listedAt: new Date().toISOString(),
+        tree: noTree(),
+        pages: new Map<PageId, KeptPage>(),
+      };
+      const versions = [
+        ...(page?.versions.filter((each) => each.id !== id) ?? []),
+        { ...version, blobs },
+      ];
+      // Opened on this device, as it was typed in there.
+      const pages = new Map(space.pages).set(pageId, {
+        pageId,
+        opened: page?.opened ?? true,
+        versions,
+      });
+      try {
+        await this.keepSpace(spaceId, { ...space, pages });
+      } catch {
+        // As on a full device, which what goes now makes room on.
+        later.add(this.#sealer.name(versionItem(id)));
+        for (const blobHash of blobs) later.add(this.#sealer.name(blobItem(blobHash)));
+      }
+    }
+    for (const blobHash of new Set(needs.flatMap(({ files }) => files))) {
+      if (this.#blobs.has(blobHash)) continue;
+      const file = await find(blobItem(blobHash));
+      if (!file) continue;
+      // One the device has no room for: what goes now may make some.
+      await this.store
+        .queueExclusive(() => this.queue.keepFile(blobHash, file))
+        .catch(() => later.add(this.#sealer.name(blobItem(blobHash))));
+    }
+    return later;
   }
 
   /** Stop writing: the session ended. What's kept stays, sealed. */
@@ -1330,7 +1506,10 @@ export class KeptContent {
       for (const page of space.pages.values()) {
         for (const version of page.versions) {
           this.#versions.set(version.id, { spaceId, pageId: page.pageId });
-          for (const blob of version.blobs) this.#blobs.add(blob);
+          for (const blob of version.blobs) {
+            this.#blobs.add(blob);
+            this.#wereKept.add(blob);
+          }
         }
       }
     }
@@ -1391,7 +1570,7 @@ export class KeptContent {
   }
 }
 
-/** The vault locked, access changed, or the caller gave up while keeping. What was kept stays. */
+/** The vault locked, access or the person's keys changed, or the caller gave up while keeping. What was kept stays. */
 export class KeepingStopped extends Error {
   constructor() {
     super('Keeping stopped');
@@ -1468,7 +1647,8 @@ const CHUNK = 100;
  *
  * Runs with nothing else changing what's kept (`KeptStore.exclusive`). Stops
  * with `KeepingStopped` if the vault locks, access changes (the revision
- * cache is cleared) or `signal` aborts, with `KeptReadFailed` if what's kept
+ * cache is cleared), a session with newer keys has sealed what's kept again
+ * (`movedOn`) or `signal` aborts, with `KeptReadFailed` if what's kept
  * can't be read for now, and with the server's error if a request fails;
  * what it kept by then stays. Does nothing without
  * `ctx.keptContent`.
@@ -1500,6 +1680,7 @@ export async function keep(
     }
   };
   await kept.store.exclusive(async () => {
+    if (await kept.movedOn()) throw new KeepingStopped();
     await kept.reload();
     live();
     // Write a space, or let go of it, with the pages of it as kept that
