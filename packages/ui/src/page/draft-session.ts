@@ -1047,7 +1047,8 @@ export class DraftSession {
     // the page's head heard meanwhile is judged once it has. On the way back
     // into one, what's kept here goes in by block, whatever saved meanwhile:
     // the head heard is judged only if the page's live lock goes without a join.
-    if (this.#settling || this.#rejoinHold) {
+    // Nor while a join waits for this view's draft: its session may save on it meanwhile.
+    if (this.#settling || this.#rejoinHold || this.#entering) {
       this.#headHeard = { head };
       return;
     }
@@ -2157,10 +2158,11 @@ export class DraftSession {
         opening = { revisionId: this.#base, payload: this.#payload, region: this.#tableRegion };
       }
       joined = await live.join(opening, (caught) => this.#caughtUpNote(caught));
-      if ('start' in joined) took = await this.#takenIn(joined, opening);
+      if ('start' in joined) took = await this.#takenIn(joined, opening, epoch);
     } catch {
       release();
       this.#joining = false;
+      this.#judgeHeard();
       this.#joinSoon();
       return;
     } finally {
@@ -2194,9 +2196,10 @@ export class DraftSession {
       const onBase = opening.revisionId === entry?.basedOn && !entry?.live;
       if (attached === 'send' || (attached === 'overlap' && onBase)) {
         this.#releaseRejoinHold();
-        return;
+        return this.#judgeHeard();
       }
       if (attached === 'overlap' && entry) return this.#overlapping(entry, opening.revisionId);
+      this.#judgeHeard();
       if (this.#live) {
         this.#set({ live: { kind: 'not-joined', why: { kind: 'typed-meanwhile' } } });
         this.#joinSoon();
@@ -2228,19 +2231,21 @@ export class DraftSession {
   #entering: LiveParticipant | null = null;
 
   /**
-   * Until the session holds the draft `opening`, which this view shows or
-   * its change waiting here is on: one saved from outside, as this device's
-   * queue saves, is in the session's document only once folded in (#1905).
-   * The view edits outside the session until then. Fails, out of the
-   * session, where the connection or the session goes first; after
-   * `TAKE_IN_MS` the view joins all the same. Whether it had to wait, taking
-   * part already.
+   * Alone in the session, until it holds the draft `opening`, which this
+   * view shows or its change waiting here is on: one this device's queue
+   * sent is in the session's document only once folded in (#1905). The view
+   * edits outside the session until then, for `TAKE_IN_MS` at most. Whether
+   * it waited, the participant taking part already; fails, out of the
+   * session, where the view, the connection or the session goes first.
    */
   async #takenIn(
     participant: LiveParticipant,
     opening: { revisionId: RevisionId; payload: PagePayload },
+    epoch: number,
   ): Promise<boolean> {
-    const taken = participant.takesIn(opening, TAKE_IN_MS);
+    const here = () =>
+      this.#live && !this.#liveOff && !this.#settling && this.#ports.epoch() === epoch;
+    const taken = here() ? participant.takesIn(opening, TAKE_IN_MS) : null;
     if (!taken) return false;
     this.#entering = participant;
     participant.start();
@@ -2258,11 +2263,20 @@ export class DraftSession {
       stop?.();
       this.#entering = null;
     }
-    if (lost || participant.status().state.kind !== 'live') {
+    if (lost || !here() || participant.status().state.kind !== 'live') {
       participant.close();
       throw new Error('not taken in');
     }
     return true;
+  }
+
+  // The page's head heard as a join waited (`#takenIn`), which came to
+  // nothing: it is judged now, unless something else holds it still.
+  #judgeHeard() {
+    const heard = this.#headHeard;
+    if (!heard || this.#participant || this.#settling || this.#rejoinHold) return;
+    this.#headHeard = null;
+    if (this.#live) this.noticeHead(heard.head);
   }
 
   // What catching up from an ended session came to, said once (section 5.10, **Ending**).
@@ -2941,6 +2955,7 @@ export class DraftSession {
   async leaveLive(): Promise<void> {
     // The view opens again on what comes next, and joins from there.
     this.#liveOff = true;
+    this.#entering?.close();
     if (this.#rejoin) clearTimeout(this.#rejoin);
     const participant = this.#participant;
     if (!participant) return;
@@ -3414,9 +3429,8 @@ export class DraftSession {
   }
 }
 
-// How long a join waits for the session to take in the draft the view shows: past
-// the 20 s after which any app in it folds one in.
-const TAKE_IN_MS = 25_000;
+// How long a join waits at most for a draft to be folded in, which takes well under a second.
+const TAKE_IN_MS = 5_000;
 // How long a tab online keeps the page's queue held while it tries to join again.
 const HOLD_FOR_REJOIN_MS = 120_000;
 

@@ -2635,25 +2635,31 @@ export class LiveParticipant {
   }
 
   /**
-   * Null where the document holds `draft`, which the editor shows. Else,
-   * once this app takes part (`start`), whether it came to: a draft saved
-   * from outside goes in only as the session's saver folds it, and an editor
-   * bound before that would go back to the text without it (#1905). False
-   * once the app left, or after `ms`.
+   * For a person alone in the session, whose document lacks `draft`, which
+   * their editor shows: settles once it holds it, as this app takes part
+   * (`start`). A draft saved from outside, as from the device's queue, goes
+   * in only as it is folded in, and an editor bound before that would go
+   * back to the text without it (#1905). Settles too once the app left,
+   * once anyone else is in the session, whose typing the editor is to show,
+   * and after `ms`. Null where there is nothing to wait for.
    */
-  takesIn(draft: { revisionId: RevisionId; payload: PagePayload }, ms: number) {
-    if (this.#holdsDraft(draft)) return null;
-    return new Promise<boolean>((resolve) => {
-      const done = (held: boolean) => {
+  takesIn(
+    draft: { revisionId: RevisionId; payload: PagePayload },
+    ms: number,
+  ): Promise<void> | null {
+    const over = () =>
+      this.#status.state.kind !== 'live' ||
+      this.#status.people.length > 0 ||
+      this.#holdsDraft(draft);
+    if (over()) return null;
+    return new Promise((resolve) => {
+      const done = () => {
         clearTimeout(timer);
         for (const stop of stops) stop();
-        resolve(held);
+        resolve();
       };
-      const look = () => {
-        if (this.#status.state.kind !== 'live') done(false);
-        else if (this.#holdsDraft(draft)) done(true);
-      };
-      const timer = setTimeout(() => done(false), ms);
+      const look = () => over() && done();
+      const timer = setTimeout(done, ms);
       const stops = [this.subscribe(look), this.onChange(look)];
     });
   }
@@ -3990,37 +3996,53 @@ export class LiveParticipant {
   }
 
   /**
-   * `#foldBase`, once every fold placed without a save between it and
-   * `draft`, the head, counts here. Merged from the draft before one that
-   * doesn't yet, what that fold put in would count as changed by both sides,
-   * as when a person's two changes made offline go out one after the other
-   * (#1905). Null while one's Saved notice is still to come; 30 s after the
-   * head was first seen, the base is as it is found then.
+   * `#foldBase`, once every fold placed between it and `draft`, the head,
+   * counts here. Merged from the draft before one that doesn't yet, what
+   * that fold put in would count as changed by both sides, as when a
+   * person's two changes made offline go out one after the other (#1905).
+   * Null while one's Saved notice is still to come, or its count couldn't
+   * read a draft. Each is waited for until 30 s after this app heard it was
+   * placed, and the base is then as it is found.
    */
-  async #countedBase(head: RevisionId, draft: OpenedDraft): Promise<FoldBase> {
+  async #countedBase(draft: OpenedDraft): Promise<FoldBase> {
     for (;;) {
       const base = await this.#foldBase(draft);
-      const from = base && typeof base !== 'string' ? base.revisionId : null;
-      const since = this.#outsiderSince;
-      const left = since?.head === head ? HOLD_MS - (Date.now() - since.at) : 0;
-      if (base === null || left <= 0 || this.#abort.signal.aborted) return base;
-      const counting = this.#countingBeneath(draft, from);
-      if (counting) await Promise.race([counting, sleep(left, this.#abort.signal)]);
-      // One that counted while the walk read past it: the base is found again.
-      else if (!this.#walkedPastSessionDraft(draft, from)) {
-        return this.#uncountedBeneath(draft, from) ? null : base;
+      if (base === null || typeof base === 'string' || this.#abort.signal.aborted) return base;
+      const beneath = this.#uncountedBeneath(draft, base.revisionId);
+      if (!beneath) {
+        // One that counted while the walk read past it: the base is found again.
+        if (this.#walkedPastSessionDraft(draft, base.revisionId)) continue;
+        return base;
       }
+      const counting = this.#counting.get(beneath.revision)?.done;
+      if (!counting) {
+        // A count that couldn't read a draft is made again.
+        for (const notice of [...this.#foldNotices.values()]) {
+          if (notice.revision !== beneath.revision) continue;
+          this.#foldNotice(notice.revision, notice.join, notice.state);
+        }
+        return null;
+      }
+      await Promise.race([counting, sleep(beneath.left, this.#abort.signal)]);
+      // Settled without counting, as one a draft of couldn't be read for: later.
+      if (this.#uncountedBeneath(draft, base.revisionId)) return null;
     }
   }
 
-  // Whether a fold was placed of a draft beneath `draft`, down to `base`, that doesn't count here.
-  #uncountedBeneath(draft: OpenedDraft, base: RevisionId | null): boolean {
+  // The fold placed of a draft beneath `draft`, down to `base`, that doesn't
+  // count here yet, and how long it is still waited for.
+  #uncountedBeneath(
+    draft: OpenedDraft,
+    base: RevisionId,
+  ): { revision: RevisionId; left: number } | null {
     let at = draft.basedOn;
     for (let steps = 0; at && at !== base && steps < 256; steps++) {
-      if (this.#folded.has(at) && !this.#drafts.has(at)) return true;
+      const placed = this.#drafts.has(at) ? undefined : this.#placedAt.get(at);
+      const left = placed ? placed.at + HOLD_MS - Date.now() : 0;
+      if (left > 0) return { revision: at, left };
       at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
     }
-    return false;
+    return null;
   }
 
   /**
@@ -4036,7 +4058,10 @@ export class LiveParticipant {
    * no stop may come between the two.
    */
   async #fold(head: RevisionId, draft: OpenedDraft): Promise<void> {
-    const base = await this.#countedBase(head, draft);
+    const base = await this.#countedBase(draft);
+    // Gone, or on to another head, as another app folded this one, while it waited.
+    if (!this.#keyed()) return;
+    if (this.#head !== head) return this.#armFold();
     if (base === null) return this.#armFold();
     if (base === 'rollback') {
       return this.#stop('this page’s draft doesn’t come from the live session’s', head, false);
@@ -4364,10 +4389,15 @@ export class LiveParticipant {
       done: Promise.resolve(),
     };
     this.#counting.set(revision, counting);
-    const run = this.#countFold(revision, grant, placed.decoded, state).finally(() => {
-      if (this.#counting.get(revision) === counting) this.#counting.delete(revision);
-      this.#compare();
-    });
+    const run = this.#countFold(revision, grant, placed.decoded, state)
+      .then((read) => {
+        // A draft it needs couldn't be read for now: a fold on top of it counts it again.
+        if (!read) this.#foldNotices.set(id, { revision, join, state, at });
+      })
+      .finally(() => {
+        if (this.#counting.get(revision) === counting) this.#counting.delete(revision);
+        this.#compare();
+      });
     counting.done = run.then(
       () => {},
       () => {},
@@ -4417,23 +4447,24 @@ export class LiveParticipant {
     return counting !== undefined && Date.now() - counting.since < HOLD_MS;
   }
 
+  // Count the fold placed of `revision`, if it is as its holder says: false where a draft it needs couldn't be read for now.
   async #countFold(
     revision: RevisionId,
     grant: liveRoutes.Grant,
     decoded: DecodedUpdate,
     /** As its holder's Saved notice says. */
     noticed: LiveState,
-  ): Promise<void> {
+  ): Promise<boolean> {
     let draft = this.#outsiderDrafts.get(revision);
     if (!draft) {
       try {
         draft = await this.#ports.openDraft(revision);
       } catch {
-        return;
+        return false;
       }
       this.#basedOn.set(revision, draft.basedOn);
     }
-    if (!sameKeys(draft, this.#opened)) return;
+    if (!sameKeys(draft, this.#opened)) return true;
     let base = await this.#foldBase(draft);
     // A fold beneath it whose notice is being counted still, as on a
     // reconnect, may change the base: this counts once that settles, within
@@ -4444,17 +4475,17 @@ export class LiveParticipant {
       const beneath = this.#countingBeneath(draft, counted);
       const own = this.#counting.get(revision);
       const left = own ? HOLD_MS - (Date.now() - own.since) : 0;
-      if (this.#abort.signal.aborted) return;
+      if (this.#abort.signal.aborted) return true;
       // Past its deadline: as on main at first; once it waited, nothing more is counted.
       if (left <= 0) {
         if (tries === 0) break;
-        return;
+        return true;
       }
       if (beneath) {
         await Promise.race([beneath, sleep(left, this.#abort.signal)]);
-        if (this.#abort.signal.aborted) return;
+        if (this.#abort.signal.aborted) return true;
         const after = this.#counting.get(revision);
-        if (!after || Date.now() - after.since >= HOLD_MS) return;
+        if (!after || Date.now() - after.since >= HOLD_MS) return true;
       } else if (!this.#walkedPastSessionDraft(draft, counted)) {
         break;
       }
@@ -4470,9 +4501,10 @@ export class LiveParticipant {
         !holdsState(this.document.state(), existing.state) &&
         (this.#goneJoins.has(revision) ||
           this.#goneFrom(existing, this.document.state(), { folded: true }) !== null));
-    if (!base || typeof base === 'string' || !replaceable) return;
+    if (base === null) return false;
+    if (typeof base === 'string' || !replaceable) return true;
     const state = plusUpdate(base.state, decoded);
-    if (!sameState(state, noticed)) return;
+    if (!sameState(state, noticed)) return true;
     this.#drafts.set(revision, {
       revisionId: revision,
       payload: draft.payload,
@@ -4501,6 +4533,7 @@ export class LiveParticipant {
     this.#compare();
     this.#scheduleSave();
     this.#update();
+    return true;
   }
 
   // ---- Notes and Review (ADR 0015 decision 8) ----

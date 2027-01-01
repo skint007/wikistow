@@ -117,8 +117,8 @@ class FakeParticipant {
   start() {
     this.started++;
   }
-  /** Whether the document comes to hold the draft the view shows; null where it does. */
-  taking: Promise<boolean> | null = null;
+  /** Settles once the document holds the draft the view shows; null with nothing to wait for. */
+  taking: Promise<void> | null = null;
   takesIn = () => this.taking;
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -358,8 +358,8 @@ function session(
     inDoubt?: boolean;
     /** What each join says it placed of an old join's messages, asked as it joins. */
     placed?: () => number | null;
-    /** Whether each join's document comes to hold the draft the view shows, where it doesn't yet (`takesIn`). */
-    taking?: Promise<boolean> | null;
+    /** Settles once each join's document holds the draft the view shows, where it doesn't yet (`takesIn`). */
+    taking?: Promise<void> | null;
     /** The page's publish holds a try of that change's draft, which the change may take on (#1226). */
     publishTry?: boolean;
     /** What each read of that change finds as it is to be put in; throws where it can't be read. */
@@ -2174,12 +2174,12 @@ describe('putting typing back from a live session', () => {
 describe('a session that lacks the draft the view shows (#1905)', () => {
   /** The view shows "One. Two.", as this device's queue sent it; the session holds "One." still. */
   function behind(options: Parameters<typeof session>[2] = {}) {
-    const taken = Promise.withResolvers<boolean>();
+    const taken = Promise.withResolvers<void>();
     const s = session(page('One. Two.'), page('One.'), { taking: taken.promise, ...options });
     /** The session folds that draft in. */
     const fold = () => {
       s.joins[0]!.theirs('One. Two.');
-      taken.resolve(true);
+      taken.resolve();
     };
     return { ...s, fold };
   }
@@ -2220,12 +2220,62 @@ describe('a session that lacks the draft the view shows (#1905)', () => {
     expect(s.draft.snapshot().markdown).toBe('One. Two.');
   });
 
-  it.each(['lock', 'close'] as const)('is over at once as it waits: %s', async (how) => {
+  /** What ends the view's part in a session, as the app calls it. */
+  const ends = {
+    lock: (s: ReturnType<typeof behind>) => {
+      s.nextEpoch();
+      s.draft.lock();
+    },
+    close: (s: ReturnType<typeof behind>) => s.draft.close(),
+    restore: (s: ReturnType<typeof behind>) => void s.draft.leaveLive(),
+  };
+  const how = Object.keys(ends) as (keyof typeof ends)[];
+
+  it.each(how)('is over at once as it waits: %s', async (end) => {
     const s = behind();
-    void s.draft.joinLive();
+    const joining = s.draft.joinLive();
     await pass(0);
-    s.draft[how]();
+    ends[end](s);
     expect(s.joins[0]?.closed).toBe(true);
+    s.fold();
+    await joining;
+    expect([s.draft.participant, s.held()]).toEqual([null, 0]);
+  });
+
+  it.each(['lock', 'close'] as const)(
+    'takes no part where the view went first: %s',
+    async (end) => {
+      const s = behind();
+      const answer = s.holdJoin();
+      const joining = s.draft.joinLive();
+      await pass(0);
+      ends[end](s);
+      answer();
+      await joining;
+      expect([s.joins[0]?.started, s.joins[0]?.closed, s.held()]).toEqual([0, true, 0]);
+    },
+  );
+
+  it('takes no draft saved in the session meanwhile for someone else’s', async () => {
+    const s = behind();
+    const joining = s.draft.joinLive();
+    await pass(0);
+    // Its own participant saved as it folded that draft in, and the page heard first.
+    s.draft.noticeHead(RevisionId.parse('r-folded'));
+    expect(s.draft.snapshot().status).toBe('saved');
+    s.fold();
+    await joining;
+    expect([s.draft.participant === null, s.draft.snapshot().status]).toEqual([false, 'saved']);
+  });
+
+  it('judges a head heard meanwhile once the join came to nothing', async () => {
+    const s = behind();
+    const joining = s.draft.joinLive();
+    await pass(0);
+    s.draft.noticeHead(RevisionId.parse('r-theirs'));
+    s.loseConnection();
+    await joining;
+    expect(s.draft.snapshot().status).toBe('conflict');
   });
 });
 
