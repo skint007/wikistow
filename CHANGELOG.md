@@ -4,6 +4,12 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### Releases and packaging
+
+- Security fixes in the tools that build and test WikiStow: ws 7.5.16 and 8.23.4, and js-yaml 4.3.3. (#1959)
+
 ## 0.52.0 - 2027-01-01
 
 ### Highlights
