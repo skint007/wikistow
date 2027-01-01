@@ -188,7 +188,7 @@ it('closes the list on Escape, for that @ alone, and sends with the next Enter',
 });
 
 it('leaves Escape to the sheet the chat may be in while no list is open', async () => {
-  const { box, keys } = await show();
+  const { keys } = await show();
   const prevented = vi.fn();
   document.addEventListener('keydown', (event) => prevented(event.defaultPrevented), {
     once: true,
