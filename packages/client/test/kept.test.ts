@@ -1146,6 +1146,86 @@ describe('a kept index that is there but doesn’t open (#1967)', () => {
     await whole(w, await w.keepAgain());
   });
 
+  it('keeps the picture where the index and base are damaged as the session is open', async () => {
+    const w = await waiting();
+    await w.damage('index');
+    await w.damage(`version ${w.a.draft.revisionId}`);
+    const { read } = w.store.queue;
+    w.store.queue.read = async (name) => (name.startsWith('e') ? null : read(name));
+    const keep = () => keptOperations.keep(w.ctx, { scope: 'every', source: w.server.source });
+    for (const _ of [1, 2]) await keep();
+    w.store.queue.read = read;
+    await keep();
+    expect(await w.ctx.keptContent!.queue.blob(w.a.draft.blobHash)).not.toBeNull();
+  });
+
+  it('holds and reads nothing more at each run where the change can never be read', async () => {
+    const w = await waiting();
+    const other = newId(SpaceId);
+    w.server.addPage(other, 'Elsewhere');
+    const plain = { items: w.store.items.read, queue: w.store.queue.read };
+    w.store.queue.read = async (name) => (name.startsWith('e') ? null : plain.queue(name));
+    await w.damage('index');
+    await w.damage(`version ${w.a.draft.revisionId}`);
+    const ctx = await session(w.identity, w.store);
+    const keep = () => keptOperations.keep(ctx, { scope: 'every', source: w.server.source });
+    await keep();
+    const before = (await names(w.store)).length;
+    for (const text of ['one', 'two', 'three']) {
+      // A run stops after the first space, with what it let go of still there.
+      w.server.saveDraft(w.spaceId, w.b.pageId, text);
+      w.server.saveDraft(other, w.server.trees.get(other)![0]!.id, `${text} elsewhere`);
+      const versions: typeof w.server.source.versions = async (spaceId, wanted) => {
+        if (spaceId === other) throw new Error('No answer');
+        return w.server.source.versions(spaceId, wanted);
+      };
+      const source = { ...w.server.source, versions };
+      await expect(keptOperations.keep(ctx, { scope: 'every', source })).rejects.toThrow();
+      await keep();
+      expect(await names(w.store)).toHaveLength(before);
+    }
+    const reads: string[] = [];
+    w.store.items.read = async (name) => {
+      reads.push(name);
+      return plain.items(name);
+    };
+    await keep();
+    // The index and the two spaces.
+    expect(reads).toHaveLength(3);
+  });
+
+  it('brings back no version the phone hid as the base was looked for', async () => {
+    for (let step = 1; ; step += 1) {
+      const w = await waiting();
+      await w.damage('index');
+      const ctx = await session(w.identity, w.store);
+      const kept = ctx.keptContent!;
+      const { published } = w.a;
+      let steps = 0;
+      const hide = async () => {
+        const space = kept.space(w.spaceId);
+        const page = space?.pages.get(w.a.pageId);
+        if (!space || !page?.versions.some(({ id }) => id === published.revisionId)) return;
+        steps += 1;
+        if (steps !== step) return;
+        const pages = new Map(space.pages);
+        pages.delete(w.a.pageId);
+        await kept.keepSpace(w.spaceId, { ...space, pages });
+      };
+      const { read } = w.store.items;
+      w.store.items.read = async (name) => {
+        const sealed = await read(name);
+        await hide();
+        return sealed;
+      };
+      await keptOperations.keep(ctx, { scope: 'every', source: w.server.source });
+      w.store.items.read = read;
+      expect(kept.hasVersion(published.revisionId), `hidden at ${step}`).toBe(steps < step);
+      await whole(w, kept);
+      if (steps < step) return expect(step).toBeGreaterThan(1);
+    }
+  });
+
   it('cleans up as ever where the change can never be read', async () => {
     const w = await waiting();
     const { read } = w.store.queue;

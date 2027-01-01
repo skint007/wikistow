@@ -862,9 +862,11 @@ export class KeptContent {
   // Every kept version, by the page that keeps it, and every kept blob.
   #versions = new Map<RevisionId, { spaceId: SpaceId; pageId: PageId }>();
   #blobs = new Set<string>();
-  // Every blob a kept version named since the store was last read whole: one
-  // no longer named was let go of, not lost (`#relist`).
+  // Every blob a kept version named since the index, or a space it names, was
+  // last found lost: one no longer named was let go of, not lost (`#relist`).
   #wereKept = new Set<string>();
+  // The names of those that were lost, as found while a change can't be read.
+  #lostBlobs = new Set<string>();
   // Blobs the reader downloaded that no kept version names yet, for the
   // keeper to keep, so they aren't downloaded twice. Memory only.
   #recent = new Map<string, Uint8Array>();
@@ -965,18 +967,20 @@ export class KeptContent {
     };
     const index = await read(INDEX, KeptIndexJson);
     const spaces = new Map<SpaceId, KeptSpace>();
+    let lost = !index;
     for (const spaceId of index?.spaces ?? []) {
       const json = await read(spaceItem(spaceId), KeptSpaceJson);
       if (json) spaces.set(spaceId, keptSpaceOf(json));
+      else lost = true;
     }
     this.#unread = failures.size > 0;
+    if (lost && !this.#unread) this.#wereKept.clear();
     return { list: index?.list ?? null, spaces, failures };
   }
 
   #take(list: KeptSpaceList | null, spaces: Map<SpaceId, KeptSpace>) {
     this.#list = list;
     this.#spaces = spaces;
-    this.#wereKept.clear();
     this.#reindex();
   }
 
@@ -1366,8 +1370,8 @@ export class KeptContent {
    * lost: whatever let go of it, it is looked for before it is deleted. A
    * change that can't be read for now may be based on any draft of its page,
    * so those are listed, as the keeper keeps them (`holdingBases`), and a
-   * picture stays that nothing here has named since what's kept was last read,
-   * so only what was lost waits for that change, not all that goes after. Answers
+   * picture stays that nothing here has named since a list was lost, so only
+   * what was lost waits for that change, not all that goes after. Answers
    * which items couldn't be told, or listed, for now: each stays until the
    * next `collect`, which goes on without them.
    */
@@ -1408,10 +1412,16 @@ export class KeptContent {
       const drafts: { id: RevisionId; page: PageRef }[] = [];
       const letGo = new Set([...this.#wereKept].map((hash) => this.#sealer.name(blobItem(hash))));
       for (const name of unnamed) {
+        // Found before: not opened again at every run.
+        if (this.#lostBlobs.has(name)) {
+          later.add(name);
+          continue;
+        }
         const plaintext = await open(name);
         const record = this.#parse(plaintext, KeptVersionJson)?.record;
         // A picture it may name, where no list says what it was of.
         if (plaintext && !record && !letGo.has(name) && !this.#parse(plaintext, KeptSpaceJson)) {
+          this.#lostBlobs.add(name);
           later.add(name);
         }
         if (record?.audience !== 'draft') continue;
