@@ -73,7 +73,7 @@ import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
 import {
   createFolderAs,
-  listsFolder,
+  listsNode,
   loadFolderName,
   loadStructure,
   updateMetadata,
@@ -1751,6 +1751,23 @@ export class OfflineQueue {
     });
   }
 
+  // Stop `entry`, a page its try `attempt` made that is in the trash. That
+  // try stays recorded: once what the page was made in is restored, it is
+  // found made, and what was typed since goes on top of it. `madeIn`, the
+  // region kept for that try, is kept again after, as one sealed elsewhere
+  // since left none known (`#sealedIn`). Best effort, and only once it has
+  // stopped: left as none known, its files wait for the person.
+  async #stopTrashed(entry: QueuedPage, attempt: RevisionId, madeIn: Region | null) {
+    await this.#stop(entry, { kind: 'gone' }, { attempt, keep: true });
+    if (!madeIn) return;
+    await this.#sendTurn(async () => {
+      const current = await this.#page(entry.id);
+      if (current?.at !== entry.at || !current.newPage) return;
+      const kept = await this.#keptMadeIn(current);
+      if (kept !== 'damaged' && kept?.region === null) await this.#keepMadeIn(current, madeIn);
+    }).catch(() => {});
+  }
+
   #inDoubtName = (pageId: PageId) => inDoubtNameOf(this.#sealer, pageId);
 
   /**
@@ -2730,6 +2747,7 @@ export class OfflineQueue {
       if (node === 'folder' && (await this.#wouldLoop(id, parentId))) {
         throw new InsideItself();
       }
+      const before = await this.#keyed({ kind: 'move', id });
       // Made here, it is placed as the server places something new.
       if (own?.kind === 'folder' && !mayHaveLanded(own)) {
         // Out of a loop it stopped for, it goes.
@@ -2737,9 +2755,12 @@ export class OfflineQueue {
         return this.#write({ ...own, parentId, failure });
       }
       if (own?.kind === 'page' && own.newPage && !mayHaveLanded(own)) {
-        return this.#write({ ...own, newPage: { ...own.newPage, parentId } });
+        // One made while it may have landed goes: this takes its place (#1961).
+        return this.#together([
+          { write: { ...own, newPage: { ...own.newPage, parentId } }, was: own },
+          ...(before ? [{ remove: [before] }] : []),
+        ]);
       }
-      const before = await this.#keyed({ kind: 'move', id });
       // A later move takes the place of an earlier one, and of where that put it.
       const moved =
         before?.kind === 'move' ? before : { kind: 'move' as const, id, node, spaceId, name };
@@ -3584,8 +3605,8 @@ export class OfflineQueue {
     let unread = false;
     // By folder, what was typed in it since its delete, which goes first (`#sendDelete`).
     const before = new Map<string, Set<string>>();
-    // Folders to be made where their move takes them, in one made offline
-    // too, as where they were to be made is gone (`#movedTo`).
+    // Folders and pages to be made where their move takes them, in a folder
+    // made offline too, as where they were to be made is gone (`#movedTo`).
     const behind = new Set<string>();
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
@@ -3616,7 +3637,7 @@ export class OfflineQueue {
       }
       // Where an entry goes, made offline: a folder that must be made first.
       const folderOf = (entry: QueueEntry) => {
-        const move = behind.has(entry.id) && entry.kind === 'folder' ? moves.get(entry.id) : null;
+        const move = behind.has(entry.id) && madeOffline(entry) ? moves.get(entry.id) : null;
         const parentId = listedIn(move ?? entry);
         return parentId ? folders.get(parentId) : undefined;
       };
@@ -3660,7 +3681,7 @@ export class OfflineQueue {
         // What one waits behind can't go, as folders moved into each other:
         // it stops, for the person to move out, and never waits unseen.
         const stuck = entries.find(
-          (entry) => entry.kind === 'folder' && !entry.failure && behind.delete(entry.id),
+          (entry) => madeOffline(entry) && !entry.failure && behind.delete(entry.id),
         );
         if (!stuck) return unread ? 'offline' : 'sent';
         await this.#stop(stuck, { kind: 'gone' }, 'parent');
@@ -3806,8 +3827,10 @@ export class OfflineQueue {
     });
     if (!current) return;
     const { metadata } = current;
+    const make = (to: FolderId | null) =>
+      createFolderAs(ctx, { spaceId, parentId: to, folderId, metadata });
     try {
-      await createFolderAs(ctx, { spaceId, parentId, folderId, metadata });
+      await make(parentId);
     } catch (error) {
       // Made by an earlier request whose answer was lost.
       if (error instanceof ApiError && error.code === 'duplicate') {
@@ -3815,42 +3838,19 @@ export class OfflineQueue {
       }
       let failure = failureOf(error);
       if (!failure) return 'offline';
-      // Where it goes is gone, which is found before the server can answer
-      // `duplicate`: sent before, it may be there all the same, moved out
-      // since (#1759). Not one refused (`forbidden`), where it was made in is
-      // there still, and what waits in it would be refused too.
-      if (error instanceof ApiError && error.code === 'not-found' && current.tried) {
-        let listed = false;
+      if (isNotFound(error)) {
         try {
-          listed = await listsFolder(ctx, spaceId, folderId);
+          const made = await this.#makeWhereMoved(ctx, current, current.tried === true, make);
+          if (made === 'behind') return 'behind';
+          if (made === 'there') return this.#madeBefore(ctx, entry);
+          // In the trash: stopped, its name kept here in case what it was
+          // made in is restored.
+          if (made === 'trashed') return this.#stop(entry, { kind: 'gone' });
+          if (made === 'moved again') return;
+          if (made === 'made') failure = null;
         } catch (error) {
-          const unread = failureOf(error);
-          if (!unread) return 'offline';
-          // Not a word on whether it is there, unless the space is gone too.
-          if (unread.kind !== 'gone') return this.#stop(entry, unread);
-        }
-        if (listed) return this.#madeBefore(ctx, entry);
-        // Never made, then, so made where the person moved it, if they did
-        // (#1951). Its move stays, to put it in its place there, and its
-        // entry keeps where it was made in, as that may be restored.
-        const moved = await this.#movedTo(current);
-        if (moved === 'behind') return 'behind';
-        if (moved) {
-          try {
-            await createFolderAs(ctx, { ...moved.to, spaceId, folderId, metadata });
-            failure = null;
-          } catch (error) {
-            // There already, so in the trash, unlisted, with what it was made
-            // in: stopped, its name kept here in case that is restored.
-            if (error instanceof ApiError && error.code === 'duplicate') {
-              return this.#stop(entry, { kind: 'gone' });
-            }
-            failure = failureOf(error);
-            if (!failure) return 'offline';
-            // Moved again meanwhile: the next round makes it there.
-            const move = await this.#keyed({ kind: 'move', id: folderId });
-            if (move && move.at !== moved.at) return;
-          }
+          failure = failureOf(error);
+          if (!failure) return 'offline';
         }
       }
       if (failure) {
@@ -3873,26 +3873,73 @@ export class OfflineQueue {
     this.#emit({ kind: 'changed', spaceId, id: folderId });
   }
 
-  // Where a move takes `folder`, which was never made, as where it was to be
+  // What becomes of a folder or page made offline once where it was to be
+  // made isn't found, which the server says before it can answer `duplicate`.
+  // Sent before (`sent`), it may be there all the same, moved out since
+  // (#1759): `'there'`. Else it was never made, so `make` makes it where the
+  // person moved it, if they did (#1951, #1961): `'made'`. Its move stays, to
+  // put it in its place there, and its entry keeps where it was made in, as
+  // that may be restored. `'behind'` while it was moved into a folder still to
+  // be made, `'trashed'` where the server has it and doesn't list it, so in
+  // the trash with what it was made in, `'moved again'` where that place
+  // refused it and it goes elsewhere by now, for the next round, and null for
+  // one that wasn't moved. Fails as the listing or `make` does. Not for one
+  // refused (`forbidden`): where it was made in is there still, and what
+  // waits in it would be refused too.
+  async #makeWhereMoved(
+    ctx: ClientContext,
+    item: QueuedFolder | QueuedPage,
+    sent: boolean,
+    make: (parentId: FolderId | null) => Promise<unknown>,
+  ): Promise<'there' | 'made' | 'behind' | 'trashed' | 'moved again' | null> {
+    if (sent) {
+      try {
+        if (await listsNode(ctx, item.spaceId, item.id)) return 'there';
+      } catch (error) {
+        // Not a word on whether it is there, unless the space is gone too.
+        if (failureOf(error)?.kind !== 'gone') throw error;
+      }
+    }
+    const moved = await this.#movedTo(item);
+    if (moved === 'behind' || !moved) return moved;
+    try {
+      await make(moved.to);
+      return 'made';
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'duplicate') return 'trashed';
+      if (!failureOf(error)) throw error;
+      const move = await this.#keyed({ kind: 'move', id: item.id });
+      if (move && move.at !== moved.at) return 'moved again';
+      throw error;
+    }
+  }
+
+  // Where a move takes `item`, which was never made, as where it was to be
   // made is gone: `'behind'` while that place is a folder made offline
   // itself, still to be made. Null with no move to go by, or for one back to
   // where it was. A move that stopped as gone, as it found nothing to move,
-  // goes again once the folder is made.
+  // goes again once the item is made.
   async #movedTo(
-    folder: QueuedFolder,
-  ): Promise<{ to: { parentId: FolderId | null }; at: number } | 'behind' | null> {
-    const { id, spaceId } = folder;
+    item: QueuedFolder | QueuedPage,
+  ): Promise<{ to: FolderId | null; at: number } | 'behind' | null> {
+    const { id, spaceId } = item;
     const move = await this.#sendTurn(async () => {
       const move = await this.#keyed({ kind: 'move', id });
-      if (move?.kind !== 'move' || move.parentId === folder.parentId) return null;
+      if (move?.kind !== 'move' || move.parentId === parentOf(item)) return null;
       if (move.failure && move.failure.kind !== 'gone') return null;
       const into = move.parentId && (await this.#entry(move.parentId));
-      if (move.failure) await this.#write({ ...move, failure: null });
+      if (move.failure) {
+        // One this device couldn't write waits, as one it couldn't read: it
+        // is no refusal of the server's (#1741).
+        await this.#write({ ...move, failure: null }).catch((error: unknown) => {
+          throw new QueueReadFailed({ cause: error });
+        });
+      }
       return { ...move, behind: into ? into.kind === 'folder' : false };
     });
     if (move?.failure) this.#emit({ kind: 'changed', spaceId, id });
     if (!move) return null;
-    return move.behind ? 'behind' : { to: { parentId: move.parentId }, at: move.at };
+    return move.behind ? 'behind' : { to: move.parentId, at: move.at };
   }
 
   // A folder made offline, on the server already: its entry goes. Where its
@@ -4641,7 +4688,7 @@ export class OfflineQueue {
     picked: QueuedPage,
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<Sent | 'held' | 'unread'> {
+  ): Promise<Sent | 'held' | 'unread' | 'behind'> {
     const page = { spaceId: picked.spaceId, pageId: picked.id };
     const recorded = await this.#record(picked, held);
     if (recorded === 'held') return 'held';
@@ -4676,21 +4723,37 @@ export class OfflineQueue {
     try {
       if (entry.newPage) {
         const { title, markdown, extensions } = attempt.payload;
-        await createPage(ctx, {
-          spaceId: entry.spaceId,
-          parentId: entry.newPage.parentId,
-          title,
-          markdown,
-          extensions,
-          pageId: entry.id,
-          revisionId: attempt.revisionId,
-          linkChoices: new Map(Object.entries(entry.picks)),
-          // Kept before its request goes, whatever it holds: files added
-          // while it is under way go only there too (#1170, #1171).
-          sealedIn: (region) => this.#sealedIn(entry, region, !earlier),
-          madeIn: (region) => void (madeIn = region),
-          requestFailed,
-        });
+        const make = (parentId: FolderId | null) =>
+          createPage(ctx, {
+            spaceId: entry.spaceId,
+            parentId,
+            title,
+            markdown,
+            extensions,
+            pageId: entry.id,
+            revisionId: attempt.revisionId,
+            linkChoices: new Map(Object.entries(entry.picks)),
+            // Kept before its request goes, whatever it holds: files added
+            // while it is under way go only there too (#1170, #1171).
+            sealedIn: (region) => this.#sealedIn(entry, region, !earlier),
+            madeIn: (region) => void (madeIn = region),
+            requestFailed,
+          });
+        try {
+          await make(entry.newPage.parentId);
+        } catch (error) {
+          if (!isNotFound(error)) throw error;
+          // Read before a try elsewhere, for the one before it; none if it can't be for now.
+          const kept = await this.#keptMadeIn(entry).catch(() => null);
+          const made = await this.#makeWhereMoved(ctx, entry, earlier, make);
+          if (made === 'behind') return 'behind';
+          if (made === 'trashed') {
+            const region = kept === 'damaged' ? null : (kept?.region ?? null);
+            return this.#stopTrashed(entry, attempt.revisionId, region);
+          }
+          if (made === 'moved again') return;
+          if (made === null) throw error;
+        }
       } else if (entry.basedOn) {
         // Uploads are staged for a day: those of the files added offline go
         // up again before each save that names them. Refused for good, as
@@ -5160,6 +5223,9 @@ const ORDER_BATCH = 1000;
 // An answer that came back but couldn't be read, below 500 (a 5xx is refused for now).
 const unreadable = (error: unknown): boolean =>
   error instanceof ApiError && error.code === 'unreadable-response' && error.status < 500;
+
+const isNotFound = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === 'not-found';
 
 function failureOf(error: unknown): QueueFailure | null {
   // A session that ended waits for the next one, which sends it (decision
