@@ -158,6 +158,8 @@
     "copyText": "Copia testo",
     "notSaved": "Non è stato possibile salvare la bozza",
     "fileNotAdded": "Non è stato possibile aggiungere il file in questo momento. Riprova.",
+    "fileTooLarge": "Il file è troppo grande per questo server, quindi non è stato aggiunto.",
+    "fileOverPhoneLimit": "Il file non è stato aggiunto. Dal telefono, un file può essere al massimo di 25 MB.",
     "pageNotMade": "«{{title}}» non è stata creata. Riprova.",
     "onDevice": "Salvato su questo dispositivo",
     "changedWhileAway": "Qualcun altro ha salvato questa pagina prima che le tue modifiche su questo dispositivo venissero inviate.",

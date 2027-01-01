@@ -158,6 +158,8 @@
     "copyText": "Copy text",
     "notSaved": "The draft could not be saved",
     "fileNotAdded": "The file couldn’t be added just now. Try again.",
+    "fileTooLarge": "The file is too large for this server, so it wasn’t added.",
+    "fileOverPhoneLimit": "The file wasn’t added. From the phone, a file can be up to 25 MB.",
     "pageNotMade": "“{{title}}” was not created. Try again.",
     "onDevice": "Saved on this device",
     "changedWhileAway": "Someone else saved this page before your changes on this device were sent.",

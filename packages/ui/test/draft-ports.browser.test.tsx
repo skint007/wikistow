@@ -126,3 +126,25 @@ describe('opening a draft that landed', () => {
     expect(await opens(() => Promise.reject(new Error('Not signed by them')))).toBeNull();
   });
 });
+
+// The walk back to the draft two tabs share, past one this device doesn't keep (#1903).
+it('says what a draft was saved on by this device’s last save only where it can’t be opened', async () => {
+  const page = { spaceId: SpaceId.parse('home'), pageId: PageId.parse('menu') };
+  const [asked, before, known] = ['r2', 'r1', 'r0'].map((id) => RevisionId.parse(id));
+  const basedOn = (open: () => Promise<unknown>, landed?: RevisionId) => {
+    const landedOn = vi.fn(async () => landed);
+    const ctx = { trust: { narrowed: 0 }, keptContent: { landedOn } } as unknown as ClientContext;
+    const queryClient = new QueryClient();
+    queryClient.fetchQuery = open as never;
+    const ports = appPorts(ctx, page, queryClient, {} as DraftWriter, () => {});
+    return ports.basedOn!(asked!);
+  };
+  const opens = (on: RevisionId | null) => async () => ({ record: { basedOn: on } });
+  expect(await basedOn(opens(before!), known)).toBe(before);
+  expect(await basedOn(opens(null), known)).toBeNull();
+  const error = new ApiError(0, 'network', 'Offline');
+  const fails = () => Promise.reject(error);
+  expect(await basedOn(fails, known)).toBe(known);
+  // Not known there either: never taken for a page's first draft.
+  await expect(basedOn(fails)).rejects.toBe(error);
+});

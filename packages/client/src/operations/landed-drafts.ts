@@ -11,7 +11,7 @@ const LandedJson = z.strictObject({
   spaceId: SpaceId,
   pageId: PageId,
   id: RevisionId,
-  /** The drafts it goes on from through this device's own saves alone, each older than it. */
+  /** The drafts it goes on from through this device's own saves alone, each saved on the one before it. */
   older: z.array(RevisionId),
   /** The version itself, as the keeper keeps one (`KeptContent`). */
   version: z.unknown(),
@@ -170,6 +170,17 @@ export class LandedDrafts {
   /** The page's, or null if there is none, or it can't be read for now. */
   of(pageId: PageId): Promise<LandedDraft | null> {
     return this.#inTurn(() => this.#read(pageId));
+  }
+
+  /**
+   * The draft that `draft`, one the page's goes on from, was saved on, which
+   * its `older` says, each on the one before it. Undefined where that isn't
+   * known, as for the first of them.
+   */
+  async basedOn({ spaceId, pageId }: PageRef, draft: RevisionId): Promise<RevisionId | undefined> {
+    const landed = await this.of(pageId);
+    if (landed?.spaceId !== spaceId) return undefined;
+    return landed.older[landed.older.indexOf(draft) - 1];
   }
 
   /**

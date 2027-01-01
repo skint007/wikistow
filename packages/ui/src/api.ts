@@ -306,6 +306,18 @@ export const turnApi = createApiClient({
 });
 
 /**
+ * The same for reading alone, for a session on keys this device replaced
+ * (`onReplacedKeys`): a write is refused as if no answer came.
+ */
+export const readingApi = createApiClient({
+  fetch: inMeTurn((url, init) =>
+    ['GET', 'HEAD'].includes(init.method ?? 'GET')
+      ? connected(url, init)
+      : Promise.reject(new TypeError('These keys were replaced')),
+  ),
+});
+
+/**
  * The same, but telling `connection` nothing, for reads whose failure says
  * nothing of the server as a whole, as the keys check before an unlock:
  * its timing out mustn't send the unlock that follows to what's kept.

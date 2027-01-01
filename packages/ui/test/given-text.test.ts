@@ -187,6 +187,231 @@ describe('text given, and what is written meanwhile', () => {
     );
   });
 
+  describe('in one of two blocks that read the same (#1830)', () => {
+    const LIST = '- [ ] milk\n- [ ] eggs\n';
+    const TICKED = '- [ ] milk\n- [x] eggs\n';
+    const two = (one: string, first: string, other: string, second: string) =>
+      `${one}\n\n${first}\n${other}\n\n${second}`;
+
+    it.each([
+      [
+        'the second',
+        two('# A', LIST, '# B', TICKED),
+        two('# B', LIST, '# A', LIST),
+        two('# B', TICKED, '# A', LIST),
+      ],
+      [
+        'the first',
+        two('# A', TICKED, '# B', LIST),
+        two('# B', LIST, '# A', LIST),
+        two('# B', LIST, '# A', TICKED),
+      ],
+      [
+        'the second, with text given between them',
+        two('# A', LIST, '# B', TICKED),
+        two('# B', LIST, `${LONG}\n\n# A`, LIST),
+        two('# B', TICKED, `${LONG}\n\n# A`, LIST),
+      ],
+    ])(
+      'keeps what was written in %s under its heading, both moved',
+      (_which, mine, given, page) => {
+        expect(merged(two('# A', LIST, '# B', LIST), mine, given)).toBe(page);
+      },
+    );
+
+    it.each([
+      ['headings above theirs', '# Monday\n\n## To do', '# Tuesday\n\n## To do'],
+      ['headings underlined', 'A\n=', 'B\n='],
+    ])('tells them apart by %s', (_what, one, other) => {
+      expect(
+        merged(
+          two(one, LIST, other, LIST),
+          two(one, LIST, other, TICKED),
+          two(other, LIST, one, LIST),
+        ),
+      ).toBe(two(other, TICKED, one, LIST));
+    });
+
+    it('keeps a change under its heading, whatever order the sections are given in', () => {
+      let seed = 5;
+      const pick = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
+      const kinds = [
+        [LIST, TICKED],
+        ['To be done\n', 'To be done soon\n'],
+        ['> None yet\n', '> None yet, sorry\n'],
+      ] as const;
+      type Section = { name: string; blocks: string[] };
+      const page = (sections: readonly Section[]) =>
+        sections.map(({ name, blocks }) => [`# ${name}\n`, ...blocks].join('\n')).join('\n');
+      for (let run = 0; run < 3000; run++) {
+        const own = kinds.filter(() => pick(3) > 0);
+        if (own.length === 0) continue;
+        const sections = Array.from({ length: 2 + pick(4) }, (_, i) => ({
+          name: `Part ${i}`,
+          blocks: own.map(([block]) => block),
+        }));
+        const [where, which] = [pick(sections.length), pick(own.length)];
+        const written = sections.map((section, i) => ({
+          ...section,
+          blocks: section.blocks.map((block, k) =>
+            i === where && k === which ? (own[k]?.[1] ?? block) : block,
+          ),
+        }));
+        const order = sections.map((_, i) => i);
+        for (let i = order.length - 1; i > 0; i--) {
+          const j = pick(i + 1);
+          [order[i], order[j]] = [order[j] ?? 0, order[i] ?? 0];
+        }
+        const moved = (all: readonly Section[]) => page(order.flatMap((i) => all[i] ?? []));
+        const said = JSON.stringify({ order, where, which, own });
+        expect(merged(page(sections), page(written), moved(sections)), said).toBe(moved(written));
+      }
+    });
+
+    it.each([
+      [
+        'a section',
+        two('# A', LIST, '# B', LIST),
+        `Typed\n\n# A\n\n${LIST}`,
+        `Intro\n\n# A\n\n${LIST}`,
+      ],
+      [
+        'a section, the two moved',
+        two('# A', LIST, '# B', LIST),
+        `Typed\n\n# A\n\n${LIST}`,
+        two('# B', LIST, '# A', LIST),
+      ],
+      [
+        'a section and a paragraph',
+        two('Title\n\n# A\n\nText', LIST, '# B', LIST),
+        `Title\n\n# A\n\n${LIST}`,
+        `Title given\n\n# A\n\nText\n\n${LIST}`,
+      ],
+    ])('keeps the other as they delete %s', (_what, shown, written, given) => {
+      expect(merged(shown, written, given)).toContain(`# A\n\n`);
+      expect(
+        merged(shown, written, given).slice(merged(shown, written, given).indexOf('# A')),
+      ).toContain(LIST);
+    });
+
+    it('goes by order where a heading is further in, which may be in the list before it', () => {
+      const page = (...sections: string[]) => sections.join('\n');
+      const [a, c] = [`# A\n\n${LIST}`, `# C\n\n${LIST}`];
+      const b = (list: string) => `  # B\n\nText\n\n${list}`;
+      const given = page(b(LIST), c, a);
+      expect(merged(page(a, b(LIST), c), page(a, b(TICKED), c), given)).toBe(page(b(TICKED), c, a));
+    });
+
+    it('leaves those under one heading that what’s above them tells apart', () => {
+      const page = (...sections: string[]) => sections.join('\n');
+      const [one, two] = [(list: string) => `One\n\n${list}`, (list: string) => `Two\n\n${list}`];
+      const b = `# B\n\n${LIST}`;
+      expect(
+        merged(
+          page('# A\n', one(LIST), two(LIST), b),
+          page('# A\n', one(LIST), two(TICKED), b),
+          page(b, '# A\n', two(LIST), one(LIST)),
+        ),
+      ).toBe(page(b, '# A\n', two(TICKED), one(LIST)));
+    });
+
+    it('goes by order where an underlined heading has text right under it', () => {
+      const page = (...sections: string[]) => sections.join('\n');
+      const [a, c] = [`# A\n\n${LIST}`, `# C\n\n${LIST}`];
+      const [b, d] = ['B', 'D'].map(
+        (name) => (list: string) => `${name}\n===\nIntro ${name}\n\n${list}`,
+      ) as [(list: string) => string, (list: string) => string];
+      expect(
+        merged(
+          page(a, b(LIST), c, d(LIST)),
+          page(a, b(TICKED), c, d(LIST)),
+          page(b(LIST), a, d(LIST)),
+        ),
+      ).toBe(page(b(TICKED), a, d(LIST)));
+    });
+
+    const MILK = '- [x] milk\n- [ ] eggs\n';
+    const shop = (today: string, other: string) =>
+      `# Shop\n\nToday\n\n${today}\nOther\n\n${other}# B\n\n${LIST}`;
+    it.each([
+      [
+        'the list was changed there and one like it put in',
+        shop(LIST, ''),
+        shop(MILK, ''),
+        shop(TICKED, `${LIST}\n`),
+        shop('- [x] milk\n- [x] eggs\n', `${LIST}\n`),
+      ],
+      [
+        'no heading is over them',
+        two('One', LIST, 'Two', LIST),
+        two('One', LIST, 'Two', MILK),
+        `New\n\n${LIST}\n${two('One', LIST, 'Two', TICKED)}`,
+        `New\n\n${LIST}\n${two('One', LIST, 'Two', '- [x] milk\n- [x] eggs\n')}`,
+      ],
+      [
+        'an underlined one starts with a mark',
+        two('# A', LIST, '#b\n===', `${LIST}\n${two('# C', LIST, '#d\n===', LIST)}`),
+        two('# A', LIST, '#b\n===', `${TICKED}\n${two('# C', LIST, '#d\n===', LIST)}`),
+        two('#b\n===', LIST, '# A', `${LIST}\n#d\n===\n\n${LIST}`),
+        two('#b\n===', TICKED, '# A', `${LIST}\n#d\n===\n\n${LIST}`),
+      ],
+    ])('goes by order where %s', (_what, shown, written, given, page) => {
+      expect(merged(shown, written, given)).toBe(page);
+    });
+
+    it('puts both parts of a paragraph made two in one place', () => {
+      const call = 'Call the shop today\n';
+      const parts = 'Call\n\nthe shop today\n';
+      expect(
+        merged(
+          two('# A', call, '# B', call),
+          two('# A', parts, '# B', call),
+          two('# B', call, '# A', call),
+        ),
+      ).toBe(`${parts}\n${two('# B', call, '# A', call)}`);
+    });
+
+    it('goes by order where a heading is right under a line of HTML', () => {
+      const note = '<b>Note</b> this\n';
+      const page = (one: string, list: string, other: string) =>
+        two(one, `${note}# B\n\n${list}`, other, `${note}# D\n\n${LIST}`);
+      expect(
+        merged(page('# A', LIST, '# C'), page('# A', TICKED, '# C'), page('# C', LIST, '# A')),
+      ).toBe(page('# C', TICKED, '# A'));
+    });
+
+    it('goes by order where the list moved was changed, and one like it put in further down', () => {
+      const given = two('# B', `${LIST}\nOne\n`, '# A', `${MILK}\nOther\n\n${LIST}`);
+      const page = merged(
+        two('# A', LIST, '# B', `${LIST}\nOne\n`),
+        two('# A', TICKED, '# B', `${LIST}\nOne\n`),
+        given,
+      );
+      // Theirs is beside it, whole, and the one further down isn't taken for it.
+      expect(page).toBe(`${TICKED}\n${given}`);
+    });
+
+    it('goes by order once they made one list two', () => {
+      const [three, rest] = [`${LIST}- [ ] tea\n`, '- [ ] tea\n'];
+      const text = merged(
+        two('# A', three, '# B', three),
+        two('# A', `${TICKED}\nTyped\n\n${rest}`, '# B', three),
+        two('# B', three, '# A', three),
+      );
+      // Nothing of either list is in one place only under no heading.
+      expect(text).toContain(`# B\n\n${three}`);
+      expect(text).toContain(`# A\n\n${three}`);
+      expect(text).toContain('Typed');
+    });
+
+    it('goes by their order where no heading tells', () => {
+      const [first, second] = [two('# A', TICKED, '# B', LIST), two('# C', LIST, '# D', LIST)];
+      expect(merged(two('# A', LIST, '# B', LIST), first, second)).toBe(
+        two('# C', TICKED, '# D', LIST),
+      );
+    });
+  });
+
   it('makes no image of a link given just after what was written', () => {
     expect(merged('See\n', 'See!\n', 'See[photo](https://a.test)\n')).not.toContain('![');
   });

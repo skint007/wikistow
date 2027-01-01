@@ -119,8 +119,12 @@ describe('a session opened offline', () => {
     const phone = await openSession(alice.api, alice.vault);
     phone.trust.confirmKey(directoryEntry(fernAgain.public, 'Fern'));
     await saveContacts(phone);
+    expect(backOnline.maxUploadBytes).toBeUndefined();
     expect(await confirmSession(backOnline)).toBe('confirmed');
     expect(backOnline.unconfirmed).toBeUndefined();
+    // The largest file the server takes, heard now (#1953).
+    expect(backOnline.maxUploadBytes).toBe(alice.ctx.maxUploadBytes);
+    expect(backOnline.maxUploadBytes).toBeGreaterThan(0);
     expect(backOnline.trust.check(fernAgain.public).kind).toBe('pinned');
   });
 

@@ -207,3 +207,26 @@ export async function lockOtherTabs(ms: number, without: ReadonlySet<string>): P
     answers.close();
   }
 }
+
+// How long a tab is given before it is told again: one just loaded may not have been listening.
+const TELL_AGAIN_MS = 1_000;
+
+/**
+ * `tell` the other tabs to lock, until none has its vault open or `ms` have
+ * passed: one that can't save stays open. A page without Web Locks can't
+ * know of them, so it tells them once and goes on.
+ */
+export async function otherTabsLocked(tell: () => void, ms: number): Promise<void> {
+  const until = performance.now() + ms;
+  for (;;) {
+    tell();
+    const open = await openTabs().catch(() => null);
+    const left = until - performance.now();
+    if (!open?.length || left <= 0) return;
+    // Each tab's lock is free once its vault locked, or the tab closed.
+    const giveUp = AbortSignal.timeout(Math.min(left, TELL_AGAIN_MS));
+    await Promise.all(
+      open.map((name) => navigator.locks.request(OPEN + name, { signal: giveUp }, () => {})),
+    ).catch(() => {});
+  }
+}

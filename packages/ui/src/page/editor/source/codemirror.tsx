@@ -27,6 +27,7 @@ import { referenceCompletions, wikilinkCompletions } from './completion';
 import { multipleCursors } from './cursors';
 import { sourceFind, sourceFindable } from './find';
 import { fileDrops, withLineBreaks } from './files';
+import { changeInPlace, measureNow } from './in-place';
 import { sourceLanguage } from './language';
 import { linkMarks, recheckLinks } from './link-marks';
 import { sourceTheme } from './theme';
@@ -365,9 +366,19 @@ function targetRanges(event: InputEvent, view: EditorView): { from: number; to: 
   return ranges;
 }
 
-// Where an offset in `text` is in the editor: a position counts each line break once, however it's written.
-const positionsIn = (text: string, lineBreak: string) => (offset: number) =>
-  offset - (lineBreak.length - 1) * (text.slice(0, offset).split(lineBreak).length - 1);
+// Where an offset in `text` is in the editor: a position counts each line
+// break once, however it's written. Each is counted on from the last asked for.
+const positionsIn = (text: string, lineBreak: string) => {
+  const more = lineBreak.length - 1;
+  let [last, breaks] = [0, 0];
+  return (offset: number) => {
+    if (more === 0) return offset;
+    if (offset < last) [last, breaks] = [0, 0];
+    breaks += text.slice(Math.max(0, last - more), offset).split(lineBreak).length - 1;
+    last = offset;
+    return offset - more * breaks;
+  };
+};
 
 /** Where the person is in `editor`, their cursor included if `cursor` (`EditorSurfaceHandle.place`). */
 function placeOf(editor: EditorView, cursor: boolean): EditorPlace {
@@ -422,8 +433,8 @@ function scrollToLine(editor: EditorView, pos: number, top: number) {
   const step = (frames: number, still: number) => {
     const { doc } = editor.state;
     if (over.signal.aborted || !editor.dom.isConnected || pos > doc.length) return over.abort();
-    // Measured now (`coordsAtPos` does what's asked for): after, it would scroll by what's new to it.
-    editor.requestMeasure();
+    // Measured now: after, it would scroll by what's new to it.
+    measureNow(editor);
     const there = editor.coordsAtPos(pos);
     const was = scrollDOM.scrollTop;
     if (there)
@@ -485,7 +496,7 @@ function replaceText(editor: EditorView, markdown: string, ends?: EditEnds) {
     return { from: position(from), to: position(to), insert: state.toText(insert) };
   });
   if (changes.length === 0) return;
-  editor.dispatch({
+  changeInPlace(editor, {
     changes,
     annotations: [external.of(true), Transaction.addToHistory.of(false)],
   });

@@ -318,10 +318,17 @@ export function appPorts(
     },
     mergedWith: (version, at) => drafts.mergedWith(version, at),
     async basedOn(revisionId) {
-      const { record } = await queryClient.fetchQuery(
-        revisionQuery(ctx, page, 'draft', revisionId),
-      );
-      return record.basedOn as RevisionId | null;
+      try {
+        const { record } = await queryClient.fetchQuery(
+          revisionQuery(ctx, page, 'draft', revisionId),
+        );
+        return record.basedOn as RevisionId | null;
+      } catch (error) {
+        // Between two saves from here, the device keeps its ID alone (#1903).
+        const before = await ctx.keptContent?.landedOn(page, revisionId);
+        if (before) return before;
+        throw error;
+      }
     },
     readLinks: readOpeningLinks,
     uploadAttachment: (file, options) => drafts.attach(file, options),

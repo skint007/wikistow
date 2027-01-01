@@ -1,8 +1,11 @@
 import { isolateHistory } from '@codemirror/commands';
-import type { ChangeDesc, EditorSelection } from '@codemirror/state';
+import type { ChangeDesc, EditorSelection, Text } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
+import { textEdits } from '../../link-renames';
 import { pastedFiles } from '../pasted-files';
 import { whenUploaded, type EditorSurfaceProps } from '../surface';
+import { asBlock } from '../top-blocks';
+import { remoteChange, sessionChange } from './live';
 
 /**
  * Where files pasted or dropped are to go, moved along with edits made
@@ -11,7 +14,9 @@ import { whenUploaded, type EditorSurfaceProps } from '../surface';
  * with the same text), else at `from`. Text typed at either end of a
  * selection stays outside it, and text typed where there was none goes
  * after the files. The whole selection, `mine`, is kept too, mapped as the
- * editor maps it, which says whether the person has left it.
+ * editor maps it, which says whether the person has left it. `gone` says
+ * its line went in a change not made in this editor, as its paragraph
+ * deleted in split's visual side (#1829): the files go in one of their own.
  */
 type Spot = {
   from: number;
@@ -19,7 +24,68 @@ type Spot = {
   selected: string;
   touched?: boolean;
   mine?: EditorSelection;
+  gone?: boolean;
 };
+
+/**
+ * Where in `now` the files of `spot` go, if `changes`, made outside this
+ * editor from `was`, took the line they'd go in; else null.
+ */
+function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number | null {
+  const { from: start, to: end } = was.lineAt(spot.from);
+  // Text only taken out may be told as from one line's middle to the next's,
+  // where those start alike, or as several pieces: so by what both texts are,
+  // unless it's told as whole lines, which may be one of two alike.
+  const text = was.toString();
+  let within = false;
+  let told: number | null = null;
+  changes.iterChangedRanges((from, to, nowFrom, nowTo) => {
+    within ||= from <= end && to > start;
+    const covers = from <= start && to >= end && (spot.from === spot.to || to > spot.from);
+    if (covers && nowFrom === nowTo && areLines(text, from, to)) told ??= nowFrom;
+  });
+  if (told !== null) return told;
+  // Not where all of it is elsewhere, as in a line that reads the same.
+  const [out, more] = within ? textEdits(text, now.toString()) : [];
+  if (out && !more && out.insert === '') {
+    const lines = wholeLines(text, out);
+    if (lines) return lines.from <= start && lines.to >= end ? lines.from : null;
+  }
+  let place: number | null = null;
+  changes.iterChangedRanges((from, to, nowFrom, nowTo) => {
+    const gone =
+      to > from
+        ? nowTo > nowFrom
+          ? // For other text, from a line before it to past what was selected, or
+            // from its start to past it, unless only up to where the files go.
+            (from < start && to > spot.to) ||
+            (from === start && to > end && (to > spot.to || spot.from === start))
+          : // Its line whole: an empty one a selection starts with, with some of that.
+            from <= start && to >= end && (spot.from === spot.to || to > spot.from)
+        : // Or it was an empty line, which text was put in.
+          spot.from === spot.to &&
+          start === end &&
+          from === start &&
+          now.sliceString(nowFrom, nowTo).trim() !== '';
+    if (gone) place ??= nowFrom;
+  });
+  return place;
+}
+
+/** Whether `text` has whole lines from `from` to `to`, with the break after them or the one before. */
+const areLines = (text: string, from: number, to: number) =>
+  ((from === 0 || text[from - 1] === '\n') && (to === text.length || text[to - 1] === '\n')) ||
+  (text[from] === '\n' && (to === text.length || text[to] === '\n'));
+
+/** What's taken out of `text` from `from` to `to`, as the whole lines nearest to it that leave the same; null if none do. */
+function wholeLines(text: string, { from, to }: { from: number; to: number }) {
+  let [start, end] = [from, to];
+  while (!areLines(text, start, end)) {
+    if (start === 0 || text[start - 1] !== text[end - 1]) return null;
+    [start, end] = [start - 1, end - 1];
+  }
+  return { from: start, to: end };
+}
 
 function mapSpot(spot: Spot, changes: ChangeDesc) {
   if (spot.mine) spot.mine = spot.mine.map(changes);
@@ -68,21 +134,26 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
       const insert = state.toText(withLineBreaks(markdown, state.lineBreak));
       const { from, to } = spot;
       const still = to > from && !spot.touched && state.sliceDoc(from, to) === spot.selected;
+      const own = spot.gone ? asBlock(state.doc.toString(), from, markdown) : null;
       // The cursor still where the files went, or the person still on the
       // selection, though edits beside it or in it, as another's in a live
       // session, moved it, goes after them, as after any paste; anywhere
       // else it stays where the person is.
       const { main } = state.selection;
       const waiting =
-        (state.selection.ranges.length === 1 && main.empty && main.head === from) ||
-        // Collapsed, as by Backspace, it's the person's cursor wherever
-        // they type, which the files don't take after them.
-        (!!spot.mine &&
-          spot.mine.ranges.some((range) => !range.empty) &&
-          spot.mine.eq(state.selection));
+        (!own || own.from === from) &&
+        ((state.selection.ranges.length === 1 && main.empty && main.head === from) ||
+          // Collapsed, as by Backspace, it's the person's cursor wherever
+          // they type, which the files don't take after them.
+          (!!spot.mine &&
+            spot.mine.ranges.some((range) => !range.empty) &&
+            spot.mine.eq(state.selection)));
+      const put = own && state.toText(withLineBreaks(own.insert, state.lineBreak));
       view.dispatch({
-        changes: { from, to: still ? to : from, insert },
-        ...(waiting ? { selection: { anchor: from + insert.length } } : {}),
+        changes: put ? { from: own.from, insert: put } : { from, to: still ? to : from, insert },
+        ...(waiting
+          ? { selection: { anchor: from + (own ? own.insert.trimEnd() : insert).length } }
+          : {}),
         userEvent: 'input.paste',
         // One step to undo, of its own, apart from what's typed before
         // and after: what was selected comes back with it.
@@ -123,7 +194,15 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
     }),
     EditorView.updateListener.of((update) => {
       if (!update.docChanged) return;
-      for (const spot of spots) mapSpot(spot, update.changes);
+      const { changes, startState, state, transactions } = update;
+      const outside = transactions.every(
+        (tr) => !tr.docChanged || tr.annotation(sessionChange) || tr.annotation(remoteChange),
+      );
+      for (const spot of spots) {
+        const to = outside ? movedTo(spot, changes, startState.doc, state.doc) : null;
+        mapSpot(spot, changes);
+        if (to !== null) Object.assign(spot, { from: to, to, touched: true, gone: true });
+      }
     }),
     // The view goes; an upload finishing later lands elsewhere.
     ViewPlugin.define(() => ({

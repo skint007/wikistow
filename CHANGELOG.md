@@ -4,7 +4,37 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- If your connection drops while you replace your keys in a browser or the desktop app, your old passphrase still opens what it kept until you are back online.
+- A file you add to a page that is too large for your server is refused at once, without the page freezing while it is encrypted.
+- A folder made as the connection dropped is no longer stuck when you moved it somewhere else and the folder it was in was deleted.
+- In a live session, the source editor stays where you are when someone else changes the page above you.
+
 ### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- A folder that may not have reached the server, moved offline out of a folder deleted since, is made where it was moved, with the pages in it, instead of stopping for good. (#1951)
+- Offline, after loading a tab again, **Merge…** with another tab's change opens however many saves the device hadn't kept yet. (#1903)
+- Offline, the page chat says at once that an edit needs a connection, instead of first waiting up to 25 seconds for a save. (#1906)
+- The page tree no longer misses a change made while it is still loading, as a task checked off just before you left its space, or what changed while the connection to the server was down. (#1742)
+
+##### Editor
+
+- A file added to a page that is over the server's limit is refused before it is encrypted and sent, once the server runs this version too. The phone now says that such a file is too large, rather than to try again. (#1953)
+- The source editor no longer scrolls away when someone else's change comes in above your cursor, most of all just after **Split** opens. (#1790)
+- In **Split**, a file added in the source side no longer runs into the next block when its paragraph is deleted before it has uploaded, and stays in its table cell when another cell is typed in. (#1829)
+- A box checked in the visual editor while a long text is being checked stays under its own heading, where two sections with the same list changed places. (#1830)
+
+##### Vault, keys and agents
+
+- In a browser and the desktop app, after replaced keys landed with no answer, neither passphrase opened the vault offline, and the old one got a false attack warning. The old one now opens it until the first unlock online with the new one. (#1948)
+- After you replaced your keys, a damaged index of the kept pages could lose the version and the pictures a change still waiting on the device was based on. They now come along. (#1851)
 
 #### Releases and packaging
 

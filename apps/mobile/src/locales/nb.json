@@ -158,6 +158,8 @@
     "copyText": "Kopier teksten",
     "notSaved": "Utkastet kunne ikke lagres",
     "fileNotAdded": "Filen kunne ikke legges til akkurat nå. Prøv igjen.",
+    "fileTooLarge": "Filen er for stor for denne serveren, så den ble ikke lagt til.",
+    "fileOverPhoneLimit": "Filen ble ikke lagt til. Fra telefonen kan en fil være på opptil 25 MB.",
     "pageNotMade": "«{{title}}» ble ikke opprettet. Prøv igjen.",
     "onDevice": "Lagret på denne enheten",
     "changedWhileAway": "Noen andre lagret denne siden før endringene dine på denne enheten ble sendt.",

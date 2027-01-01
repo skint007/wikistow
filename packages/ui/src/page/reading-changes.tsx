@@ -9,7 +9,7 @@ import {
 } from '@wikistow/client';
 import { noAnswer } from '@wikistow/client/api';
 import { ownPublications, ticksOnDevice } from '@wikistow/client/reading-changes';
-import { connection, useOffline } from '../data/connection';
+import { useOffline } from '../data/connection';
 import { queueQuery } from '../data/offline-changes';
 import { useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
@@ -17,6 +17,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef } from 'react';
 import { contentChanged } from '../data/content-changed';
 import { hasPublicLink, pageQuery, revisionQuery } from '../data/queries';
 import { i18n } from '../i18n';
+import { sendsNow } from '../vault/replaced';
 import { vaultStore } from '../vault/store';
 import { readWikilinks } from './page-reader';
 import {
@@ -196,7 +197,7 @@ export function useReadingQueue(
           page,
           title: () => named.current,
           queue: ctx.keptContent?.queue,
-          online: () => connection.get().online,
+          online: () => sendsNow(ctx),
           heads: () => queryClient.getQueryData(pageQuery(ctx, pageId).queryKey)?.heads,
           openDraft: (head) => pageOperations.openRevisionOf(ctx, page, 'draft', head),
           queueChanged: () => queryClient.refetchQueries({ queryKey: queueQuery(ctx).queryKey }),

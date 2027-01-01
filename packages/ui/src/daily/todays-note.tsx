@@ -40,7 +40,7 @@ import { ago } from '../agents/model';
 import { meQuery } from '../api';
 import { runCommand } from '../commands/command';
 import { openTodaysNote, requirementsHere } from '../commands/ui-commands';
-import { connection, useOffline } from '../data/connection';
+import { useOffline } from '../data/connection';
 import { contentChanged } from '../data/content-changed';
 import { dailyNotesTurn } from '../data/kept-store';
 import { pageChange, pageWriter, queueQuery } from '../data/offline-changes';
@@ -51,6 +51,7 @@ import { showNotice, whileUnderway } from '../page/undo-notice';
 import { shellText } from '../lib/shell-text';
 import { useVault, vaultStore } from '../vault/store';
 import { DailyNotesForm } from './form';
+import { sendsNow } from '../vault/replaced';
 
 type Question = Exclude<Answer, { kind: 'open' }> | { kind: 'failed'; error: string };
 /** A question shown, for the session and the press it came of. */
@@ -111,7 +112,7 @@ export function TodaysNote({ onOpen, children }: { onOpen: () => void; children:
         const looking = todaysNote(
           dailyNotesSource(session, {
             writer: pageWriter(session),
-            isOnline: () => connection.get().online,
+            isOnline: () => sendsNow(session),
             turn: dailyNotesTurn,
             me: queryClient.getQueryData(meQuery.queryKey)?.account.name ?? '',
           }),

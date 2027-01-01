@@ -105,6 +105,37 @@ describe('contentChanged', () => {
     });
   }
 
+  // A tick published after leaving the space, as its tree loads for the first
+  // time, told with `unshown`. TanStack Query skips such a load altogether.
+  it('loads a tree off screen again after its first load, once however many changes come, and waits for neither (#1742)', async () => {
+    const queryClient = new QueryClient();
+    const answers = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()];
+    let loads = 0;
+    const query = {
+      queryKey: [PLAIN, 'tree', home],
+      queryFn: () => answers[loads++]!.promise,
+      retry: false,
+      staleTime: Infinity,
+    };
+    new QueryObserver(queryClient, query).subscribe(() => {})();
+    // Each resolves with the first load still running, which may never end.
+    for (let ticks = 0; ticks < 3; ticks++) {
+      await contentChanged(queryClient, ctx, { spaceId: home }, { unshown: true });
+    }
+    expect(loads).toBe(1);
+    answers[0]!.resolve(['before the ticks']);
+    await vi.waitFor(() => expect(loads).toBe(2));
+    answers[1]!.resolve(['ticked']);
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryState(query.queryKey)).toMatchObject({
+        data: ['ticked'],
+        fetchStatus: 'idle',
+        isInvalidated: false,
+      }),
+    );
+    expect(loads).toBe(2);
+  });
+
   it('loads the spaces’ trees and the pages named, and tells the index those spaces', async () => {
     const { queryClient, loadsOf } = shown();
     vi.mocked(searchIndexChanged).mockClear();

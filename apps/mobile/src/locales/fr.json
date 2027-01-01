@@ -158,6 +158,8 @@
     "copyText": "Copier le texte",
     "notSaved": "Le brouillon n’a pas pu être enregistré",
     "fileNotAdded": "Le fichier n’a pas pu être ajouté pour l’instant. Réessayez.",
+    "fileTooLarge": "Le fichier est trop volumineux pour ce serveur : il n’a pas été ajouté.",
+    "fileOverPhoneLimit": "Le fichier n’a pas été ajouté. Depuis le téléphone, un fichier peut faire jusqu’à 25 Mo.",
     "pageNotMade": "« {{title}} » n’a pas été créée. Réessayez.",
     "onDevice": "Enregistré sur cet appareil",
     "changedWhileAway": "Quelqu’un d’autre a enregistré cette page avant l’envoi de vos modifications depuis cet appareil.",

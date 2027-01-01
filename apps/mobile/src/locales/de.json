@@ -158,6 +158,8 @@
     "copyText": "Text kopieren",
     "notSaved": "Der Entwurf konnte nicht gespeichert werden",
     "fileNotAdded": "Die Datei konnte gerade nicht hinzugefügt werden. Versuche es erneut.",
+    "fileTooLarge": "Die Datei ist zu groß für diesen Server und wurde deshalb nicht hinzugefügt.",
+    "fileOverPhoneLimit": "Die Datei wurde nicht hinzugefügt. Vom Telefon aus darf eine Datei bis zu 25 MB groß sein.",
     "pageNotMade": "„{{title}}“ wurde nicht erstellt. Versuche es erneut.",
     "onDevice": "Auf diesem Gerät gespeichert",
     "changedWhileAway": "Jemand anderes hat diese Seite gespeichert, bevor deine Änderungen auf diesem Gerät gesendet wurden.",

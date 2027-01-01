@@ -1,5 +1,6 @@
 import { systemRoutes } from '@wikistow/contracts';
 import { readSettings, setupOpen, type Database } from '@wikistow/server';
+import type { Config } from '../config.ts';
 import type { Routes } from '../http/mount.ts';
 
 export function mountSystemRoutes(
@@ -8,7 +9,13 @@ export function mountSystemRoutes(
     db,
     publicOrigin,
     identityRotation,
-  }: { db: Database; publicOrigin: string; identityRotation: boolean },
+    limits,
+  }: {
+    db: Database;
+    publicOrigin: string;
+    identityRotation: boolean;
+    limits: Config['limits'];
+  },
 ): void {
   routes.public(systemRoutes.health, () => ({ status: 'ok' as const }));
 
@@ -28,6 +35,7 @@ export function mountSystemRoutes(
       importBatches: true,
       identityRotation,
       now: new Date().toISOString(),
+      maxUploadBytes: limits.uploadBytes,
     };
   });
 }

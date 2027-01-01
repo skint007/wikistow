@@ -55,5 +55,12 @@ export const installation = {
      * servers older than it.
      */
     now: z.iso.datetime().optional(),
+    /**
+     * The largest attachment the server takes, in bytes as it is stored, so
+     * encrypted (`MAX_UPLOAD_MIB`). Apps refuse a larger one before they
+     * encrypt and send it; the server refuses it all the same. Missing from
+     * servers older than it, which only the upload itself tells.
+     */
+    maxUploadBytes: z.number().int().positive().optional(),
   }),
 } as const satisfies RouteDef;
