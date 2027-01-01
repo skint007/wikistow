@@ -1807,6 +1807,22 @@ describe('the page editor', () => {
         expect(await editing(added, without(1))).toBe(`Start\n\n${LINK}\n\n# More\n\nEnd\n`);
       });
 
+      it.each([
+        ['paragraphs', 'One here\n\nTwo here\n', `**One here**\n\n**Two here**${LINK}\n`],
+        ['items', '- One here\n- Two here\n', `- **One here**\n- **Two here**${LINK}\n`],
+      ])(
+        'stays at the end of its own as all %s are made bold (#1829)',
+        async (_what, was, page) => {
+          const added = await addingAfter('Two here', was, 'split');
+          const now = await editing(added, (view) => {
+            const strong = view.state.schema.marks['strong'];
+            if (!strong) throw new Error('No bold');
+            view.dispatch(view.state.tr.addMark(0, view.state.doc.content.size, strong.create()));
+          });
+          expect(now).toBe(page);
+        },
+      );
+
       it('goes after its list, its item deleted (#1829)', async () => {
         const page = '- one\n- two\n- three\n\nEnd\n';
         const added = await addingAfter('two', page, 'split');
@@ -2174,6 +2190,32 @@ describe('in a live session', () => {
       await expect.poll(() => editor.textContent).toContain('photo.png');
     },
   );
+
+  it.each([
+    [
+      'after its own line, someone deleting one alike before it',
+      '- [ ] a\n- [ ] a\n- b\n',
+      15,
+      0,
+      (body: Y.Text) => body.delete(0, 8),
+      `- [ ] a${LINK}\n- b\n`,
+    ],
+    [
+      'over what was selected, someone typing on the empty line that starts it',
+      'Start\n\nMiddle\n\nEnd\n',
+      13,
+      7,
+      (body: Y.Text) => body.insert(6, 'x'),
+      `Start\nx${LINK}\n\nEnd\n`,
+    ],
+  ])('in split, puts a file %s (#1829)', async (_where, page, head, selected, change, after) => {
+    const { text, live, theirs } = liveBody(page);
+    const { m, place } = await addingAfter(page.slice(0, head), page, 'split', live, selected);
+    act(() => theirs('sam', change));
+    act(() => expect(place(LINK)).toBe(true));
+    await expect.poll(() => text.toJSON()).toBe(after);
+    expect(sourceView(m)?.state.sliceDoc()).toBe(after);
+  });
 
   it('turns to the visual editor while others type, opening on the text it checked', async () => {
     const { text, live, theirs } = liveBody('One.\n\nTwo.\n');

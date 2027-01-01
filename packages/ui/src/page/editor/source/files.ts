@@ -35,8 +35,11 @@ function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number 
   const { from: start, to: end } = was.lineAt(spot.from);
   // Text only taken out may be told as from one line's middle to the next's,
   // where those start alike, or as several pieces: so by what both texts are.
-  const text = was.toString();
-  const [out, more] = textEdits(text, now.toString());
+  let within = false;
+  changes.iterChangedRanges((from, to) => (within ||= from < end && to > start));
+  // Not where all of it is elsewhere, as in a line that reads the same.
+  const text = within ? was.toString() : '';
+  const [out, more] = within ? textEdits(text, now.toString()) : [];
   if (out && !more && out.insert === '') {
     const { from, to } = wholeLines(text, out);
     if (from <= start && to >= end) return from;
@@ -48,10 +51,13 @@ function movedTo(spot: Spot, changes: ChangeDesc, was: Text, now: Text): number 
         ? // Its line whole, but for its own words written anew, or for other
           // text from a line before it to past it.
           nowTo > nowFrom
-          ? (from < start && (to > spot.from || to >= end)) || (from === start && to > end)
+          ? (from < start && to > spot.from) || (from === start && to > end)
           : from <= start && to >= end
         : // Or it was an empty line, which text was put in.
-          start === end && from === start && now.sliceString(nowFrom, nowTo).trim() !== '';
+          spot.from === spot.to &&
+          start === end &&
+          from === start &&
+          now.sliceString(nowFrom, nowTo).trim() !== '';
     if (gone) place ??= nowFrom;
   });
   return place;
