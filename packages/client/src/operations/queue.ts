@@ -1751,6 +1751,17 @@ export class OfflineQueue {
     });
   }
 
+  // Keep `region` again as the one `entry`'s page was made in, where a try
+  // of it sealed in another, refused since, left none known (`#sealedIn`).
+  async #keepAgain(entry: QueuedPage, region: Region) {
+    await this.#sendTurn(async () => {
+      const current = await this.#page(entry.id);
+      if (current?.at !== entry.at || !current.newPage) return;
+      const kept = await this.#keptMadeIn(current);
+      if (kept !== 'damaged' && kept?.region === null) await this.#keepMadeIn(current, region);
+    });
+  }
+
   #inDoubtName = (pageId: PageId) => inDoubtNameOf(this.#sealer, pageId);
 
   /**
@@ -3911,7 +3922,13 @@ export class OfflineQueue {
       if (move?.kind !== 'move' || move.parentId === parentOf(item)) return null;
       if (move.failure && move.failure.kind !== 'gone') return null;
       const into = move.parentId && (await this.#entry(move.parentId));
-      if (move.failure) await this.#write({ ...move, failure: null });
+      if (move.failure) {
+        // One this device couldn't write waits, as one it couldn't read: it
+        // is no refusal of the server's (#1741).
+        await this.#write({ ...move, failure: null }).catch((error: unknown) => {
+          throw new QueueReadFailed({ cause: error });
+        });
+      }
       return { ...move, behind: into ? into.kind === 'folder' : false };
     });
     if (move?.failure) this.#emit({ kind: 'changed', spaceId, id });
@@ -4720,11 +4737,14 @@ export class OfflineQueue {
           await make(entry.newPage.parentId);
         } catch (error) {
           if (!isNotFound(error)) throw error;
+          const kept = await this.#keptMadeIn(entry);
           const made = await this.#makeWhereMoved(ctx, entry, earlier, make);
           if (made === 'behind') return 'behind';
           // Its try stays recorded: once what it was made in is restored, it
           // is found made, and what was typed since goes on top of it.
           if (made === 'trashed') {
+            // Made by the earlier try, then, in the region kept before this one.
+            if (kept !== 'damaged' && kept?.region) await this.#keepAgain(entry, kept.region);
             return this.#stop(entry, { kind: 'gone' }, { attempt: attempt.revisionId, keep: true });
           }
           if (made === 'moved again') return;

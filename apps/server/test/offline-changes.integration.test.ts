@@ -4847,6 +4847,45 @@ describe('renames and deletes made offline', () => {
     await wentTo(null);
   });
 
+  it('send the files of a page made before once its folder is restored, though where it was moved was shared since (#1961)', async () => {
+    const { ctx, queue, spaceId, pageId, parentId, moveTo, draft, at } = await pageMaybeMade({
+      landed: true,
+    });
+    const plans = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+    await moveTo(plans);
+    await sharing.shareFolder(ctx, {
+      preview: await sharing.previewShare(ctx, { spaceId, rootId: plans }),
+      people: [],
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    await trash.restoreDeleted(ctx, parentId);
+    await queue.retry({ kind: 'page', id: pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entry(pageId)).toBeNull();
+    expect((await draft(at)).attachments.map(({ name }) => name)).toEqual(['map.txt']);
+  });
+
+  it.each(['folder', 'page'] as const)(
+    'wait with a %s to make where it was moved while the device can’t write its move for a moment (#1961)',
+    async (kind) => {
+      const made = kind === 'folder' ? await neverMade() : await pageMaybeMade();
+      const { ctx, queue, store, moveTo, placeOf } = made;
+      const id = 'pageId' in made ? made.pageId : made.folderId;
+      // It and its move stopped as gone, and only it is tried again.
+      await queue.send(ctx);
+      await moveTo(null);
+      await queue.send(ctx);
+      await queue.retry({ kind, id });
+      vi.spyOn(store.queue, 'write').mockRejectedValueOnce(new Error('EBUSY: storage'));
+      expect(await queue.send(ctx)).toBe('offline');
+      expect(await queue.entry(id)).toMatchObject({ failure: null });
+      await retryAll(queue);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect((await placeOf(id))?.parentId).toBeNull();
+    },
+  );
+
   it('make a page where it was moved again while the place before it was refused (#1961)', async () => {
     const { ctx, queue, spaceId, moveTo, wentTo } = await pageMaybeMade();
     const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
