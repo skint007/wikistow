@@ -215,6 +215,7 @@ export function createApp({
     db,
     publicOrigin: config.publicOrigin,
     identityRotation: config.identityRotation ?? true,
+    limits: config.limits,
   });
   mountAccountRoutes(routes, {
     db,

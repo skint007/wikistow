@@ -1,5 +1,6 @@
 import {
   ApiError,
+  createPageWriter,
   generateIdentity,
   hash,
   IdentityId,
@@ -11,6 +12,7 @@ import {
   RevisionId,
   sealRevisionV2,
   sharingOperations as sharing,
+  serverWrites,
   settledRestore,
   spaceOperations,
   trashOperations as trash,
@@ -968,7 +970,20 @@ describe('attachment uploads', () => {
     // As the app sends it, with its hash.
     const replay = (blob: Uint8Array) =>
       rejection(pages.uploadBlob(alice.ctx, { spaceId, pageId }, 'draft', blob));
-    return { small, limits, upload, uploadAs, replay };
+    // As the app adds a file to a page online.
+    const writer = createPageWriter({
+      queue: null,
+      server: serverWrites(alice.ctx),
+      isOnline: () => true,
+    });
+    const attach = (size: number) =>
+      rejection(
+        writer.attach(
+          { spaceId, pageId },
+          { name: 'a', mediaType: 'text/plain', bytes: new Uint8Array(size) },
+        ),
+      );
+    return { small, limits, upload, uploadAs, replay, attach, ctx: alice.ctx };
   }
 
   it('stop at the size limit and the account’s storage quota, leaving nothing behind', async () => {
@@ -982,6 +997,26 @@ describe('attachment uploads', () => {
       false,
       false,
     ]);
+  });
+
+  it('are refused by the app itself just where the server would, by its limit now (#1953)', async () => {
+    const { small, limits, replay, attach, ctx } = await nearlyFull(1000);
+    const told = async () =>
+      ((await (await small.app.request('/api/installation')).json()) as { maxUploadBytes: number })
+        .maxUploadBytes;
+    expect(await told()).toBe(64);
+    // Heard as the session opened.
+    expect(ctx.maxUploadBytes).toBe(64);
+    // 24 bytes are 64 once encrypted, which both take, and 25 are 65, which neither does.
+    expect(await attach(24)).toBe('no error');
+    expect(await attach(25)).toBe('payload-too-large');
+    expect(await replay(crypto.getRandomValues(new Uint8Array(65)))).toBe('payload-too-large');
+    // Raised since the session opened, and lowered again.
+    limits.uploadBytes = 65;
+    expect(await told()).toBe(65);
+    expect(await attach(25)).toBe('no error');
+    limits.uploadBytes = 64;
+    expect(await attach(25)).toBe('payload-too-large');
   });
 
   it('reserve no storage for bytes stored already, with their hash, and refuse a wrong one (#1049)', async () => {

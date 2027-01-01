@@ -1991,6 +1991,7 @@ describe('a lock while an offline clip saves', () => {
     createPage: () => Promise.reject(offline),
     createFolder: () => Promise.reject(offline),
     saveDraft: () => Promise.reject(offline),
+    checkFileSize: async () => {},
     uploadAttachment: () => Promise.reject(offline),
     uploadBlob: () => Promise.reject(offline),
     updateMetadata: () => Promise.reject(offline),
@@ -2271,6 +2272,7 @@ describe('another window’s change to a clip’s page', () => {
     const saves: unknown[] = [];
     const server = {
       createPage: async () => {},
+      checkFileSize: async () => {},
       uploadBlob: async () => {},
       saveDraft: async (input: unknown) => {
         saves.push(input);
@@ -2362,6 +2364,7 @@ describe('a page made partly on the server, after a lock', () => {
       const kept = await keptOperations.KeptContent.open(memoryKeptStore(), who);
       const saves: unknown[] = [];
       const server = {
+        checkFileSize: async () => {},
         uploadBlob: async () => {},
         saveDraft: (input: unknown) => {
           saves.push(input);

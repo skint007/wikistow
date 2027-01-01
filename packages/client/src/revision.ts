@@ -642,6 +642,12 @@ export function sealAttachment({
   return { ref: { id, name, mediaType, ...sealed }, blob };
 }
 
+/** How large the blob of a file of `size` bytes is (`sealAttachment`): its nonce and tag too. */
+export const sealedAttachmentSize = (size: number): number =>
+  size +
+  sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES +
+  sodium.crypto_aead_xchacha20poly1305_ietf_ABYTES;
+
 function encryptAttachment({
   target,
   id,

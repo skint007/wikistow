@@ -50,6 +50,7 @@ import { coverMark, picks, type PickPlace } from '../held-picks';
 import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { pageScripts } from '../page-scripts';
+import { fileProblem } from '../file-problem';
 import { pickFiles, type FileToAdd, type PickedFiles } from '../picked-files';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { headerButtons, space, themed, useColors } from '../theme';
@@ -1389,7 +1390,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           current.current.signedOut();
           throw new Error(words.edit.fileNotAdded);
         }
-        throw new Error(refusalText(words, error) ?? words.edit.fileNotAdded);
+        throw new Error(refusalText(words, error) ?? fileProblem(words, error));
       } finally {
         picture?.release();
       }
@@ -1518,7 +1519,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (error instanceof ApiError && error.code === 'unauthenticated') {
         current.current.signedOut();
       } else {
-        Alert.alert(words.edit.fileNotAdded);
+        Alert.alert(fileProblem(words, error));
       }
       return null;
     }

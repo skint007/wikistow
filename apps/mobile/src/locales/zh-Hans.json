@@ -158,6 +158,8 @@
     "copyText": "复制文本",
     "notSaved": "草稿无法保存",
     "fileNotAdded": "暂时无法添加文件。请重试。",
+    "fileTooLarge": "文件对此服务器来说太大了，因此没有添加。",
+    "fileOverPhoneLimit": "文件没有添加。从手机添加的文件最大为 25 MB。",
     "pageNotMade": "未能创建“{{title}}”。请重试。",
     "onDevice": "已保存在此设备上",
     "changedWhileAway": "在此设备上的更改发送之前，其他人已保存了此页面。",

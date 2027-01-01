@@ -53,6 +53,12 @@ import { keepWrapper } from './vault.ts';
 export type ClientContext = {
   api: ApiClient;
   installationId: InstallationId;
+  /**
+   * The largest encrypted file the server said it takes, when this session
+   * last asked it (`checkFileSize`). Absent before it was asked, as in a
+   * session opened offline, or where the server is too old to say.
+   */
+  maxUploadBytes?: number | undefined;
   identity: PrivateIdentity;
   trust: TrustStore;
   /**
@@ -173,7 +179,9 @@ export async function openSession(
     beforeSealing,
   }: { kept?: KeptFile; content?: KeptStore; beforeSealing?: () => Promise<void> } = {},
 ): Promise<ClientContext> {
-  const { installationId, restore, now } = await api.call(systemRoutes.installation);
+  const { installationId, restore, now, maxUploadBytes } = await api.call(
+    systemRoutes.installation,
+  );
   // The vault's retired keys open what was sealed to them (section 4.6).
   openWithRetired(vault.identity, vault.retired);
   const kept =
@@ -185,7 +193,7 @@ export async function openSession(
       ...(content && { store: content }),
     }));
   try {
-    return await sessionFrom(api, vault, {
+    const ctx = await sessionFrom(api, vault, {
       installationId,
       restore,
       now,
@@ -193,6 +201,8 @@ export async function openSession(
       content,
       beforeSealing,
     });
+    ctx.maxUploadBytes = maxUploadBytes;
+    return ctx;
   } catch (error) {
     // A session that never started leaves no marks listening.
     kept?.close();
@@ -376,8 +386,9 @@ export async function confirmSession(
 ): Promise<'confirmed' | 'other-installation' | 'passphrase-changed' | 'update-app'> {
   const unconfirmed = ctx.unconfirmed;
   if (!unconfirmed) return 'confirmed';
-  const { installationId, restore } = await ctx.api.call(systemRoutes.installation);
+  const { installationId, restore, maxUploadBytes } = await ctx.api.call(systemRoutes.installation);
   if (installationId !== ctx.installationId) return 'other-installation';
+  ctx.maxUploadBytes = maxUploadBytes;
   const store = keep ? ctx.keptContent?.store : undefined;
   // What is kept as the server is asked, so a slow answer never goes over a
   // wrapper kept since, as after a passphrase change in another tab (#1886).

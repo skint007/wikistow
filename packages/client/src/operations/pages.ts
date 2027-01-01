@@ -2,6 +2,7 @@ import { hash } from '../encoding.ts';
 import {
   pageRoutes,
   structureRoutes,
+  systemRoutes,
   type Audience,
   type FolderId,
   type PageId,
@@ -47,6 +48,7 @@ import {
   openAttachment,
   resealAttachment,
   sealAttachment,
+  sealedAttachmentSize,
   sealRevisionV2,
   verifyRevisionRecord,
   verifyRevisionRecordV2,
@@ -1226,6 +1228,24 @@ export async function downloadBlob(ctx: ClientContext, blobHash: string): Promis
   return ctx.api.download(
     pageRoutes.BLOB_DOWNLOAD_PATH.replace(':hash', encodeURIComponent(blobHash)),
   );
+}
+
+/**
+ * Refuse a file of `size` bytes the server wouldn't take, as it refuses it
+ * (`payload-too-large`), before the work of encrypting and sending it
+ * (#1953). Only by what the server says now: a file over the limit this
+ * session heard has it asked again, as it may take more since. One that
+ * doesn't say, or can't be asked, refuses nothing here, nor does a limit
+ * lowered since: the upload tells.
+ */
+export async function checkFileSize(ctx: ClientContext, size: number): Promise<void> {
+  const over = () =>
+    ctx.maxUploadBytes !== undefined && sealedAttachmentSize(size) > ctx.maxUploadBytes;
+  if (!over()) return;
+  const now = await ctx.api.call(systemRoutes.installation).catch(() => null);
+  if (!now) return;
+  ctx.maxUploadBytes = now.maxUploadBytes;
+  if (over()) throw new ApiError(413, 'payload-too-large', 'The file is too large');
 }
 
 /** Encrypt and upload a file. Add the returned ref to a draft's attachments to keep it. */

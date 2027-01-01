@@ -158,6 +158,8 @@
     "copyText": "Copiar texto",
     "notSaved": "Não foi possível salvar o rascunho",
     "fileNotAdded": "Não foi possível adicionar o arquivo agora. Tente de novo.",
+    "fileTooLarge": "O arquivo é grande demais para este servidor, então não foi adicionado.",
+    "fileOverPhoneLimit": "O arquivo não foi adicionado. Pelo celular, um arquivo pode ter até 25 MB.",
     "pageNotMade": "“{{title}}” não foi criada. Tente de novo.",
     "onDevice": "Salvo neste dispositivo",
     "changedWhileAway": "Outra pessoa salvou esta página antes que suas alterações neste dispositivo fossem enviadas.",

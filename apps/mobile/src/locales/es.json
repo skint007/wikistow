@@ -158,6 +158,8 @@
     "copyText": "Copiar texto",
     "notSaved": "No se pudo guardar el borrador",
     "fileNotAdded": "No se pudo añadir el archivo ahora mismo. Inténtalo de nuevo.",
+    "fileTooLarge": "El archivo es demasiado grande para este servidor, así que no se añadió.",
+    "fileOverPhoneLimit": "No se añadió el archivo. Desde el teléfono, un archivo puede tener hasta 25 MB.",
     "pageNotMade": "«{{title}}» no se creó. Inténtalo de nuevo.",
     "onDevice": "Guardado en este dispositivo",
     "changedWhileAway": "Otra persona guardó esta página antes de que se enviaran tus cambios de este dispositivo.",
