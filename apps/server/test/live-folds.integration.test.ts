@@ -200,6 +200,71 @@ describe('a draft saved from outside a live session', () => {
     });
   }
 
+  it('merges a draft from the fold beneath it, while that one is still being counted (#1905)', async () => {
+    const { owner, page } = await sharedPage(t);
+    const before = await join(owner, page, { leaves: true });
+    setBody(before, 'One.');
+    expect(await before.saveNow()).toBe(true);
+    await before.leave();
+    // As a person's queue sends two changes made offline, the page opened in between.
+    const first = await saveOutside(owner, page, () => 'One. Two.');
+    const between = await join(owner, page, { leaves: true });
+    await expect.poll(() => between.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(body(between)).toBe('One. Two.');
+    await between.leave();
+    await saveOutside(owner, page, () => 'One. Two. Three.');
+
+    // The count of the first fold reads its draft slowly: only once the
+    // second's fold has walked past that draft, or waits for the count.
+    let opens = 0;
+    let walked = () => {};
+    const walk = new Promise<void>((resolve) => (walked = resolve));
+    const late = await join(owner, page, {
+      leaves: true,
+      ports: (ports) => {
+        const openDraft = ports.openDraft.bind(ports);
+        ports.openDraft = async (revision) => {
+          const reading = revision === first ? ++opens : 0;
+          if (reading === 1) await walk;
+          const opened = await openDraft(revision);
+          // The walk's own steps after its read, which wait on nothing outside.
+          if (reading === 2) setTimeout(walked, 50);
+          return opened;
+        };
+      },
+    });
+    await expect.poll(() => late.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(opens).toBeGreaterThan(1);
+    // Nobody else typed: nothing to review, and the newer text stands.
+    expect([body(late), late.status().notes]).toEqual(['One. Two. Three.', []]);
+  });
+
+  it('says when a newcomer’s document has taken in the draft its editor shows (#1905)', async () => {
+    const { owner, page } = await sharedPage(t);
+    const before = await join(owner, page, { leaves: true });
+    setBody(before, 'One.');
+    expect(await before.saveNow()).toBe(true);
+    // The session's own draft, held as the newcomer starts.
+    const held = await join(owner, page, { leaves: true });
+    expect(held.takesIn(await draftOf(owner.ctx, page), 1_000)).toBeNull();
+    await held.leave();
+    await before.leave();
+    await saveOutside(owner, page, () => 'One. Two.');
+    const shown = await draftOf(owner.ctx, page);
+    const late = await join(owner, page, { leaves: true });
+    const taken = late.takesIn(shown, 30_000);
+    expect([taken === null, body(late)]).toEqual([false, 'One.']);
+    expect(await taken).toBe(true);
+    expect(body(late)).toBe('One. Two.');
+    // One it never gets, as the app leaves first.
+    const never = late.takesIn(
+      { ...shown, revisionId: before.startedFrom, payload: { ...shown.payload, title: 'Other' } },
+      30_000,
+    );
+    late.close();
+    expect(await (never ?? true)).toBe(never === null);
+  });
+
   it('ends the session when a fold’s save is too large only for the session’s state (#1096)', async () => {
     const { owner, editor, page } = await sharedPage(t);
     // Quotes take two bytes each in the payload: the page some 30 KB under its limit.

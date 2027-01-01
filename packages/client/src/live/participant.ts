@@ -386,6 +386,9 @@ type CopyBase = { base: Uint8Array; made: number };
 /** The press of **Publish** in a session (`LiveParticipant.press`), for `publish`. */
 export type LivePress = { readonly __press: unique symbol };
 
+// The session draft a fold merges from, or why there is none; null where one couldn't be opened just now.
+type FoldBase = SessionDraft | 'rollback' | 'other-session' | 'too-far' | null;
+
 /** The document as a publish's press found it. */
 type Pressed = {
   state: LiveState;
@@ -2615,6 +2618,46 @@ export class LiveParticipant {
     return this.#placedSeq.get(join) ?? (covered ? null : 0);
   }
 
+  // Whether the document holds the draft `revisionId`, as opened (`payload`), or one that grew from it.
+  #holdsDraft({ revisionId, payload }: { revisionId: RevisionId; payload: PagePayload }): boolean {
+    try {
+      const state = this.document.state();
+      const known = this.#drafts.get(revisionId)?.state;
+      const own = known ?? sessionState(payload, revisionId, this.sessionId);
+      if (own) return holdsState(state, own);
+      const last = this.#lastHead;
+      if (last && this.#ancestors.has(revisionId)) return holdsState(state, last.state);
+      // From outside, folded in already though that doesn't count here yet.
+      return samePayload(this.document.payload(payload), payload);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Null where the document holds `draft`, which the editor shows. Else,
+   * once this app takes part (`start`), whether it came to: a draft saved
+   * from outside goes in only as the session's saver folds it, and an editor
+   * bound before that would go back to the text without it (#1905). False
+   * once the app left, or after `ms`.
+   */
+  takesIn(draft: { revisionId: RevisionId; payload: PagePayload }, ms: number) {
+    if (this.#holdsDraft(draft)) return null;
+    return new Promise<boolean>((resolve) => {
+      const done = (held: boolean) => {
+        clearTimeout(timer);
+        for (const stop of stops) stop();
+        resolve(held);
+      };
+      const look = () => {
+        if (this.#status.state.kind !== 'live') done(false);
+        else if (this.#holdsDraft(draft)) done(true);
+      };
+      const timer = setTimeout(() => done(false), ms);
+      const stops = [this.subscribe(look), this.onChange(look)];
+    });
+  }
+
   /** This app's join. */
   get ownJoin(): JoinId {
     return this.#me.joinId;
@@ -3884,9 +3927,7 @@ export class LiveParticipant {
    * which a fold merges from; 'rollback' when it descends from none this
    * app can find; null when one couldn't be opened just now.
    */
-  async #foldBase(
-    draft: OpenedDraft,
-  ): Promise<SessionDraft | 'rollback' | 'other-session' | 'too-far' | null> {
+  async #foldBase(draft: OpenedDraft): Promise<FoldBase> {
     let at = draft.basedOn;
     for (let steps = 0; at; steps++) {
       if (steps >= 256) return 'too-far';
@@ -3949,6 +3990,40 @@ export class LiveParticipant {
   }
 
   /**
+   * `#foldBase`, once every fold placed without a save between it and
+   * `draft`, the head, counts here. Merged from the draft before one that
+   * doesn't yet, what that fold put in would count as changed by both sides,
+   * as when a person's two changes made offline go out one after the other
+   * (#1905). Null while one's Saved notice is still to come; 30 s after the
+   * head was first seen, the base is as it is found then.
+   */
+  async #countedBase(head: RevisionId, draft: OpenedDraft): Promise<FoldBase> {
+    for (;;) {
+      const base = await this.#foldBase(draft);
+      const from = base && typeof base !== 'string' ? base.revisionId : null;
+      const since = this.#outsiderSince;
+      const left = since?.head === head ? HOLD_MS - (Date.now() - since.at) : 0;
+      if (base === null || left <= 0 || this.#abort.signal.aborted) return base;
+      const counting = this.#countingBeneath(draft, from);
+      if (counting) await Promise.race([counting, sleep(left, this.#abort.signal)]);
+      // One that counted while the walk read past it: the base is found again.
+      else if (!this.#walkedPastSessionDraft(draft, from)) {
+        return this.#uncountedBeneath(draft, from) ? null : base;
+      }
+    }
+  }
+
+  // Whether a fold was placed of a draft beneath `draft`, down to `base`, that doesn't count here.
+  #uncountedBeneath(draft: OpenedDraft, base: RevisionId | null): boolean {
+    let at = draft.basedOn;
+    for (let steps = 0; at && at !== base && steps < 256; steps++) {
+      if (this.#folded.has(at) && !this.#drafts.has(at)) return true;
+      at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+    }
+    return false;
+  }
+
+  /**
    * Fold the outsider's `draft`, the head, into the session (section 5.10,
    * **Saving**): merged with ADR 0013's merge from the latest session draft
    * it descends from, the session's text kept where both changed one part
@@ -3961,7 +4036,7 @@ export class LiveParticipant {
    * no stop may come between the two.
    */
   async #fold(head: RevisionId, draft: OpenedDraft): Promise<void> {
-    const base = await this.#foldBase(draft);
+    const base = await this.#countedBase(head, draft);
     if (base === null) return this.#armFold();
     if (base === 'rollback') {
       return this.#stop('this page’s draft doesn’t come from the live session’s', head, false);

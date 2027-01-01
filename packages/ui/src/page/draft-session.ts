@@ -1853,6 +1853,7 @@ export class DraftSession {
   /** The draft leaves the screen: save what's outstanding, leaving its live session. */
   close() {
     this.#live = false;
+    this.#entering?.close();
     if (this.#rejoin) clearTimeout(this.#rejoin);
     this.#releaseRejoinHold();
     this.#releaseConflictHold();
@@ -1952,6 +1953,7 @@ export class DraftSession {
 
   /** The vault locked: leave the live session at once, its key wiped, saving nothing more. */
   lock() {
+    this.#entering?.close();
     const participant = this.#participant;
     if (!participant) return;
     this.#detach()();
@@ -2078,6 +2080,8 @@ export class DraftSession {
     let basedOn: PagePayload | null = null;
     let opening: { revisionId: RevisionId; payload: PagePayload; region: Region };
     let joined: LiveParticipant | NotJoined;
+    // Whether it takes part already, having waited for the view's draft.
+    let took = false;
     try {
       // One that can't be read for now fails the join, tried again soon: it is
       // never none, or the join would open on its text as its base's (#1233).
@@ -2153,6 +2157,7 @@ export class DraftSession {
         opening = { revisionId: this.#base, payload: this.#payload, region: this.#tableRegion };
       }
       joined = await live.join(opening, (caught) => this.#caughtUpNote(caught));
+      if ('start' in joined) took = await this.#takenIn(joined, opening);
     } catch {
       release();
       this.#joining = false;
@@ -2179,8 +2184,10 @@ export class DraftSession {
             ? 'in'
             : 'failed';
     if (attached !== 'in') {
-      // Never started, it saved nothing for anyone, and saves nothing now.
-      joined.close();
+      // Never started, it saved nothing for anyone, and saves nothing now. One
+      // that took this view's draft in first may be saving that: it finishes.
+      if (joined.status().state.kind === 'live' && took) void joined.leave().catch(() => {});
+      else joined.close();
       release();
       // A change made with no session, on the head it was based on, or with
       // files kept here: the queue sends it, and the saver folds it in.
@@ -2210,11 +2217,52 @@ export class DraftSession {
         claimed();
       });
     }
-    joined.start();
+    if (!took) joined.start();
     // Unless it stopped as it was taken in, and has gone already.
     if (this.#participant !== joined) return;
     const unwatch = live.watch?.(joined);
     if (unwatch) this.#unlive.push(unwatch);
+  }
+
+  // The participant of a join whose document doesn't hold the draft it opened on yet.
+  #entering: LiveParticipant | null = null;
+
+  /**
+   * Until the session holds the draft `opening`, which this view shows or
+   * its change waiting here is on: one saved from outside, as this device's
+   * queue saves, is in the session's document only once folded in (#1905).
+   * The view edits outside the session until then. Fails, out of the
+   * session, where the connection or the session goes first; after
+   * `TAKE_IN_MS` the view joins all the same. Whether it had to wait, taking
+   * part already.
+   */
+  async #takenIn(
+    participant: LiveParticipant,
+    opening: { revisionId: RevisionId; payload: PagePayload },
+  ): Promise<boolean> {
+    const taken = participant.takesIn(opening, TAKE_IN_MS);
+    if (!taken) return false;
+    this.#entering = participant;
+    participant.start();
+    let stop: (() => void) | undefined;
+    let lost = false;
+    const offline = new Promise<void>((resolve) => {
+      stop = this.#ports.live?.whenOffline?.(() => {
+        lost = true;
+        resolve();
+      });
+    });
+    try {
+      await Promise.race([taken, offline]);
+    } finally {
+      stop?.();
+      this.#entering = null;
+    }
+    if (lost || participant.status().state.kind !== 'live') {
+      participant.close();
+      throw new Error('not taken in');
+    }
+    return true;
   }
 
   // What catching up from an ended session came to, said once (section 5.10, **Ending**).
@@ -3366,6 +3414,9 @@ export class DraftSession {
   }
 }
 
+// How long a join waits for the session to take in the draft the view shows: past
+// the 20 s after which any app in it folds one in.
+const TAKE_IN_MS = 25_000;
 // How long a tab online keeps the page's queue held while it tries to join again.
 const HOLD_FOR_REJOIN_MS = 120_000;
 
