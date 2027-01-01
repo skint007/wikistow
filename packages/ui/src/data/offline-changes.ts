@@ -19,6 +19,7 @@ import { turnApi } from '../api';
 import { desktop } from '../desktop';
 import { readWikilinks } from '../page/page-reader';
 import { livePageHeld, onLivePageReleased } from '../page/live/live-lock';
+import { onReplacedKeys } from '../vault/replaced';
 import { PLAIN } from '../vault/store';
 import { connection, useConnection } from './connection';
 import { contentChanged } from './content-changed';
@@ -44,14 +45,14 @@ export const queueChoices = (ctx: ClientContext): queueOperations.QueueChoices |
 /**
  * How the app writes drafts, new pages and folders, files, folder renames,
  * deletes, moves and publishing for `ctx`'s session: to the server, or into
- * the queue while the app is offline (`connection`) or what's written on
- * has a change waiting.
+ * the queue while the app is offline (`connection`), what's written on has a
+ * change waiting, or the session is on keys replaced here (`onReplacedKeys`).
  */
 export const pageWriter = (ctx: ClientContext): PageWriter =>
   createPageWriter({
     queue: ctx.keptContent?.queue ?? null,
     server: serverWrites(ctx),
-    isOnline: () => connection.get().online,
+    isOnline: () => connection.get().online && !onReplacedKeys(ctx),
   });
 
 /**

@@ -69,6 +69,7 @@ type Modules = {
   kept: typeof import('../src/data/kept-store.ts');
   connection: typeof import('../src/data/connection.ts');
   client: typeof import('@wikistow/client');
+  changes: typeof import('../src/data/offline-changes.ts');
 };
 const SOURCES = {
   open: new URL('../src/vault/open.ts', import.meta.url).href,
@@ -76,9 +77,13 @@ const SOURCES = {
   kept: new URL('../src/data/kept-store.ts', import.meta.url).href,
   connection: new URL('../src/data/connection.ts', import.meta.url).href,
   client: new URL('../../client/src/index.ts', import.meta.url).href,
+  changes: new URL('../src/data/offline-changes.ts', import.meta.url).href,
 };
-const respond = async (input: RequestInfo | URL) => {
+/** What any tab asked the server to write. */
+const written: string[] = [];
+const respond = async (input: RequestInfo | URL, init?: RequestInit) => {
   const { pathname } = new URL(typeof input === 'string' ? input : String(input), location.href);
+  if ((init?.method ?? 'GET') !== 'GET') written.push(pathname);
   const answer = server.get(pathname);
   if (!answer) throw new TypeError('No connection');
   return Response.json(await answer());
@@ -121,6 +126,7 @@ async function tab({ hears = true } = {}) {
       if (server.size > 0) modules.connection.connection.heard();
       return open.unlockWith({ kind: 'passphrase', passphrase }, vaultStore.epoch());
     },
+    writer: () => modules.changes.pageWriter(made.ctx()),
     heard: () => modules.connection.connection.heard(),
     ctx: () => {
       const state = vaultStore.get();
@@ -156,6 +162,7 @@ beforeEach(async () => {
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   offline();
+  written.length = 0;
   sessionStorage.clear();
   localStorage.clear();
   vi.restoreAllMocks();
@@ -329,6 +336,66 @@ it('moves everything to the new keys once they open, a change typed in a tab wit
   expect(one.ctx().marks.get(spaceId, spaceId as never)).toBe(7);
 });
 
+it('sends nothing with the old keys once the server answers again: it waits here for the new ones', async () => {
+  await replacedHere();
+  const older = await tab();
+  await older.unlock(OLD);
+  online(old, true);
+  older.heard();
+  written.length = 0;
+  await older.writer().newPage({ spaceId, parentId: null, title: 'Typed back online' });
+  const { api } = older.ctx();
+  const { pageRoutes } = await import('@wikistow/contracts');
+  await expect(
+    api.call(pageRoutes.saveDraft, { params: { pageId: 'any' }, body: {} } as never),
+  ).rejects.toMatchObject({ code: 'network' });
+  expect(written).toEqual([]);
+  expect((await older.titles()).sort()).toEqual(['Before', 'Typed back online']);
+});
+
+it('opens nothing offline once what is kept moved with the new vault not served', async () => {
+  await replacedHere();
+  online(now);
+  const one = await tab();
+  const vault = await one.client.inlineVaultCrypto.unlock({
+    wrapper: now.wrapper,
+    secret: { kind: 'passphrase', passphrase: NEW },
+  });
+  one.client.closeSession(await one.startSession(vault, { replacing: true }));
+  const unlock = one.client.keptUnlock(one.store);
+  expect([await unlock.vault(), await unlock.replacedKeys()]).toEqual([null, null]);
+  offline();
+  // No vault to try the passphrase on: the server is asked for it, in vain.
+  await expect(one.unlock(OLD)).rejects.toMatchObject({ code: 'network' });
+});
+
+it('moves nothing once someone else signed in as the new keys opened', async () => {
+  await replacedHere();
+  online(now);
+  const one = await tab();
+  const contacts = server.get('/api/me/contacts')!;
+  server.set('/api/me/contacts', async () => {
+    await one.store.keepAccount({ id: 'alex', name: 'Alex' });
+    return contacts();
+  });
+  await expect(one.unlock(NEW)).rejects.toThrow('locked while it opened');
+  expect((await one.client.keptUnlock(one.store).vault())?.version).toBe(3);
+});
+
+it('remembers no unlock with the old keys once another tab moved to the new', async () => {
+  await replacedHere();
+  const older = await tab();
+  const vault = await older.unlock(OLD);
+  older.vaultStore.guardLock(async () => false);
+  online(now);
+  const one = await tab();
+  await one.rememberOpenVault(await one.unlock(NEW));
+  const remembered = localStorage.getItem('wikistow.vault');
+  expect(remembered).not.toBeNull();
+  await older.rememberOpenVault(vault);
+  expect(localStorage.getItem('wikistow.vault')).toBe(remembered);
+});
+
 it('goes on without a tab that can’t lock, whose marks never take the new ones’ place', async () => {
   await replacedHere();
   const older = await tab();
@@ -347,6 +414,21 @@ it('goes on without a tab that can’t lock, whose marks never take the new ones
   await one.unlock(NEW);
   expect(one.ctx().marks.get(spaceId, spaceId as never)).toBe(7);
   expect((await one.titles()).sort()).toEqual(['Before', 'Typed after']);
+});
+
+it('says the keys were replaced where the vault it read isn’t kept any more', async () => {
+  await replacedHere();
+  const one = await tab();
+  const { read } = one.store.unlock;
+  vi.spyOn(one.store.unlock, 'read').mockImplementation(async (name) => {
+    // As another tab moved, with no room for the new vault.
+    if (name === 'anchor') {
+      await one.store.unlock.remove('vault');
+      await one.store.unlock.remove('replaced-keys');
+    }
+    return read(name);
+  });
+  await expect(one.unlock(OLD)).rejects.toMatchObject({ code: 'keys-replaced-elsewhere' });
 });
 
 // As the wrapper kept was read, and as what it opens was judged.

@@ -18,6 +18,7 @@ import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { IDLE_DELAYS, idleLockDelay, useIdleLockDelay } from '../vault/idle-lock';
 import { vaultMessage } from '../vault/messages';
 import { keepChangedWrapper, keptWrapper, rememberOpenVault } from '../vault/open';
+import { onReplacedKeys } from '../vault/replaced';
 import {
   onceUsed,
   passphraseOutcome,
@@ -208,8 +209,9 @@ function PassphraseForm() {
     });
     // From here the passphrase is changed, whatever this device manages next.
     // A session opened offline compares the vault's version once the server
-    // answers: this change is this device's own.
-    if (ctx.unconfirmed) ctx.unconfirmed.vaultVersion = changed.version;
+    // answers: this change is this device's own. Not one on keys replaced
+    // here, which is never confirmed.
+    if (ctx.unconfirmed && !onReplacedKeys(ctx)) ctx.unconfirmed.vaultVersion = changed.version;
     // Unlocking offline takes the new passphrase from now on (ADR 0009,
     // decision 5); failing that, the next check with the server keeps it.
     // Someone else may have signed in since it was sent (#1737).

@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PROBE_MS, useConnection } from '../data/connection';
 import { whileKeptBy } from '../data/kept-store';
 import { checkKeptKeys } from './open';
+import { onReplacedKeys } from './replaced';
 import { forgetKeptUnlock, PLAIN, useVault, vaultStore } from './store';
 
 // Sessions being confirmed, so each runs once at a time.
@@ -66,7 +67,7 @@ export function useConfirmSession() {
         const forget = outcome !== 'update-app' && !replaced;
         // Opened against no version, as with keys this device replaced: one remembered may
         // be of the new vault, opened in another tab meanwhile, and the next load checks it.
-        const remembered = Number.isNaN(vaultVersion) ? -1 : vaultVersion;
+        const remembered = onReplacedKeys(ctx) ? -1 : vaultVersion;
         const upTo = outcome === 'passphrase-changed' ? { upTo: remembered } : {};
         // As an idle lock: nobody is asked, and an edit that can't be saved keeps it open.
         // Asked again once what is typed is saved, as the session may be over by then.

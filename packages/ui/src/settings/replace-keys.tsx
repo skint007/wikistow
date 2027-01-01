@@ -587,7 +587,7 @@ async function sendAndFinish(
     // The browser's other tabs hold the old keys: they lock, now the anchor moved.
     tellKeysReplaced();
     if (vaultStore.epoch() !== epoch) throw new LockedMeanwhile();
-    const ctx = await startSession(prepared.vault, served);
+    const ctx = await startSession(prepared.vault, { ...served, replacing: true });
     // Locked while it opened: nothing opens.
     if (vaultStore.epoch() !== epoch) {
       closeSession(ctx);

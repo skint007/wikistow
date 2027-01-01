@@ -51,6 +51,7 @@ import { showNotice, whileUnderway } from '../page/undo-notice';
 import { shellText } from '../lib/shell-text';
 import { useVault, vaultStore } from '../vault/store';
 import { DailyNotesForm } from './form';
+import { onReplacedKeys } from '../vault/replaced';
 
 type Question = Exclude<Answer, { kind: 'open' }> | { kind: 'failed'; error: string };
 /** A question shown, for the session and the press it came of. */
@@ -111,7 +112,7 @@ export function TodaysNote({ onOpen, children }: { onOpen: () => void; children:
         const looking = todaysNote(
           dailyNotesSource(session, {
             writer: pageWriter(session),
-            isOnline: () => connection.get().online,
+            isOnline: () => connection.get().online && !onReplacedKeys(session),
             turn: dailyNotesTurn,
             me: queryClient.getQueryData(meQuery.queryKey)?.account.name ?? '',
           }),
