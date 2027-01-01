@@ -7,7 +7,8 @@ import type { EditorView } from '@codemirror/view';
  * hasn't drawn, guesses again around a change, and scrolls by the difference
  * once it measures, a frame later. An update before then, as the carets drawn
  * after someone's change, makes it forget by how much: so it measures at
- * once, what was waiting before and this after.
+ * once, what was waiting before and this after. Scrolled to the page's end,
+ * it stays there, as CodeMirror has it.
  */
 export function changeInPlace(editor: EditorView, change: TransactionSpec) {
   measureNow(editor);

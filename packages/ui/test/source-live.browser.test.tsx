@@ -367,6 +367,9 @@ describe('the source editor in a live session', () => {
   ])(
     'keeps the cursor’s line at its height as someone adds one above, %s (#1790)',
     async (_when, width) => {
+      // The whole text is compared on a timer: faked, so the test runs past it at once.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      onTestFinished(() => void vi.useRealTimers());
       const style = document.createElement('style');
       style.textContent = `
       .sized { width: 900px; height: 600px; font: 16px/1.5 monospace; } .sized .h-full { height: 100%; }
@@ -418,6 +421,28 @@ describe('the source editor in a live session', () => {
       s.theirs((text) => text.insert(0, 'And one more.\n\n'));
       await frames();
       expect(Math.abs((top() ?? NaN) - was)).toBeLessThan(5);
+      // Just after one the editor has yet to measure, the person's own.
+      act(() =>
+        view.dispatch({
+          changes: { from: 0, insert: 'Put in here.\n\n' },
+          userEvent: 'input.paste',
+        }),
+      );
+      s.theirs((text) => text.insert(text.toJSON().indexOf('Line 7 '), 'After that.\n\n'));
+      await frames();
+      expect(Math.abs((top() ?? NaN) - was)).toBeLessThan(5);
+      // And lines put back as the whole text is compared, a second after a change.
+      const lines = view.state.doc.toString().indexOf('Line 9 ');
+      act(() =>
+        view.dispatch({ changes: { from: 0, to: lines }, annotations: sessionChange.of(true) }),
+      );
+      s.theirs((text) => text.insert(text.length, ' The end.'));
+      await frames();
+      const before = top() ?? NaN;
+      await vi.advanceTimersByTimeAsync(1_100);
+      expect(view.state.sliceDoc()).toBe(s.text.toJSON());
+      await frames();
+      expect(Math.abs((top() ?? NaN) - before)).toBeLessThan(5);
     },
   );
 });
