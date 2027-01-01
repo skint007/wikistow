@@ -185,8 +185,7 @@ async function judgeKept(
   const kept = await unlock.anchor();
   const replaced = await unlock.replacedKeys();
   const now = await unlock.vaultBefore();
-  // None, too, where the new one couldn't be kept (`movingTo`).
-  if (now === null || (now && !sameKeyring(now.wrapper, wrapper))) return 'replaced-elsewhere';
+  if (now && !sameKeyring(now.wrapper, wrapper)) return 'replaced-elsewhere';
   if (
     kept &&
     replaced &&
@@ -195,7 +194,9 @@ async function judgeKept(
   ) {
     return kept.successor ? 'replaced-elsewhere' : 'replaced-here';
   }
-  return replaceKeysOperations.judgeUnlock(kept, vault);
+  const judged = replaceKeysOperations.judgeUnlock(kept, vault);
+  // None kept any more: moved, where the new one couldn't be kept (`movingTo`), not an attack.
+  return judged === 'rollback' && now === null ? 'replaced-elsewhere' : judged;
 }
 
 /**
