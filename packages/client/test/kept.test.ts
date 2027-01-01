@@ -1913,6 +1913,12 @@ describe('after replacing keys (section 4.6)', () => {
         if (bad.has(name)) throw new Error('Input/output error');
         return read(name);
       };
+      const write = store.items.write.bind(store.items);
+      // One written over reads again.
+      store.items.write = async (name, sealed) => {
+        await write(name, sealed);
+        bad.delete(name);
+      };
       const who = { identity: second, installationId, retired: [first] };
       /** An unlock `hours` after the first: whether the session keeps things here then. */
       const unlock = (hours: number | null, on = store) =>
@@ -2250,6 +2256,69 @@ describe('after replacing keys (section 4.6)', () => {
         d.store.queue.read = read;
         expect(await d.unlock(1)).toBe(true);
         await whole(d, page);
+      });
+
+      it.each(['its base', 'the change'])(
+        'loses nothing where the run that gives the index up can’t read %s',
+        async (what) => {
+          const d = await replaced();
+          const page = await typeInto(d);
+          await lose(d, 'given up');
+          for (const hours of [0, 1]) expect(await d.unlock(hours)).toBe(false);
+          const { read } = d.store.queue;
+          if (what === 'its base') d.damage(`version ${d.pages.a.draft.revisionId}`);
+          else
+            d.store.queue.read = async (name) => {
+              if (name.startsWith('e')) throw new Error('Input/output error');
+              return read(name);
+            };
+          expect(await d.unlock(24)).toBe(false);
+          // Nor does a session open meanwhile, offline or online, whose keeper would delete the base.
+          const who = { identity: d.second, installationId, retired: [d.first] };
+          expect(await keptOperations.keptUnderEarlierKeys(d.store, who)).toBe(true);
+          expect(await d.unlock(25)).toBe(false);
+          d.mend();
+          d.store.queue.read = read;
+          expect(await d.unlock(26)).toBe(true);
+          await whole(d, page);
+        },
+      );
+
+      it('loses nothing where the keys are wiped at any read', async () => {
+        for (let step = 1; ; step += 1) {
+          const d = await replaced();
+          const page = await typeInto(d);
+          await lose(d, 'damaged');
+          const key = { ...d.second, boxSecretKey: d.second.boxSecretKey.slice() };
+          const old = { ...d.first, boxSecretKey: d.first.boxSecretKey.slice() };
+          let reads = 0;
+          const { read } = d.store.items;
+          d.store.items.read = async (name) => {
+            const sealed = await read(name);
+            reads += 1;
+            if (reads === step) for (const each of [key, old]) each.boxSecretKey.fill(0);
+            return sealed;
+          };
+          await keptOperations
+            .sealKeptAgain(d.store, { identity: key, installationId, retired: [old], now: START })
+            .catch(() => {});
+          d.store.items.read = read;
+          expect(await d.unlock(1), `wiped at ${step}`).toBe(true);
+          await whole(d, page);
+          if (reads < step) return expect(step).toBeGreaterThan(4);
+        }
+      });
+
+      it('holds up no later session where the damaged index can’t be removed', async () => {
+        const d = await replaced();
+        await lose(d, 'damaged');
+        const { remove } = d.store.items;
+        d.store.items.remove = async (names) => {
+          if (names.includes(d.name('index'))) throw new Error('Not allowed');
+          return remove(names);
+        };
+        await d.unlock(0);
+        expect(await d.unlock(1)).toBe(true);
       });
 
       it('finds it under an older key than the last', async () => {

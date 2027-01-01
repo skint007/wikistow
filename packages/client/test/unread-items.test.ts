@@ -34,7 +34,7 @@ const sealerOf = (identity: PrivateIdentity) => keptSealer({ identity, installat
 const open = (store: KeptStore, identity: PrivateIdentity) =>
   keptOperations.KeptContent.open(store, { identity, installationId });
 
-/** The items a disk can't read: any read of one fails, and its removal works. */
+/** The items a disk can't read: any read of one fails until it is written over, and its removal works. */
 function damage(store: KeptStore) {
   const bad = new Set<string>();
   for (const items of [store.items, store.queue]) {
@@ -42,6 +42,11 @@ function damage(store: KeptStore) {
     items.read = async (name) => {
       if (bad.has(name)) throw new Error('Input/output error');
       return read(name);
+    };
+    const write = items.write.bind(items);
+    items.write = async (name, sealed) => {
+      await write(name, sealed);
+      bad.delete(name);
     };
   }
   return bad;
@@ -638,11 +643,14 @@ describe('what is told as lost', () => {
           : ([sealerOf(d.first).name('index'), d.store.items] as const);
       d.bad.add(bad);
       await d.unlocks([0, 1]);
-      const remove = items.remove;
+      // Closed as it lets go of it: a change is removed, the index written over.
+      const { remove, write } = items;
       items.remove = async (names) =>
         names.includes(bad) ? Promise.reject(new Error('Closed')) : remove(names);
+      items.write = async (item, sealed) =>
+        item === bad ? Promise.reject(new Error('Closed')) : write(item, sealed);
       expect(await d.unlock(24)).toBe(false);
-      items.remove = remove;
+      Object.assign(items, { remove, write });
       expect((await d.now()).lost).toHaveLength(1);
       d.bad.clear();
       expect(await d.unlock(25)).toBe(true);

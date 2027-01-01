@@ -465,9 +465,16 @@ export async function sealKeptAgain(
         }
         const lost = { item: unread, at: now, what: { kind: 'pages' as const } };
         await store.queueExclusive(() => noteLost(store, to, [lost]));
-        // Oldest first: none is left that could take the place of a newer one.
+        // Oldest first: none is left that could take the place of a newer one. The one given up
+        // is written over, not removed: as a damaged one, it says until the end of a run that
+        // what queued changes need has still to move (#1851).
         for (const name of indexes) {
-          if (listed.delete(name)) await store.items.remove([name]);
+          if (!listed.has(name)) continue;
+          if (name === unread) await store.items.write(name, utf8('given up'));
+          else {
+            listed.delete(name);
+            await store.items.remove([name]);
+          }
         }
         await count.forget();
         pages = null;
@@ -679,10 +686,14 @@ export async function sealKeptAgain(
         const { plaintext } = await read(blobItem(blobHash));
         if (plaintext) await store.queueExclusive(() => queue.keepFile(blobHash, plaintext));
       }
-      // Without one, a new index names what was found, if anything was.
+      // Without one, a new index names what was found. It is there before the damaged ones go,
+      // also with nothing found, so one that can't be removed holds up no later session, and a
+      // run whose keys were wiped as it read removes nothing.
       const plaintext =
         index?.plaintext ??
-        (listedAgain.length > 0 ? utf8(JSON.stringify({ spaces: listedAgain, list: null })) : null);
+        (old.length > 0 || listedAgain.length > 0
+          ? utf8(JSON.stringify({ spaces: listedAgain, list: null }))
+          : null);
       if (plaintext) {
         const renamed = to.name(INDEX);
         await store.items.write(renamed, to.seal(renamed, plaintext));
