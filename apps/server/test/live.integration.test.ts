@@ -453,7 +453,7 @@ describe('starting a session', () => {
       versionId: session.versionId,
     });
     expect(await rejection(sendComment(editor.ctx, lib.page.pageId, clash))).toBe('duplicate');
-    void shareId;
+    shareId;
   });
 });
 

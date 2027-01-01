@@ -570,6 +570,17 @@
     "including": "Including “<title/>”",
     "placeholder": "Ask about your pages, or ask for a change",
     "sendFailed": "Couldn’t send that.",
+    "mention": {
+      "list": "Pages and folders",
+      "loading": "Loading pages and folders…",
+      "failed": "Couldn’t load the pages and folders. Check your connection, then type @ again.",
+      "none": "Nothing this assistant can read has “{{query}}” in its name.",
+      "empty": "This assistant has no pages or folders to refer to yet.",
+      "gone": "“{{name}}” was deleted, or moved where this assistant can’t read it.",
+      "renamed": "“{{was}}” is now called “{{now}}”.",
+      "notSent": "Nothing was sent. Take it out of your message, or choose it again with @, then send.",
+      "unchecked": "Couldn’t check the pages and folders in your message, so nothing was sent. Check your connection and try again."
+    },
     "label": {
       "newPage": "New page “{{title}}”",
       "edit": "Edit “{{title}}”",

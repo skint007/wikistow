@@ -580,6 +580,17 @@
     "including": "Incluyendo «<title/>»",
     "placeholder": "Pregunta por tus páginas o pide un cambio",
     "sendFailed": "No se pudo enviar.",
+    "mention": {
+      "list": "Páginas y carpetas",
+      "loading": "Cargando páginas y carpetas…",
+      "failed": "No se pudieron cargar las páginas y carpetas. Comprueba tu conexión y vuelve a escribir @.",
+      "none": "Nada de lo que este asistente puede leer tiene «{{query}}» en su nombre.",
+      "empty": "Este asistente aún no tiene páginas ni carpetas a las que hacer referencia.",
+      "gone": "«{{name}}» se eliminó o se movió a un lugar que este asistente no puede leer.",
+      "renamed": "«{{was}}» ahora se llama «{{now}}».",
+      "notSent": "No se envió nada. Quítalo de tu mensaje o vuelve a elegirlo con @ y luego envíalo.",
+      "unchecked": "No se pudieron comprobar las páginas y carpetas de tu mensaje, así que no se envió nada. Comprueba tu conexión e inténtalo de nuevo."
+    },
     "label": {
       "newPage": "Página nueva «{{title}}»",
       "edit": "Editar «{{title}}»",

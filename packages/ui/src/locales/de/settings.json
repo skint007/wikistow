@@ -570,6 +570,17 @@
     "including": "„<title/>“ wird hinzugefügt",
     "placeholder": "Frag nach deinen Seiten oder bitte um eine Änderung",
     "sendFailed": "Konnte das nicht senden.",
+    "mention": {
+      "list": "Seiten und Ordner",
+      "loading": "Seiten und Ordner werden geladen …",
+      "failed": "Die Seiten und Ordner konnten nicht geladen werden. Prüfe deine Verbindung und gib dann noch einmal @ ein.",
+      "none": "Nichts, was dieser Assistent lesen kann, hat „{{query}}“ im Namen.",
+      "empty": "Dieser Assistent hat noch keine Seiten oder Ordner, auf die du verweisen kannst.",
+      "gone": "„{{name}}“ wurde gelöscht oder dorthin verschoben, wo dieser Assistent nicht lesen kann.",
+      "renamed": "„{{was}}“ heißt jetzt „{{now}}“.",
+      "notSent": "Es wurde nichts gesendet. Nimm es aus deiner Nachricht oder wähle es mit @ neu aus und sende dann.",
+      "unchecked": "Die Seiten und Ordner in deiner Nachricht konnten nicht geprüft werden, daher wurde nichts gesendet. Prüfe deine Verbindung und versuche es noch einmal."
+    },
     "label": {
       "newPage": "Neue Seite „{{title}}“",
       "edit": "„{{title}}“ bearbeiten",

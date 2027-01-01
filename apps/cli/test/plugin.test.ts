@@ -69,7 +69,7 @@ describe('plugin key', () => {
     const { home, cli } = await author();
     expect((await cli(['plugin', 'key', '--name', 'x'.repeat(81)])).status).toBe(EXIT.usage);
     const { file } = (await cli(['plugin', 'key'])).json;
-    void home;
+    home;
     const kept = JSON.parse(await readFile(file, 'utf8'));
     await writeFile(file, JSON.stringify({ ...kept, key: 'A'.repeat(43) }));
     const damaged = await cli(['plugin', 'key']);

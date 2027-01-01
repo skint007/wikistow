@@ -68,7 +68,7 @@ function PasswordInput({
     const element = input.current;
     if (!kept || !element || document.activeElement !== element) return;
     // Chromium resets it when it lays the field out again, so that goes first.
-    void element.offsetWidth;
+    element.offsetWidth;
     element.setSelectionRange(kept[0], kept[1]);
   }, [shown]);
 

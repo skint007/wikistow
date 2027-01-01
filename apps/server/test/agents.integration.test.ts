@@ -3,6 +3,7 @@ import {
   ApiError,
   agentEnrollment,
   agentOperations,
+  agentTools,
   appAgentOperations,
   createApiClient,
   listAppAgents,
@@ -14,6 +15,7 @@ import {
   pageOperations as pages,
   RevisionId,
   sharingOperations as sharing,
+  SpaceId,
   spaceOperations,
   toBase64,
   type IdentityId,
@@ -379,6 +381,42 @@ describe('what an agent can reach', () => {
     expect(await rejection(into(lib.above))).toBe('not-found');
     const out = { ...(await into(lib.shared)), parentId: lib.above };
     expect(await rejection(moves.moveNode(agent.ctx, { preview: out }))).toBe('not-found');
+  });
+
+  it('offers the chat only what its pick holds, with what is above for its person alone (#1982)', async () => {
+    const alice = await personWithVault(t);
+    const lib = await library(alice);
+    const { spaceId } = lib;
+    await shareFolder(alice.ctx, { spaceId, rootId: lib.shared, people: [] });
+    const picked = await enrolledAgent(t, alice, {
+      picks: [{ spaceId, folderId: lib.shared, role: 'editor' }],
+    });
+    const placed = async (agent: Agent, spaceIds?: (typeof spaceId)[]) =>
+      (await agentTools.listMentions(agent.ctx, alice.ctx, spaceIds)).map(
+        ({ id, path, above }) => ({ id, path, above }),
+      );
+    const person = await spaceOperations.loadStructure(alice.ctx, spaceId);
+    const nameOf = (metadata: (typeof person.folders)[number]['metadata'] | undefined) =>
+      metadata?.opened.kind === 'current' ? metadata.opened.metadata.name : '';
+    const named = (id: string) => nameOf(person.folders.find((f) => f.id === id)?.metadata);
+    const above = [nameOf(person.space?.metadata), named(lib.above)];
+    expect(await placed(picked)).toEqual([
+      { id: lib.shared, path: [], above },
+      { id: lib.page.pageId, path: [named(lib.shared)], above },
+    ]);
+    expect(await placed(picked, [newId(SpaceId)])).toEqual([]);
+
+    // Given a whole space, it reads every name there itself.
+    const other = await library(alice);
+    await shareFolder(alice.ctx, { spaceId: other.spaceId, rootId: null, people: [] });
+    const whole = await enrolledAgent(t, alice, {
+      picks: [{ spaceId: other.spaceId, folderId: null, role: 'editor' }],
+    });
+    expect(await placed(whole)).toContainEqual({
+      id: other.page.pageId,
+      path: [...above, named(lib.shared)],
+      above: [],
+    });
   });
 
   it('follows its person’s grants: a new role, a pick taken away', async () => {

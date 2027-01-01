@@ -165,7 +165,7 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   // a listing of its own after each save, which may have replaced the saved key.
   const saves = useSyncExternalStore(aiSaves.subscribe, aiSaves.count);
   const listing = useMemo(() => {
-    void saves;
+    saves;
     return new ModelListing();
   }, [saves]);
   const modelsAsked = modelsRequest(

@@ -1,4 +1,5 @@
 import { listAppAgents, type AiMessage, type AiSession, type IdentityId } from '@wikistow/client';
+import { messageText, trimMessage, type ChatMessage } from '@wikistow/client/assistant';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Bot, FileText, Plus, Puzzle, Sparkles, X } from 'lucide-react';
@@ -32,12 +33,51 @@ import {
 } from './chat';
 import { toolResults } from './chat-model';
 import { LineDiff, Text } from './line-diff';
+import { MentionLink } from './mention-badge';
 import { ReplyText, useSpacesLinks } from './reply-text';
 import { StatusFailed, useProviderShown } from './provider-shown';
 import { aiStatusQuery } from './session';
 import { ChatComposer, KeepsComposerHeight, ToolCallLine } from './chat-composer';
 import { ErrorLine } from '@/components/use-action';
 import { aiFailureOf } from './failure';
+
+type Box = typeof import('./mention-box').MentionBox;
+
+// The message box is a small editor, so it loads with the first chat opened
+// rather than with the app. Without it, as when the download fails, the
+// plain text area stands in, and `@` is only text.
+let loaded: Box | 'failed' | null = null;
+let loading: Promise<void> | null = null;
+const loadBox = () =>
+  (loading ??= import('./mention-box').then(
+    (module) => {
+      loaded = module.MentionBox;
+    },
+    () => {
+      loaded = 'failed';
+      // The next chat tries again.
+      loading = null;
+    },
+  ));
+
+/** The message box's editor, null until it has loaded or failed to. */
+function useMentionBox(): Box | 'failed' | null {
+  // As it was when first known: a box never changes kind under what is typed in it.
+  const [box, setBox] = useState<{ kind: Box | 'failed' } | null>(() =>
+    loaded && loaded !== 'failed' ? { kind: loaded } : null,
+  );
+  useEffect(() => {
+    if (box) return;
+    let gone = false;
+    void loadBox().then(() => {
+      if (!gone && loaded) setBox({ kind: loaded });
+    });
+    return () => {
+      gone = true;
+    };
+  }, [box]);
+  return box?.kind ?? null;
+}
 
 /**
  * The page chat (wikistow.md, AI assistant): a conversation with one of
@@ -50,6 +90,8 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
   const { t } = useT('settings');
   const { data: status, error } = useQuery(aiStatusQuery);
   const { chat } = useChatStore();
+  // Ahead of the first conversation, whose message box it is.
+  useEffect(() => void loadBox(), []);
   return (
     <aside
       aria-label={t('chat.title')}
@@ -305,7 +347,9 @@ function Messages({
         {ai.messages.map((message, index) => {
           if (message.role === 'user') {
             const sent = state.turns[turn++];
-            return <UserMessage key={index} text={sent?.text ?? message.text} turn={sent} />;
+            return (
+              <UserMessage key={index} message={sent?.message ?? [message.text]} turn={sent} />
+            );
           }
           if (message.role === 'assistant')
             return (
@@ -364,10 +408,10 @@ function Messages({
 }
 
 function UserMessage({
-  text,
+  message,
   turn,
 }: {
-  text: string;
+  message: ChatMessage;
   turn: ChatState['turns'][number] | undefined;
 }) {
   const { t } = useT('settings');
@@ -386,7 +430,9 @@ function UserMessage({
         </span>
       )}
       <p className="max-w-[90%] rounded-card bg-primary px-3 py-2 text-sm whitespace-pre-wrap text-primary-foreground">
-        {text}
+        {message.map((part, index) =>
+          typeof part === 'string' ? part : <MentionLink key={index} mention={part} />,
+        )}
       </p>
     </div>
   );
@@ -625,7 +671,9 @@ function Composer({
 }) {
   const { t } = useT('settings');
   const { page } = useChatStore();
-  const [text, setText] = useState('');
+  const [message, setMessage] = useState<ChatMessage>([]);
+  const text = messageText(message, t('chat.untitled'));
+  const Box = useMentionBox();
   const [included, setIncluded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // From Send until the reply starts. After Stop, a tool call still settling isn't shown as work.
@@ -637,11 +685,11 @@ function Composer({
   const busy = running || taken;
   const including = page !== null && included === page.pageId;
   const send = async () => {
-    const message = text.trim();
+    const trimmed = trimMessage(message);
     // The chat as it is now, not as last drawn: a second press comes before that.
     const now = chat.state();
     if (
-      !message ||
+      trimmed.length === 0 ||
       held ||
       now.sending ||
       now.applying ||
@@ -651,13 +699,13 @@ function Composer({
     setError(null);
     setStarting(true);
     try {
-      const sent = chat.send(message, including ? page : null, host);
-      setText('');
+      const sent = chat.send(trimmed, including ? page : null, host);
+      setMessage([]);
       setIncluded(null);
       await sent;
     } catch (caught) {
       // Back in the box, unless something new was typed meanwhile, as while the page was read.
-      setText((now) => (now.trim() === '' ? message : now));
+      setMessage((now) => (trimMessage(now).length === 0 ? trimmed : now));
       // The chat's own refusal, written for the model, shows translated here too.
       const refusal = caught instanceof Error ? refusalKey(caught.message) : null;
       setError(
@@ -674,7 +722,19 @@ function Composer({
   return (
     <ChatComposer
       text={text}
-      onText={setText}
+      onText={(typed) => setMessage(typed ? [typed] : [])}
+      box={
+        Box && Box !== 'failed'
+          ? (given) => (
+              <Box
+                {...given}
+                message={message}
+                onMessage={setMessage}
+                load={() => chat.mentionable()}
+              />
+            )
+          : undefined
+      }
       placeholder={t('chat.placeholder')}
       offer={
         <>
@@ -707,7 +767,7 @@ function Composer({
       error={error}
       working={running || starting || taken}
       running={running}
-      disabled={disabled}
+      disabled={disabled || Box === null}
       canSend={!disabled && !held && !busy && text.trim() !== ''}
       onSend={() => void send()}
       onStop={() => chat.stop()}

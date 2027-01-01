@@ -9,13 +9,18 @@ import {
 } from '@wikistow/client';
 import {
   AssistantChat,
+  ChatMentionsChanged,
+  ChatMentionsUnchecked,
   ChatUnreadable,
   proposalLabel,
   refusalOf,
   type Changed,
+  type ChatMessage,
+  type MentionChanged,
   type PageRef,
 } from '@wikistow/client/assistant';
 import { useSyncExternalStore } from 'react';
+import { plainText } from '@/components/name';
 import { errorMessage } from '../errors';
 import { i18n } from '../i18n';
 import { chatChangeFirst } from '../shell/availability';
@@ -64,6 +69,7 @@ export class AgentChat extends AssistantChat {
         closeSession: (ctx) => closeSession(ctx),
         listAppAgents: (ctx) => listAppAgents(ctx.contacts.book.payloads),
         listScope: (ctx) => agentTools.listScope(ctx),
+        listMentions: (ctx, person, spaceIds) => agentTools.listMentions(ctx, person, spaceIds),
         agentTools: (options, canEdit) => agentTools.agentTools(options, canEdit),
         agentSystemPrompt: (options) => agentTools.agentSystemPrompt(options),
         readPage: (ctx, pageId, options) => agentTools.readPage(ctx, pageId, options),
@@ -72,15 +78,28 @@ export class AgentChat extends AssistantChat {
     });
   }
 
-  /** As the library's, with a page it can't read said in the language shown. */
-  override async send(text: string, context: PageRef | null, host: string) {
+  /** As the library's, with why nothing was sent said in the language shown. */
+  override async send(message: string | ChatMessage, context: PageRef | null, host: string) {
     try {
-      await super.send(text, context, host);
+      await super.send(message, context, host);
     } catch (error) {
       if (error instanceof ChatUnreadable) throw new Error(i18n.t('chat.unreadable'));
+      if (error instanceof ChatMentionsChanged) throw new Error(mentionsChanged(error.changed));
+      if (error instanceof ChatMentionsUnchecked) throw new Error(i18n.t('chat.mention.unchecked'));
       throw error;
     }
   }
+}
+
+/** Which pages or folders a message names changed since they were chosen, and what to do. */
+function mentionsChanged(changed: readonly MentionChanged[]): string {
+  const named = (name: string) => plainText(name.trim() ? name : i18n.t('chat.untitled'));
+  const lines = changed.map(({ was, now }) =>
+    now === null
+      ? i18n.t('chat.mention.gone', { name: named(was.name) })
+      : i18n.t('chat.mention.renamed', { was: named(was.name), now: named(now) }),
+  );
+  return [...lines, i18n.t('chat.mention.notSent')].join(' ');
 }
 
 /** What a proposal does, in a few words, for lists, in the language shown. */

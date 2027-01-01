@@ -13,6 +13,7 @@ import {
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { userEvent } from 'vite-plus/test/browser/context';
 import { ChatPanel } from '../src/ai/chat-panel.tsx';
 import { AgentChat, chatStore } from '../src/ai/chat.ts';
 import { vaultStore } from '../src/vault/store.ts';
@@ -121,14 +122,11 @@ async function mount() {
     act(() => root.unmount());
     host.remove();
   };
-  const box = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+  const box = () =>
+    host.querySelector<HTMLElement>('[contenteditable="true"][aria-label="Message"]');
   await pollActing(() => box() !== null).toBe(true);
   const send = async (text: string) => {
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
-      set.call(box(), text);
-      box()!.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await act(() => userEvent.fill(box()!, text));
     await act(async () => host.querySelector('form')!.requestSubmit());
   };
   const button = (name: string) =>

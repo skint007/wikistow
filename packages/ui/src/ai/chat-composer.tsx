@@ -9,8 +9,10 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -130,6 +132,20 @@ const useKeptLimit = deviceStore(
 const BOX =
   'block w-full min-h-10 resize-none rounded-control border border-input bg-background px-3 py-2 text-base md:text-sm';
 
+/** What a box of the caller's own (`box`) is given, to stand in the text area's place. */
+export type OwnBox = {
+  /** The box itself, which scrolls. */
+  box: RefObject<HTMLElement | null>;
+  /** What is in it, as tall as its text. */
+  content: RefObject<HTMLElement | null>;
+  label: string;
+  placeholder: string;
+  disabled: boolean;
+  onSend: () => void;
+  style: CSSProperties | undefined;
+  className: string;
+};
+
 /**
  * A conversation's message box, for the assistant's panel and the workshop:
  * what goes with the next message (`offer`), why the last one didn't go
@@ -143,10 +159,14 @@ const BOX =
  * height chosen here stays while the panel is open, empty or not. It
  * never grows into the last `CONVERSATION_ROOM` pixels of the conversation,
  * which is the element just before it.
+ *
+ * `box` draws a box of the caller's own in the text area's place, as the
+ * page chat's, which holds badges: `text` is then only what it says.
  */
 export function ChatComposer({
   text,
   onText,
+  box: own,
   placeholder,
   offer,
   error,
@@ -159,6 +179,7 @@ export function ChatComposer({
 }: {
   text: string;
   onText: (text: string) => void;
+  box?: ((given: OwnBox) => ReactNode) | undefined;
   placeholder: string;
   /** Above the box: what the page on screen can do with the next message. */
   offer?: ReactNode;
@@ -175,7 +196,9 @@ export function ChatComposer({
   onStop: () => void;
 }) {
   const { t } = useT('settings');
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLElement | null>(null);
+  const content = useRef<HTMLElement | null>(null);
+  const owned = own !== undefined;
   // A lock lets a message not sent go, as it does an unsent comment, but
   // what asks what would be lost (`vaultStore.unsaved`) is told of it.
   const typed = useRef(text);
@@ -197,8 +220,8 @@ export function ChatComposer({
   const [room, setRoom] = useState<number | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   // The height chosen here, which the box keeps while the panel stays open.
-  const own = useState<number | null>(null);
-  const [held, setHeld] = useContext(HeldHeight) ?? own;
+  const here = useState<number | null>(null);
+  const [held, setHeld] = useContext(HeldHeight) ?? here;
 
   // Read the copy after each render, and when the box's width or font changes its size.
   const measureFit = () => {
@@ -207,17 +230,21 @@ export function ChatComposer({
     const style = getComputedStyle(copy);
     const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
     const least = copy.offsetHeight;
-    const next = { least, text: Math.max(least, copy.scrollHeight + borders) };
+    const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    const inner = owned ? content.current : null;
+    const own = inner ? Math.ceil(inner.getBoundingClientRect().height + padding + borders) : 0;
+    const next = { least, text: Math.max(least, copy.scrollHeight + borders, own) };
     setFit((fit) => (fit?.least === next.least && fit.text === next.text ? fit : next));
   };
   useLayoutEffect(measureFit);
-  // Once: it reads only refs and a setter.
+  // Once for each kind of box: it reads only refs and a setter.
   useLayoutEffect(() => {
     if (!mirror.current) return;
     const observer = new ResizeObserver(measureFit);
     observer.observe(mirror.current);
+    if (owned && content.current) observer.observe(content.current);
     return () => observer.disconnect();
-  }, []);
+  }, [owned]);
 
   useLayoutEffect(() => {
     const field = box.current;
@@ -265,7 +292,7 @@ export function ChatComposer({
       changed.disconnect();
       above.removeEventListener('scroll', scrolled);
     };
-  }, []);
+  }, [owned]);
 
   const least = fit?.least ?? 0;
   // The tallest it can be made now, and the tallest it is let grow with its text.
@@ -368,13 +395,14 @@ export function ChatComposer({
           >
             <span className="h-1 w-8 rounded-full bg-muted-foreground group-hover:bg-foreground group-active:bg-foreground" />
           </div>
-          {/* Its text in a box of the same width, unseen, for how tall the text is. */}
+          {/* Its text in a box of the same width, unseen, for how tall the text is; for a box of
+              the caller's own, which says that itself, only how tall two rows are. */}
           <textarea
             ref={mirror}
             aria-hidden
             tabIndex={-1}
             readOnly
-            value={text}
+            value={owned ? '' : text}
             placeholder={placeholder}
             rows={2}
             className={cn(
@@ -383,22 +411,37 @@ export function ChatComposer({
             )}
           />
           {/* 16px on phones: iOS zooms in on a smaller field when it's focused. */}
-          <Textarea
-            ref={box}
-            aria-label={t('chat.composer.message')}
-            value={text}
-            rows={2}
-            disabled={disabled}
-            onChange={(event) => onText(event.target.value)}
-            onEnter={(event) => {
-              if (event.shiftKey) return;
-              event.preventDefault();
-              onSend();
-            }}
-            placeholder={placeholder}
-            style={height === undefined ? undefined : { height }}
-            className={cn(BOX, 'outline-ring focus-visible:outline-2')}
-          />
+          {own ? (
+            own({
+              box,
+              content,
+              label: t('chat.composer.message'),
+              placeholder,
+              disabled,
+              onSend,
+              style: height === undefined ? undefined : { height },
+              className: cn(BOX, 'outline-ring focus-within:outline-2'),
+            })
+          ) : (
+            <Textarea
+              ref={(field) => {
+                box.current = field;
+              }}
+              aria-label={t('chat.composer.message')}
+              value={text}
+              rows={2}
+              disabled={disabled}
+              onChange={(event) => onText(event.target.value)}
+              onEnter={(event) => {
+                if (event.shiftKey) return;
+                event.preventDefault();
+                onSend();
+              }}
+              placeholder={placeholder}
+              style={height === undefined ? undefined : { height }}
+              className={cn(BOX, 'outline-ring focus-visible:outline-2')}
+            />
+          )}
         </div>
         {running ? (
           <Button type="button" variant="secondary" onClick={onStop}>

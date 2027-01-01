@@ -1658,7 +1658,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // A queue's events come in runs (`changed` then `sent`): one reload for each run.
   const reloadQueued = useRef(false);
   const reloadLinksNow = useRef((spaceId: string) => {
-    void spaceId;
+    spaceId;
   });
   const reloadLatest = useRef((): Promise<void> => Promise.resolve());
   reloadLinksNow.current = (spaceId: string) => {

@@ -580,6 +580,17 @@
     "including": "« <title/> » sera inclus",
     "placeholder": "Posez une question sur vos pages, ou demandez une modification",
     "sendFailed": "Impossible d’envoyer ce message.",
+    "mention": {
+      "list": "Pages et dossiers",
+      "loading": "Chargement des pages et des dossiers…",
+      "failed": "Impossible de charger les pages et les dossiers. Vérifiez votre connexion, puis saisissez à nouveau @.",
+      "none": "Rien de ce que cet assistant peut lire ne contient « {{query}} » dans son nom.",
+      "empty": "Cet assistant n’a pas encore de pages ni de dossiers auxquels faire référence.",
+      "gone": "« {{name}} » a été supprimé ou déplacé là où cet assistant ne peut pas le lire.",
+      "renamed": "« {{was}} » s’appelle maintenant « {{now}} ».",
+      "notSent": "Rien n’a été envoyé. Retirez-le de votre message, ou choisissez-le à nouveau avec @, puis envoyez.",
+      "unchecked": "Impossible de vérifier les pages et les dossiers de votre message, donc rien n’a été envoyé. Vérifiez votre connexion et réessayez."
+    },
     "label": {
       "newPage": "Nouvelle page « {{title}} »",
       "edit": "Modifier « {{title}} »",
