@@ -180,7 +180,7 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
   // Where each thread's passage is in the page on screen, as its text is now:
   // null where it isn't there, undefined where that can't be told.
   const found = useMemo(() => {
-    read;
+    void read;
     const at = new Map<string, number | null | undefined>();
     for (const thread of threads ?? []) {
       const quote = quoteOf(thread);

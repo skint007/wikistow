@@ -252,6 +252,26 @@ it('takes only text from elsewhere, and no badge it doesn’t know', async () =>
   expect(message()).toEqual(['see @Soup']);
 });
 
+it('takes what is dropped on it as text, each line its own', async () => {
+  const { box, message } = await show({ initial: ['a'] });
+  const dataTransfer = new DataTransfer();
+  dataTransfer.setData('text/plain', 'one\ntwo');
+  dataTransfer.setData('text/html', '<div>one<br>two</div>');
+  const { left, top } = box.getBoundingClientRect();
+  await act(async () => {
+    box.dispatchEvent(
+      new DragEvent('drop', {
+        dataTransfer,
+        clientX: left + 1,
+        clientY: top + 5,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(message()).toEqual(['one\ntwoa']);
+});
+
 it('sends on Enter, but starts a line on Shift+Enter and leaves an IME its own', async () => {
   const { box, keys, message, onSend } = await show();
   await keys('one{Shift>}{Enter}{/Shift}two');

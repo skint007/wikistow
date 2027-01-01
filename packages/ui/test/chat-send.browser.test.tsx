@@ -204,6 +204,9 @@ it('keeps the message, badge included, when its page was renamed or is gone', as
   fake.mentions = [stew];
   const { host, chat } = await mount();
   const box = await boxOf(host);
+  const include = () =>
+    [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Soup'))!;
+  await act(async () => include().click());
   box.focus();
   await act(() => userEvent.keyboard('Shorten @ste'));
   await pollActing(() => document.querySelectorAll('[role="option"]').length).toBe(1);
@@ -218,10 +221,12 @@ it('keeps the message, badge included, when its page was renamed or is gone', as
     await pollActing(said).toContain(expected);
     expect(box.querySelector('[role="img"]')?.textContent).toBe('Stew');
     expect(box.textContent).toBe('Shorten Stew');
+    expect(include().getAttribute('aria-pressed')).toBe('true');
   }
   expect(chat.state().turns).toEqual([]);
   // Back within its reach, it goes as it was written.
   fake.mentions = [stew];
+  await act(async () => include().click());
   await act(async () => host.querySelector('form')!.requestSubmit());
   await pollActing(() => chat.state().turns.length).toBe(1);
   expect(said()).toBe('');

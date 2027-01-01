@@ -221,4 +221,4 @@ const withToggle: Reads<{ b: { type: 'boolean'; label: 'B' } }> = true;
 type Either = { v: NumberField | TextField };
 // @ts-expect-error
 const eitherKind: FieldValues<Either>['v'] = true;
-[numbersOnly, withToggle, eitherKind];
+void [numbersOnly, withToggle, eitherKind];

@@ -50,7 +50,7 @@ function showSetting(id: SettingId, keys: boolean): boolean {
   // The mark is an animation (`setting-found`, `styles/app.css`), started
   // again where the row was marked already.
   row.removeAttribute('data-found');
-  row.offsetWidth;
+  void row.offsetWidth;
   row.setAttribute('data-found', '');
   const marked = (event: AnimationEvent) => {
     // Not an animation of something inside the row.

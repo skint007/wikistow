@@ -673,6 +673,8 @@ function Composer({
   const { page } = useChatStore();
   const [message, setMessage] = useState<ChatMessage>([]);
   const text = messageText(message, t('chat.untitled'));
+  const latest = useRef(message);
+  latest.current = message;
   const Box = useMentionBox();
   const [included, setIncluded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -705,7 +707,11 @@ function Composer({
       await sent;
     } catch (caught) {
       // Back in the box, unless something new was typed meanwhile, as while the page was read.
-      setMessage((now) => (trimMessage(now).length === 0 ? trimmed : now));
+      if (trimMessage(latest.current).length === 0) {
+        setMessage(trimmed);
+        // With the page that was to go with it.
+        if (including) setIncluded(page.pageId);
+      }
       // The chat's own refusal, written for the model, shows translated here too.
       const refusal = caught instanceof Error ? refusalKey(caught.message) : null;
       setError(

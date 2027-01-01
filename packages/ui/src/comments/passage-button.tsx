@@ -193,7 +193,7 @@ export function PassageUnderlines({ page }: { page: CommentsPage }) {
   const { data } = useQuery(pageCommentsQuery(ctx, page, { offline: needs.offline }));
   const threads = data?.threads;
   useEffect(() => {
-    read;
+    void read;
     const root = passages?.root();
     if (!root || !threads) return;
     const quotes = threads.flatMap((thread) => {

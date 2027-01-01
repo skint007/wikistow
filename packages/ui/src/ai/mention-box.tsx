@@ -122,6 +122,10 @@ function messageOf(doc: Node): ChatMessage {
   return message;
 }
 
+/** The text in `data`, or null for what was copied from a box with a badge in it. */
+const textIn = (data: DataTransfer | null) =>
+  !data || data.getData('text/html').includes('data-mention=') ? null : data.getData('text/plain');
+
 /** The badge just before or after the cursor, with nothing selected. */
 function besideCursor(state: EditorState, side: -1 | 1) {
   const { $from, empty } = state.selection;
@@ -257,6 +261,7 @@ export function MentionBox({
       const doc = docOf(schema, message);
       return EditorState.create({ doc, plugins, selection: Selection.atEnd(doc) });
     };
+    const linesOf = (text: string) => new Slice(Fragment.from(textLines(schema, text)), 1, 1);
     let gone = false;
     const read = () => {
       now.current.load().then(
@@ -318,7 +323,6 @@ export function MentionBox({
         }
       }
       if (event.key === 'Enter') {
-        if (event.shiftKey) return splitBlock(editor.state, editor.dispatch);
         // A name typed faster than the list came waits for it, rather than go as text.
         if (!(open && loading)) onSend();
         return true;
@@ -372,6 +376,13 @@ export function MentionBox({
       },
       handleKeyDown: press,
       handleDOMEvents: {
+        // The key itself: on iPads and Android, ProseMirror gives `handleKeyDown` an Enter
+        // of its own making later, which doesn't say that Shift was down.
+        keydown: (editor, event) => {
+          if (event.key !== 'Enter' || !event.shiftKey || composingKey(event)) return false;
+          event.preventDefault();
+          return splitBlock(editor.state, editor.dispatch);
+        },
         blur: () => {
           offer(null);
           return false;
@@ -379,18 +390,25 @@ export function MentionBox({
       },
       // Text alone, as in a text area, but for what was copied here with a badge in it.
       handlePaste(editor, event) {
-        const data = event.clipboardData;
-        if (!data || data.getData('text/html').includes('data-mention=')) return false;
-        const text = data.getData('text/plain');
-        if (!text) return true;
-        const slice = new Slice(Fragment.from(textLines(schema, text)), 1, 1);
+        const text = textIn(event.clipboardData);
+        if (text === null) return false;
         const { tr } = editor.state;
-        editor.dispatch(tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true));
+        if (text) tr.replaceSelection(linesOf(text)).scrollIntoView();
+        editor.dispatch(tr.setMeta('paste', true));
+        return true;
+      },
+      handleDrop(editor, event, _slice, moved) {
+        const text = moved ? null : textIn(event.dataTransfer);
+        const at = editor.posAtCoords({ left: event.clientX, top: event.clientY });
+        if (text === null || !at) return false;
+        const { tr } = editor.state;
+        if (text) editor.dispatch(closeHistory(tr).replace(at.pos, at.pos, linesOf(text)));
+        editor.focus();
         return true;
       },
       // In the line it goes into, even when whole lines were copied.
       transformPasted: (slice) => Slice.maxOpen(slice.content),
-      clipboardTextParser: (text) => new Slice(Fragment.from(textLines(schema, text)), 1, 1),
+      clipboardTextParser: linesOf,
       clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, '\n'),
     });
     view.current = editor;
