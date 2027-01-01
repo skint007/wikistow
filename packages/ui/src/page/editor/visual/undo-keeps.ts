@@ -21,6 +21,10 @@ import { wordEndIn } from './words';
 // isn't there goes in after that block, in blocks of its own. Never part of
 // a change, nor letters into words: where those belong in a text rewritten
 // since can't be told.
+//
+// What's changed inside a table is left to the history, which can take out
+// text given there. A row kept as the others lose a cell is mended by the
+// table plugin as a part of the undo, where the history loses its place.
 
 /**
  * What was given, in the document as it is: from `from` to `to`. The
@@ -44,6 +48,8 @@ type Gone = {
   readonly end: number;
   readonly size: number;
   readonly given: readonly Given[];
+  /** Taken out by an undo, so redo puts it back; else undo does. */
+  readonly undone: boolean;
 };
 
 /**
@@ -144,16 +150,21 @@ function tidied(ranges: readonly Given[]): Given[] {
 /**
  * What was given of what undo or redo put in at `start` to `end`, where
  * `from` to `to` was: what the person took out there, the last first, as
- * the history puts back; `taken` are those it was.
+ * the history puts back; `taken` are those it was. Only what the other way
+ * took out: where a block was moved there and back, its undo takes it out
+ * right where the undo of the first move then puts it.
  */
 function givenBack(
   gone: readonly Gone[],
   [from, to]: readonly [number, number],
   [start, end]: readonly [number, number],
   taken: Set<Gone>,
+  undoing: boolean,
 ): Given[] {
   const there = gone
-    .filter((each) => !taken.has(each) && each.end >= from && each.at <= to)
+    .filter(
+      (each) => each.undone !== undoing && !taken.has(each) && each.end >= from && each.at <= to,
+    )
     .toReversed();
   const exact = there.find(({ size }) => size === end - start);
   if (exact) {
@@ -175,6 +186,29 @@ function givenBack(
   if (parts.length === 0) return [];
   const [undo, redo] = [parts.map((part) => part.undo), parts.map((part) => part.redo)];
   return [{ from: start, to: end, undo: Math.max(...undo), redo: Math.max(...redo) }];
+}
+
+/**
+ * How far before `from` what was put in there, up to `to`, can as well be
+ * said to start, for it to be whole blocks; 0 if it's none. A paragraph
+ * given right above another goes in, as the least change, from inside that
+ * one: its words, their end and the start of the other.
+ */
+function slid(doc: Node, from: number, to: number): number {
+  for (let by = 0; ;) {
+    const [$from, $to] = [doc.resolve(from - by), doc.resolve(to - by)];
+    if (!$from.parent.inlineContent && $from.sameParent($to)) return by;
+    const { parent, parentOffset: size } = $from;
+    // What's before it in the block, and before the other in its own, has to be the same.
+    const alike =
+      $from.depth > 0 &&
+      $to.parent.type === parent.type &&
+      $to.parentOffset === size &&
+      !$from.sameParent($to) &&
+      parent.content.cut(0, size).eq($to.parent.content.cut(0, size));
+    if (!alike) return 0;
+    by += size + 1;
+  }
 }
 
 /**
@@ -207,20 +241,31 @@ function apply(tr: Transaction, was: Kept, state: EditorState): Kept {
   const own = tr.getMeta('addToHistory') !== false && root.getMeta('addToHistory') !== false;
   const [undo, redo] = [undoDepth(state), redoDepth(state)];
   const history = isHistoryTransaction(tr);
+  const undoing = history && redo > was.redo;
   const meta = tr.getMeta(PUT_BACK) as PutBack | undefined;
   let [given, gone, spent] = [[...was.given], [...was.gone], [...was.spent]];
   // What this gives, and what it puts back that was given and they took out.
   let [fresh, back]: [Given[], Given[]] = [[], []];
-  for (const map of tr.mapping.maps) {
+  for (const [i, map] of tr.mapping.maps.entries()) {
+    const made = tr.docs[i + 1] ?? tr.doc;
     const [next, put]: [Gone[], Given[]] = [[], []];
     const taken = new Set<Gone>();
     const parts = partsOf(map);
     for (const [from, to, start, end] of parts) {
-      if (!own) put.push({ from: start, to: end, undo, redo });
-      else {
-        if (history && end > start) put.push(...givenBack(gone, [from, to], [start, end], taken));
+      if (!own) {
+        const by = from === to ? slid(made, start, end) : 0;
+        put.push({ from: start - by, to: end - by, undo, redo });
+      } else {
+        if (history && end > start)
+          put.push(...givenBack(gone, [from, to], [start, end], taken, undoing));
         if (to > from)
-          next.push({ at: start, end: start, size: to - from, given: cut(given, from, to, -from) });
+          next.push({
+            at: start,
+            end: start,
+            size: to - from,
+            given: cut(given, from, to, -from),
+            undone: undoing,
+          });
       }
     }
     gone = gone
@@ -342,22 +387,17 @@ type Piece = Omit<Change, 'sets'> & {
 
 /**
  * What to take back for `undone`, each by a step of its own, so the history
- * still finds what's between, in order: those changes, and in a table, the
- * others that put cells in or took them out, as a column's, as its rows
- * would differ in length.
+ * still finds what's between, in order.
  */
 function piecesOf(
   undone: ReadonlyMap<Change, { readonly keeps: boolean }>,
   changes: readonly Change[],
-  before: Node,
 ): Piece[] {
-  const tables = new Set([...undone.keys()].map((change) => tableOf(before, change)));
-  tables.delete(null);
   const pieces: Piece[] = [];
   changes.forEach((change, at) => {
     const own = undone.get(change);
-    const keeps = own ? own.keeps : true;
-    if (!own && !(tables.size > 0 && tables.has(tableOf(before, change)))) return;
+    if (!own) return;
+    const { keeps } = own;
     let [first, last] = [at, at];
     for (let size = -1; size < last - first;) {
       size = last - first;
@@ -386,19 +426,32 @@ function piecesOf(
   return pieces;
 }
 
-/**
- * Where the table is that `change` put cells in or took them out of; null if
- * it's none, or only what one cell holds changed.
- */
-function tableOf(doc: Node, { from, to }: Change): number | null {
-  const $from = doc.resolve(from);
-  for (let depth = $from.sharedDepth(to); depth > 0; depth--) {
-    const role: unknown = $from.node(depth).type.spec['tableRole'];
-    if (role === 'cell' || role === 'header_cell') return null;
-    if (role === 'table') return $from.before(depth);
-  }
+const isTable = (node: Node | null | undefined) => node?.type.spec['tableRole'] === 'table';
+
+/** Where the table of `doc` is that `at` is inside of, or null. */
+function tableAt(doc: Node, at: number): number | null {
+  const $at = doc.resolve(at);
+  for (let depth = $at.depth; depth > 0; depth--)
+    if (isTable($at.node(depth))) return $at.before(depth);
   return null;
 }
+
+/** Whether `from` to `to` is in one table of `doc`. */
+const inTable = (doc: Node, from: number, to: number) => {
+  const table = tableAt(doc, from);
+  return table !== null && table === tableAt(doc, to);
+};
+
+/** Whether `from` to `to` of `doc` is one table, whole. */
+function oneTable(doc: Node, from: number, to: number): boolean {
+  const node = doc.resolve(from).nodeAfter;
+  return isTable(node) && node?.nodeSize === to - from;
+}
+
+/** Whether `change` was made in a table, or made one of another, as some moves do. */
+const tableOnly = (before: Node, after: Node, { from, to, start, end }: Change) =>
+  (inTable(before, from, to) && inTable(after, start, end)) ||
+  (oneTable(before, from, to) && oneTable(after, start, end));
 
 /** A block with text, or one drawn whole, as a rule. */
 const isUnit = (node: Node) => node.isTextblock || (node.isBlock && node.isAtom);
@@ -422,6 +475,9 @@ function unitsIn(doc: Node, from: number, to: number): { node: Node; at: number 
   });
   return units;
 }
+
+/** What `from` to `to` of `doc` says. */
+const saidIn = (doc: Node, from: number, to: number) => doc.textBetween(from, to, '\n', leaf);
 
 /** The words of `text`, whatever is between them: a line break in code or in text, or a new block. */
 const wordsIn = (text: string) => text.split(/[\s\uFFFC]+/u).filter((word) => word !== '');
@@ -461,17 +517,23 @@ function putBack(
   // Each taken back, with whether what it brought back is to be kept.
   const undone = new Map<Change, { keeps: boolean }>();
   for (const change of changes) {
+    if (tableOnly(before, after, change)) continue;
     const near = spent.filter((each) => each.from <= change.to && each.to >= change.from);
     const again =
       change.end > change.start &&
       near.length > 0 &&
-      near.some((each) => each.slice.eq(after.slice(change.start, change.end)));
+      near.some(
+        (each) =>
+          each.slice.eq(after.slice(change.start, change.end)) &&
+          // Changed since, what was put back no longer stands for it.
+          says(saidIn(before, each.from, each.to), saidIn(after, change.start, change.end)),
+      );
     if (again) undone.set(change, { keeps: false });
     else if (takesGiven(before, after, change, older)) undone.set(change, { keeps: true });
     else if (saysAgain(before, after, change, older)) undone.set(change, { keeps: false });
   }
   if (undone.size === 0) return null;
-  const pieces = piecesOf(undone, changes, before);
+  const pieces = piecesOf(undone, changes);
   const { tr } = state;
   const meta: PutBack = { given: [], spent: [], redone };
   let cursor: number | null = null;
@@ -489,7 +551,14 @@ function putBack(
     const nodes = keeps ? broughtBack(before, after, all) : [];
     const [at, atEnd] = [tr.mapping.map(start, -1), tr.mapping.map(end, 1)];
     let last: number;
-    if (tr.maybeStep(new ReplaceStep(at, atEnd, before.slice(from, to))).failed === null) {
+    // Nor part of a table: its rows could then differ in length.
+    const parted =
+      [from, to].some((each) => tableAt(before, each) !== null) ||
+      [start, end].some((each) => tableAt(after, each) !== null);
+    if (
+      !parted &&
+      tr.maybeStep(new ReplaceStep(at, atEnd, before.slice(from, to))).failed === null
+    ) {
       last = put(from, to, at);
       done = to;
     } else {
@@ -568,7 +637,7 @@ function blockGiven(doc: Node, at: number, given: readonly Given[]): boolean {
 function saysAgain(before: Node, after: Node, change: Change, given: readonly Given[]): boolean {
   const { from, to, start, end } = change;
   if (from !== to || !blockGiven(before, from, given)) return false;
-  const text = after.textBetween(start, end, '\n', leaf).trim();
+  const text = saidIn(after, start, end).trim();
   if (text === '') return false;
   const $at = before.resolve(from);
   const [open, close] = [$at.before(), $at.after()];

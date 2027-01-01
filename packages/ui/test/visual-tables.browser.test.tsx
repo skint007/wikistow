@@ -1,4 +1,4 @@
-import { undo } from '@milkdown/kit/prose/history';
+import { closeHistory, undo } from '@milkdown/kit/prose/history';
 import type { Node } from '@milkdown/kit/prose/model';
 import { EditorState, TextSelection, type Command } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
@@ -238,6 +238,36 @@ describe('changes to a table', () => {
     // The last column stays.
     expect(run(m, changeTable('deleteColumn'))).toBe(false);
     await expect.poll(() => m.changes.at(-1)).toBe('|   |\n| - |\n|   |\n|   |\n');
+  });
+
+  it('undo without cutting a word, once a row added was given text (#1822)', async () => {
+    const m = await mount(
+      '| a1 | b1 | c1 |\n| - | - | - |\n| alpha | bravo | charlie |\n| delta | echo | foxtrot |\n',
+    );
+    const view = viewOf(m.dom);
+    const rows = () => {
+      const all: string[][] = [];
+      view.state.doc.child(0).forEach((row) => {
+        all.push(row.children.map((cell) => cell.textContent));
+      });
+      return all;
+    };
+    const first = rows();
+    caretAt(m, 'foxtrot', 7);
+    act(() => view.dispatch(closeHistory(view.state.tr.insertText(' mine'))));
+    caretAt(m, 'a1');
+    expect(run(m, changeTable('columnLeft'))).toBe(true);
+    caretAt(m, 'a1');
+    expect(run(m, changeTable('rowBelow'))).toBe(true);
+    // Someone else fills the last cell of the row added, just before the next row.
+    act(() => {
+      const next = view.state.doc.resolve(find(view.state.doc, 'alpha'));
+      const at = next.before(2) - 3;
+      view.dispatch(view.state.tr.insertText('given', at).setMeta('addToHistory', false));
+    });
+    expect(rows()[1]).toEqual(['', '', '', 'given']);
+    for (let i = 0; i < 3; i++) expect(run(m, undo)).toBe(true);
+    expect(rows()).toEqual(first);
   });
 
   it('delete the table, and none goes where it can’t', async () => {
