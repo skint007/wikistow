@@ -131,9 +131,10 @@ async function alexIsRemembered() {
 }
 
 /** Sam's tab, with its check on its way: what answers it. */
-async function samChecking() {
+async function samChecking(vaultVersion = 1) {
   await keepAs(SAM);
   const ctx = sessionOf(true);
+  ctx.unconfirmed = { vaultVersion };
   // Others' pages wait for the check, so a confirmed session loads the trees again.
   ctx.trust.goByOwn([]);
   let answer = (_outcome: string | Error) => {};
@@ -293,6 +294,15 @@ describe('a check answered once its session is over (#1885)', () => {
       expect((await rememberedInTab(SAM))?.version).toBe(2);
     },
   );
+
+  it('leaves the unlock remembered with the new keys, where this one opened with the old (#1948)', async () => {
+    // Against no version, as keys this browser replaced open.
+    const sam = await samChecking(NaN);
+    await rememberInBrowser(SAM, new Uint8Array(32).fill(7), 2);
+    await sam.answer('passphrase-changed');
+    expect(vaultStore.get().status).toBe('locked');
+    expect((await rememberedInTab(SAM))?.version).toBe(2);
+  });
 
   // A tab the browser suspended can take the answer before it hears who signed in.
   it.each(ANSWERS.slice(1, 5))(

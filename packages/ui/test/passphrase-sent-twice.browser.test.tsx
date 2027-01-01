@@ -54,7 +54,7 @@ afterEach(() => {
 const said = () => passphraseOutcome.get('sam');
 
 /** The form sent, its write refused as the vault moved, and the read after it under way. */
-async function refused() {
+async function refused(ctx = {} as ClientContext) {
   let tell!: { is: (changed: object) => void; fails: (error: unknown) => void };
   const reading = new Promise<object>((is, fails) => (tell = { is, fails }));
   const read = vi.fn(() => reading);
@@ -66,15 +66,12 @@ async function refused() {
       throw new ApiError(409, 'stale-vault-version', 'Stale vault version');
     throw new ApiError(0, 'network', 'No answer');
   });
-  vaultStore.unlock(
-    {} as ClientContext,
-    {
-      accountId: 'sam',
-      vaultKey: new Uint8Array(32),
-      identity: { boxSecretKey: new Uint8Array(32), signSecretKey: new Uint8Array(32) },
-      retired: [],
-    } as unknown as UnlockedVault,
-  );
+  vaultStore.unlock(ctx, {
+    accountId: 'sam',
+    vaultKey: new Uint8Array(32),
+    identity: { boxSecretKey: new Uint8Array(32), signSecretKey: new Uint8Array(32) },
+    retired: [],
+  } as unknown as UnlockedVault);
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
@@ -147,4 +144,15 @@ it('says nothing changed, and keeps nothing, when the vault holds another change
   );
   await expect.poll(() => container.textContent).toContain('so your passphrase didn’t change');
   expect(said()).toBeNull();
+});
+
+it.each([
+  ['goes on as confirmed at the new version', 1, 2],
+  ['is never confirmed on keys this device replaced (#1948)', NaN, NaN],
+])('a session opened offline %s once its change landed', async (_, before, after) => {
+  const ctx = { unconfirmed: { vaultVersion: before } } as ClientContext;
+  const { container, tell } = await refused(ctx);
+  await act(async () => tell.is({ wrapper: { format: 1 }, version: 2 }));
+  await expect.poll(() => container.querySelector('[role=status]')?.textContent).toMatch(/changed/);
+  expect(ctx.unconfirmed?.vaultVersion).toBe(after);
 });

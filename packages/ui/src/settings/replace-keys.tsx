@@ -32,13 +32,7 @@ import { i18n, useT } from '../i18n';
 import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { vaultMessage } from '../vault/messages';
 import { tellKeysReplaced, whileKeptBy } from '../data/kept-store';
-import {
-  keepAnchor,
-  keepChangedWrapper,
-  keepSentRotation,
-  keptWrapper,
-  startSession,
-} from '../vault/open';
+import { keepReplacedAnchor, keepSentRotation, keptWrapper, startSession } from '../vault/open';
 import { passphraseOutcome } from '../vault/passphrase-outcome';
 import { forgetKeptUnlock, PLAIN, useVault, vaultStore, zeroVault } from '../vault/store';
 import { workerVaultCrypto } from '../vault/worker-crypto';
@@ -564,6 +558,7 @@ async function sendAndFinish(
       };
     }
   }
+  let served: Parameters<typeof startSession>[1] = {};
   // It landed: the device keeps what follows from it, while the same
   // account is signed in here, even if the vault locked meanwhile.
   landedFor = accountId;
@@ -576,15 +571,15 @@ async function sendAndFinish(
     // They may yet, between any two of these: each is kept only over what is
     // this account's (#1737).
     if (me?.account.id === accountId) {
-      await whileKeptBy(accountId, () => keepAnchor(prepared.vault.identity.public));
+      await whileKeptBy(accountId, () => keepReplacedAnchor(prepared.vault.identity.public));
       await whileKeptBy(accountId, () => keepSentRotation(null)).catch(() => {});
       // The new vault as served, kept for unlocking offline if it is this
-      // rotation's, at the version served. Without an answer, the next
-      // online unlock keeps it.
+      // rotation's, at the version served, once the session below has moved
+      // the rest to it (#1948). Without an answer, the next online unlock keeps it.
       const before = await keptWrapper();
-      const served = await api.call(vaultRoutes.getVault).catch(() => null);
-      if (served && sameKeyring(served.wrapper, prepared.request.wrapper)) {
-        await whileKeptBy(accountId, () => keepChangedWrapper({ ...served, before }));
+      const now = await api.call(vaultRoutes.getVault).catch(() => null);
+      if (now && sameKeyring(now.wrapper, prepared.request.wrapper)) {
+        served = { served: { ...now, before } };
       }
     }
     // An earlier passphrase change says nothing of the new vault (#1323).
@@ -592,7 +587,7 @@ async function sendAndFinish(
     // The browser's other tabs hold the old keys: they lock, now the anchor moved.
     tellKeysReplaced();
     if (vaultStore.epoch() !== epoch) throw new LockedMeanwhile();
-    const ctx = await startSession(prepared.vault);
+    const ctx = await startSession(prepared.vault, { ...served, replacing: true });
     // Locked while it opened: nothing opens.
     if (vaultStore.epoch() !== epoch) {
       closeSession(ctx);

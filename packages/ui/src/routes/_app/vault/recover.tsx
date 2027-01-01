@@ -22,7 +22,6 @@ import { vaultMessage } from '../../../vault/messages';
 import {
   judgeOpened,
   keepAnchor,
-  keepChangedWrapper,
   keptWrapper,
   KeysRefused,
   startSession,
@@ -176,11 +175,10 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
         saved = true;
         // No wrapper is kept: a later change, or another account, may be here by now.
         if (wiped()) return;
-        // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
-        await whileKeptBy(vault.accountId, () => keepChangedWrapper(changed));
         // A browser remembering the unlock asks for the new passphrase next visit.
         if (!desktop) await forgetInBrowser(vault.accountId);
-        const ctx = await startSession(vault);
+        // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
+        const ctx = await startSession(vault, { served: changed });
         if (wiped()) return closeSession(ctx);
         vaultStore.unlock(ctx, vault);
         opened = true;

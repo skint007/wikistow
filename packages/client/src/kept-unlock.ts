@@ -88,6 +88,8 @@ export const keptUnlock = (store: KeptStore) => ({
       () => undefined,
     ),
   keepVault: (vault: KeptVault) => write(store, 'vault', vault),
+  /** Nothing opens offline then, until a vault is kept again. */
+  forgetVault: () => store.unlock.remove('vault'),
   installationId: async () => (await read(store, 'installation', Installation))?.installationId,
   keepInstallationId: (installationId: InstallationId) =>
     write(store, 'installation', { installationId }),
