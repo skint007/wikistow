@@ -4868,18 +4868,18 @@ describe('renames and deletes made offline', () => {
   it.each(['read', 'write'] as const)(
     'keep what was typed in a page found in the trash while the device can’t %s for a moment (#1961)',
     async (fails) => {
-      const { ctx, queue, store, spaceId, pageId, parentId, moveTo, draft, at } =
-        await pageMaybeMade({ landed: true });
-      const plans = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
-      await moveTo(plans);
-      await sharing.shareFolder(ctx, {
-        preview: await sharing.previewShare(ctx, { spaceId, rootId: plans }),
-        people: [],
-      });
-      // Each time the device is used from when the server says it is there
-      // already, in turn, until one send uses it no more than that.
+      // Each time a send uses the device from when the server says the page
+      // is there already fails in turn, a page of its own each time.
       for (let nth = 1, failed = true; failed; nth += 1) {
         failed = false;
+        const { ctx, queue, store, spaceId, pageId, parentId, moveTo, draft, at } =
+          await pageMaybeMade({ landed: true });
+        const plans = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Plans' });
+        await moveTo(plans);
+        await sharing.shareFolder(ctx, {
+          preview: await sharing.previewShare(ctx, { spaceId, rootId: plans }),
+          people: [],
+        });
         let used = 0;
         let answered = false;
         const before = store.queue[fails].bind(store.queue) as (...args: never[]) => unknown;
@@ -4899,30 +4899,27 @@ describe('renames and deletes made offline', () => {
         await queue.send({ ...ctx, api: { ...ctx.api, call } }).catch(() => {});
         spy.mockRestore();
         expect(answered).toBe(true);
-        expect(await queue.entry(pageId)).toMatchObject({
+        const waiting = await queue.entry(pageId);
+        if (waiting?.kind !== 'page') throw new Error('The page is gone from the queue');
+        expect(waiting).toMatchObject({
           sending: { payload: { markdown: 'first' } },
           payload: { markdown: 'first, and typed after' },
         });
-        const { failure } = (await queue.entry(pageId))!;
-        expect(failure === null || failure.kind === 'gone').toBe(true);
-        await moveTo(plans);
+        expect([undefined, 'gone']).toContain(waiting.failure?.kind);
+        await trash.restoreDeleted(ctx, parentId);
+        // With no file, which may have nowhere to go now, all of it goes.
+        await queue.saveDraft({
+          page: at,
+          basedOn: waiting.newPage!.revisionId,
+          region: null,
+          payload: { ...waiting.payload, attachments: [] },
+          seen: waiting.version,
+        });
         await queue.retry({ kind: 'page', id: pageId });
+        expect(await queue.send(ctx)).toBe('sent');
+        expect(await queue.entry(pageId)).toBeNull();
+        expect((await draft(at)).markdown).toBe('first, and typed after');
       }
-      await trash.restoreDeleted(ctx, parentId);
-      // With no file, which may have nowhere to go now, all of it goes.
-      const waiting = await queue.entry(pageId);
-      if (waiting?.kind !== 'page') throw new Error('The page is gone from the queue');
-      await queue.saveDraft({
-        page: at,
-        basedOn: waiting.newPage!.revisionId,
-        region: null,
-        payload: { ...waiting.payload, attachments: [] },
-        seen: waiting.version,
-      });
-      await queue.retry({ kind: 'page', id: pageId });
-      expect(await queue.send(ctx)).toBe('sent');
-      expect(await queue.entry(pageId)).toBeNull();
-      expect((await draft(at)).markdown).toBe('first, and typed after');
     },
   );
 
