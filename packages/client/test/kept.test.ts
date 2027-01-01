@@ -2168,6 +2168,143 @@ describe('after replacing keys (section 4.6)', () => {
       },
     );
 
+    describe('with no index under an earlier key that opens (#1851)', () => {
+      const lose = async (d: Replaced, how: string) => {
+        if (how === 'damaged') await d.store.items.write(d.name('index'), utf8('damaged'));
+        else d.damage('index');
+      };
+      /** The change is there with its base and picture, though the server let go of both. */
+      const whole = async (d: Replaced, page: { spaceId: SpaceId; pageId: PageId }) => {
+        const { a } = d.pages;
+        d.server.saveDraft(page.spaceId, a.pageId, 'theirs');
+        d.server.forget(a.draft);
+        // With only the pages opened here, too.
+        for (const scope of ['opened', 'every'] as const) {
+          const after = await keepAll(d, scope);
+          expect(await after.queue.entry(a.pageId)).toMatchObject({ failure: null });
+          expect(await after.version(versionOf(a, page.spaceId))).toBeDefined();
+          expect(await after.blob(a.draft.blobHash)).not.toBeNull();
+        }
+      };
+
+      it.each([
+        ['given up', [false, false, true]],
+        ['damaged', [true]],
+      ])('brings along what a queued change needs where it is %s', async (how, went) => {
+        const d = await replaced();
+        const page = await typeInto(d);
+        await lose(d, how);
+        const unlocks = [];
+        for (const hours of [0, 1, 24].slice(0, went.length)) unlocks.push(await d.unlock(hours));
+        expect(unlocks).toEqual(went);
+        await whole(d, page);
+      });
+
+      it('keeps the picture of a change whose base is damaged too', async () => {
+        const d = await replaced();
+        await typeInto(d);
+        await lose(d, 'damaged');
+        await d.store.items.write(d.name(`version ${d.pages.a.draft.revisionId}`), utf8('damaged'));
+        expect(await d.unlock(0)).toBe(true);
+        const after = await keepAll(d);
+        expect(await after.queue.blob(d.pages.a.draft.blobHash)).not.toBeNull();
+      });
+
+      it('waits for a base that can’t be read for now, offline too, and gives it up like any other', async () => {
+        const d = await replaced();
+        const page = await typeInto(d);
+        await lose(d, 'damaged');
+        d.damage(`version ${d.pages.a.draft.revisionId}`);
+        const under = () =>
+          keptOperations.keptUnderEarlierKeys(d.store, {
+            identity: d.second,
+            installationId,
+            retired: [d.first],
+          });
+        for (const hours of [0, 1]) expect(await d.unlock(hours)).toBe(false);
+        // No session opens over it, whose keeper would delete the base.
+        expect(await under()).toBe(true);
+        d.mend();
+        expect(await d.unlock(2)).toBe(true);
+        expect(await under()).toBe(false);
+        await whole(d, page);
+        const gone = await replaced();
+        await typeInto(gone);
+        await lose(gone, 'damaged');
+        gone.damage(`version ${gone.pages.a.draft.revisionId}`);
+        const unlocks = [];
+        for (const hours of [0, 1, 24]) unlocks.push(await gone.unlock(hours));
+        expect(unlocks).toEqual([false, false, true]);
+      });
+
+      it('waits for a change that can’t be read for now, as it may be based on one', async () => {
+        const d = await replaced();
+        const page = await typeInto(d);
+        await lose(d, 'damaged');
+        const { read } = d.store.queue;
+        d.store.queue.read = async (name) => {
+          if (name.startsWith('e')) throw new Error('Input/output error');
+          return read(name);
+        };
+        expect(await d.unlock(0)).toBe(false);
+        d.store.queue.read = read;
+        expect(await d.unlock(1)).toBe(true);
+        await whole(d, page);
+      });
+
+      it('finds it under an older key than the last', async () => {
+        const d = await replaced();
+        const page = await typeInto(d);
+        await lose(d, 'damaged');
+        const third = generateIdentity({ kind: 'human', id: d.first.public.id, keyVersion: 3 });
+        await keptOperations.sealKeptAgain(d.store, {
+          identity: third,
+          installationId,
+          retired: [d.first, d.second],
+          now: START,
+        });
+        await whole({ ...d, second: third }, page);
+      });
+
+      it('loses nothing where the app closes at any write', async () => {
+        for (let step = 1; ; step += 1) {
+          const d = await replaced();
+          const page = await typeInto(d);
+          await lose(d, 'damaged');
+          let steps = 0;
+          const plain = { items: { ...d.store.items }, queue: { ...d.store.queue } };
+          for (const kind of ['items', 'queue'] as const) {
+            for (const call of ['write', 'remove'] as const) {
+              const real = plain[kind][call] as (...args: unknown[]) => Promise<unknown>;
+              const until = async (...args: unknown[]) => {
+                steps += 1;
+                if (steps >= step) throw new Error('Closed');
+                return real(...args);
+              };
+              Object.assign(d.store[kind], { [call]: until });
+            }
+          }
+          await d.unlock(0);
+          for (const kind of ['items', 'queue'] as const) Object.assign(d.store[kind], plain[kind]);
+          expect(await d.unlock(1), `cut at ${step}`).toBe(true);
+          await whole(d, page);
+          if (steps < step) return expect(step).toBeGreaterThan(5);
+        }
+      });
+
+      it('names nothing where no change waits, and lets go of the index', async () => {
+        const d = await replaced();
+        await lose(d, 'damaged');
+        expect(await d.unlock(0)).toBe(true);
+        expect(await d.items()).not.toContain(d.name('index'));
+        const after = await keptOperations.KeptContent.open(d.store, {
+          identity: d.second,
+          installationId,
+        });
+        expect(after.spaceIds()).toEqual([]);
+      });
+    });
+
     it('keeps a queued change’s picture though a later draft kept has it too (#1819)', async () => {
       const d = await replaced();
       const { a } = d.pages;

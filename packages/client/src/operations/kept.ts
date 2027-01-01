@@ -262,7 +262,11 @@ export async function keptUnderEarlierKeys(
     () => true,
   );
   if (unknown) return true;
-  return (await pagesUnderEarlier(store, names, { installationId, retired })) !== null;
+  // One that is damaged too: `sealKeptAgain` lets go of it only once what queued
+  // changes need has moved, which the keeper of a session opened now would delete (#1851).
+  return retired.some((key) =>
+    names.has(keptSealer({ identity: key, installationId }).name(INDEX)),
+  );
 }
 
 // The notes of an index, and of a queue, that couldn't be read or listed as
@@ -387,15 +391,17 @@ async function keptNodes(store: KeptStore, sealer: KeptSealer): Promise<KnownNod
  * person to see (`noteLost`, #1613): a part of the queue by
  * `sealQueueAgain`; the earlier index, before the queue is looked at, with
  * every older one, whose pages may have been taken away since. The pages are
- * then kept afresh. So is a space's tree, a version or a file the index
- * names, given up last (#1819): it is the server's, so nothing is said, and
+ * then kept afresh, but for what queued changes need, which they name
+ * themselves: with no earlier index that opens, that is looked for under
+ * every earlier key, and moved and listed as below (#1851). So is a space's
+ * tree, a version or a file the index names, given up last (#1819): it is
+ * the server's, so nothing is said, and
  * what is left of it is taken off the lists that name it, as is one damaged
  * or gone, or the keeper would take it for kept. A run that couldn't read
  * one goes on to read all the others before it stops, so they are counted
  * together. What a queued change needs of them, the version it is based on
- * and the files it names, comes along whatever became of the list or the
- * version that named it, but for the index itself: the server may not have
- * it any more.
+ * and the files it names, comes along whatever became of the index, the list
+ * or the version that named it: the server may not have it any more.
  * The keys may be wiped at any step, as by a lock or leaving the unlock page.
  * No seal works from then on (`KeysWiped`), so each old item may go only
  * after its new one was sealed, or opened, later than all that was read for
@@ -438,6 +444,8 @@ export async function sealKeptAgain(
     // Wiped at any step before a check, what was read by then may be wrong.
     const requireAll = () => [identity, ...retired].forEach(requireKeys);
     let pages: Awaited<ReturnType<typeof pagesUnderEarlier>> = null;
+    // The earlier indexes there, where none of them opens: damaged, or given up now.
+    let useless: string[] = [];
     if (!sealedAgain) {
       // The index first, its count settled before anything of the queue is read or moved.
       const count = await UnreadCount.take(store.items, to, UNREAD_INDEX, { listed });
@@ -449,6 +457,7 @@ export async function sealKeptAgain(
         keptSealer({ identity: key, installationId }).name(INDEX),
       );
       requireAll();
+      if (!pages || unread) useless = indexes.filter((name) => listed.has(name));
       if (unread) {
         const reads = (name: string) => readListed(store.items, name);
         if (!(await count.raise([unread], { now, reads })) || now === null) {
@@ -474,7 +483,8 @@ export async function sealKeptAgain(
       }
     }
     requireAll();
-    const strict = pages !== null;
+    // With no index that opens too: a change that can't be read doesn't say what it needs (#1851).
+    const strict = pages !== null || useless.length > 0;
     // Taken before anything the index names is read, and not by a run the
     // queue stops first, which reads none of it and so counts neither way.
     let taken: UnreadCount | null = null;
@@ -525,15 +535,24 @@ export async function sealKeptAgain(
         .catch(() => {});
     }
     if (sealedAgain) return;
-    for (const key of [...retired].reverse()) {
-      const from = keptSealer({ identity: key, installationId });
+    // Last, with no index that opens (null): what queued changes need is named by
+    // the changes, so it is looked for under every earlier key (#1851).
+    for (const from of [...earlier, null]) {
+      const froms = from ? [from] : earlier;
+      // The item read last, for one that can't be read to be counted by its name.
+      let reading = '';
       const read = async (what: string) => {
-        const name = from.name(what);
-        // A read that fails stops the whole run, which the next session
-        // runs again, an item listed that reads as missing included; only
-        // an item missing, or damaged, is left behind.
-        const sealed = listed.has(name) ? await readListed(store.items, name) : null;
-        return { name, plaintext: sealed && from.open(name, sealed) };
+        let found: { name: string; plaintext: Uint8Array | null } | null = null;
+        for (const each of froms) {
+          const name = (reading = each.name(what));
+          // A read that fails stops the whole run, which the next session
+          // runs again, an item listed that reads as missing included; only
+          // an item missing, or damaged, is left behind.
+          const sealed = listed.has(name) ? await readListed(store.items, name) : null;
+          found = { name, plaintext: sealed && each.open(name, sealed) };
+          if (found.plaintext) break;
+        }
+        return found ?? { name: reading, plaintext: null };
       };
       const json = <T>(plaintext: Uint8Array | null, schema: z.ZodType<T, unknown>) => {
         if (!plaintext) return null;
@@ -543,8 +562,17 @@ export async function sealKeptAgain(
           return null;
         }
       };
-      const index = await read(INDEX);
-      if (!index.plaintext) continue;
+      const index = from && (await read(INDEX));
+      if (from && !index?.plaintext) continue;
+      const queue = new OfflineQueue(store, to, installationId);
+      const queued = await queue.entriesNow().catch((error: unknown) => {
+        // A queue that can't be listed for good says nothing of what it needs. Nor does one
+        // with a change left unread, where no index is there to say anything was lost.
+        if (unreadQueued.includes(LISTING) || !strict) return [];
+        throw error;
+      });
+      const needs = queued.flatMap((entry) => needOf(entry, queued));
+      requireAll();
       const count = await countPages();
       const unread: string[] = [];
       // As `read`, or 'unread' for one that can't be read now, noted to be counted.
@@ -552,11 +580,11 @@ export async function sealKeptAgain(
         try {
           return await read(what);
         } catch {
-          unread.push(from.name(what));
+          unread.push(reading);
           return 'unread' as const;
         }
       };
-      const old: string[] = [index.name];
+      const old: string[] = index ? [index.name] : useless.filter((name) => listed.has(name));
       const move = async (what: string, { name, plaintext }: Awaited<ReturnType<typeof read>>) => {
         // Damaged, or gone: left behind, and off the lists below.
         if (!plaintext) return;
@@ -567,17 +595,12 @@ export async function sealKeptAgain(
       };
       const moved = new Set<string>();
       // An index this app can't read is sealed again as it is, with nothing it names.
-      const kept = json(index.plaintext, KeptIndexJson);
-      const queue = new OfflineQueue(store, to, installationId);
-      // A queue that can't be listed for good says nothing of what it needs.
-      const queued = await queue.entriesNow().catch((error: unknown) => {
-        if (unreadQueued.includes(LISTING)) return [];
-        throw error;
-      });
-      const needs = queued.flatMap((entry) => needOf(entry, queued));
-      requireAll();
+      const kept = index && json(index.plaintext, KeptIndexJson);
       const spaces: { what: string; name: string; plaintext: Uint8Array }[] = [];
-      const lost: SpaceId[] = [];
+      // Without an index, every space a change waits in.
+      const lost = index
+        ? []
+        : [...new Set(needs.flatMap(({ page }) => (page ? [page.spaceId] : [])))];
       const items = new Set<string>();
       for (const spaceId of kept?.spaces ?? []) {
         const what = spaceItem(spaceId);
@@ -625,6 +648,7 @@ export async function sealKeptAgain(
       }
       // A space whose list is lost keeps the versions changes are based on,
       // listed nowhere else, as one let go of does (`letGoOf`).
+      const listedAgain: SpaceId[] = [];
       for (const spaceId of lost) {
         const pages: KeptPage[] = [];
         for (const { page, basedOn } of needs) {
@@ -639,6 +663,7 @@ export async function sealKeptAgain(
           pages.push({ pageId: page.pageId, opened: true, versions });
         }
         if (pages.length === 0) continue;
+        listedAgain.push(spaceId);
         const space = { listedAt: new Date().toISOString(), tree: noTree(), pages };
         const renamed = to.name(spaceItem(spaceId));
         await store.items.write(renamed, to.seal(renamed, utf8(JSON.stringify(space))));
@@ -654,10 +679,16 @@ export async function sealKeptAgain(
         const { plaintext } = await read(blobItem(blobHash));
         if (plaintext) await store.queueExclusive(() => queue.keepFile(blobHash, plaintext));
       }
-      const renamed = to.name(INDEX);
-      await store.items.write(renamed, to.seal(renamed, index.plaintext));
+      // Without one, a new index names what was found, if anything was.
+      const plaintext =
+        index?.plaintext ??
+        (listedAgain.length > 0 ? utf8(JSON.stringify({ spaces: listedAgain, list: null })) : null);
+      if (plaintext) {
+        const renamed = to.name(INDEX);
+        await store.items.write(renamed, to.seal(renamed, plaintext));
+      }
       // What was left behind is named by nothing now, and goes with the next `collect`.
-      await store.items.remove(old);
+      if (old.length > 0) await store.items.remove(old);
       await count.forget();
       return;
     }
