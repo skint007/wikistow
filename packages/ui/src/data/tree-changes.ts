@@ -49,17 +49,17 @@ export function useTreeChanges(ctx: ClientContext | null) {
   const visible = useSyncExternalStore(onVisibility, () => document.visibilityState === 'visible');
   const offline = useOffline();
   useEffect(() => {
-    if (!ctx) return;
     // Heard as the tab is back in view, or the app online, before the loads
     // that starts, which read late enough: only those running since before
-    // are followed, so no tree loads twice at every return.
+    // are followed, so no tree loads twice at every return. With no `ctx`
+    // too: unlocked offline, the session is confirmed only after this.
     const back = () => {
       if (document.visibilityState !== 'visible' || !connection.get().online) return;
       void followRunning(queryClient, [PLAIN, 'tree']);
     };
     const stops = [onVisibility(back), connection.subscribe(back)];
     return () => stops.forEach((stop) => stop());
-  }, [ctx, queryClient]);
+  }, [queryClient]);
   useEffect(() => {
     if (!ctx) return;
     // Gone offline: the trees and lists shown read what's kept at once, so

@@ -61,7 +61,7 @@ afterEach(() => {
   heard.fetch = null;
 });
 
-async function listening(ctx: ClientContext, queryClient: QueryClient) {
+async function listening(ctx: ClientContext | null, queryClient: QueryClient) {
   function Listening() {
     useTreeChanges(ctx);
     return null;
@@ -350,12 +350,38 @@ it('follows a load once the app is both back in view and online, not before', as
   await away['the tab is out of view'].leave();
   await away['the app is offline'].leave();
   await expect.poll(() => answers.length).toBe(2);
+  // Online, still out of view: its load ends, and no other follows it.
   await away['the app is offline'].back();
-  await away['the tab is out of view'].back();
   await answer(1, 'kept');
-  await expect.poll(() => answers.length).toBe(3);
-  await answer(2, 'changed');
   await idle();
+  expect(answers).toHaveLength(2);
+  // One that runs as the tab is back is followed.
+  void tree.refetch();
+  await away['the tab is out of view'].back();
   expect(answers).toHaveLength(3);
+  await answer(2, 'before the change');
+  await expect.poll(() => answers.length).toBe(4);
+  await answer(3, 'changed');
+  await idle();
+  expect(answers).toHaveLength(4);
+  stop();
+});
+
+// Unlocked offline, the session is confirmed only once the app is online,
+// and until then nothing listens for changes (`AppShell`).
+it('loads a tree again after it read what is kept as the app came online, its session not confirmed yet', async () => {
+  const queryClient = new QueryClient();
+  const { tree, answers, answer, idle, away } = comesBack(queryClient);
+  await listening(null, queryClient);
+  await away['the app is offline'].leave();
+  const stop = tree.subscribe(() => {});
+  await away['the app is offline'].back();
+  expect(answers).toHaveLength(1);
+  await answer(0, 'kept');
+  await expect.poll(() => answers.length).toBe(2);
+  await answer(1, 'from the server');
+  await idle();
+  expect(tree.getCurrentResult().data).toEqual(['from the server']);
+  expect(answers).toHaveLength(2);
   stop();
 });
