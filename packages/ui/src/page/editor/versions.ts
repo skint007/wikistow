@@ -187,6 +187,8 @@ export function byHeading(
       const old = before.get(path);
       if (path === '' || old?.length !== 1 || at.length !== 1) continue;
       const [one = -1, i = -1] = [old[0], at[0]];
+      // With the same right before it, or it may be one put in further down.
+      if (was[one - 1] !== now[i - 1]) continue;
       const other = taken.get(one);
       // Either is another's under the same headings already.
       if (other !== undefined && news.paths[other] === path) continue;

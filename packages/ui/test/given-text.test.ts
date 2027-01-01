@@ -380,6 +380,17 @@ describe('text given, and what is written meanwhile', () => {
       ).toBe(page('# C', TICKED, '# A'));
     });
 
+    it('goes by order where the list moved was changed, and one like it put in further down', () => {
+      const given = two('# B', `${LIST}\nOne\n`, '# A', `${MILK}\nOther\n\n${LIST}`);
+      const page = merged(
+        two('# A', LIST, '# B', `${LIST}\nOne\n`),
+        two('# A', TICKED, '# B', `${LIST}\nOne\n`),
+        given,
+      );
+      // Theirs is beside it, whole, and the one further down isn't taken for it.
+      expect(page).toBe(`${TICKED}\n${given}`);
+    });
+
     it('goes by order once they made one list two', () => {
       const [three, rest] = [`${LIST}- [ ] tea\n`, '- [ ] tea\n'];
       const text = merged(
