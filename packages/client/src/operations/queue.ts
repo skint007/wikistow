@@ -5721,18 +5721,20 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const parents = new Map<string, string | null>(
     [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
   );
-  const server = new Map(parents);
   // One the server has already, as when the answer that made it was lost, is
   // listed where the server has it.
   for (const entry of here) {
     if (madeOffline(entry) && !listed.has(entry.id)) parents.set(entry.id, parentOf(entry));
   }
+  // Where each is before the moves: where the server has it, or it is made.
+  const before = new Map(parents);
   // Only one on its way, into a place the tree has: a stopped one shows
-  // where the server has it.
+  // where it was before. One made here moves so where it may be on the
+  // server, out of where it was made too (#1962).
   const moved = new Map<string, QueuedMove>();
   for (const entry of here) {
     const { id } = entry;
-    if (entry.kind !== 'move' || entry.failure !== null || !listed.has(id)) continue;
+    if (entry.kind !== 'move' || entry.failure !== null || !before.has(id)) continue;
     if (entry.parentId !== null && !parents.has(entry.parentId)) continue;
     moved.set(id, entry);
     parents.set(id, entry.parentId);
@@ -5750,13 +5752,13 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   };
   // A move whose destination is inside its item by now, as another device
   // moved it there meanwhile, makes a loop (#1307). Every move into one, or
-  // part of one, is taken back to where the server has its item, then made
+  // part of one, is taken back to where its item was before, then made
   // again, the first made first, where that leaves none: what others took
-  // back made room for one at times. The rest stay where the server has them.
+  // back made room for one at times. The rest stay where they were.
   const back = [...moved.values()].filter((entry) => !above(entry.id).ends);
   for (const { id } of back) {
     moved.delete(id);
-    parents.set(id, server.get(id) ?? null);
+    parents.set(id, before.get(id) ?? null);
   }
   const fits = ({ id, parentId }: QueuedMove) => {
     if (parentId === null) return true;
@@ -5818,15 +5820,17 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const pages: Tree['pages'] = [];
   for (const entry of here) {
     if (listed.has(entry.id) || !madeOffline(entry) || !above(entry.id).ends) continue;
+    // Made here: by name until the server places it (`placeAtEnd`), unless moved to a place.
+    const made = { id: entry.id, parentId: parentOf(entry), position: null };
+    const { parentId, position } = moved.has(entry.id) ? placed(made) : made;
     if (entry.kind === 'folder') {
-      const region = regionUnder(entry.parentId);
+      const region = regionUnder(parentId);
       if (!region) continue;
-      // Made here: by name until the server places it (`placeAtEnd`).
       folders.push({
         id: entry.id,
-        parentId: entry.parentId,
+        parentId,
         permissionVersion: 0,
-        position: null,
+        position,
         metadata: {
           head: entry.head,
           opened: { kind: 'current', metadata: entry.metadata },
@@ -5836,15 +5840,15 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     } else if (entry.newPage) {
       pages.push({
         id: entry.id,
-        parentId: entry.newPage.parentId,
+        parentId,
         permissionVersion: 0,
         draftHead: entry.newPage.revisionId,
         publishedHead: null,
         draftChanges: true,
-        position: null,
+        position,
         title: entry.payload.title,
         ...labelCover(entry.payload, 'draft'),
-        region: regionUnder(entry.newPage.parentId) ?? OWNER_REGION,
+        region: regionUnder(parentId) ?? OWNER_REGION,
       });
     }
   }
