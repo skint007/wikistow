@@ -1,8 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { vaultStore } from './store';
 
-// Whose the last answer of who is signed in was, in this tab.
-let last: string | null = null;
 let lost = false;
 const listeners = new Set<() => void>();
 
@@ -19,13 +17,11 @@ function setLost(next: boolean) {
  * person's session (#1709). So nothing is asked, but it is said, if anything
  * was unsaved (`useTypingLost`).
  *
- * The unlock kept for the next load stays: it may be the new person's own,
- * from the tab they signed in with. The one before's opens nothing for them,
- * and goes as it is looked at (`rememberedInTab`).
+ * The unlock kept for the next load stays: the one before's went as what was
+ * kept became the new person's (`noteAccount`).
  */
 export function signedInAs(accountId: string): void {
-  const before = last;
-  last = accountId;
+  const before = vaultStore.signedIn(accountId);
   if (before === null || before === accountId) return;
   if (vaultStore.unsaved()) setLost(true);
   vaultStore.lock({ forget: false });

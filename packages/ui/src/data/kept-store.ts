@@ -18,6 +18,7 @@ import type { DesktopBridge, KeptFolder } from '@wikistow/contracts';
 import { desktop } from '../desktop';
 import { shellText } from '../lib/shell-text';
 import { forgetModel } from '../meaning/embedder';
+import { forgetInTab } from '../vault/tab-unlock';
 import { connection } from './connection';
 
 // Where this device keeps pages for offline use (ADR 0009, decision 2).
@@ -818,6 +819,9 @@ async function noteAccount(store: KeptStore, account: KeptAccount, kept: KeptAcc
     if (desktop) throw new Error('What is kept here is another account’s');
     // The browser's other tabs are the other person's still.
     tellTabs(`${SIGNED_IN} ${THIS_TAB} ${account.id}`);
+    // The unlock this browser remembers for them goes too, and first: once
+    // cleared, nothing says whose it was.
+    await forgetInTab(kept.id).catch(() => {});
     await store.clear();
   }
   if (kept?.id !== account.id || kept.name !== account.name) {
@@ -1030,16 +1034,6 @@ export function whileKeptBy(accountId: string, work: () => Promise<void>): Promi
   return accountTurn(async () => {
     if ((await keptAccountId().catch(() => null)) === accountId) await work();
   });
-}
-
-/**
- * Whether what's kept is someone else's than `accountId`'s, as once they
- * signed in in another tab: the unlock the browser remembers is then theirs.
- * Not where nothing is kept, or whose it is can't be read.
- */
-export async function keptByAnother(accountId: string): Promise<boolean> {
-  const id = await keptAccountId().catch(() => null);
-  return id !== null && id !== accountId;
 }
 
 /**

@@ -179,7 +179,7 @@ function NewPassphrase({ vault, onWiped }: { vault: UnlockedVault; onWiped: () =
         // Unlocking offline takes the new passphrase from now on (ADR 0009, decision 5).
         await whileKeptBy(vault.accountId, () => keepChangedWrapper(changed));
         // A browser remembering the unlock asks for the new passphrase next visit.
-        if (!desktop) await forgetInBrowser();
+        if (!desktop) await forgetInBrowser(vault.accountId);
         const ctx = await startSession(vault);
         if (wiped()) return closeSession(ctx);
         vaultStore.unlock(ctx, vault);
