@@ -9,7 +9,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 #### Fixes
 
 - If your connection drops while you replace your keys in a browser or the desktop app, your old passphrase still opens what it kept until you are back online.
-- A file too large for your server is refused at once, without the page freezing while it is encrypted.
+- A file you add to a page that is too large for your server is refused at once, without the page freezing while it is encrypted.
 - A folder made as the connection dropped is no longer stuck when you moved it somewhere else and the folder it was in was deleted.
 - In a live session, the source editor stays where you are when someone else changes the page above you.
 
@@ -26,7 +26,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ##### Editor
 
-- The apps refuse a file over the server's limit before they encrypt and send it, once the server runs this version too. The phone now says that such a file is too large, rather than to try again. (#1953)
+- A file added to a page that is over the server's limit is refused before it is encrypted and sent, once the server runs this version too. The phone now says that such a file is too large, rather than to try again. (#1953)
 - The source editor no longer scrolls away when someone else's change comes in above your cursor, most of all just after **Split** opens. (#1790)
 - In **Split**, a file added in the source side no longer runs into the next block when its paragraph is deleted before it has uploaded, and stays in its table cell when another cell is typed in. (#1829)
 - A box checked in the visual editor while a long text is being checked stays under its own heading, where two sections with the same list changed places. (#1830)
