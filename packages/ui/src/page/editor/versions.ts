@@ -164,6 +164,67 @@ export function versions(was: readonly string[], now: readonly string[]): number
   return from;
 }
 
+/**
+ * `from`, as `versions` has it, but blocks that read the same told apart by
+ * the headings they're under, where those say which is which (#1830): two
+ * lists alike, their sections moved, are each still under their own.
+ */
+export function byHeading(
+  was: readonly string[],
+  now: readonly string[],
+  from: readonly number[],
+): number[] {
+  const [olds, news] = [placesOf(was), placesOf(now)];
+  const found = [...from];
+  const taken = new Map(from.map((old, i) => [old, i]));
+  for (const [text, under] of news) {
+    const before = olds.get(text);
+    // One of each: nothing else it could be.
+    if (!before || (countOf(before) < 2 && countOf(under) < 2)) continue;
+    for (const [path, at] of under) {
+      const old = before.get(path) ?? [];
+      // As many there as before, one or more of them taken for another's.
+      const own = new Set(old);
+      if (old.length !== at.length || at.every((i) => own.has(from[i] ?? -1))) continue;
+      for (const one of old) {
+        const other = taken.get(one);
+        if (other !== undefined && found[other] === one) found[other] = -1;
+      }
+      for (const [k, i] of at.entries()) found[i] = old[k] ?? -1;
+    }
+  }
+  return found;
+}
+
+const countOf = (places: ReadonlyMap<string, readonly number[]>) =>
+  [...places.values()].reduce((sum, at) => sum + at.length, 0);
+
+/** Where each text in `blocks` is, by the headings it's under. */
+function placesOf(blocks: readonly string[]): Map<string, Map<string, number[]>> {
+  const places = new Map<string, Map<string, number[]>>();
+  const path: { level: number; text: string }[] = [];
+  for (const [i, text] of blocks.entries()) {
+    const level = levelOf(text);
+    while (level > 0 && (path.at(-1)?.level ?? 0) >= level) path.pop();
+    const under = path.map((heading) => heading.text).join('\n\n');
+    const all = places.get(text) ?? new Map<string, number[]>();
+    const at = all.get(under) ?? [];
+    at.push(i);
+    places.set(text, all.set(under, at));
+    if (level > 0) path.push({ level, text });
+  }
+  return places;
+}
+
+/** The level of the heading a block that reads `text` is, or 0. */
+function levelOf(text: string): number {
+  const marks = /^#{1,6}(?=\s|$)/.exec(text)?.[0];
+  if (marks) return marks.length;
+  // Or a paragraph underlined.
+  const line = kindOf(text) === '' ? /\n {0,3}(=+|-+)[ \t]*$/.exec(text)?.[1] : undefined;
+  return line ? (line.startsWith('=') ? 1 : 2) : 0;
+}
+
 // How far from where it was a block changed among many is looked for.
 const NEARBY = 30;
 const MANY = 10_000;

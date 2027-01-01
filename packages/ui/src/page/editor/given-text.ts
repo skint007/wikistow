@@ -1,5 +1,5 @@
 import { apartFrom, isHeading, markedAs, topBlocks, type TopBlocks } from './top-blocks';
-import { versions } from './versions';
+import { byHeading, versions } from './versions';
 import { placed, withWords } from './with-words';
 
 /**
@@ -52,7 +52,8 @@ export class GivenText {
   shows(written: string): void {
     this.#written = this.#broken(written);
     this.#base = topBlocks(this.#written);
-    this.#from = versions(this.#base.blocks.map(read), this.#given.blocks.map(read));
+    const [was, now] = [this.#base.blocks.map(read), this.#given.blocks.map(read)];
+    this.#from = byHeading(was, now, versions(was, now));
     this.#merge(this.#base, this.#base);
   }
 
