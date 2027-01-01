@@ -1047,8 +1047,7 @@ export class DraftSession {
     // the page's head heard meanwhile is judged once it has. On the way back
     // into one, what's kept here goes in by block, whatever saved meanwhile:
     // the head heard is judged only if the page's live lock goes without a join.
-    // Nor while a join waits for this view's draft: its session may save on it meanwhile.
-    if (this.#settling || this.#rejoinHold || this.#entering) {
+    if (this.#settling || this.#rejoinHold) {
       this.#headHeard = { head };
       return;
     }
@@ -2162,7 +2161,6 @@ export class DraftSession {
     } catch {
       release();
       this.#joining = false;
-      this.#judgeHeard();
       this.#joinSoon();
       return;
     } finally {
@@ -2186,20 +2184,17 @@ export class DraftSession {
             ? 'in'
             : 'failed';
     if (attached !== 'in') {
-      // Never started, it saved nothing for anyone, and saves nothing now. One
-      // that took this view's draft in first may be saving that: it finishes.
-      if (joined.status().state.kind === 'live' && took) void joined.leave().catch(() => {});
-      else joined.close();
+      // Never bound, it saved nothing for anyone, and saves nothing now.
+      joined.close();
       release();
       // A change made with no session, on the head it was based on, or with
       // files kept here: the queue sends it, and the saver folds it in.
       const onBase = opening.revisionId === entry?.basedOn && !entry?.live;
       if (attached === 'send' || (attached === 'overlap' && onBase)) {
         this.#releaseRejoinHold();
-        return this.#judgeHeard();
+        return;
       }
       if (attached === 'overlap' && entry) return this.#overlapping(entry, opening.revisionId);
-      this.#judgeHeard();
       if (this.#live) {
         this.#set({ live: { kind: 'not-joined', why: { kind: 'typed-meanwhile' } } });
         this.#joinSoon();
@@ -2233,10 +2228,11 @@ export class DraftSession {
   /**
    * Alone in the session, until it holds the draft `opening`, which this
    * view shows or its change waiting here is on: one this device's queue
-   * sent is in the session's document only once folded in (#1905). The view
-   * edits outside the session until then, for `TAKE_IN_MS` at most. Whether
-   * it waited, the participant taking part already; fails, out of the
-   * session, where the view, the connection or the session goes first.
+   * sent is in the session's document only once folded in (#1905,
+   * `takesIn`). The view edits outside the session until then, for
+   * `TAKE_IN_MS` at most. Whether it waited, the participant taking part
+   * already; fails, out of the session, where the view, the connection or
+   * the session goes first.
    */
   async #takenIn(
     participant: LiveParticipant,
@@ -2268,15 +2264,6 @@ export class DraftSession {
       throw new Error('not taken in');
     }
     return true;
-  }
-
-  // The page's head heard as a join waited (`#takenIn`), which came to
-  // nothing: it is judged now, unless something else holds it still.
-  #judgeHeard() {
-    const heard = this.#headHeard;
-    if (!heard || this.#participant || this.#settling || this.#rejoinHold) return;
-    this.#headHeard = null;
-    if (this.#live) this.noticeHead(heard.head);
   }
 
   // What catching up from an ended session came to, said once (section 5.10, **Ending**).

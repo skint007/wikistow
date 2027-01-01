@@ -2256,26 +2256,17 @@ describe('a session that lacks the draft the view shows (#1905)', () => {
     },
   );
 
-  it('takes no draft saved in the session meanwhile for someone else’s', async () => {
+  it('joins again once what was saved meanwhile is the draft it opens on', async () => {
     const s = behind();
     const joining = s.draft.joinLive();
     await pass(0);
-    // Its own participant saved as it folded that draft in, and the page heard first.
-    s.draft.noticeHead(RevisionId.parse('r-folded'));
-    expect(s.draft.snapshot().status).toBe('saved');
+    // Typing pauses for long enough to save, outside the session, before it is in.
+    s.type('One. Two. Three.');
+    await pass(10);
     s.fold();
     await joining;
-    expect([s.draft.participant === null, s.draft.snapshot().status]).toEqual([false, 'saved']);
-  });
-
-  it('judges a head heard meanwhile once the join came to nothing', async () => {
-    const s = behind();
-    const joining = s.draft.joinLive();
-    await pass(0);
-    s.draft.noticeHead(RevisionId.parse('r-theirs'));
-    s.loseConnection();
-    await joining;
-    expect(s.draft.snapshot().status).toBe('conflict');
+    expect([s.saves.length, s.draft.participant, s.joins[0]?.closed]).toEqual([1, null, true]);
+    expect([s.draft.snapshot().status, s.held()]).toEqual(['saved', 0]);
   });
 });
 

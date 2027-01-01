@@ -2635,23 +2635,31 @@ export class LiveParticipant {
   }
 
   /**
-   * For a person alone in the session, whose document lacks `draft`, which
-   * their editor shows: settles once it holds it, as this app takes part
-   * (`start`). A draft saved from outside, as from the device's queue, goes
-   * in only as it is folded in, and an editor bound before that would go
-   * back to the text without it (#1905). Settles too once the app left,
-   * once anyone else is in the session, whose typing the editor is to show,
-   * and after `ms`. Null where there is nothing to wait for.
+   * For an app alone in the session, whose document lacks `draft`, which its
+   * editor shows, as the device's queue sent it: settles once the document
+   * holds it, as this app takes part (`start`). Until this app folds it in,
+   * an editor bound to the document would go back to the text without it
+   * (#1905). Null, or settled at once, where there is nothing to wait for:
+   * anyone else is in the session, the person's own other window too, as
+   * what they type is to be shown; or the session holds changes no draft
+   * does, as that fold makes a draft of its own. Settles too once the app
+   * left, and after `ms`.
    */
   takesIn(
     draft: { revisionId: RevisionId; payload: PagePayload },
     ms: number,
   ): Promise<void> | null {
-    const over = () =>
-      this.#status.state.kind !== 'live' ||
-      this.#status.people.length > 0 ||
-      this.#holdsDraft(draft);
+    const alone = () =>
+      ![...this.#present].some(
+        ([join, present]) => present && join !== key(this.#me) && !this.#further.has(join),
+      );
+    const over = () => this.#status.state.kind !== 'live' || !alone() || this.#holdsDraft(draft);
     if (over()) return null;
+    const unsaved = async () => {
+      const base = await this.#countedBase(await this.#ports.openDraft(draft.revisionId));
+      if (base === null || typeof base === 'string') return true;
+      return !this.#holdsDraft(draft) && !sameState(base.state, this.document.state());
+    };
     return new Promise((resolve) => {
       const done = () => {
         clearTimeout(timer);
@@ -2661,6 +2669,10 @@ export class LiveParticipant {
       const look = () => over() && done();
       const timer = setTimeout(done, ms);
       const stops = [this.subscribe(look), this.onChange(look)];
+      unsaved().then(
+        (held) => (held ? done() : look()),
+        () => done(),
+      );
     });
   }
 
