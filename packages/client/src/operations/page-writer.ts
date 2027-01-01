@@ -24,6 +24,7 @@ import { withLinkPicks } from '../link-table.ts';
 import { newPayload, type AttachmentRef, type PagePayload } from '../payload.ts';
 import { OWNER_REGION, type Region } from '../regions.ts';
 import {
+  checkFileSize,
   createPage,
   deleteNode,
   saveDraft,
@@ -92,6 +93,8 @@ export type ServerWrites = {
   }): Promise<unknown>;
   createFolder(input: Parameters<typeof createFolderAs>[1]): Promise<void>;
   saveDraft(input: Parameters<typeof saveDraft>[1]): Promise<Written>;
+  /** Refuse a file of `size` bytes the server says it wouldn't take (`payload-too-large`). */
+  checkFileSize(size: number): Promise<void>;
   /** Seal a file for a page's draft and upload it. */
   uploadAttachment(page: PageRef, file: File): Promise<AttachmentRef>;
   /** Upload a draft file sealed already, as the queue holds it. */
@@ -105,6 +108,7 @@ export const serverWrites = (ctx: ClientContext): ServerWrites => ({
   createPage: (input) => createPage(ctx, input),
   createFolder: (input) => createFolderAs(ctx, input),
   saveDraft: (input) => saveDraft(ctx, input),
+  checkFileSize: (size) => checkFileSize(ctx, size),
   uploadAttachment: (page, file) => uploadAttachment(ctx, page, file),
   uploadBlob: (page, blob) => uploadBlob(ctx, page, 'draft', blob),
   updateMetadata: (input) => updateMetadata(ctx, input),
@@ -277,6 +281,9 @@ export type PageWriter = {
    * is kept in the queue too until a save naming it lands, so a draft that
    * goes into the queue after can send it again (#1048). Add the returned
    * ref to the draft's attachments to keep it, or let go of it (`letGo`).
+   * Online, one the server says is too large for it is refused before it is
+   * encrypted, even where it would go into the queue, whose sending would
+   * be refused; offline, only its sending tells.
    */
   attach(page: PageRef, file: File): Promise<AttachmentRef>;
   /** Files attached that no draft will list: what the queue holds of them goes, unless a change there names it. */
@@ -359,6 +366,11 @@ export function createPageWriter({
   const onDevice = async (id: PageId | FolderId | null) =>
     queue && (!isOnline() || (id !== null && (await queue.waiting(id)).length > 0)) ? queue : null;
 
+  const attachOnline = (page: PageRef, file: File) =>
+    queue
+      ? queue.attachOnline(page, file, (blob) => server.uploadBlob(page, blob))
+      : server.uploadAttachment(page, file);
+
   const writer: PageWriter = {
     newPage: async (input) => (await writer.newPageDraft({ ...input, markdown: '' })).pageId,
 
@@ -440,13 +452,13 @@ export function createPageWriter({
     },
 
     async attach(page, file) {
+      // First, as asking the server may find the app offline.
+      if (isOnline()) await server.checkFileSize(file.bytes.length);
       const device = await onDevice(page.pageId);
       if (device) return device.attach(page, file);
       // Online, kept here too until a save naming it lands, in case that
       // save goes into the queue after all (#1048).
-      return queue
-        ? queue.attachOnline(page, file, (blob) => server.uploadBlob(page, blob))
-        : server.uploadAttachment(page, file);
+      return attachOnline(page, file);
     },
 
     async letGo(refs) {
@@ -651,11 +663,10 @@ export function createPageWriter({
           await savedAs(version);
           return version;
         },
-        attach: (file, options) => {
+        attach: async (file, options) => {
           if (!options?.server) return writer.attach(page, file);
-          return queue
-            ? queue.attachOnline(page, file, (blob) => server.uploadBlob(page, blob))
-            : server.uploadAttachment(page, file);
+          await server.checkFileSize(file.bytes.length);
+          return attachOnline(page, file);
         },
         entryNow: async () => (queue ? queue.entryNow(page.pageId) : null),
         joinEntry: async () =>

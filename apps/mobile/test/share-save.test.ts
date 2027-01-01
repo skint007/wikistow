@@ -100,6 +100,7 @@ function olderServer() {
     },
     createFolder: async () => {},
     saveDraft,
+    checkFileSize: async () => {},
     uploadAttachment: async () => {
       throw new Error('The share attaches through the queue');
     },

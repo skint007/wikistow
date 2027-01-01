@@ -341,7 +341,7 @@ function Editor({
   const adding = useRef(0);
   const addFiles = (chosen: File[], place: (markdown: string) => boolean) => {
     if (merged.current) {
-      for (const file of chosen) send({ type: 'fileRefused', name: file.name });
+      for (const file of chosen) send({ type: 'fileRefused', name: file.name, tooLarge: false });
       return Promise.resolve();
     }
     adding.current += 1;

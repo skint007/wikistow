@@ -85,6 +85,7 @@ async function writerOn(connection: Connection) {
         linksKept: false,
       });
     },
+    checkFileSize: async () => {},
     uploadAttachment: (page, file) =>
       answer(
         'uploadAttachment',
