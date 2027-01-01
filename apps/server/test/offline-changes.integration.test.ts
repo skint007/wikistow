@@ -3366,7 +3366,7 @@ describe('changes made offline', () => {
   });
 
   it('keep the creation recorded of a page whose folder stops as gone, and land it as made once tried again (#1129)', async () => {
-    const { ctx, queue, spaceId, losing, failing, draft } = await device();
+    const { ctx, queue, spaceId, losing, draft } = await device();
     const folder = await queue.newFolder({
       spaceId,
       parentId: null,
@@ -3403,9 +3403,15 @@ describe('changes made offline', () => {
       seen: made.version,
     });
 
-    // The folder's replay is refused as out of reach: the page stops with
-    // it, its creation still recorded.
-    expect(await queue.send(failing(folders, 'not-found', 404))).toBe('sent');
+    // The folder's replay is refused as out of reach, as is the space's
+    // tree, which would say it is there (#1759): the page stops with it, its
+    // creation still recorded.
+    const refused: unknown[] = [structureRoutes.createFolder, structureRoutes.tree];
+    const call = ((route, input) =>
+      refused.includes(route)
+        ? Promise.reject(new ApiError(404, 'not-found', 'Refused'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('sent');
     const stopped = await queue.entry(pageId);
     expect(stopped?.failure).toEqual({ kind: 'gone' });
     expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(revisionId);
@@ -4311,6 +4317,103 @@ describe('renames and deletes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(nameOf(await now())).toBe('Trip');
+  });
+
+  // Made on the server in a folder since deleted, its answer lost; moved out before that, or not.
+  const outOfTravel = async ({ moved = true, deleted = true } = {}) => {
+    const made = await device();
+    const { ctx, queue, spaceId } = made;
+    const parentId = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Travel' });
+    const folderId = newId(FolderIdSchema);
+    const metadata = newFolderMetadata('Trip');
+    await spaces.createFolderAs(ctx, { spaceId, parentId, folderId, metadata });
+    // Renamed here before it goes again, which keeps the entry a folder to make.
+    await queue.newFolder({
+      spaceId,
+      parentId,
+      metadata: newFolderMetadata('Rome'),
+      folderId,
+      tried: true,
+    });
+    if (moved) {
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: folderId, parentId: null });
+      await moves.moveNode(ctx, { preview });
+    }
+    if (deleted) await pages.deleteNode(ctx, { spaceId, nodeId: parentId });
+    return { ...made, folderId };
+  };
+  const addTent = (
+    queue: Awaited<ReturnType<typeof device>>['queue'],
+    spaceId: SpaceId,
+    parentId: FolderId,
+  ) => queue.newPage({ spaceId, parentId, payload: newPayload({ title: 'Tent', markdown: '' }) });
+
+  it.each([true, false])(
+    'rename a folder made before, moved out of one deleted since, with a page made in it: %s (#1759)',
+    async (page) => {
+      const { ctx, queue, spaceId, folderId } = await outOfTravel();
+      const inside = page ? await addTent(queue, spaceId, folderId) : null;
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+      if (!inside) return;
+      const tree = await ctx.api.call(structureRoutes.tree, { params: { spaceId } });
+      expect(tree.pages.find(({ id }) => id === inside.id)?.parentId).toBe(folderId);
+    },
+  );
+
+  it('wait where whether a folder made before is still there gets no answer (#1759)', async () => {
+    const { ctx, queue, spaceId, folderId } = await outOfTravel();
+    const call = ((route, input) =>
+      (route as unknown) === structureRoutes.tree
+        ? Promise.reject(new ApiError(0, 'network', 'No answer'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('offline');
+    expect(await queue.entries()).toMatchObject([{ kind: 'folder', id: folderId, failure: null }]);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+  });
+
+  it('keep a folder made before to send where the device can’t write that it is there for a moment (#1759)', async () => {
+    const { ctx, queue, store, spaceId, folderId } = await outOfTravel();
+    vi.spyOn(store.queue, 'remove').mockRejectedValueOnce(new Error('EBUSY: storage'));
+    await expect(queue.send(ctx)).rejects.toThrow(/EBUSY/);
+    expect((await queue.entries()).map(({ failure }) => failure)).not.toContainEqual(
+      expect.anything(),
+    );
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+  });
+
+  it('stop a folder made before, with what is in it, where its person may only read now (#1759)', async () => {
+    // Refused so only while the folder it was made in is there: one deleted isn't found.
+    const { ctx, queue, spaceId, folderId } = await outOfTravel({ deleted: false });
+    const inner = await queue.newFolder({
+      spaceId,
+      parentId: folderId,
+      metadata: newFolderMetadata('Inner'),
+    });
+    const call = ((route, input) =>
+      (route as unknown) === structureRoutes.target
+        ? Promise.reject(new ApiError(403, 'forbidden', 'Refused'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('sent');
+    expect((await queue.entries()).map(({ id, failure }) => [id, failure?.kind])).toEqual([
+      [folderId, 'gone'],
+      [inner.id, 'gone'],
+    ]);
+  });
+
+  it('still let go of a folder made before that went to the trash with its parent, or stop it for what is in it (#1759)', async () => {
+    const empty = await outOfTravel({ moved: false });
+    expect(await empty.queue.send(empty.ctx)).toBe('sent');
+    expect(await empty.queue.entries()).toEqual([]);
+    const { ctx, queue, spaceId, folderId } = await outOfTravel({ moved: false });
+    await addTent(queue, spaceId, folderId);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entries()).map(({ failure }) => failure?.kind)).toEqual(['gone', 'gone']);
   });
 
   it('never ask about the person’s own rename of a folder made offline, though each answer is lost (#1726)', async () => {

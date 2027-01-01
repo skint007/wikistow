@@ -214,6 +214,11 @@ export async function loadStructure(ctx: ClientContext, spaceId: SpaceId) {
   return openNames(ctx, spaceId, await listTree(ctx, spaceId));
 }
 
+/** Whether the server lists the folder in the space now, wherever in it, readable here or not. */
+export async function listsFolder(ctx: ClientContext, spaceId: SpaceId, folderId: FolderId) {
+  return (await listTree(ctx, spaceId)).folders.some((folder) => folder.id === folderId);
+}
+
 /**
  * A folder's name and look as the server has them now, opened, and whether
  * they are the version it was made with (`made`), as that version's signed

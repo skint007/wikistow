@@ -73,6 +73,7 @@ import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
 import {
   createFolderAs,
+  listsFolder,
   loadFolderName,
   loadStructure,
   updateMetadata,
@@ -3794,6 +3795,22 @@ export class OfflineQueue {
       }
       const failure = failureOf(error);
       if (!failure) return 'offline';
+      // Where it goes is gone, which is found before the server can answer
+      // `duplicate`: sent before, it may be there all the same, moved out
+      // since (#1759). Not one refused (`forbidden`), where it was made in is
+      // there still, and what waits in it would be refused too.
+      if (error instanceof ApiError && error.code === 'not-found' && current.tried) {
+        let listed = false;
+        try {
+          listed = await listsFolder(ctx, spaceId, folderId);
+        } catch (error) {
+          const unread = failureOf(error);
+          if (!unread) return 'offline';
+          // Not a word on whether it is there, unless the space is gone too.
+          if (unread.kind !== 'gone') return this.#stop(entry, unread);
+        }
+        if (listed) return this.#madeBefore(ctx, entry);
+      }
       // An empty folder made offline whose parent is gone just goes.
       const holds = entries.some(
         (other) => other.id !== entry.id && madeOffline(other) && parentOf(other) === entry.id,
