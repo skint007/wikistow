@@ -41,6 +41,7 @@ import {
   bringBackWiped,
   LISTING,
   OfflineQueue,
+  parsedEntry,
   readListed,
   readOrFail,
   sealQueueAgain,
@@ -861,6 +862,9 @@ export class KeptContent {
   // Every kept version, by the page that keeps it, and every kept blob.
   #versions = new Map<RevisionId, { spaceId: SpaceId; pageId: PageId }>();
   #blobs = new Set<string>();
+  // Every blob a kept version named since the store was last read whole: one
+  // no longer named was let go of, not lost (`#relist`).
+  #wereKept = new Set<string>();
   // Blobs the reader downloaded that no kept version names yet, for the
   // keeper to keep, so they aren't downloaded twice. Memory only.
   #recent = new Map<string, Uint8Array>();
@@ -972,6 +976,7 @@ export class KeptContent {
   #take(list: KeptSpaceList | null, spaces: Map<SpaceId, KeptSpace>) {
     this.#list = list;
     this.#spaces = spaces;
+    this.#wereKept.clear();
     this.#reindex();
   }
 
@@ -1360,7 +1365,9 @@ export class KeptContent {
    * have let go of both. Changes name what they need, so nothing says what was
    * lost: whatever let go of it, it is looked for before it is deleted. A
    * change that can't be read for now may be based on any draft of its page,
-   * so those are listed, as the keeper keeps them (`holdingBases`). Answers
+   * so those are listed, as the keeper keeps them (`holdingBases`), and a
+   * picture stays that nothing here has named since what's kept was last read,
+   * so only what was lost waits for that change, not all that goes after. Answers
    * which items couldn't be told, or listed, for now: each stays until the
    * next `collect`, which goes on without them.
    */
@@ -1378,23 +1385,35 @@ export class KeptContent {
       const name = this.#sealer.name(what);
       return unnamed.has(name) ? open(name) : null;
     };
-    // One listed that reads as missing can't be read either, as some stores answer it.
-    const unread = await listOrFail(this.store.queue)
-      .then(async (items) => {
-        for (const { name } of items) {
-          if (name.startsWith(QUEUED_CHANGE)) await readListed(this.store.queue, name);
-        }
-        return false;
-      })
-      .catch(() => true);
-    const queued = await this.queue.entriesOrFail().catch(() => []);
+    // Each change is read once, which says both what it needs and whether it could be read: one
+    // listed that reads as missing couldn't, as some stores answer it.
+    let unread = false;
+    const queued: QueueEntry[] = [];
+    try {
+      for (const { name } of await listOrFail(this.store.queue)) {
+        if (!name.startsWith(QUEUED_CHANGE)) continue;
+        const sealed = await readListed(this.store.queue, name).catch(() => null);
+        const plaintext = sealed && this.#sealer.open(name, sealed);
+        const entry = plaintext && parsedEntry(plaintext);
+        if (entry) queued.push(entry);
+        unread ||= !sealed;
+      }
+    } catch {
+      unread = true;
+    }
     const needs = queued.flatMap((entry) => needOf(entry, queued));
     const bases = new Map<RevisionId, PageRef>();
     for (const { page, basedOn } of needs) if (page && basedOn) bases.set(basedOn, page);
     if (unread) {
       const drafts: { id: RevisionId; page: PageRef }[] = [];
+      const letGo = new Set([...this.#wereKept].map((hash) => this.#sealer.name(blobItem(hash))));
       for (const name of unnamed) {
-        const record = this.#parse(await open(name), KeptVersionJson)?.record;
+        const plaintext = await open(name);
+        const record = this.#parse(plaintext, KeptVersionJson)?.record;
+        // A picture it may name, where no list says what it was of.
+        if (plaintext && !record && !letGo.has(name) && !this.#parse(plaintext, KeptSpaceJson)) {
+          later.add(name);
+        }
         if (record?.audience !== 'draft') continue;
         const { revisionId: id, spaceId, pageId } = record;
         drafts.push({ id, page: { spaceId, pageId } });
@@ -1406,8 +1425,7 @@ export class KeptContent {
       }
     }
     for (const [id, { spaceId, pageId }] of bases) {
-      const page = this.page(spaceId, pageId);
-      const before = page?.versions.find((version) => version.id === id);
+      const before = this.page(spaceId, pageId)?.versions.find((version) => version.id === id);
       let version = before;
       if (!version) {
         const json = this.#parse(await find(versionItem(id)), KeptVersionJson);
@@ -1421,6 +1439,8 @@ export class KeptContent {
         if (this.#blobs.has(blobHash) || (await find(blobItem(blobHash)))) blobs.push(blobHash);
       }
       if (before && blobs.length === before.blobs.length) continue;
+      // As it is now: on the phone, a refused page's versions may have gone meanwhile.
+      const page = this.page(spaceId, pageId);
       const space = this.#spaces.get(spaceId) ?? {
         listedAt: new Date().toISOString(),
         tree: noTree(),
@@ -1436,7 +1456,13 @@ export class KeptContent {
         opened: page?.opened ?? true,
         versions,
       });
-      await this.keepSpace(spaceId, { ...space, pages });
+      try {
+        await this.keepSpace(spaceId, { ...space, pages });
+      } catch {
+        // As on a full device, which what goes now makes room on.
+        later.add(this.#sealer.name(versionItem(id)));
+        for (const blobHash of blobs) later.add(this.#sealer.name(blobItem(blobHash)));
+      }
     }
     for (const blobHash of new Set(needs.flatMap(({ files }) => files))) {
       if (this.#blobs.has(blobHash)) continue;
@@ -1470,7 +1496,10 @@ export class KeptContent {
       for (const page of space.pages.values()) {
         for (const version of page.versions) {
           this.#versions.set(version.id, { spaceId, pageId: page.pageId });
-          for (const blob of version.blobs) this.#blobs.add(blob);
+          for (const blob of version.blobs) {
+            this.#blobs.add(blob);
+            this.#wereKept.add(blob);
+          }
         }
       }
     }

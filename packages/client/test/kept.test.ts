@@ -1084,6 +1084,68 @@ describe('a kept index that is there but doesn’t open (#1967)', () => {
     });
   }
 
+  it('loses nothing where any one read of the change fails', async () => {
+    for (let step = 1; ; step += 1) {
+      const w = await waiting();
+      await w.damage('index');
+      let reads = 0;
+      const { read } = w.store.queue;
+      w.store.queue.read = async (name) => {
+        if (name.startsWith('e') && (reads += 1) === step) throw new Error('Input/output error');
+        return read(name);
+      };
+      await w.keepAgain();
+      w.store.queue.read = read;
+      await whole(w, await w.keepAgain());
+      if (reads < step) return expect(step).toBeGreaterThan(2);
+    }
+  });
+
+  it.each(['can’t be read', 'is damaged'])(
+    'keeps the picture where the change can’t be read for now, and its base %s',
+    async (how) => {
+      const w = await waiting();
+      await w.damage('index');
+      const base = `version ${w.a.draft.revisionId}`;
+      if (how === 'is damaged') await w.damage(base);
+      const plain = { items: w.store.items.read, queue: w.store.queue.read };
+      w.store.queue.read = async (name) => (name.startsWith('e') ? null : plain.queue(name));
+      if (how === 'can’t be read') {
+        w.store.items.read = async (name) =>
+          name === w.sealer.name(base) ? null : plain.items(name);
+      }
+      for (const _ of [1, 2]) await w.keepAgain();
+      w.store.queue.read = plain.queue;
+      w.store.items.read = plain.items;
+      const kept = await w.keepAgain();
+      const picture = w.a.draft.blobHash;
+      expect((await kept.blob(picture)) ?? (await kept.queue.blob(picture))).not.toBeNull();
+      // Once the change is resolved, nothing of it stays.
+      await kept.queue.discard({ kind: 'page', id: w.a.pageId });
+      await w.keepAgain();
+      expect(await names(w.store)).toHaveLength(2 + 4 + 4);
+    },
+  );
+
+  it('cleans up the rest where the base can’t be listed for want of room, and keeps it still', async () => {
+    const w = await waiting();
+    await w.damage('index');
+    await w.store.items.write('left-behind', utf8('of a run cut short'));
+    const { write } = w.store.items;
+    let writes = 0;
+    w.store.items.write = async (name, sealed) => {
+      if (name === w.sealer.name(`space ${w.spaceId}`) && (writes += 1) === 2) {
+        throw new Error('No room');
+      }
+      return write(name, sealed);
+    };
+    await w.keepAgain();
+    expect(writes).toBe(2);
+    expect(await names(w.store)).not.toContain('left-behind');
+    w.store.items.write = write;
+    await whole(w, await w.keepAgain());
+  });
+
   it('cleans up as ever where the change can never be read', async () => {
     const w = await waiting();
     const { read } = w.store.queue;
