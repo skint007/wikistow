@@ -117,6 +117,7 @@ export class LandedDrafts {
       // Another tab saved on top of this one, and was answered first.
       if (before?.older.includes(id)) return;
       const older = [...(before?.id === basedOn ? before.older : []), basedOn];
+      if (before && before.id !== id) await this.#letGo(before);
       const landed = { spaceId, pageId, id, older, version };
       const name = this.#name(pageId);
       // Named and sealed at once, as a lock wipes the keys.
@@ -229,9 +230,17 @@ export class LandedDrafts {
   /** Let go of every one, as once the server was restored from a backup, whose heads went back. */
   async clear(): Promise<void> {
     await this.#inTurn(async () => {
-      const names = (await this.#items.list()).map((item) => item.name);
+      const listed = (await this.#items.list()).map((item) => item.name);
+      const names = listed.filter((name) => name.startsWith(LANDED_PREFIX));
       this.#known.clear();
-      await this.#items.remove(names.filter((name) => name.startsWith(LANDED_PREFIX)));
+      for (const name of names) {
+        // The server may not have it any more. One that can't be kept goes all the same: left
+        // here, its page would show it as the newest.
+        const landed = await this.#open(name).catch(() => null);
+        if (landed) await this.#letGo(landed).catch(() => {});
+      }
+      if (this.#closed) return;
+      await this.#items.remove(names);
     });
   }
 

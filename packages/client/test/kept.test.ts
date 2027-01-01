@@ -2543,7 +2543,7 @@ describe('after replacing keys (section 4.6)', () => {
           d.server.forget({ revisionId: saved, blobHash: '' });
           return d.server.saveDraft(spaceId, a.pageId, 'theirs');
         };
-        return { ...d, earlier: first.id, saved, wanted, page, gone };
+        return { ...d, land: save, earlier: first.id, saved, wanted, page, gone };
       }
 
       it.each(['whole', 'damaged', 'given up'])(
@@ -2654,6 +2654,47 @@ describe('after replacing keys (section 4.6)', () => {
           }
         },
       );
+
+      it.each([false, true])(
+        'stays as the server is restored from a backup before it, the keys replaced: %s',
+        async (keysReplaced) => {
+          const d = await onLastSave();
+          if (keysReplaced) expect(await d.unlock(0)).toBe(true);
+          const identity = keysReplaced ? d.second : d.first;
+          const ctx = await session(identity, d.store);
+          await ctx.keptContent!.forgetLanded();
+          expect(ctx.keptContent!.holds(d.saved)).toBe(false);
+          d.gone();
+          await keptOperations.keep(ctx, { scope: 'every', source: d.server.source });
+          const next = await session(identity, d.store);
+          expect(await next.keptContent!.version(d.wanted)).toBeDefined();
+          expect((await d.items()).filter((name) => name.startsWith('landed-'))).toEqual([]);
+        },
+      );
+
+      it('stays for the new keys as an old window hears of a newer draft in the middle of the move', async () => {
+        const d = await onLastSave();
+        // The changes move, and then the run stops.
+        d.damage(`version ${d.pages.b.draft.revisionId}`);
+        expect(await d.unlock(0)).toBe(false);
+        const old = d.before.keptContent!;
+        old.headNamed(d.page.pageId, d.gone());
+        // In turn after it.
+        await old.landedOn(d.page, d.earlier);
+        d.mend();
+        expect(await d.unlock(1)).toBe(true);
+        const after = await keepAll(d);
+        expect(after.hasVersion(d.saved)).toBe(true);
+      });
+
+      it('stays as a later save takes its place', async () => {
+        const d = await onLastSave();
+        await d.land('by another window', d.saved);
+        d.gone();
+        await keptOperations.keep(d.before, { scope: 'every', source: d.server.source });
+        const next = await session(d.first, d.store);
+        expect(await next.keptContent!.version(d.wanted)).toBeDefined();
+      });
     });
 
     describe('with no index under an earlier key that opens (#1851)', () => {
