@@ -846,19 +846,22 @@ export async function ticksOnDevice(
   changes: readonly ReadingChange[],
   on: readonly (MadeOn | null)[],
   unanswered = false,
-  /** Tried before: how often, and whether what waited last was a publish alone. */
-  again: { tries: number; alone: boolean } | null = null,
+  /** Tried before: how often, whether what waited last was a publish alone, and else the version of the page's change, if one did. */
+  again: { tries: number; alone: boolean; version: number | null } | null = null,
 ): Promise<Flushed | null> {
   const { queue, page, words } = input;
   const { pageId } = page;
   if (!queue) return null;
   const online = input.online() && !unanswered;
   // Nothing waits any more, as where another window took it back: what was
-  // made on it is left out. A publish alone went as it was answered.
-  const undone = again?.alone === false;
+  // made on it is left out. A publish alone went as it was answered, and a
+  // change of ticks the queue published went with its publish (#1920).
   const waiting = await queue.waiting(pageId);
+  const went =
+    again?.alone || (again?.version != null && queue.ticksSent.has(pageId, again.version));
+  const undone = again !== null && !went;
   if (online && !undone && waiting.length === 0) return null;
-  const heads = input.heads();
+  const read = input.heads();
   const entry = waiting.find((each) => each.kind === 'page');
   const change = entry?.kind === 'page' && entry.basedOn ? entry : null;
   const found = waiting.find((each) => each.kind === 'publish');
@@ -895,6 +898,16 @@ export async function ticksOnDevice(
       dropped: changes.map((made) => leftOut(made, words.waiting)),
     };
   }
+  // Nothing waits: the page as the queue's publishes of ticks left it since
+  // it was read, where this device can open the draft it has then. Sent by
+  // another tab, it may not yet: then as if they weren't heard of (#1920).
+  const since = read && queue.ticksSent.headsSince(read);
+  const sentDraft =
+    !change && !alone && !undone && since?.draftHead
+      ? await input.openDraft(since.draftHead as RevisionId).catch(() => null)
+      : null;
+  const known = sentDraft !== null || change !== null || alone !== null;
+  const heads = known ? since : read;
   // Over the publication the first of them was ticked on, not one their own publish made.
   const publishedOn = publish?.publishedOn ?? heads?.publishedHead;
   const head = change?.basedOn ?? alone?.draftHead ?? heads?.draftHead;
@@ -904,7 +917,9 @@ export async function ticksOnDevice(
   // before another window changed the draft may have been made on a task
   // that has moved.
   const mine = ownSaves(pageId);
-  const ownPublished = ownPublications(pageId);
+  const own = ownPublications(pageId);
+  const saves = known ? queue.ticksSent.saves(pageId, mine) : mine;
+  const ownPublished = known ? queue.ticksSent.publications(own) : own;
   const version = change?.version ?? null;
   // Or on what a publish of theirs without an answer made of it (#1913).
   const orOn = alone ? alone.over.slice(1) : publish?.orOn;
@@ -915,7 +930,7 @@ export async function ticksOnDevice(
       !made ||
       // Alone, the draft its publish is of is what ticks on `publishedOn` made,
       // whichever version of it the page showed.
-      ((alone !== null || reaches(mine, made.version, version)) &&
+      ((alone !== null || reaches(saves, made.version, version)) &&
         over.some((each) => reaches<string>(ownPublished, made.publishedOn, each)))
     );
   };
@@ -941,9 +956,10 @@ export async function ticksOnDevice(
       : ticksOnDevice(input, changes, on, unanswered, {
           tries: (again?.tries ?? 0) + 1,
           alone: alone !== null,
+          version,
         });
   if (kept.length === 0) return { outcome: 'unchanged', dropped: left };
-  const draft = await input.openDraft(head as RevisionId);
+  const draft = sentDraft ?? (await input.openDraft(head as RevisionId));
   const based = revisePayload(draft.opened, {});
   const now = change?.payload ?? based;
   const made = applyChanges(now.markdown, kept, words);
