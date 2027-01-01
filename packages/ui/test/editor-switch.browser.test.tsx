@@ -399,6 +399,22 @@ describe('turning from one editor to another', () => {
     untouched(m);
   });
 
+  it('keeps the source’s lines where they are as text is given twice at once, split just opened (#1790)', async () => {
+    const m = await mount(PAGE, 'source');
+    await inSource(m, 'Here is', 4);
+    await turnTo(m, 'split');
+    await expect.poll(() => sourceTop(m, 'Here is')).toEqual(near(200));
+    const theirs = PAGE.replace('Early 3 ', 'Someone put this in.\n\nEarly 3 ');
+    act(() => {
+      m.handle().replace(theirs);
+      m.handle().replace(theirs.replace('Early 2 ', 'And this.\n\nEarly 2 '));
+    });
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(sourceTop(m, 'Here is')).toEqual(near(200));
+    }
+  });
+
   it('keeps several cursors in the source as split opens', async () => {
     const m = await mount('One line\n\nTwo lines\n', 'source');
     act(() => {
