@@ -119,8 +119,10 @@ export function useDraftSession({
     openDrafts.set(page.pageId, session);
     return () => {
       if (openDrafts.get(page.pageId) === session) openDrafts.delete(page.pageId);
-      const locked = vaultStore.get().status !== 'unlocked';
-      if (!locked && session.unfinished()) return goOnLeft(opened, page.pageId);
+      // Not past a lock, nor a change of keys, which opens another session.
+      const vault = vaultStore.get();
+      const open = vault.status === 'unlocked' && vault.ctx === opened.ctx;
+      if (open && session.unfinished()) return goOnLeft(opened, page.pageId);
       opened.stop();
       session.close();
     };

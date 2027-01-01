@@ -1046,6 +1046,13 @@ export class DraftSession {
   showIn(surface: { readonly current: EditorSurfaceHandle | null }) {
     this.#surface = surface;
     this.#away = false;
+    this.#showParts();
+  }
+
+  // Shown again in its live session, the editor read the text whole: body
+  // text that reads like frontmatter is the body's, as the document has it.
+  #showParts() {
+    if (this.#participant) this.#fromDocument(true);
   }
 
   /** The page is off screen, and this session goes on, as it is `unfinished`. */
@@ -1917,9 +1924,7 @@ export class DraftSession {
   open() {
     this.#live = true;
     this.#dropped = false;
-    // Shown again in its live session, the editor read the text whole: body
-    // text that reads like frontmatter is the body's, as the document has it.
-    if (this.#participant) this.#fromDocument(true);
+    this.#showParts();
     void this.#trim();
     void this.joinLive();
   }
@@ -2026,6 +2031,13 @@ export class DraftSession {
 
   // Work under way, as settling a session left, keeps and saves nothing from here on.
   #dropped = false;
+
+  // Whether this session, off screen, is over, as what it kept was discarded
+  // or saved into since: then dropped, if nothing told it so yet.
+  async #goneAway(): Promise<boolean> {
+    if (this.#away && !this.#dropped && !(await this.asKept().catch(() => true))) this.drop();
+    return this.#dropped;
+  }
 
   /**
    * The page, left with its session going on (`unfinished`), is over at
@@ -2826,6 +2838,7 @@ export class DraftSession {
     // would be refused as another window's, or keep less than this does.
     this.#keptHeld.add(participant);
     while (this.#keeping) await this.#keeping.catch(() => false);
+    if (await this.#goneAway()) return;
     // An edit the editor hasn't reported yet, as the visual editor's, typed as the head was read.
     this.#pull();
     try {
@@ -3337,8 +3350,8 @@ export class DraftSession {
     if (!this.#claimed && this.#ports.live?.claim) {
       this.#claimed = (await this.#ports.live.claim().catch(() => null)) ?? null;
     }
-    // Off screen, it may have been discarded since it was kept.
-    if (this.#away && !(await this.asKept().catch(() => true))) return false;
+    // Nothing more to go on with: neither kept again nor saved.
+    if (await this.#goneAway()) return true;
     if (!(await this.#keepNow(participant))) return false;
     this.#rejoinKept = true;
     const checked = participant.checkedDraft;

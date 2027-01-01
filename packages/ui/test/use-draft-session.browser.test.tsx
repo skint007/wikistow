@@ -210,6 +210,14 @@ it('shows the session a page was left with offline, until its change is no longe
     vault = { status: 'unlocked', ctx: { ...ctx } };
     for (const listener of lockListeners) listener();
     expect(over).toHaveBeenCalledOnce();
+    // So does one on screen then, whose view goes with its keys.
+    const leaveLast = await open();
+    const last = shown[2]!;
+    vi.spyOn(last, 'unfinished').mockReturnValue(true);
+    const closed = vi.spyOn(last, 'close');
+    vault = { status: 'unlocked', ctx: { ...ctx } };
+    leaveLast();
+    expect(closed).toHaveBeenCalledOnce();
   } finally {
     vi.restoreAllMocks();
   }

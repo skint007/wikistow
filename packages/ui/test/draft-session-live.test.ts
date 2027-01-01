@@ -2261,7 +2261,6 @@ describe('leaving the page offline, in a live session (#1906)', () => {
     const again = new FakeSurface(text);
     again.frontmatter = '---\nstatus: open\n---\n';
     s.draft.showIn({ current: again });
-    s.draft.open();
     expect(again.parts()).toEqual({ frontmatter: null, body: text });
     await s.draft.flushOrKeep();
     expect(s.live.currentPayload().markdown).toBe(text);
@@ -2306,6 +2305,27 @@ describe('leaving the page offline, in a live session (#1906)', () => {
     settling.resolve();
     // The save leaving had asked for is answered now too, and asks again outside the session.
     s.answer();
+    await pass(5_000);
+    expect([s.draft.unfinished(), s.kept.length, s.saves, s.held()]).toEqual([false, 1, [], 0]);
+  });
+
+  it.each([
+    ['as it is settled', false],
+    ['with its document provisional', true],
+  ])('brings no discarded change back, though nothing told it: %s', async (_when, provisional) => {
+    const s = await left();
+    // Discarded, as the queue couldn't be read when it said so.
+    s.ports.joinEntry = async () => ({ entry: null, publishTry: false });
+    s.live.headGone = true;
+    s.live.settled = {
+      base: { revisionId: R0, payload: page('A') },
+      payload: page('A, typed'),
+      saved: false,
+      mine: true,
+      provisional,
+      atHead: false,
+    };
+    s.live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
     await pass(5_000);
     expect([s.draft.unfinished(), s.kept.length, s.saves, s.held()]).toEqual([false, 1, [], 0]);
   });
