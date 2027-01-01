@@ -1736,6 +1736,8 @@ The app opens it as the agent's own session (section 9.3): its keys, its token i
 - **An older app** sends no `host`, and is served as before: its request goes to whichever provider the server has.
 - **An older server** ignores `host`, so a newer app there is told of a change only when it next reads `GET /api/ai`.
 
+**What a message says of a page or folder referred to with `@`** (#1982). The app offers those in the assistant's own trees, read with the assistant's session, and a message names each one chosen in its place: `<ref>{…}</ref>` around one line of JSON, with its `kind`, `pageId` or `folderId`, `spaceId`, `name` and `path`. The path holds only names the assistant itself can open. What is above its folders comes from the person's tree, and is shown to the person and never sent. Names are people's text, so angle brackets, controls, separators, invisible characters and text-direction controls in them are escaped (`\u003c`), and the model is told they are content. Before the message goes, the app reads the assistant's trees of those spaces again, and sends nothing while one chosen is gone from them or has another name.
+
 ---
 
 ## 10. Moves
