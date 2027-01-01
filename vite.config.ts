@@ -40,6 +40,15 @@ export default defineConfig({
       'typescript/no-explicit-any': 'error',
       'no-console': 'error',
     },
+    overrides: [
+      {
+        // A hook skipped on one render breaks the page on that render, as
+        // opening the Assistant did; nothing else says so before it's run.
+        files: ['apps/*/src/**', 'packages/ui/src/**'],
+        plugins: ['typescript', 'react'],
+        rules: { 'react/rules-of-hooks': 'error' },
+      },
+    ],
   },
   test: {
     // The integration run drops its databases at the end; give that room.

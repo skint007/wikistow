@@ -23,6 +23,18 @@ const width = async (region: Locator) => Math.round((await region.boundingBox())
  */
 test('the side columns keep the widths they are dragged to', async ({ page, admin }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
+  // The server only has to say AI is set up: nothing is asked of it here.
+  await page.route('**/api/ai', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        style: 'openai',
+        host: 'ai.example.com',
+        model: 'model',
+        maxOutputTokens: 1000,
+      },
+    }),
+  );
   await memberWithVault(page, admin);
   await newPage(page, 'Window boxes');
 
@@ -57,6 +69,17 @@ test('the side columns keep the widths they are dragged to', async ({ page, admi
   await page.setViewportSize({ width: 1400, height: 800 });
   await expect.poll(() => width(comments)).toBe(420);
   expect(await width(sidebar)).toBe(340);
+
+  // The Assistant takes the column from the comments, and the page stays (#1978).
+  await page.getByRole('button', { name: 'Close comments' }).click();
+  await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+  const assistant = page.getByRole('complementary', { name: 'Assistant' });
+  await expect(assistant).toBeVisible();
+  await expect(page.locator('#page-title')).toHaveValue('Window boxes');
+  expect(await width(assistant)).toBe(420);
+  await assistant.getByRole('button', { name: 'Close the assistant' }).click();
+  await expect(assistant).toBeHidden();
+  await expect(page.locator('#page-title')).toHaveValue('Window boxes');
 
   await sidebarSplitter.dblclick();
   await expect(sidebarSplitter).toHaveAttribute('aria-valuenow', '280');
