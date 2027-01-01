@@ -3584,6 +3584,9 @@ export class OfflineQueue {
     let unread = false;
     // By folder, what was typed in it since its delete, which goes first (`#sendDelete`).
     const before = new Map<string, Set<string>>();
+    // Folders to be made where their move takes them, in one made offline
+    // too, as where they were to be made is gone (`#movedTo`).
+    const behind = new Set<string>();
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
@@ -3593,6 +3596,9 @@ export class OfflineQueue {
       const entries = all.filter((entry) => !holding.has(entry.id) || entry.kind === 'folder');
       const folders = new Map(
         entries.flatMap((entry) => (entry.kind === 'folder' ? [[entry.id, entry]] : [])),
+      );
+      const moves = new Map(
+        entries.flatMap((entry) => (entry.kind === 'move' ? [[entry.id, entry]] : [])),
       );
       const drafts = new Map(
         entries.flatMap((entry) => (entry.kind === 'page' ? [[entry.id, entry]] : [])),
@@ -3610,7 +3616,8 @@ export class OfflineQueue {
       }
       // Where an entry goes, made offline: a folder that must be made first.
       const folderOf = (entry: QueueEntry) => {
-        const parentId = listedIn(entry);
+        const move = behind.has(entry.id) && entry.kind === 'folder' ? moves.get(entry.id) : null;
+        const parentId = listedIn(move ?? entry);
         return parentId ? folders.get(parentId) : undefined;
       };
       // Whether an entry that didn't stop waits for no other.
@@ -3649,7 +3656,16 @@ export class OfflineQueue {
         next = entry;
         break;
       }
-      if (!next) return unread ? 'offline' : 'sent';
+      if (!next) {
+        // What one waits behind can't go, as folders moved into each other:
+        // it stops, for the person to move out, and never waits unseen.
+        const stuck = entries.find(
+          (entry) => entry.kind === 'folder' && !entry.failure && behind.delete(entry.id),
+        );
+        if (!stuck) return unread ? 'offline' : 'sent';
+        await this.#stop(stuck, { kind: 'gone' }, 'parent');
+        continue;
+      }
       // What was typed in a folder since its delete goes before that delete,
       // which keeps its place before all else, as that may go by the tree
       // without the folder. A delete in it goes by its own turn.
@@ -3675,7 +3691,7 @@ export class OfflineQueue {
         ...holding,
         ...all.flatMap(({ kind, id }) => (kind === 'page' && first?.has(id) ? [id] : [])),
       ]);
-      let sent: Sent | 'held' | 'unread' | { first: ReadonlySet<string> };
+      let sent: Sent | 'held' | 'unread' | 'behind' | { first: ReadonlySet<string> };
       try {
         sent =
           next.kind === 'delete'
@@ -3685,6 +3701,10 @@ export class OfflineQueue {
         this.#held = undefined;
       }
       if (sent === 'offline') return 'offline';
+      if (sent === 'behind') {
+        behind.add(next.id);
+        continue;
+      }
       if (typeof sent === 'object' && 'first' in sent) {
         before.set(next.id, new Set([...(first ?? []), ...sent.first]));
         continue;
@@ -3705,7 +3725,7 @@ export class OfflineQueue {
     entries: readonly QueueEntry[],
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<Sent | 'held' | 'unread'> {
+  ): Promise<Sent | 'held' | 'unread' | 'behind'> {
     switch (entry.kind) {
       case 'folder':
         return this.#sendFolder(ctx, entry, entries);
@@ -3774,7 +3794,7 @@ export class OfflineQueue {
     ctx: ClientContext,
     entry: QueuedFolder,
     entries: readonly QueueEntry[],
-  ): Promise<'offline' | void> {
+  ): Promise<'offline' | 'behind' | void> {
     const { id: folderId, spaceId, parentId } = entry;
     // Recorded before its request, as one whose answer is lost may be made.
     // Gone meanwhile, as when deleted, it isn't sent.
@@ -3793,7 +3813,7 @@ export class OfflineQueue {
       if (error instanceof ApiError && error.code === 'duplicate') {
         return this.#madeBefore(ctx, entry);
       }
-      const failure = failureOf(error);
+      let failure = failureOf(error);
       if (!failure) return 'offline';
       // Where it goes is gone, which is found before the server can answer
       // `duplicate`: sent before, it may be there all the same, moved out
@@ -3810,14 +3830,38 @@ export class OfflineQueue {
           if (unread.kind !== 'gone') return this.#stop(entry, unread);
         }
         if (listed) return this.#madeBefore(ctx, entry);
+        // Never made, then, so made where the person moved it, if they did
+        // (#1951). Its move stays, to put it in its place there, and its
+        // entry keeps where it was made in, as that may be restored.
+        const moved = await this.#movedTo(current);
+        if (moved === 'behind') return 'behind';
+        if (moved) {
+          try {
+            await createFolderAs(ctx, { ...moved.to, spaceId, folderId, metadata });
+            failure = null;
+          } catch (error) {
+            // There already, so in the trash, unlisted, with what it was made
+            // in: stopped, its name kept here in case that is restored.
+            if (error instanceof ApiError && error.code === 'duplicate') {
+              return this.#stop(entry, { kind: 'gone' });
+            }
+            failure = failureOf(error);
+            if (!failure) return 'offline';
+            // Moved again meanwhile: the next round makes it there.
+            const move = await this.#keyed({ kind: 'move', id: folderId });
+            if (move && move.at !== moved.at) return;
+          }
+        }
       }
-      // An empty folder made offline whose parent is gone just goes.
-      const holds = entries.some(
-        (other) => other.id !== entry.id && madeOffline(other) && parentOf(other) === entry.id,
-      );
-      if (failure.kind === 'gone' && !holds)
-        return void (await this.#discard(entry, {}, { sending: true }));
-      return this.#stop(entry, failure);
+      if (failure) {
+        // An empty folder made offline whose parent is gone just goes.
+        const holds = entries.some(
+          (other) => other.id !== entry.id && madeOffline(other) && parentOf(other) === entry.id,
+        );
+        if (failure.kind === 'gone' && !holds)
+          return void (await this.#discard(entry, {}, { sending: true }));
+        return this.#stop(entry, failure);
+      }
     }
     // It goes, unless renamed while this went: then the next round sends that.
     await this.#sendTurn(async () => {
@@ -3827,6 +3871,28 @@ export class OfflineQueue {
       }
     });
     this.#emit({ kind: 'changed', spaceId, id: folderId });
+  }
+
+  // Where a move takes `folder`, which was never made, as where it was to be
+  // made is gone: `'behind'` while that place is a folder made offline
+  // itself, still to be made. Null with no move to go by, or for one back to
+  // where it was. A move that stopped as gone, as it found nothing to move,
+  // goes again once the folder is made.
+  async #movedTo(
+    folder: QueuedFolder,
+  ): Promise<{ to: { parentId: FolderId | null }; at: number } | 'behind' | null> {
+    const { id, spaceId } = folder;
+    const move = await this.#sendTurn(async () => {
+      const move = await this.#keyed({ kind: 'move', id });
+      if (move?.kind !== 'move' || move.parentId === folder.parentId) return null;
+      if (move.failure && move.failure.kind !== 'gone') return null;
+      const into = move.parentId && (await this.#entry(move.parentId));
+      if (move.failure) await this.#write({ ...move, failure: null });
+      return { ...move, behind: into ? into.kind === 'folder' : false };
+    });
+    if (move?.failure) this.#emit({ kind: 'changed', spaceId, id });
+    if (!move) return null;
+    return move.behind ? 'behind' : { to: { parentId: move.parentId }, at: move.at };
   }
 
   // A folder made offline, on the server already: its entry goes. Where its
