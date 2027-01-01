@@ -16,6 +16,7 @@ import { MEANING_MODEL_HASH } from '@wikistow/client/meaning-worker';
 import { File, type Directory } from 'expo-file-system';
 import { fromServer, ModelFiles } from './meaning-files';
 import type { MeaningHost } from './meaning-host';
+import { runAfter } from '../modules/wikistow-page';
 import { settleBeforeLeaving } from './unsaved';
 import type { PagesTools } from './screens/PagesTab';
 
@@ -203,12 +204,13 @@ export class PhoneMeaning {
     // while the keys still work, as far as there is time, as the web's is.
     const unsettle = settleBeforeLeaving({
       settle: async () => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        let stop = () => {};
         await Promise.race([
           indexer.flush(),
-          new Promise<void>((resolve) => (timer = setTimeout(resolve, LOCK_FLUSH_AT_MOST_MS))),
+          // In the background too, as the app is left (#1910).
+          new Promise<void>((resolve) => (stop = runAfter(resolve, LOCK_FLUSH_AT_MOST_MS))),
         ]);
-        clearTimeout(timer);
+        stop();
       },
       unsaved: () => false,
     });

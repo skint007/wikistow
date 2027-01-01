@@ -32,7 +32,13 @@ import { i18n, useT } from '../i18n';
 import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { vaultMessage } from '../vault/messages';
 import { tellKeysReplaced, whileKeptBy } from '../data/kept-store';
-import { keepAnchor, keepChangedWrapper, keepSentRotation, startSession } from '../vault/open';
+import {
+  keepAnchor,
+  keepChangedWrapper,
+  keepSentRotation,
+  keptWrapper,
+  startSession,
+} from '../vault/open';
 import { passphraseOutcome } from '../vault/passphrase-outcome';
 import { forgetKeptUnlock, PLAIN, useVault, vaultStore, zeroVault } from '../vault/store';
 import { workerVaultCrypto } from '../vault/worker-crypto';
@@ -564,7 +570,7 @@ async function sendAndFinish(
   try {
     // The old vault key opens nothing served now: a remembered unlock goes,
     // whoever is signed in, so nothing reopens the old vault on its own.
-    await forgetKeptUnlock();
+    await forgetKeptUnlock(accountId);
     // Asked afresh: another tab may have signed in as someone else meanwhile.
     const me = await api.call(accountRoutes.me).catch(() => null);
     // They may yet, between any two of these: each is kept only over what is
@@ -575,9 +581,10 @@ async function sendAndFinish(
       // The new vault as served, kept for unlocking offline if it is this
       // rotation's, at the version served. Without an answer, the next
       // online unlock keeps it.
+      const before = await keptWrapper();
       const served = await api.call(vaultRoutes.getVault).catch(() => null);
       if (served && sameKeyring(served.wrapper, prepared.request.wrapper)) {
-        await whileKeptBy(accountId, () => keepChangedWrapper(served));
+        await whileKeptBy(accountId, () => keepChangedWrapper({ ...served, before }));
       }
     }
     // An earlier passphrase change says nothing of the new vault (#1323).

@@ -170,28 +170,30 @@ export function commitFor(
   };
 }
 
-/** Seed only a confirmed write, using the exact payload and key material sealed in its commit. */
+/**
+ * Seed only a confirmed write, using the exact payload and key material
+ * sealed in its commit. Returns it, as opening it would.
+ */
 export function cacheWritten(
   ctx: ClientContext,
   commit: ReturnType<typeof commitFor>,
   payload: PagePayload,
   generation: number,
-): void {
+): OpenedRevision & { opened: { kind: 'current' } } {
   const { record } = commit.revision;
-  ctx.revisions.put(
-    {
-      record,
-      opened: { kind: 'current', payload },
-      region: commit.wrap
-        ? { kind: 'share', spaceId: record.spaceId, shareId: commit.wrap.shareId }
-        : OWNER_REGION,
-      keyVersion: commit.wrap?.keyVersion ?? null,
-      // The server's answer carries no time: this device's, as it confirmed.
-      createdAt: new Date().toISOString(),
-      timeFrom: 'device',
-    },
-    generation,
-  );
+  const written: ReturnType<typeof cacheWritten> = {
+    record,
+    opened: { kind: 'current', payload },
+    region: commit.wrap
+      ? { kind: 'share', spaceId: record.spaceId, shareId: commit.wrap.shareId }
+      : OWNER_REGION,
+    keyVersion: commit.wrap?.keyVersion ?? null,
+    // The server's answer carries no time: this device's, as it confirmed.
+    createdAt: new Date().toISOString(),
+    timeFrom: 'device',
+  };
+  ctx.revisions.put(written, generation);
+  return written;
 }
 
 /**
@@ -551,7 +553,7 @@ export async function fetchRevisions(
       [...wanted]
         .filter(
           ([revisionId]) =>
-            !fetched.has(revisionId) && !untimed.has(revisionId) && kept.hasVersion(revisionId),
+            !fetched.has(revisionId) && !untimed.has(revisionId) && kept.holds(revisionId),
         )
         .map(([revisionId, expected]) => kept.version({ spaceId, revisionId, ...expected })),
     );
@@ -1043,7 +1045,16 @@ export async function saveDraft(
           requestFailed?.(error);
           throw error;
         });
-      cacheWritten(ctx, commit, linked, generation);
+      const written = cacheWritten(ctx, commit, linked, generation);
+      // Kept on the device before the save counts as done, unless another
+      // head was named meanwhile, which may be on top of it (#1868).
+      if (
+        !result.replayed &&
+        ctx.revisions.generation === generation &&
+        ctx.draftOrder?.isNewest(page.pageId, result.revisionId)
+      ) {
+        await ctx.keptContent?.draftLanded(written, basedOn);
+      }
       return result;
     });
     return {

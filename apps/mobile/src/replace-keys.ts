@@ -28,15 +28,22 @@ export function definitelyRefused(error: unknown): error is ApiError {
   );
 }
 
-/** Whether a wrapper served holds the keyring a rotation sent (`request.wrapper`). */
-export const sameKeyring = (
-  served: { format: number },
-  sent: { keyring: { nonce: string; ciphertext: string } },
-): boolean => {
-  if (!('keyring' in served) || typeof served.keyring !== 'object' || served.keyring === null)
-    return false;
-  const keyring = served.keyring as { nonce?: unknown; ciphertext?: unknown };
-  return keyring.nonce === sent.keyring.nonce && keyring.ciphertext === sent.keyring.ciphertext;
+/** The sealed keyring a wrapper holds, or null for a format that says none. */
+function keyringOf(wrapper: object) {
+  if (!('keyring' in wrapper) || typeof wrapper.keyring !== 'object' || wrapper.keyring === null)
+    return null;
+  return wrapper.keyring as { nonce?: unknown; ciphertext?: unknown };
+}
+
+/** Whether two wrappers hold one keyring, as one served and the one a rotation sent (`request.wrapper`). */
+export const sameKeyring = (a: object, b: object): boolean => {
+  const [one, other] = [keyringOf(a), keyringOf(b)];
+  return (
+    one !== null &&
+    other !== null &&
+    one.nonce === other.nonce &&
+    one.ciphertext === other.ciphertext
+  );
 };
 
 /** How sending a held rotation ended. */
@@ -156,6 +163,8 @@ export class HeldRotation<Prepared> {
   #run: Promise<RotationOutcome> | null = null;
   /** Sent at least once: it may have landed, so it is never replaced. */
   #sent = false;
+  /** The send under way was given up as the app was left (`leave`). */
+  #left = false;
   /** How the last send ended, once it ended for good (landed, or dropped). */
   #ended: RotationOutcome | null = null;
 
@@ -176,10 +185,23 @@ export class HeldRotation<Prepared> {
     return this.#ended;
   }
 
+  /**
+   * The app was left and the vault is to lock, so the server is waited for
+   * no longer: the send under way doesn't ask it whether the keys landed,
+   * which it may not answer either (#1911). Nobody can tell then, and the
+   * phone knows the statement as its own once the server shows it.
+   */
+  leave(): void {
+    if (this.#run) this.#left = true;
+  }
+
   /** Send it, once at a time: a second call joins the send under way. */
   send(steps: RotationSteps): Promise<RotationOutcome> {
+    if (!this.#run) this.#left = false;
     this.#run ??= sendRotation({
       ...steps,
+      landed: () =>
+        this.#left ? Promise.reject(new Error('The app was left meanwhile')) : steps.landed(),
       send: () => {
         this.#sent = true;
         return steps.send();

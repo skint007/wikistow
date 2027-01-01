@@ -375,8 +375,12 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
     closeSession: client.closeSession,
     unlocks: client.unlocks,
     offline: {
-      openSession: (api, vault, { content, marks }) =>
-        client.openSession(api, vault, { kept: marks, content }),
+      openSession: (api, vault, { content, marks }, beforeSealing) =>
+        client.openSession(api, vault, {
+          kept: marks,
+          content,
+          ...(beforeSealing && { beforeSealing }),
+        }),
       openKeptSession: (api, vault, { content, marks }, vaultVersion) =>
         client.openKeptSession(api, vault, { kept: marks, content, vaultVersion }),
       keptUnlock: client.keptUnlock,
@@ -603,6 +607,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       maxPage: client.byteSize(pageRoutes.MAX_MARKDOWN_BYTES),
     },
     keptPageInfo: keptOperations.keptPageInfo,
+    keptPageNow: keptOperations.keptPageNow,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,
     folderIconOf: client.folderIconOf,

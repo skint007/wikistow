@@ -1,61 +1,58 @@
-# Tries main's Mac jobs again when GitHub had no Mac for them: it gives up on
-# a job after about 15 minutes, with nothing run (docs/testing.md#mac-jobs).
-# A job that ran and failed is left. Pull requests have no Mac jobs, and a
-# release's are tried again by hand.
+# Tries the Mac jobs of main and of releases again when GitHub had no Mac for
+# them: it gives up on a job after about 15 minutes, with nothing run. Every
+# second try asks for our own Mac, and goes back to GitHub's if ours takes
+# none (docs/testing.md#mac-jobs). A job that ran and failed on GitHub's is
+# left. Pull requests have no Mac jobs.
 name: Mac retry
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Release]
     types: [completed]
+  # By hand, to check our Mac (docs/testing.md#a-mac-of-your-own): the Mac app
+  # of main's newest passed run once more, there.
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   retry:
     # Cancelled too: that is how GitHub ends a job it had no Mac for, and it may
-    # end the run the same way when nothing failed.
+    # end the run the same way when nothing failed. The last try is LAST_TRY's.
     if: >-
+      github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.path == '.github/workflows/release.yml') &&
       contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
-      github.event.workflow_run.run_attempt < 6
+      github.event.workflow_run.run_attempt < 11
     runs-on: ubuntu-24.04
+    # It stays while our Mac runs up to two jobs, of 30 minutes at the most.
+    timeout-minutes: 90
     permissions:
       actions: write
       checks: read
       contents: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RUN: ${{ github.event.workflow_run.id }}
-      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-      SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
-      - run: |
-          failed=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
-              | "\(.id) \(.conclusion) \(.steps | length) \(.name)"')
-          [ -n "$failed" ] || { echo 'No job failed.'; exit 0; }
-          while read -r id conclusion steps name; do
-            case "$name" in
-              'macos-app (arm64)' | 'macos-app (x64)' | clip-host-mac) ;;
-              *) echo "$name failed."; exit 0 ;;
-            esac
-            said=$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '[.[].message] | join(" ")')
-            if [ "$conclusion $steps" != 'cancelled 0' ] || [[ "$said" != *'not acquired by Runner'* ]]; then
-              echo "$name ran, or was cancelled."
-              exit 0
-            fi
-          done <<<"$failed"
-          # Tried again by hand meanwhile: that try's own end is looked at next.
-          now=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"')
-          [ "$now" = "$ATTEMPT completed" ] || { echo 'It is being tried again already.'; exit 0; }
-          # Macs are scarce, and a newer commit's own run covers this one.
-          newest=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
-          [ "$newest" = "$SHA" ] || { echo "main has moved on from this commit."; exit 0; }
-          # If GitHub counts none of them as failed, one of them by itself: the
-          # end of that try brings this back for the next.
-          gh api -X POST "repos/$GH_REPO/actions/runs/$RUN/rerun-failed-jobs" ||
-            gh api -X POST "repos/$GH_REPO/actions/jobs/${failed%% *}/rerun"
-          echo "GitHub had no Mac: trying again."
+      # main's, whatever the run was of.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .node-version
+            package.json
+            scripts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            node scripts/mac-retry.ts --ours
+          else
+            node scripts/mac-retry.ts "$RUN" "$ATTEMPT"
+          fi

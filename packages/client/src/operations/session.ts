@@ -159,12 +159,19 @@ export class MemoryAgentPins implements AgentPins {
  * point (`unseenRestore`); the app tells the person itself. Without `kept`
  * each session starts with none. With `content`, the session reads and
  * keeps pages there (`keptContent`), and keeps the installation ID for
- * opening offline (`openKeptSession`).
+ * opening offline (`openKeptSession`). `beforeSealing` runs once the server
+ * has answered all it is asked, before what `content` keeps under an earlier
+ * key is sealed again: a device that still opened with that key offline
+ * stops there (#1924).
  */
 export async function openSession(
   api: ApiClient,
   vault: UnlockedVault,
-  { kept: file, content }: { kept?: KeptFile; content?: KeptStore } = {},
+  {
+    kept: file,
+    content,
+    beforeSealing,
+  }: { kept?: KeptFile; content?: KeptStore; beforeSealing?: () => Promise<void> } = {},
 ): Promise<ClientContext> {
   const { installationId, restore, now } = await api.call(systemRoutes.installation);
   // The vault's retired keys open what was sealed to them (section 4.6).
@@ -178,7 +185,14 @@ export async function openSession(
       ...(content && { store: content }),
     }));
   try {
-    return await sessionFrom(api, vault, { installationId, restore, now, kept, content });
+    return await sessionFrom(api, vault, {
+      installationId,
+      restore,
+      now,
+      kept,
+      content,
+      beforeSealing,
+    });
   } catch (error) {
     // A session that never started leaves no marks listening.
     kept?.close();
@@ -195,6 +209,7 @@ async function sessionFrom(
     now,
     kept,
     content,
+    beforeSealing,
   }: {
     installationId: InstallationId;
     restore: Parameters<typeof unseenRestore>[0];
@@ -202,6 +217,7 @@ async function sessionFrom(
     now: string | undefined;
     kept: KeptMarks | undefined;
     content: KeptStore | undefined;
+    beforeSealing: (() => Promise<void>) | undefined;
   },
 ): Promise<ClientContext> {
   const unseen = kept && unseenRestore(restore, kept.restoredAt);
@@ -213,6 +229,7 @@ async function sessionFrom(
   kept?.keepContacts(book);
   trust.load(book.payloads);
   const who = { identity: vault.identity, installationId };
+  await beforeSealing?.();
   // What this device kept under an earlier key is sealed again under this
   // one first (section 4.6). If that fails, the session keeps nothing there,
   // so it stays for the next one, and nothing goes ahead of the changes
@@ -228,6 +245,7 @@ async function sessionFrom(
       () => false,
     ));
   const keptContent = content && resealed ? await KeptContent.open(content, who) : undefined;
+  if (unseen) await keptContent?.forgetLanded();
   const heldChanges =
     content && !resealed
       ? new HeldChanges(
@@ -242,7 +260,8 @@ async function sessionFrom(
     await keptUnlock(content)
       .keepInstallationId(installationId)
       .catch(() => {});
-  const draftOrder = new DraftOrder();
+  // What this device kept as its last save goes once another head is named (#1868).
+  const draftOrder = new DraftOrder((...named) => keptContent?.headNamed(...named));
   return {
     api: draftOrder.following(api),
     draftOrder,
@@ -307,7 +326,8 @@ export async function openKeptSession(
     trust.goByOwn([vault.identity.public.id, ...agents]);
   }
   const keptContent = await KeptContent.open(content, { identity: vault.identity, installationId });
-  const draftOrder = new DraftOrder();
+  // What this device kept as its last save goes once another head is named (#1868).
+  const draftOrder = new DraftOrder((...named) => keptContent?.headNamed(...named));
   return {
     api: draftOrder.following(api),
     draftOrder,
@@ -337,32 +357,53 @@ export async function openKeptSession(
  * it kept. A restore not seen starts the marks over, as `openSession` does.
  * The wrapper served is kept for the next offline unlock, unless
  * `keepWrapper` is false: an app that asks the directory about the keys
- * first keeps it itself once it has (the phone, `apps/mobile`). A record
- * that fails its checks throws a `CryptoError`, and the session must stop.
- * Otherwise the session is confirmed and goes on as one opened online.
+ * first keeps it itself once it has (the phone, `apps/mobile`). Where someone
+ * else may sign in on the device while the server is asked, as in another tab,
+ * `whileKeptBy` runs the keeping only while the device's store is still that
+ * account's (#1846). A record that fails its checks throws a `CryptoError`,
+ * and the session must stop. Otherwise the session is confirmed and goes on
+ * as one opened online.
  */
 export async function confirmSession(
   ctx: ClientContext,
-  { keepWrapper: keep = true }: { keepWrapper?: boolean } = {},
+  {
+    keepWrapper: keep = true,
+    whileKeptBy = (_accountId, work) => work(),
+  }: {
+    keepWrapper?: boolean;
+    whileKeptBy?: (accountId: string, work: () => Promise<void>) => Promise<void>;
+  } = {},
 ): Promise<'confirmed' | 'other-installation' | 'passphrase-changed' | 'update-app'> {
   const unconfirmed = ctx.unconfirmed;
   if (!unconfirmed) return 'confirmed';
   const { installationId, restore } = await ctx.api.call(systemRoutes.installation);
   if (installationId !== ctx.installationId) return 'other-installation';
+  const store = keep ? ctx.keptContent?.store : undefined;
+  // What is kept as the server is asked, so a slow answer never goes over a
+  // wrapper kept since, as after a passphrase change in another tab (#1886).
+  const keptBefore = store && (await keptUnlock(store).vaultBefore());
   const served = await ctx.api.call(vaultRoutes.getVault);
   if (!unlocks(served.wrapper)) return 'update-app';
-  const store = keep ? ctx.keptContent?.store : undefined;
   // A passphrase changed elsewhere keeps the keyring as it was: its new
   // wrapper is kept for unlocking offline. A new keyring, as after keys
   // were replaced elsewhere, isn't kept yet: the person may say they didn't,
   // and the device keeps what it had (section 4.6).
-  const kept = store && (await keptUnlock(store).vault());
-  if (store && (!kept || sameKeyring(kept.wrapper, served.wrapper))) {
-    await keepWrapper(store, served);
+  // Failing only means an older one stays (`keepWrapper`).
+  const { accountId } = served.wrapper;
+  if (store && typeof accountId === 'string') {
+    await whileKeptBy(accountId, async () => {
+      const kept = await keptUnlock(store).vault();
+      if (!kept || sameKeyring(kept.wrapper, served.wrapper)) {
+        await keepWrapper(store, { ...served, before: keptBefore });
+      }
+    }).catch(() => {});
   }
   if (served.version !== unconfirmed.vaultVersion) return 'passphrase-changed';
   const unseen = ctx.kept && unseenRestore(restore, ctx.kept.restoredAt);
-  if (unseen) ctx.kept?.startOver(unseen.restoredAt);
+  if (unseen) {
+    ctx.kept?.startOver(unseen.restoredAt);
+    await ctx.keptContent?.forgetLanded();
+  }
   const owner = { api: ctx.api, installationId, identity: ctx.identity };
   const before = ctx.contacts.book.mark;
   const book = await readContacts(owner, unseen ? null : before);

@@ -288,6 +288,8 @@ function fakeWriter({
   const calls: { call: string; input: unknown }[] = [];
   /** The version each save was told the clip's change was made at (`seen`). */
   const seen: (number | null)[] = [];
+  /** The drafts it was told a save goes on top of, as read just now. */
+  const onTop: RevisionId[] = [];
   const revisionId = newId(RevisionId);
   let n = 0;
   const writer = {
@@ -340,6 +342,7 @@ function fakeWriter({
             sending: waiting.kind === 'sending' ? { revisionId: waiting.head } : null,
           },
         seen: () => (waiting?.head ? 1 : null),
+        onTopOf: (head: RevisionId) => void onTop.push(head),
         save: async (input: DraftSave) => {
           calls.push({ call: 'save', input });
           seen.push(opened.seen);
@@ -353,7 +356,7 @@ function fakeWriter({
       };
     },
   } as unknown as PageWriter;
-  return { writer, calls, revisionId, seen };
+  return { writer, calls, revisionId, seen, onTop };
 }
 
 // A space's tree as the queue shows it (`withQueued`): folders by ID, each at the top, and pages in them.
@@ -564,7 +567,7 @@ describe('saving a clip', () => {
     const twins = [newId(PageId), newId(PageId)] as const;
     const table = { format: 1, links: [{ key: linkKey({ target: 'Twin' }), pageId: twins[1] }] };
     // Made here, then sent under its first draft with the page another window picked for its link.
-    const { writer, calls, revisionId } = fakeWriter({ version: 5 });
+    const { writer, calls, revisionId, onTop } = fakeWriter({ version: 5 });
     const saved = await saveClip(
       clip({ html: '<p>See [[Twin]]<img src="https://cdn.test/a.png"></p>' }),
       deps({
@@ -580,6 +583,8 @@ describe('saving a clip', () => {
     const save = calls.at(-1)!.input as DraftSave;
     expect(save.payload.markdown).toContain('![](attachment:att1)');
     expect(save.payload.extensions).toEqual({ [LINKS_NAMESPACE]: table });
+    // On the draft just read, which holds a later version than the clip's: never refused for that (#1817).
+    expect(onTop).toEqual([revisionId]);
     // With the region it was checked for, so a save that waits here and goes after a move drops what it can't check.
     expect(save.tableRegion).toEqual(OWNER_REGION);
     // As the save works the table out, the pick stands, where the text alone names neither Twin.
@@ -1536,7 +1541,7 @@ describe('saving a screenshot', () => {
         'clipped: 2026-11-13',
         'clipped: 2026-11-13\nmine: yes',
       );
-      const { writer, calls } = fakeWriter();
+      const { writer, calls, onTop } = fakeWriter();
       const saved = await saveClip(
         partly(),
         deps({
@@ -1552,6 +1557,8 @@ describe('saving a screenshot', () => {
       expect(calls.map((c) => c.call)).toEqual(['attach', 'save']);
       const save = calls[1]!.input as DraftSave;
       expect(save.basedOn).toBe(head);
+      // Though it saw only an earlier version of the change the page was made with (#1817).
+      expect(onTop).toEqual([head]);
       expect(save.payload.extensions).toEqual(cover);
       expect(save.payload.markdown).toContain('mine: yes');
       expect(save.payload.markdown).toContain('![Screenshot](attachment:att1)');

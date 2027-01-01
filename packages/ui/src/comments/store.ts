@@ -96,6 +96,7 @@ vaultStore.subscribe(() => {
 vaultStore.guardLock(
   async () => true,
   () => unsent.size > 0,
+  { silent: true },
 );
 
 // The chat and the panel share the page's side column: opening one closes the other.

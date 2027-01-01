@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "Mappe"
   },
+  "savesTo": {
+    "message": "Lagres hos $NAME$ på $SERVER$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "Finn en mappe"
   },

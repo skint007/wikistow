@@ -169,6 +169,64 @@ describe('the connection', () => {
   });
 });
 
+// Android runs no timer in the background, so a lock on leaving ends them itself (#1910).
+describe('giving up the server as the app is left', () => {
+  const held = () => {
+    const connection = new Connection();
+    const sent: AbortSignal[] = [];
+    const never: typeof fetch = (_url, init) => {
+      sent.push(init!.signal!);
+      return new Promise(() => {});
+    };
+    const send = answerWithin(connection.watch(never), 30_000, undefined, connection);
+    const ended: string[] = [];
+    const ask = (name: string) =>
+      void send(`https://w/${name}`).catch((error: Error) => ended.push(`${name} ${error.name}`));
+    return { connection, sent, ended, ask };
+  };
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  it('ends each request that waits as its deadline would, and is offline', async () => {
+    const { connection, sent, ended, ask } = held();
+    ask('save');
+    ask('read');
+    connection.giveUp();
+    await turn();
+    expect(ended).toEqual(['save TimeoutError', 'read TimeoutError']);
+    expect(sent.every((signal) => signal.aborted)).toBe(true);
+    expect(connection.get().online).toBe(false);
+  });
+
+  it('is offline though nothing waits now, so what is saved next asks no server', () => {
+    const { connection } = held();
+    connection.giveUp();
+    expect(connection.get().online).toBe(false);
+  });
+
+  it('leaves alone an answer read to its end, and one between two parts', async () => {
+    const connection = new Connection();
+    let more!: (text: string | null) => void;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        more = (text) =>
+          text === null ? controller.close() : controller.enqueue(new TextEncoder().encode(text));
+      },
+    });
+    const send = answerWithin(async () => new Response(body), 30_000, undefined, connection);
+    const reader = (await send('https://w/feed')).body!.getReader();
+    more('a');
+    await reader.read();
+    // Nothing asked for: it waits for nothing.
+    connection.giveUp();
+    more('b');
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('b');
+    more(null);
+    expect((await reader.read()).done).toBe(true);
+    connection.giveUp();
+    expect((await reader.read()).done).toBe(true);
+  });
+});
+
 describe('requests that fail while the server answers others (#1688)', () => {
   const STATEMENTS = '/api/spaces/garden/owner-statements';
 

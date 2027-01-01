@@ -17,7 +17,7 @@ import { useT } from '../i18n';
 import { PassphraseFields, readPassphrase } from '../routes/_app/vault/setup';
 import { IDLE_DELAYS, idleLockDelay, useIdleLockDelay } from '../vault/idle-lock';
 import { vaultMessage } from '../vault/messages';
-import { keepChangedWrapper, rememberOpenVault } from '../vault/open';
+import { keepChangedWrapper, keptWrapper, rememberOpenVault } from '../vault/open';
 import {
   onceUsed,
   passphraseOutcome,
@@ -68,13 +68,15 @@ export function RememberUnlock() {
   const { t } = useT('settings');
   const settingText = useSettingsText().setting;
   const vault = useVault();
-  const remembered = useRememberedInBrowser();
+  const accountId = useQuery(meQuery).data?.account.id;
+  const remembered = useRememberedInBrowser(accountId);
   const [error, setError] = useState<string | null>(null);
   async function change(on: boolean) {
     setError(null);
     try {
-      if (!on) await forgetInBrowser();
-      else if (vault.status === 'unlocked') await rememberOpenVault(vault.vault);
+      if (on) {
+        if (vault.status === 'unlocked') await rememberOpenVault(vault.vault);
+      } else if (accountId !== undefined) await forgetInBrowser(accountId);
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -138,11 +140,11 @@ function PassphraseForm() {
   const { t } = useT('settings');
   const vault = useVault();
   const withReauth = useReauth();
-  const remembered = useRememberedInBrowser();
+  const { data: me } = useQuery(meQuery);
+  const remembered = useRememberedInBrowser(me?.account.id);
   const [outcome, setOutcome] = useKeptInSettings<Outcome | null>('change-passphrase', null);
   const [busy, setBusy] = useState(sending !== null);
   const formRef = useRef<HTMLFormElement>(null);
-  const { data: me } = useQuery(meQuery);
   // Said here while no answer of this visit's is, as after Settings was left mid-send.
   const left = usePassphraseOutcome(me?.account.id);
   const leftText =
@@ -182,6 +184,7 @@ function PassphraseForm() {
             crypto: workerVaultCrypto,
             vault: unlocked,
             passphrase: passphrase.value,
+            keptNow: keptWrapper,
           }),
         written,
       ),
@@ -195,7 +198,7 @@ function PassphraseForm() {
       const forgot =
         !desktop &&
         remembered &&
-        (await forgetInBrowser().then(
+        (await forgetInBrowser(accountId).then(
           () => true,
           () => false,
         ));
@@ -216,7 +219,7 @@ function PassphraseForm() {
     // Its copy names the old version, so it would no longer open anyway.
     const forgot =
       remembered &&
-      (await forgetInBrowser().then(
+      (await forgetInBrowser(accountId).then(
         () => true,
         () => false,
       ));

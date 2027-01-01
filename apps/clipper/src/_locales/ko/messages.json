@@ -71,6 +71,17 @@
   "folderLegend": {
     "message": "폴더"
   },
+  "savesTo": {
+    "message": "$SERVER$의 $NAME$ 계정에 저장",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "server": {
+        "content": "$2"
+      }
+    }
+  },
   "folderSearch": {
     "message": "폴더 찾기"
   },

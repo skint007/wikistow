@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { safeRedirect } from '@/lib/redirect';
+import { OtherAccounts } from '../../../account/accounts-here';
 import { meQuery } from '../../../api';
 import { useWaitingClips } from '../../../clip/clip-receiver';
 import { desktop } from '../../../desktop';
@@ -141,7 +142,9 @@ function Unlock() {
         else await desktop.forgetVault();
       } else {
         // The vault is open by now: failing to remember it isn't failing to unlock.
-        await (remember ? rememberOpenVault(vault) : forgetInBrowser()).catch(() => {});
+        await (remember ? rememberOpenVault(vault) : forgetInBrowser(vault.accountId)).catch(
+          () => {},
+        );
       }
       await navigate({ to: safeRedirect(redirect) });
     } catch (caught) {
@@ -217,6 +220,7 @@ function Unlock() {
           {t('vaultUnlock.useRecoveryKey')}
         </Link>
       </form>
+      <OtherAccounts />
     </AuthCard>
   );
 }

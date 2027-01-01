@@ -110,7 +110,8 @@ function viewOf(at: Found | null): View {
   if (!speaks(status)) {
     return { app: 'version', update: status.protocols!.max < PROTOCOL ? 'app' : 'extension' };
   }
-  return { app: status.app, offline: status.offline ?? false, host: at.host };
+  const { app, offline = false, account = null } = status;
+  return { app, offline, host: at.host, account };
 }
 
 /**

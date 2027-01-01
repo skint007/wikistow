@@ -237,6 +237,61 @@ describe('a session opened offline', () => {
     expect((await keptUnlock(changed.content).vault())?.version).toBe(2);
   });
 
+  it('keeps the wrapper of a passphrase change made here while the server’s answer was slow (#1886)', async () => {
+    const { alice, opened, content } = await keptDevice();
+    await keepWrapper(content, await alice.api.call(vaultRoutes.getVault));
+    const slow: ClientContext = {
+      ...opened,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await alice.browser.fetch(url, init);
+          if (new URL(url, 'http://app').pathname !== vaultRoutes.getVault.path) return answer;
+          // Answered as it was before the change another tab makes and keeps.
+          const before = Response.json(await answer.json());
+          const changed = await changeVaultPassphrase({
+            api: alice.api,
+            crypto: inlineVaultCrypto,
+            vault: alice.vault,
+            passphrase: 'a passphrase from another tab',
+            kdf: FAST_KDF,
+          });
+          await keepWrapper(content, changed);
+          return before;
+        },
+      }),
+    };
+    expect(await confirmSession(slow)).toBe('confirmed');
+    expect((await keptUnlock(content).vault())?.version).toBe(2);
+  });
+
+  it('keeps the wrapper of a server restored from a backup, for the passphrase it has now (#1886)', async () => {
+    const { alice, opened, content } = await keptDevice();
+    const backup = await alice.api.call(vaultRoutes.getVault);
+    await keepWrapper(
+      content,
+      await changeVaultPassphrase({
+        api: alice.api,
+        crypto: inlineVaultCrypto,
+        vault: alice.vault,
+        passphrase: 'a passphrase from after the backup',
+        kdf: FAST_KDF,
+      }),
+    );
+    const restored: ClientContext = {
+      ...opened,
+      unconfirmed: { vaultVersion: 2 },
+      api: createApiClient({
+        fetch: (url, init) =>
+          new URL(url, 'http://app').pathname === vaultRoutes.getVault.path
+            ? Promise.resolve(Response.json(backup))
+            : alice.browser.fetch(url, init),
+      }),
+    };
+    expect(await confirmSession(restored)).toBe('passphrase-changed');
+    const kept = await keptUnlock(content).vault();
+    expect(kept).toMatchObject({ version: 1, wrapper: backup.wrapper });
+  });
+
   it('leaves the wrapper to the app when it keeps it itself, once the directory answered', async () => {
     const changed = await keptDevice();
     await keepWrapper(changed.content, await changed.alice.api.call(vaultRoutes.getVault));

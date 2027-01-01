@@ -44,6 +44,7 @@ import {
   servedVault,
   zeroVault,
   type KeptForUnlock,
+  type KeysNews,
   type KeyStores,
   type Marker,
   type RememberedResult,
@@ -59,8 +60,10 @@ import {
   NO_AUTO_LOCK,
   type OpenKeyChanges,
   passphraseFailure,
+  movedNotice,
   readAutoLock,
   sendPassphraseChange,
+  UnansweredChange,
   verifyPassword,
   writeAutoLock,
   type AutoLockChoice,
@@ -78,9 +81,10 @@ import {
 } from './VaultForms';
 import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
-import { askToDrop } from './ask-to-drop';
-import { keepEditsBeforeLock, settleEdits, type Wanted } from '../unsaved';
+import { useAskToDrop } from './ask-to-drop';
+import { keepEditsBeforeLock, lockUnlessStayed, settleEdits, type Wanted } from '../unsaved';
 import { picks, type PickAccount } from '../held-picks';
+import { awayTimer } from '../../modules/wikistow-page';
 import { Hint, Notice as NoticeLine, SwitchRow } from './settings-parts';
 import { noteActivity, onActivity } from '../activity';
 import { finishLanded, HeldRotation, sameKeyring, type RotationOutcome } from '../replace-keys';
@@ -441,6 +445,7 @@ export function VaultPanel({
   const unlocked = useRef<Unlocked | null>(null);
   const library = useRef<VaultLibrary | null>(null);
   const gone = useRef(false);
+  const askToDrop = useAskToDrop();
   // Whose vault a pick is made in (#1378): this panel's account, on its server.
   const pickAccount = useRef<PickAccount>({ server: session.server, accountId });
   pickAccount.current = { server: session.server, accountId };
@@ -465,7 +470,10 @@ export function VaultPanel({
   const forgottenOn = useRef<Unlocked | null>(null);
   // The vault locked with nobody able to tell which passphrase opens it
   // (#1323): the locked screen says so past a wrong try, until one opens it.
-  const cantTell = useRef(false);
+  const unanswered = useRef(new UnansweredChange());
+
+  // Whether a picker that is another app's screen locks the vault (#1891).
+  useEffect(() => picks.lockOnLeaving(lockChoice.background), [lockChoice.background]);
 
   // Whether the app is in front, for a pick that lands while it isn't (#1378).
   useEffect(() => {
@@ -509,7 +517,7 @@ export function VaultPanel({
     openChangesNow.current?.use(changes.current as KeyChanges<unknown>);
     // Opened with the face or finger, or offline by the wrapper the phone kept:
     // which passphrase the server takes is still not known.
-    if (cantTell.current) changes.current.keep('unknown', 'later');
+    if (unanswered.current.unknown) changes.current.keep('unknown', 'later');
     // The locks watch from here, before what follows the unlock (a key
     // remembered, which may wait for a finger): a departure meanwhile counts.
     setKeysOpen(opened);
@@ -628,9 +636,11 @@ export function VaultPanel({
             ? { notice: warning }
             : served.keptAt
               ? { notice: 'offline' as const }
-              : notice
-                ? { notice }
-                : {}),
+              : news === 'replacedHere'
+                ? { notice: 'lockedReplaced' as const }
+                : notice
+                  ? { notice }
+                  : {}),
         });
       else if (served.problem === 'unreachable' || served.problem === 'failed')
         setState({ kind: 'stopped', problem: served.problem });
@@ -693,7 +703,7 @@ export function VaultPanel({
         );
       return;
     }
-    if (!result.unlocked.ctx.unconfirmed) cantTell.current = false;
+    if (!result.unlocked.ctx.unconfirmed) unanswered.current.settled();
     if (!took(mine, result.unlocked, lib)) return;
     let keptKey = false;
     let notice: Notice | undefined;
@@ -783,13 +793,17 @@ export function VaultPanel({
       forgetting = false,
       first,
     }: {
-      notice?: Notice;
+      /** What the locked screen says: worked out from what `first` found, where that decides it. */
+      notice?: Notice | ((news: KeysNews) => Notice);
       forgetting?: boolean;
       /** Done before the passphrase is asked for, while the panel says it is checking. */
-      first?: () => Promise<unknown>;
+      first?: () => Promise<KeysNews>;
     } = {}) => {
       const mine = ++step.current;
-      lockedWith.current = notice && KEY_CHANGE_NOTICES.has(notice) ? notice : null;
+      const noted = (now: Notice | undefined) => {
+        lockedWith.current = now && KEY_CHANGE_NOTICES.has(now) ? now : null;
+      };
+      noted(typeof notice === 'function' ? undefined : notice);
       dropKeys();
       setPassphrase('');
       // The open app goes at once, while the phone is asked what it can check.
@@ -797,7 +811,7 @@ export function VaultPanel({
       // Counted before the wait: a key kept or forgotten meanwhile, as by a
       // later sign-in, isn't this panel's to forget.
       const since = keyChanges(tools.stores);
-      const news = await first?.().catch(() => null);
+      const news = (await first?.().catch(() => null)) ?? null;
       // Keys replaced elsewhere keep the remembered key, as the web does,
       // until the person says whether it was them; keys put in their place
       // keep it too.
@@ -811,7 +825,13 @@ export function VaultPanel({
       if (gone.current || mine !== step.current) return;
       setCheck(found);
       if (news === 'replaced') return setState({ kind: 'replaced', remembered: marker });
-      const said = news === 'substituted' ? 'keysRollback' : notice;
+      const said =
+        typeof notice === 'function'
+          ? notice(news)
+          : news === 'substituted'
+            ? 'keysRollback'
+            : notice;
+      if (typeof notice === 'function') noted(said);
       setState({ kind: 'locked', remembered: marker, busy: false, ...(said && { notice: said }) });
     },
     [tools, session, accountId, dropKeys],
@@ -856,13 +876,14 @@ export function VaultPanel({
           // open after a rotation elsewhere (`checkKept`).
           await keepEditsBeforeLock(current);
           if (!current()) return;
-          await lockNow({
-            forgetting: true,
-            notice: outcome === 'passphrase-changed' ? 'changedElsewhere' : 'otherInstallation',
-            ...(outcome === 'passphrase-changed' && {
+          if (outcome === 'passphrase-changed') {
+            const ours = unanswered.current.moved();
+            await lockNow({
+              forgetting: true,
+              notice: (news) => movedNotice(news, ours),
               first: () => checkKept(session, { send, library: vaultLib, ...keeping() }),
-            }),
-          });
+            });
+          } else await lockNow({ forgetting: true, notice: 'otherInstallation' });
         }
       })
       .catch((error: unknown) => {
@@ -1165,7 +1186,7 @@ export function VaultPanel({
       // Said on the open card, as the settings' change says it: with the
       // remembered key forgotten, that this phone no longer unlocks with it.
       setState({ kind: 'open', remembered: false, busy: false, said: outcome });
-      cantTell.current = false;
+      unanswered.current.settled();
       changes.current?.keep(outcome, 'seen');
       return null;
     }
@@ -1373,7 +1394,7 @@ export function VaultPanel({
               : came === 'replaceUnknown'
                 ? 'lockedReplaceUnknown'
                 : undefined;
-      cantTell.current = notice === 'lockedUnknown';
+      unanswered.current.locked(notice === 'lockedUnknown');
       await lockNow(notice ? { notice } : {});
       return true;
     },
@@ -1531,7 +1552,7 @@ export function VaultPanel({
                   if (gone.current) return;
                   await lockNow({
                     notice: held.password ? 'replacedPassword' : 'lockedReplaced',
-                    first: after,
+                    first: () => after().then(() => null),
                   });
                 },
                 keepRotated: async () => {
@@ -1560,7 +1581,7 @@ export function VaultPanel({
                 : 'nothing';
           if (came !== 'nothing') {
             owner.forget();
-            cantTell.current = false;
+            unanswered.current.settled();
           }
           return came;
         });
@@ -1640,6 +1661,19 @@ export function VaultPanel({
         if (setupHeld.current || openingKey.current) endSetup();
         return true;
       },
+      away: awayTimer
+        ? {
+            timer: awayTimer,
+            giveUp: () => {
+              // A new passphrase, or replaced keys, sent already are given up
+              // with the rest (#1911): they may have landed, which the lock
+              // says, and the new passphrase or the one before opens the vault
+              // either way, on this phone offline too (#1924).
+              heldRotation.current?.leave();
+              connection.giveUp();
+            },
+          }
+        : undefined,
     });
     auto.choose(lockChoice);
     autoLock.current = auto;
@@ -1654,7 +1688,7 @@ export function VaultPanel({
       listening.remove();
       if (autoLock.current === auto) autoLock.current = null;
     };
-  }, [keysHeld, lockChoice, lockWhenQuiet, endSetup]);
+  }, [keysHeld, lockChoice, lockWhenQuiet, endSetup, connection]);
 
   const checkName = check ? words.biometrics[check] : '';
   const noticeText = (notice: Notice, keptAt?: string): string => {
@@ -1675,9 +1709,12 @@ export function VaultPanel({
     if (notice === 'setUp' || notice === 'setUpElsewhere') return words.vaultSetup[notice];
     return words.unlock[notice];
   };
-  /** Lock by hand, saying the same whether **Lock vault** or another account asked for it. */
+  /** Lock by hand, saying the same whether **Lock vault** or another account asked for it. False if the person stays. */
   const lockAsked = () =>
-    lockWhenQuiet((wanted) => settleEdits(wanted, () => askToDrop(words, words.edit.lockUnsaved)));
+    lockUnlessStayed(
+      (ask) => lockWhenQuiet((wanted) => settleEdits(wanted, ask)),
+      () => askToDrop(words, words.edit.lockUnsaved),
+    );
   useImperativeHandle(locks, () => ({
     open: () => unlocked.current !== null,
     now: async () => {
@@ -1981,7 +2018,7 @@ export function VaultPanel({
           {words.picks.kept}
         </Text>
       )}
-      {cantTell.current && state.notice !== 'lockedUnknown' && (
+      {unanswered.current.unknown && state.notice !== 'lockedUnknown' && (
         <Problem>{words.vaultKeys.lockedUnknown}</Problem>
       )}
       {state.notice && <Problem>{noticeText(state.notice, state.keptAt)}</Problem>}

@@ -220,6 +220,7 @@ export type LiveTransport = {
     covers: number;
     revisionId: RevisionId;
   }): Promise<{ position: number | null }>;
+  /** Say that `joinId` left, again while no answer comes, until the server would list it as gone anyway. */
   leave(joinId: JoinId): Promise<void>;
   end(): Promise<void>;
   /** The stream's lines, opened at `after` as `joinId`, until it ends or `signal` aborts. */
@@ -228,6 +229,9 @@ export type LiveTransport = {
     signal: AbortSignal,
   ): AsyncGenerator<liveRoutes.StreamLine>;
 };
+
+// How long one request to leave is given before it is sent again.
+const LEAVE_ANSWER_MS = 5_000;
 
 /** The routes of one session, for `ctx`'s person. */
 export function liveTransport(
@@ -240,17 +244,40 @@ export function liveTransport(
     send: (body, options) => ctx.api.call(liveRoutes.sendMessages, { params, body }, options),
     snapshot: (body) => ctx.api.call(liveRoutes.postSnapshot, { params, body }),
     async leave(joinId) {
-      // As the page closes, too: `keepalive` lets it outlive the page.
-      await send(`${baseUrl}/api/live/${encodeURIComponent(sessionId)}/leave`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ joinId }),
-        keepalive: true,
-      }).then(
-        (response) => void response.body?.cancel().catch(() => {}),
-        () => {},
-      );
+      // Whether the server answered, whatever it said: a refusal stays one.
+      const said = async () => {
+        // One that hangs is given up, so the next goes out: asking twice changes nothing.
+        const hung = new AbortController();
+        const timer = setTimeout(() => hung.abort(), LEAVE_ANSWER_MS);
+        try {
+          // As the page closes, too: `keepalive` lets it outlive the page.
+          const response = await send(
+            `${baseUrl}/api/live/${encodeURIComponent(sessionId)}/leave`,
+            {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ joinId }),
+              keepalive: true,
+              signal: hung.signal,
+            },
+          );
+          void response.body?.cancel().catch(() => {});
+          return response.status < 500 && response.status !== 429;
+        } catch {
+          return false;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      // Unanswered, as when it left offline, the server would list the join,
+      // and leave saving to it, for up to 30 s more (#1934). Asked again until
+      // then: it names this one join, never one made since, and needs no key.
+      const gone = Date.now() + liveRoutes.JOIN_GRACE_MS;
+      for (let pause = 500; !(await said()); pause = Math.min(pause * 2, 2_000)) {
+        if (Date.now() + pause >= gone) return;
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
     },
     async end() {
       await ctx.api.call(liveRoutes.end, { params });

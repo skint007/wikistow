@@ -31,5 +31,8 @@
     "tooManySearches": "搜索次数太多。请等一分钟后重试。",
     "noAnswer": "WikiStow 没有响应。",
     "notClippedHere": "只能显示 WikiStow 打开后剪藏的页面。"
+  },
+  "accounts": {
+    "unread": "这台电脑暂时无法读取其中一个账号，因此未能登录。没有删除任何内容。请重启 WikiStow 后再试。"
   }
 }

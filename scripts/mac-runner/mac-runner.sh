@@ -7,16 +7,17 @@
 #   mac-runner.sh prepare    make the VM each job's is cloned from, or make it again
 #   mac-runner.sh install    wait for jobs and run them, one at a time, from login on
 #   mac-runner.sh uninstall  stop that, and delete its VMs
+#   mac-runner.sh waiting    name the run it would take a job of now, and start nothing
 #
 # It needs Apple silicon, `tart` and `gh` (signed in as an owner of the
 # repository), and a copy of `softnet` that root owns in $SOFTNET_DIR.
 #
 # The repository is public, and a pull request may change the workflow, so
-# what decides which jobs run here is here: only a pull request's CI run from
-# a branch of the repository itself. GitHub matches a runner to a job by its
-# label alone, which any workflow can ask for, so the VM asks once more which
-# run its job is of, before any of the job runs, and halts at any but the one
-# checked here (`job-started.sh`, below).
+# what decides which jobs run here is here: only CI on a push to main, and a
+# release of a `v*` tag, both of a commit on main (`approved`, below). GitHub
+# matches a runner to a job by its label alone, which any workflow can ask for,
+# so the VM asks once more which run its job is of, before any of the job runs,
+# and halts at any but the one checked here (`job-started.sh`, below).
 set -uo pipefail
 
 REPO=${MAC_RUNNER_REPO:-skint007/wikistow}
@@ -147,18 +148,47 @@ settle() {
   has local "$GOLDEN"
 }
 
-# The first run with a job waiting for this Mac: its ID, or nothing.
+# Whether the run `$1` may run here: CI on a push to main, or a release of a
+# `v*` tag, of this repository and of a commit on main, so its workflow is
+# main's own. The jobs of a workflow it calls have its ID too. Anything
+# unclear, or no answer, is a no.
+approved() {
+  local run facts sha tag main
+  run=$(api "repos/$REPO/actions/runs/$1") || return 1
+  # The commit, and a release's tag.
+  facts=$(jq -er --arg repo "$REPO" --arg id "$1" '
+    select((.id | tostring) == $id and .event == "push"
+      and .repository.full_name == $repo and .head_repository.full_name == $repo
+      and (.head_sha | test("\\A[0-9a-f]{40}\\z")))
+    | if .path == ".github/workflows/ci.yml" and .head_branch == "main" then .head_sha
+      elif .path == ".github/workflows/release.yml"
+        and (.head_branch | test("\\Av[0-9][0-9A-Za-z.-]*\\z")) then "\(.head_sha) \(.head_branch)"
+      else empty end' <<<"$run") || return 1
+  read -r sha tag <<<"$facts"
+  if [ -n "$tag" ]; then
+    [ "$(api "repos/$REPO/commits/refs/tags/$tag" --jq .sha)" = "$sha" ] || return 1
+  fi
+  main=$(api "repos/$REPO/git/ref/heads/main" --jq .object.sha) || return 1
+  [[ $main =~ ^[0-9a-f]{40}$ ]] || return 1
+  # From the commit, main is only ahead: nothing of the commit's is missing there.
+  case $(api "repos/$REPO/compare/$sha...$main?per_page=1" --jq .status) in
+    ahead | identical) ;;
+    *) return 1 ;;
+  esac
+}
+
+# The first run with a job waiting for this Mac that may run here: its ID, or
+# nothing. A first try never asks for this Mac.
 waiting() {
   local status run
   for status in queued in_progress; do
-    api "repos/$REPO/actions/runs?event=pull_request&status=$status&per_page=50" |
-      jq -r --arg repo "$REPO" '.workflow_runs[]
-        | select(.head_repository.full_name == $repo and .path == ".github/workflows/ci.yml"
-            and .run_attempt > 1) | .id'
+    api "repos/$REPO/actions/runs?event=push&status=$status&per_page=50" |
+      jq -r '.workflow_runs[] | select(.run_attempt > 1) | .id'
   done | while read -r run; do
     api "repos/$REPO/actions/runs/$run/jobs?per_page=100" |
       jq -e --arg label "$LABEL-$run" \
         'any(.jobs[]; .status == "queued" and (.labels | index($label)))' >/dev/null &&
+      approved "$run" &&
       echo "$run" && break
   done
 }
@@ -322,6 +352,7 @@ case "${1:-}" in
   serve) serve ;; # launchd's
   install) install_agent ;;
   uninstall) uninstall ;;
+  waiting) waiting ;;
   settle | take) "$1" ;; # for itself, by `alone`
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  *) sed -n '2,12p' "$0"; exit 2 ;;
 esac

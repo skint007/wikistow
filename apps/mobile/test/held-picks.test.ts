@@ -234,6 +234,41 @@ describe('picks across a lock', () => {
     expect(keeper.waiting()).toBeNull();
   });
 
+  it('wait for the next unlock when the vault locks before the screen opened again took them', async () => {
+    const keeper = new PickKeeper();
+    keeper.opened(me);
+    const files = picker();
+    const place: PickPlace = { kind: 'files', spaceId: 's' as SpaceId, pageId: 'p' as PageId };
+    const picked = keeper.pick(place, files.open, files.release);
+    keeper.closed();
+    files.answer('note');
+    expect(await picked).toBeNull();
+    keeper.opened(me);
+    const { id } = keeper.waiting()!;
+    // Locked again: the screen goes with the vault, after its keys.
+    keeper.closed();
+    expect(keeper.drop(id)).toBeNull();
+    expect(files.released).toEqual([]);
+    expect(keeper.keptFor(me)).toBe(true);
+    keeper.opened(me);
+    expect(keeper.waiting()).toEqual({ id, place });
+    // The person leaves its screen, the vault open: gone, and said for what.
+    expect(keeper.drop(id)).toEqual(place);
+    expect(files.released).toEqual(['note']);
+    expect(keeper.drop(id)).toBeNull();
+  });
+
+  it('say whether leaving locks, so the editor’s page leaves its picker to the app', () => {
+    const keeper = new PickKeeper();
+    let heard = 0;
+    keeper.subscribe(() => (heard += 1));
+    expect(keeper.locksOnLeaving).toBe(false);
+    keeper.lockOnLeaving(true);
+    keeper.lockOnLeaving(true);
+    expect(keeper.locksOnLeaving).toBe(true);
+    expect(heard).toBe(1);
+  });
+
   it('tell who listens as one is kept and taken', async () => {
     const keeper = new PickKeeper();
     let told = 0;

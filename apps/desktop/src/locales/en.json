@@ -31,5 +31,8 @@
     "tooManySearches": "Too many searches. Wait a minute and try again.",
     "noAnswer": "WikiStow didn’t answer.",
     "notClippedHere": "Only a page clipped since WikiStow opened can be shown."
+  },
+  "accounts": {
+    "unread": "This computer can’t read one of its accounts right now, so you weren’t signed in. Nothing was deleted. Restart WikiStow, then try again."
   }
 }

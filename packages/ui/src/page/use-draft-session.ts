@@ -29,7 +29,7 @@ import { pageQuery, queueOf, revisionQuery, treeQuery } from '../data/queries';
 import { errorMessage } from '../errors';
 import { vaultStore } from '../vault/store';
 import { connection, worthAsking } from '../data/connection';
-import { availability, waitingOf } from '../shell/availability';
+import { availability, needsConnection, waitingOf } from '../shell/availability';
 import { useAppPlugins } from '../plugins/app-plugins';
 import { DraftSession, type DraftPorts } from './draft-session';
 import type { EditorSurfaceHandle } from './editor/surface';
@@ -132,9 +132,8 @@ export function useDraftSession({
       vaultStore.guardLock(
         async (ask) => {
           if (session.isUploading() && !ask(said('draft.lockUploading'))) return false;
-          await session.flushSaves();
           // In a live session, what can't be saved now is kept on this device, put back on the next join.
-          if (session.hasUnsaved()) await session.keepOnDevice();
+          await session.saveOrKeep();
           return !session.hasUnsaved() || ask(said('draft.lockUnsaved'));
         },
         () => session.hasUnsaved() || session.isBusy(),
@@ -224,7 +223,8 @@ const openDrafts = new Map<PageId, DraftSession>();
 export async function saveOpenDraft(pageId: PageId): Promise<string | null> {
   const session = openDrafts.get(pageId);
   if (session) {
-    await session.flush().catch(() => {});
+    // Offline, a live session has no answer to wait for (#1906).
+    if (!(await session.flushOnline())) return needsConnection();
     if (session.hasUnsaved()) return said('draft.ownEditUnsaved');
   }
   // Not offline, nor with the page's change saved on this device only,
@@ -272,6 +272,7 @@ export function appPorts(
     keep: (input) => drafts.keep(input),
     entryNow: () => drafts.entryNow(),
     joinEntry: () => drafts.joinEntry(),
+    lacksFirst: (basedOn) => drafts.lacksFirst(basedOn),
     inDoubt: (entry) => drafts.inDoubt(entry),
     markPutIn: (version, live) => drafts.markPutIn(version, live),
     seen: () => drafts.seen(),

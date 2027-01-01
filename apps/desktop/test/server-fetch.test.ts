@@ -1,6 +1,7 @@
 import { ANSWER_WAIT_HEADER } from '@wikistow/contracts';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { forward } from '../src/forward.ts';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { proxiedByUndici7, serverFetch } from '../src/server-fetch.ts';
@@ -140,6 +141,50 @@ describe('serverFetch', () => {
       body,
       note: null,
     });
+  });
+
+  /**
+   * Handed over whole, a file counts against the 10 MB a connection of
+   * Electron's Node may hold, which then refuses every answer (#1940). These
+   * tests' Node doesn't: `large-file.spec.ts` shows it in the app.
+   */
+  it('hands a file over only as the server takes it, and whole in the end', async () => {
+    let arrived = () => {};
+    const held = new Promise<void>((resolve) => (arrived = resolve));
+    let read = () => {};
+    const { upstream, send } = await start((request, response) => {
+      if (request.method !== 'PUT') return echo(request, response);
+      arrived();
+      read = () => {
+        let bytes = 0;
+        request.on('data', (chunk: Buffer) => (bytes += chunk.length));
+        request.on('end', () => response.end(`${bytes} of ${request.headers['content-length']}`));
+      };
+    });
+    let handed = 0;
+    const sent = (message: unknown) => {
+      handed += (message as { chunk: Uint8Array }).chunk.byteLength;
+    };
+    subscribe('undici:request:bodyChunkSent', sent);
+    try {
+      const size = 12 * 1024 * 1024;
+      const upload = forward(
+        new Request('app://wikistow/api/blobs', { method: 'PUT', body: new Uint8Array(size) }),
+        upstream,
+        send,
+      );
+      await held;
+      // Another request goes there and back meanwhile.
+      const { response } = await forward(new Request('app://wikistow/api/me'), upstream, send);
+      expect(await response.json()).toMatchObject({ version: '2.0' });
+      expect(handed).toBeGreaterThan(0);
+      expect(handed).toBeLessThan(1024 * 1024);
+      read();
+      expect(await (await upload).response.text()).toBe(`${size} of ${size}`);
+      expect(handed).toBe(size);
+    } finally {
+      unsubscribe('undici:request:bodyChunkSent', sent);
+    }
   });
 
   it('streams an answer as the server sends it', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "@wikistow/client",
-  "version": "0.49.0",
+  "version": "0.52.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -37,6 +37,7 @@
     "./plugin-manage": "./src/plugin-manage.ts",
     "./plugin-themes": "./src/plugin-themes.ts",
     "./pictures": "./src/pictures.ts",
+    "./queued-names": "./src/queued-names.ts",
     "./reader": "./src/reader/index.ts",
     "./reader/math": "./src/reader/math.ts",
     "./recovery-groups": "./src/recovery-groups.ts",

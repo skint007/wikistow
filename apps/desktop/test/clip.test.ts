@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { clipHelper, clipSession, desktopClipping } from '../src/clip/clipping.ts';
+import { clipDesk } from '../src/clip/desk.ts';
+import { imageFetcher } from '../src/clip/images.ts';
 import { clipListener, privateFolder } from '../src/clip/listener.ts';
 import {
   manifestTargets,
@@ -509,6 +511,14 @@ describe('the helper this copy ships', () => {
 });
 
 describe.runIf(process.platform === 'linux')('browser clipping', () => {
+  /** Whose clips go where, once the app has several accounts. */
+  let inUse: { name: string; server: string } | null = null;
+  // The account's in use: signed out.
+  const desk = clipDesk({
+    session: () => 'signed-out',
+    show: () => {},
+    fetcher: imageFetcher({ userAgent: 'WikiStow test' }),
+  });
   async function app(
     argv: string[] = ['--clip-manifests', `--clip-extension=${CALLER}`],
     built = true,
@@ -533,12 +543,13 @@ describe.runIf(process.platform === 'linux')('browser clipping', () => {
       execPath: '/electron',
       version: '1.2.3',
       argv,
-      session: () => 'signed-out',
+      desk: () => desk,
+      account: () => inUse,
       show: () => {},
       userAgent: 'WikiStow test',
     });
     await clipping.start();
-    stops.push(async () => void (await clipping.set(false)));
+    stops.push(async () => void (await clipping.set(false, desk)));
     const hash = createHash('sha256').update(userData).digest('hex').slice(0, 12);
     return {
       clipping,
@@ -556,7 +567,7 @@ describe.runIf(process.platform === 'linux')('browser clipping', () => {
 
   it('starts on, listens in the runtime folder, and answers hello with the app’s state', async () => {
     const { clipping, hostFile, socket, manifest } = await app();
-    expect(await clipping.state()).toEqual({
+    expect(await clipping.state(desk)).toEqual({
       on: true,
       problem: null,
       browsers: ['chromium'],
@@ -580,6 +591,11 @@ describe.runIf(process.platform === 'linux')('browser clipping', () => {
       appVersion: '1.2.3',
       protocols: { min: 1, max: 1 },
     });
+    // With several accounts, it says which clips go to (#1883).
+    inUse = { name: 'Kim', server: 'https://work.example.com' };
+    client.send({ v: 1, id: 'c', type: 'hello' });
+    expect(await client.next()).toMatchObject({ id: 'c', account: inUse });
+    inUse = null;
     // Signed out, a clip is refused, and the popup keeps what the person typed.
     client.send({
       v: 1,
@@ -595,20 +611,20 @@ describe.runIf(process.platform === 'linux')('browser clipping', () => {
 
   it('turned off, closes the socket and deletes the manifests, and stays off', async () => {
     const { clipping, hostFile, socket, manifest } = await app();
-    expect(await clipping.set(false)).toEqual({
+    expect(await clipping.set(false, desk)).toEqual({
       on: false,
       problem: null,
       browsers: [],
       recent: [],
     });
     expect(existsSync(hostFile) || existsSync(socket) || existsSync(manifest)).toBe(false);
-    expect(await clipping.set(true)).toMatchObject({ on: true, browsers: ['chromium'] });
+    expect(await clipping.set(true, desk)).toMatchObject({ on: true, browsers: ['chromium'] });
     expect(existsSync(hostFile) && existsSync(manifest)).toBe(true);
   });
 
   it('in development writes no manifests unless asked, and leaves the installed app’s alone', async () => {
     const { clipping, manifest } = await app([]);
-    expect(await clipping.state()).toMatchObject({
+    expect(await clipping.state(desk)).toMatchObject({
       on: true,
       problem: 'development',
       browsers: [],
@@ -617,17 +633,17 @@ describe.runIf(process.platform === 'linux')('browser clipping', () => {
     // As the installed app wrote it.
     await mkdir(join(manifest, '..'), { recursive: true });
     await writeFile(manifest, '{}');
-    await clipping.set(false);
-    await clipping.set(true);
+    await clipping.set(false, desk);
+    await clipping.set(true, desk);
     expect(await readFile(manifest, 'utf8')).toBe('{}');
   });
 
   it('with no helper built, leaves the installed app’s manifests alone even when asked', async () => {
     const { clipping, manifest } = await app(undefined, false);
-    expect(await clipping.state()).toMatchObject({ problem: 'development' });
+    expect(await clipping.state(desk)).toMatchObject({ problem: 'development' });
     await mkdir(join(manifest, '..'), { recursive: true });
     await writeFile(manifest, '{}');
-    await clipping.set(false);
+    await clipping.set(false, desk);
     expect(await readFile(manifest, 'utf8')).toBe('{}');
   });
 });

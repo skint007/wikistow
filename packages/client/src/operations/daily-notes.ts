@@ -16,7 +16,7 @@ import { OWNER_REGION, type Region } from '../regions.ts';
 import { openAttachment } from '../revision.ts';
 import { fillTemplate, templateFields, type TemplateField } from '../templates.ts';
 import { accountSettings } from './account-settings.ts';
-import { keptPageInfo, keptTree, NotKept } from './kept.ts';
+import { keptPageNow, keptTree, NotKept } from './kept.ts';
 import { movedTo, type MovedPlace } from './moved.ts';
 import {
   attachmentTarget,
@@ -536,7 +536,7 @@ async function readTemplate(
         if (!noAnswer(error)) throw error;
       }
     }
-    const { heads } = info ?? keptPageInfo(ctx, pageId);
+    const { heads } = info ?? (await keptPageNow(ctx, pageId));
     const head = heads.draftHead ?? heads.publishedHead;
     if (!head) return { kind: 'no-template', why: 'empty' };
     const audience = heads.draftHead ? 'draft' : 'published';

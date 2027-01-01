@@ -123,6 +123,7 @@ export interface PagesLibrary {
   publication: import('./publish-elsewhere').PublicationLibrary;
   /** A page's info as worked out from what's kept; throws `NotKept` with none. */
   keptPageInfo: typeof keptOperations.keptPageInfo;
+  keptPageNow: typeof keptOperations.keptPageNow;
   /** A version, from what's kept first, else the server (`openRevisionOf`). */
   openRevisionOf: typeof pageOperations.openRevisionOf;
   readAttachment: typeof pageOperations.readAttachment;

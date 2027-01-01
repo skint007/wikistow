@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
@@ -22,6 +22,7 @@ describe('secretFile', () => {
     const file = secretFile(path, cipher);
     await file.write({
       origin: 'https://wiki.example.com',
+      account: 'account-1',
       cookie: COOKIE,
       vault: { accountId: 'account-1', key: KEY },
     });
@@ -32,6 +33,7 @@ describe('secretFile', () => {
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect(await file.read()).toEqual({
       origin: 'https://wiki.example.com',
+      account: 'account-1',
       cookie: COOKIE,
       vault: { accountId: 'account-1', key: KEY },
     });
@@ -42,16 +44,16 @@ describe('secretFile', () => {
     await writeFile(path, '{"cookie":"left over"}');
     const file = secretFile(path, null);
     expect(file.secure).toBe(false);
-    await file.write({ origin: null, cookie: COOKIE, vault: null });
+    await file.write({ origin: null, account: null, cookie: COOKIE, vault: null });
     await expect(stat(path)).rejects.toThrow();
-    expect(await file.read()).toEqual({ origin: null, cookie: null, vault: null });
+    expect(await file.read()).toEqual({ origin: null, account: null, cookie: null, vault: null });
   });
 
   it('removes the file once there is nothing left to keep', async () => {
     const path = await newPath();
     const file = secretFile(path, cipher);
-    await file.write({ origin: null, cookie: COOKIE, vault: null });
-    await file.write({ origin: null, cookie: null, vault: null });
+    await file.write({ origin: null, account: null, cookie: COOKIE, vault: null });
+    await file.write({ origin: null, account: null, cookie: null, vault: null });
     await expect(stat(path)).rejects.toThrow();
   });
 
@@ -64,11 +66,20 @@ describe('secretFile', () => {
     };
     expect(await secretFile(path, broken).read()).toEqual({
       origin: null,
+      account: null,
       cookie: null,
       vault: null,
     });
     await expect(stat(path)).rejects.toThrow();
   });
+});
+
+it('leaves a file that can’t be read for now, and says so', async () => {
+  const folder = await newPath();
+  // Reading a folder as a file fails as a file another program holds does.
+  await mkdir(folder);
+  await expect(secretFile(folder, cipher).read()).rejects.toThrow();
+  expect((await stat(folder)).isDirectory()).toBe(true);
 });
 
 it('trusts only the keyring’s key, never Electron’s fallback', () => {

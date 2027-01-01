@@ -10,7 +10,13 @@ export const POPUP_PORT = 'popup';
 export type View =
   | { app: 'missing' }
   | { app: 'version'; update: 'app' | 'extension' }
-  | { app: AppState; offline: boolean; host: HostKey };
+  | {
+      app: AppState;
+      offline: boolean;
+      host: HostKey;
+      /** Whose account a clip goes to, once the app has several. */
+      account: { name: string; server: string } | null;
+    };
 
 /** Why a clip wasn't saved: the app's codes, and the extension's own. */
 export type Failure = ErrorCode | 'too-long' | 'capture' | 'missing' | 'closed';

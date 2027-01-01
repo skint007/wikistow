@@ -170,6 +170,35 @@ describe('a rotation held', () => {
     expect(held.ended).toBeNull();
     expect(held.sent).toBe(true);
   });
+
+  it('asks a silent server nothing more once given up as the app is left, and asks again next time (#1911)', async () => {
+    const held = new HeldRotation({ id: 'prepared' }, false);
+    let giveUp = () => {};
+    let asked = 0;
+    const { all } = steps({
+      send: () =>
+        new Promise<void>((_, reject) => {
+          giveUp = () => reject(new ApiError(0, 'network', 'No answer'));
+        }),
+      landed: async () => {
+        asked += 1;
+        return true;
+      },
+    });
+    const left = held.send(all);
+    while (!held.sent) await Promise.resolve();
+    held.leave();
+    giveUp();
+    expect(await left).toEqual({ kind: 'again', why: 'noAnswer' });
+    expect(asked).toBe(0);
+    // Left with nothing under way says nothing of the next send.
+    held.leave();
+    const again = held.send(all);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    giveUp();
+    expect(await again).toEqual({ kind: 'done' });
+    expect(asked).toBe(1);
+  });
 });
 
 describe('the parts', () => {

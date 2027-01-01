@@ -250,6 +250,22 @@ while [ "$SECONDS" -lt "$until" ]; do
   sleep 2
 done
 
+# Left once the rest is done: a page asked something as the app goes has to
+# answer while it is away (#1855). Nothing brings it back, so a page heard
+# only then never says so, and the line is missing.
+if [ -n "$finished" ]; then
+  quick shell input keyevent KEYCODE_HOME || true
+  for _ in $(seq 1 15); do
+    if ! present; then
+      gone=yes
+      break
+    fi
+    log=$(printf '%s\n%s\n' "$log" "$(lines)" | awk 'NF && !seen[$0]++')
+    ! grep -q "^$TAG away page" <<<"$log" || break
+    sleep 1
+  done
+fi
+
 echo "$log"
 if [ -n "$gone" ]; then
   echo "The device went away while the checks ran" >&2
@@ -267,7 +283,7 @@ if grep -q FAILED <<<"$log"; then
 fi
 # Each of these has to have run, not only not failed.
 for needed in "native calls: " "passphrase key in " "hashed 1 MiB in " "vectors made " \
-  "shared library: " "sign-in: " "hidden page: heard"; do
+  "shared library: " "sign-in: " "hidden page: heard" "away page: heard"; do
   grep -q "^$TAG $needed" <<<"$log" || {
     echo "No line for \"$needed\"" >&2
     exit 1

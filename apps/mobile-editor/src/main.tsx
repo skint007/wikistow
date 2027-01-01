@@ -16,11 +16,20 @@ import {
 import '@wikistow/ui/styles.css';
 import './keyboard.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  StrictMode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { beforeRead } from './before-read';
 import {
+  appPicker,
   imageUrl,
   listen,
   send,
@@ -44,6 +53,18 @@ listen((message) => {
   commentableNow = message.on;
   for (const heard of commentableHeard) heard(message.on);
 });
+// Whether files are chosen in the app's picker (`appPicker`), heard from the start too.
+let appPicksNow = false;
+const appPicksHeard = new Set<() => void>();
+listen((message) => {
+  if (message.type !== 'appPicker') return;
+  appPicksNow = message.on;
+  for (const heard of appPicksHeard) heard();
+});
+const onAppPicks = (heard: () => void) => {
+  appPicksHeard.add(heard);
+  return () => void appPicksHeard.delete(heard);
+};
 import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
 import { PendingWork } from '@/page/editor/pending-work';
@@ -64,6 +85,7 @@ import {
   type PagePayload,
 } from '@wikistow/client';
 import { AttachmentsPanel, TitleField } from '@/page/draft-parts';
+import { PickFilesContext } from '@/page/pick-files';
 import { PluginsContext } from '@/plugins/runtime';
 import { editorPlugins, useEditorToolbar } from './plugins/editor-plugins';
 import { MergeOnly, type MergeOnlyMessage } from './merge-only';
@@ -366,6 +388,11 @@ function Editor({
       }
     }
   };
+  // Files chosen before the vault locked go in at the end, as where the
+  // cursor was went with the page they were chosen in (#1891).
+  const addAtEnd = useRef<(files: File[]) => void>(() => {});
+  addAtEnd.current = (files) => void addFiles(files, () => false);
+  useEffect(() => appPicker.onEnd((files) => addAtEnd.current(files)), []);
   // A merge the app opened, shown over the editor, which stays as it is
   // beneath, until it is saved or cancelled.
   const [merging, setMerging] = useState<{
@@ -387,7 +414,7 @@ function Editor({
   const mergeDialog = useRef<HTMLDialogElement | null>(null);
   const [mergeOpening, setMergeOpening] = useState(false);
   // A long paste being checked, apart from files being added, for a read
-  // that waits for pastes alone (recovery's, #1395).
+  // that waits for pastes alone (recovery's, #1395, and leaving's, #1859).
   const [pastes] = useState(() => new PendingWork());
   // What was typed in the open merge's Edit… (`onTyped`), which a `read` says.
   const typed = useRef<{ place: string; text: string }[]>([]);
@@ -792,9 +819,12 @@ function Root() {
     [onLinks],
   );
   useEffect(() => send({ type: 'ready' }), []);
+  const appPicks = useSyncExternalStore(onAppPicks, () => appPicksNow);
   if (mergeOnly) return <MergeOnly message={mergeOnly} />;
   return opening ? (
-    <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} indexed={indexed} />
+    <PickFilesContext value={appPicks ? appPicker.pick : null}>
+      <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} indexed={indexed} />
+    </PickFilesContext>
   ) : null;
 }
 

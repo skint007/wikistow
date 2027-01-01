@@ -4,6 +4,298 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Changes
+
+#### Releases and packaging
+
+- Security fixes in the tools that build and test WikiStow: ws 7.5.16 and 8.23.4, and js-yaml 4.3.3. (#1959)
+
+## 0.52.0 - 2027-01-01
+
+### Highlights
+
+#### Fixes
+
+- The desktop app no longer goes offline, and stays there, after you add a large file.
+- If your connection drops while you replace your keys on the phone, your old passphrase still opens what the phone kept until you are back online.
+- A task checked off just as the one before it is being sent is no longer left out when the connection drops.
+- A folder made as the connection dropped keeps its new name and its pages, even if it was moved elsewhere and the folder it was in was deleted.
+- A page opened again after a short connection drop saves at once, rather than saying "Saving…" for 20 seconds.
+- An agent's name can be used again after you turned its code down while offline.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- A task checked off just as the offline queue publishes the one before it is no longer left out as changed elsewhere when the connection drops. (#1920)
+- A folder made as the connection dropped, then moved elsewhere while the folder it was made in was deleted, no longer loses its new name or stops for good with the pages made in it. (#1759)
+- Leaving a page or locking the vault offline tells the server once it is back. The page opened again, or someone else editing it, then saves without waiting 20 seconds. (#1934)
+- On a server without HTTP/2, large images loading in one tab no longer make the browser's other tabs say they are offline. (#1849)
+
+##### Phone
+
+- After replaced keys landed with no answer, neither passphrase opened the vault offline, and the old one got a false attack warning. The old one now opens it until the first unlock online with the new one. (#1924)
+- On Android, with **Lock when you leave the app** on, replaced keys the server hasn't answered no longer keep the vault open after you leave. The locked screen says to try the new passphrase, then the old one. (#1911)
+- A slow unlock no longer puts back the vault from before a passphrase change, which had the old passphrase open it offline and the new one refused. (#1928)
+- After a passphrase change or replaced keys with no answer, the locked screen no longer says that another device made the change. (#1936)
+
+##### Desktop app
+
+- A file over about 10 MB no longer takes the app offline while it goes up, and one too large for the server says so. On Arch, the app could stay offline after that until it was restarted. (#1940)
+
+##### Vault, keys and agents
+
+- A browser tab left open by someone who signed out no longer makes the next person type their passphrase again. (#1918)
+- A CLI agent whose code was turned down as the connection dropped no longer holds its name for good. The name is free as you add the next agent, or about an hour later if the vault locked meanwhile. (#1845)
+
+## 0.52.0-beta.1 - 2027-01-01
+
+### Highlights
+
+#### Fixes
+
+- The desktop app no longer goes offline, and stays there, after you add a large file.
+- If your connection drops while you replace your keys on the phone, your old passphrase still opens what the phone kept until you are back online.
+- A task checked off just as the one before it is being sent is no longer left out when the connection drops.
+- A folder made as the connection dropped keeps its new name and its pages, even if it was moved elsewhere and the folder it was in was deleted.
+- A page opened again after a short connection drop saves at once, rather than saying "Saving…" for 20 seconds.
+- An agent's name can be used again after you turned its code down while offline.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- A task checked off just as the offline queue publishes the one before it is no longer left out as changed elsewhere when the connection drops. (#1920)
+- A folder made as the connection dropped, then moved elsewhere while the folder it was made in was deleted, no longer loses its new name or stops for good with the pages made in it. (#1759)
+- Leaving a page or locking the vault offline tells the server once it is back. The page opened again, or someone else editing it, then saves without waiting 20 seconds. (#1934)
+- On a server without HTTP/2, large images loading in one tab no longer make the browser's other tabs say they are offline. (#1849)
+
+##### Phone
+
+- After replaced keys landed with no answer, neither passphrase opened the vault offline, and the old one got a false attack warning. The old one now opens it until the first unlock online with the new one. (#1924)
+- On Android, with **Lock when you leave the app** on, replaced keys the server hasn't answered no longer keep the vault open after you leave. The locked screen says to try the new passphrase, then the old one. (#1911)
+- A slow unlock no longer puts back the vault from before a passphrase change, which had the old passphrase open it offline and the new one refused. (#1928)
+- After a passphrase change or replaced keys with no answer, the locked screen no longer says that another device made the change. (#1936)
+
+##### Desktop app
+
+- A file over about 10 MB no longer takes the app offline while it goes up, and one too large for the server says so. On Arch, the app could stay offline after that until it was restarted. (#1940)
+
+##### Vault, keys and agents
+
+- A browser tab left open by someone who signed out no longer makes the next person type their passphrase again. (#1918)
+- A CLI agent whose code was turned down as the connection dropped no longer holds its name for good. The name is free as you add the next agent, or about an hour later if the vault locked meanwhile. (#1845)
+
+## 0.51.0 - 2026-12-31
+
+### Highlights
+
+#### Fixes
+
+- On the phone, tasks you check off while the connection stalls are all kept and published.
+- Saving a change made offline as a new page no longer loses a file this device can't read at that moment.
+- Typing in two windows on a page made offline no longer loses one window's text as the page is saved.
+- The desktop app no longer opens now and then with its default theme and settings, as if yours were gone.
+- Changing your passphrase in one tab while another is waiting for the server no longer leaves the old one unlocking offline.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- When a page is gone and you save your waiting change as a new page, a file that can't be read just then stops it. The app says nothing was saved and to try again. Before, the page was made without the file, and the file was deleted. (#1884)
+- A page made offline and open in two windows no longer loses what one typed when the other saves just as the page reaches the server. The second window offers **Merge…** instead. (#1817)
+- Leaving a live session no longer hides a change waiting on the device that can't be read just then, which could take your words out of the page as it joined again. (#1772)
+
+##### Phone
+
+- A task checked off while the one before it was still being published is no longer lost, and your own change no longer comes back as someone else's. On Android, that publish no longer keeps the vault open after you leave the app. (#1913)
+- On Android, a passphrase change the server hasn't answered no longer keeps the vault open after you leave the app. The locked screen says to try the new passphrase, then the old one. (#1911)
+- **Cancel** on the question about unsaved text no longer switches accounts when the vault locked meanwhile. (#1904)
+
+##### Desktop app
+
+- The app no longer opens with its default theme and settings when the computer is busy. (#1915)
+
+##### Vault, keys and agents
+
+- When someone else signs in in another tab, a slow check in your old tab no longer locks their vault or makes the browser forget their unlock. (#1885)
+- A slow answer from the server no longer puts back the vault as it was before a passphrase change made in another tab. Offline, the old passphrase then opened the vault and the new one was refused. (#1886)
+
+#### Releases and packaging
+
+- The Mac jobs of `main` and of releases run on the project's own Mac when GitHub has none free, and a release's are tried again by themselves. (#1917)
+
+## 0.51.0-beta.1 - 2026-12-31
+
+### Highlights
+
+#### Fixes
+
+- On the phone, tasks you check off while the connection stalls are all kept and published.
+- Saving a change made offline as a new page no longer loses a file this device can't read at that moment.
+- Typing in two windows on a page made offline no longer loses one window's text as the page is saved.
+- The desktop app no longer opens now and then with its default theme and settings, as if yours were gone.
+- Changing your passphrase in one tab while another is waiting for the server no longer leaves the old one unlocking offline.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- When a page is gone and you save your waiting change as a new page, a file that can't be read just then stops it. The app says nothing was saved and to try again. Before, the page was made without the file, and the file was deleted. (#1884)
+- A page made offline and open in two windows no longer loses what one typed when the other saves just as the page reaches the server. The second window offers **Merge…** instead. (#1817)
+- Leaving a live session no longer hides a change waiting on the device that can't be read just then, which could take your words out of the page as it joined again. (#1772)
+
+##### Phone
+
+- A task checked off while the one before it was still being published is no longer lost, and your own change no longer comes back as someone else's. On Android, that publish no longer keeps the vault open after you leave the app. (#1913)
+- On Android, a passphrase change the server hasn't answered no longer keeps the vault open after you leave the app. The locked screen says to try the new passphrase, then the old one. (#1911)
+- **Cancel** on the question about unsaved text no longer switches accounts when the vault locked meanwhile. (#1904)
+
+##### Desktop app
+
+- The app no longer opens with its default theme and settings when the computer is busy. (#1915)
+
+##### Vault, keys and agents
+
+- When someone else signs in in another tab, a slow check in your old tab no longer locks their vault or makes the browser forget their unlock. (#1885)
+- A slow answer from the server no longer puts back the vault as it was before a passphrase change made in another tab. Offline, the old passphrase then opened the vault and the new one was refused. (#1886)
+
+#### Releases and packaging
+
+- The Mac jobs of `main` and of releases run on the project's own Mac when GitHub has none free, and a release's are tried again by themselves. (#1917)
+
+## 0.50.0 - 2026-12-31
+
+### Highlights
+
+#### Features
+
+- In the desktop app, sign in to several accounts, on one server or more, and switch between them in the account menu. Each keeps its own settings, offline pages and unsent changes.
+
+#### Fixes
+
+- On Android, **Lock when you leave the app** locks the vault as you leave, with a page open in the editor too, once your text is saved.
+- On Android, **Lock when you leave the app** now locks within seconds even when the server doesn't answer. What you were writing is kept on the phone and sent later.
+- On Android, with **Lock when you leave the app** on, a file you choose in a page's editor is no longer lost. It's added once you unlock.
+- Offline, a page you just edited opens on your last save, even after you load the app again.
+- Offline, **Lock vault** no longer takes many seconds while a page is open in the editor.
+- On the phone, a long paste is no longer lost if you leave the editor before it shows.
+- On the phone, **Lock vault** and **Sign out** no longer get stuck if you leave the app before they ask about unsaved changes.
+
+### Changes
+
+#### App
+
+##### Several accounts
+
+- Added: several accounts in the desktop app, with **Add an account** in the account menu. (#1883)
+- In the desktop app, signing in to another account no longer deletes the pages and unsent changes kept for the first. (#1883)
+- In the desktop app, signing out also deletes that account's settings on this computer. (#1883)
+- From version 0.1.5, the web clipper says which account a clip goes to when the desktop app has several. (#1883)
+
+##### Offline changes and drafts
+
+- Loading the app offline right after a save no longer shows the page's text from before it, and what you type next no longer comes back as a conflict with yourself. (#1868)
+- On the desktop, a change made offline no longer stops for a missing file when the file couldn't be read for a moment. (#1840)
+- Locking the vault, signing out or switching accounts while offline no longer takes up to 25 seconds when the open page has a change that isn't on the server yet. (#1896)
+- After an offline spell, **New comments** no longer leaves out a comment on a page this device didn't keep. (#1785)
+
+##### Editor
+
+- A page you pick for a link in one window is no longer replaced by an earlier pick from another window. (#1858)
+- Merging with another window's change no longer puts a link back to its old page where that window never chose it. (#1852)
+
+##### Phone
+
+- On Android, **Lock when you leave the app** no longer waits until you come back when an editor is open. (#1855)
+- Leaving the editor, and **Save as a new page**, wait for a long paste still being checked. (#1859)
+- A question about unsaved text, on **Lock vault**, **Sign out**, a switch of accounts or leaving the editor, is still there when you come back to the app. (#1878)
+- With **Lock when you leave the app** on, files chosen on Android with **Attach files** or **Upload a file** are kept while the vault locks, and added at the end of the page after you unlock. (#1891)
+- A photo or file chosen before the vault locks is kept if it locks again before you use it. (#1891)
+- On Android, a save the server never answers no longer keeps the vault open after you leave the app. A task being published, or a change to your keys, still can for longer. (#1910)
+- A task ticked just as the connection stalls comes back as someone else's change less often. (#1910)
+
+##### Vault, keys and agents
+
+- In a browser two people share, an offline unlock that was still being checked no longer leaves the next person's passphrase refused offline. (#1846)
+
+## 0.50.0-beta.2 - 2026-12-31
+
+### Highlights
+
+#### Fixes
+
+- On Android, with **Lock when you leave the app** on, a file you choose in a page's editor is no longer lost. It's added once you unlock.
+- On Android, **Lock when you leave the app** now locks within seconds even when the server doesn't answer. What you were writing is kept on the phone and sent later.
+
+### Changes
+
+#### App
+
+##### Phone
+
+- With **Lock when you leave the app** on, files chosen on Android with **Attach files** or **Upload a file** are kept while the vault locks, and added at the end of the page after you unlock. (#1891)
+- A photo or file chosen before the vault locks is kept if it locks again before you use it. (#1891)
+- On Android, a save the server never answers no longer keeps the vault open after you leave the app. A task being published, or a change to your keys, still can for longer. (#1910)
+- A task ticked just as the connection stalls comes back as someone else's change less often. (#1910)
+
+## 0.50.0-beta.1 - 2026-12-31
+
+### Highlights
+
+#### Features
+
+- In the desktop app, sign in to several accounts, on one server or more, and switch between them in the account menu. Each keeps its own settings, offline pages and unsent changes.
+
+#### Fixes
+
+- On Android, **Lock when you leave the app** locks the vault as you leave, with a page open in the editor too, once your text is saved.
+- Offline, a page you just edited opens on your last save, even after you load the app again.
+- Offline, **Lock vault** no longer takes many seconds while a page is open in the editor.
+- On the phone, a long paste is no longer lost if you leave the editor before it shows.
+- On the phone, **Lock vault** and **Sign out** no longer get stuck if you leave the app before they ask about unsaved changes.
+
+### Changes
+
+#### App
+
+##### Several accounts
+
+- Added: several accounts in the desktop app, with **Add an account** in the account menu. (#1883)
+- In the desktop app, signing in to another account no longer deletes the pages and unsent changes kept for the first. (#1883)
+- In the desktop app, signing out also deletes that account's settings on this computer. (#1883)
+- From version 0.1.5, the web clipper says which account a clip goes to when the desktop app has several. (#1883)
+
+##### Offline changes and drafts
+
+- Loading the app offline right after a save no longer shows the page's text from before it, and what you type next no longer comes back as a conflict with yourself. (#1868)
+- On the desktop, a change made offline no longer stops for a missing file when the file couldn't be read for a moment. (#1840)
+- Locking the vault, signing out or switching accounts while offline no longer takes up to 25 seconds when the open page has a change that isn't on the server yet. (#1896)
+- After an offline spell, **New comments** no longer leaves out a comment on a page this device didn't keep. (#1785)
+
+##### Editor
+
+- A page you pick for a link in one window is no longer replaced by an earlier pick from another window. (#1858)
+- Merging with another window's change no longer puts a link back to its old page where that window never chose it. (#1852)
+
+##### Phone
+
+- On Android, **Lock when you leave the app** no longer waits until you come back when an editor is open. (#1855)
+- Leaving the editor, and **Save as a new page**, wait for a long paste still being checked. (#1859)
+- A question about unsaved text, on **Lock vault**, **Sign out**, a switch of accounts or leaving the editor, is still there when you come back to the app. (#1878)
+
+##### Vault, keys and agents
+
+- In a browser two people share, an offline unlock that was still being checked no longer leaves the next person's passphrase refused offline. (#1846)
+
 ## 0.49.0 - 2026-12-31
 
 ### Highlights

@@ -170,6 +170,7 @@
     "changesHere": "Alterações feitas offline",
     "saveAsNew": "Salvar como nova página no meu espaço",
     "saveAsNewNote": "“<1/>” vai para o topo do seu próprio espaço, com o texto e os arquivos que este dispositivo tem.",
+    "saveAsNewUnread": "Nada foi salvo: não foi possível ler agora uma parte desta alteração neste dispositivo. A alteração continua aqui. Tente de novo em instantes.",
     "filesMissing": "Estes arquivos não estão neste dispositivo, então ficam de fora:"
   },
   "search": {

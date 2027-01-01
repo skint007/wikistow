@@ -269,7 +269,12 @@ async function unlockInTab(page: Page, accountId: string, vaultKey: Uint8Array) 
         'decrypt',
       ]);
       try {
-        await done(db.transaction('keys', 'readwrite').objectStore('keys').put(key, 'tab-unlock'));
+        await done(
+          db
+            .transaction('keys', 'readwrite')
+            .objectStore('keys')
+            .put(key, `tab-unlock ${accountId}`),
+        );
       } finally {
         db.close();
       }

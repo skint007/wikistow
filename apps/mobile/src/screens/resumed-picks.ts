@@ -7,29 +7,37 @@ import { picks, type PickPlace } from '../held-picks';
 import { editorOpen } from '../unsaved';
 import type { TabParams } from './SignedInTabs';
 
+type Kind = PickPlace['kind'];
+
 /**
  * The pick `resumed` names, handed to `use` once the screen is `ready`, if
- * it is still kept and was made for a screen of this `kind`; `none` if it
- * isn't. Let go of if the screen goes first.
+ * it is still kept and was made for a screen of this `kind`, or one of
+ * these (the same array at each render); `none` if it
+ * isn't. Let go of if the screen goes first (`left`), but not as the vault
+ * locks again: it then waits for the next unlock.
  */
 export function useResumedPick<T extends { release(): void }>(
   resumed: string | undefined,
-  kind: PickPlace['kind'],
+  kind: Kind | readonly Kind[],
   ready: boolean,
   use: (taken: { place: PickPlace; value: T }) => void,
   none?: () => void,
+  left?: (place: PickPlace) => void,
 ): void {
   const taken = useRef(false);
   const useNow = useRef(use);
   useNow.current = use;
   const noneNow = useRef(none);
   noneNow.current = none;
+  const leftNow = useRef(left);
+  leftNow.current = left;
   useEffect(() => {
-    if (!resumed || taken.current || !ready) return;
+    // Locked again just now: the pick waits for the next unlock, not gone.
+    if (!resumed || taken.current || !ready || !picks.isOpen) return;
     taken.current = true;
     const got = picks.take<T>(resumed);
     if (!got) return noneNow.current?.();
-    if (got.place.kind !== kind) {
+    if (![kind].flat().includes(got.place.kind)) {
       got.value.release();
       return noneNow.current?.();
     }
@@ -37,7 +45,8 @@ export function useResumedPick<T extends { release(): void }>(
   }, [resumed, ready, kind]);
   useEffect(
     () => () => {
-      if (resumed && !taken.current) picks.drop(resumed);
+      const place = resumed && !taken.current && picks.drop(resumed);
+      if (place) leftNow.current?.(place);
     },
     [resumed],
   );
@@ -49,7 +58,8 @@ export function useResumedPick<T extends { release(): void }>(
  */
 export function resumedRoutes(place: PickPlace, resumed: string): unknown[] {
   switch (place.kind) {
-    case 'cover': {
+    case 'cover':
+    case 'files': {
       const { spaceId, pageId } = place;
       return [
         // No title: none stays across a lock, and the page says its own once read.
@@ -81,16 +91,26 @@ export function resumedRoutes(place: PickPlace, resumed: string): unknown[] {
  * Once the vault is open, a pick kept for this account opens the screen
  * that asked again, over the Pages tab's first, which goes on with it. An
  * editor open meanwhile, as one a rotation's landing left, stays: the pick
- * goes.
+ * goes, and `notAdded` says so of files for a page.
  */
-export function useResumePicks(navigation: NavigationContainerRefWithCurrent<TabParams>): void {
+export function useResumePicks(
+  navigation: NavigationContainerRefWithCurrent<TabParams>,
+  notAdded: () => void,
+): void {
+  const notAddedNow = useRef(notAdded);
+  notAddedNow.current = notAdded;
   useEffect(() => {
     let opened: string | null = null;
     const look = () => {
       const waiting = picks.waiting();
       if (!waiting || waiting.id === opened || !navigation.isReady()) return;
       opened = waiting.id;
-      if (waiting.place.kind === 'cover' && editorOpen()) return picks.drop(waiting.id);
+      const { kind } = waiting.place;
+      if ((kind === 'cover' || kind === 'files') && editorOpen()) {
+        picks.drop(waiting.id);
+        if (kind === 'files') notAddedNow.current();
+        return;
+      }
       const before = navigation.getState()?.routes.find((route) => route.name === 'Pages')
         ?.state?.routes;
       const under = before && before.length > 0 ? [...before] : [{ name: 'Places' }];

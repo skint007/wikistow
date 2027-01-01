@@ -20,7 +20,7 @@ import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from 
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { AccountsCard } from './accounts-here';
-import { askToDrop } from './ask-to-drop';
+import { useAskToDrop } from './ask-to-drop';
 import type { Say } from './Said';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
@@ -137,6 +137,7 @@ export function AccountScreen({
   // answer that comes in after that is about a session no longer shown, and
   // must not end whichever one is.
   const over = useRef(false);
+  const askToDrop = useAskToDrop();
   useEffect(
     () => () => {
       over.current = true;

@@ -1,4 +1,5 @@
 import { globalAgent, type AgentOptions } from 'node:https';
+import type { Readable } from 'node:stream';
 import { Agent, EnvHttpProxyAgent, fetch as agentFetch, type Dispatcher } from 'undici';
 
 /**
@@ -11,6 +12,41 @@ import { Agent, EnvHttpProxyAgent, fetch as agentFetch, type Dispatcher } from '
  * believed instead, less a moment.
  */
 export const IDLE_CONNECTION_MS = 60_000;
+
+/**
+ * The most of a request's body handed over at a time, the next part only once
+ * the connection took this one. `fetch` hands over a file whole, and HTTP/2
+ * in Electron's Node (24) then counts all of it that waits to be sent against
+ * the 10 MB a connection may hold: past that it refuses every answer on the
+ * connection, whichever request it is for. So a large file took the app
+ * offline as it went up, though the server answered (#1940). Before 24.23 it
+ * also never took off the count what was left of an upload cut short, as by a
+ * refusal: one large file refused, and the connection refused every answer
+ * until it closed. In parts, no more than one stays on the count for each
+ * upload cut short. Arch's Electron, which the app runs on there, may be older
+ * than the one it is tested with.
+ */
+const PART_BYTES = 64 * 1024;
+
+/** `body`, in parts of at most `PART_BYTES`. */
+async function* inParts(body: AsyncIterable<Uint8Array>) {
+  for await (const bytes of body) {
+    for (let at = 0; at < bytes.byteLength; at += PART_BYTES) {
+      yield bytes.subarray(at, at + PART_BYTES);
+    }
+  }
+}
+
+/** Sends each request's body in parts. `fetch` gives any body as an async iterable. */
+const sendInParts: Dispatcher.DispatcherComposeInterceptor = (dispatch) => (options, handler) => {
+  const body: unknown = options.body;
+  if (typeof body !== 'object' || body === null || !(Symbol.asyncIterator in body)) {
+    return dispatch(options, handler);
+  }
+  const parts = inParts(body as AsyncIterable<Uint8Array>);
+  // Typed as a stream, though undici takes any async iterable, as `fetch` gives it.
+  return dispatch({ ...options, body: parts as unknown as Readable }, handler);
+};
 
 /** The proxy settings Node took from the environment, as `http.Agent` reads them. */
 export type ProxyEnv = NonNullable<AgentOptions['proxyEnv']>;
@@ -74,7 +110,7 @@ export function serverFetch(options: ServerFetchOptions = {}): typeof fetch {
     // the client's choice would pick.
     connect: { preferH2: true, ...(ca ? { ca } : {}) },
   };
-  const direct = new Agent(settings);
+  const direct = new Agent(settings).compose(sendInParts);
   // Every request it gets goes through the proxy named for its protocol, if
   // any; which go to it is decided here, as undici 7 decided.
   const proxied = proxyEnv
@@ -85,7 +121,7 @@ export function serverFetch(options: ServerFetchOptions = {}): typeof fetch {
         noProxy: '',
         // Undici 7 reached a plain-HTTP server through a proxy's tunnel too.
         proxyTunnel: true,
-      })
+      }).compose(sendInParts)
     : null;
   const noProxy = proxyEnv?.no_proxy ?? proxyEnv?.NO_PROXY ?? '';
   const send = async (address: string | URL, init?: RequestInit) => {

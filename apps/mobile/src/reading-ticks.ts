@@ -9,6 +9,7 @@ import { noAnswer } from '@wikistow/client/api';
 import type { pageOperations } from '@wikistow/client';
 
 type PageRef = pageOperations.PageRef;
+type Queue = queueOperations.OfflineQueue;
 import type {
   DeviceTicks,
   Flushed,
@@ -193,8 +194,10 @@ export type FlushSteps = {
  * The page's flush, as the web's (`useReadingQueue`): on the phone where it
  * goes there (offline, or while a change waits; `ticksOnDevice`), else to
  * the server (`flushChanges`), and on the phone after all where the server
- * didn't answer before anything was sent. However it went, the page is
- * loaded again before it settles.
+ * didn't answer: a save, or a publish, sent waits there under the ID it was
+ * sent with, so one that landed is taken as saved or published, never as
+ * someone else's, and ticks made since go on top (#1910, #1913).
+ * However it went, the page is loaded again before it settles.
  */
 export function flushOf(steps: FlushSteps) {
   const { ctx, page, library, reading, words } = steps;
@@ -203,8 +206,20 @@ export function flushOf(steps: FlushSteps) {
   const opened = new Map<string, { payload: PagePayload; region: Region }>();
   // Whether this flush sent a save or a publish, which may have landed without an answer.
   let wrote = false;
+  // The page's heads and the changes' own text, as this flush read them.
+  let found: Awaited<ReturnType<FlushOperations['heads']>> | null = null;
+  // Keeps on the phone what is left of the flush, given no answer from here
+  // on: its save under the ID it was sent with, landed or not, and its
+  // publish to follow, so ticks made since go on top; or, once that was sent
+  // too, the publish alone, under its own.
+  let keep: ((queue: Queue) => Promise<void>) | null = null;
   const operations: FlushOperations = {
-    heads: async () => (await library.loadPage(ctx, page.pageId)).heads,
+    heads: async () => {
+      // Read again only where what was sent was refused: nothing of it landed.
+      keep = null;
+      wrote = false;
+      return (found = (await library.loadPage(ctx, page.pageId)).heads);
+    },
     openDraft: async (revisionId) => {
       const draft = await library.openRevisionOf(ctx, page, 'draft', revisionId as RevisionId, {
         fresh: true,
@@ -220,22 +235,70 @@ export function flushOf(steps: FlushSteps) {
       // Its publish would be refused, with the draft saved already.
       await ctx.heldChanges?.refuse([page.pageId]);
       wrote = true;
+      const payload = { ...draft.payload, markdown };
+      const revisionId = library.editing.newRevisionId();
+      // Published after only where the draft had no changes of its own
+      // (`flushChanges`): nothing is kept of one that had, which someone
+      // changed since the page was shown.
+      const publishedOn = found?.draftChanges ? null : (found?.publishedHead as RevisionId | null);
+      keep = publishedOn
+        ? async (queue) => {
+            const saved = await queue.saveTicked(
+              {
+                page,
+                basedOn: basedOn as RevisionId,
+                region: draft.region,
+                payload,
+                seen: null,
+                revisionId,
+              },
+              {
+                page,
+                title: steps.title(),
+                draftHead: basedOn as RevisionId,
+                publishedOn,
+                change: reading.summarizeChange(draft.payload.markdown, markdown),
+              },
+            );
+            // Ticks made before the page shows it go on top of it.
+            reading.ownSaves(page.pageId).set(null, saved);
+          }
+        : null;
       const written = await library.saveDraft(ctx, {
         page,
         basedOn: basedOn as RevisionId,
         basedOnRegion: draft.region,
-        payload: { ...draft.payload, markdown },
+        payload,
+        revisionId,
       });
       return written.revisionId;
     },
     publish: async ({ draftHead, publishedHead }, change) => {
       wrote = true;
+      const revisionId = library.editing.newRevisionId();
       const written = await library.publishPage(ctx, page, {
         expected: {
           draftHead: draftHead as RevisionId,
           publishedHead: publishedHead as RevisionId | null,
         },
         change,
+        revisionId,
+        sending: async () => {
+          keep = publishedHead
+            ? async (queue) => {
+                await queue.publish({
+                  page,
+                  title: steps.title(),
+                  draftHead: draftHead as RevisionId,
+                  publishedOn: publishedHead as RevisionId,
+                  change,
+                  revisionId,
+                });
+                // Landed, it is what the page's ticks made of the one before.
+                reading.ownPublications(page.pageId).set(publishedHead, revisionId);
+              }
+            : null;
+        },
       });
       reading.ownPublications(page.pageId).set(publishedHead, written.revisionId);
       return written.revisionId;
@@ -243,6 +306,7 @@ export function flushOf(steps: FlushSteps) {
     publicLink: async () =>
       (await library.publicLinks(ctx, page.spaceId)).some((link) => link.pageId === page.pageId),
   };
+  const queue = ctx.keptContent?.queue as Queue | undefined;
   const device = (
     changes: readonly ReadingChange[],
     on: readonly (MadeOn | null)[],
@@ -252,7 +316,7 @@ export function flushOf(steps: FlushSteps) {
       {
         page,
         title: steps.title,
-        queue: ctx.keptContent?.queue as queueOperations.OfflineQueue | undefined,
+        queue,
         online: steps.online,
         heads: steps.heads,
         openDraft: (head) => library.openRevisionOf(ctx, page, 'draft', head),
@@ -269,6 +333,13 @@ export function flushOf(steps: FlushSteps) {
       on,
       unanswered,
     );
+  /** What this flush sent and got no answer to, kept on the phone; null where it can't be. */
+  const asSent = async (changes: readonly ReadingChange[]): Promise<Flushed | null> => {
+    if (!queue || !keep) return null;
+    await keep(queue);
+    const before = [...opened.values()].at(-1)?.payload.markdown ?? '';
+    return { outcome: 'on-device', dropped: reading.applyChanges(before, changes, said).dropped };
+  };
   return async (given: readonly ReadingChange[], madeOn: readonly (MadeOn | null)[]) => {
     try {
       const changes = given;
@@ -282,10 +353,13 @@ export function flushOf(steps: FlushSteps) {
       } catch (error) {
         // The first changes after the connection dropped, before the app
         // knew: kept on the phone, as offline, if nothing was sent that may
-        // have landed (#700).
-        const kept =
-          noAnswer(error) && !wrote ? await device(changes, on, true).catch(() => null) : null;
-        if (kept) return kept;
+        // have landed (#700); else what was sent, as it was (`keep`).
+        if (noAnswer(error)) {
+          const kept = wrote
+            ? await asSent(changes).catch(() => null)
+            : await device(changes, on, true).catch(() => null);
+          if (kept) return kept;
+        }
         throw error;
       } finally {
         opened.clear();
@@ -301,26 +375,45 @@ export function flushOf(steps: FlushSteps) {
  * the publish its ticks queued (#695): its text, shown over the publication
  * it was ticked on, and its version, which more ticks go on top of; null
  * where anything else waits, or the draft holds more than ticks. As the
- * web's page reads it (`ticksOnly`).
+ * web's page reads it (`ticksOnly`). Its publish waiting alone, sent with
+ * no answer, or once its draft was saved, shows the draft it publishes, with
+ * no version of the queue's, over the publications it goes on (#1913):
+ * `revision`, the one shown. `own` is the draft of a publish without an
+ * answer, whose changes are the ticks' alone, though the page says it has some.
  */
 export async function ticksWaiting(
   ctx: ClientContext,
   page: PageRef,
   library: Pick<PagesLibrary, 'openRevisionOf' | 'editing'>,
-  reading: Pick<ReadingLibrary, 'onlyTicked'>,
-): Promise<{ markdown: string; version: number } | null> {
+  reading: Pick<ReadingLibrary, 'onlyTicked' | 'publishAlone'>,
+  revision: string | null = null,
+): Promise<{ markdown: string; version: number | null; own: RevisionId | null } | null> {
   const queue = ctx.keptContent?.queue;
   if (!queue) return null;
   const waiting = await queue.waiting(page.pageId).catch(() => null);
+  const alone = waiting?.length === 1 ? reading.publishAlone(waiting) : null;
+  if (alone) {
+    if (!alone.over.includes(revision as RevisionId)) return null;
+    const draft = await library
+      .openRevisionOf(ctx, page, 'draft', alone.draftHead)
+      .catch(() => null);
+    return draft?.opened.kind === 'current'
+      ? { markdown: draft.opened.payload.markdown, version: null, own: alone.draftHead }
+      : null;
+  }
   const queued = waiting ? ticksQueued(waiting) : null;
   if (!queued) return null;
-  const { change } = queued;
+  const { change, publish } = queued;
   if (!change.basedOn) return null;
   const base = await library.openRevisionOf(ctx, page, 'draft', change.basedOn).catch(() => null);
   if (base?.opened.kind !== 'current') return null;
   const based = library.editing.revisePayload(base.opened, {});
   return reading.onlyTicked(based, change.payload)
-    ? { markdown: change.payload.markdown, version: change.version }
+    ? {
+        markdown: change.payload.markdown,
+        version: change.version,
+        own: publish.orOn ? change.basedOn : null,
+      }
     : null;
 }
 
@@ -365,8 +458,10 @@ export function tickedPublishOf({
   waiting: queueOperations.QueuedPublish | null;
   change: queueOperations.QueuedPage | null;
 }): boolean {
-  if (!waiting?.publishedOn || !waiting.change || !change || change.newPage) return false;
-  return waiting.draft?.version === change.version;
+  if (!waiting?.publishedOn || !waiting.change) return false;
+  // Alone, its draft is on the server (`publishAlone`).
+  if (!change) return waiting.draft === null;
+  return !change.newPage && waiting.draft?.version === change.version;
 }
 
 /**
@@ -377,9 +472,12 @@ export function tickedPublishOf({
  */
 export function undoOffered(
   queued: { undoable: boolean; change: queueOperations.QueuedPage | null },
-  ticked: { version: number } | null,
+  ticked: { version: number | null } | null,
 ): boolean {
-  return queued.undoable && ticked !== null && ticked.version === queued.change?.version;
+  const { change } = queued;
+  // Not while it may have landed: nothing takes it back then (`undoTicked`).
+  if (!change || change.sending) return false;
+  return queued.undoable && ticked !== null && ticked.version === change.version;
 }
 
 /**

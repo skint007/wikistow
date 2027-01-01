@@ -3,13 +3,16 @@ import { vaultRoutes } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   AutoLock,
+  AWAY_WAIT_MS,
   KeyChanges,
   LockedMeanwhile,
+  movedNotice,
   NO_AUTO_LOCK,
   OpenKeyChanges,
   passphraseFailure,
   readAutoLock,
   sendPassphraseChange,
+  UnansweredChange,
   writeAutoLock,
 } from '../src/vault-keys.ts';
 import type { SecretText } from '../src/session.ts';
@@ -192,6 +195,130 @@ describe('locking by itself', () => {
     c.auto.active();
     await c.settle();
     expect(c.asked).toEqual([]);
+  });
+});
+
+// On Android, where no timer of React Native's runs while the app is away.
+describe('the limit on a lock as the app is left (#1910)', () => {
+  /** A lock that waits for the server, `needs` times, until it is given up. */
+  const leaving = (needs = 1) => {
+    let now = 0;
+    let set: { at: number; run: () => void } | null = null;
+    let waiting: (() => void) | null = null;
+    const given: number[] = [];
+    let locked: number | null = null;
+    const auto = new AutoLock({
+      now: () => now,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      lock: async () => {
+        for (let left = needs; left > 0; left -= 1)
+          await new Promise<void>((resolve) => (waiting = resolve));
+        locked = now;
+        return true;
+      },
+      away: {
+        timer: (run, ms) => {
+          const mine = { at: now + ms, run };
+          set = mine;
+          return () => {
+            if (set === mine) set = null;
+          };
+        },
+        giveUp: () => {
+          given.push(now);
+          waiting?.();
+        },
+      },
+    });
+    const pass = async (ms: number) => {
+      for (const until = now + ms; now < until;) {
+        now = Math.min(until, set?.at ?? until);
+        if (set && set.at <= now) {
+          const { run } = set;
+          set = null;
+          run();
+        }
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+    return { auto, pass, given, locked: () => locked, set: () => set !== null };
+  };
+  const ON = { idle: null, background: true };
+
+  it('gives the server up once the wait is over, and locks', async () => {
+    const c = leaving();
+    c.auto.choose(ON);
+    c.auto.appState('background');
+    await c.pass(AWAY_WAIT_MS - 1);
+    expect(c.locked()).toBeNull();
+    await c.pass(1);
+    expect(c.locked()).toBe(AWAY_WAIT_MS);
+    // Done: nothing is given up after.
+    expect(c.set()).toBe(false);
+    await c.pass(60_000);
+    expect(c.given).toEqual([AWAY_WAIT_MS]);
+  });
+
+  it('gives it up again where what follows waits too, as after a key change', async () => {
+    const c = leaving(3);
+    c.auto.choose(ON);
+    c.auto.appState('background');
+    await c.pass(60_000);
+    expect(c.locked()).toBe(3 * AWAY_WAIT_MS);
+  });
+
+  it('leaves the server its whole deadline once the app is back', async () => {
+    const c = leaving();
+    c.auto.choose(ON);
+    c.auto.appState('background');
+    await c.pass(AWAY_WAIT_MS - 1);
+    c.auto.appState('active');
+    await c.pass(60_000);
+    expect(c.given).toEqual([]);
+  });
+
+  // The first try's save is refused while the app is away again.
+  it('limits the try after one that failed as the app was left a second time', async () => {
+    let now = 0;
+    const set: (() => void)[] = [];
+    const tries: ((locked: boolean) => void)[] = [];
+    const auto = new AutoLock({
+      now: () => now,
+      setTimer: () => 0,
+      clearTimer: () => {},
+      lock: () => new Promise<boolean>((resolve) => tries.push(resolve)),
+      away: {
+        timer: (run) => {
+          set.push(run);
+          return () => void set.splice(set.indexOf(run), 1);
+        },
+        giveUp: () => {},
+      },
+    });
+    auto.choose(ON);
+    auto.appState('background');
+    now += 1_000;
+    auto.appState('active');
+    auto.appState('background');
+    tries[0]!(false);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(tries).toHaveLength(2);
+    expect(set).toHaveLength(1);
+  });
+
+  it('gives nothing up with the setting off, or once stopped', async () => {
+    const off = leaving();
+    off.auto.choose({ idle: 5, background: false });
+    off.auto.appState('background');
+    await off.pass(60_000);
+    expect(off.given).toEqual([]);
+    const stopped = leaving();
+    stopped.auto.choose(ON);
+    stopped.auto.appState('background');
+    stopped.auto.stop();
+    await stopped.pass(60_000);
+    expect(stopped.given).toEqual([]);
   });
 });
 
@@ -460,6 +587,38 @@ describe('a key change and the locks', () => {
     expect(await changes.send(async (writing) => (writing(), 'x'))).toBe('x');
     open.use(null);
     expect(open.busy()).toBe(false);
+  });
+});
+
+describe('what the locked screen says once the vault an offline unlock opened has moved', () => {
+  it('blames another device only where this phone sent no change itself (#1936)', () => {
+    expect(movedNotice('same', false)).toBe('changedElsewhere');
+    expect(movedNotice(null, false)).toBe('changedElsewhere');
+    // A passphrase change it had no answer to, and keys it replaced itself.
+    expect(movedNotice('same', true)).toBe('lockedChanged');
+    expect(movedNotice(null, true)).toBe('lockedChanged');
+    expect(movedNotice('replacedHere', false)).toBe('lockedReplaced');
+    expect(movedNotice('replacedHere', true)).toBe('lockedReplaced');
+  });
+
+  it('blames no other device however often it moves, until the vault opens online (#1936)', () => {
+    const change = new UnansweredChange();
+    expect(change.moved()).toBe(false);
+    change.locked(true);
+    expect(change.unknown).toBe(true);
+    // Back online after an offline unlock: it is known to have moved.
+    expect(movedNotice('same', change.moved())).toBe('lockedChanged');
+    expect(change.unknown).toBe(false);
+    // The connection drops, and the passphrase from before opens the vault kept once more.
+    change.locked(false);
+    expect(movedNotice('same', change.moved())).toBe('lockedChanged');
+    change.settled();
+    expect(movedNotice('same', change.moved())).toBe('changedElsewhere');
+  });
+
+  it('warns of keys put in place of its own, whatever this phone sent', () => {
+    expect(movedNotice('substituted', false)).toBe('keysRollback');
+    expect(movedNotice('substituted', true)).toBe('keysRollback');
   });
 });
 

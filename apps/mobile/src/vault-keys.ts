@@ -8,6 +8,7 @@ import type { ApiClient } from '@wikistow/client/api';
 import { ApiError, outcomeUnknown } from '@wikistow/client/api';
 import { accountRoutes, vaultRoutes } from '@wikistow/contracts';
 import type { SecretText } from './session';
+import type { KeysNews } from './unlock';
 
 /** The delays the setting offers, in minutes, as the web's (`IDLE_DELAYS`). */
 export const IDLE_DELAYS = [5, 15, 30, 60] as const;
@@ -38,6 +39,14 @@ export async function readAutoLock(store: SecretText): Promise<AutoLockChoice> {
 export const writeAutoLock = (store: SecretText, choice: AutoLockChoice) =>
   store.write(JSON.stringify(choice));
 
+/**
+ * How long a lock on leaving the app waits for the server (#1910): longer
+ * than a save takes on a working connection, and short enough that the
+ * lock is done before Android freezes the app, some ten seconds after it
+ * was left, when nothing here runs.
+ */
+export const AWAY_WAIT_MS = 5_000;
+
 /** What locking by itself needs: the clock, a timer, and the lock. */
 export interface AutoLockTools {
   now(): number;
@@ -49,6 +58,11 @@ export interface AutoLockTools {
    * saved first, and if some can't be, the vault stays open. True if it locked.
    */
   lock(): Promise<boolean>;
+  /**
+   * Where no timer runs in the background, as on Android, one that does,
+   * and what ends the lock's wait for the server (`Connection.giveUp`).
+   */
+  away?: { timer(run: () => void, ms: number): () => void; giveUp(): void } | undefined;
 }
 
 /**
@@ -70,6 +84,10 @@ export class AutoLock {
   #owed = false;
   /** Back in front while a lock was still settling: one more try once it ends. */
   #again = false;
+  /** The app is in the background, left with the lock on leaving on. */
+  #left = false;
+  /** Ends the wait set as the app was left (`#limit`). */
+  #unlimit: () => void = () => {};
   readonly #tools: AutoLockTools;
 
   constructor(tools: AutoLockTools) {
@@ -100,11 +118,15 @@ export class AutoLock {
     if (state === 'background') {
       if (this.#choice.background) {
         this.#owed = true;
+        this.#left = true;
+        this.#limit();
         void this.#attempt();
       }
       return;
     }
     if (state !== 'active') return;
+    this.#left = false;
+    this.#unlimit();
     if (this.#locking) this.#again = this.#owed || this.#due();
     else if (this.#owed || this.#due()) void this.#attempt();
     else this.#schedule();
@@ -113,7 +135,23 @@ export class AutoLock {
   /** The vault locked, or the panel went: nothing more is done. */
   stop() {
     this.#stopped = true;
+    this.#unlimit();
     this.#clear();
+  }
+
+  /**
+   * While the app is away and a lock settles, the server is given up each
+   * `AWAY_WAIT_MS`: more than once, as what follows may wait again, such
+   * as an editor's save after a key change.
+   */
+  #limit() {
+    this.#unlimit();
+    const { away } = this.#tools;
+    if (!away) return;
+    this.#unlimit = away.timer(() => {
+      away.giveUp();
+      this.#limit();
+    }, AWAY_WAIT_MS);
   }
 
   #due(): boolean {
@@ -146,13 +184,18 @@ export class AutoLock {
     this.#locking = true;
     const locked = await this.#tools.lock().catch(() => false);
     this.#locking = false;
+    this.#unlimit();
     const again = this.#again;
     this.#again = false;
     if (locked || this.#stopped) {
       this.#owed = false;
       return;
     }
-    if (again) return this.#attempt();
+    if (again) {
+      // Left again meanwhile: this try is limited too.
+      if (this.#left) this.#limit();
+      return this.#attempt();
+    }
     // Kept open: the delay starts again, as on the web.
     this.#lastActive = this.#tools.now();
     this.#schedule();
@@ -204,6 +247,59 @@ export async function sendPassphraseChange<T>(
   }
 }
 
+/**
+ * A passphrase change this phone sent and had no answer to, for as long as
+ * the app runs. Whether it landed is unknown until the server shows whether
+ * the vault moved. That it was this phone's is kept past that, until the
+ * vault opens online: offline the one kept still opens with the passphrase
+ * from before, and the server shows it moved once more (#1936).
+ */
+export class UnansweredChange {
+  #unknown = false;
+  #ours = false;
+
+  /** Nobody can tell which passphrase the server takes: the locked screen says so. */
+  get unknown(): boolean {
+    return this.#unknown;
+  }
+
+  /** The vault locked, with a change nobody can tell of (`unknown`) or none. */
+  locked(unknown: boolean): void {
+    this.#unknown = unknown;
+    if (unknown) this.#ours = true;
+  }
+
+  /** The server showed that the vault moved. Whether this phone may have moved it. */
+  moved(): boolean {
+    this.#unknown = false;
+    return this.#ours;
+  }
+
+  /** The vault opened online, or its passphrase or keys changed with an answer. */
+  settled(): void {
+    this.#unknown = false;
+    this.#ours = false;
+  }
+}
+
+/**
+ * What the locked screen says once the server showed that the vault an
+ * offline unlock opened has moved since. Another device is named only where
+ * this phone knows of no change of its own: a passphrase change it had no
+ * answer to (`ours`, `UnansweredChange`), or keys it replaced (`news`), is
+ * most likely what moved it (#1936). Should another device have changed the
+ * passphrase after all, what is said still holds: the server's vault opens
+ * with the new one alone.
+ */
+export function movedNotice(
+  news: KeysNews,
+  ours: boolean,
+): 'keysRollback' | 'lockedReplaced' | 'lockedChanged' | 'changedElsewhere' {
+  if (news === 'substituted') return 'keysRollback';
+  if (news === 'replacedHere') return 'lockedReplaced';
+  return ours ? 'lockedChanged' : 'changedElsewhere';
+}
+
 /** A key change wasn't sent: the vault it was for locked, or began to. */
 export class LockedMeanwhile extends Error {
   constructor() {
@@ -217,7 +313,9 @@ export class LockedMeanwhile extends Error {
  * to is kept. A lock, by itself or by hand, and signing out never cut a
  * write short, which would lose the only word of which passphrase works:
  * they hold the changes (`hold`), so no write not yet sent goes, and wait
- * for the one in flight. Only the write is guarded, never what comes
+ * for the one in flight. Only as the app is left on Android does the wait
+ * end sooner (`AWAY_WAIT_MS`): the lock then says
+ * nobody can tell. Only the write is guarded, never what comes
  * before it, such as reading the vault or a recent sign-in still being
  * asked for: the lock goes on, and that change is refused at the moment it
  * would write (`LockedMeanwhile`).

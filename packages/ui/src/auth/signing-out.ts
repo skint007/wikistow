@@ -14,6 +14,13 @@ const LOCK = 'wikistow-signing-out';
 // The sign-outs under way in this tab, known without waiting for the lock.
 let here = 0;
 
+/**
+ * Whether a sign-out in this tab has its mark standing: the server is, or is
+ * about to be, asked, and these pages must be here for its answer, so they
+ * can't be left for another account's (#1883). One still saving asked nothing.
+ */
+export const signOutMarked = (): boolean => here > 0;
+
 const locks = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 
 /** A sign-out's mark: no vault opens from `begin` until `end`. Each does nothing done twice. */

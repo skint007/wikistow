@@ -42,6 +42,7 @@ import {
   type ClientContext,
   type QueuedPage,
 } from '@wikistow/client';
+import * as reading from '@wikistow/client/reading-changes';
 import { FAST_KDF } from '@wikistow/client/testing';
 import {
   contactsRoutes,
@@ -3365,7 +3366,7 @@ describe('changes made offline', () => {
   });
 
   it('keep the creation recorded of a page whose folder stops as gone, and land it as made once tried again (#1129)', async () => {
-    const { ctx, queue, spaceId, losing, failing, draft } = await device();
+    const { ctx, queue, spaceId, losing, draft } = await device();
     const folder = await queue.newFolder({
       spaceId,
       parentId: null,
@@ -3402,9 +3403,15 @@ describe('changes made offline', () => {
       seen: made.version,
     });
 
-    // The folder's replay is refused as out of reach: the page stops with
-    // it, its creation still recorded.
-    expect(await queue.send(failing(folders, 'not-found', 404))).toBe('sent');
+    // The folder's replay is refused as out of reach, as is the space's
+    // tree, which would say it is there (#1759): the page stops with it, its
+    // creation still recorded.
+    const refused: unknown[] = [structureRoutes.createFolder, structureRoutes.tree];
+    const call = ((route, input) =>
+      refused.includes(route)
+        ? Promise.reject(new ApiError(404, 'not-found', 'Refused'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('sent');
     const stopped = await queue.entry(pageId);
     expect(stopped?.failure).toEqual({ kind: 'gone' });
     expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(revisionId);
@@ -3743,7 +3750,7 @@ describe('changes made offline', () => {
     expect((await queue.entryNow(ids.pageId))?.payload.markdown).toBe('typed elsewhere');
   });
 
-  it('make a page typed into before it went under its first draft, and keep a save on that draft to it once theirs lands (#1059)', async () => {
+  it('make a page typed into before it went under its first draft, and refuse a save on that draft that lacks what was typed (#1059, #1817)', async () => {
     const { ctx, queue, spaceId, head, draft } = await device();
     const server = serverWrites(ctx);
     const offline = createPageWriter({ queue, server, isOnline: () => false });
@@ -3775,19 +3782,67 @@ describe('changes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     const typedHead = await head(at);
     expect(typedHead).not.toBe(made.revisionId);
-    // The clip's save on its first draft, just after, waits on that draft,
-    // never moved onto what just landed, and meets it as a conflict.
-    await offline.draft(at, { seen: made.version }).save({
+    // The clip's save on its first draft, just after, is refused as it is
+    // made, neither moved onto what just landed nor kept to go later.
+    const clips = offline.draft(at, { seen: made.version }).save({
       basedOn: made.revisionId,
       payload: newPayload({ title: 'Clip', markdown: 'clipped with images' }),
       asBased: true,
     });
-    expect((await queue.entryNow(made.pageId))?.basedOn).toBe(made.revisionId);
-    expect(await queue.send(ctx)).toBe('sent');
-    expect((await queue.entryNow(made.pageId))?.failure).toEqual({ kind: 'conflict' });
+    await expect(clips).rejects.toMatchObject({ code: 'stale-head' });
+    expect(await queue.entryNow(made.pageId)).toBeNull();
     expect(await head(at)).toBe(typedHead);
     expect((await draft(at)).markdown).toBe('typed more');
   });
+
+  it.each([
+    { online: true, where: 'online' },
+    { online: false, where: 'offline' },
+  ])(
+    'refuse a save on a page’s first draft by a window that lacks what it was made with, $where (#1817)',
+    async ({ online }) => {
+      const { person, ctx, queue, store, spaceId, head, draft } = await device();
+      // Another window's session, with a queue of its own over the same store.
+      const window = await openSession(person.api, person.vault, { content: store });
+      const other = window.keptContent!.queue;
+      const server = serverWrites(ctx);
+      const mine = createPageWriter({ queue, server, isOnline: () => false });
+      const theirs = createPageWriter({ queue: other, server, isOnline: () => online });
+      const made = await mine.newPageDraft({
+        spaceId,
+        parentId: null,
+        title: 'New',
+        markdown: 'a',
+      });
+      const at = { spaceId, pageId: made.pageId };
+      const basedOn = made.revisionId;
+      const [a, b] = [
+        mine.draft(at, { seen: made.version }),
+        theirs.draft(at, { seen: made.version }),
+      ];
+      const text = (markdown: string) => newPayload({ title: 'New', markdown });
+      await a.save({ basedOn, payload: text('a, typed') });
+      expect(await b.lacksFirst(basedOn)).toBe(false);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await head(at)).toBe(basedOn);
+
+      await expect(b.save({ basedOn, payload: text('a, and b') })).rejects.toMatchObject({
+        code: 'stale-head',
+      });
+      expect([b.conflictWithDevice(), await b.lacksFirst(basedOn)]).toEqual([true, true]);
+      expect(await queue.entryNow(at.pageId)).toBeNull();
+      expect((await draft(at)).markdown).toBe('a, typed');
+
+      // The window whose text it was made with saves on, and so does one that opened the draft itself.
+      expect(await a.lacksFirst(basedOn)).toBe(false);
+      expect(await theirs.draft(at, { seen: null }).lacksFirst(basedOn)).toBe(false);
+      // Merged with it, theirs goes on top.
+      b.onTopOf(basedOn);
+      await b.save({ basedOn, payload: text('a, typed, and b') });
+      if (!online) expect(await other.send(window)).toBe('sent');
+      expect((await draft(at)).markdown).toBe('a, typed, and b');
+    },
+  );
 
   it('wait as a conflict when someone saved since, and go on top once the person chooses', async () => {
     const { ctx, queue, page, based, head, draft, payload } = await device();
@@ -4262,6 +4317,103 @@ describe('renames and deletes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(nameOf(await now())).toBe('Trip');
+  });
+
+  // Made on the server in a folder since deleted, its answer lost; moved out before that, or not.
+  const outOfTravel = async ({ moved = true, deleted = true } = {}) => {
+    const made = await device();
+    const { ctx, queue, spaceId } = made;
+    const parentId = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Travel' });
+    const folderId = newId(FolderIdSchema);
+    const metadata = newFolderMetadata('Trip');
+    await spaces.createFolderAs(ctx, { spaceId, parentId, folderId, metadata });
+    // Renamed here before it goes again, which keeps the entry a folder to make.
+    await queue.newFolder({
+      spaceId,
+      parentId,
+      metadata: newFolderMetadata('Rome'),
+      folderId,
+      tried: true,
+    });
+    if (moved) {
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: folderId, parentId: null });
+      await moves.moveNode(ctx, { preview });
+    }
+    if (deleted) await pages.deleteNode(ctx, { spaceId, nodeId: parentId });
+    return { ...made, folderId };
+  };
+  const addTent = (
+    queue: Awaited<ReturnType<typeof device>>['queue'],
+    spaceId: SpaceId,
+    parentId: FolderId,
+  ) => queue.newPage({ spaceId, parentId, payload: newPayload({ title: 'Tent', markdown: '' }) });
+
+  it.each([true, false])(
+    'rename a folder made before, moved out of one deleted since, with a page made in it: %s (#1759)',
+    async (page) => {
+      const { ctx, queue, spaceId, folderId } = await outOfTravel();
+      const inside = page ? await addTent(queue, spaceId, folderId) : null;
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+      if (!inside) return;
+      const tree = await ctx.api.call(structureRoutes.tree, { params: { spaceId } });
+      expect(tree.pages.find(({ id }) => id === inside.id)?.parentId).toBe(folderId);
+    },
+  );
+
+  it('wait where whether a folder made before is still there gets no answer (#1759)', async () => {
+    const { ctx, queue, spaceId, folderId } = await outOfTravel();
+    const call = ((route, input) =>
+      (route as unknown) === structureRoutes.tree
+        ? Promise.reject(new ApiError(0, 'network', 'No answer'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('offline');
+    expect(await queue.entries()).toMatchObject([{ kind: 'folder', id: folderId, failure: null }]);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+  });
+
+  it('keep a folder made before to send where the device can’t write that it is there for a moment (#1759)', async () => {
+    const { ctx, queue, store, spaceId, folderId } = await outOfTravel();
+    vi.spyOn(store.queue, 'remove').mockRejectedValueOnce(new Error('EBUSY: storage'));
+    await expect(queue.send(ctx)).rejects.toThrow(/EBUSY/);
+    expect((await queue.entries()).map(({ failure }) => failure)).not.toContainEqual(
+      expect.anything(),
+    );
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(nameOf(await folderNow(ctx, spaceId, folderId))).toBe('Rome');
+  });
+
+  it('stop a folder made before, with what is in it, where its person may only read now (#1759)', async () => {
+    // Refused so only while the folder it was made in is there: one deleted isn't found.
+    const { ctx, queue, spaceId, folderId } = await outOfTravel({ deleted: false });
+    const inner = await queue.newFolder({
+      spaceId,
+      parentId: folderId,
+      metadata: newFolderMetadata('Inner'),
+    });
+    const call = ((route, input) =>
+      (route as unknown) === structureRoutes.target
+        ? Promise.reject(new ApiError(403, 'forbidden', 'Refused'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    expect(await queue.send({ ...ctx, api: { ...ctx.api, call } })).toBe('sent');
+    expect((await queue.entries()).map(({ id, failure }) => [id, failure?.kind])).toEqual([
+      [folderId, 'gone'],
+      [inner.id, 'gone'],
+    ]);
+  });
+
+  it('still let go of a folder made before that went to the trash with its parent, or stop it for what is in it (#1759)', async () => {
+    const empty = await outOfTravel({ moved: false });
+    expect(await empty.queue.send(empty.ctx)).toBe('sent');
+    expect(await empty.queue.entries()).toEqual([]);
+    const { ctx, queue, spaceId, folderId } = await outOfTravel({ moved: false });
+    await addTent(queue, spaceId, folderId);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entries()).map(({ failure }) => failure?.kind)).toEqual(['gone', 'gone']);
   });
 
   it('never ask about the person’s own rename of a folder made offline, though each answer is lost (#1726)', async () => {
@@ -6587,6 +6739,549 @@ describe('moves and publishes made offline', () => {
     });
   });
 
+  // Ticks whose save landed with its answer lost, as when the
+  // phone gives the server up on leaving with a lock to follow, and more
+  // ticked before the page showed it (#1910).
+  const ticking = async () => {
+    const it = await device();
+    const { ctx, queue, page, based, losing, payload } = it;
+    await pages.saveDraft(ctx, {
+      page,
+      basedOn: based,
+      payload: payload('- [ ] milk\n- [ ] bread'),
+    });
+    await pages.publishPage(ctx, page);
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    const { publishedHead, draftHead } = heads;
+    if (!publishedHead || !draftHead) throw new Error('Not published');
+    const order = {
+      page,
+      title: 'Plan',
+      publishedOn: publishedHead,
+      change: { ticked: 1, unticked: 0, properties: [] },
+    };
+    const revisionId = newId(RevisionId);
+    const ticked = { page, basedOn: draftHead, payload: payload('- [x] milk\n- [ ] bread') };
+    const saveLost = async () => {
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      await expect(pages.saveDraft(losing(path), { ...ticked, revisionId })).rejects.toThrow();
+      const saved = await queue.saveTicked(
+        { ...ticked, region: null, seen: null, revisionId },
+        { ...order, draftHead },
+      );
+      reading.ownSaves(page.pageId).set(null, saved);
+    };
+    // Made on the page as it was shown before any of it, and saved offline.
+    // `heard`: the change stream said what landed before the answer was given up.
+    const more = (line: string, offset: number, { checked = true, heard = false } = {}) =>
+      reading.ticksOnDevice(
+        {
+          page,
+          title: () => 'Plan',
+          queue,
+          online: () => false,
+          heads: () => ({
+            draftHead: heard ? revisionId : draftHead,
+            publishedHead,
+            draftChanges: heard,
+          }),
+          openDraft: (at) => pages.openRevisionOf(ctx, page, 'draft', at),
+          queueChanged: async () => {},
+          words: {
+            ...reading.ENGLISH,
+            elsewhere: () => 'elsewhere',
+            waiting: () => 'waiting',
+            noPublication: () => 'none',
+          },
+        },
+        [{ kind: 'task', offset, line, checked }],
+        [{ version: null, publishedOn: publishedHead }],
+      );
+    return { ...it, saveLost, more };
+  };
+
+  it.each([false, true])(
+    'publish more ticks on top of ones whose save landed with its answer lost, heard of by the change stream: %s (#1910)',
+    async (heard) => {
+      const { ctx, queue, page, saveLost, more } = await ticking();
+      await saveLost();
+      expect(await more('bread', 11, { heard })).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).toEqual({
+        markdown: '- [x] milk\n- [x] bread',
+        count: 2,
+      });
+    },
+  );
+
+  it('publish a tick taken back after its save landed with its answer lost (#1910)', async () => {
+    const { ctx, queue, page, saveLost, more } = await ticking();
+    await saveLost();
+    expect((await more('milk', 0, { checked: false }))?.outcome).toBe('on-device');
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: '- [ ] milk\n- [ ] bread' });
+  });
+
+  // Their publish sent, and its answer lost: it waits as sent, and rounds of
+  // ticks made since go on top, each published once, whether it landed
+  // before the next was sent, after, or never (#1913).
+  it.each(['landed', 'landed late', 'never landed'])(
+    'publish every round of ticks made after a publish of ticks that %s, its answer lost (#1913)',
+    async (when) => {
+      const { ctx, queue, page, losing, payload } = await device();
+      const text = '- [ ] milk\n- [ ] bread\n- [ ] eggs';
+      const { heads: before } = await pages.loadPage(ctx, page.pageId);
+      const basedOn = before.draftHead!;
+      await pages.saveDraft(ctx, { page, basedOn, payload: payload(text) });
+      await pages.publishPage(ctx, page);
+      const publishedOn = (await pages.loadPage(ctx, page.pageId)).heads.publishedHead!;
+      const milk = payload(text.replace('[ ] milk', '[x] milk'));
+      const { draftHead: on } = (await pages.loadPage(ctx, page.pageId)).heads;
+      const saved = await pages.saveDraft(ctx, { page, basedOn: on!, payload: milk });
+      const count = (await published(ctx, page))?.count ?? 0;
+      const revisionId = newId(RevisionId);
+      const change = { ticked: 1, unticked: 0, properties: [] };
+      const expected = { draftHead: saved.revisionId, publishedHead: publishedOn };
+      const send = (as: typeof ctx) =>
+        pages.publishPage(as, page, { expected, change, revisionId });
+      const path = pageRoutes.publish.path.replace(':pageId', page.pageId);
+      if (when === 'landed') await expect(send(losing(path))).rejects.toThrow();
+      const order = { page, title: 'Plan', draftHead: saved.revisionId, publishedOn, change };
+      await queue.publish({ ...order, revisionId });
+      // Refused over one waiting, which may be the person's own.
+      await expect(queue.publish({ ...order, revisionId })).rejects.toThrow(/Another publish/);
+      const tick = (line: string, made: RevisionId) =>
+        reading.ticksOnDevice(
+          {
+            page,
+            title: () => 'Plan',
+            queue,
+            online: () => false,
+            // As the change stream says it: the save heard of, not the publish.
+            heads: () => ({
+              draftHead: saved.revisionId,
+              publishedHead: publishedOn,
+              draftChanges: true,
+            }),
+            openDraft: (at) => pages.openRevisionOf(ctx, page, 'draft', at),
+            queueChanged: async () => {},
+            words: {
+              ...reading.ENGLISH,
+              elsewhere: () => 'elsewhere',
+              waiting: () => 'waiting',
+              noPublication: () => 'none',
+            },
+          },
+          [{ kind: 'task', offset: text.indexOf(`- [ ] ${line}`), line, checked: true }],
+          [{ version: null, publishedOn: made }],
+        );
+      const kept = { outcome: 'on-device', dropped: [] };
+      // On the page before the publish, and on the one it made.
+      expect(await tick('bread', publishedOn)).toEqual(kept);
+      expect(await tick('eggs', revisionId)).toEqual(kept);
+      // Taken back whole, what the publish before may not have published would stay behind.
+      const entry = await queue.entry(page.pageId);
+      if (entry?.kind !== 'page') throw new Error('No change waits');
+      await expect(queue.undoTicked(page, entry.version)).rejects.toThrow(/changed on this device/);
+      if (when === 'landed late') await send(ctx);
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await published(ctx, page)).toEqual({
+        markdown: text.replaceAll('[ ]', '[x]'),
+        count: when === 'never landed' ? count + 1 : count + 2,
+      });
+      // The first can't land over it any more.
+      if (when === 'never landed') await expect(send(ctx)).rejects.toThrow();
+    },
+  );
+
+  /** A page with a draft of ticks the server has, their publish waiting, not sent; and ticks to make. */
+  const landedTicks = async () => {
+    const it = await device();
+    const { ctx, queue, page, payload } = it;
+    const text = '- [ ] milk\n- [ ] bread\n- [ ] eggs';
+    const { draftHead: first } = (await pages.loadPage(ctx, page.pageId)).heads;
+    await pages.saveDraft(ctx, { page, basedOn: first!, payload: payload(text) });
+    await pages.publishPage(ctx, page);
+    const { draftHead: basedOn, publishedHead } = (await pages.loadPage(ctx, page.pageId)).heads;
+    const milk = payload(text.replace('[ ] milk', '[x] milk'));
+    const saved = await pages.saveDraft(ctx, { page, basedOn: basedOn!, payload: milk });
+    const publishedOn = publishedHead!;
+    const change = { ticked: 1, unticked: 0, properties: [] };
+    const order = { page, title: 'Plan', draftHead: saved.revisionId, publishedOn, change };
+    await queue.publish(order);
+    // `heads`: the page's as it heard of them last.
+    const tick = (
+      line: string,
+      {
+        checked = true,
+        online = false,
+        openDraft = (at: RevisionId) => pages.openRevisionOf(ctx, page, 'draft', at),
+      } = {},
+    ) =>
+      reading.ticksOnDevice(
+        {
+          page,
+          title: () => 'Plan',
+          queue,
+          online: () => online,
+          heads: () => ({
+            draftHead: saved.revisionId,
+            publishedHead: publishedOn,
+            draftChanges: true,
+          }),
+          openDraft,
+          queueChanged: async () => {},
+          words: {
+            ...reading.ENGLISH,
+            elsewhere: () => 'elsewhere',
+            waiting: () => 'waiting',
+            noPublication: () => 'none',
+          },
+        },
+        [{ kind: 'task', offset: text.indexOf(`- [ ] ${line}`), line, checked }],
+        [{ version: null, publishedOn }],
+      );
+    return { ...it, text, tick };
+  };
+
+  it('keep the ticks of a publish not sent yet when later ones are taken back (#1913)', async () => {
+    const { ctx, queue, page, text, tick } = await landedTicks();
+    await tick('bread');
+    const entry = await queue.entry(page.pageId);
+    if (entry?.kind !== 'page') throw new Error('No change waits');
+    await expect(queue.undoTicked(page, entry.version)).rejects.toThrow(/changed on this device/);
+    await tick('bread', { checked: false });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await published(ctx, page))?.markdown).toBe(text.replace('[ ] milk', '[x] milk'));
+  });
+
+  it('publish a tick whose page heard only of the save before the last (#1913)', async () => {
+    const { ctx, queue, losing, page, text, tick } = await landedTicks();
+    await tick('bread');
+    // Its draft lands, and its publish gets no answer.
+    await queue.send(losing(pageRoutes.publish.path.replace(':pageId', page.pageId)));
+    // Not cancelled: it may have reached readers.
+    await expect(queue.cancelPublish(page.pageId)).rejects.toThrow(/may already be publishing/);
+    expect(await tick('eggs')).toEqual({ outcome: 'on-device', dropped: [] });
+    // Nor one that took its place.
+    await expect(queue.cancelPublish(page.pageId)).rejects.toThrow(/may already be publishing/);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await published(ctx, page))?.markdown).toBe(text.replaceAll('[ ]', '[x]'));
+  });
+
+  // The publish before sent with no answer before the tick reads the queue, or only since.
+  it.each([true, false])(
+    'publish a tick saved just as the publish before it is answered, sent before: %s (#1913)',
+    async (sent) => {
+      const { ctx, queue, losing, page, text, tick } = await landedTicks();
+      if (sent) await queue.send(losing(pageRoutes.publish.path.replace(':pageId', page.pageId)));
+      // Read while it waits, saved once it is gone.
+      const openDraft = async (at: RevisionId) => {
+        const draft = await pages.openRevisionOf(ctx, page, 'draft', at);
+        expect(await queue.send(ctx)).toBe('sent');
+        expect(await queue.entries()).toEqual([]);
+        return draft;
+      };
+      const flushed = await tick('bread', { openDraft, online: !sent });
+      const done = text.replace('[ ] milk', '[x] milk');
+      if (!sent) {
+        // The page's own flush sends it: nothing waits here to go before it.
+        expect(flushed).toBeNull();
+        expect((await published(ctx, page))?.markdown).toBe(done);
+        return;
+      }
+      expect(flushed).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      const both = done.replace('[ ] bread', '[x] bread');
+      expect((await published(ctx, page))?.markdown).toBe(both);
+    },
+  );
+
+  it('publish a tick saved just as the draft before it lands (#1913)', async () => {
+    const { ctx, queue, losing, page, text, tick } = await landedTicks();
+    await tick('bread');
+    let reads = 0;
+    const openDraft = async (at: RevisionId) => {
+      const draft = await pages.openRevisionOf(ctx, page, 'draft', at);
+      reads += 1;
+      // The queue saves what waited, whose publish then gets no answer.
+      if (reads === 1)
+        await queue.send(losing(pageRoutes.publish.path.replace(':pageId', page.pageId)));
+      return draft;
+    };
+    expect(await tick('eggs', { openDraft })).toEqual({ outcome: 'on-device', dropped: [] });
+    expect(reads).toBe(2);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await published(ctx, page))?.markdown).toBe(text.replaceAll('[ ]', '[x]'));
+  });
+
+  it('send a tick on where the queue moves on each time it is about to be saved (#1913)', async () => {
+    const { ctx, queue, page, text, tick } = await landedTicks();
+    await tick('bread');
+    // What is asked right before the publish is sent.
+    const call = ((route, input) =>
+      (route as unknown) === publicLinkRoutes.list
+        ? Promise.reject(new ApiError(0, 'network', 'No answer'))
+        : ctx.api.call(route, input as never)) as typeof ctx.api.call;
+    const drafts = { ...ctx, api: { ...ctx.api, call } };
+    let reads = 0;
+    const openDraft = async (at: RevisionId) => {
+      const draft = await pages.openRevisionOf(ctx, page, 'draft', at);
+      reads += 1;
+      // The draft before it lands first, then that draft's publish is answered.
+      expect(await queue.send(reads === 1 ? drafts : ctx)).toBe(reads === 1 ? 'offline' : 'sent');
+      return draft;
+    };
+    const flushed = await tick('eggs', { openDraft, online: true });
+    expect(reads).toBe(2);
+    // Nothing waits any more: the page's own flush sends it.
+    expect(flushed).toBeNull();
+    const rest = text.replace('[ ] milk', '[x] milk').replace('[ ] bread', '[x] bread');
+    expect((await published(ctx, page))?.markdown).toBe(rest);
+  });
+
+  it('leave a tick out where another window took back what it was made on meanwhile (#1913)', async () => {
+    const { ctx, queue, page, payload } = await device();
+    const text = '- [ ] milk\n- [ ] bread';
+    const { draftHead: first } = (await pages.loadPage(ctx, page.pageId)).heads;
+    await pages.saveDraft(ctx, { page, basedOn: first!, payload: payload(text) });
+    await pages.publishPage(ctx, page);
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    const basedOn = heads.draftHead!;
+    const publishedOn = heads.publishedHead!;
+    const change = { ticked: 1, unticked: 0, properties: [] };
+    const version = await queue.saveTicked(
+      { page, basedOn, region: null, seen: null, payload: payload('- [x] milk\n- [ ] bread') },
+      { page, title: 'Plan', draftHead: basedOn, publishedOn, change },
+    );
+    const flushed = await reading.ticksOnDevice(
+      {
+        page,
+        title: () => 'Plan',
+        queue,
+        online: () => true,
+        heads: () => heads,
+        openDraft: async (at) => {
+          await queue.undoTicked(page, version);
+          return pages.openRevisionOf(ctx, page, 'draft', at);
+        },
+        queueChanged: async () => {},
+        words: {
+          ...reading.ENGLISH,
+          elsewhere: () => 'elsewhere',
+          waiting: () => 'waiting',
+          noPublication: () => 'none',
+        },
+      },
+      [{ kind: 'task', offset: 11, line: 'bread', checked: true }],
+      [{ version, publishedOn }],
+    );
+    expect(flushed?.dropped.map(({ reason }) => reason)).toEqual(['elsewhere']);
+    expect(await queue.entries()).toEqual([]);
+  });
+
+  it('never publish ticks over someone else’s publication after a publish without an answer (#1913)', async () => {
+    const { ctx, queue, page, payload } = await device();
+    const text = '- [ ] milk\n- [ ] bread';
+    const { draftHead: first } = (await pages.loadPage(ctx, page.pageId)).heads;
+    await pages.saveDraft(ctx, { page, basedOn: first!, payload: payload(text) });
+    await pages.publishPage(ctx, page);
+    const { draftHead, publishedHead } = (await pages.loadPage(ctx, page.pageId)).heads;
+    const change = { ticked: 1, unticked: 0, properties: [] };
+    const publishedOn = publishedHead!;
+    const order = { page, title: 'Plan', draftHead: draftHead!, publishedOn, change };
+    await queue.publish({ ...order, revisionId: newId(RevisionId) });
+    const save = { page, basedOn: draftHead!, region: null, seen: null };
+    await queue.saveTicked(
+      { ...save, payload: payload('- [ ] milk\n- [x] bread') },
+      { ...order, orOn: [] },
+    );
+    // Someone publishes the same draft meanwhile.
+    await pages.publishPage(ctx, page);
+    const theirs = await published(ctx, page);
+    await queue.send(ctx);
+    expect(await published(ctx, page)).toEqual(theirs);
+    // The tick is in the draft, and the publish says why it stopped.
+    const heads = (await pages.loadPage(ctx, page.pageId)).heads;
+    const draft = await pages.openRevisionOf(ctx, page, 'draft', heads.draftHead!);
+    expect(draft.opened).toMatchObject({ payload: { markdown: '- [ ] milk\n- [x] bread' } });
+    const [stopped] = await queue.entries();
+    expect(stopped).toMatchObject({ kind: 'publish', failure: { kind: 'refused' } });
+  });
+
+  /** A task ticked offline, waiting with its publish, and more ticks made on the page as it showed then (#1920). */
+  const queuedTick = async () => {
+    const it = await device();
+    const { ctx, queue, page, payload } = it;
+    const text = '- [ ] milk\n- [ ] bread\n- [ ] eggs';
+    const { draftHead: first } = (await pages.loadPage(ctx, page.pageId)).heads;
+    await pages.saveDraft(ctx, { page, basedOn: first!, payload: payload(text) });
+    await pages.publishPage(ctx, page);
+    const { heads: before } = await pages.loadPage(ctx, page.pageId);
+    const publishedOn = before.publishedHead!;
+    const tick = (
+      line: string,
+      {
+        version = null,
+        heads = before,
+        online = () => false,
+        openDraft = (at: RevisionId) => pages.openRevisionOf(ctx, page, 'draft', at),
+      }: {
+        version?: number | null;
+        heads?: Awaited<ReturnType<typeof pages.loadPage>>['heads'];
+        online?: () => boolean;
+        openDraft?: (at: RevisionId) => ReturnType<typeof pages.openRevisionOf>;
+      } = {},
+    ) =>
+      reading.ticksOnDevice(
+        {
+          page,
+          title: () => 'Plan',
+          queue,
+          online,
+          heads: () => heads,
+          openDraft,
+          queueChanged: async () => {},
+          words: {
+            ...reading.ENGLISH,
+            elsewhere: () => 'elsewhere',
+            waiting: () => 'waiting',
+            noPublication: () => 'none',
+          },
+        },
+        [{ kind: 'task', offset: text.indexOf(`- [ ] ${line}`), line, checked: true }],
+        [{ version, publishedOn }],
+      );
+    expect(await tick('milk')).toEqual({ outcome: 'on-device', dropped: [] });
+    const entry = await queue.entry(page.pageId);
+    if (entry?.kind !== 'page') throw new Error('No change waits');
+    const { version } = entry;
+    return { ...it, text, before, version, tick };
+  };
+
+  // The page as it was, as it heard of the draft alone, or as it is.
+  it.each(['before', 'draft', 'now'] as const)(
+    'publish ticks made just as the queue publishes the one before, the page’s heads as of: %s (#1920)',
+    async (heard) => {
+      const { ctx, queue, page, text, before, version, tick } = await queuedTick();
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      const { heads: now } = await pages.loadPage(ctx, page.pageId);
+      const heads = {
+        before,
+        draft: { ...before, draftHead: now.draftHead, draftChanges: true },
+        now,
+      }[heard];
+      // The connection drops: made on what the page showed, the first tick waiting or not yet.
+      expect(await tick('bread', { version, heads })).toEqual({
+        outcome: 'on-device',
+        dropped: [],
+      });
+      expect(await tick('eggs', { version, heads })).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect((await published(ctx, page))?.markdown).toBe(text.replaceAll('[ ]', '[x]'));
+    },
+  );
+
+  it.each([true, false])(
+    'leave a tick out where another window’s change came and went as it was saved, online by then: %s (#1920)',
+    async (online) => {
+      const { ctx, queue, page, before, text, payload, tick } = await queuedTick();
+      expect(await queue.send(ctx)).toBe('sent');
+      const { heads } = await pages.loadPage(ctx, page.pageId);
+      let on = false;
+      const typed = { page, basedOn: heads.draftHead!, region: null, seen: null };
+      const openDraft = async (at: RevisionId) => {
+        const draft = await pages.openRevisionOf(ctx, page, 'draft', at);
+        await queue.saveDraft({ ...typed, payload: payload(`flour\n${text}`) });
+        // Sent, and gone, before the queue is read again.
+        const { waiting } = queue;
+        vi.spyOn(queue, 'waiting').mockImplementationOnce(async (id) => {
+          expect(await queue.send(ctx)).toBe('sent');
+          on = online;
+          return waiting.call(queue, id);
+        });
+        return draft;
+      };
+      const flushed = await tick('bread', { heads: before, online: () => on, openDraft });
+      expect(flushed?.dropped.map(({ reason }) => reason)).toEqual(['elsewhere']);
+      expect(await queue.entries()).toEqual([]);
+    },
+  );
+
+  it('go by the page as served once the server was restored from a backup (#1920)', async () => {
+    const { ctx, queue, before } = await queuedTick();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(queue.ticksSent.headsSince(before)).not.toBe(before);
+    await ctx.keptContent!.forgetLanded();
+    expect(queue.ticksSent.headsSince(before)).toBe(before);
+  });
+
+  // The draft another tab saved, which this one can't open offline yet.
+  it('keep a tick, or say it is left out, where another tab sent the one before (#1920)', async () => {
+    const { ctx, queue, page, version, before, tick } = await queuedTick();
+    expect(await queue.send(ctx)).toBe('sent');
+    const openDraft = (at: RevisionId) =>
+      at === before.draftHead
+        ? pages.openRevisionOf(ctx, page, 'draft', at)
+        : Promise.reject(new ApiError(0, 'network', 'No answer'));
+    const flushed = await tick('bread', { version, openDraft });
+    expect(flushed?.dropped.map(({ reason }) => reason)).toEqual(['elsewhere']);
+    // Made before this tab showed the first: kept, and met as a conflict to merge.
+    expect(await tick('bread', { openDraft })).toEqual({ outcome: 'on-device', dropped: [] });
+  });
+
+  it.each([true, false])(
+    'keep a tick as the one before and its publish land just as it is saved, online: %s (#1920)',
+    async (online) => {
+      const { ctx, queue, page, text, version, tick } = await queuedTick();
+      const openDraft = async (at: RevisionId) => {
+        const draft = await pages.openRevisionOf(ctx, page, 'draft', at);
+        expect(await queue.send(ctx)).toBe('sent');
+        return draft;
+      };
+      const flushed = await tick('bread', { version, online: () => online, openDraft });
+      // Online, the page's own flush sends it: nothing waits here to go before it.
+      if (online) return expect(flushed).toBeNull();
+      expect(flushed).toEqual({ outcome: 'on-device', dropped: [] });
+      expect(await queue.send(ctx)).toBe('sent');
+      const both = text.replace('[ ] milk', '[x] milk').replace('[ ] bread', '[x] bread');
+      expect((await published(ctx, page))?.markdown).toBe(both);
+    },
+  );
+
+  it.each(['after', 'instead of'] as const)(
+    'leave out a tick made before someone else published %s the queue (#1920)',
+    async (when) => {
+      const { ctx, queue, page, text, version, tick, payload } = await queuedTick();
+      if (when === 'after') expect(await queue.send(ctx)).toBe('sent');
+      const { draftHead } = (await pages.loadPage(ctx, page.pageId)).heads;
+      const theirs = payload(`- [ ] flour\n${text}`);
+      await pages.saveDraft(ctx, { page, basedOn: draftHead!, payload: theirs });
+      await pages.publishPage(ctx, page);
+      if (when === 'instead of') {
+        // Refused, and what it left let go by the person.
+        await queue.send(ctx);
+        for (const { kind } of await queue.entries())
+          await queue.discard({ kind, id: page.pageId } as Parameters<typeof queue.discard>[0]);
+      }
+      expect(await queue.entries()).toEqual([]);
+      const { heads } = await pages.loadPage(ctx, page.pageId);
+      const flushed = await tick('bread', { version, heads });
+      expect(flushed?.outcome).toBe('unchanged');
+      expect(flushed?.dropped.map(({ reason }) => reason)).toEqual(['elsewhere']);
+      expect(await queue.entries()).toEqual([]);
+    },
+  );
+
   it('move a save onto a change that just landed only where the caller saw it (#1235)', async () => {
     for (const saw of [true, false]) {
       const { ctx, queue, page, head, based, payload } = await device();
@@ -7541,6 +8236,125 @@ describe('a device whose storage fails for now', () => {
     listed();
     expect(await queue.send(ctx)).toBe('sent');
     expect((await draft()).markdown).toBe('typed offline');
+  });
+
+  // Its files can't be read, or the queue listed, from as its next try is
+  // recorded, right as they are about to go up, until the returned undo.
+  const failFiles = (
+    { store, queue }: Pick<Awaited<ReturnType<typeof device>>, 'store' | 'queue'>,
+    fails: 'listing' | 'read',
+    only: (name: string) => boolean = () => true,
+  ) => {
+    const { read } = store.queue;
+    let listed = () => {};
+    const stop = queue.subscribe((event) => {
+      if (event.kind !== 'recorded') return;
+      stop();
+      if (fails === 'listing') listed = failListing(store);
+      else {
+        store.queue.read = async (name) => {
+          if (name.startsWith('b') && only(name)) throw new Error('EBUSY');
+          return read(name);
+        };
+      }
+    });
+    return () => {
+      stop();
+      listed();
+      store.queue.read = read;
+    };
+  };
+
+  for (const kind of ['page', 'publish'] as const) {
+    for (const fails of ['listing', 'read'] as const) {
+      it(`waits, unstopped, when a file’s ${fails} fails as a ${kind} goes (#1840)`, async () => {
+        const made = await device();
+        const { ctx, queue, page, based, draft, payload, attach } = made;
+        const ref = await attach('map.txt');
+        const version = await queue.saveDraft({
+          page,
+          basedOn: based,
+          region: null,
+          payload: { ...payload('with a map'), attachments: [ref] },
+          seen: null,
+        });
+        if (kind === 'publish') {
+          await queue.publish({ page, title: 'Plan', draftHead: based });
+          await queue.saveDraft({
+            page,
+            basedOn: based,
+            region: null,
+            payload: { ...payload('typed after'), attachments: [ref] },
+            seen: version,
+          });
+        }
+        const undo = failFiles(made, fails);
+        expect(await queue.send(ctx)).toBe('offline');
+        undo();
+        const entries = await queue.entries();
+        expect(entries).toHaveLength(kind === 'publish' ? 2 : 1);
+        expect(entries).toMatchObject(entries.map(() => ({ failure: null, sending: null })));
+        expect((await draft()).markdown).toBe('first words');
+        expect(await queue.send(ctx)).toBe('sent');
+        expect(await queue.entries()).toEqual([]);
+        expect((await draft()).attachments.map((file) => file.name)).toEqual(['map.txt']);
+      });
+    }
+  }
+
+  it('holds back no other change for a file that can’t be read, nor its own if the server has it (#1840)', async () => {
+    const made = await device();
+    const { ctx, store, queue, spaceId, page, based, head, draft, payload, attach } = made;
+    const pageId = await pages.createPage(ctx, {
+      spaceId,
+      parentId: null,
+      title: 'Other',
+      markdown: 'theirs',
+    });
+    const other = { spaceId, pageId };
+    const before = await names(store);
+    const unread = await attach('map.txt');
+    const damaged = new Set(await added(store, before));
+    const readable = await attach('list.txt');
+    const save = async (at: pages.PageRef, basedOn: RevisionId, markdown: string) =>
+      queue.saveDraft({
+        page: at,
+        basedOn,
+        region: null,
+        payload: { ...payload(markdown), attachments: at === page ? [unread, readable] : [] },
+        seen: null,
+      });
+    await save(page, based, 'with a map');
+    await save(other, (await head(other))!, 'typed after');
+    const undo = failFiles(made, 'read', (name) => damaged.has(name));
+
+    // The server lacks the file: its change waits, and the one behind it goes.
+    // Tried again meanwhile, its other file doesn't go up each time.
+    let uploads = 0;
+    const counting: ClientContext = {
+      ...ctx,
+      api: {
+        ...ctx.api,
+        upload: (...args) => {
+          uploads += 1;
+          return ctx.api.upload(...args);
+        },
+      },
+    };
+    for (let tries = 0; tries < 3; tries++) expect(await queue.send(counting)).toBe('offline');
+    expect(uploads).toBe(1);
+    expect((await draft(other)).markdown).toBe('typed after');
+    expect(await queue.entries()).toMatchObject([{ id: page.pageId, failure: null }]);
+
+    // The server has it, as one uploaded when it was added: the change goes.
+    undo();
+    await pages.uploadBlob(ctx, page, 'draft', (await queue.blob(unread.blobHash))!);
+    store.queue.read = ((read) => async (name: string) => {
+      if (damaged.has(name)) throw new Error('I/O error');
+      return read(name);
+    })(store.queue.read);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await draft()).attachments.map((file) => file.name)).toEqual(['map.txt', 'list.txt']);
   });
 
   it('sends no folder’s delete while what waits beside it can’t be listed (#1740)', async () => {

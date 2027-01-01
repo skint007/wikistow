@@ -6,10 +6,8 @@
 import { z } from 'zod';
 import { NumberedChange } from './account-settings.ts';
 import { decodeUtf8, utf8 } from './encoding.ts';
+import { WAITING_SETTINGS } from './queued-names.ts';
 import { listOrFail, type KeptSealer, type KeptStore } from './kept-store.ts';
-
-/** What the item's name starts with, as no other item's in the queue does. */
-export const WAITING_SETTINGS = 's';
 
 type Queue = Pick<KeptStore, 'queue'>;
 

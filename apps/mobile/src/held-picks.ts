@@ -17,6 +17,8 @@ export type PickAccount = { server: string; accountId: string };
 export type PickPlace =
   // `was`, the cover as the editor had it (`coverMark`): any change to it since drops the pick.
   | { kind: 'cover'; spaceId: SpaceId; pageId: PageId; cover: 'banner' | 'icon'; was: string }
+  // Files for the page itself, chosen in its editor (#1891): put in at the end of its draft.
+  | { kind: 'files'; spaceId: SpaceId; pageId: PageId }
   | { kind: 'import'; spaceId: SpaceId; folderId: FolderId | null }
   // A folder's or space's image (#1466). `head`, the version of its metadata
   // the photo was picked on: one since drops the pick, as a choice made goes.
@@ -62,6 +64,23 @@ export class PickKeeper {
   #opens: Open[] = [];
   #made = 0;
   readonly #listeners = new Set<() => void>();
+  #locksOnLeaving = false;
+
+  /**
+   * Whether leaving the app locks the vault, so a picker that is another
+   * app's screen does: the editor's page then leaves its picker to the app,
+   * as what its own is given goes with the page (#1891).
+   */
+  get locksOnLeaving(): boolean {
+    return this.#locksOnLeaving;
+  }
+
+  /** The person's choice of **Lock when you leave the app**. */
+  lockOnLeaving(on: boolean): void {
+    if (this.#locksOnLeaving === on) return;
+    this.#locksOnLeaving = on;
+    this.#changed();
+  }
 
   /** The vault opened for `account`: a pick kept for another account goes. */
   opened(account: PickAccount): void {
@@ -209,11 +228,18 @@ export class PickKeeper {
     return { place: held.place, value: held.value as T };
   }
 
-  /** The pick `id` isn't gone on with, as its screen couldn't open: let go of. */
-  drop(id: string): void {
-    if (this.#held?.id !== id) return;
+  /**
+   * The pick `id` isn't gone on with, as its screen couldn't open, or went
+   * first: let go of. What it was for, or null if it isn't there to let go
+   * of. One whose screen went as the vault locked again isn't: it waits for
+   * the next unlock.
+   */
+  drop(id: string): PickPlace | null {
+    const waiting = this.waiting();
+    if (waiting?.id !== id) return null;
     this.#letGo();
     this.#changed();
+    return waiting.place;
   }
 
   subscribe = (listener: () => void): (() => void) => {

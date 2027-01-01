@@ -32,7 +32,13 @@ import {
   type PageRef,
   type Written,
 } from './pages.ts';
-import type { FolderChanges, KeptLive, OfflineQueue, QueuedPage } from './queue.ts';
+import {
+  QueueReadFailed,
+  type FolderChanges,
+  type KeptLive,
+  type OfflineQueue,
+  type QueuedPage,
+} from './queue.ts';
 import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
 import { createFolderAs, updateMetadata } from './spaces.ts';
@@ -150,6 +156,13 @@ export type DraftWriter = {
   entryNow(): Promise<QueuedPage | null>;
   /** The page's draft entry as a live join puts it in, and whether its publish holds a draft try (`OfflineQueue.joinEntry`). */
   joinEntry(): Promise<{ entry: QueuedPage | null; publishTry: boolean }>;
+  /**
+   * Whether the view's text, on `basedOn`, lacks some of what the page was
+   * made with, though its first draft has that ID (`FirstLanded`, #1817). A
+   * save on it is refused (`stale-head`), unless the person chose to put
+   * theirs on top (`onTopOf`).
+   */
+  lacksFirst(basedOn: RevisionId): Promise<boolean>;
   /** Whether the base kept beside `entry` may count another's text as the person's (`OfflineQueue.inDoubt`). */
   inDoubt(entry: QueuedPage): Promise<boolean>;
   /** The entry at `version` was put into the page's live session (`OfflineQueue.markPutIn`). */
@@ -476,6 +489,8 @@ export function createPageWriter({
       // What the person chose to save theirs on top of, for the next save into the queue.
       let onTop: RevisionId | null = null;
       let otherWindow = false;
+      const lacksFirst = async (basedOn: RevisionId) =>
+        (await queue?.firstLanded.lacks(page.pageId, basedOn, seen)) ?? false;
       // A save into the queue, as the draft view takes it: on its base, as
       // typed, its links worked out once it is sent. What shows the page
       // meanwhile, as the search index, goes by the picks sent with it
@@ -530,6 +545,12 @@ export function createPageWriter({
             onTop = null;
             return asTyped(input);
           }
+          // The server would take it on a page's first draft, whose ID says
+          // nothing of the text another window typed before it was made (#1817).
+          if (onTop !== input.basedOn && (await lacksFirst(input.basedOn))) {
+            otherWindow = true;
+            throw new ApiError(409, 'stale-head', 'This page was changed in another window');
+          }
           const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
           const {
@@ -542,7 +563,7 @@ export function createPageWriter({
           } = input;
           // Whether the save's own request went, so may have landed.
           let asked = false;
-          // What refused a retry's files, whose request went without them.
+          // Why files didn't go up, where the request went without them.
           let refusedFiles: unknown = null;
           try {
             // Files the queue holds go up first, and are let go of once
@@ -560,8 +581,13 @@ export function createPageWriter({
               // under its ID may have landed with it, which only the save's
               // own request can tell, as the queue's sending does. It goes
               // anyway; `missing-blob` says it didn't, and the file's
-              // refusal is the caller's.
-              if (!(error instanceof ApiError && error.status === 413)) throw error;
+              // refusal is the caller's. So too where the files here can't
+              // be listed or read for now (#1840): most are on the server
+              // already, and the text needn't wait for one that may be.
+              const goesAnyway =
+                error instanceof QueueReadFailed ||
+                (error instanceof ApiError && error.status === 413);
+              if (!goesAnyway) throw error;
               refusedFiles = error;
             }
             asked = true;
@@ -638,6 +664,7 @@ export function createPageWriter({
         markPutIn: async (version, live) => {
           await queue?.markPutIn(page.pageId, version, live);
         },
+        lacksFirst,
         seen: () => seen,
         shown: () => shown,
         showed({ version, at }) {
