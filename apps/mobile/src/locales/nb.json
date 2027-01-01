@@ -2566,6 +2566,8 @@
     "openPage": "Åpne siden",
     "openFolder": "Åpne mappen",
     "closePath": "Lukk",
+    "copyMessage": "Kopier",
+    "copiedMessage": "Kopiert",
     "label_newPage": "Ny side «{{title}}»",
     "label_edit": "Rediger «{{title}}»",
     "label_rename": "Gi «{{from}}» nytt navn: «{{title}}»",

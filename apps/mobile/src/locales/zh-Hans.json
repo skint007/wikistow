@@ -2566,6 +2566,8 @@
     "openPage": "打开页面",
     "openFolder": "打开文件夹",
     "closePath": "关闭",
+    "copyMessage": "复制",
+    "copiedMessage": "已复制",
     "label_newPage": "新页面“{{title}}”",
     "label_edit": "编辑“{{title}}”",
     "label_rename": "将“{{from}}”重命名为“{{title}}”",

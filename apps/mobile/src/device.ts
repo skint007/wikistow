@@ -754,6 +754,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       draftOf: assistant.draftOf,
       messageOfDraft: assistant.messageOfDraft,
       editDraft: assistant.editDraft,
+      written: assistant.written,
       typedInDraft: assistant.typedInDraft,
       chooseInDraft: assistant.chooseInDraft,
       createAiSession: client.createAiSession,

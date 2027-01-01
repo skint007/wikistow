@@ -2566,6 +2566,8 @@
     "openPage": "Abrir página",
     "openFolder": "Abrir pasta",
     "closePath": "Fechar",
+    "copyMessage": "Copiar",
+    "copiedMessage": "Copiado",
     "label_newPage": "Nova página “{{title}}”",
     "label_edit": "Editar “{{title}}”",
     "label_rename": "Renomear “{{from}}” para “{{title}}”",

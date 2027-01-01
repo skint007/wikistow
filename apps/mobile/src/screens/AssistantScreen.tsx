@@ -10,8 +10,9 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { QueryObserver, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AiFailure, AiMessage, AiSession } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import type { ChatMessage, Mention, MentionDraft } from '@wikistow/client/assistant';
+import type { ChatMessage, Mention, MentionDraft, WrittenDraft } from '@wikistow/client/assistant';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
+import * as Clipboard from 'expo-clipboard';
 import {
   memo,
   useCallback,
@@ -68,7 +69,7 @@ import { SESSION_WAIT_MS } from '../unlock';
 import { filled, type Words } from '../words';
 import type { PageShown } from './PageActions';
 import { live, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
-import { ChosenMentions, MentionBadge, MentionList } from './AssistantMentions';
+import { ChosenMentions, MentionBadge, MentionList, sayPath } from './AssistantMentions';
 import { Button, Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
 import { Line, SmallButton, Status, useStyles as useParts } from './sharing-parts';
@@ -409,7 +410,7 @@ function Conversation({
     (mention: Mention) => {
       const { spaceId } = mention;
       if (mention.kind === 'page') openPage({ spaceId, pageId: mention.id, title: mention.name });
-      else navigation.push('Tree', { spaceId, folderId: mention.id, title: mention.name });
+      else navigation.push('Tree', { spaceId, folderId: mention.id, title: shown(mention.name) });
     },
     [navigation, openPage],
   );
@@ -786,25 +787,89 @@ function UserMessage({
           {filled(tools.words.assistant.included, { title: shown(included) })}
         </Text>
       )}
-      <Text
-        style={[styles.bubble, message.some((part) => typeof part !== 'string') && styles.badged]}
-        selectable
-      >
-        {message.map((part, index) =>
-          typeof part === 'string' ? (
-            part
-          ) : (
-            <MentionBadge
-              key={index}
-              tools={tools}
-              mention={part}
-              open={() => openMention(part)}
-              inText
-            />
-          ),
-        )}
-      </Text>
+      {message.every((part) => typeof part === 'string') ? (
+        <Text style={styles.bubble} selectable>
+          {message.join('')}
+        </Text>
+      ) : (
+        <BadgedMessage tools={tools} message={message} openMention={openMention} />
+      )}
     </View>
+  );
+}
+
+/**
+ * A message with badges in it. To a screen reader it is one thing, read with
+ * their names, and an action for each says its path: VoiceOver finds no view
+ * inside a text. Copied whole, by a press and hold, it has the names too,
+ * which text selected around a view leaves out.
+ */
+function BadgedMessage({
+  tools,
+  message,
+  openMention,
+}: {
+  tools: PagesTools;
+  message: ChatMessage;
+  openMention: (mention: Mention) => void;
+}) {
+  const parts = useParts();
+  const styles = useStyles();
+  const { words } = tools;
+  const w = words.assistant;
+  const [copied, setCopied] = useState(false);
+  const plain = message
+    .map((part) => (typeof part === 'string' ? part : mentionLabel(part, words)))
+    .join('');
+  const mentions = message.filter((part) => typeof part !== 'string');
+  const copy = () =>
+    void Clipboard.setStringAsync(plain).then(
+      () => setCopied(true),
+      () => setCopied(false),
+    );
+  return (
+    <>
+      <Pressable
+        testID="assistant-sent"
+        accessibilityLabel={plain}
+        accessibilityActions={[
+          ...mentions.map((mention, index) => ({
+            name: `mention-${index}`,
+            label: mentionLabel(mention, words),
+          })),
+          { name: 'copy', label: w.copyMessage },
+        ]}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+          if (actionName === 'copy') return copy();
+          const mention = mentions[Number(actionName.replace('mention-', ''))];
+          if (mention) sayPath(words, mention, () => openMention(mention));
+        }}
+        onLongPress={copy}
+        style={styles.badgedOuter}
+      >
+        <Text style={[styles.bubble, styles.badged]}>
+          {message.map((part, index) =>
+            typeof part === 'string' ? (
+              part
+            ) : (
+              <MentionBadge
+                key={index}
+                tools={tools}
+                mention={part}
+                open={() => openMention(part)}
+                inText
+                onHold={copy}
+              />
+            ),
+          )}
+        </Text>
+      </Pressable>
+      {copied && (
+        <Text style={parts.small} accessibilityLiveRegion="polite">
+          {w.copiedMessage}
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -1061,6 +1126,9 @@ function DraftText({ draft, style }: { draft: MentionDraft; style: StyleProp<Tex
   );
 }
 
+/** What a text box says of a change: its cursor too, which React Native's types leave out. */
+type Changed = { text: string; selection?: { start: number; end: number } };
+
 /** What is typed after an `@` in the message box, and what the assistant can read, read as each starts. */
 function useMentions(chat: Chat) {
   const [typed, setTyped] = useState<Typed>(null);
@@ -1081,7 +1149,7 @@ function useMentions(chat: Chat) {
       () => setListed(({ all }) => ({ all, failed: true })),
     );
   };
-  return { typed, listed, offer };
+  return { typed, listed, offer, /** As it is now, which may not be drawn yet. */ now };
 }
 type Typed = { from: number; to: number; query: string } | null;
 
@@ -1121,11 +1189,12 @@ function Composer({
   const w = words.assistant;
   const lib = library.assistant;
   const [draft, setDraft] = useState<MentionDraft>(EMPTY);
-  // As it is now: the box may report two changes before it is drawn again.
-  const latest = useRef(draft);
-  const write = (next: MentionDraft) => {
+  // As it is now: the box may report two changes before it is drawn again, the second
+  // of the text it still has (`WrittenDraft`).
+  const latest = useRef<WrittenDraft>({ draft, box: null });
+  const write = (next: WrittenDraft) => {
     latest.current = next;
-    setDraft(next);
+    setDraft(next.draft);
   };
   const box = useRef<ComponentRef<typeof TextInput>>(null);
   // Where the cursor goes when the text isn't as the box had it, once that is drawn: put
@@ -1149,9 +1218,9 @@ function Composer({
   const pick = (mention: Mention) => {
     if (!mentions.typed) return;
     noteActivity();
-    const chosen = lib.chooseInDraft(latest.current, mentions.typed, mention, label(mention));
+    const chosen = lib.chooseInDraft(latest.current.draft, mentions.typed, mention, label(mention));
     cursorTo.current = chosen.cursor;
-    write(chosen.draft);
+    write(lib.written(chosen.draft));
     mentions.offer(null);
   };
   // Included for the next message only: chosen at a turn of the conversation, it
@@ -1168,7 +1237,7 @@ function Composer({
   const running = replying || applying;
   const busy = running || taken;
   const send = async () => {
-    const message = lib.trimMessage(lib.messageOfDraft(latest.current));
+    const message = lib.trimMessage(lib.messageOfDraft(latest.current.draft));
     // The chat as it is now, not as last drawn: a second press comes before that.
     const now = chat.state();
     if (message.length === 0 || disabled || now.sending || now.applying) return;
@@ -1181,14 +1250,14 @@ function Composer({
     setStarting(true);
     try {
       const sent = chat.send(message, including ? page : null, host);
-      write(EMPTY);
+      write(lib.written(EMPTY));
       mentions.offer(null);
       setIncluding(false);
       await sent;
     } catch (caught) {
       // Back in the box, unless something new was typed meanwhile, which stays.
-      if (latest.current.text.trim() === '') {
-        write(lib.draftOf(message, label));
+      if (latest.current.draft.text.trim() === '') {
+        write(lib.written(lib.draftOf(message, label)));
         // With the page that was to go with it.
         if (including) setIncluding(true);
       }
@@ -1257,16 +1326,30 @@ function Composer({
           testID="assistant-message"
           accessibilityLabel={w.message}
           style={[styles.input, changed && styles.shorter]}
-          onChangeText={(typed) => {
+          onChange={({ nativeEvent }) => {
             // Typing is someone using the app, for locking when idle.
             noteActivity();
+            const { text, selection } = nativeEvent as Changed;
             // The text just put in it, said back.
-            if (typed === latest.current.text) return;
-            const { draft, cursor } = lib.editDraft(latest.current, typed);
-            cursorTo.current = draft.text === typed ? null : cursor;
-            write(draft);
-            mentions.offer(lib.typedInDraft(draft, cursor));
+            if (text === latest.current.draft.text) {
+              latest.current = lib.written(latest.current.draft);
+              return;
+            }
+            const edited = lib.editDraft(latest.current, text, selection?.end ?? null);
+            const { draft } = edited.written;
+            cursorTo.current = draft.text === text ? null : edited.cursor;
+            write(edited.written);
+            mentions.offer(lib.typedInDraft(draft, edited.cursor));
           }}
+          onSelectionChange={({ nativeEvent: { selection } }) => {
+            // The list goes once the cursor leaves the name typed, a letter's move aside,
+            // as that is told before the letter is.
+            const typed = mentions.now.current;
+            if (!typed) return;
+            const { start, end } = selection;
+            if (start !== end || end <= typed.from || end > typed.to + 1) mentions.offer(null);
+          }}
+          onBlur={() => mentions.offer(null)}
           placeholder={w.placeholder}
           placeholderTextColor={colors.muted}
           multiline
@@ -1316,7 +1399,8 @@ const useStyles = themed((colors) => ({
     fontSize: 15,
   },
   // Room for a badge in each line.
-  badged: { lineHeight: 26 },
+  badged: { maxWidth: '100%', lineHeight: 26 },
+  badgedOuter: { maxWidth: '90%' },
   named: { color: colors.primary, fontWeight: '700' },
   chip: {
     fontSize: 12,

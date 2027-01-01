@@ -33,6 +33,7 @@ export type AssistantLibrary = {
   draftOf: typeof assistant.draftOf;
   messageOfDraft: typeof assistant.messageOfDraft;
   editDraft: typeof assistant.editDraft;
+  written: typeof assistant.written;
   typedInDraft: typeof assistant.typedInDraft;
   chooseInDraft: typeof assistant.chooseInDraft;
   createAiSession: typeof createAiSession;

@@ -2566,6 +2566,8 @@
     "openPage": "Abrir página",
     "openFolder": "Abrir carpeta",
     "closePath": "Cerrar",
+    "copyMessage": "Copiar",
+    "copiedMessage": "Copiado",
     "label_newPage": "Página nueva «{{title}}»",
     "label_edit": "Editar «{{title}}»",
     "label_rename": "Renombrar «{{from}}» como «{{title}}»",

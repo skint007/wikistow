@@ -2566,6 +2566,8 @@
     "openPage": "페이지 열기",
     "openFolder": "폴더 열기",
     "closePath": "닫기",
+    "copyMessage": "복사",
+    "copiedMessage": "복사됨",
     "label_newPage": "새 페이지 '{{title}}'",
     "label_edit": "'{{title}}' 편집",
     "label_rename": "'{{from}}'의 이름을 '{{title}}'(으)로 변경",

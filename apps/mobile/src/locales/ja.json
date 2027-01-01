@@ -2566,6 +2566,8 @@
     "openPage": "ページを開く",
     "openFolder": "フォルダを開く",
     "closePath": "閉じる",
+    "copyMessage": "コピー",
+    "copiedMessage": "コピーしました",
     "label_newPage": "新しいページ「{{title}}」",
     "label_edit": "「{{title}}」を編集",
     "label_rename": "「{{from}}」を「{{title}}」に名前変更",

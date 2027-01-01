@@ -4,7 +4,8 @@
 // box can't hold a badge, so there each is its name in the text, colored,
 // which the client library keeps whole (`MentionDraft`).
 import type { Mention } from '@wikistow/client/assistant';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { AccessibilityInfo, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { mentionPath, mentionRow } from '../assistant';
 import { isolated } from '../pages';
 import { space, themed } from '../theme';
@@ -58,8 +59,14 @@ export function MentionList({
   const parts = useParts();
   const styles = useStyles();
   const { options, status } = choices;
+  const label = tools.words.assistant.mentionList;
+  const offered = options.length > 0;
+  // Said as it opens, as the focus stays in the message box.
+  useEffect(() => {
+    if (offered) AccessibilityInfo.announceForAccessibility(label);
+  }, [offered, label]);
   return (
-    <View style={styles.list} accessibilityLabel={tools.words.assistant.mentionList}>
+    <View style={styles.list}>
       {status !== null && (
         <Text style={[parts.small, styles.status]} accessibilityLiveRegion="polite">
           {status}
@@ -96,7 +103,7 @@ export function MentionList({
 }
 
 /** Says a badge's full path, as the web's hint does, with `open` to go there. */
-function sayPath(words: Words, mention: Mention, open: (() => void) | null) {
+export function sayPath(words: Words, mention: Mention, open: (() => void) | null) {
   const path = mentionPath(mention, words);
   Alert.alert(
     path.at(-1) ?? '',
@@ -125,11 +132,14 @@ export function MentionBadge({
   mention,
   open = null,
   inText = false,
+  onHold,
 }: {
   tools: PagesTools;
   mention: Mention;
   open?: (() => void) | null;
   inText?: boolean;
+  /** A press and hold on it, as on the message it is in. */
+  onHold?: () => void;
 }) {
   const styles = useStyles();
   const { name } = mentionRow(mention, tools.words);
@@ -141,6 +151,7 @@ export function MentionBadge({
       accessibilityHint={mentionPath(mention, tools.words).join(' / ')}
       hitSlop={6}
       onPress={() => sayPath(tools.words, mention, open)}
+      onLongPress={onHold}
       style={({ pressed }) => [
         styles.badge,
         inText && styles.inText,

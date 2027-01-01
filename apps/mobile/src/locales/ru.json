@@ -2566,6 +2566,8 @@
     "openPage": "Открыть страницу",
     "openFolder": "Открыть папку",
     "closePath": "Закрыть",
+    "copyMessage": "Копировать",
+    "copiedMessage": "Скопировано",
     "label_newPage": "Новая страница «{{title}}»",
     "label_edit": "Правка «{{title}}»",
     "label_rename": "Переименовать «{{from}}» в «{{title}}»",
