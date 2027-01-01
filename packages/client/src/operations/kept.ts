@@ -50,7 +50,7 @@ import {
 } from './queue.ts';
 import { sharedWithMe, type SharedItem } from './sharing.ts';
 import type { LoadedMetadata, OpenedRevision } from './records.ts';
-import { LANDED_PREFIX, LandedDrafts } from './landed-drafts.ts';
+import { LANDED_PREFIX, landedItem, LandedDrafts } from './landed-drafts.ts';
 import { unreachable } from './search.ts';
 import type { ClientContext } from './session.ts';
 import { loadSpaceOrder, loadSpaces, loadStructure, type loadTree } from './spaces.ts';
@@ -403,7 +403,8 @@ async function keptNodes(store: KeptStore, sealer: KeptSealer): Promise<KnownNod
  * or gone, or the keeper would take it for kept. A run that couldn't read
  * one goes on to read all the others before it stops, so they are counted
  * together. What a queued change needs of them, the version it is based on
- * and the files it names, comes along whatever became of the index, the list
+ * (which this device's last save may alone hold, #1975) and the files it
+ * names, comes along whatever became of the index, the list
  * or the version that named it: the server may not have it any more.
  * The keys may be wiped at any step, as by a lock or leaving the unlock page.
  * No seal works from then on (`KeysWiped`), so each old item may go only
@@ -562,7 +563,7 @@ export async function sealKeptAgain(
       const read = async (what: string) => {
         let found: { name: string; plaintext: Uint8Array | null } | null = null;
         for (const each of froms) {
-          const name = (reading = each.name(what));
+          const name = (reading = nameOf(each, what));
           // A read that fails stops the whole run, which the next session
           // runs again, an item listed that reads as missing included; only
           // an item missing, or damaged, is left behind.
@@ -606,7 +607,7 @@ export async function sealKeptAgain(
       const move = async (what: string, { name, plaintext }: Awaited<ReturnType<typeof read>>) => {
         // Damaged, or gone: left behind, and off the lists below.
         if (!plaintext) return;
-        const renamed = to.name(what);
+        const renamed = nameOf(to, what);
         await store.items.write(renamed, to.seal(renamed, plaintext));
         old.push(name);
         moved.add(what);
@@ -635,8 +636,11 @@ export async function sealKeptAgain(
           }
         }
       }
-      for (const { basedOn, files } of needs) {
+      for (const { page, basedOn, files } of needs) {
         if (basedOn) items.add(versionItem(basedOn));
+        // The base may be kept only as this device's last save, which also tells the drafts
+        // before it (#1975).
+        if (page) items.add(landedItem(page.pageId));
         for (const blobHash of files) items.add(blobItem(blobHash));
       }
       const later: string[] = [];
@@ -793,6 +797,10 @@ const keptSpaceOf = ({ listedAt, tree, pages }: z.output<typeof KeptSpaceJson>):
   pages: new Map(pages.map((page) => [page.pageId, page])),
 });
 
+// The name of the item kept as `what` under `sealer`'s key.
+const nameOf = (sealer: KeptSealer, what: string) =>
+  (what.startsWith(landedItem('' as PageId)) ? LANDED_PREFIX : '') + sealer.name(what);
+
 const spaceItem = (spaceId: SpaceId) => `space ${spaceId}`;
 const versionItem = (revisionId: RevisionId) => `version ${revisionId}`;
 const blobItem = (blobHash: string) => `blob ${blobHash}`;
@@ -886,7 +894,13 @@ export class KeptContent {
     this.#identity = who.identity;
     this.#sealer = sealer;
     this.queue = new OfflineQueue(store, sealer, installationId);
-    this.#landed = new LandedDrafts(store.items, sealer);
+    this.#landed = new LandedDrafts(store.items, sealer, async ({ pageId, id, version }) => {
+      if (this.hasVersion(id)) return;
+      const base = (await this.queue.bases([pageId])).get(pageId);
+      // Listed by the next `collect` (`#relist`).
+      if (base !== id && base !== 'unread') return;
+      await this.#writeBytes(versionItem(id), utf8(JSON.stringify(version)));
+    });
   }
 
   /**
@@ -1340,10 +1354,20 @@ export class KeptContent {
       for (const blobHash of this.#blobs) names.add(name(blobItem(blobHash)));
       return names;
     };
-    const names = (await listOrFail(this.store.items)).map((item) => item.name);
-    if (this.#closed) return;
-    // These the index never names: each goes once it stands in for nothing.
+    const list = async () => (await listOrFail(this.store.items)).map((item) => item.name);
+    let names = await list();
+    // These the index never names: each goes once it stands in for nothing. First, as one a
+    // change is based on leaves its version, to be listed below (#1975).
     const landed = (item: string) => item.startsWith(LANDED_PREFIX);
+    if (names.some(landed)) {
+      await this.#landed.collect(names.filter(landed), ({ spaceId, pageId }) => {
+        const page = this.page(spaceId, pageId);
+        const tree = this.#spaces.get(spaceId)?.tree;
+        return page && tree?.pages.find((p) => p.id === pageId)?.draftHead;
+      });
+      names = await list();
+    }
+    if (this.#closed) return;
     const unnamedOf = (by: ReadonlySet<string>) =>
       names.filter((item) => !by.has(item) && !landed(item));
     const unnamed = unnamedOf(named());
@@ -1355,10 +1379,6 @@ export class KeptContent {
       const gone = unnamedOf(named()).filter((item) => !later.has(item));
       if (gone.length > 0) await this.store.items.remove(gone);
     }
-    await this.#landed.collect(names.filter(landed), ({ spaceId, pageId }) => {
-      const page = this.page(spaceId, pageId);
-      return page && this.#spaces.get(spaceId)?.tree.pages.find((p) => p.id === pageId)?.draftHead;
-    });
   }
 
   /**
