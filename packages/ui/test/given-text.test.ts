@@ -330,6 +330,35 @@ describe('text given, and what is written meanwhile', () => {
       ).toBe(page(b(TICKED), a, d(LIST)));
     });
 
+    const MILK = '- [x] milk\n- [ ] eggs\n';
+    const shop = (today: string, other: string) =>
+      `# Shop\n\nToday\n\n${today}\nOther\n\n${other}# B\n\n${LIST}`;
+    it.each([
+      [
+        'the list was changed there and one like it put in',
+        shop(LIST, ''),
+        shop(MILK, ''),
+        shop(TICKED, `${LIST}\n`),
+        shop('- [x] milk\n- [x] eggs\n', `${LIST}\n`),
+      ],
+      [
+        'no heading is over them',
+        two('One', LIST, 'Two', LIST),
+        two('One', LIST, 'Two', MILK),
+        `New\n\n${LIST}\n${two('One', LIST, 'Two', TICKED)}`,
+        `New\n\n${LIST}\n${two('One', LIST, 'Two', '- [x] milk\n- [x] eggs\n')}`,
+      ],
+      [
+        'an underlined one starts with a mark',
+        two('# A', LIST, '#b\n===', `${LIST}\n${two('# C', LIST, '#d\n===', LIST)}`),
+        two('# A', LIST, '#b\n===', `${TICKED}\n${two('# C', LIST, '#d\n===', LIST)}`),
+        two('#b\n===', LIST, '# A', `${LIST}\n#d\n===\n\n${LIST}`),
+        two('#b\n===', TICKED, '# A', `${LIST}\n#d\n===\n\n${LIST}`),
+      ],
+    ])('goes by order where %s', (_what, shown, written, given, page) => {
+      expect(merged(shown, written, given)).toBe(page);
+    });
+
     it('goes by order once they made one list two', () => {
       const [three, rest] = [`${LIST}- [ ] tea\n`, '- [ ] tea\n'];
       const text = merged(

@@ -165,38 +165,34 @@ export function versions(was: readonly string[], now: readonly string[]): number
 }
 
 /**
- * `from`, as `versions` has it, but blocks that read the same told apart by
- * the headings they're under, where those say which is which (#1830): two
- * lists alike, their sections moved, are each still under their own.
+ * `from`, as `versions` has it, but of blocks that read the same, the only one
+ * under its headings, before and now, is that one still (#1830): two lists
+ * alike, their sections moved, are each under their own. Unless either is
+ * another there, as a list changed with a new one like it put in.
  */
 export function byHeading(
   was: readonly string[],
   now: readonly string[],
   from: readonly number[],
 ): number[] {
-  // A heading this can't see, its section not told from the one before: further
-  // in, it may be in the block before it; underlined, have text right under it.
-  const unseen = /^ {1,3}#{1,6}(?=\s|$)|[^\n]\n {0,3}(?:=+|-+)[ \t]*\n/m;
-  if ([...was, ...now].some((text) => unseen.test(text))) return [...from];
+  if ([...was, ...now].some(hidesHeading)) return [...from];
   const [olds, news] = [placesOf(was), placesOf(now)];
   const found = [...from];
   const taken = new Map(from.map((old, i) => [old, i]));
-  for (const [text, under] of news) {
-    const before = olds.get(text);
+  for (const [text, under] of news.texts) {
+    const before = olds.texts.get(text);
     // One of each: nothing else it could be.
-    if (!before || (countOf(before) < 2 && countOf(under) < 2)) continue;
+    if (!before || (before.size < 2 && under.size < 2)) continue;
     for (const [path, at] of under) {
-      const old = before.get(path) ?? [];
-      if (old.length !== at.length) continue;
-      // As many there as before: those taken for another's are the ones left, in order.
-      const own = new Set(old);
-      const kept = new Set(at.map((i) => from[i] ?? -1).filter((one) => own.has(one)));
-      const left = old.filter((one) => !kept.has(one));
-      for (const one of left) {
-        const other = taken.get(one);
-        if (other !== undefined && found[other] === one) found[other] = -1;
-      }
-      for (const i of at) if (!own.has(from[i] ?? -1)) found[i] = left.shift() ?? -1;
+      const old = before.get(path);
+      if (path === '' || old?.length !== 1 || at.length !== 1) continue;
+      const [one = -1, i = -1] = [old[0], at[0]];
+      const other = taken.get(one);
+      // Either is another's under the same headings already.
+      if (other !== undefined && news.paths[other] === path) continue;
+      if (olds.paths[from[i] ?? -1] === path) continue;
+      if (other !== undefined && found[other] === one) found[other] = -1;
+      found[i] = one;
     }
   }
   return found;
@@ -225,32 +221,42 @@ export function onlyAdded(
   );
 }
 
-const countOf = (places: ReadonlyMap<string, readonly number[]>) =>
-  [...places.values()].reduce((sum, at) => sum + at.length, 0);
-
-/** Where each text in `blocks` is, by the headings it's under. */
-function placesOf(blocks: readonly string[]): Map<string, Map<string, number[]>> {
-  const places = new Map<string, Map<string, number[]>>();
-  const path: { level: number; text: string }[] = [];
+/** The headings each of `blocks` is under, and where each text is, by those. */
+function placesOf(blocks: readonly string[]) {
+  const texts = new Map<string, Map<string, number[]>>();
+  const paths: string[] = [];
+  const above: { level: number; text: string }[] = [];
   for (const [i, text] of blocks.entries()) {
     const level = levelOf(text);
-    while (level > 0 && (path.at(-1)?.level ?? 0) >= level) path.pop();
-    const under = path.map((heading) => heading.text).join('\n\n');
-    const all = places.get(text) ?? new Map<string, number[]>();
-    const at = all.get(under) ?? [];
+    while (level > 0 && (above.at(-1)?.level ?? 0) >= level) above.pop();
+    const path = above.map((heading) => heading.text).join('\n\n');
+    paths.push(path);
+    const all = texts.get(text) ?? new Map<string, number[]>();
+    const at = all.get(path) ?? [];
     at.push(i);
-    places.set(text, all.set(under, at));
-    if (level > 0) path.push({ level, text });
+    texts.set(text, all.set(path, at));
+    if (level > 0) above.push({ level, text });
   }
-  return places;
+  return { texts, paths };
 }
+
+const UNDERLINED = /[^\n]\n {0,3}(=+|-+)[ \t]*$/;
+
+/**
+ * Whether a block that reads `text` may hold a heading `levelOf` doesn't see,
+ * its section not told from the one before: one further in, or underlined
+ * with text right under it or a mark of another block before it.
+ */
+const hidesHeading = (text: string) =>
+  /^ {1,3}#{1,6}(?=\s|$)|[^\n]\n {0,3}(?:=+|-+)[ \t]*\n/m.test(text) ||
+  (levelOf(text) === 0 && UNDERLINED.test(text));
 
 /** The level of the heading a block that reads `text` is, or 0. */
 function levelOf(text: string): number {
   const marks = /^#{1,6}(?=\s|$)/.exec(text)?.[0];
   if (marks) return marks.length;
   // Or a paragraph underlined.
-  const line = kindOf(text) === '' ? /\n {0,3}(=+|-+)[ \t]*$/.exec(text)?.[1] : undefined;
+  const line = kindOf(text) === '' ? UNDERLINED.exec(text)?.[1] : undefined;
   return line ? (line.startsWith('=') ? 1 : 2) : 0;
 }
 
