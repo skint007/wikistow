@@ -1,4 +1,5 @@
 import type { ClientContext } from '@wikistow/client';
+import { connection } from '../data/connection';
 
 /**
  * The vault version of a session on keys this device replaced: equal to
@@ -15,3 +16,7 @@ export const NO_VERSION = NaN;
  */
 export const onReplacedKeys = (ctx: Pick<ClientContext, 'unconfirmed'>): boolean =>
   Number.isNaN(ctx.unconfirmed?.vaultVersion);
+
+/** Whether `ctx` may send a change now, rather than leave it waiting on this device. */
+export const sendsNow = (ctx: Pick<ClientContext, 'unconfirmed'>): boolean =>
+  connection.get().online && !onReplacedKeys(ctx);

@@ -16,7 +16,7 @@ import { ErrorLine, useAction } from '@/components/use-action';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NameTag } from '@/components/name';
-import { connection, useOffline } from '../data/connection';
+import { useOffline } from '../data/connection';
 import { contentChanged } from '../data/content-changed';
 import { queueQuery } from '../data/offline-changes';
 import { hasPublicLink, publicLinksQuery } from '../data/queries';
@@ -39,6 +39,7 @@ import {
   type RenameOperations,
 } from '../page/page-rename-model';
 import { inTurn } from '../page/reading-changes-model';
+import { sendsNow } from '../vault/replaced';
 import { useClient } from '../vault/store';
 import { savedHere, sendsFirst } from './availability';
 import { Trans } from 'react-i18next';
@@ -189,7 +190,7 @@ async function rename(
   // In turn with the page's changes made while reading, which may go to this device too.
   const onDevice = () =>
     inTurn(ctx, page.pageId, () => renameOnDevice(ctx, queryClient, page, title, known));
-  if (!connection.get().online) return onDevice();
+  if (!sendsNow(ctx)) return onDevice();
   const queue = ctx.keptContent?.queue;
   let wrote = false;
   let renamed: Renamed;

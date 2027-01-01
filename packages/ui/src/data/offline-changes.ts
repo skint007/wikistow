@@ -19,9 +19,9 @@ import { turnApi } from '../api';
 import { desktop } from '../desktop';
 import { readWikilinks } from '../page/page-reader';
 import { livePageHeld, onLivePageReleased } from '../page/live/live-lock';
-import { onReplacedKeys } from '../vault/replaced';
+import { sendsNow } from '../vault/replaced';
 import { PLAIN } from '../vault/store';
-import { connection, useConnection } from './connection';
+import { useConnection } from './connection';
 import { contentChanged } from './content-changed';
 import { keepChanged, pageOpened } from './keeper';
 import {
@@ -52,7 +52,7 @@ export const pageWriter = (ctx: ClientContext): PageWriter =>
   createPageWriter({
     queue: ctx.keptContent?.queue ?? null,
     server: serverWrites(ctx),
-    isOnline: () => connection.get().online && !onReplacedKeys(ctx),
+    isOnline: () => sendsNow(ctx),
   });
 
 /**
