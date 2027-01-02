@@ -19,6 +19,7 @@ const live = {
   baseSeq: 2,
   seq: null,
   putIn: null,
+  typed: text('One. Mid Two.'),
 };
 const entry = { id: PageId.parse('p1'), version: 10, live };
 const landed = RevisionId.parse('r1');
@@ -51,6 +52,7 @@ describe('the texts a live session may share with a change typed in it', () => {
   it.each([
     ['put on another base since', { live: null }],
     ['kept from another join since, as by an older app', { live: { ...live, baseSeq: 5 } }],
+    ['made again from an older text', { live: { ...live, typed: text('One. Two.') } }],
     ['put into a session since', { live: { ...live, putIn: {} } }],
   ])('say nothing of a change %s', async (_, since) => {
     await typed.keep(entry, served);

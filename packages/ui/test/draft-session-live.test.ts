@@ -276,13 +276,18 @@ class FakeParticipant {
       seq: 1,
       unsealed: false,
       inSession: () => (this.uncertain ? null : (this.outside ?? this.base)),
-      served: () => [],
+      served: () => [{ seq: 1, base: this.currentPayload() }],
     };
   }
   /** The highest `seq` of an old join's this document placed: null when a snapshot covers some it didn't (#1205). */
   placed: number | null = 0;
   placedThrough() {
     return this.placed;
+  }
+  /** Whether the session was served in part, the rest still to come. */
+  partly = false;
+  placedExactly() {
+    return this.partly ? null : this.placed;
   }
   readonly startedFrom = R0;
   /** Whether a compared head holds a document's state: here, once the session shows saved. */
@@ -349,6 +354,7 @@ function session(
     inDoubt = false,
     placed = () => 0,
     behind = false,
+    partly = false,
     publishTry = false,
     reads = () => entry ?? null,
   }: {
@@ -371,6 +377,8 @@ function session(
     inDoubt?: boolean;
     /** What each join says it placed of an old join's messages, asked as it joins. */
     placed?: () => number | null;
+    /** Each join was served the session in part. */
+    partly?: boolean;
     /** Each join's document lacks the draft the view shows, as the queue sent it (`lacks`). */
     behind?: boolean;
     /** The page's publish holds a try of that change's draft, which the change may take on (#1226). */
@@ -566,6 +574,7 @@ function session(
         const participant = new FakeParticipant(shared);
         participant.placed = placed();
         participant.behind = behind;
+        participant.partly = partly;
         joins.push(participant);
         return participant as unknown as LiveParticipant;
       },
@@ -716,6 +725,23 @@ describe('a draft session in a live session', () => {
     await pass(10);
     // Only the session saves while it's live.
     expect(saves).toHaveLength(0);
+  });
+
+  it('keeps the texts the session may share with its typing as they were with that typing (#1988)', async () => {
+    const s = session();
+    s.ports.live!.claim = async () => {
+      // Someone else's words come in while the keep waits its turn.
+      s.joins[0]!.theirs('Start. Mine. Theirs.');
+      return () => {};
+    };
+    await s.draft.joinLive();
+    s.type('Start. Mine.');
+    expect(await s.draft.keepOnDevice()).toBe(true);
+    const [kept] = s.kept;
+    expect([kept?.payload.markdown, kept?.served?.map(({ base }) => base.markdown)]).toEqual([
+      'Start. Mine.',
+      ['Start. Mine.'],
+    ]);
   });
 
   it('leaves what another window sent to the session, and goes on from the head that holds it (#1784)', async () => {
@@ -2741,28 +2767,32 @@ describe('putting a waiting change in, carefully', () => {
   });
 
   it.each([
-    ['in, from the text the session took of it', 3, 'One. Mid sentence.'],
-    ['in nowhere, where the session took more than that', 4, null],
-  ])('puts a change the connection dropped in the middle of %s (#1988)', async (_, took, text) => {
-    const opened = page('One. Mid sentence.');
-    const waiting = waitingEntry(opened, page('One.'));
-    const entry = {
-      ...waiting,
-      live: {
-        ...waiting.live!,
-        sessionId: LiveSessionId.parse('session-1'),
-        baseSeq: 2,
-        seq: null,
-      },
-    };
-    const s = session(opened, page('One. Mid'), { entry, placed: () => took });
-    s.ports.servedOf = async () => [{ seq: 3, base: page('One. Mid') }];
-    await s.draft.joinLive();
-    if (text !== null) expect(s.joins[0]?.currentPayload().markdown).toBe(text);
-    // The person chooses, as before: nothing of theirs is merged on a guess.
-    expect(s.draft.snapshot().status === 'conflict').toBe(text === null);
-    s.draft.close();
-  });
+    ['in, from the text the session took of it', 3, false, 'One. Mid sentence.'],
+    ['in nowhere, where the session took more than that', 4, false, null],
+    ['in nowhere, where more of the session is still to come', 3, true, null],
+  ])(
+    'puts a change the connection dropped in the middle of %s (#1988)',
+    async (_, took, partly, text) => {
+      const opened = page('One. Mid sentence.');
+      const waiting = waitingEntry(opened, page('One.'));
+      const entry = {
+        ...waiting,
+        live: {
+          ...waiting.live!,
+          sessionId: LiveSessionId.parse('session-1'),
+          baseSeq: 2,
+          seq: null,
+        },
+      };
+      const s = session(opened, page('One. Mid'), { entry, placed: () => took, partly });
+      s.ports.servedOf = async () => [{ seq: 3, base: page('One. Mid') }];
+      await s.draft.joinLive();
+      if (text !== null) expect(s.joins[0]?.currentPayload().markdown).toBe(text);
+      // The person chooses, as before: nothing of theirs is merged on a guess.
+      expect(s.draft.snapshot().status === 'conflict').toBe(text === null);
+      s.draft.close();
+    },
+  );
 
   it('doesn’t put in a change whose publish holds a try of its draft, which the change may take on (#1226)', async () => {
     const opened = page('A\n\nB, mine');

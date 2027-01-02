@@ -2316,13 +2316,13 @@ export class OfflineQueue {
       stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
     // What says its base is in doubt goes first: a write that fails then leaves no entry that hides it.
     await this.#doubt(kept, liveInDoubt, before);
-    if (liveServed) await this.typedLive.keep(kept, liveServed);
     await this.#together([
       ...orphan(publish ?? null),
       { write: kept, was: before },
       ...then(kept, publish && orphaned(publish)),
     ]);
     await this.#undoubt(kept, liveInDoubt);
+    if (liveServed) await this.typedLive.keep(kept, liveServed);
     return { entry: kept, made: !before || rebased || stopped !== undefined };
   }
 

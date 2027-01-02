@@ -290,6 +290,8 @@ export type PutBack = {
    * past `outsideSeq`, as the join goes now: what it is known to have
    * taken, and that with the one request on its way, whose answer may be
    * lost. For a later join, which has this on the device alone (#1988).
+   * As of this call: made in the same turn as `ours`, or it may hold what
+   * that lacks.
    */
   served(): Served[];
 };
@@ -2759,6 +2761,16 @@ export class LiveParticipant {
     return this.#placedSeq.get(join) ?? (covered ? null : 0);
   }
 
+  /**
+   * The same, once it can be no more than that: null too while the session
+   * was served in part and the rest may still come. A merge from a base for
+   * fewer messages than the session holds would put the rest in twice.
+   */
+  placedExactly(joinId: JoinId): number | null {
+    if (this.#covered === 'all' && !this.#caughtUp) return null;
+    return this.placedThrough(joinId);
+  }
+
   /** This app's join. */
   get ownJoin(): JoinId {
     return this.#me.joinId;
@@ -4462,7 +4474,7 @@ export class LiveParticipant {
    */
   #foldTyped(typed: TypedFrom, ours: PagePayload, theirs: PagePayload): Folded | null {
     if (typed.sessionId !== this.sessionId) return null;
-    const placed = this.placedThrough(typed.joinId);
+    const placed = this.placedExactly(typed.joinId);
     const from = typed.served.find(({ seq }) => seq === placed);
     if (!from) return null;
     try {

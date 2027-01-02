@@ -1,6 +1,6 @@
 import { JoinId, LiveSessionId, PageId, RevisionId } from '@wikistow/contracts';
 import { z } from 'zod';
-import { decodeUtf8, utf8 } from '../encoding.ts';
+import { decodeUtf8, hash, utf8 } from '../encoding.ts';
 import type { KeptItems, KeptSealer } from '../kept-store.ts';
 import { parsePayload, type PagePayload } from '../payload.ts';
 
@@ -34,6 +34,8 @@ const TypedJson = z.record(
     ...mark,
     /** The version of the page's change as it was kept. */
     version: z.number().int(),
+    /** The hash of the text kept then (`hashOf`), which the bases hold no more than. */
+    typed: z.string(),
     served: z.array(z.object({ seq: z.number().int().positive(), base: Base })),
     /** The draft that change landed as. */
     landed: RevisionId.nullable(),
@@ -41,6 +43,10 @@ const TypedJson = z.record(
   }),
 );
 type Typed = z.output<typeof TypedJson>;
+
+// Which text the bases were kept beside: the same version can be made again
+// with an older text, where the app went between the two writes of a keep.
+const hashOf = ({ title, markdown }: PagePayload) => hash(utf8(JSON.stringify([title, markdown])));
 
 // A session nobody is in lasts a minute, and one a day on has long had its draft folded in.
 const KEPT_MS = 24 * 60 * 60 * 1000;
@@ -56,7 +62,9 @@ type Entry = {
   id: PageId;
   version: number;
   live?:
-    | ({ putIn: unknown } & { [name in keyof typeof mark]: z.output<(typeof mark)[name]> })
+    | ({ putIn: unknown; typed: PagePayload } & {
+        [name in keyof typeof mark]: z.output<(typeof mark)[name]>;
+      })
     | null
     | undefined;
 };
@@ -110,7 +118,10 @@ export class TypedLive {
     }
   }
 
-  /** `entry` is about to be kept, `served` beside it. Only from within `queueExclusive`. */
+  /**
+   * `entry` was kept, `served` beside it: after it, so the person's own text
+   * comes first on a device short of room. Only from within `queueExclusive`.
+   */
   async keep({ id, version, live }: Entry, served: readonly Served[]) {
     const typed = await this.#read();
     const { [id]: before, ...others } = typed;
@@ -119,8 +130,11 @@ export class TypedLive {
       return;
     }
     const { sessionId, joinId, baseSeq, seq } = live;
-    const its = { sessionId, joinId, baseSeq, seq, version, served: [...served] };
-    await this.#write({ ...others, [id]: { ...its, landed: null, at: Date.now() } });
+    const which = { sessionId, joinId, baseSeq, seq, version, typed: hashOf(live.typed) };
+    await this.#write({
+      ...others,
+      [id]: { ...which, served: [...served], landed: null, at: Date.now() },
+    });
   }
 
   // What was kept beside `entry`, if its text still grows from that.
@@ -134,7 +148,8 @@ export class TypedLive {
       its.sessionId === live.sessionId &&
       its.joinId === live.joinId &&
       its.baseSeq === live.baseSeq &&
-      its.seq === live.seq;
+      its.seq === live.seq &&
+      its.typed === hashOf(live.typed);
     return same ? its : null;
   }
 

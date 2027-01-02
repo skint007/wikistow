@@ -2617,7 +2617,8 @@ export class DraftSession {
             ? kept.typed
             : through === kept.baseSeq && !doubt
               ? kept.base
-              : (served.find(({ seq }) => seq === through)?.base ?? null);
+              : (served.find(({ seq }) => seq === participant.placedExactly(kept.joinId))?.base ??
+                null);
       if (!base) return 'overlap';
     } else {
       if (kept && doubt) return 'overlap';
@@ -2889,6 +2890,9 @@ export class DraftSession {
       const changes = this.#changes;
       const putBack = participant.putBack();
       if (!putBack.ours || !putBack.outside) return false;
+      // In the same turn: one made later could hold what came in since, which
+      // the text kept lacks, and a merge from it would take that out.
+      const served = putBack.served();
       // Nothing of the person's, typed or put in: nothing to keep.
       const own = putBack.seq > 0 || putBack.unsealed || this.#kept?.participant === participant;
       if (!own) return false;
@@ -2915,7 +2919,7 @@ export class DraftSession {
           payload,
           live,
           liveInDoubt: putBack.uncertain,
-          served: putBack.served(),
+          served,
           ...beside,
         });
         const picks = Object.fromEntries(beside.linkChoices ?? []);
