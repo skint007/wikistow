@@ -45,11 +45,17 @@ export const pageCommentsQuery = (
  * left out (#1785). A save cancels a load to put the page's new title in and
  * loads the tree again (`contentChanged`): that load is waited for in turn,
  * as a cancellation passed on would end New comments' own load, saying
- * nothing. A tree that goes on so is taken as it is.
+ * nothing. A tree that goes on so is taken as it is. `afresh`, after one this
+ * gave lacked a page: loaded again, with whatever load began since (#1989).
  */
-async function currentTree(client: QueryClient, ctx: ClientContext, spaceId: SpaceId) {
+async function currentTree(
+  client: QueryClient,
+  ctx: ClientContext,
+  spaceId: SpaceId,
+  { afresh = false }: { afresh?: boolean } = {},
+) {
   const tree = treeQuery(ctx, spaceId);
-  let cancelled = false;
+  let cancelled = afresh;
   for (let tries = 1; tries <= 5; tries++) {
     try {
       return await fetchLatest(client, {
@@ -71,7 +77,9 @@ export const newCommentsQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'new-comments'],
     queryFn: ({ client }) =>
-      commentOperations.newComments(ctx, (spaceId) => currentTree(client, ctx, spaceId)),
+      commentOperations.newComments(ctx, (spaceId, options) =>
+        currentTree(client, ctx, spaceId, options),
+      ),
     networkMode: 'online',
   });
 

@@ -19,8 +19,8 @@ type Row = commentOperations.NewComment;
 type Reading = {
   tools: PagesTools;
   live: () => boolean;
-  /** The space's tree, as the Pages tab loads it, whose titles and regions the rows go by. */
-  treeOf: (spaceId: SpaceId) => Promise<Tree>;
+  /** The space's tree, as the Pages tab loads it, whose titles and regions the rows go by; `afresh`, loaded again. */
+  treeOf: (spaceId: SpaceId, options?: { afresh: boolean }) => Promise<Tree>;
 };
 
 /**
