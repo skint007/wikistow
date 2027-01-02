@@ -11,6 +11,7 @@ import {
   type IdentityId,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   authorName,
@@ -24,6 +25,7 @@ import {
   selectionOf,
   sends,
   textProblem,
+  treeForComments,
   unsent,
   unsentKey,
   unsentQuotes,
@@ -295,5 +297,42 @@ describe('naming authors', () => {
     expect(named('agent-1' as IdentityId, { agents, people: new Map() } as never)).toBe(
       '“[Helper]” (for someone)',
     );
+  });
+});
+
+describe('the tree New comments goes by', () => {
+  /** A tree kept from before, as the Pages tab asks for it: each load answers as the test says. */
+  function kept() {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queries.setQueryData(['tree'], ['old']);
+    const answers: ((pages: string[]) => void)[] = [];
+    const queryFn = () => new Promise<string[]>((resolve) => answers.push(resolve));
+    const load = (afresh: boolean) =>
+      queries.fetchQuery({ queryKey: ['tree'], queryFn, staleTime: treeForComments(afresh) });
+    const refresh = () => queries.fetchQuery({ queryKey: ['tree'], queryFn, staleTime: 0 });
+    return { answers, load, refresh };
+  }
+
+  it('is the one shown, loaded again only when asked for afresh', async () => {
+    const { answers, load } = kept();
+    expect(await load(false)).toEqual(['old']);
+    expect(answers).toHaveLength(0);
+    const newer = load(true);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]!(['old', 'made since']);
+    expect(await newer).toEqual(['old', 'made since']);
+  });
+
+  it('asked for afresh, never comes from a load already running at first (#1989)', async () => {
+    const { answers, load, refresh } = kept();
+    // Pulled to refresh: that load reads before the page is made.
+    void refresh();
+    // As New comments asks: for the one shown, then, as it lacks the page, for a newer one.
+    const listed = load(false).then(() => load(true));
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]!(['old']);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]!(['old', 'made since']);
+    expect(await listed).toEqual(['old', 'made since']);
   });
 });

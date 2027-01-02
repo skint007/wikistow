@@ -81,6 +81,17 @@ const regionKey = (region: Region) => (region.kind === 'owner' ? 'owner' : regio
  */
 export const commentsKey = (pageId: PageId, region: Region | null, editor: boolean) =>
   ['comments', pageId, region && regionKey(region), editor ? 'editor' : 'reader'] as const;
+/**
+ * How old a space's tree may be for New comments (`newComments`'s `treeOf`),
+ * as the web's `currentTree` has it: as the Pages tab shows it, but never
+ * while it loads again, so that one asked for `afresh`, as it lacked a page
+ * with a new comment (#1989), never joins a load from before the page.
+ */
+export const treeForComments =
+  (afresh: boolean) =>
+  ({ state }: { state: { fetchStatus: string } }) =>
+    afresh || state.fetchStatus === 'fetching' ? 0 : Number.POSITIVE_INFINITY;
+
 /** New comments, which the Pages tab's row and screen read. */
 export const NEW_COMMENTS = ['new-comments'] as const;
 
