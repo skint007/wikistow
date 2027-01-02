@@ -8,7 +8,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 #### Fixes
 
-- Lose your connection in the middle of a sentence, lock or reload, and WikiStow no longer asks you to merge or review your own words.
+- Lose your connection in the middle of a sentence, then lock or reload, and the whole sentence goes in as yours. WikiStow asks you to merge or review your own words far less often.
 - Deleting a folder no longer leaves behind words you typed offline in a page inside it.
 
 ### Changes
@@ -17,7 +17,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ##### Offline changes and drafts
 
-- A page that joins its live session no longer goes back to older text until the change this device sent is folded in, which could end in **Merge…** with your own words. (#1994)
+- A page that joins its live session keeps the newer text it shows while the change this device sent is folded in. Going back to older text could end in **Merge…** with your own words if the connection dropped just then. (#1994)
 - Words typed just as the connection drops, before they are saved, are no longer taken for someone else's after a lock or a reload. (#1988)
 - A folder's delete waits, for up to five minutes, for text in it that is still held back, as by a page's live session. Deleting a folder while text in its space waits to be sent shows no **Undo**; the folder can be restored from the trash. (#1997)
 

@@ -4253,7 +4253,7 @@ export class LiveParticipant {
     for (const [client, range] of goneNow) this.#ignoring.set(client, range);
     this.#unplaced = goneNow;
     const goneMode = await this.#sessionDraftIn(draft, base.revisionId);
-    const typed = goneMode ? null : ((await this.#typedFrom(head)) ?? null);
+    const typed = goneMode ? null : await this.#typedFrom(draft, base.revisionId);
     if (!this.#keyed() || this.#head !== head) return this.#armFold();
     const before = this.document.state();
     let folded: Folded;
@@ -4460,18 +4460,31 @@ export class LiveParticipant {
     this.#takeGoneChoices(gone);
   }
 
-  // Best effort: where this can't be read, the fold goes as for any draft from outside.
-  async #typedFrom(head: RevisionId): Promise<TypedFrom | null> {
+  /**
+   * Where `draft`, or the latest beneath it down to `base`, was typed, if
+   * this device sent that one: a draft saved on it since, as by a page typed
+   * in on it before the session has it, grew from the same text. Best
+   * effort: where this can't be read, the fold goes as for any draft from
+   * outside.
+   */
+  async #typedFrom(draft: OpenedDraft, base: RevisionId): Promise<TypedFrom | null> {
+    if (!this.#ports.typedFrom) return null;
     try {
-      return (await this.#ports.typedFrom?.(head)) ?? null;
+      let at: RevisionId | null = draft.revisionId;
+      for (let steps = 0; at && at !== base && steps < 256; steps++) {
+        const typed = await this.#ports.typedFrom(at);
+        if (typed) return typed;
+        at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+      }
     } catch {
-      return null;
+      // As where nothing is kept.
     }
+    return null;
   }
 
   /**
-   * Fold `theirs`, sent from this device as typed in this session, from the
-   * text both grew from: what the session served of that join's typing is in
+   * Fold `theirs`, sent from this device as typed in this session, or saved
+   * on a draft that was, from the text both grew from: what the session served of that join's typing is in
    * the document and in `theirs` alike, and merged from the last draft,
    * which lacks it, the person's own words would meet themselves (#1988).
    * Null where the device kept no base for just what this document placed

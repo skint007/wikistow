@@ -13,7 +13,7 @@ import {
 import { joinLive, type LiveParticipant, participantPorts } from '@wikistow/client/live';
 import { describe, expect, it } from 'vite-plus/test';
 import { draftOf } from './support/content.ts';
-import { body, join, setBody } from './support/live-folds.ts';
+import { body, join, saveOutside, setBody } from './support/live-folds.ts';
 import { open, type Page, t, withLiveServer } from './support/live-server.ts';
 import { sharedPage } from './support/live.ts';
 import type { Person } from './support/sharing.ts';
@@ -129,6 +129,30 @@ describe('a person’s own words in the session and in the draft sent after (#19
     await expect.poll(() => back.placedExactly(joinId)).not.toBeNull();
     const [served] = await queue.typedLive.servedOf(entry);
     expect(back.placedExactly(joinId)).toBe(served?.seq);
+  });
+
+  // As where the page is typed in on that draft before the session has it, and saved outside (#1994).
+  it('are never theirs to review where a further draft was saved on the one sent, before its fold', async () => {
+    const { owner, page, queue } = await droppedInMidSentence('answered');
+    expect(await queue.send(owner.ctx)).toBe('sent');
+    await saveOutside(owner, page, (now) => now.replace('Two.', 'Two, then.'));
+    await saveOutside(owner, page, (now) => now.replace('Last.', 'Last. Three.'));
+    const back = await join(owner, page, { leaves: true });
+    await expect.poll(() => body(back)).toBe('One. Mid Two, then.\n\nLast. Three.\n');
+    await expect.poll(() => back.status().saved).toBe(true);
+    expect(back.status().notes).toEqual([]);
+  });
+
+  it('wait for review where someone else saved a draft on it that changes what the session has since', async () => {
+    const { owner, editor, page, queue } = await droppedInMidSentence('answered');
+    await changedSince(editor, page, (now) => now.replace('Last.', 'Last, in the session.'));
+    expect(await queue.send(owner.ctx)).toBe('sent');
+    await saveOutside(editor, page, (now) => now.replace('Last.', 'Last, in a draft.'));
+    const back = await join(owner, page, { leaves: true });
+    await expect.poll(() => back.status().notes.length).toBe(1);
+    expect(body(back)).toContain('Last, in the session.');
+    const opened = await back.openNote(back.status().notes[0]!.revision);
+    expect(opened?.theirs.markdown).toBe('One. Mid Two.\n\nLast, in a draft.\n');
   });
 
   /** The editor changes the session's text after the drop, in no draft, and goes. */

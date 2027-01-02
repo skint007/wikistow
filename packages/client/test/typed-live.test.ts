@@ -79,6 +79,7 @@ describe('the texts a live session may share with a change typed in it', () => {
         );
       expect(await kept()).toEqual([0, 1, 1, 1, 1]);
       vi.advanceTimersByTime(25 * 60 * 60 * 1000);
+      expect(await kept()).toEqual([0, 0, 0, 0, 0]);
       await typed.keep({ ...entry, id: ids[0]! }, served);
       expect(await kept()).toEqual([1, 0, 0, 0, 0]);
     } finally {

@@ -53,6 +53,14 @@ const KEPT_MS = 24 * 60 * 60 * 1000;
 // Whole texts: only the latest few pages'.
 const MOST_PAGES = 4;
 
+// Without those kept longer ago than that, which the next write takes off the device.
+const recent = (typed: Typed): Typed => {
+  const now = Date.now();
+  return Object.fromEntries(
+    Object.entries(typed).filter(([, { at }]) => now - at >= 0 && now - at < KEPT_MS),
+  );
+};
+
 /** The name it is kept under, by `sealer`. */
 export const typedLiveName = (sealer: Pick<KeptSealer, 'name'>) =>
   TYPED + sealer.name('queued typed live');
@@ -97,7 +105,8 @@ export class TypedLive {
     try {
       const sealed = await this.#items.read(this.#name());
       const opened = sealed && this.#sealer.open(this.#name(), sealed);
-      return opened ? TypedJson.parse(JSON.parse(decodeUtf8(opened, 'typed live'))) : {};
+      if (!opened) return {};
+      return recent(TypedJson.parse(JSON.parse(decodeUtf8(opened, 'typed live'))));
     } catch {
       return {};
     }
@@ -105,13 +114,11 @@ export class TypedLive {
 
   // Best effort: it never holds up keeping or sending a change.
   async #write(typed: Typed) {
-    const now = Date.now();
-    const recent = Object.entries(typed)
-      .filter(([, { at }]) => now - at >= 0 && now - at < KEPT_MS)
+    const latest = Object.entries(recent(typed))
       .sort(([, a], [, b]) => b.at - a.at)
       .slice(0, MOST_PAGES);
     try {
-      const plaintext = utf8(JSON.stringify(Object.fromEntries(recent)));
+      const plaintext = utf8(JSON.stringify(Object.fromEntries(latest)));
       await this.#items.write(this.#name(), this.#sealer.seal(this.#name(), plaintext));
     } catch {
       // Not kept: the person is asked.
