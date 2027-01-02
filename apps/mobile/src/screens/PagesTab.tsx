@@ -394,12 +394,16 @@ export const newComments = (tools: PagesTools, queries: QueryClient) => ({
   tools,
   live: () => live(tools),
   // Fetched again once the space's tree changed (invalidated), as a new page's comment needs it.
+  // `afresh`, loaded again in any case, as it lacked a page with a new comment (#1989).
   // Its titles only as checked under what the phone trusts now (#1463).
-  treeOf: (spaceId: SpaceId) =>
+  treeOf: (spaceId: SpaceId, { afresh = false }: { afresh?: boolean } = {}) =>
     checkedList(
       () => tools.ctx.trust,
       () =>
-        queries.fetchQuery({ ...treeOptions(tools, spaceId), staleTime: Number.POSITIVE_INFINITY }),
+        queries.fetchQuery({
+          ...treeOptions(tools, spaceId),
+          staleTime: afresh ? 0 : Number.POSITIVE_INFINITY,
+        }),
     ),
 });
 

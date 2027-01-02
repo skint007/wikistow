@@ -507,8 +507,15 @@ export type NewComment = {
   latest: ShownComment;
 };
 
-/** A space's pages as this person sees them, with the title and region of each one's version. */
-type TreeOf = (spaceId: SpaceId) => Promise<{
+/**
+ * A space's pages as this person sees them, with the title and region of
+ * each one's version. With `afresh`, as loaded since it was last asked for:
+ * never one kept from before, or loading already then.
+ */
+type TreeOf = (
+  spaceId: SpaceId,
+  options?: { afresh: boolean },
+) => Promise<{
   pages: readonly { id: PageId; title: string | null; region: Region | null }[];
 }>;
 
@@ -517,7 +524,10 @@ type TreeOf = (spaceId: SpaceId) => Promise<{
  * seen, newest first. Each page's title comes from its version this person
  * sees, as the sidebar opens it (`treeOf`, the space's tree), and each
  * comment is checked against that version as decision 4 does. A page this
- * app can't open, or that its tree doesn't list, is left out.
+ * app can't open, or that its tree doesn't list, is left out. A tree read
+ * before the page was made doesn't list it either, as one still loading from
+ * while the tab was hidden (#1989), so a space's is asked for `afresh`, once,
+ * for a page it lacks; where that fails, what the first lists is shown.
  */
 export async function newComments(
   ctx: ClientContext,
@@ -525,11 +535,20 @@ export async function newComments(
 ): Promise<NewComment[]> {
   const { threads } = await ctx.api.call(commentRoutes.newComments);
   const trees = new Map<SpaceId, ReturnType<TreeOf>>();
+  const again = new Set<SpaceId>();
   const rows: NewComment[] = [];
   for (const row of threads) {
     let tree = trees.get(row.spaceId);
     if (!tree) trees.set(row.spaceId, (tree = treeOf(row.spaceId)));
-    const listed = (await tree).pages.find((p) => p.id === row.pageId);
+    const listing = await tree;
+    const pageIn = ({ pages }: typeof listing) => pages.find((p) => p.id === row.pageId);
+    let listed = pageIn(listing);
+    if (!listed && !again.has(row.spaceId)) {
+      again.add(row.spaceId);
+      const newer = await treeOf(row.spaceId, { afresh: true }).catch(() => listing);
+      trees.set(row.spaceId, Promise.resolve(newer));
+      listed = pageIn(newer);
+    }
     if (!listed?.region || listed.title === null) continue;
     const page = { spaceId: row.spaceId, pageId: row.pageId, region: listed.region };
     const keys = await keysForServed(ctx, row.spaceId, [
