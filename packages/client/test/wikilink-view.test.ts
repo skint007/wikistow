@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { type LinkablePage } from '../src/links.ts';
 import { markdownNodes, parseMarkdown, type WikilinkNode } from '../src/markdown/index.ts';
 import { commentTree, headingId, readBody } from '../src/reader/index.ts';
-import { wikilinkView, type WikilinkScope } from '../src/wikilink-view.ts';
+import { unnamedHere, wikilinkView, type WikilinkScope } from '../src/wikilink-view.ts';
 
 const link = (source: string): WikilinkNode => {
   const node = [...markdownNodes(parseMarkdown(source))].find((n) => n.type === 'wikilink');
@@ -46,6 +46,29 @@ describe('a wikilink in the reader', () => {
     // An earlier choice between pages of one title.
     const chosen = { ...editor, links: new Map([['notes', 'p-notes-2']]) };
     expect(view('[[Notes]]', chosen)).toMatchObject({ kind: 'page', pageId: 'p-notes-2' });
+  });
+
+  it('offline, may name a page listed without its title, as one whose kept version can’t be read (#2017)', () => {
+    const unread = [...pages, { id: 'p-unread', title: null, folders: [] }];
+    const links = new Map([['recipes', 'p-unread']]);
+    const offline = { pages: unread, notKept: new Set<string>() };
+    // Never one to create: the page may be there already.
+    expect(view('[[Recipes]]', { ...editor, ...offline })).toMatchObject({ kind: 'not-kept' });
+    expect(view('[[Recipes]]', { ...reader, ...offline, links })).toMatchObject({
+      kind: 'not-kept',
+    });
+    // Nor does the editor offer to make it.
+    expect(unnamedHere(offline)).toBe(true);
+    expect(unnamedHere({ ...offline, pages })).toBe(false);
+    expect(unnamedHere({ pages: unread })).toBe(false);
+    // A reader isn't told of one its entry doesn't name, and the others resolve as ever.
+    expect(view('[[Recipes]]', { ...reader, ...offline })).toMatchObject({ kind: 'text' });
+    expect(view('[[Release Plan]]', { ...editor, ...offline })).toMatchObject({ kind: 'page' });
+    // Online, and offline with every title read, it is missing.
+    expect(view('[[Recipes]]', { ...editor, pages: unread })).toMatchObject({ kind: 'missing' });
+    expect(view('[[Recipes]]', { ...editor, notKept: new Set() })).toMatchObject({
+      kind: 'missing',
+    });
   });
 });
 

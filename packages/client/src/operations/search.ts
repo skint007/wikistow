@@ -28,7 +28,7 @@ import {
   type IndexedPage,
   type IndexedText,
 } from '../search.ts';
-import { shownVersions } from './pages.ts';
+import { shownVersions, type RevisionOptions } from './pages.ts';
 import { withQueued, type QueueEntry } from './queue.ts';
 import { signedBy, type LoadedMetadata, type OpenedRevision } from './records.ts';
 import type { ClientContext } from './session.ts';
@@ -763,7 +763,8 @@ export const nameOf = (loaded: LoadedMetadata | null) =>
  *
  * With `from: 'kept'`, as offline (ADR 0009, decision 9), it asks the
  * server nothing: it covers the spaces kept on the device, as last listed,
- * and only their pages whose version is kept (`ctx.keptContent`).
+ * and only their pages whose version is kept (`ctx.keptContent`). One whose
+ * kept version can't be read is left out, alone (#2017).
  */
 export async function indexSpaces(
   ctx: ClientContext,
@@ -806,7 +807,7 @@ export async function indexSpaces(
         ? found
         : undefined;
     },
-    timed: from === 'server',
+    versions: from === 'server' ? { timed: true } : { from },
     live,
     onProgress,
     reads: { readLinks, readHeadings, named },
@@ -962,7 +963,7 @@ export async function updateIndex(
           ? 'held'
           : undefined;
       },
-      timed: true,
+      versions: { timed: true },
       live,
       onProgress,
       reads: { readLinks, readHeadings },
@@ -1008,6 +1009,34 @@ export async function updateIndex(
   }
   live();
   return withoutRefused(ctx, index.with(pages, { spaces: all ? 'all' : ids, trees }));
+}
+
+/**
+ * `index`, built from what's kept, with the pages it lacks whose kept version
+ * can be read now, as one another program held for a moment as it was built
+ * (#2017): `index` itself if there are none. What it holds stays as it is,
+ * changes waiting on this device included, and the server is asked nothing.
+ * Stops with `IndexAbandoned` as `indexSpaces` does.
+ */
+export async function withKeptNow(
+  ctx: ClientContext,
+  index: PageIndex,
+  { signal, readLinks }: { signal?: AbortSignal; readLinks?: ReadWikilinks } = {},
+): Promise<PageIndex> {
+  const lacking = keptSpaces(ctx, undefined).map((space) => ({
+    ...space,
+    pages: space.pages.filter((page) => !index.page(space.spaceId, page.id)),
+  }));
+  const pages: [SearchPage, IndexedText][] = [];
+  await readPages(ctx, lacking, {
+    reuse: () => undefined,
+    versions: { from: 'kept' },
+    live: liveness(ctx, signal),
+    onProgress: undefined,
+    reads: { readLinks },
+    each: (doc, content) => content && pages.push([doc, content]),
+  });
+  return withoutRefused(ctx, index.with(pages));
 }
 
 /**
@@ -1132,15 +1161,18 @@ async function readPages(
   spaces: Awaited<ReturnType<typeof loadSpaces>>,
   {
     reuse,
-    timed,
+    versions: options,
     live,
     onProgress,
     reads,
     each,
   }: {
     reuse: (spaceId: SpaceId, pageId: PageId, head: RevisionId) => IndexedText | 'held' | undefined;
-    /** Ask the server for when each version opened was taken, if held without (`RevisionOptions`). */
-    timed: boolean;
+    /**
+     * How each version is opened: with when the server took it asked for, if
+     * held without (`timed`), or from what's kept alone.
+     */
+    versions: Pick<RevisionOptions, 'timed' | 'from'>;
     live: () => void;
     onProgress: ((progress: IndexProgress) => void) | undefined;
     reads: PageReads;
@@ -1168,7 +1200,7 @@ async function readPages(
       }
       const unkept = chunk.filter((page) => !reused.has(page.id));
       const versions =
-        unkept.length > 0 ? await shownVersions(ctx, spaceId, unkept, { timed }) : null;
+        unkept.length > 0 ? await shownVersions(ctx, spaceId, unkept, options) : null;
       live();
       // One at a time, each read checked first: locking or giving up stops
       // the reads, rather than leave them queued with the pages' text.

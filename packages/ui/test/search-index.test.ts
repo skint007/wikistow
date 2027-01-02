@@ -29,6 +29,9 @@ const client = vi.hoisted(() => ({
   updates: [] as unknown[],
   built: [] as string[],
   failNext: false,
+  // A page the index lacks can be read from what's kept now, once `keptWaits` ends.
+  readsMore: null as unknown,
+  keptWaits: Promise.resolve(),
   // The next update waits until it is given up.
   slowNext: false,
   keepSearchIndex: vi.fn(),
@@ -49,6 +52,11 @@ vi.mock('@wikistow/client', async (actual) => {
         const index = new ops.PageIndex();
         for (const { doc, content } of listed()) index.addText(doc, content);
         return index;
+      },
+      withKeptNow: async (_ctx: unknown, index: searchOperations.PageIndex) => {
+        await client.keptWaits;
+        const more = client.readsMore as [SearchPage, IndexedText] | null;
+        return more ? index.with([more]) : index;
       },
       // As the client's, for the spaces named; saves aren't put in.
       updateIndex: async (
@@ -210,6 +218,8 @@ describe('the index’s query', () => {
     client.updates = [];
     client.built = [];
     client.failNext = false;
+    client.readsMore = null;
+    client.keptWaits = Promise.resolve();
     client.slowNext = false;
     client.keepSearchIndex.mockReset().mockResolvedValue(undefined);
     client.sealed = [];
@@ -343,6 +353,73 @@ describe('the index’s query', () => {
     expect(client.updates).toEqual([]);
     expect(queryClient.getQueryData(options.queryKey)).toBeDefined();
     stop();
+  });
+
+  it('takes in, offline, a page it lacks once it can be read, and loses no draft saved as it looks (#2017)', async () => {
+    connection.lost();
+    try {
+      const { queryClient, options, stop } = await shownIndex();
+      const index = () => queryClient.getQueryData<searchOperations.PageIndex>(options.queryKey)!;
+      const first = index();
+      await queryClient.refetchQueries({ queryKey: options.queryKey });
+      expect(index()).toBe(first);
+
+      const late = put(home, 'late', 'r3');
+      client.readsMore = [late, { title: 'late', text: 'late' }];
+      await queryClient.refetchQueries({ queryKey: options.queryKey });
+      expect(index().page(home, late.pageId)).toBeDefined();
+      // Not built again, and still by what's kept alone: never sealed.
+      expect(client.built).toEqual(['kept']);
+      expect(builtFromKept(index())).toBe(true);
+      await vi.advanceTimersByTimeAsync(KEEP_AT_MOST_MS);
+      expect(client.sealed).toEqual([]);
+
+      // A save noted as it looks, which is then given up as the page is left.
+      let found = () => {};
+      client.keptWaits = new Promise((resolve) => (found = resolve));
+      void queryClient.refetchQueries({ queryKey: options.queryKey });
+      await settled();
+      const saved = {
+        spaceId: home,
+        pageId: PageId.parse('soup'),
+        basedOn: RevisionId.parse('r1'),
+        revisionId: RevisionId.parse('r1'),
+        payload: { title: 'soup', markdown: 'typed words', extensions: {} },
+      };
+      searchIndexChanged(queryClient, { saved });
+      stop();
+      const again = new QueryObserver(queryClient, options).subscribe(() => {});
+      found();
+      await gathered();
+      await queryClient.refetchQueries({ queryKey: options.queryKey });
+      expect(client.updates).toEqual([{ spaces: [], saved: [saved] }]);
+      again();
+    } finally {
+      connection.heard();
+    }
+  });
+
+  it('takes a draft waiting here, offline, that is no longer noted (#2017)', async () => {
+    connection.lost();
+    try {
+      const draft = (id: string, revisionId: string) => ({
+        spaceId: home,
+        pageId: PageId.parse(id),
+        basedOn: RevisionId.parse(revisionId),
+        revisionId: RevisionId.parse(revisionId),
+        payload: { title: id, markdown: 'typed words', extensions: {} },
+      });
+      const waiting = [draft('elsewhere', 'r9')];
+      const { queryClient, options, stop } = await shownIndex(waiting);
+      expect(client.updates).toEqual([]);
+      const soup = draft('soup', 'r1');
+      waiting.push(soup);
+      await queryClient.refetchQueries({ queryKey: options.queryKey });
+      expect(client.updates).toEqual([{ spaces: [], saved: [soup] }]);
+      stop();
+    } finally {
+      connection.heard();
+    }
   });
 
   it('is kept once whole after one built offline, though nothing changed (#1559)', async () => {

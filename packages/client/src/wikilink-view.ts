@@ -41,7 +41,8 @@ export type WikilinkScope = {
   editor: boolean;
   /**
    * Offline, the pages of the space this device lists but keeps no version
-   * of (ADR 0009, decision 4), whose titles it doesn't know.
+   * of (ADR 0009, decision 4), whose titles it doesn't know. One it can't
+   * read is in `pages`, without a title (`keptTree`). Undefined online.
    */
   notKept?: ReadonlySet<string> | undefined;
   /** Where the pages of entries a move took into another space went (`PageBodyContext.moved`). */
@@ -55,8 +56,8 @@ export type WikilinkScope = {
  * counts for nothing. A link without its own text shows the target's
  * current title. Obsidian forms WikiStow doesn't support stay as written
  * and load nothing. Offline, one whose entry names a page this device
- * doesn't keep is `not-kept`, and for an editor, so is one that names no
- * page while any aren't kept, as it may name one of them.
+ * doesn't keep, or can't read, is `not-kept`, and for an editor, so is one
+ * that names no page while there are any such, as it may name one of them.
  */
 export function wikilinkView(link: WikilinkNode, scope: WikilinkScope): WikilinkView {
   if (link.unsupported) return { kind: 'text', text: link.source };
@@ -111,9 +112,9 @@ export function wikilinkView(link: WikilinkNode, scope: WikilinkScope): Wikilink
       name: withHeading(link.target, link.heading),
     };
   }
-  if (scope.notKept && scope.notKept.size > 0 && found?.status !== 'ambiguous') {
+  if (found?.status !== 'ambiguous' && unnamedHere(scope)) {
     const entry = scope.links.get(linkKey(link));
-    if (scope.editor || (entry !== undefined && scope.notKept.has(entry))) {
+    if (scope.editor || (entry !== undefined && unnamedHere(scope, entry))) {
       return { kind: 'not-kept', text: written.text };
     }
   }
@@ -121,4 +122,19 @@ export function wikilinkView(link: WikilinkNode, scope: WikilinkScope): Wikilink
   return found?.status === 'ambiguous'
     ? { kind: 'ambiguous', text: written.text }
     : { kind: 'missing', title: link.target, text: written.text };
+}
+
+/**
+ * Offline, whether this device can't name some page of the space, or the
+ * page `id`: one it doesn't keep, or one listed whose kept version it can't
+ * read (#2017). A link that names no page may then name that one, so the
+ * app doesn't offer to make it. Never online (`WikilinkScope.notKept`).
+ */
+export function unnamedHere(
+  { notKept, pages }: Pick<WikilinkScope, 'notKept' | 'pages'>,
+  id?: string,
+): boolean {
+  if (!notKept) return false;
+  if (id === undefined ? notKept.size > 0 : notKept.has(id)) return true;
+  return (pages ?? []).some((page) => page.title === null && (id === undefined || page.id === id));
 }
