@@ -1123,6 +1123,24 @@ function keptSpaces(ctx: ClientContext, ids: readonly SpaceId[] | undefined) {
 }
 
 /**
+ * Whether `index`, built from what's kept, lacks a page whose kept version
+ * can be read now, as one another program held for a moment as it was built
+ * (#2017): built again, it has it. Only the versions it lacks are read, so
+ * one that never can be costs no build. The server is asked nothing.
+ */
+export async function readsMoreNow(ctx: ClientContext, index: PageIndex): Promise<boolean> {
+  for (const { spaceId, pages } of keptSpaces(ctx, undefined)) {
+    const lacking = pages.filter((page) => !index.page(spaceId, page.id));
+    for (let at = 0; at < lacking.length; at += CHUNK) {
+      const chunk = lacking.slice(at, at + CHUNK);
+      const versions = await shownVersions(ctx, spaceId, chunk, { from: 'kept' });
+      if ([...versions.values()].some((version) => version?.opened.kind === 'current')) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Each page of `spaces` as search lists it (`each`), with what its version
  * gives the index: `reuse`'s, or nothing if `reuse` says the index being
  * updated holds it (`'held'`), else opened. A page whose version can't be

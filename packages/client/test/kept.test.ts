@@ -974,12 +974,13 @@ describe('a kept version that can’t be read', () => {
     const sealed = await memory.items.read(item);
     const plaintext = sealed && sealer.open(item, sealed);
     if (!plaintext) throw new Error('The draft wasn’t kept');
+    let held = how === 'held for now';
     const store: KeptStore = {
       ...memory,
       items: {
         ...memory.items,
         read: async (name) => {
-          if (how === 'held for now' && name === item) throw new Error('Held');
+          if (held && name === item) throw new Error('Held');
           return memory.items.read(name);
         },
       },
@@ -998,7 +999,8 @@ describe('a kept version that can’t be read', () => {
       asked.push(route.path);
       return call(route, ...rest);
     }) as typeof ctx.api.call;
-    return { ctx, spaceId, notes, recipes, asked };
+    const release = () => void (held = false);
+    return { ctx, spaceId, notes, recipes, asked, release };
   }
 
   for (const how of unreadable) {
@@ -1039,6 +1041,26 @@ describe('a kept version that can’t be read', () => {
       expect(asked).toEqual(how === 'by a declined key' ? [] : ['/api/revisions/batch']);
     });
   }
+
+  it('says once a page an index lacks can be read, and only then', async () => {
+    const { indexSpaces, readsMoreNow } = searchOperations;
+    const { ctx, recipes, asked, release } = await oneUnread('held for now');
+    const index = await indexSpaces(ctx, { from: 'kept' });
+    expect(await readsMoreNow(ctx, index)).toBe(false);
+    release();
+    expect(await readsMoreNow(ctx, index)).toBe(true);
+    const again = await indexSpaces(ctx, { from: 'kept', kept: searchOperations.keptPages(index) });
+    expect(again.search('Recipes').map(({ doc }) => doc.pageId)).toEqual([recipes.pageId]);
+    expect(await readsMoreNow(ctx, again)).toBe(false);
+    expect(asked).toEqual([]);
+    // One refused, or gone for good, never has it built again.
+    for (const how of ['missing', 'damaged', 'by a declined key']) {
+      const gone = await oneUnread(how);
+      const lacking = await indexSpaces(gone.ctx, { from: 'kept' });
+      expect(await readsMoreNow(gone.ctx, lacking)).toBe(false);
+      expect(gone.asked).toEqual([]);
+    }
+  });
 
   it('asks the server for it as ever where the read isn’t of what’s kept alone', async () => {
     const { ctx, spaceId, notes, recipes, asked } = await oneUnread('missing');

@@ -29,6 +29,8 @@ const client = vi.hoisted(() => ({
   updates: [] as unknown[],
   built: [] as string[],
   failNext: false,
+  // A page the index lacks can be read from what's kept now.
+  readsMore: false,
   // The next update waits until it is given up.
   slowNext: false,
   keepSearchIndex: vi.fn(),
@@ -50,6 +52,7 @@ vi.mock('@wikistow/client', async (actual) => {
         for (const { doc, content } of listed()) index.addText(doc, content);
         return index;
       },
+      readsMoreNow: async () => client.readsMore,
       // As the client's, for the spaces named; saves aren't put in.
       updateIndex: async (
         _ctx: unknown,
@@ -210,6 +213,7 @@ describe('the index’s query', () => {
     client.updates = [];
     client.built = [];
     client.failNext = false;
+    client.readsMore = false;
     client.slowNext = false;
     client.keepSearchIndex.mockReset().mockResolvedValue(undefined);
     client.sealed = [];
@@ -343,6 +347,28 @@ describe('the index’s query', () => {
     expect(client.updates).toEqual([]);
     expect(queryClient.getQueryData(options.queryKey)).toBeDefined();
     stop();
+  });
+
+  it('is built again offline once a page it lacks can be read, and not before (#2017)', async () => {
+    connection.lost();
+    try {
+      const { queryClient, options, stop } = await shownIndex();
+      const index = () => queryClient.getQueryData<searchOperations.PageIndex>(options.queryKey)!;
+      const first = index();
+      await queryClient.refetchQueries({ queryKey: options.queryKey });
+      expect(index()).toBe(first);
+      expect(client.built).toEqual(['kept']);
+      client.readsMore = true;
+      await queryClient.refetchQueries({ queryKey: options.queryKey });
+      expect(client.built).toEqual(['kept', 'kept']);
+      // Still by what's kept alone: never sealed, and followed from the server once back.
+      expect(builtFromKept(index())).toBe(true);
+      await vi.advanceTimersByTimeAsync(KEEP_AT_MOST_MS);
+      expect(client.sealed).toEqual([]);
+      stop();
+    } finally {
+      connection.heard();
+    }
   });
 
   it('is kept once whole after one built offline, though nothing changed (#1559)', async () => {

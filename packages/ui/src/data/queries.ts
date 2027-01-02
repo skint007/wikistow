@@ -566,8 +566,12 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
       const shown = queryClient.getQueryData<searchOperations.PageIndex>(searchIndexKey);
       // Offline, one built from what's kept stays as it is until the server
       // answers, but for drafts saved on this device, which go in as written
-      // (ADR 0009, decision 7): they need nothing from the server.
-      if (shown && !live() && fromKept.has(shown)) {
+      // (ADR 0009, decision 7): they need nothing from the server. But one
+      // that lacks a page whose kept version can be read again is built
+      // again, or search would miss that page until then (#2017).
+      const offline = () => shown !== undefined && !live() && fromKept.has(shown);
+      const more = shown && offline() && (await searchOperations.readsMoreNow(ctx, shown));
+      if (shown && !more && offline()) {
         const changes = trackerOf(queryClient).take();
         const saved = changes.saved ?? [];
         const held = saved.filter(
