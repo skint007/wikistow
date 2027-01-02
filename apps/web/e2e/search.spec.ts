@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { fillSource, memberWithVault, newPage, PASSPHRASE, waitForSave } from './vault';
+import { fillSource, lockVault, memberWithVault, newPage, unlockVault, waitForSave } from './vault';
 
 /**
  * Search in the app, on the person's real index: a filter finds a page by
@@ -98,16 +98,13 @@ test('search finds pages by their properties, runs the page’s commands, and op
   await test.step('a link opened while locked opens search after unlocking', async () => {
     const url = new URL(page.url());
     url.hash = `search=${encodeURIComponent('status:"in progress"')}`;
-    await page.getByRole('button', { name: 'Account' }).click();
-    await page.getByRole('menuitem', { name: 'Lock vault' }).click();
-    await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+    await lockVault(page);
     await page.goto('about:blank');
     await page.goto(url.href);
     await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
     // The page to return to is in the address, the query isn't.
     expect(decodeURIComponent(page.url())).not.toContain('in progress');
-    await page.getByLabel('Vault passphrase').fill(PASSPHRASE);
-    await page.getByRole('button', { name: 'Unlock' }).click();
+    await unlockVault(page);
     await expect(box).toHaveValue('status:"in progress"');
     await expect(titles).toHaveText(['Bean soup'], { timeout: 30_000 });
     // The query leaves the address, which stays on the page it was.

@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   fillSource,
+  lockVault,
   memberWithVault,
   newPage,
   PASSPHRASE,
@@ -57,9 +58,7 @@ test('a file held up in one tab lets another send it once that tab locks', async
     );
   expect(await sending(page)).toBe(true);
 
-  await page.getByRole('button', { name: 'Account' }).click();
-  await page.getByRole('menuitem', { name: 'Lock vault' }).click();
-  await expect(page.getByLabel('Vault passphrase')).toBeVisible();
+  await lockVault(page);
   await expect.poll(() => sending(page)).toBe(false);
 
   const other = await context.newPage();
