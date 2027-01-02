@@ -21,6 +21,29 @@ async function pageAction(page: Page, item: string) {
 }
 
 /**
+ * Whether a change to the account's settings still waits on this device: an
+ * item of the queue's named `s…` (`queued-names.ts`), as signing out counts
+ * it. A favorite whose page moved is changed on its own, and sent a moment later.
+ */
+const settingsWait = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<boolean>((resolve, reject) => {
+        const opening = indexedDB.open('wikistow-kept');
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const db = opening.result;
+          const read = db.transaction('queue').objectStore('queue').getAllKeys();
+          read.onsuccess = () => {
+            db.close();
+            resolve(read.result.some((name) => String(name).startsWith('s')));
+          };
+          read.onerror = () => reject(read.error);
+        };
+      }),
+  );
+
+/**
  * Favorites and recent pages (#1733), as only two real browsers and the
  * server show them: a page starred offline is sent once back online, and
  * shows in the person's other browser at its next load; one moved to another
@@ -119,6 +142,8 @@ test('favorites follow the person, and recent pages stay in the browser', async 
   await test.step('recent pages outlast a reload, and go at sign-out', async () => {
     await page.reload();
     await expect(rowsOf(page, 'Recent')).toHaveText(['Bean soup', 'Bread']);
+    // Signing out asks first while one waits.
+    await expect.poll(() => settingsWait(page), { timeout: 15_000 }).toBe(false);
     await page.getByRole('button', { name: /^Account/ }).click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await page.waitForURL(/\/sign-in/);
