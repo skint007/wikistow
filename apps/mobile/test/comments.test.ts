@@ -11,7 +11,7 @@ import {
   type IdentityId,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   authorName,
@@ -301,38 +301,79 @@ describe('naming authors', () => {
 });
 
 describe('the tree New comments goes by', () => {
-  /** A tree kept from before, as the Pages tab asks for it: each load answers as the test says. */
-  function kept() {
+  /** A space's tree on screen, kept from before: each load of it answers as the test says. */
+  function shown() {
     const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    queries.setQueryData(['tree'], ['old']);
+    const queryKey = ['tree'];
+    queries.setQueryData(queryKey, ['old']);
     const answers: ((pages: string[]) => void)[] = [];
     const queryFn = () => new Promise<string[]>((resolve) => answers.push(resolve));
-    const load = (afresh: boolean) =>
-      queries.fetchQuery({ queryKey: ['tree'], queryFn, staleTime: treeForComments(afresh) });
-    const refresh = () => queries.fetchQuery({ queryKey: ['tree'], queryFn, staleTime: 0 });
-    return { answers, load, refresh };
+    const tree = { queryKey, queryFn };
+    const stop = new QueryObserver(queries, { ...tree, staleTime: Infinity }).subscribe(() => {});
+    return {
+      answers,
+      stop,
+      ask: (afresh: boolean) => treeForComments(queries, tree, { afresh }),
+      loads: (count: number) => vi.waitFor(() => expect(answers).toHaveLength(count)),
+      // As a change to the space does, in place of a load running.
+      change: () => void queries.invalidateQueries({ queryKey }),
+    };
   }
 
-  it('is the one shown, loaded again only when asked for afresh', async () => {
-    const { answers, load } = kept();
-    expect(await load(false)).toEqual(['old']);
+  it('is the one shown, at once, even as it loads again', async () => {
+    const { answers, stop, ask } = shown();
+    expect(await ask(false)).toEqual(['old']);
     expect(answers).toHaveLength(0);
-    const newer = load(true);
-    await vi.waitFor(() => expect(answers).toHaveLength(1));
-    answers[0]!(['old', 'made since']);
-    expect(await newer).toEqual(['old', 'made since']);
+    stop();
   });
 
-  it('asked for afresh, never comes from a load already running at first (#1989)', async () => {
-    const { answers, load, refresh } = kept();
-    // Pulled to refresh: that load reads before the page is made.
-    void refresh();
-    // As New comments asks: for the one shown, then, as it lacks the page, for a newer one.
-    const listed = load(false).then(() => load(true));
-    await vi.waitFor(() => expect(answers).toHaveLength(1));
-    answers[0]!(['old']);
-    await vi.waitFor(() => expect(answers).toHaveLength(2));
-    answers[1]!(['old', 'made since']);
-    expect(await listed).toEqual(['old', 'made since']);
+  it('asked for afresh, comes from no load running already, and from one that replaces its own (#1989)', async () => {
+    for (const replaced of [false, true]) {
+      const { answers, stop, ask, loads, change } = shown();
+      // Running: it reads before the page is made.
+      change();
+      await loads(1);
+      const newer = ask(true);
+      answers[0]!(['old']);
+      await loads(2);
+      if (replaced) {
+        change();
+        await loads(3);
+      }
+      answers.at(-1)!(['old', 'made since']);
+      expect(await newer).toEqual(['old', 'made since']);
+      expect(answers).toHaveLength(replaced ? 3 : 2);
+      stop();
+    }
+  });
+
+  it('comes from the load that replaces the one it waits for', async () => {
+    const { answers, stop, ask, loads, change } = shown();
+    // Marked out of date, so the one shown won't do.
+    change();
+    await loads(1);
+    const tree = ask(false);
+    change();
+    await loads(2);
+    answers[1]!(['changed']);
+    expect(await tree).toEqual(['changed']);
+    stop();
+  });
+
+  it('is taken as it is where it is replaced over and over', async () => {
+    const { stop, ask, loads, change } = shown();
+    change();
+    await loads(1);
+    const tree = ask(false);
+    let ended = false;
+    void tree.then(() => (ended = true));
+    for (let times = 0; times < 20 && !ended; times += 1) {
+      change();
+      // Once whoever waited for the load replaced has asked again.
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+    expect(ended).toBe(true);
+    expect(await tree).toEqual(['old']);
+    stop();
   });
 });

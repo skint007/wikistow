@@ -20,6 +20,12 @@ import type {
   commentRules,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import {
+  isCancelledError,
+  type FetchQueryOptions,
+  type QueryClient,
+  type QueryKey,
+} from '@tanstack/react-query';
 import { filled, type Words } from './words';
 
 type Thread = commentOperations.ShownThread;
@@ -82,15 +88,39 @@ const regionKey = (region: Region) => (region.kind === 'owner' ? 'owner' : regio
 export const commentsKey = (pageId: PageId, region: Region | null, editor: boolean) =>
   ['comments', pageId, region && regionKey(region), editor ? 'editor' : 'reader'] as const;
 /**
- * How old a space's tree may be for New comments (`newComments`'s `treeOf`),
- * as the web's `currentTree` has it: as the Pages tab shows it, but never
- * while it loads again, so that one asked for `afresh`, as it lacked a page
- * with a new comment (#1989), never joins a load from before the page.
+ * A space's tree for New comments (`newComments`'s `treeOf`): as the Pages
+ * tab shows it, or `afresh`, as it lacked a page with a new comment (#1989):
+ * loaded after any load running now, which may have read before the page was
+ * made. A load another replaces, as a change to the space does, gives way to
+ * that one: its cancellation passed on would leave New comments loading for
+ * good, saying nothing. Replaced over and over, the tree is taken as it is.
  */
-export const treeForComments =
-  (afresh: boolean) =>
-  ({ state }: { state: { fetchStatus: string } }) =>
-    afresh || state.fetchStatus === 'fetching' ? 0 : Number.POSITIVE_INFINITY;
+export async function treeForComments<T>(
+  queries: QueryClient,
+  tree: FetchQueryOptions<T> & { queryKey: QueryKey },
+  { afresh = false }: { afresh?: boolean } = {},
+): Promise<T> {
+  const { queryKey } = tree;
+  if (afresh) {
+    const running = queries
+      .getQueryCache()
+      .find({ queryKey, exact: true, fetchStatus: 'fetching' });
+    await running?.promise?.catch(() => {});
+  }
+  for (let tries = 1; ; tries++) {
+    try {
+      const staleTime = afresh || tries > 1 ? 0 : Number.POSITIVE_INFINITY;
+      return await queries.fetchQuery({ ...tree, staleTime });
+    } catch (error) {
+      // Dropped, as when locking, it isn't asked for again.
+      if (!isCancelledError(error) || !queries.getQueryState(queryKey)) throw error;
+      if (tries < 5) continue;
+      const shown = queries.getQueryData<T>(queryKey);
+      if (shown === undefined) throw new Error('The tree was loaded again over and over');
+      return shown;
+    }
+  }
+}
 
 /** New comments, which the Pages tab's row and screen read. */
 export const NEW_COMMENTS = ['new-comments'] as const;
