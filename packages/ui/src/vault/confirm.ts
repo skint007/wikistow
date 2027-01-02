@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PROBE_MS, useConnection } from '../data/connection';
 import { whileKeptBy } from '../data/kept-store';
+import { invalidateFollowing } from '../data/queries';
 import { checkKeptKeys } from './open';
 import { onReplacedKeys } from './replaced';
 import { forgetKeptUnlock, PLAIN, useVault, vaultStore } from './store';
@@ -11,6 +12,17 @@ import { forgetKeptUnlock, PLAIN, useVault, vaultStore } from './store';
 const confirming = new WeakSet<ClientContext>();
 const listeners = new Set<() => void>();
 let confirmed = 0;
+// Sessions opened offline, but for those whose trees load again as they are confirmed,
+// until `takeConfirmedLate` is asked. Marked as the check starts: a session
+// counts as confirmed before its check has ended.
+const openedOffline = new WeakSet<ClientContext>();
+
+/**
+ * Whether `ctx`, confirmed now, was opened offline, said once: what the
+ * server was asked for meanwhile loaded with nothing listening for changes,
+ * and nothing else loads it again.
+ */
+export const takeConfirmedLate = (ctx: ClientContext): boolean => openedOffline.delete(ctx);
 
 /**
  * Once the server answers, run what an offline unlock skipped
@@ -49,13 +61,18 @@ export function useConfirmSession() {
     let retry: ReturnType<typeof setTimeout> | undefined;
     // Of what others wrote, it showed no titles till now (#1560).
     const { byOwnOnly } = ctx.trust;
+    // What `useTreeChanges` would load again for it loads again below, once confirmed.
+    if (!byOwnOnly) openedOffline.add(ctx);
     // Someone else may sign in in another tab before the server answers (#1846).
     void confirmSession(ctx, { whileKeptBy })
       .then(async (outcome) => {
         if (outcome === 'confirmed') {
-          if (current() && byOwnOnly)
-            for (const kind of ['tree', 'trash'])
+          if (current() && byOwnOnly) {
+            // One loading now may have read before what nothing heard of (#1990).
+            void invalidateFollowing(queryClient, [PLAIN, 'tree']);
+            for (const kind of ['trash', 'spaces', 'shared-with-me', 'public-links'])
               void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
+          }
           return;
         }
         // Keys replaced elsewhere keep a remembered unlock: the unlock page
