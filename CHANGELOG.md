@@ -4,6 +4,27 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.56.0 - 2027-01-02
+
+### Highlights
+
+#### Fixes
+
+- Offline, one page this device can't read no longer takes its whole space and its search with it.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- Offline, a kept page that is missing or damaged on the device shows as **Untitled** and is left out of search, and every other page of its space opens and is found as usual. (#2017)
+- While changes made offline wait on the device and can't be read, deleting a folder is refused if one of them is text in a page inside it. The folder went to the trash, and the text stopped until it was restored. (#2003)
+
+#### Development
+
+- The end-to-end tests share their helpers that lock and unlock the vault, and that type at the end of a page. (#2015)
+
 ## 0.56.0-beta.1 - 2027-01-02
 
 ### Highlights
