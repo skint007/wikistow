@@ -42,7 +42,16 @@ afterEach(() => {
 });
 
 /** A server whose space gets pages, and the app unlocked on it with that space on screen. */
-async function unlocked({ offline, refusals = 0 }: { offline: boolean; refusals?: number }) {
+async function unlocked({
+  offline,
+  refusals = 0,
+  byOwn = false,
+}: {
+  offline: boolean;
+  refusals?: number;
+  /** Its kept contacts record is out of date, so it goes by the person's own writing until confirmed. */
+  byOwn?: boolean;
+}) {
   // As the app's router has it.
   onlineManager.setEventListener((setOnline) =>
     connection.subscribe(() => setOnline(connection.get().online)),
@@ -66,6 +75,7 @@ async function unlocked({ offline, refusals = 0 }: { offline: boolean; refusals?
     spaces: new Map(),
     ...(offline && { unconfirmed: { vaultVersion: 1 } }),
   } as unknown as ClientContext;
+  if (byOwn) ctx.trust.goByOwn([]);
   const confirming = Promise.withResolvers<void>();
   client.confirm = async () => {
     await confirming.promise;
@@ -125,6 +135,19 @@ it('shows a page added as an offline unlock was being confirmed, with one load m
   await expect.poll(shown).toEqual(['first', 'added']);
   await idle();
   expect(server).toMatchObject({ loads: 2, streams: 1 });
+});
+
+it('loads the trees once more, not twice, where confirming does so itself (#1560)', async () => {
+  const { server, shown, confirm, idle } = await unlocked({ offline: true, byOwn: true });
+  await act(async () => connection.heard());
+  await expect.poll(shown).toEqual(['first']);
+  await idle();
+  server.pages.push('added');
+  await confirm();
+  await expect.poll(shown).toEqual(['first', 'added']);
+  await expect.poll(() => server.streams).toBe(1);
+  await idle();
+  expect(server.loads).toBe(2);
 });
 
 it('loads the trees once as it is unlocked online', async () => {

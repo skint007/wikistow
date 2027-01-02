@@ -11,13 +11,15 @@ import { forgetKeptUnlock, PLAIN, useVault, vaultStore } from './store';
 const confirming = new WeakSet<ClientContext>();
 const listeners = new Set<() => void>();
 let confirmed = 0;
-// Sessions opened offline, until `takeConfirmedLate` is asked. Marked as the
-// check starts: a session counts as confirmed before its check has ended.
+// Sessions opened offline whose trees don't load again as they are confirmed,
+// until `takeConfirmedLate` is asked. Marked as the check starts: a session
+// counts as confirmed before its check has ended.
 const openedOffline = new WeakSet<ClientContext>();
 
 /**
  * Whether `ctx`, confirmed now, was opened offline, said once: what the
- * server was asked for meanwhile loaded with nothing listening for changes.
+ * server was asked for meanwhile loaded with nothing listening for changes,
+ * and nothing else loads it again.
  */
 export const takeConfirmedLate = (ctx: ClientContext): boolean => openedOffline.delete(ctx);
 
@@ -50,7 +52,6 @@ export function useConfirmSession() {
   useEffect(() => {
     if (!ctx?.unconfirmed || accountId === null || !online || confirming.has(ctx)) return;
     confirming.add(ctx);
-    openedOffline.add(ctx);
     const current = () => {
       const now = vaultStore.get();
       return now.status === 'unlocked' && now.ctx === ctx;
@@ -59,6 +60,8 @@ export function useConfirmSession() {
     let retry: ReturnType<typeof setTimeout> | undefined;
     // Of what others wrote, it showed no titles till now (#1560).
     const { byOwnOnly } = ctx.trust;
+    // Its trees load again below as it is confirmed, which is late enough.
+    if (!byOwnOnly) openedOffline.add(ctx);
     // Someone else may sign in in another tab before the server answers (#1846).
     void confirmSession(ctx, { whileKeptBy })
       .then(async (outcome) => {
