@@ -25,7 +25,7 @@ const { generateIdentity, IdentityId, InstallationId, SpaceId, TrustStore } =
 const { useConfirmSession, useSessionConfirmed } = await import('../src/vault/confirm.ts');
 const { useTreeChanges } = await import('../src/data/tree-changes.ts');
 const { connection } = await import('../src/data/connection.ts');
-const { treeQuery } = await import('../src/data/queries.ts');
+const { spacesQuery, treeQuery } = await import('../src/data/queries.ts');
 const { vaultStore } = await import('../src/vault/store.ts');
 
 const SPACE = SpaceId.parse('work');
@@ -57,7 +57,7 @@ async function unlocked({
     connection.subscribe(() => setOnline(connection.get().online)),
   );
   if (offline) connection.lost();
-  const server = { pages: ['first'], loads: 0, streams: 0, refusals };
+  const server = { pages: ['first'], loads: 0, lists: 0, streams: 0, refusals };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (!String(url).endsWith('/tree-changes')) return new Response(null, { status: 404 });
     server.streams += 1;
@@ -92,6 +92,13 @@ async function unlocked({
         if (!connection.get().online) return ['kept'];
         server.loads += 1;
         return [...server.pages];
+      },
+    });
+    useQuery({
+      queryKey: spacesQuery(ctx).queryKey as readonly unknown[],
+      queryFn: () => {
+        if (connection.get().online) server.lists += 1;
+        return [];
       },
     });
     shown = (data as string[] | undefined) ?? [];
@@ -134,7 +141,8 @@ it('shows a page added as an offline unlock was being confirmed, with one load m
   await confirm();
   await expect.poll(shown).toEqual(['first', 'added']);
   await idle();
-  expect(server).toMatchObject({ loads: 2, streams: 1 });
+  // The list of spaces with it, as one may have been shared meanwhile.
+  expect(server).toMatchObject({ loads: 2, lists: 2, streams: 1 });
 });
 
 it('loads the trees once more, not twice, where confirming does so itself (#1560)', async () => {
@@ -147,7 +155,7 @@ it('loads the trees once more, not twice, where confirming does so itself (#1560
   await expect.poll(shown).toEqual(['first', 'added']);
   await expect.poll(() => server.streams).toBe(1);
   await idle();
-  expect(server.loads).toBe(2);
+  expect(server).toMatchObject({ loads: 2, lists: 2 });
 });
 
 it('loads the trees once as it is unlocked online', async () => {

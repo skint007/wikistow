@@ -11,7 +11,7 @@ import { forgetKeptUnlock, PLAIN, useVault, vaultStore } from './store';
 const confirming = new WeakSet<ClientContext>();
 const listeners = new Set<() => void>();
 let confirmed = 0;
-// Sessions opened offline whose trees don't load again as they are confirmed,
+// Sessions opened offline, but for those whose trees load again as they are confirmed,
 // until `takeConfirmedLate` is asked. Marked as the check starts: a session
 // counts as confirmed before its check has ended.
 const openedOffline = new WeakSet<ClientContext>();
@@ -60,14 +60,14 @@ export function useConfirmSession() {
     let retry: ReturnType<typeof setTimeout> | undefined;
     // Of what others wrote, it showed no titles till now (#1560).
     const { byOwnOnly } = ctx.trust;
-    // Its trees load again below as it is confirmed, which is late enough.
+    // What `useTreeChanges` would load again for it loads again below, once confirmed.
     if (!byOwnOnly) openedOffline.add(ctx);
     // Someone else may sign in in another tab before the server answers (#1846).
     void confirmSession(ctx, { whileKeptBy })
       .then(async (outcome) => {
         if (outcome === 'confirmed') {
           if (current() && byOwnOnly)
-            for (const kind of ['tree', 'trash'])
+            for (const kind of ['tree', 'trash', 'spaces', 'shared-with-me', 'public-links'])
               void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
           return;
         }
