@@ -3361,6 +3361,31 @@ describe('the page picked for a link in a change waiting here, and live sessions
       expect(draft.snapshot().links.get('notes')).toBe(away);
     });
 
+    it.each([
+      ['another page chosen', linked(away)],
+      ['no page chosen', page(text)],
+    ])('leaves out a pick an earlier session saved, with %s on top since', async (_, theirs) => {
+      const { draft, joins } = session(page(text), theirs, { targets, readsLinks: true });
+      await draft.joinLive();
+      const first = joins[0]!;
+      expect(draft.chooseLink('notes', home)).toBe(true);
+      // Saved by the session; then a draft from outside lands, and the session ends before it folds that in.
+      first.headNow = linked(home);
+      first.settled = {
+        base: { revisionId: RevisionId.parse('r-outside'), payload: theirs },
+        payload: theirs,
+        saved: true,
+        mine: false,
+        provisional: false,
+        atHead: true,
+      };
+      first.end({ kind: 'ended', reason: 'ended' });
+      await pass(10);
+      await draft.joinLive();
+      expect(joins).toHaveLength(2);
+      expect(choice(joins[1])).toBeUndefined();
+    });
+
     it('leaves out a pick that came with a change waiting here, which another window put in since', async () => {
       // Opened on that change, whose entry went as the other window's session took it.
       const { draft, joins } = open(offline(), page(text), { reads: () => null });

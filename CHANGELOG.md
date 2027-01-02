@@ -22,7 +22,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ##### Links
 
-- A page chosen for a link that several pages match, as the draft joined its live session, was shown as saved but never was. (#2007)
+- A page chosen for a link that several pages match, just as the draft joins its live session, is now saved. It was shown as saved, and lost. (#2007)
 
 #### Development
 

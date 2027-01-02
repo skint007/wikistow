@@ -766,9 +766,13 @@ export class DraftSession {
     this.#picks.set(key, pageId);
     this.#ownPicks.add(key);
     this.#sentPicks.delete(key);
-    this.#participant?.change({
-      entries: [{ root: 'links', key, value: JSON.stringify(pageId) }],
-    });
+    if (this.#participant) {
+      // The session's saver saves it: not put into a later one again, over a page chosen since.
+      this.#sentPicks.add(key);
+      this.#participant.change({
+        entries: [{ root: 'links', key, value: JSON.stringify(pageId) }],
+      });
+    }
     this.#set({ links: this.#table() });
     // In a live session, the session's saver saves it.
     if (!this.#participant) this.#schedule();
@@ -2538,7 +2542,10 @@ export class DraftSession {
       (key) => this.#ownPicks.has(key) && !this.#sentPicks.has(key),
     );
     this.#bind(participant);
-    if (links.length > 0) participant.change({ entries: links });
+    if (links.length > 0) {
+      for (const { key } of links) this.#sentPicks.add(key);
+      participant.change({ entries: links });
+    }
     if (typed) {
       participant.change({
         texts: { title: mine.title, frontmatter: parts.frontmatter ?? '', body: parts.body },
