@@ -10,11 +10,11 @@ import {
   openSession,
   serverWrites,
 } from '@wikistow/client';
-import type { LiveParticipant } from '@wikistow/client/live';
+import { joinLive, type LiveParticipant, participantPorts } from '@wikistow/client/live';
 import { describe, expect, it } from 'vite-plus/test';
 import { draftOf } from './support/content.ts';
 import { body, join, setBody } from './support/live-folds.ts';
-import { type Page, t, withLiveServer } from './support/live-server.ts';
+import { open, type Page, t, withLiveServer } from './support/live-server.ts';
 import { sharedPage } from './support/live.ts';
 import type { Person } from './support/sharing.ts';
 
@@ -95,6 +95,41 @@ describe('a person’s own words in the session and in the draft sent after (#19
       expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('One. Mid Two.\n\nLast.\n');
     });
   }
+
+  it('say nothing of what the session holds while it is served in part, the rest still to come', async () => {
+    const { owner, page } = await droppedInMidSentence('answered');
+    let kept = 0;
+    const api = createApiClient({
+      async fetch(input, init) {
+        const answer = await owner.browser.fetch(input, init);
+        if (!String(input).endsWith(`/pages/${page.pageId}/live`)) return answer;
+        // Cut short before the last message, as a long session's first part is.
+        const served = (await answer.json()) as {
+          open: { messages: { position: number }[]; position: number; complete: boolean };
+        };
+        kept = served.open.messages.length;
+        served.open.position = (served.open.messages.pop()?.position ?? 1) - 1;
+        served.open.complete = false;
+        return Response.json(served);
+      },
+    });
+    const shown = await draftOf(owner.ctx, page);
+    const ports = participantPorts({ ...owner.ctx, api }, page, () => shown.region, {
+      live: { fetch: owner.browser.fetch },
+    });
+    const back = await joinLive(ports, shown);
+    if (!('start' in back)) throw new Error('not joined');
+    open.push(back);
+    const { queue } = owner.ctx.keptContent!;
+    const entry = (await queue.entryNow(page.pageId))!;
+    const { joinId } = entry.live!;
+    expect([kept > 1, body(back)]).toEqual([true, 'One.\n\nLast.\n']);
+    expect(back.placedExactly(joinId)).toBeNull();
+    back.start();
+    await expect.poll(() => back.placedExactly(joinId)).not.toBeNull();
+    const [served] = await queue.typedLive.servedOf(entry);
+    expect(back.placedExactly(joinId)).toBe(served?.seq);
+  });
 
   /** The editor changes the session's text after the drop, in no draft, and goes. */
   async function changedSince(editor: Person, page: Page, change: (now: string) => string) {

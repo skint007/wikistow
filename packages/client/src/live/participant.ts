@@ -677,6 +677,7 @@ async function newcomerFrom(
           // Each kept `update` or `saved` it starts from is one the snapshot covers;
           // served in part, any join's may be among the rest.
           covered: served.complete ? [...started] : 'all',
+          partly: !served.complete,
           grants: served.grants,
           listed: served.joins,
         }),
@@ -714,6 +715,7 @@ async function newcomerFrom(
         position: served.position,
         covers: served.firstSnapshot.position,
         kept: served.complete ? undefined : (served.firstSnapshot.position ?? undefined),
+        partly: !served.complete,
         head,
         provisional: false,
         backlog,
@@ -787,6 +789,8 @@ type Opening = {
    * covers; 'all' when the session was served in part, so any join's may be.
    */
   covered?: readonly string[] | 'all';
+  /** Whether the session was served in part: the rest comes with the stream. */
+  partly?: boolean;
   /** The fold grants served with the session (section 5.10, **Saving**). */
   grants?: readonly liveRoutes.Grant[];
   /** The joins served with the session, so its backlog is read knowing which are further joins. */
@@ -963,6 +967,8 @@ export class LiveParticipant {
   // `senderId joinId`, and the joins some of whose messages its snapshot covers.
   readonly #placedSeq = new Map<string, number>();
   readonly #covered: ReadonlySet<string> | 'all';
+  // Whether what it was made from was only a part of the session.
+  readonly #partly: boolean;
   // Whether the stream is open now, and since when it hasn't been.
   #connected = false;
   // Since when the stream has been open this time.
@@ -996,6 +1002,7 @@ export class LiveParticipant {
     this.#verified.add(key(this.#me));
     for (const join of opening.verified ?? []) this.#verified.add(join);
     this.#covered = opening.covered === 'all' ? 'all' : new Set(opening.covered);
+    this.#partly = opening.partly ?? false;
     this.#present.set(key(this.#me), true);
     this.#startClock = Y.getState(opening.document.doc.store, opening.document.clientId);
     this.#position = opening.position;
@@ -2767,7 +2774,7 @@ export class LiveParticipant {
    * fewer messages than the session holds would put the rest in twice.
    */
   placedExactly(joinId: JoinId): number | null {
-    if (this.#covered === 'all' && !this.#caughtUp) return null;
+    if (this.#partly && !this.#caughtUp) return null;
     return this.placedThrough(joinId);
   }
 
