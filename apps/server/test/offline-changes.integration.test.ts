@@ -8700,15 +8700,33 @@ describe('a folder’s delete and what is still in it (#1535)', () => {
     expect(went).toContain('draft');
   });
 
-  it('go past what was typed in the folder since that can’t go now', async () => {
-    const { ctx, queue, spaceId, settle, old, beside, type } = await stoppedInOld();
-    await type(beside, 'typed in a live session');
+  // Text a live session holds back is waited for instead (#1997, below).
+  it('go past what was typed in the folder since that waits for the person', async () => {
+    const { ctx, queue, spaceId, settle, old, beside, type, head, failing } = await stoppedInOld();
+    const at = { spaceId, pageId: beside };
+    const seen = await type(beside, 'ready');
+    await queue.publish({ page: at, title: 'Beside', draftHead: (await head(at))! });
+    await queue.saveDraft({
+      page: at,
+      basedOn: (await head(at))!,
+      region: null,
+      payload: newPayload({ title: 'Beside', markdown: 'typed after' }),
+      seen,
+    });
+    // The publish stops, and what was typed after waits behind it.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', beside);
+    expect(await queue.send(failing(path, 'rate-limited', 429))).toBe('sent');
     await settle();
-    expect(await queue.send(ctx, { held: async (id) => id === beside })).toBe('sent');
-    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
-    // Its text stays here, to be kept as a page of its own.
     expect(await queue.send(ctx)).toBe('sent');
-    expect(await queue.entries()).toMatchObject([{ kind: 'page', failure: { kind: 'gone' } }]);
+    expect(await parentNow(ctx, spaceId, old)).toBeUndefined();
+    // Its text stays here.
+    const left = await queue.waitingNow(beside);
+    expect(left.map(({ kind, failure }) => [kind, failure?.kind])).toEqual(
+      expect.arrayContaining([
+        ['page', undefined],
+        ['publish', 'refused'],
+      ]),
+    );
   });
 
   it('send a page’s text typed since its delete stopped before that delete, and one pressed again', async () => {
@@ -8736,6 +8754,209 @@ describe('a folder’s delete and what is still in it (#1535)', () => {
       await trash.restoreTrash(ctx, trashed!.trashId);
       expect((await draft()).markdown).toBe(`typed, then ${again}`);
     }
+  });
+});
+
+describe('a folder’s delete and text held back in it (#1997)', () => {
+  // `Plan` in `Inner`, in `Old`, typed in offline, then `Old` deleted.
+  const heldInside = async () => {
+    const on = await device();
+    const { ctx, queue, spaceId, page, based, payload } = on;
+    const old = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Old' });
+    const inner = await spaces.createFolder(ctx, { spaceId, parentId: old, name: 'Inner' });
+    const into = async (parentId: FolderId | null) => {
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: page.pageId, parentId });
+      await moves.moveNode(ctx, { preview });
+    };
+    await into(inner);
+    const type = (markdown = 'typed offline') =>
+      queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload(markdown),
+        seen: null,
+      });
+    const remove = (id = old) => queue.delete({ spaceId, id, node: 'folder', name: 'Old' });
+    const held = async (id: PageId) => id === page.pageId;
+    // As the app, which looks again every 30 seconds while a page is held.
+    const reads = { tree: 0 };
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    const counting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (new URL(url, 'http://app').pathname === tree) reads.tree += 1;
+          return on.person.browser.fetch(url, init);
+        },
+      }),
+    };
+    const there = async (id: string = old) => {
+      const { folders, pages: listed } = await spaces.loadStructure(ctx, spaceId);
+      return [...folders, ...listed].some((node) => node.id === id);
+    };
+    /** What the page holds once put back from the trash with its folder. */
+    const restored = async () => {
+      const item = (await trash.loadTrash(ctx)).find((each) => each.nodeId === old);
+      await trash.restoreTrash(ctx, item!.trashId);
+      return (await on.draft()).markdown;
+    };
+    return { ...on, old, inner, into, type, remove, held, reads, counting, there, restored };
+  };
+
+  it('wait for it, however deep it is, and hold up nothing else', async () => {
+    const { ctx, queue, spaceId, page, type, remove, held, there, restored, head } =
+      await heldInside();
+    const other = {
+      spaceId,
+      pageId: await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' }),
+    };
+    const unrelated = await spaces.createFolder(ctx, {
+      spaceId,
+      parentId: null,
+      name: 'Unrelated',
+    });
+    await type();
+    await remove();
+    await remove(unrelated);
+    await queue.saveDraft({
+      page: other,
+      basedOn: (await head(other))!,
+      region: null,
+      payload: newPayload({ title: 'Other', markdown: 'typed elsewhere' }),
+      seen: null,
+    });
+    for (let again = 0; again < 2; again += 1) {
+      expect(await queue.send(ctx, { held })).toBe('sent');
+      expect((await queue.entries()).map(({ kind, failure }) => [kind, failure])).toEqual([
+        ['page', null],
+        ['delete', null],
+      ]);
+    }
+    expect(await there()).toBe(true);
+    expect(await there(unrelated)).toBe(false);
+    expect((await queue.waitingNow(page.pageId)).length).toBe(1);
+
+    expect(await queue.send(ctx, { held: async () => false })).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await there()).toBe(false);
+    expect(await restored()).toBe('typed offline');
+  });
+
+  it('wait for a page moved in before it was typed in, not for one moved out', async () => {
+    for (const to of ['in', 'out'] as const) {
+      const { ctx, queue, spaceId, page, inner, into, type, remove, held, there } =
+        await heldInside();
+      if (to === 'in') await into(null);
+      const parentId = to === 'in' ? inner : null;
+      await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId });
+      await type();
+      await remove();
+      expect(await queue.send(ctx, { held })).toBe('sent');
+      expect(await there()).toBe(to === 'in');
+      expect(await queue.send(ctx, { held: async () => false })).toBe('sent');
+      expect(await queue.entries()).toEqual([]);
+      expect(await there()).toBe(false);
+      expect(await there(page.pageId)).toBe(to === 'out');
+    }
+  });
+
+  it('wait for what was typed in it since it was made too', async () => {
+    const { ctx, queue, type, remove, held, there, restored } = await heldInside();
+    await remove();
+    await type('typed since');
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    expect(await there()).toBe(true);
+    expect(await queue.send(ctx, { held: async () => false })).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await restored()).toBe('typed since');
+  });
+
+  it('go in the end where it is never let go, counting only the time the app sends', async () => {
+    const { ctx, queue, page, type, remove, held, reads, counting, there } = await heldInside();
+    await type();
+    await remove();
+    const send = () => queue.send(counting, { held });
+    let ahead = 0;
+    const later = async (ms: number) => {
+      ahead += ms;
+      const back = clockAhead(ahead);
+      try {
+        expect(await send()).toBe('sent');
+      } finally {
+        back();
+      }
+    };
+    expect(await send()).toBe('sent');
+    // Offline for hours, or the clock set back: the session has only just had its chance.
+    await later(5 * 60 * 60_000);
+    await later(-5 * 60 * 60_000);
+    for (let looks = 0; looks < 7; looks += 1) await later(30_000);
+    expect(await there()).toBe(true);
+    // Where the page is was asked once, not at every look.
+    expect(reads.tree).toBe(1);
+    for (let looks = 0; looks < 2; looks += 1) await later(30_000);
+    expect(await there()).toBe(false);
+    // Its text stays here, to be sent once the folder is put back.
+    expect(await queue.entries()).toMatchObject([{ kind: 'page', failure: null }]);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.waitingNow(page.pageId)).toMatchObject([{ failure: { kind: 'gone' } }]);
+  });
+
+  it('wait afresh once Delete is pressed again', async () => {
+    const { queue, type, remove, held, counting, there } = await heldInside();
+    await type();
+    await remove();
+    const lookFor = async (minutes: number, from: number) => {
+      for (let minute = 0; minute <= minutes; minute += 1) {
+        const back = clockAhead((from + minute) * 60_000);
+        await queue.send(counting, { held });
+        back();
+      }
+    };
+    await lookFor(4, 0);
+    await remove();
+    await lookFor(4, 4);
+    expect(await there()).toBe(true);
+    await lookFor(1, 8);
+    expect(await there()).toBe(false);
+  });
+
+  it('wait for text whose file can’t be read for now, and no longer than that', async () => {
+    const { ctx, store, queue, page, based, payload, attach, remove, there, restored } =
+      await heldInside();
+    const ref = await attach('map.txt');
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    await remove();
+    const { read } = store.queue;
+    store.queue.read = async (name) => {
+      if (name.startsWith('b')) throw new Error('EBUSY');
+      return read.call(store.queue, name);
+    };
+    expect(await queue.send(ctx)).toBe('offline');
+    expect(await there()).toBe(true);
+    store.queue.read = read;
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await restored()).toBe('with a map');
+  });
+
+  it('wait behind it when pressed online too', async () => {
+    const { ctx, queue, spaceId, old, type, held, there, restored } = await heldInside();
+    await type();
+    const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => true });
+    const deleted = { spaceId, nodeId: old, node: 'folder', name: 'Old' } as const;
+    expect(await writer.deleteNode(deleted)).toBe('waiting');
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    expect(await there()).toBe(true);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await restored()).toBe('typed offline');
   });
 });
 

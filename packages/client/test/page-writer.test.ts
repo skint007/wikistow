@@ -1223,6 +1223,20 @@ describe('the page writer', () => {
     expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['move', 'move', 'delete']);
   });
 
+  it('sends a folder’s delete behind text waiting in its space, online too (#1997)', async () => {
+    const { writer, queue, calls } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const folder = { nodeId: newId(FolderId), node: 'folder', name: 'Trips' } as const;
+    // Another space's folder has none of it.
+    expect(await writer.deleteNode({ ...folder, spaceId: newId(SpaceId) })).toBe('trashed');
+    expect(calls()).toEqual(['deleteNode']);
+
+    expect(await writer.deleteNode({ ...folder, spaceId: page.spaceId })).toBe('waiting');
+    expect(calls()).toHaveLength(1);
+    expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['page', 'delete']);
+  });
+
   it('puts no folder in the trash while it can’t read whether a move waits (#1306)', async () => {
     const { writer, queue, calls, kept } = await writerOn('online');
     const spaceId = newId(SpaceId);

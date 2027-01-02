@@ -308,9 +308,10 @@ export type PageWriter = {
    * waiting here, which otherwise goes before, into the trash with it: the
    * delete then waits here online too, as both are one change to the queue (#1617).
    * A folder waits online too while a move in its space does, as one that
-   * takes something out of it (`OfflineQueue.movesWaiting`, #1306). What
-   * waits for it is read strictly: a read that fails for now deletes
-   * nothing. `mayDrop` false: it fails (`DropsForGood`) rather than drop it (#1600).
+   * takes something out of it, or a page's text, as of one in it
+   * (`OfflineQueue.goesBeforeFolder`, #1306, #1997). What waits for it is
+   * read strictly: a read that fails for now deletes nothing. `mayDrop`
+   * false: it fails (`DropsForGood`) rather than drop it (#1600).
    */
   deleteNode(input: {
     spaceId: SpaceId;
@@ -351,7 +352,8 @@ export type PageWriter = {
  * offline (`isOnline`), and online too while what it writes on has a
  * change waiting, so it goes after: the page itself for a draft or a
  * file, the folder it goes in for a new page or folder, the folder or
- * page renamed or deleted, and, for a folder deleted, any move in its space.
+ * page renamed or deleted, and, for a folder deleted, any move, or page's
+ * text, in its space.
  */
 export function createPageWriter({
   queue,
@@ -740,9 +742,10 @@ export function createPageWriter({
       // Never taken as none where it can't be read, before anything goes (#1600).
       const waiting = (await queue?.waitingNow(nodeId)) ?? [];
       const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
-      // A folder's goes after the moves waiting, which may take something out of it.
+      // A folder's goes after the moves waiting, which may take something out of
+      // it, and the text, which may be of a page in it (#1997).
       const after = async () =>
-        waiting.length > 0 || (node === 'folder' && !!(await queue?.movesWaiting(spaceId)));
+        waiting.length > 0 || (node === 'folder' && !!(await queue?.goesBeforeFolder(spaceId)));
       if (queue && (!isOnline() || (await after()))) {
         // With changes to drop too: both in one change there, never one alone (#1617).
         const drop = own?.kind === 'page' && !own.newPage ? { dropDraft: own.version } : {};
