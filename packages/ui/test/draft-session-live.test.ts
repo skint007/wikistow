@@ -23,6 +23,7 @@ import {
   type PutBack,
   type ParticipantState,
   type ParticipantStatus,
+  type Waiting,
 } from '@wikistow/client/live';
 import { JoinId, LiveSessionId, PageId, SpaceId } from '@wikistow/contracts';
 import { describe, expect, it, vi } from 'vite-plus/test';
@@ -113,7 +114,22 @@ class FakeParticipant {
       connected: true,
     };
   }
-  start() {}
+  started = 0;
+  /** The editor that waits to be bound, while it does. */
+  waiting: Waiting | null = null;
+  start(waiting?: Waiting) {
+    this.started++;
+    this.waiting = waiting ?? null;
+  }
+  /** Whether the document lacks the draft the view shows, so it waits before it is bound. */
+  behind = false;
+  lacks = () => this.behind;
+  /** As the participant says it: the editor is bound now, if it can be. */
+  bind(last: boolean) {
+    const bound = this.waiting!.bind(last);
+    if (bound || last) this.waiting = null;
+    return bound;
+  }
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
@@ -329,6 +345,7 @@ function session(
     readsLinks = false,
     inDoubt = false,
     placed = () => 0,
+    behind = false,
     publishTry = false,
     reads = () => entry ?? null,
   }: {
@@ -351,6 +368,8 @@ function session(
     inDoubt?: boolean;
     /** What each join says it placed of an old join's messages, asked as it joins. */
     placed?: () => number | null;
+    /** Each join's document lacks the draft the view shows, as the queue sent it (`lacks`). */
+    behind?: boolean;
     /** The page's publish holds a try of that change's draft, which the change may take on (#1226). */
     publishTry?: boolean;
     /** What each read of that change finds as it is to be put in; throws where it can't be read. */
@@ -543,6 +562,7 @@ function session(
         }
         const participant = new FakeParticipant(shared);
         participant.placed = placed();
+        participant.behind = behind;
         joins.push(participant);
         return participant as unknown as LiveParticipant;
       },
@@ -2158,6 +2178,133 @@ describe('putting typing back from a live session', () => {
     draft.close();
     await pass(10);
     expect(kept.at(-1)?.payload.markdown).toBe('A, typed more');
+  });
+});
+
+describe('a session that lacks the draft the view shows (#1994)', () => {
+  /** The view shows "One. Two.", as this device's queue sent it; the session holds "One." still. */
+  async function waits(options: Parameters<typeof session>[2] = {}, shared = 'One.') {
+    const s = session(page('One. Two.'), page(shared), { behind: true, ...options });
+    await s.draft.joinLive();
+    const live = s.joins[0]!;
+    expect([live.started, s.draft.participant]).toEqual([1, null]);
+    return { ...s, live, text: () => s.draft.snapshot().markdown };
+  }
+
+  it('keeps the view’s text until the session has it, and then goes into it', async () => {
+    const s = await waits();
+    expect([s.text(), s.surface.read(), s.held()]).toEqual(['One. Two.', 'One. Two.', 1]);
+    s.live.theirs('One. Two.');
+    expect(s.live.bind(true)).toBe(true);
+    expect([s.draft.participant === null, s.text(), s.held()]).toEqual([false, 'One. Two.', 1]);
+    expect(s.surface.replaced).toEqual([]);
+  });
+
+  it('puts in what was typed while it waited', async () => {
+    const s = await waits();
+    s.type('One. Two. Three.');
+    // Beside someone who joined: not yet, as the session lacks what it was typed on.
+    expect([s.live.bind(false), s.live.closed, s.text()]).toEqual([
+      false,
+      false,
+      'One. Two. Three.',
+    ]);
+    s.live.theirs('One. Two.');
+    expect(s.live.bind(true)).toBe(true);
+    expect(s.live.currentPayload().markdown).toBe('One. Two. Three.');
+  });
+
+  it('goes in on the session’s text just before that saves, with nothing typed', async () => {
+    const s = await waits();
+    expect(s.live.bind(true)).toBe(true);
+    // The head moves by that save, which is this draft's own: no conflict.
+    s.draft.noticeHead(RevisionId.parse('r-fold'));
+    s.live.theirs('One. Two.');
+    expect([s.text(), s.draft.snapshot().status]).toEqual(['One. Two.', 'saved']);
+  });
+
+  it('leaves instead where typing can’t go in, saves that itself, and joins again', async () => {
+    const s = await waits();
+    s.type('One. Two. Three.');
+    expect([s.live.bind(true), s.live.closed, s.held()]).toEqual([false, true, 0]);
+    await pass(10);
+    expect(s.saves.map(({ payload }) => payload.markdown)).toEqual(['One. Two. Three.']);
+    expect([s.text(), s.draft.snapshot().status]).toEqual(['One. Two. Three.', 'saved']);
+  });
+
+  it('leaves where its own save is on its way, so the session never saves beside it', async () => {
+    const s = await waits();
+    const answer = s.holdSaves();
+    s.type('One. Two. Three.');
+    await pass(10);
+    expect(s.saves).toHaveLength(1);
+    s.live.theirs('One. Two.');
+    expect([s.live.bind(true), s.live.closed]).toEqual([false, true]);
+    answer();
+    await pass(10);
+    expect(s.draft.snapshot().status).toBe('saved');
+  });
+
+  it('stays on its own text where the connection goes first', async () => {
+    const s = await waits();
+    s.loseConnection();
+    expect([s.draft.participant, s.live.closed, s.held()]).toEqual([null, true, 0]);
+    s.type('One. Two. Three.');
+    expect(s.text()).toBe('One. Two. Three.');
+    s.draft.close();
+  });
+
+  it('judges a head heard meanwhile only once it is out of the session', async () => {
+    const theirs = RevisionId.parse('r-theirs');
+    const s = await waits();
+    s.type('One. Two. Three.');
+    s.draft.noticeHead(theirs);
+    expect(s.draft.snapshot().status).not.toBe('conflict');
+    s.live.bind(true);
+    expect(s.draft.snapshot().status).toBe('conflict');
+    const bound = await waits();
+    bound.draft.noticeHead(theirs);
+    bound.live.bind(true);
+    expect(bound.draft.snapshot().status).toBe('saved');
+  });
+
+  /** What ends the view's part in a session, as the app calls it. */
+  const ends = {
+    lock: (s: Awaited<ReturnType<typeof waits>>) => {
+      s.nextEpoch();
+      s.draft.lock();
+    },
+    close: (s: Awaited<ReturnType<typeof waits>>) => s.draft.close(),
+    restore: (s: Awaited<ReturnType<typeof waits>>) => void s.draft.leaveLive(),
+  };
+  it.each(Object.keys(ends) as (keyof typeof ends)[])(
+    'is over at once as it waits: %s',
+    async (end) => {
+      const s = await waits();
+      ends[end](s);
+      expect([s.live.closed, s.held(), s.draft.participant]).toEqual([true, 0, null]);
+      s.live.bind(true);
+      expect(s.draft.participant).toBeNull();
+    },
+  );
+
+  it('puts a change waiting here in once the session has the draft it is on', async () => {
+    const entry = {
+      version: 3,
+      at: 1,
+      payload: page('One. Two. Three.'),
+      basedOn: R0,
+      picks: {},
+    } as unknown as QueuedPage;
+    const s = session(page('One. Two. Three.'), page('One.'), { behind: true, entry });
+    s.ports.openDraft = async () => page('One. Two.');
+    await s.draft.joinLive();
+    const live = s.joins[0]!;
+    expect([live.started, s.draft.participant]).toEqual([1, null]);
+    live.theirs('One. Two.');
+    expect(live.bind(true)).toBe(true);
+    expect(live.currentPayload().markdown).toBe('One. Two. Three.');
+    expect(s.draft.snapshot().status).not.toBe('conflict');
   });
 });
 

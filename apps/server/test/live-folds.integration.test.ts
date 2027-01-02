@@ -12,16 +12,18 @@ import {
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import {
+  joinLive,
   type LiveParticipant,
   LivePublishStopped,
+  participantPorts,
   sessionState,
   withoutLive,
 } from '@wikistow/client/live';
 import { liveRoutes, pageRoutes, type RevisionId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
 import { draftOf } from './support/content.ts';
-import { body, gate, join, saveOutside, setBody, size } from './support/live-folds.ts';
-import { type Page, t, withLiveServer } from './support/live-server.ts';
+import { body, gate, join, joinWaiting, saveOutside, setBody, size } from './support/live-folds.ts';
+import { open, type Page, t, withLiveServer } from './support/live-server.ts';
 import { sharedPage } from './support/live.ts';
 import type { Person } from './support/sharing.ts';
 
@@ -304,6 +306,132 @@ describe('a draft saved from outside a live session', () => {
     await expect.poll(() => body(late), { timeout: 30_000 }).toBe(body(other));
     await expect.poll(() => late.status().saved, { timeout: 30_000 }).toBe(true);
     expect(late.status().state).toEqual({ kind: 'live' });
+  });
+
+  describe('with the editor showing that draft as it joins (#1994)', () => {
+    /** A page whose session, nobody in it, has the draft `before`, and then `outside` from this device's queue. */
+    async function sentAfter(before: string, outside: string) {
+      const { owner, editor, page } = await sharedPage(t);
+      const first = await join(owner, page, { leaves: true });
+      setBody(first, before);
+      expect(await first.saveNow()).toBe(true);
+      await first.leave();
+      await saveOutside(owner, page, () => outside);
+      return { owner, editor, page };
+    }
+
+    it('binds the editor once the draft counts, alone, where the fold saves nothing', async () => {
+      const { owner, page } = await sentAfter('One.', 'One. Two.');
+      const { joined, shown, lacks, heard } = await joinWaiting(owner, page);
+      expect([lacks, body(joined)]).toEqual([true, 'One.']);
+      await expect.poll(() => heard.length).toBe(1);
+      expect(heard).toEqual([
+        { kind: 'bind', last: true, body: 'One. Two.', head: shown.revisionId },
+      ]);
+      expect((await draftOf(owner.ctx, page)).revisionId).toBe(shown.revisionId);
+    });
+
+    const unevenList = ['- One\n   - Two\n', '- One\n   - Two\n  - Three\n'] as const;
+
+    it('binds it before the fold saves, where the merge writes other text than the draft', async () => {
+      const { owner, page } = await sentAfter(...unevenList);
+      const { joined, shown, heard } = await joinWaiting(owner, page);
+      await expect.poll(() => heard.length).toBe(2);
+      expect(heard.map(({ kind, head }) => [kind, head])).toEqual([
+        ['bind', shown.revisionId],
+        ['save', shown.revisionId],
+      ]);
+      await expect.poll(() => joined.status().saved).toBe(true);
+      expect((await draftOf(owner.ctx, page)).revisionId).not.toBe(shown.revisionId);
+      expect(body(joined)).toContain('- Three');
+    });
+
+    it('binds it before the fold saves, where the session holds typing no draft has', async () => {
+      const { owner, page } = await sharedPage(t);
+      const first = await join(owner, page, { leaves: true });
+      setBody(first, 'One.\n\nTwo.\n');
+      expect(await first.saveNow()).toBe(true);
+      setBody(first, 'One. Mid\n\nTwo.\n');
+      await first.flush();
+      // Gone as a locked vault is, its typing in the session alone.
+      first.close();
+      await saveOutside(owner, page, () => 'One.\n\nTwo.\n\nThree.\n');
+      const { joined, shown, lacks, heard } = await joinWaiting(owner, page);
+      expect(lacks).toBe(true);
+      await expect.poll(() => heard.length).toBeGreaterThan(1);
+      expect(heard.slice(0, 2).map(({ kind, head }) => [kind, head])).toEqual([
+        ['bind', shown.revisionId],
+        ['save', shown.revisionId],
+      ]);
+      await expect.poll(() => body(joined)).toBe('One. Mid\n\nTwo.\n\nThree.\n');
+    });
+
+    it('saves nothing where the editor can’t be bound, and leaves the draft the head', async () => {
+      const { owner, page } = await sentAfter(...unevenList);
+      const { joined, shown, heard } = await joinWaiting(owner, page, { typed: true });
+      await expect.poll(() => joined.status().state.kind).toBe('left');
+      expect(heard.map(({ kind, last }) => [kind, last])).toEqual([['bind', true]]);
+      expect((await draftOf(owner.ctx, page)).revisionId).toBe(shown.revisionId);
+      // The next join folds it in at once: the grant went with the one that left.
+      const again = await joinWaiting(owner, page);
+      await expect.poll(() => again.joined.status().saved).toBe(true);
+      expect(body(again.joined)).toContain('- Three');
+    });
+
+    it('never waits beside anyone else, the person’s own other window included', async () => {
+      const { owner, page } = await sharedPage(t);
+      // The other window can't open the draft that comes, so it hasn't folded it in.
+      let unread = false;
+      const other = await join(owner, page, {
+        leaves: true,
+        ports: (ports) => {
+          const openDraft = ports.openDraft.bind(ports);
+          ports.openDraft = (revision) =>
+            unread ? Promise.reject(new Error('unread')) : openDraft(revision);
+        },
+      });
+      setBody(other, 'One.');
+      expect(await other.saveNow()).toBe(true);
+      unread = true;
+      await saveOutside(owner, page, () => 'One. Two.');
+      const { joined, lacks, heard } = await joinWaiting(owner, page);
+      expect([body(joined), lacks, heard]).toEqual(['One.', false, []]);
+    });
+
+    it('asks for the editor at once as someone else joins, and again if it can’t be yet', async () => {
+      const { owner, editor, page } = await sentAfter('One.', 'One. Two.');
+      const shown = await draftOf(owner.ctx, page);
+      let read = () => {};
+      const reading = new Promise<void>((resolve) => (read = resolve));
+      const ports = participantPorts(owner.ctx, page, () => shown.region, {
+        live: { fetch: owner.browser.fetch },
+      });
+      const openDraft = ports.openDraft.bind(ports);
+      let started = false;
+      ports.openDraft = async (revision) => {
+        // Its own fold waits for this.
+        if (started) await reading;
+        return openDraft(revision);
+      };
+      const joined = await joinLive(ports, shown);
+      if (!('start' in joined)) throw new Error('not joined');
+      open.push(joined);
+      expect(joined.lacks(shown)).toBe(true);
+      started = true;
+      const asked: [boolean, string][] = [];
+      joined.start({
+        draft: shown.revisionId,
+        bind(last) {
+          asked.push([last, body(joined)]);
+          return last;
+        },
+      });
+      const other = await join(editor, page, { leaves: true });
+      await expect.poll(() => asked[0]).toEqual([false, 'One.']);
+      read();
+      await expect.poll(() => asked.at(-1)).toEqual([true, 'One. Two.']);
+      await other.leave();
+    });
   });
 
   it('ends the session when a fold’s save is too large only for the session’s state (#1096)', async () => {
