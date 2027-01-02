@@ -1948,7 +1948,10 @@ const UNLABELLED = { title: null, emoji: null, icon: null, symbol: null, region:
 /**
  * A space's tree as last kept, in `loadTree`'s shape: its folders, and its
  * pages whose shown version is kept, each labelled from that version. The
- * other pages are left out, as this device can't name them.
+ * other pages are left out, as this device can't name them. One whose
+ * version is listed as kept but is missing, damaged or refused stays, with
+ * no title, as online a page that doesn't open does (#2017): its other
+ * version may open. The server is asked nothing.
  */
 export async function keptTree(
   ctx: ClientContext,
@@ -1958,7 +1961,9 @@ export async function keptTree(
   const space = kept?.space(spaceId);
   if (!kept || !space) throw new NotKept();
   const pages = await kept.withLanded(spaceId, kept.shownPages(space.tree));
-  const labels = await pageLabels(ctx, spaceId, pages);
+  const labels = await pageLabels(ctx, spaceId, pages, { from: 'kept' });
+  // Locked as they were read: what didn't open then says nothing of the pages.
+  if (kept.closed) throw new NotKept();
   return {
     ...space.tree,
     pages: pages.map((page) => ({ ...page, ...(labels.get(page.id) ?? UNLABELLED) })),
