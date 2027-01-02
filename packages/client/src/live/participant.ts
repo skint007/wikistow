@@ -34,6 +34,7 @@ import { changePending, requireNotBehind } from '../key-versions.ts';
 import { newId } from '../ids.ts';
 import { LINKS_NAMESPACE, linkTableOf, withoutLinkTable } from '../link-table.ts';
 import type { ClientContext } from '../operations/session.ts';
+import type { Served, TypedFrom } from '../operations/typed-live.ts';
 import { checkPayloadSize, PageTooLarge, type PagePayload } from '../payload.ts';
 import { sameRegion, type Region } from '../regions.ts';
 import {
@@ -126,6 +127,12 @@ export type ParticipantPorts = {
     payload: PagePayload;
     linkChoices: ReadonlyMap<string, PageId>;
   }): Promise<{ revisionId: RevisionId; payload: PagePayload }>;
+  /**
+   * Where the draft `revisionId` was typed, if this device sent it from its
+   * queue as typed in a live session, and the texts that session may share
+   * with it (`TypedLive`, #1988); null where that isn't known.
+   */
+  typedFrom?(revisionId: RevisionId): Promise<TypedFrom | null>;
   /**
    * The Markdown a save on `basedOn` would write once its links name their
    * pages' current titles, or null if none would change (`renamedLinks`).
@@ -278,6 +285,15 @@ export type PutBack = {
    * `uncertain` says of `outside`.
    */
   inSession(placed: number): PagePayload | null;
+  /**
+   * The same for each `seq` the session may hold of the join's messages
+   * past `outsideSeq`, as the join goes now: what it is known to have
+   * taken, and that with the one request on its way, whose answer may be
+   * lost. For a later join, which has this on the device alone (#1988).
+   * As of this call: made in the same turn as `ours`, or it may hold what
+   * that lacks.
+   */
+  served(): Served[];
 };
 
 /** The origin of this app's own changes to the document. */
@@ -347,6 +363,8 @@ const PUBLICATION_MS = 60_000;
 const LOOKUP_MS = 15_000;
 // How long a save waits for such a look.
 const PUBLICATION_WAIT_MS = 5_000;
+// How long an editor waits at most for a draft to be folded in, which takes well under a second.
+const TAKE_IN_MS = 5_000;
 // A base's own client: one no join derives (53 bits, all set), and which never writes.
 const BASE_CLIENT = 0x1fffffffffffff;
 
@@ -376,6 +394,17 @@ type Held = {
 };
 
 type Outgoing = { message: LiveMessage; covers?: number };
+
+/** An editor that waits to be bound to the document until that holds the draft it shows. */
+export type Waiting = {
+  draft: RevisionId;
+  /**
+   * Bind it now, in this call. Whether it was; where it couldn't be, as
+   * with typing the document has no place for, or the session over, it closes the participant if
+   * this is the `last` time it is asked, and else goes on waiting.
+   */
+  bind(last: boolean): boolean;
+};
 
 /** A change made in a copy of the document; `again` on a newer head. Whether it was made. */
 type Make = (document: LiveDocument, again: boolean) => boolean;
@@ -648,6 +677,7 @@ async function newcomerFrom(
           // Each kept `update` or `saved` it starts from is one the snapshot covers;
           // served in part, any join's may be among the rest.
           covered: served.complete ? [...started] : 'all',
+          partly: !served.complete,
           grants: served.grants,
           listed: served.joins,
         }),
@@ -685,6 +715,7 @@ async function newcomerFrom(
         position: served.position,
         covers: served.firstSnapshot.position,
         kept: served.complete ? undefined : (served.firstSnapshot.position ?? undefined),
+        partly: !served.complete,
         head,
         provisional: false,
         backlog,
@@ -758,6 +789,8 @@ type Opening = {
    * covers; 'all' when the session was served in part, so any join's may be.
    */
   covered?: readonly string[] | 'all';
+  /** Whether the session was served in part: the rest comes with the stream. */
+  partly?: boolean;
   /** The fold grants served with the session (section 5.10, **Saving**). */
   grants?: readonly liveRoutes.Grant[];
   /** The joins served with the session, so its backlog is read knowing which are further joins. */
@@ -934,6 +967,8 @@ export class LiveParticipant {
   // `senderId joinId`, and the joins some of whose messages its snapshot covers.
   readonly #placedSeq = new Map<string, number>();
   readonly #covered: ReadonlySet<string> | 'all';
+  // Whether what it was made from was only a part of the session.
+  readonly #partly: boolean;
   // Whether the stream is open now, and since when it hasn't been.
   #connected = false;
   // Since when the stream has been open this time.
@@ -967,6 +1002,7 @@ export class LiveParticipant {
     this.#verified.add(key(this.#me));
     for (const join of opening.verified ?? []) this.#verified.add(join);
     this.#covered = opening.covered === 'all' ? 'all' : new Set(opening.covered);
+    this.#partly = opening.partly ?? false;
     this.#present.set(key(this.#me), true);
     this.#startClock = Y.getState(opening.document.doc.store, opening.document.clientId);
     this.#position = opening.position;
@@ -1080,10 +1116,20 @@ export class LiveParticipant {
     this.#joining = false;
   }
 
-  /** Open the stream: take part from here on. */
-  start(): void {
+  /**
+   * Open the stream: take part from here on. With `waiting`, as an editor
+   * that isn't bound to the document yet (`lacks`).
+   */
+  start(waiting?: Waiting): void {
     if (this.#status.state.kind !== 'live') return;
     this.#started = true;
+    if (waiting) {
+      this.#waiting = waiting;
+      this.#waitTimer = setTimeout(() => {
+        this.#waitedOut = true;
+        this.#lookAtWait();
+      }, TAKE_IN_MS);
+    }
     void this.#run();
     this.#presenceTimer = setInterval(() => {
       this.#presenceDirty = true;
@@ -1093,6 +1139,101 @@ export class LiveParticipant {
     void this.#learnHead();
     void this.#countCarried();
     void this.#learnPublished();
+  }
+
+  // The editor that waits to be bound, and for how long it does at most.
+  #waiting: Waiting | null = null;
+  #waitTimer: ReturnType<typeof setTimeout> | null = null;
+  // Its time is up, though it isn't bound yet.
+  #waitedOut = false;
+  // A fold's copy of the document is made and not in yet: what being bound
+  // puts in would meet it as made at the same time, and the two could land
+  // in either order. Only the fold's own save binds the editor then, and it
+  // is made again where that put something in.
+  #copyOut = false;
+  // That fold is due again at once.
+  #foldAgain = false;
+
+  /**
+   * Whether an editor showing `draft`, saved from outside the session, as
+   * this device's queue saves, does well to wait before it is bound: the
+   * document lacks it until this app folds it in, and would take the editor
+   * back to older text (#1994). Only for the draft head: one the page has
+   * moved on from is never folded in. Never beside another join, the person's own
+   * other window included: what is typed there is to be shown, and it may
+   * save, which the editor would meet as someone else's draft.
+   */
+  lacks({ revisionId, payload }: { revisionId: RevisionId; payload: PagePayload }): boolean {
+    if (this.#status.state.kind !== 'live' || !this.#alone()) return false;
+    if (this.#head !== revisionId) return false;
+    try {
+      // A draft of the session's own, or the one it started from: what it holds comes with the stream.
+      if (this.#drafts.has(revisionId)) return false;
+      if (sessionState(payload, revisionId, this.sessionId)) return false;
+      // Folded in already, though that may not count here yet.
+      return !samePayload(this.document.payload(payload), payload);
+    } catch {
+      return false;
+    }
+  }
+
+  // Whether no other join is here, a further one of this app's own aside.
+  #alone(): boolean {
+    const me = key(this.#me);
+    return ![...this.#present].some(
+      ([join, present]) => present && join !== me && !this.#further.has(join),
+    );
+  }
+
+  // Bind the editor that waits, if it can be now. `last`: now or never, and it leaves if it can't.
+  #endWait(last: boolean): void {
+    const waiting = this.#waiting;
+    if (!waiting) return;
+    // Not asked again from what being bound, or leaving, tells of.
+    this.#waiting = null;
+    if (!waiting.bind(last) && !last) {
+      this.#waiting = waiting;
+      return;
+    }
+    if (this.#waitTimer) clearTimeout(this.#waitTimer);
+    this.#waitTimer = null;
+  }
+
+  // The editor's wait is over once the draft counts here, or the session
+  // is; beside someone else, once it can be bound.
+  #lookAtWait(): void {
+    const waiting = this.#waiting;
+    if (!waiting) return;
+    const counts = this.#drafts.has(waiting.draft) || this.#ancestors.has(waiting.draft);
+    if (counts || this.#status.state.kind !== 'live') this.#endWait(true);
+    else if (this.#copyOut) return;
+    else if (this.#waitedOut) this.#endWait(true);
+    else if (!this.#alone()) this.#endWait(false);
+  }
+
+  /**
+   * Every save this app makes of the session: an editor that waits is bound
+   * before it goes, or has left, and then nothing is saved. So the draft
+   * head never moves by this app under an editor outside the session, which
+   * would take it for someone else's (#1994). Nobody has to foresee whether
+   * a fold saves: it says so here. Nor does it go where being bound put
+   * something in, as a change waiting on the device: a fold's text was worked
+   * out before that, and beside it the two could land in either order. The
+   * fold is made again, on what the document holds now.
+   */
+  async #saveDraft(input: Parameters<ParticipantPorts['saveDraft']>[0]) {
+    if (this.#waiting) {
+      const before = this.document.state();
+      this.#endWait(true);
+      if (!this.#keyed()) {
+        throw new CryptoError('malformed', 'This app is no longer in the session');
+      }
+      if (!sameState(before, this.document.state())) {
+        this.#foldAgain = true;
+        throw new CryptoError('malformed', 'The page changed as its editor was bound');
+      }
+    }
+    return this.#ports.saveDraft(input);
   }
 
   /**
@@ -1659,7 +1800,7 @@ export class LiveParticipant {
           : { ...onHead, extensions: { ...onHead.extensions, [LINKS_NAMESPACE]: table } };
       let result: { revisionId: RevisionId; payload: PagePayload };
       try {
-        result = await this.#ports.saveDraft({
+        result = await this.#saveDraft({
           basedOn: headId,
           revisionId,
           payload: withLive(payload, {
@@ -2097,7 +2238,7 @@ export class LiveParticipant {
         }
         if (!this.#keyed()) return giveUp();
         result = await this.#whileAlive(further, () =>
-          this.#ports.saveDraft({
+          this.#saveDraft({
             basedOn: headId,
             revisionId,
             payload: withLive(payload, {
@@ -2450,7 +2591,7 @@ export class LiveParticipant {
       const people = this.#with(head);
       const seenSeq = this.#publishedSeq;
       try {
-        const result = await this.#ports.saveDraft({
+        const result = await this.#saveDraft({
           basedOn: headId,
           revisionId,
           payload: withLive(payload, {
@@ -2569,6 +2710,15 @@ export class LiveParticipant {
         const base = this.#baseOf(placed);
         return base.uncertain ? null : base.payload;
       },
+      served: () => {
+        // A `seq` sent may be a notice's: that of the change before it.
+        const through = (sent: number) => this.#ownLog.findLast(({ seq }) => seq <= sent)?.seq ?? 0;
+        return [...new Set([through(this.#sentSeq), through(this.#triedSeq)])].flatMap((seq) => {
+          if (seq <= outsideSeq) return [];
+          const { payload, uncertain } = this.#baseOf(seq);
+          return payload && !uncertain ? [{ seq, base: payload }] : [];
+        });
+      },
     };
   }
 
@@ -2616,6 +2766,16 @@ export class LiveParticipant {
     const join = key({ senderId: this.#me.senderId, joinId });
     const covered = this.#covered === 'all' || this.#covered.has(join);
     return this.#placedSeq.get(join) ?? (covered ? null : 0);
+  }
+
+  /**
+   * The same, once it can be no more than that: null too while the session
+   * was served in part and the rest may still come. A merge from a base for
+   * fewer messages than the session holds would put the rest in twice.
+   */
+  placedExactly(joinId: JoinId): number | null {
+    if (this.#partly && !this.#caughtUp) return null;
+    return this.placedThrough(joinId);
   }
 
   /** This app's join. */
@@ -2792,6 +2952,7 @@ export class LiveParticipant {
       this.#outOfStepTimer,
       this.#caughtUpTimer,
       this.#fadeTimer,
+      this.#waitTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -3843,6 +4004,7 @@ export class LiveParticipant {
       .catch(() => this.#armFold())
       .finally(() => {
         if (this.#folding === run) this.#folding = null;
+        this.#copyOut = false;
         // A fold that placed nothing drops nothing of a gone join after all.
         for (const client of this.#unplaced.keys()) this.#ignoring.delete(client);
         this.#unplaced = new Map();
@@ -3850,6 +4012,11 @@ export class LiveParticipant {
     this.#folding = run;
     void this.#tracked(run);
     await run;
+    this.#lookAtWait();
+    if (this.#foldAgain) {
+      this.#foldAgain = false;
+      await this.#fromOutside(head);
+    }
   }
 
   /**
@@ -4086,14 +4253,16 @@ export class LiveParticipant {
     for (const [client, range] of goneNow) this.#ignoring.set(client, range);
     this.#unplaced = goneNow;
     const goneMode = await this.#sessionDraftIn(draft, base.revisionId);
+    const typed = goneMode ? null : await this.#typedFrom(draft, base.revisionId);
     if (!this.#keyed() || this.#head !== head) return this.#armFold();
     const before = this.document.state();
     let folded: Folded;
     try {
       // A session draft's in it, as Review of its note works out too.
-      folded = foldPayloads(base.payload, this.#payload(base.payload), draft.payload, {
-        gone: goneMode,
-      });
+      const ours = this.#payload(base.payload);
+      folded =
+        (typed && this.#foldTyped(typed, ours, draft.payload)) ??
+        foldPayloads(base.payload, ours, draft.payload, { gone: goneMode });
     } catch {
       return this.#stop(
         'this app couldn’t merge a change made outside the live session',
@@ -4111,6 +4280,7 @@ export class LiveParticipant {
       joinId: further,
     });
     const copy = new LiveDocument(clientId);
+    this.#copyOut = true;
     const copied = this.#copyBase();
     if (copy.apply(copied.base, 'copy').length > 0) {
       return this.#armFold();
@@ -4198,7 +4368,7 @@ export class LiveParticipant {
       if (unsaved) {
         const revisionId = newId(RevisionId);
         saved = await this.#whileAlive(further, () =>
-          this.#ports.saveDraft({
+          this.#saveDraft({
             basedOn: head,
             revisionId,
             payload: withLive(written, {
@@ -4288,6 +4458,55 @@ export class LiveParticipant {
       this.#update();
     }
     this.#takeGoneChoices(gone);
+  }
+
+  /**
+   * Where `draft`, or the latest beneath it down to `base`, was typed, if
+   * this device sent that one: a draft the same person saved on it since, as
+   * from a page typed in on it before the session has it, grew from the same
+   * text. Not one someone else saved on it: the texts kept don't say what
+   * the session took of theirs, which could go in twice. Best effort: where
+   * this can't be read, the fold goes as for any draft from outside.
+   */
+  async #typedFrom(draft: OpenedDraft, base: RevisionId): Promise<TypedFrom | null> {
+    if (!this.#ports.typedFrom) return null;
+    try {
+      let at = draft;
+      for (let steps = 0; steps < 256; steps++) {
+        if (at.authorId !== this.#ports.ctx.identity.public.id) return null;
+        const typed = await this.#ports.typedFrom(at.revisionId);
+        if (typed) return typed;
+        const next: RevisionId | null = at.basedOn;
+        if (!next || next === base) return null;
+        at = this.#outsiderDrafts.get(next) ?? (await this.#ports.openDraft(next));
+      }
+    } catch {
+      // As where nothing is kept.
+    }
+    return null;
+  }
+
+  /**
+   * Fold `theirs`, sent from this device as typed in this session, or saved
+   * on a draft that was, from the text both grew from: what the session served of that join's typing is in
+   * the document and in `theirs` alike, and merged from the last draft,
+   * which lacks it, the person's own words would meet themselves (#1988).
+   * Null where the device kept no base for just what this document placed
+   * of that join, or where something overlaps even so, as with someone
+   * else's words: then the fold goes from the last draft, whose parts are
+   * those Review works out again.
+   */
+  #foldTyped(typed: TypedFrom, ours: PagePayload, theirs: PagePayload): Folded | null {
+    if (typed.sessionId !== this.sessionId) return null;
+    const placed = this.placedExactly(typed.joinId);
+    const from = typed.served.find(({ seq }) => seq === placed);
+    if (!from) return null;
+    try {
+      const folded = foldPayloads(from.base, ours, theirs);
+      return folded.parts.length === 0 ? folded : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -5120,7 +5339,7 @@ export class LiveParticipant {
     });
     const choices = this.#linkChoices();
     try {
-      const result = await this.#ports.saveDraft({
+      const result = await this.#saveDraft({
         basedOn: headId,
         revisionId,
         payload: written,
@@ -5533,6 +5752,7 @@ export class LiveParticipant {
     this.#foldAsk = null;
     if (messages.length === 0 && !ask) return;
     this.#lastSentAt = Date.now();
+    this.#triedSeq = last;
     for (let tries = 0; ; tries++) {
       if (this.#stopSending || this.#abort.signal.aborted) return ask?.answer(null);
       // Each try again too, as `#sendAgain` does (#1194): what is sealed but
@@ -5584,6 +5804,8 @@ export class LiveParticipant {
   }
 
   #sentSeq = 0;
+  // The same for the latest request made, answered or not.
+  #triedSeq = 0;
   // The highest position the server gave a stored message of this app's main join.
   #placed = 0;
   /** Each stored message's `clock`, by `seq`: a notice's is the update's before it. */
@@ -5698,6 +5920,7 @@ export class LiveParticipant {
       return;
     }
     this.#tell(this.#status);
+    this.#lookAtWait();
   }
 
   // Tell every status listener of `status`, which they're given, at once, as

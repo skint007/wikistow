@@ -11,6 +11,7 @@ import {
   type IdentityId,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   authorName,
@@ -24,6 +25,7 @@ import {
   selectionOf,
   sends,
   textProblem,
+  treeForComments,
   unsent,
   unsentKey,
   unsentQuotes,
@@ -295,5 +297,89 @@ describe('naming authors', () => {
     expect(named('agent-1' as IdentityId, { agents, people: new Map() } as never)).toBe(
       '“[Helper]” (for someone)',
     );
+  });
+});
+
+describe('the tree New comments goes by', () => {
+  /** A space's tree on screen, kept from before: each load of it answers as the test says. */
+  function shown() {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryKey = ['tree'];
+    queries.setQueryData(queryKey, ['old']);
+    const answers: ((pages: string[]) => void)[] = [];
+    const queryFn = () => new Promise<string[]>((resolve) => answers.push(resolve));
+    const tree = { queryKey, queryFn };
+    const screen = new QueryObserver(queries, { ...tree, staleTime: Infinity });
+    const stop = screen.subscribe(() => {});
+    return {
+      answers,
+      stop,
+      ask: (afresh: boolean) => treeForComments(queries, tree, { afresh }),
+      loads: (count: number) => vi.waitFor(() => expect(answers).toHaveLength(count)),
+      // As pulling to refresh does: the tree isn't marked out of date.
+      refresh: () => void screen.refetch(),
+      // As a change to the space does, in place of a load running.
+      change: () => void queries.invalidateQueries({ queryKey }),
+    };
+  }
+
+  it('is the one shown, at once, even as it loads again', async () => {
+    const { answers, stop, ask, loads, refresh } = shown();
+    expect(await ask(false)).toEqual(['old']);
+    expect(answers).toHaveLength(0);
+    refresh();
+    await loads(1);
+    expect(await ask(false)).toEqual(['old']);
+    stop();
+  });
+
+  it('asked for afresh, comes from no load running already, and from one that replaces its own (#1989)', async () => {
+    for (const replaced of [false, true]) {
+      const { answers, stop, ask, loads, change } = shown();
+      // Running: it reads before the page is made.
+      change();
+      await loads(1);
+      const newer = ask(true);
+      answers[0]!(['old']);
+      await loads(2);
+      if (replaced) {
+        change();
+        await loads(3);
+      }
+      answers.at(-1)!(['old', 'made since']);
+      expect(await newer).toEqual(['old', 'made since']);
+      expect(answers).toHaveLength(replaced ? 3 : 2);
+      stop();
+    }
+  });
+
+  it('comes from the load that replaces the one it waits for', async () => {
+    const { answers, stop, ask, loads, change } = shown();
+    // Marked out of date, so the one shown won't do.
+    change();
+    await loads(1);
+    const tree = ask(false);
+    change();
+    await loads(2);
+    answers[1]!(['changed']);
+    expect(await tree).toEqual(['changed']);
+    stop();
+  });
+
+  it('is taken as it is where it is replaced over and over', async () => {
+    const { stop, ask, loads, change } = shown();
+    change();
+    await loads(1);
+    const tree = ask(false);
+    let ended = false;
+    void tree.then(() => (ended = true));
+    for (let times = 0; times < 20 && !ended; times += 1) {
+      change();
+      // Once whoever waited for the load replaced has asked again.
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+    expect(ended).toBe(true);
+    expect(await tree).toEqual(['old']);
+    stop();
   });
 });

@@ -21,7 +21,9 @@ const QUIET_MS = 45_000;
  * Hear which spaces' trees change (`structureRoutes.treeChanges`) until
  * `signal` aborts: `onChange` gets the spaces each event names. A stream
  * that ends, fails or goes quiet opens again after a pause, and `onMissed`
- * runs once it has: whatever changed meanwhile went unheard.
+ * runs once it has: whatever changed meanwhile went unheard. `onListening`
+ * runs instead where the first try opens, for what was loaded well before
+ * anything listened (#1990).
  *
  *   const stop = new AbortController();
  *   void watchTreeChanges({
@@ -32,9 +34,15 @@ const QUIET_MS = 45_000;
  */
 export const watchTreeChanges = ({
   onChange,
+  onListening,
   ...options
-}: Watching & { onChange: (spaceIds: SpaceId[]) => void }): Promise<void> =>
-  watchStream(structureRoutes.treeChanges, options, ({ spaceIds }) => onChange(spaceIds));
+}: Watching & {
+  onChange: (spaceIds: SpaceId[]) => void;
+  onListening?: (() => void) | undefined;
+}): Promise<void> =>
+  watchStream(structureRoutes.treeChanges, options, ({ spaceIds }) => onChange(spaceIds), {
+    onListening,
+  });
 
 /**
  * Hear which pages' comments change (`commentRoutes.commentChanges`, ADR
@@ -81,8 +89,15 @@ async function watchStream<E extends z.ZodType>(
     onMissed,
   }: Watching,
   onEvent: (event: z.output<E>) => void,
-  /** Whether what came before the first stream counts as missed too. */
-  { missedAtStart = false }: { missedAtStart?: boolean } = {},
+  {
+    missedAtStart = false,
+    onListening,
+  }: {
+    /** Whether what came before the first stream counts as missed too. */
+    missedAtStart?: boolean;
+    /** Runs as a stream opens with nothing missed before it: the first, at the first try. */
+    onListening?: (() => void) | undefined;
+  } = {},
 ): Promise<void> {
   let pause = FIRST_PAUSE_MS;
   let dropped = missedAtStart;
@@ -96,6 +111,7 @@ async function watchStream<E extends z.ZodType>(
       if (response.ok) {
         pause = FIRST_PAUSE_MS;
         if (dropped) onMissed();
+        else onListening?.();
         for await (const line of jsonLines(response, signal, {
           readLine: eventLines(event),
           quietMs: QUIET_MS,

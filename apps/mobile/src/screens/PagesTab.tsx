@@ -62,6 +62,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { treeForComments } from '../comments';
 import type { Connection } from '../connection';
 import {
   isolated,
@@ -395,11 +396,10 @@ export const newComments = (tools: PagesTools, queries: QueryClient) => ({
   live: () => live(tools),
   // Fetched again once the space's tree changed (invalidated), as a new page's comment needs it.
   // Its titles only as checked under what the phone trusts now (#1463).
-  treeOf: (spaceId: SpaceId) =>
+  treeOf: (spaceId: SpaceId, options?: { afresh: boolean }) =>
     checkedList(
       () => tools.ctx.trust,
-      () =>
-        queries.fetchQuery({ ...treeOptions(tools, spaceId), staleTime: Number.POSITIVE_INFINITY }),
+      () => treeForComments(queries, treeOptions(tools, spaceId), options),
     ),
 });
 

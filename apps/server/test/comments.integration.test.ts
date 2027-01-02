@@ -10,6 +10,7 @@ import {
   ownerOperations as owners,
   pageOperations as pages,
   sealMetadataV2,
+  spaceOperations as spaces,
   trashOperations as trash,
   type ClientContext,
   type FolderId,
@@ -215,6 +216,38 @@ describe('the app', () => {
       kind: 'unreadable',
       error: { code: 'binding-mismatch' },
     });
+  });
+});
+
+describe('New comments', () => {
+  it('asks once for a newer tree of a space that lacks commented pages, and shows what it can if that fails (#1989)', async () => {
+    const { owner, editor, lib } = await sharedLibrary(t);
+    const { spaceId } = lib;
+    const before = await spaces.loadTree(owner.ctx, spaceId);
+    await postComment(editor.ctx, lib.page, { audience: 'draft', text: 'on the page listed' });
+    // Made since that tree was read, each with a comment.
+    for (const title of ['One', 'Two']) {
+      const pageId = await pages.createPage(editor.ctx, { spaceId, parentId: lib.shared, title });
+      const page = { spaceId, pageId };
+      await postComment(editor.ctx, page, { audience: 'draft', text: `on ${title}` });
+    }
+    const asked: boolean[] = [];
+    const titles = async (newer: () => Promise<typeof before>) => {
+      asked.length = 0;
+      const rows = await commentOperations.newComments(owner.ctx, async (_space, options) => {
+        asked.push(options?.afresh ?? false);
+        return options?.afresh ? newer() : before;
+      });
+      return rows.map((row) => row.title);
+    };
+    const listed = before.pages.find((page) => page.id === lib.page.pageId)?.title;
+    expect(await titles(() => spaces.loadTree(owner.ctx, spaceId))).toEqual(['Two', 'One', listed]);
+    expect(asked).toEqual([false, true]);
+    // No answer, or still without them: what the tree lists shows, and it isn't asked again.
+    expect(await titles(() => Promise.reject(new Error('No answer')))).toEqual([listed]);
+    expect(asked).toEqual([false, true]);
+    expect(await titles(async () => before)).toEqual([listed]);
+    expect(asked).toEqual([false, true]);
   });
 });
 

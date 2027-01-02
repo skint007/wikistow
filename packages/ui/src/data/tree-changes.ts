@@ -3,6 +3,7 @@ import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { streamFetch } from '../api';
+import { takeConfirmedLate } from '../vault/confirm';
 import { PLAIN } from '../vault/store';
 import { connection, useOffline } from './connection';
 import { contentChanged } from './content-changed';
@@ -41,7 +42,10 @@ import {
  * (ADR 0009, decision 4) it starts again as when back in view, after what's
  * shown loads again (`refetchOnReconnect`). Either joins a load of a tree
  * still running, which may have read before a change that went unheard, or
- * only what's kept, so that one is followed by another (#1966). A stream refused for want of a
+ * only what's kept, so that one is followed by another (#1966). Unlocked
+ * offline, the trees load as the app comes online, and it listens only once
+ * the session is confirmed, so they load once more as it does (#1990); any
+ * other unlock loads them as it starts to listen. A stream refused for want of a
  * session re-checks who is signed in (`streamFetch`).
  */
 export function useTreeChanges(ctx: ClientContext | null) {
@@ -62,6 +66,8 @@ export function useTreeChanges(ctx: ClientContext | null) {
   }, [queryClient]);
   useEffect(() => {
     if (!ctx) return;
+    // Confirmed out of view or offline, they load again as it is back anyway.
+    const late = takeConfirmedLate(ctx);
     // Gone offline: the trees and lists shown read what's kept at once, so
     // the sidebar shows the kept pages only (ADR 0009, decision 4).
     if (offline) {
@@ -91,9 +97,16 @@ export function useTreeChanges(ctx: ClientContext | null) {
       void queryClient.invalidateQueries({ queryKey: spacesQuery(ctx).queryKey });
       void queryClient.invalidateQueries({ queryKey: sharedWithMeQuery(ctx).queryKey });
     };
+    // One loading now may have read before what went unheard (#1742).
+    const reloadTrees = () => {
+      void invalidateFollowing(queryClient, [PLAIN, 'tree']);
+      void publicLinksChanged(queryClient, [PLAIN, 'public-links']);
+      reloadLists();
+    };
     void watchTreeChanges({
       fetch: streamFetch(queryClient),
       signal: stop.signal,
+      onListening: late ? reloadTrees : undefined,
       onChange: (spaceIds) => {
         void contentChanged(
           queryClient,
@@ -107,10 +120,7 @@ export function useTreeChanges(ctx: ClientContext | null) {
         keepChanged(ctx, { spaces: spaceIds });
       },
       onMissed: () => {
-        // One loading now may have read before what went unheard (#1742).
-        void invalidateFollowing(queryClient, [PLAIN, 'tree']);
-        void publicLinksChanged(queryClient, [PLAIN, 'public-links']);
-        reloadLists();
+        reloadTrees();
         searchIndexChanged(queryClient);
         keepChanged(ctx);
       },

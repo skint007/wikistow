@@ -134,6 +134,7 @@ export {
   type QueuedPage,
   type SendOutcome,
 } from './operations/queue.ts';
+export type { Served } from './operations/typed-live.ts';
 export { SendsFirst, undoesSort } from './operations/held.ts';
 export { sendLaterDeadline } from './send-later.ts';
 export * as exportOperations from './operations/export.ts';

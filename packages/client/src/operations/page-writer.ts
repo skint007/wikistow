@@ -40,6 +40,7 @@ import {
   type OfflineQueue,
   type QueuedPage,
 } from './queue.ts';
+import type { Served } from './typed-live.ts';
 import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
 import { createFolderAs, updateMetadata } from './spaces.ts';
@@ -145,6 +146,8 @@ export type DraftWriter = {
     live: KeptLive;
     /** Whether that base may count another's text as the person's (`OfflineQueue.inDoubt`). */
     liveInDoubt?: boolean;
+    /** The texts its session may share with it, as its last request may or may not have arrived (`TypedLive`). */
+    served?: readonly Served[];
     /** Kept stopped as a conflict, sent only once the person merges it. */
     stopped?: boolean;
     /** The pages picked for its links that no saved table holds yet, kept beside it. */
@@ -169,6 +172,8 @@ export type DraftWriter = {
   lacksFirst(basedOn: RevisionId): Promise<boolean>;
   /** Whether the base kept beside `entry` may count another's text as the person's (`OfflineQueue.inDoubt`). */
   inDoubt(entry: QueuedPage): Promise<boolean>;
+  /** The texts the session `entry` was typed in may share with it, if known (`TypedLive.servedOf`). */
+  servedOf(entry: QueuedPage): Promise<readonly Served[]>;
   /** The entry at `version` was put into the page's live session (`OfflineQueue.markPutIn`). */
   markPutIn(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's entry this writer last saw, if any. */
@@ -308,9 +313,10 @@ export type PageWriter = {
    * waiting here, which otherwise goes before, into the trash with it: the
    * delete then waits here online too, as both are one change to the queue (#1617).
    * A folder waits online too while a move in its space does, as one that
-   * takes something out of it (`OfflineQueue.movesWaiting`, #1306). What
-   * waits for it is read strictly: a read that fails for now deletes
-   * nothing. `mayDrop` false: it fails (`DropsForGood`) rather than drop it (#1600).
+   * takes something out of it, or a page's text, as of one in it
+   * (`OfflineQueue.goesBeforeFolder`, #1306, #1997). What waits for it is
+   * read strictly: a read that fails for now deletes nothing. `mayDrop`
+   * false: it fails (`DropsForGood`) rather than drop it (#1600).
    */
   deleteNode(input: {
     spaceId: SpaceId;
@@ -351,7 +357,8 @@ export type PageWriter = {
  * offline (`isOnline`), and online too while what it writes on has a
  * change waiting, so it goes after: the page itself for a draft or a
  * file, the folder it goes in for a new page or folder, the folder or
- * page renamed or deleted, and, for a folder deleted, any move in its space.
+ * page renamed or deleted, and, for a folder deleted, any move, or page's
+ * text, in its space.
  */
 export function createPageWriter({
   queue,
@@ -645,7 +652,7 @@ export function createPageWriter({
             return asTyped(input);
           }
         },
-        async keep({ basedOn, region, payload, live, liveInDoubt, stopped, linkChoices }) {
+        async keep({ basedOn, region, payload, live, liveInDoubt, served, stopped, linkChoices }) {
           if (!queue) throw new Error('This device keeps no changes');
           // As any save into it: one another tab or window saved into since is theirs (`stale-head`).
           const version = await queue.saveDraft({
@@ -657,6 +664,7 @@ export function createPageWriter({
             onTop: true,
             live,
             ...(liveInDoubt !== undefined && { liveInDoubt }),
+            liveServed: served ?? [],
             ...(stopped !== undefined && { stopped }),
             ...(linkChoices && { linkChoices }),
           });
@@ -672,6 +680,7 @@ export function createPageWriter({
         joinEntry: async () =>
           queue ? queue.joinEntry(page.pageId) : { entry: null, publishTry: false },
         inDoubt: async (entry) => (queue ? queue.inDoubt(entry) : false),
+        servedOf: async (entry) => (queue ? queue.typedLive.servedOf(entry) : []),
         markPutIn: async (version, live) => {
           await queue?.markPutIn(page.pageId, version, live);
         },
@@ -740,9 +749,10 @@ export function createPageWriter({
       // Never taken as none where it can't be read, before anything goes (#1600).
       const waiting = (await queue?.waitingNow(nodeId)) ?? [];
       const own = dropChanges ? waiting.find((entry) => entry.kind === 'page') : undefined;
-      // A folder's goes after the moves waiting, which may take something out of it.
+      // A folder's goes after the moves waiting, which may take something out of
+      // it, and the text, which may be of a page in it (#1997).
       const after = async () =>
-        waiting.length > 0 || (node === 'folder' && !!(await queue?.movesWaiting(spaceId)));
+        waiting.length > 0 || (node === 'folder' && !!(await queue?.goesBeforeFolder(spaceId)));
       if (queue && (!isOnline() || (await after()))) {
         // With changes to drop too: both in one change there, never one alone (#1617).
         const drop = own?.kind === 'page' && !own.newPage ? { dropDraft: own.version } : {};
