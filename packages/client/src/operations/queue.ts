@@ -1584,8 +1584,12 @@ export class OfflineQueue {
   // as it is tried again, the files that went up lately don't go again (#1840).
   readonly #unread = new Set<string>();
   // For each folder's delete that waits for text held back in it (`#mayWait`),
-  // by `waitKey`: which pages, how long it has waited, and when it last looked.
-  readonly #waits = new Map<string, { pages: string[]; waited: number; looked: number }>();
+  // by the folder: of which delete, as one pressed again waits afresh, for
+  // which pages, how long it has waited, and when it last looked.
+  readonly #waits = new Map<
+    string,
+    { at: number; pages: string[]; waited: number; looked: number }
+  >();
 
   constructor(store: KeptStore, sealer: KeptSealer, installationId: InstallationId) {
     this.#store = store;
@@ -3366,6 +3370,8 @@ export class OfflineQueue {
       const entry = await this.#keyed(key);
       if (!entry?.failure || liveConflict(entry)) return null;
       await this.#write({ ...entry, failure: null });
+      // A folder's delete waits afresh for text held back in it.
+      if (entry.kind === 'delete') this.#waits.delete(entry.id);
       return entry;
     });
     if (entry) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: key.id });
@@ -4095,7 +4101,7 @@ export class OfflineQueue {
     let served: ReadonlyMap<string, string | null> | null = null;
     if (stopped.length === 0 && typed(entries).length === 0) {
       // Found in it as it last looked, and held back still: the tree isn't read at every look.
-      const known = this.#waits.get(waitKey(entry))?.pages ?? [];
+      const known = this.#waited(entry)?.pages ?? [];
       const still = heldBack(entries).flatMap(({ id }) => (known.includes(id) ? [id] : []));
       if (still.length > 0 && this.#mayWait(entry, still)) return 'waits';
     }
@@ -4122,7 +4128,7 @@ export class OfflineQueue {
       if (mayKeep(entry, now).some((move) => !looked.has(`${move.id} ${move.at}`))) return null;
       if (!served && typed(now).length + heldBack(now).length > 0) return null;
       if (served) {
-        const { inside, path } = insideOf(entry.id, served, now);
+        const { inside, path, lost } = insideOf(entry.id, served, now);
         const first = typed(now).filter((page) => inside(page.id));
         // With the folders made here they are in, which are made before them.
         if (first.length > 0) return { first: new Set(first.flatMap((page) => path(page.id))) };
@@ -4135,7 +4141,8 @@ export class OfflineQueue {
           await this.#write({ ...current, failure: STILL_INSIDE });
           return 'stopped';
         }
-        const held = heldBack(now).flatMap(({ id }) => (inside(id) ? [id] : []));
+        // Or in a folder the server leaves out, as one it can't serve, which may be in it.
+        const held = heldBack(now).flatMap(({ id }) => (inside(id) || lost(id) ? [id] : []));
         if (held.length > 0 && this.#mayWait(entry, held)) return 'waits';
       }
       // Recorded before its request, as its answer may be lost.
@@ -4157,7 +4164,7 @@ export class OfflineQueue {
         decided === 'sent before' && error instanceof ApiError && error.code === 'not-found';
       if (!landed) return this.#stop(entry, failure);
     }
-    this.#waits.delete(waitKey(entry));
+    this.#waits.delete(entry.id);
     await this.#discard(entry, {}, { sending: true });
     this.#emit({ kind: 'sent', spaceId: entry.spaceId });
   }
@@ -4165,18 +4172,23 @@ export class OfflineQueue {
   /**
    * Whether `entry`, a folder's delete, may wait for the text of `pages`,
    * held back in it: for `HELD_TEXT_MS` in all, as a hold may never end, by a
-   * tab that hangs, and the delete goes in the end. Only time in which the app
-   * sends counts, so a hold found after hours offline gets its chance too:
-   * between two looks no more than `LOOK_MS`, and none for a clock set back.
-   * Kept in memory: an app opened again waits afresh.
+   * tab that hangs, and the delete goes in the end. Between two looks no more
+   * than `LOOK_MS` counts, so a hold found after hours offline gets its chance
+   * too, and nothing for a clock set back. Kept in memory: the vault opened
+   * again, it waits afresh.
    */
   #mayWait(entry: QueuedDelete, pages: string[]): boolean {
     const now = Date.now();
-    const before = this.#waits.get(waitKey(entry));
+    const before = this.#waited(entry);
     const since = before ? Math.min(Math.max(now - before.looked, 0), LOOK_MS) : 0;
     const waited = (before?.waited ?? 0) + since;
-    this.#waits.set(waitKey(entry), { pages, waited, looked: now });
+    this.#waits.set(entry.id, { at: entry.at, pages, waited, looked: now });
     return waited < HELD_TEXT_MS;
+  }
+
+  #waited({ id, at }: QueuedDelete) {
+    const wait = this.#waits.get(id);
+    return wait?.at === at ? wait : undefined;
   }
 
   async #sendMove(ctx: ClientContext, entry: QueuedMove): Promise<'offline' | void> {
@@ -5728,10 +5740,10 @@ const textIn = (entry: QueuedDelete, entries: readonly QueueEntry[]): QueuedPage
       entry.node === 'folder',
   );
 
-/** What a delete's wait is counted by: pressed again, it has another `at`, and waits afresh. */
-const waitKey = ({ id, at }: QueuedDelete) => `${id} ${at}`;
-
-/** What is in folder `id`: by where the server has each item, or for one only here, where it is made. */
+/**
+ * What is in folder `id`: by where the server has each item, or for one only
+ * here, where it is made. `lost`: in something neither lists.
+ */
 function insideOf(
   id: string,
   served: ReadonlyMap<string, string | null>,
@@ -5746,7 +5758,11 @@ function insideOf(
     const end = all.indexOf(id);
     return end < 0 ? all : all.slice(0, end);
   };
-  return { inside: (at: string | null) => at !== null && foldersFrom(at, parents).has(id), path };
+  return {
+    inside: (at: string | null) => at !== null && foldersFrom(at, parents).has(id),
+    path,
+    lost: (at: string) => [...foldersFrom(at, parents)].some((each) => !parents.has(each)),
+  };
 }
 
 /** `later` on top of `earlier`, as saving one rename after the other would leave the folder. */

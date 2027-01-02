@@ -8922,7 +8922,83 @@ describe('a folder’s delete and text held back in it (#1997)', () => {
     expect(await there()).toBe(false);
   });
 
-  it('wait for text whose file can’t be read for now, and no longer than that', async () => {
+  it('wait afresh once it stopped and is tried again', async () => {
+    const { ctx, queue, spaceId, old, type, remove, held, failing, there } = await heldInside();
+    await type();
+    await remove();
+    const path = pageRoutes.deleteNode.path.replace(':spaceId', spaceId).replace(':nodeId', old);
+    const refused = failing(path, 'forbidden', 403, 'DELETE');
+    for (let minute = 0; minute <= 5; minute += 1) {
+      const back = clockAhead(minute * 60_000);
+      await queue.send(refused, { held });
+      back();
+    }
+    expect((await queue.waitingNow(old))[0]?.failure).not.toBeNull();
+    await queue.retry({ kind: 'delete', id: old });
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    expect(await there()).toBe(true);
+    expect(await queue.waitingNow(old)).toMatchObject([{ failure: null }]);
+  });
+
+  it('wait for text in a folder the server leaves out of the tree, which may be in it', async () => {
+    const { ctx, person, queue, spaceId, inner, type, remove, held, there } = await heldInside();
+    await type();
+    await remove();
+    const tree = structureRoutes.tree.path.replace(':spaceId', spaceId);
+    const without: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          if (new URL(url, 'http://app').pathname !== tree) return answer;
+          const listed = (await answer.json()) as { folders: { id: string }[] };
+          return Response.json({
+            ...listed,
+            folders: listed.folders.filter((folder) => folder.id !== inner),
+          });
+        },
+      }),
+    };
+    expect(await queue.send(without, { held })).toBe('sent');
+    expect(await there()).toBe(true);
+  });
+
+  it('wait for text held back in it that is typed as its delete is decided', async () => {
+    const { ctx, queue, type, remove, held, there } = await heldInside();
+    // A change to the page that went to be held, and is gone as the queue is listed
+    // for the delete, then typed again right before the turn that decides.
+    await type();
+    await remove();
+    const [change] = (await queue.entries()).filter((entry) => entry.kind === 'page');
+    const real = queue.entriesNow.bind(queue);
+    let listings = 0;
+    const spy = vi.spyOn(queue, 'entriesNow').mockImplementation(async () => {
+      listings += 1;
+      const entries = await real();
+      return listings === 2 ? entries.filter((entry) => entry.id !== change!.id) : entries;
+    });
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    spy.mockRestore();
+    expect(listings).toBeGreaterThan(2);
+    expect(await there()).toBe(true);
+  });
+
+  it('wait for a move behind text held back for as long as it waits', async () => {
+    const { queue, spaceId, page, type, remove, held, counting, there } = await heldInside();
+    await type();
+    await queue.move({ spaceId, id: page.pageId, node: 'page', name: 'Plan', parentId: null });
+    await remove();
+    for (let minute = 0; minute <= 8; minute += 1) {
+      const back = clockAhead(minute * 60_000);
+      expect(await queue.send(counting, { held })).toBe('sent');
+      back();
+    }
+    // Gone past it, the page would be in the trash, not where it was moved.
+    expect(await there()).toBe(true);
+    expect((await queue.entries()).map(({ kind }) => kind)).toEqual(['page', 'move', 'delete']);
+  });
+
+  it('wait for text whose file can’t be read for now, for as long at most', async () => {
     const { ctx, store, queue, page, based, payload, attach, remove, there, restored } =
       await heldInside();
     const ref = await attach('map.txt');
@@ -8945,6 +9021,28 @@ describe('a folder’s delete and text held back in it (#1997)', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await restored()).toBe('with a map');
+    // One that never can be read holds it no longer than any other.
+    const other = await heldInside();
+    await other.queue.saveDraft({
+      page: other.page,
+      basedOn: other.based,
+      region: null,
+      payload: { ...other.payload('with a map'), attachments: [await other.attach('map.txt')] },
+      seen: null,
+    });
+    await other.remove();
+    const readable = other.store.queue.read;
+    other.store.queue.read = async (name) => {
+      if (name.startsWith('b')) throw new Error('EBUSY');
+      return readable.call(other.store.queue, name);
+    };
+    for (let minute = 0; minute <= 5; minute += 1) {
+      expect(await other.there()).toBe(true);
+      const back = clockAhead(minute * 60_000);
+      await other.queue.send(other.ctx);
+      back();
+    }
+    expect(await other.there()).toBe(false);
   });
 
   it('wait behind it when pressed online too', async () => {
