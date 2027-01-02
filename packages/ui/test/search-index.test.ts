@@ -399,6 +399,29 @@ describe('the index’s query', () => {
     }
   });
 
+  it('takes a draft waiting here, offline, that is no longer noted (#2017)', async () => {
+    connection.lost();
+    try {
+      const draft = (id: string, revisionId: string) => ({
+        spaceId: home,
+        pageId: PageId.parse(id),
+        basedOn: RevisionId.parse(revisionId),
+        revisionId: RevisionId.parse(revisionId),
+        payload: { title: id, markdown: 'typed words', extensions: {} },
+      });
+      const waiting = [draft('elsewhere', 'r9')];
+      const { queryClient, options, stop } = await shownIndex(waiting);
+      expect(client.updates).toEqual([]);
+      const soup = draft('soup', 'r1');
+      waiting.push(soup);
+      await queryClient.refetchQueries({ queryKey: options.queryKey });
+      expect(client.updates).toEqual([{ spaces: [], saved: [soup] }]);
+      stop();
+    } finally {
+      connection.heard();
+    }
+  });
+
   it('is kept once whole after one built offline, though nothing changed (#1559)', async () => {
     connection.lost();
     try {

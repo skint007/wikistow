@@ -549,8 +549,9 @@ declare const __APP_VERSION__: string;
  *
  * Offline (ADR 0009, decision 9), it is built from the pages kept on this
  * device alone, taking what the index shown read of them, so with **Pages
- * I open** it holds only those. It isn't kept, it stays as it is while
- * offline, and what changed waits until the server answers: back online,
+ * I open** it holds only those. It isn't kept. While offline it takes in
+ * only drafts saved here and pages it lacks that can be read again, and
+ * what else changed waits until the server answers: back online,
  * an update lists every space (`useTreeChanges`).
  *
  * Not built again when the window is focused: coming back into view tells
@@ -584,7 +585,8 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
             signal,
             readLinks: readIndexLinks,
           });
-          if (more === shown) return shown;
+          // With the drafts waiting too, as one noted while an ask before this
+          // one read, then given up, is no longer noted.
           const index = await withQueuedDrafts(ctx, more, signal);
           fromKept.add(index);
           return index;
