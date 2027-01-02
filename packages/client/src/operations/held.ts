@@ -71,7 +71,7 @@ export async function refuseInto(
   // an import stops before its first folder, not in it.
   if (parentId === null) return ctx.heldChanges.refuse([]);
   const tree = await treeOf(ctx, spaceId);
-  const path = pathOf(tree, parentId);
+  const path = pathsOf(tree)(parentId).path;
   await ctx.heldChanges.refuse(path, ['delete']);
   // Where a move waiting takes one of them can't be told: it may be into a
   // folder whose delete goes after it.
@@ -83,20 +83,25 @@ export async function refuseInto(
   }
 }
 
-// `nodeId`, a folder or page of `tree`, and each folder it is in; a loop ends it.
-function pathOf(
-  { folders, pages }: Awaited<ReturnType<typeof treeOf>>,
-  nodeId: FolderId | PageId,
-): (FolderId | PageId)[] {
+/**
+ * For a folder or page of `tree`, itself and each folder it is in; a loop
+ * ends it. `lost`: the server leaves out a folder it can't serve, and what is
+ * above one isn't known.
+ */
+function pathsOf({ folders, pages }: Awaited<ReturnType<typeof treeOf>>) {
   const above = new Map<string, FolderId | null>(
     [...folders, ...pages].map((node) => [node.id, node.parentId]),
   );
-  const path = new Set<FolderId | PageId>();
-  for (let id: FolderId | PageId | null = nodeId; id !== null && !path.has(id);) {
-    path.add(id);
-    id = above.get(id) ?? null;
-  }
-  return [...path];
+  return (nodeId: FolderId | PageId): { path: (FolderId | PageId)[]; lost: boolean } => {
+    const path = new Set<FolderId | PageId>();
+    let lost = false;
+    for (let id: FolderId | PageId | null = nodeId; id !== null && !path.has(id);) {
+      path.add(id);
+      lost = !above.has(id);
+      id = above.get(id) ?? null;
+    }
+    return { path: [...path], lost };
+  };
 }
 
 /**
@@ -114,12 +119,9 @@ export async function refuseTaken(
     if (nodeId === null) return ctx.heldChanges.refuse([]);
     // A move waiting may put it in a folder whose delete waits, even one the
     // server doesn't have yet, which no tree lists to ask about by name.
-    const tree = await treeOf(ctx, spaceId);
-    const path = pathOf(tree, nodeId);
+    const { path, lost } = pathsOf(await treeOf(ctx, spaceId))(nodeId);
     await ctx.heldChanges.refuse(path, ['delete', 'move']);
-    // The server leaves out a folder it can't serve: what is above one isn't known.
-    const listed = [...tree.folders, ...tree.pages].some((node) => node.id === path.at(-1));
-    return listed ? undefined : ctx.heldChanges.refuseAny();
+    return lost ? ctx.heldChanges.refuseAny() : undefined;
   }
   const queue = ctx.keptContent?.queue;
   if (!queue || nodeId === null) return;
@@ -246,7 +248,10 @@ export async function refuseLanding(
 
 /**
  * Deleting `nodeId`: refused while a change to it waits, or for a folder,
- * any move in its space, which may take something out of it.
+ * any move in its space, which may take something out of it, or text of a
+ * page in it, or in a folder the server leaves out, which would stop as its
+ * page is gone (#2003). One made here, never sent, no tree lists to ask
+ * about by name.
  */
 export async function refuseDelete(
   ctx: ClientContext,
@@ -255,10 +260,20 @@ export async function refuseDelete(
 ) {
   if (!ctx.heldChanges) return;
   await ctx.heldChanges.refuse([nodeId]);
-  const { folders, pages } = await treeOf(ctx, spaceId);
+  const tree = await treeOf(ctx, spaceId);
+  const { folders, pages } = tree;
   if (!folders.some((folder) => folder.id === nodeId)) return;
   await ctx.heldChanges.refuse(
     [...folders, ...pages].map((node) => node.id),
     ['move'],
+  );
+  const pathOf = pathsOf(tree);
+  const inside = pages.filter((page) => {
+    const { path, lost } = pathOf(page.id);
+    return lost || path.includes(nodeId);
+  });
+  await ctx.heldChanges.refuse(
+    inside.map((page) => page.id),
+    ['page'],
   );
 }

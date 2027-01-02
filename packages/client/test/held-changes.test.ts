@@ -44,6 +44,8 @@ const [queued, moved, free] = [newId(PageId), newId(PageId), newId(PageId)];
 // A page in the folder whose delete waits, one in a folder the server leaves
 // out of its tree, and one in the trash.
 const [goes, astray, trashed] = [newId(PageId), newId(PageId), newId(PageId)];
+// A page in a folder that is in another.
+const deep = newId(PageId);
 
 /** A move of a folder the server has not listed yet, to a place in `parentId`. */
 const unseenMove = (parentId: FolderId) => ({
@@ -113,6 +115,7 @@ async function opened({
     pages: [
       ...[queued, moved, free].map((id) => ({ id, parentId: folderId })),
       { id: goes, parentId: going },
+      { id: deep, parentId: inside },
       { id: astray, parentId: newId(FolderId) },
     ],
   };
@@ -375,6 +378,32 @@ describe('a session that couldn’t take up the changes waiting on its device (#
     // Once another tab has sent what waited, nothing is held.
     await session.store.queue.remove((await session.store.queue.list()).map((item) => item.name));
     expect(await outcome(session, remove())).toBe('sent');
+  });
+
+  it('refuses to delete a folder while text waits for a page in it, however deep, and no other (#2003)', async () => {
+    const typed = (pageId: PageId) =>
+      opened({
+        waiting: (queue) =>
+          queue.saveDraft({
+            page: { spaceId, pageId },
+            basedOn: newId(RevisionId),
+            region: null,
+            payload: newPayload({ title: 'Plan', markdown: 'typed' }),
+            seen: null,
+          }),
+      });
+    const remove = (session: Opened, nodeId: FolderId | PageId) =>
+      outcome(session, pageOperations.deleteNode(session.ctx, { spaceId, nodeId }));
+    const near = await typed(free);
+    expect(await remove(near, folderId)).toBe('held');
+    expect(await remove(near, other)).toBe('sent');
+    expect(await remove(near, moved)).toBe('sent');
+    const below = await typed(deep);
+    expect(await remove(below, going)).toBe('held');
+    expect(await remove(below, inside)).toBe('held');
+    expect(await remove(below, folderId)).toBe('sent');
+    // In a folder the server leaves out, which may be in any.
+    expect(await remove(await typed(astray), other)).toBe('held');
   });
 
   it('refuses for every page while the queue can’t be listed', async () => {
