@@ -297,6 +297,20 @@ async function unlockInTab(page: Page, accountId: string, vaultKey: Uint8Array) 
   );
 }
 
+/** Lock the vault from a page; ends on the page that asks for the passphrase. */
+export async function lockVault(page: Page) {
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'Lock vault' }).click();
+  await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+}
+
+/** Unlock the vault where the passphrase is asked for; ends in the app. */
+export async function unlockVault(page: Page, passphrase = PASSPHRASE) {
+  await page.getByLabel('Vault passphrase').fill(passphrase);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
+}
+
 /** Make a page from the sidebar; ends on its draft view. */
 export async function newPage(page: Page, title: string) {
   await page.getByRole('button', { name: 'New page' }).first().click();
@@ -374,6 +388,14 @@ export async function fillSource(page: Page, text: string) {
   await source.focus();
   await source.press('ControlOrMeta+a');
   await page.keyboard.insertText(text);
+}
+
+/** Type `text` at the end of the page's source editor, letter by letter. */
+export async function typeAtEnd(page: Page, text: string) {
+  const source = page.locator('#page-source');
+  await source.focus();
+  await source.press('ControlOrMeta+End');
+  await page.keyboard.type(text, { delay: 15 });
 }
 
 // A first line of `---` closed by a later `---` or `...` line, as the app splits it off.

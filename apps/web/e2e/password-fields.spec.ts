@@ -2,7 +2,7 @@
 // field at a time, hidden again once the form is sent, and still a password
 // field to the browser.
 import { expect, PASSWORD, shot, signIn, test } from './fixtures';
-import { memberWithVault, PASSPHRASE } from './vault';
+import { lockVault, memberWithVault, PASSPHRASE } from './vault';
 
 test('the sign-in password shows on request, and Enter still signs in', async ({
   page,
@@ -52,14 +52,8 @@ test('the vault passphrase shows on request, in each palette and on a phone', as
 }) => {
   await memberWithVault(page, admin);
 
-  const lockAndUnlockPage = async () => {
-    await page.getByRole('button', { name: 'Account' }).click();
-    await page.getByRole('menuitem', { name: 'Lock vault' }).click();
-    await expect(page.getByLabel('Vault passphrase')).toBeVisible();
-  };
-
   await test.step('vault unlock', async () => {
-    await lockAndUnlockPage();
+    await lockVault(page);
     const field = page.getByLabel('Vault passphrase');
     await field.fill(PASSPHRASE);
     await page.getByRole('button', { name: 'Show passphrase' }).click();
@@ -91,7 +85,7 @@ test('the vault passphrase shows on request, in each palette and on a phone', as
     const field = page.getByLabel('Vault passphrase');
     const home = page.getByRole('heading', { name: 'Pick a page' });
     await expect(field.or(home)).toBeVisible();
-    if (await home.isVisible()) await lockAndUnlockPage();
+    if (await home.isVisible()) await lockVault(page);
     await field.fill(PASSPHRASE);
     await page.getByRole('button', { name: 'Show passphrase' }).click();
     await shot(page, 'unlock-dark');

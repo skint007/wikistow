@@ -4,14 +4,14 @@
 // message whose answer is then lost, and keep the join for its 30 s.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { expectSource, memberWithVault, newPage, saveStatus, waitForSave } from './vault';
-
-async function type(page: Page, text: string) {
-  const source = page.locator('#page-source');
-  await source.focus();
-  await source.press('ControlOrMeta+End');
-  await page.keyboard.type(text, { delay: 15 });
-}
+import {
+  expectSource,
+  memberWithVault,
+  newPage,
+  saveStatus,
+  typeAtEnd,
+  waitForSave,
+} from './vault';
 
 /** The server takes what the app posts to `url` next, and its answer never comes: once one was taken. */
 async function loseAnswers(page: Page, url: RegExp) {
@@ -44,16 +44,16 @@ for (const { name, lost, back } of [
     const joined = page.waitForRequest(/\/api\/live\/[^/]+\/stream/);
     await newPage(page, 'Notes');
     await joined;
-    await type(page, 'One.');
+    await typeAtEnd(page, 'One.');
     await waitForSave(page);
     if (lost) {
       const answers = await loseAnswers(page, lost);
-      await type(page, ' Mid.');
+      await typeAtEnd(page, ' Mid.');
       await answers.taken;
       await page.context().setOffline(true);
       await answers.stop();
     } else await page.context().setOffline(true);
-    await type(page, ' Two.');
+    await typeAtEnd(page, ' Two.');
     const before = lost ? 'One. Mid. Two.' : 'One. Two.';
     // The session gives up 25 s after its stream broke: long after this.
     await page.getByRole('treeitem', { name: 'Other' }).click();
@@ -68,7 +68,7 @@ for (const { name, lost, back } of [
     await page.goBack();
     await expect(page.locator('#page-title')).toHaveValue('Notes');
     await expectSource(page, before);
-    await type(page, ' Three.');
+    await typeAtEnd(page, ' Three.');
     if (back === 'offline') await page.context().setOffline(false);
     await expect(saveStatus(page)).toHaveText('All changes saved', { timeout: 60_000 });
     await expectSource(page, `${before} Three.`);

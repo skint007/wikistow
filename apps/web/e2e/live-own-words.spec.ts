@@ -6,10 +6,12 @@
 import { expect, test } from './fixtures';
 import {
   expectSource,
+  lockVault,
   memberWithVault,
   newPage,
-  PASSPHRASE,
   saveStatus,
+  typeAtEnd,
+  unlockVault,
   waitForSave,
 } from './vault';
 
@@ -22,29 +24,13 @@ test('words typed as the connection drops are the person’s own after a lock, n
 }) => {
   test.setTimeout(120_000);
   await memberWithVault(page, admin);
-  const type = async (text: string) => {
-    const source = page.locator('#page-source');
-    await source.focus();
-    await source.press('ControlOrMeta+End');
-    await page.keyboard.type(text, { delay: 15 });
-  };
-  const lock = async () => {
-    await page.getByRole('button', { name: 'Account' }).click();
-    await page.getByRole('menuitem', { name: 'Lock vault' }).click();
-    await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
-  };
-  const unlock = async () => {
-    await page.getByLabel('Vault passphrase').fill(PASSPHRASE);
-    await page.getByRole('button', { name: 'Unlock' }).click();
-    await expect(page.getByRole('button', { name: 'Account' })).toBeVisible();
-  };
   // The unlock screen's code, loaded while online: nothing serves it offline here.
-  await lock();
-  await unlock();
+  await lockVault(page);
+  await unlockVault(page);
   const joined = page.waitForRequest(/\/api\/live\/[^/]+\/stream/);
   await newPage(page, 'Notes');
   await joined;
-  await type('One.');
+  await typeAtEnd(page, 'One.');
   await waitForSave(page);
 
   // The server takes the next message, and its answer never comes.
@@ -63,8 +49,8 @@ test('words typed as the connection drops are the person’s own after a lock, n
   await taken.promise;
   await page.context().setOffline(true);
   await page.unroute(messages);
-  await type(' sentence.');
-  await lock();
+  await typeAtEnd(page, ' sentence.');
+  await lockVault(page);
   // Until the page is back in the session and the text sent is folded into it,
   // it shows that text whatever the fold then makes of it.
   const folded = page.waitForRequest((request) => {
@@ -73,7 +59,7 @@ test('words typed as the connection drops are the person’s own after a lock, n
     return sent.some(({ message }) => message.kind === 'saved');
   });
   await page.context().setOffline(false);
-  await unlock();
+  await unlockVault(page);
   await folded;
 
   await expect(page.getByRole('button', { name: /^(Merge…|Review)$/ })).toHaveCount(0);
@@ -82,7 +68,7 @@ test('words typed as the connection drops are the person’s own after a lock, n
     'Saved on this device',
     { timeout: 30_000 },
   );
-  await type(' Two.');
+  await typeAtEnd(page, ' Two.');
   await expect(saveStatus(page)).toHaveText('All changes saved', { timeout: 40_000 });
   await expectSource(page, 'One. Mid sentence. Two.');
   await expect(page.getByRole('button', { name: /^(Merge…|Review)$/ })).toHaveCount(0);
