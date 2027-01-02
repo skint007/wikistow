@@ -4462,19 +4462,23 @@ export class LiveParticipant {
 
   /**
    * Where `draft`, or the latest beneath it down to `base`, was typed, if
-   * this device sent that one: a draft saved on it since, as by a page typed
-   * in on it before the session has it, grew from the same text. Best
-   * effort: where this can't be read, the fold goes as for any draft from
-   * outside.
+   * this device sent that one: a draft the same person saved on it since, as
+   * from a page typed in on it before the session has it, grew from the same
+   * text. Not one someone else saved on it: the texts kept don't say what
+   * the session took of theirs, which could go in twice. Best effort: where
+   * this can't be read, the fold goes as for any draft from outside.
    */
   async #typedFrom(draft: OpenedDraft, base: RevisionId): Promise<TypedFrom | null> {
     if (!this.#ports.typedFrom) return null;
     try {
-      let at: RevisionId | null = draft.revisionId;
-      for (let steps = 0; at && at !== base && steps < 256; steps++) {
-        const typed = await this.#ports.typedFrom(at);
+      let at = draft;
+      for (let steps = 0; steps < 256; steps++) {
+        if (at.authorId !== this.#ports.ctx.identity.public.id) return null;
+        const typed = await this.#ports.typedFrom(at.revisionId);
         if (typed) return typed;
-        at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+        const next: RevisionId | null = at.basedOn;
+        if (!next || next === base) return null;
+        at = this.#outsiderDrafts.get(next) ?? (await this.#ports.openDraft(next));
       }
     } catch {
       // As where nothing is kept.

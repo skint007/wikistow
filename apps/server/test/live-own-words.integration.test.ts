@@ -143,16 +143,31 @@ describe('a person’s own words in the session and in the draft sent after (#19
     expect(back.status().notes).toEqual([]);
   });
 
-  it('wait for review where someone else saved a draft on it that changes what the session has since', async () => {
+  it('wait for review where that further draft changes what someone else typed in the session since', async () => {
     const { owner, editor, page, queue } = await droppedInMidSentence('answered');
     await changedSince(editor, page, (now) => now.replace('Last.', 'Last, in the session.'));
     expect(await queue.send(owner.ctx)).toBe('sent');
-    await saveOutside(editor, page, (now) => now.replace('Last.', 'Last, in a draft.'));
+    await saveOutside(owner, page, (now) => now.replace('Last.', 'Last, in a draft.'));
     const back = await join(owner, page, { leaves: true });
     await expect.poll(() => back.status().notes.length).toBe(1);
-    expect(body(back)).toContain('Last, in the session.');
+    // All of it from the last session draft, as Review works it out again, never half from the texts kept.
+    expect(body(back)).toBe('One. Mid\n\nLast, in the session.\n');
+    expect(back.status().notes[0]!.parts).toEqual(['body:0-1', 'body:2-3']);
     const opened = await back.openNote(back.status().notes[0]!.revision);
     expect(opened?.theirs.markdown).toBe('One. Mid Two.\n\nLast, in a draft.\n');
+  });
+
+  // What the session took of theirs isn't known here, so nothing is guessed from it.
+  it('wait for review where someone else’s draft is on it, never putting their half-sent words in twice', async () => {
+    const { owner, editor, page, queue } = await droppedInMidSentence('answered');
+    await changedSince(editor, page, (now) => now.replace('Last.', 'Theirs, ha\n\nLast.'));
+    expect(await queue.send(owner.ctx)).toBe('sent');
+    await saveOutside(editor, page, (now) =>
+      now.replace('Last.', 'Theirs, half a sentence.\n\nLast.'),
+    );
+    const back = await join(owner, page, { leaves: true });
+    await expect.poll(() => back.status().notes.length).toBe(1);
+    expect(body(back)).toBe('One. Mid\n\nTheirs, ha\n\nLast.\n');
   });
 
   /** The editor changes the session's text after the drop, in no draft, and goes. */
