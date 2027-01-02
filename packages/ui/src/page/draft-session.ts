@@ -279,6 +279,22 @@ export type LivePorts = {
   head?(): Promise<{ revisionId: RevisionId; payload: PagePayload; region: Region } | null>;
 };
 
+/** What came of binding the view to a session: `#attachQueued` says what each is. */
+type Attached = 'in' | 'overlap' | 'send' | 'failed';
+
+/** What a join that is under way holds, for when the view is bound to its session or isn't. */
+type Entering = {
+  opening: { revisionId: RevisionId; payload: PagePayload };
+  /** The page's change waiting here that it puts in, if any. */
+  entry: QueuedPage | null;
+  /** Lets the page's live lock go. */
+  hold: () => void;
+  /** Lets go of that, and of the claim on the change. */
+  release: () => void;
+  /** The claim on the change as it is now. */
+  claim: () => (() => void) | null;
+};
+
 /** The live session as the draft view shows it. */
 export type LiveShown =
   | { kind: 'live'; status: ParticipantStatus }
@@ -1124,7 +1140,8 @@ export class DraftSession {
     // the page's head heard meanwhile is judged once it has. On the way back
     // into one, what's kept here goes in by block, whatever saved meanwhile:
     // the head heard is judged only if the page's live lock goes without a join.
-    if (this.#settling || this.#rejoinHold) {
+    // While an editor waits to be bound to the session it is in, that says it too.
+    if (this.#settling || this.#rejoinHold || this.#entering) {
       this.#headHeard = { head };
       return;
     }
@@ -1932,6 +1949,7 @@ export class DraftSession {
   /** The draft leaves the screen: save what's outstanding, leaving its live session. */
   close() {
     this.#live = false;
+    this.#entering?.();
     if (this.#rejoin) clearTimeout(this.#rejoin);
     this.#releaseRejoinHold();
     this.#releaseConflictHold();
@@ -2056,6 +2074,7 @@ export class DraftSession {
 
   /** The vault locked: leave the live session at once, its key wiped, saving nothing more. */
   lock() {
+    this.#entering?.();
     const participant = this.#participant;
     if (!participant) return;
     this.#detach()();
@@ -2137,6 +2156,9 @@ export class DraftSession {
     return this.#participant;
   }
   #joining = false;
+  // While the editor waits to be bound to a session this app takes part in
+  // already (`lacks`): gives that up, leaving the session.
+  #entering: (() => void) | null = null;
   #rejoin: ReturnType<typeof setTimeout> | null = null;
   #rejoins = 0;
 
@@ -2274,51 +2296,125 @@ export class DraftSession {
       else this.#joinSoon();
       return;
     }
-    const attached =
-      !this.#live || this.#ports.epoch() !== epoch || this.#settling
+    const attach = () =>
+      !this.#live || this.#liveOff || this.#ports.epoch() !== epoch || this.#settling
         ? 'failed'
         : entry
           ? this.#attachQueued(joined, entry, basedOn, doubt)
           : this.#attach(joined, opening.payload)
             ? 'in'
             : 'failed';
-    if (attached !== 'in') {
-      // Never started, it saved nothing for anyone, and saves nothing now.
-      joined.close();
-      release();
-      // A change made with no session, on the head it was based on, or with
-      // files kept here: the queue sends it, and the saver folds it in.
-      const onBase = opening.revisionId === entry?.basedOn && !entry?.live;
-      if (attached === 'send' || (attached === 'overlap' && onBase)) {
-        this.#releaseRejoinHold();
-        return;
-      }
-      if (attached === 'overlap' && entry) return this.#overlapping(entry, opening.revisionId);
-      if (this.#live) {
-        this.#set({ live: { kind: 'not-joined', why: { kind: 'typed-meanwhile' } } });
-        this.#joinSoon();
-      }
-      return;
+    const entered = { opening, entry, hold, release, claim: () => claim };
+    if (this.#live && joined.lacks(opening)) {
+      return this.#enterLater(joined, attach, entered);
     }
-    // Kept in the session; the claim goes once the change put in is recorded.
-    this.#release = hold;
-    const claimed = claim as (() => void) | null;
-    if (claimed) {
-      this.#claimed = claimed;
-      void (this.#markedPutIn ?? Promise.resolve()).finally(() => {
-        // Let go already, as on leaving: nothing to do.
-        if (this.#claimed !== claimed) return;
-        // Still kept, in the session or on the way back in: held on until withdrawn.
-        if (this.#kept || this.#rejoinHold) return;
-        this.#claimed = null;
-        claimed();
-      });
-    }
+    const attached = attach();
+    if (attached !== 'in') return this.#notEntered(joined, attached, entered);
+    this.#entered(entered);
     joined.start();
     // Unless it stopped as it was taken in, and has gone already.
     if (this.#participant !== joined) return;
     const unwatch = live.watch?.(joined);
     if (unwatch) this.#unlive.push(unwatch);
+  }
+
+  /**
+   * Take part through `participant` with the editor left as it is, outside
+   * the session, until its document holds the draft the view shows (#1994):
+   * bound at once, the editor would go back to older text, and stay there
+   * where the connection drops. The participant says when, and always
+   * before it saves (`Waiting`), so what the person types meanwhile never
+   * meets a draft of its own. Offline first, the view goes on as it is, and
+   * joins again once back.
+   */
+  #enterLater(participant: LiveParticipant, attach: () => Attached, entered: Entering) {
+    const live = this.#ports.live;
+    this.#joining = true;
+    let unwatch: (() => void) | undefined;
+    let stop: (() => void) | undefined;
+    const over = () => {
+      this.#entering = null;
+      this.#joining = false;
+      stop?.();
+    };
+    const giveUp = (attached: Exclude<Attached, 'in'>) => {
+      over();
+      unwatch?.();
+      this.#notEntered(participant, attached, entered);
+      // Heard as it waited: judged now, as outside a session, unless something else holds it still.
+      const heard = this.#headHeard;
+      if (!heard || this.#settling || this.#rejoinHold) return;
+      this.#headHeard = null;
+      if (this.#live) this.noticeHead(heard.head);
+    };
+    this.#entering = () => giveUp('failed');
+    participant.start({
+      draft: entered.opening.revisionId,
+      bind: (last) => {
+        if (!this.#entering) return false;
+        // Nothing typed goes into a session that is over: the view saves it itself.
+        const attached = participant.status().state.kind === 'live' ? attach() : 'failed';
+        if (attached !== 'in') {
+          if (last) giveUp(attached);
+          return false;
+        }
+        over();
+        // In the session, whose stream says what the head is.
+        this.#headHeard = null;
+        this.#entered(entered);
+        // Stopped already, it has gone again.
+        if (this.#participant !== participant) unwatch?.();
+        else if (unwatch) this.#unlive.push(unwatch);
+        return true;
+      },
+    });
+    if (!this.#entering) return;
+    unwatch = live?.watch?.(participant);
+    stop = live?.whenOffline?.(() => {
+      if (!this.#entering) return;
+      giveUp('failed');
+      this.#rejoinWhenSaved();
+    });
+    // Offline already: given up as it was asked.
+    if (!this.#entering) stop?.();
+  }
+
+  // In the session: the page's live lock is kept, and the claim goes once the change put in is recorded.
+  #entered({ hold, claim }: Entering) {
+    this.#release = hold;
+    const claimed = claim();
+    if (!claimed) return;
+    this.#claimed = claimed;
+    void (this.#markedPutIn ?? Promise.resolve()).finally(() => {
+      // Let go already, as on leaving: nothing to do.
+      if (this.#claimed !== claimed) return;
+      // Still kept, in the session or on the way back in: held on until withdrawn.
+      if (this.#kept || this.#rejoinHold) return;
+      this.#claimed = null;
+      claimed();
+    });
+  }
+
+  // Not bound to the session after all: out of it, having saved nothing for anyone.
+  #notEntered(
+    participant: LiveParticipant,
+    attached: Exclude<Attached, 'in'>,
+    { opening, entry, release }: Entering,
+  ) {
+    participant.close();
+    release();
+    // A change made with no session, on the head it was based on, or with
+    // files kept here: the queue sends it, and the saver folds it in.
+    const onBase = opening.revisionId === entry?.basedOn && !entry?.live;
+    if (attached === 'send' || (attached === 'overlap' && onBase)) {
+      this.#releaseRejoinHold();
+      return;
+    }
+    if (attached === 'overlap' && entry) return this.#overlapping(entry, opening.revisionId);
+    if (this.#live) {
+      this.#set({ live: { kind: 'not-joined', why: { kind: 'typed-meanwhile' } } });
+      this.#joinSoon();
+    }
   }
 
   // What catching up from an ended session came to, said once (section 5.10, **Ending**).
@@ -2460,7 +2556,7 @@ export class DraftSession {
     entry: QueuedPage,
     basedOn: PagePayload | null,
     doubt: boolean,
-  ): 'in' | 'overlap' | 'send' | 'failed' {
+  ): Attached {
     if (this.#theirs || this.#autosave.isStopped() || this.#autosave.isSaving()) return 'failed';
     this.#pull();
     // The view must hold the change as it waits: one saved into from elsewhere
@@ -2999,6 +3095,7 @@ export class DraftSession {
   async leaveLive(): Promise<void> {
     // The view opens again on what comes next, and joins from there.
     this.#liveOff = true;
+    this.#entering?.();
     if (this.#rejoin) clearTimeout(this.#rejoin);
     const participant = this.#participant;
     if (!participant) return;

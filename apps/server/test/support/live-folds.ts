@@ -60,6 +60,73 @@ export async function join(
   return joined;
 }
 
+/**
+ * Join as the page does where its editor shows the draft head, `waiting` to
+ * be bound (`lacks`), as an editor that can be bound or, with typing of its
+ * own, can't. `heard` has each time it was asked and each save, in order:
+ * what it was bound to, and the draft head as it was then.
+ */
+export async function joinWaiting(
+  person: Person,
+  page: Page,
+  {
+    typed = false,
+    puts,
+    ctx = person.ctx,
+    ports: change = () => {},
+  }: {
+    typed?: boolean;
+    /** What the editor puts into the document as it is bound, as a change waiting on the device. */
+    puts?: (joined: LiveParticipant) => void;
+    ctx?: Person['ctx'];
+    /** A change to its ports, made before it joins. */
+    ports?: (ports: ParticipantPorts) => void;
+  } = {},
+) {
+  const shown = await draftOf(person.ctx, page);
+  const heard: {
+    kind: 'bind' | 'save';
+    last?: boolean;
+    body: string;
+    head: string;
+    /** What the save holds. */
+    saved?: string;
+  }[] = [];
+  const ports = participantPorts(ctx, page, () => shown.region, {
+    live: { fetch: person.browser.fetch },
+  });
+  const save = ports.saveDraft.bind(ports);
+  let joined: LiveParticipant;
+  const now = () => ({ body: body(joined), head: joined.status().head ?? '' });
+  ports.saveDraft = async (input) => {
+    heard.push({ kind: 'save', ...now(), saved: input.payload.markdown });
+    return save(input);
+  };
+  change(ports);
+  const made = await joinLive(ports, shown);
+  if (!('start' in made)) throw new Error(`not joined: ${JSON.stringify(made)}`);
+  joined = made;
+  open.push(joined);
+  const lacks = joined.lacks(shown);
+  joined.start(
+    lacks
+      ? {
+          draft: shown.revisionId,
+          bind(last) {
+            heard.push({ kind: 'bind', last, ...now() });
+            if (!typed) {
+              puts?.(joined);
+              return true;
+            }
+            if (last) joined.close();
+            return false;
+          },
+        }
+      : undefined,
+  );
+  return { joined, shown, lacks, heard };
+}
+
 export const body = (participant: LiveParticipant) => participant.document.text('body').toJSON();
 
 /** A payload's size as a version's limit counts it: its JSON, in UTF-8 bytes. */
