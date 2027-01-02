@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { PROBE_MS, useConnection } from '../data/connection';
 import { whileKeptBy } from '../data/kept-store';
+import { invalidateFollowing } from '../data/queries';
 import { checkKeptKeys } from './open';
 import { onReplacedKeys } from './replaced';
 import { forgetKeptUnlock, PLAIN, useVault, vaultStore } from './store';
@@ -66,9 +67,12 @@ export function useConfirmSession() {
     void confirmSession(ctx, { whileKeptBy })
       .then(async (outcome) => {
         if (outcome === 'confirmed') {
-          if (current() && byOwnOnly)
-            for (const kind of ['tree', 'trash', 'spaces', 'shared-with-me', 'public-links'])
+          if (current() && byOwnOnly) {
+            // One loading now may have read before what nothing heard of (#1990).
+            void invalidateFollowing(queryClient, [PLAIN, 'tree']);
+            for (const kind of ['trash', 'spaces', 'shared-with-me', 'public-links'])
               void queryClient.invalidateQueries({ queryKey: [PLAIN, kind] });
+          }
           return;
         }
         // Keys replaced elsewhere keep a remembered unlock: the unlock page

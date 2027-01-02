@@ -46,18 +46,29 @@ async function unlocked({
   offline,
   refusals = 0,
   byOwn = false,
+  nothingKept = false,
 }: {
   offline: boolean;
   refusals?: number;
   /** Its kept contacts record is out of date, so it goes by the person's own writing until confirmed. */
   byOwn?: boolean;
+  /** The device keeps nothing of the space. */
+  nothingKept?: boolean;
 }) {
   // As the app's router has it.
   onlineManager.setEventListener((setOnline) =>
     connection.subscribe(() => setOnline(connection.get().online)),
   );
   if (offline) connection.lost();
-  const server = { pages: ['first'], loads: 0, lists: 0, streams: 0, refusals };
+  const server = {
+    pages: ['first'],
+    loads: 0,
+    lists: 0,
+    streams: 0,
+    refusals,
+    /** Holds each answer, read already, until it resolves. */
+    slow: null as Promise<void> | null,
+  };
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (!String(url).endsWith('/tree-changes')) return new Response(null, { status: 404 });
     server.streams += 1;
@@ -89,9 +100,14 @@ async function unlocked({
     const { data } = useQuery({
       queryKey: treeQuery(ctx, SPACE).queryKey as readonly unknown[],
       queryFn: async () => {
-        if (!connection.get().online) return ['kept'];
+        if (!connection.get().online) {
+          if (nothingKept) throw new Error('Nothing kept');
+          return ['kept'];
+        }
         server.loads += 1;
-        return [...server.pages];
+        const read = [...server.pages];
+        await server.slow;
+        return read;
       },
     });
     useQuery({
@@ -157,6 +173,28 @@ it('loads the trees once more, not twice, where confirming does so itself (#1560
   await idle();
   expect(server).toMatchObject({ loads: 2, lists: 2 });
 });
+
+for (const byOwn of [false, true]) {
+  it(`loads a tree again after its first load, running as it is confirmed${byOwn ? ', by confirming itself' : ''}`, async () => {
+    const { server, shown, confirm, idle } = await unlocked({
+      offline: true,
+      byOwn,
+      nothingKept: true,
+    });
+    const answer = Promise.withResolvers<void>();
+    server.slow = answer.promise;
+    await act(async () => connection.heard());
+    await expect.poll(() => server.loads).toBe(1);
+    server.pages.push('added');
+    await confirm();
+    await expect.poll(() => server.streams).toBe(1);
+    expect(server.loads).toBe(1);
+    await act(async () => answer.resolve());
+    await expect.poll(shown).toEqual(['first', 'added']);
+    await idle();
+    expect(server.loads).toBe(2);
+  });
+}
 
 it('loads the trees once as it is unlocked online', async () => {
   const { server, shown, idle } = await unlocked({ offline: false });
