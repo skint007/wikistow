@@ -11,6 +11,7 @@ import {
   type QuoteText,
   type Region,
   type RevisionId,
+  unnamedHere,
 } from '@wikistow/client';
 import { RevisionId as RevisionIdSchema } from '@wikistow/contracts';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -670,10 +671,10 @@ function useLinkAssist({
   const [error, setError] = useState<string | null>(null);
   const { t } = useT('editor');
   // Offline, a page is made on this device, but not for a missing link
-  // while some of the space's pages aren't kept: it may name one of them
-  // (ADR 0009, decision 4).
+  // while some of the space's pages aren't kept, or can't be read: it may
+  // name one of them (ADR 0009, decision 4).
   const notKept = useNotKept(ctx, page.spaceId);
-  const unsure = notKept !== undefined && notKept.size > 0;
+  const unsure = unnamedHere({ notKept, pages });
   const moved = useMovedLinks(ctx, page, pages, table);
 
   const assist = useMemo<LinkAssist>(() => {

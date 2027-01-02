@@ -3,11 +3,12 @@ import { folderMenu, newFolder, publishedPageIn } from './sharing';
 import {
   expectSource,
   fillSource,
+  lockVault,
   memberWithVault,
   newPage,
-  PASSPHRASE,
   sameAccountElsewhere,
   saveStatus,
+  unlockVault,
   waitForSave,
   watchKeeping,
 } from './vault';
@@ -117,14 +118,11 @@ test('pages opened here read, search and unlock offline', async ({ page, context
   });
 
   await test.step('locked, it unlocks offline with the passphrase', async () => {
-    await page.getByRole('button', { name: 'Account' }).click();
-    await page.getByRole('menuitem', { name: 'Lock vault' }).click();
-    await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+    await lockVault(page);
     await page.getByLabel('Vault passphrase').fill('not the passphrase at all');
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expect(page.getByText(/This device last unlocked online on /)).toBeVisible();
-    await page.getByLabel('Vault passphrase').fill(PASSPHRASE);
-    await page.getByRole('button', { name: 'Unlock' }).click();
+    await unlockVault(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Bread' })).toBeVisible();
     await expect(page.getByText('Flour and rye, baked slowly.')).toBeVisible();
     await page.getByRole('treeitem', { name: 'Bean soup' }).click();

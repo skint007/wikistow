@@ -14,19 +14,11 @@ import {
   PNG,
   saveStatus,
   waitForSave,
+  lockVault,
+  unlockVault,
 } from './vault';
 
 const editor = (page: Page) => page.locator('#page-source');
-
-async function lockVault(page: Page) {
-  await page.getByRole('button', { name: 'Account' }).click();
-  await page.getByRole('menuitem', { name: 'Lock vault' }).click();
-}
-
-async function unlockVault(page: Page) {
-  await page.getByLabel('Vault passphrase').fill(PASSPHRASE);
-  await page.getByRole('button', { name: 'Unlock' }).click();
-}
 
 // The one test that joins through the app's own screens (the others use
 // `memberWithVault`): invitation, sign-up, email, sign-in, vault setup and
@@ -133,20 +125,16 @@ test('the vault locks, unlocks with the passphrase, and recovers with the key', 
   // A refresh keeps the tab unlocked; locking forgets that, so a refresh after asks.
   await page.reload();
   await expect(page.getByRole('treeitem', { name: 'Kept safe' })).toBeVisible();
-  await page.getByRole('button', { name: 'Account' }).click();
-  await page.getByRole('menuitem', { name: 'Lock vault' }).click();
-  await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
+  await lockVault(page);
   await expect(page.getByText('locked away')).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
 
-  await page.getByLabel('Vault passphrase').fill(PASSPHRASE);
-  await page.getByRole('button', { name: 'Unlock' }).click();
+  await unlockVault(page);
   await expect(page.getByRole('treeitem', { name: 'Kept safe' })).toBeVisible();
 
   // Forgotten passphrase: the recovery key opens it, then a new passphrase is set.
-  await page.getByRole('button', { name: 'Account' }).click();
-  await page.getByRole('menuitem', { name: 'Lock vault' }).click();
+  await lockVault(page);
   await page.getByRole('link', { name: 'Use your recovery key instead' }).click();
   await page.getByLabel('Recovery key').fill(recoveryKey);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -155,10 +143,8 @@ test('the vault locks, unlocks with the passphrase, and recovers with the key', 
   await page.getByRole('button', { name: 'Save passphrase' }).click();
   await expect(page.getByRole('treeitem', { name: 'Kept safe' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Account' }).click();
-  await page.getByRole('menuitem', { name: 'Lock vault' }).click();
-  await page.getByLabel('Vault passphrase').fill(fresh);
-  await page.getByRole('button', { name: 'Unlock' }).click();
+  await lockVault(page);
+  await unlockVault(page, fresh);
   await expect(page.getByRole('treeitem', { name: 'Kept safe' })).toBeVisible();
 });
 
@@ -327,7 +313,6 @@ test('locking, leaving or closing the page saves what was just typed, or asks fi
   // Well inside the second before autosave would run.
   await expect(saveStatus(page)).toHaveText('Unsaved changes');
   await lockVault(page);
-  await expect(page.getByRole('heading', { name: 'Unlock your vault' })).toBeVisible();
   await unlockVault(page);
   await expectSource(page, 'typed a moment before locking');
 

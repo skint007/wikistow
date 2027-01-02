@@ -472,9 +472,17 @@ export type Wanted = { pageId: PageId; audience: Audience };
  * this device's clock (`OpenedRevision.timeFrom`), for what others read:
  * one this device wrote, or kept before the two were told apart. Only for
  * a caller that would ask the server anyway: offline, it waits for an
- * answer that doesn't come.
+ * answer that doesn't come. `from: 'kept'` asks the server nothing, and
+ * goes before the others: only what memory and this device hold is
+ * opened, and one that is missing there, or can't be read, is absent, so
+ * it takes none of the others with it (#2017).
  */
-export type RevisionOptions = { fresh?: boolean; trash?: boolean; timed?: Timed };
+export type RevisionOptions = {
+  fresh?: boolean;
+  trash?: boolean;
+  timed?: Timed;
+  from?: 'server' | 'kept';
+};
 
 /** Which times `fetchRevisions` asks the server for again (`RevisionOptions`). */
 export type Timed = boolean | 'server';
@@ -509,8 +517,10 @@ export async function fetchRevisions(
   ctx: ClientContext,
   spaceId: SpaceId,
   wanted: ReadonlyMap<RevisionId, Wanted>,
-  { fresh = false, trash = false, timed = false }: RevisionOptions = {},
+  options: RevisionOptions = {},
 ): Promise<Map<RevisionId, () => OpenedRevision>> {
+  const keptAlone = options.from === 'kept';
+  const { fresh = false, trash = false, timed = false } = keptAlone ? {} : options;
   const fetched = new Map<RevisionId, () => OpenedRevision>();
   // Held here without the time wanted, to ask for again (`timed`).
   const untimed = new Map<RevisionId, OpenedRevision>();
@@ -569,6 +579,7 @@ export async function fetchRevisions(
       held(opened);
     }
   }
+  if (keptAlone) return fetched;
   const queue = [...wanted.keys()].filter((id) => !fetched.has(id) && !untimed.has(id));
   const requests: {
     asked: ReadonlySet<RevisionId>;
@@ -677,7 +688,8 @@ export async function openRevisions(
  * here, which has neither and only editors see, its last publication
  * (section 13). Its region, from its key material, is what `writeLinks`
  * goes by rather than the tree. Null when there is none or it can't be
- * opened. `fresh` opens them again rather than from memory.
+ * opened. `fresh` opens them again rather than from memory; `from: 'kept'`
+ * asks the server nothing, for a last publication either.
  */
 export async function shownVersions(
   ctx: ClientContext,
@@ -690,7 +702,7 @@ export async function shownVersions(
     const head =
       page.draftHead ??
       page.publishedHead ??
-      (await lastPublished(ctx, { spaceId, pageId: page.id }));
+      (options.from === 'kept' ? null : await lastPublished(ctx, { spaceId, pageId: page.id }));
     if (head) shown.set(page.id, head);
   }
   const heads = new Map<RevisionId, Wanted>();

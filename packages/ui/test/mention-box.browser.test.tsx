@@ -87,6 +87,9 @@ async function show({
   };
   const box = container.querySelector<HTMLElement>('[aria-label="Message"]')!;
   box.focus();
+  // ProseMirror puts its selection back 20 ms after the focus, which undoes a key that moved the
+  // cursor just before. This timer, set after that one, runs after it: nothing else tells of it.
+  await settle(20, { act: true });
   return {
     box,
     onSend,
