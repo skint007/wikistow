@@ -72,11 +72,13 @@ export async function joinWaiting(
   {
     typed = false,
     puts,
+    ctx = person.ctx,
     ports: change = () => {},
   }: {
     typed?: boolean;
     /** What the editor puts into the document as it is bound, as a change waiting on the device. */
     puts?: (joined: LiveParticipant) => void;
+    ctx?: Person['ctx'];
     /** A change to its ports, made before it joins. */
     ports?: (ports: ParticipantPorts) => void;
   } = {},
@@ -90,7 +92,7 @@ export async function joinWaiting(
     /** What the save holds. */
     saved?: string;
   }[] = [];
-  const ports = participantPorts(person.ctx, page, () => shown.region, {
+  const ports = participantPorts(ctx, page, () => shown.region, {
     live: { fetch: person.browser.fetch },
   });
   const save = ports.saveDraft.bind(ports);

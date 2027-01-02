@@ -1102,7 +1102,10 @@ export class LiveParticipant {
     this.#started = true;
     if (waiting) {
       this.#waiting = waiting;
-      this.#waitTimer = setTimeout(() => this.#endWait(true), TAKE_IN_MS);
+      this.#waitTimer = setTimeout(() => {
+        this.#waitedOut = true;
+        this.#lookAtWait();
+      }, TAKE_IN_MS);
     }
     void this.#run();
     this.#presenceTimer = setInterval(() => {
@@ -1118,17 +1121,28 @@ export class LiveParticipant {
   // The editor that waits to be bound, and for how long it does at most.
   #waiting: Waiting | null = null;
   #waitTimer: ReturnType<typeof setTimeout> | null = null;
+  // Its time is up, though it isn't bound yet.
+  #waitedOut = false;
+  // A fold's copy of the document is made and not in yet: what being bound
+  // puts in would meet it as made at the same time, and the two could land
+  // in either order. Only the fold's own save binds the editor then, and it
+  // is made again where that put something in.
+  #copyOut = false;
+  // That fold is due again at once.
+  #foldAgain = false;
 
   /**
    * Whether an editor showing `draft`, saved from outside the session, as
    * this device's queue saves, does well to wait before it is bound: the
    * document lacks it until this app folds it in, and would take the editor
-   * back to older text (#1994). Never beside another join, the person's own
+   * back to older text (#1994). Only for the draft head: one the page has
+   * moved on from is never folded in. Never beside another join, the person's own
    * other window included: what is typed there is to be shown, and it may
    * save, which the editor would meet as someone else's draft.
    */
   lacks({ revisionId, payload }: { revisionId: RevisionId; payload: PagePayload }): boolean {
     if (this.#status.state.kind !== 'live' || !this.#alone()) return false;
+    if (this.#head !== revisionId) return false;
     try {
       // A draft of the session's own, or the one it started from: what it holds comes with the stream.
       if (this.#drafts.has(revisionId)) return false;
@@ -1169,6 +1183,8 @@ export class LiveParticipant {
     if (!waiting) return;
     const counts = this.#drafts.has(waiting.draft) || this.#ancestors.has(waiting.draft);
     if (counts || this.#status.state.kind !== 'live') this.#endWait(true);
+    else if (this.#copyOut) return;
+    else if (this.#waitedOut) this.#endWait(true);
     else if (!this.#alone()) this.#endWait(false);
   }
 
@@ -1190,6 +1206,7 @@ export class LiveParticipant {
         throw new CryptoError('malformed', 'This app is no longer in the session');
       }
       if (!sameState(before, this.document.state())) {
+        this.#foldAgain = true;
         throw new CryptoError('malformed', 'The page changed as its editor was bound');
       }
     }
@@ -3945,6 +3962,7 @@ export class LiveParticipant {
       .catch(() => this.#armFold())
       .finally(() => {
         if (this.#folding === run) this.#folding = null;
+        this.#copyOut = false;
         // A fold that placed nothing drops nothing of a gone join after all.
         for (const client of this.#unplaced.keys()) this.#ignoring.delete(client);
         this.#unplaced = new Map();
@@ -3952,6 +3970,11 @@ export class LiveParticipant {
     this.#folding = run;
     void this.#tracked(run);
     await run;
+    this.#lookAtWait();
+    if (this.#foldAgain) {
+      this.#foldAgain = false;
+      await this.#fromOutside(head);
+    }
   }
 
   /**
@@ -4213,6 +4236,7 @@ export class LiveParticipant {
       joinId: further,
     });
     const copy = new LiveDocument(clientId);
+    this.#copyOut = true;
     const copied = this.#copyBase();
     if (copy.apply(copied.base, 'copy').length > 0) {
       return this.#armFold();

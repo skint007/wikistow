@@ -23,6 +23,7 @@ import { liveRoutes, pageRoutes, type RevisionId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
 import { draftOf } from './support/content.ts';
 import { body, gate, join, joinWaiting, saveOutside, setBody, size } from './support/live-folds.ts';
+import { liveOf } from './support/live-participant.ts';
 import { open, type Page, t, withLiveServer } from './support/live-server.ts';
 import { sharedPage } from './support/live.ts';
 import type { Person } from './support/sharing.ts';
@@ -380,6 +381,57 @@ describe('a draft saved from outside a live session', () => {
       expect(heard[1]?.saved).toContain('Three.');
       expect(heard[1]?.saved).toContain('- c');
       await expect.poll(() => joined.status().saved).toBe(true);
+    });
+
+    it('binds nobody while a fold is on its way, so what that puts in keeps its place', async () => {
+      const { owner, editor, page } = await sentAfter('One.\n', 'One.\n\nTwo.\n');
+      const held = Promise.withResolvers<void>();
+      const folding = Promise.withResolvers<void>();
+      const api = createApiClient({
+        // The fold's own join is made by its first message, which waits here.
+        async fetch(input, init) {
+          if (typeof init?.body === 'string' && init.body.includes('"parent"')) {
+            folding.resolve();
+            await held.promise;
+          }
+          return owner.browser.fetch(input, init);
+        },
+      });
+      const { joined, heard } = await joinWaiting(owner, page, {
+        ctx: { ...owner.ctx, api },
+        puts: (live) => setBody(live, `${body(live)}\nThree.\n`),
+      });
+      await folding.promise;
+      const other = await join(editor, page, { leaves: true });
+      await expect.poll(() => joined.status().people.length).toBe(1);
+      expect(heard).toEqual([]);
+      held.resolve();
+      await expect.poll(() => heard.length).toBeGreaterThan(0);
+      expect(heard[0]).toMatchObject({ kind: 'bind', body: 'One.\n\nTwo.\n' });
+      await expect.poll(() => body(other)).toBe('One.\n\nTwo.\n\nThree.\n');
+      await other.leave();
+    });
+
+    it('doesn’t wait for a draft the page has moved on from, which is never folded in', async () => {
+      const { owner, page } = await sentAfter(...unevenList);
+      const shown = await draftOf(owner.ctx, page);
+      // Folded in with a save, and typed on since.
+      const between = await join(owner, page, { leaves: true });
+      await expect.poll(() => body(between)).toContain('- Three');
+      await expect.poll(() => between.status().saved).toBe(true);
+      setBody(between, 'Since.');
+      expect(await between.saveNow()).toBe(true);
+      await between.leave();
+      const here = async () =>
+        (await liveOf(owner, page.pageId)).open?.joins.filter((listed) => listed.present);
+      await expect.poll(here).toEqual([]);
+      const ports = participantPorts(owner.ctx, page, () => shown.region, {
+        live: { fetch: owner.browser.fetch },
+      });
+      const joined = await joinLive(ports, shown);
+      if (!('start' in joined)) throw new Error('not joined');
+      open.push(joined);
+      expect([body(joined), joined.lacks(shown)]).toEqual(['Since.', false]);
     });
 
     it('doesn’t wait for a draft the session started from, whatever it typed since', async () => {
