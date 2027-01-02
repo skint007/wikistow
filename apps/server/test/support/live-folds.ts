@@ -66,9 +66,30 @@ export async function join(
  * own, can't. `heard` has each time it was asked and each save, in order:
  * what it was bound to, and the draft head as it was then.
  */
-export async function joinWaiting(person: Person, page: Page, { typed = false } = {}) {
+export async function joinWaiting(
+  person: Person,
+  page: Page,
+  {
+    typed = false,
+    puts,
+    ports: change = () => {},
+  }: {
+    typed?: boolean;
+    /** What the editor puts into the document as it is bound, as a change waiting on the device. */
+    puts?: (joined: LiveParticipant) => void;
+    /** A change to its ports, made before it joins. */
+    ports?: (ports: ParticipantPorts) => void;
+  } = {},
+) {
   const shown = await draftOf(person.ctx, page);
-  const heard: { kind: 'bind' | 'save'; last?: boolean; body: string; head: string }[] = [];
+  const heard: {
+    kind: 'bind' | 'save';
+    last?: boolean;
+    body: string;
+    head: string;
+    /** What the save holds. */
+    saved?: string;
+  }[] = [];
   const ports = participantPorts(person.ctx, page, () => shown.region, {
     live: { fetch: person.browser.fetch },
   });
@@ -76,9 +97,10 @@ export async function joinWaiting(person: Person, page: Page, { typed = false } 
   let joined: LiveParticipant;
   const now = () => ({ body: body(joined), head: joined.status().head ?? '' });
   ports.saveDraft = async (input) => {
-    heard.push({ kind: 'save', ...now() });
+    heard.push({ kind: 'save', ...now(), saved: input.payload.markdown });
     return save(input);
   };
+  change(ports);
   const made = await joinLive(ports, shown);
   if (!('start' in made)) throw new Error(`not joined: ${JSON.stringify(made)}`);
   joined = made;
@@ -90,7 +112,10 @@ export async function joinWaiting(person: Person, page: Page, { typed = false } 
           draft: shown.revisionId,
           bind(last) {
             heard.push({ kind: 'bind', last, ...now() });
-            if (!typed) return true;
+            if (!typed) {
+              puts?.(joined);
+              return true;
+            }
             if (last) joined.close();
             return false;
           },

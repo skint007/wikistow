@@ -366,6 +366,52 @@ describe('a draft saved from outside a live session', () => {
       await expect.poll(() => body(joined)).toBe('One. Mid\n\nTwo.\n\nThree.\n');
     });
 
+    it('folds the draft in again where binding put something in, so the texts keep their order', async () => {
+      const { owner, page } = await sentAfter(
+        'Top.\n\nOne.\n\n- a\n   - b\n',
+        'Top.\n\nOne.\n\n- a\n   - b\n  - c\n',
+      );
+      const { joined, heard } = await joinWaiting(owner, page, {
+        puts: (live) => setBody(live, `${body(live)}\nThree.\n`),
+      });
+      await expect.poll(() => heard.length).toBeGreaterThan(1);
+      // The fold made before that went in is never saved: the one that is holds it.
+      expect(heard.map(({ kind }) => kind).slice(0, 2)).toEqual(['bind', 'save']);
+      expect(heard[1]?.saved).toContain('Three.');
+      expect(heard[1]?.saved).toContain('- c');
+      await expect.poll(() => joined.status().saved).toBe(true);
+    });
+
+    it('doesn’t wait for a draft the session started from, whatever it typed since', async () => {
+      const { owner, page } = await sharedPage(t);
+      const shown = await draftOf(owner.ctx, page);
+      const first = await join(owner, page, { leaves: true });
+      setBody(first, 'Typed, in no draft.\n');
+      await first.flush();
+      first.close();
+      expect((await draftOf(owner.ctx, page)).revisionId).toBe(shown.revisionId);
+      const { joined, lacks } = await joinWaiting(owner, page);
+      expect([body(joined), lacks]).toEqual(['Typed, in no draft.\n', false]);
+    });
+
+    it('binds the editor after 5 seconds all the same, where the fold can’t be made', async () => {
+      const { owner, page } = await sentAfter('One.', 'One. Two.');
+      const shown = await draftOf(owner.ctx, page);
+      const { lacks, heard } = await joinWaiting(owner, page, {
+        // The draft can't be opened, so nothing can be folded in.
+        ports: (ports) => {
+          const openDraft = ports.openDraft.bind(ports);
+          ports.openDraft = (revision) =>
+            revision === shown.revisionId
+              ? Promise.reject(new Error('unread'))
+              : openDraft(revision);
+        },
+      });
+      expect(lacks).toBe(true);
+      await expect.poll(() => heard.length).toBe(1);
+      expect(heard[0]).toMatchObject({ kind: 'bind', last: true, body: 'One.' });
+    });
+
     it('saves nothing where the editor can’t be bound, and leaves the draft the head', async () => {
       const { owner, page } = await sentAfter(...unevenList);
       const { joined, shown, heard } = await joinWaiting(owner, page, { typed: true });

@@ -384,7 +384,7 @@ export type Waiting = {
   draft: RevisionId;
   /**
    * Bind it now, in this call. Whether it was; where it couldn't be, as
-   * with typing the document has no place for, it closes the participant if
+   * with typing the document has no place for, or the session over, it closes the participant if
    * this is the `last` time it is asked, and else goes on waiting.
    */
   bind(last: boolean): boolean;
@@ -1130,7 +1130,8 @@ export class LiveParticipant {
   lacks({ revisionId, payload }: { revisionId: RevisionId; payload: PagePayload }): boolean {
     if (this.#status.state.kind !== 'live' || !this.#alone()) return false;
     try {
-      // A draft of the session's own: what it holds comes with the stream.
+      // A draft of the session's own, or the one it started from: what it holds comes with the stream.
+      if (this.#drafts.has(revisionId)) return false;
       if (sessionState(payload, revisionId, this.sessionId)) return false;
       // Folded in already, though that may not count here yet.
       return !samePayload(this.document.payload(payload), payload);
@@ -1176,13 +1177,21 @@ export class LiveParticipant {
    * before it goes, or has left, and then nothing is saved. So the draft
    * head never moves by this app under an editor outside the session, which
    * would take it for someone else's (#1994). Nobody has to foresee whether
-   * a fold saves: it says so here.
+   * a fold saves: it says so here. Nor does it go where being bound put
+   * something in, as a change waiting on the device: a fold's text was worked
+   * out before that, and beside it the two could land in either order. The
+   * fold is made again, on what the document holds now.
    */
   async #saveDraft(input: Parameters<ParticipantPorts['saveDraft']>[0]) {
-    const waited = this.#waiting !== null;
-    this.#endWait(true);
-    if (waited && !this.#keyed()) {
-      throw new CryptoError('malformed', 'This app is no longer in the session');
+    if (this.#waiting) {
+      const before = this.document.state();
+      this.#endWait(true);
+      if (!this.#keyed()) {
+        throw new CryptoError('malformed', 'This app is no longer in the session');
+      }
+      if (!sameState(before, this.document.state())) {
+        throw new CryptoError('malformed', 'The page changed as its editor was bound');
+      }
     }
     return this.#ports.saveDraft(input);
   }

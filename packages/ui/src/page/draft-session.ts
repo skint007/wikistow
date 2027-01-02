@@ -2352,7 +2352,8 @@ export class DraftSession {
       draft: entered.opening.revisionId,
       bind: (last) => {
         if (!this.#entering) return false;
-        const attached = attach();
+        // Nothing typed goes into a session that is over: the view saves it itself.
+        const attached = participant.status().state.kind === 'live' ? attach() : 'failed';
         if (attached !== 'in') {
           if (last) giveUp(attached);
           return false;

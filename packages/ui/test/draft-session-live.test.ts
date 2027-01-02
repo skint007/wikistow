@@ -148,6 +148,8 @@ class FakeParticipant {
     return this.headNow ?? this.base;
   }
   change({ texts = {}, entries = [] }: Parameters<LiveParticipant['change']>[0]) {
+    // As the participant's: nothing goes into a session that is over.
+    if (this.#status.state.kind !== 'live') return;
     this.document.edit(() => {
       for (const [name, text] of Object.entries(texts)) {
         changeText(this.document.text(name as 'body'), text as string);
@@ -2230,6 +2232,27 @@ describe('a session that lacks the draft the view shows (#1994)', () => {
     await pass(10);
     expect(s.saves.map(({ payload }) => payload.markdown)).toEqual(['One. Two. Three.']);
     expect([s.text(), s.draft.snapshot().status]).toEqual(['One. Two. Three.', 'saved']);
+  });
+
+  it.each([
+    ['typed in the draft', undefined],
+    [
+      'typed into a change waiting here',
+      { version: 3, at: 1, payload: page('One. Two.'), basedOn: R0, picks: {} },
+    ],
+  ])('keeps and saves what was %s where the session stops as it waits', async (_, entry) => {
+    const s = await waits(entry && { entry: entry as unknown as QueuedPage });
+    s.live.theirs('One. Two.');
+    s.type('One. Two. Three.');
+    s.live.end({ kind: 'stopped', why: 'moved', saveOver: null, rejoin: true });
+    expect([s.live.bind(true), s.draft.participant, s.text()]).toEqual([
+      false,
+      null,
+      'One. Two. Three.',
+    ]);
+    expect(s.draft.hasUnsaved()).toBe(true);
+    await pass(10);
+    expect(s.saves.map(({ payload }) => payload.markdown)).toEqual(['One. Two. Three.']);
   });
 
   it('leaves where its own save is on its way, so the session never saves beside it', async () => {
