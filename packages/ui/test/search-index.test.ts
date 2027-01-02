@@ -29,8 +29,9 @@ const client = vi.hoisted(() => ({
   updates: [] as unknown[],
   built: [] as string[],
   failNext: false,
-  // A page the index lacks can be read from what's kept now.
-  readsMore: false,
+  // A page the index lacks can be read from what's kept now, once `keptWaits` ends.
+  readsMore: null as unknown,
+  keptWaits: Promise.resolve(),
   // The next update waits until it is given up.
   slowNext: false,
   keepSearchIndex: vi.fn(),
@@ -52,7 +53,11 @@ vi.mock('@wikistow/client', async (actual) => {
         for (const { doc, content } of listed()) index.addText(doc, content);
         return index;
       },
-      readsMoreNow: async () => client.readsMore,
+      withKeptNow: async (_ctx: unknown, index: searchOperations.PageIndex) => {
+        await client.keptWaits;
+        const more = client.readsMore as [SearchPage, IndexedText] | null;
+        return more ? index.with([more]) : index;
+      },
       // As the client's, for the spaces named; saves aren't put in.
       updateIndex: async (
         _ctx: unknown,
@@ -213,7 +218,8 @@ describe('the index’s query', () => {
     client.updates = [];
     client.built = [];
     client.failNext = false;
-    client.readsMore = false;
+    client.readsMore = null;
+    client.keptWaits = Promise.resolve();
     client.slowNext = false;
     client.keepSearchIndex.mockReset().mockResolvedValue(undefined);
     client.sealed = [];
@@ -349,7 +355,7 @@ describe('the index’s query', () => {
     stop();
   });
 
-  it('is built again offline once a page it lacks can be read, and not before (#2017)', async () => {
+  it('takes in, offline, a page it lacks once it can be read, and loses no draft saved as it looks (#2017)', async () => {
     connection.lost();
     try {
       const { queryClient, options, stop } = await shownIndex();
@@ -357,15 +363,37 @@ describe('the index’s query', () => {
       const first = index();
       await queryClient.refetchQueries({ queryKey: options.queryKey });
       expect(index()).toBe(first);
-      expect(client.built).toEqual(['kept']);
-      client.readsMore = true;
+
+      const late = put(home, 'late', 'r3');
+      client.readsMore = [late, { title: 'late', text: 'late' }];
       await queryClient.refetchQueries({ queryKey: options.queryKey });
-      expect(client.built).toEqual(['kept', 'kept']);
-      // Still by what's kept alone: never sealed, and followed from the server once back.
+      expect(index().page(home, late.pageId)).toBeDefined();
+      // Not built again, and still by what's kept alone: never sealed.
+      expect(client.built).toEqual(['kept']);
       expect(builtFromKept(index())).toBe(true);
       await vi.advanceTimersByTimeAsync(KEEP_AT_MOST_MS);
       expect(client.sealed).toEqual([]);
+
+      // A save noted as it looks, which is then given up as the page is left.
+      let found = () => {};
+      client.keptWaits = new Promise((resolve) => (found = resolve));
+      void queryClient.refetchQueries({ queryKey: options.queryKey });
+      await settled();
+      const saved = {
+        spaceId: home,
+        pageId: PageId.parse('soup'),
+        basedOn: RevisionId.parse('r1'),
+        revisionId: RevisionId.parse('r1'),
+        payload: { title: 'soup', markdown: 'typed words', extensions: {} },
+      };
+      searchIndexChanged(queryClient, { saved });
       stop();
+      const again = new QueryObserver(queryClient, options).subscribe(() => {});
+      found();
+      await gathered();
+      await queryClient.refetchQueries({ queryKey: options.queryKey });
+      expect(client.updates).toEqual([{ spaces: [], saved: [saved] }]);
+      again();
     } finally {
       connection.heard();
     }

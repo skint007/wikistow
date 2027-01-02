@@ -566,12 +566,8 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
       const shown = queryClient.getQueryData<searchOperations.PageIndex>(searchIndexKey);
       // Offline, one built from what's kept stays as it is until the server
       // answers, but for drafts saved on this device, which go in as written
-      // (ADR 0009, decision 7): they need nothing from the server. But one
-      // that lacks a page whose kept version can be read again is built
-      // again, or search would miss that page until then (#2017).
-      const offline = () => shown !== undefined && !live() && fromKept.has(shown);
-      const more = shown && offline() && (await searchOperations.readsMoreNow(ctx, shown));
-      if (shown && !more && offline()) {
+      // (ADR 0009, decision 7): they need nothing from the server.
+      if (shown && !live() && fromKept.has(shown)) {
         const changes = trackerOf(queryClient).take();
         const saved = changes.saved ?? [];
         const held = saved.filter(
@@ -581,7 +577,18 @@ export const searchIndexQuery = (ctx: ClientContext, queryClient: QueryClient) =
           spaces: changes.spaces,
           saved: saved.filter((save) => !held.includes(save)),
         });
-        if (held.length === 0) return shown;
+        // With no draft to take, the pages it lacks go in once they can be read,
+        // or search would miss them until the server answers (#2017).
+        if (held.length === 0) {
+          const more = await searchOperations.withKeptNow(ctx, shown, {
+            signal,
+            readLinks: readIndexLinks,
+          });
+          if (more === shown) return shown;
+          const index = await withQueuedDrafts(ctx, more, signal);
+          fromKept.add(index);
+          return index;
+        }
         const index = await searchOperations.updateIndex(
           ctx,
           shown,

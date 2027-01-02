@@ -1012,6 +1012,34 @@ export async function updateIndex(
 }
 
 /**
+ * `index`, built from what's kept, with the pages it lacks whose kept version
+ * can be read now, as one another program held for a moment as it was built
+ * (#2017): `index` itself if there are none. What it holds stays as it is,
+ * changes waiting on this device included, and the server is asked nothing.
+ * Stops with `IndexAbandoned` as `indexSpaces` does.
+ */
+export async function withKeptNow(
+  ctx: ClientContext,
+  index: PageIndex,
+  { signal, readLinks }: { signal?: AbortSignal; readLinks?: ReadWikilinks } = {},
+): Promise<PageIndex> {
+  const lacking = keptSpaces(ctx, undefined).map((space) => ({
+    ...space,
+    pages: space.pages.filter((page) => !index.page(space.spaceId, page.id)),
+  }));
+  const pages: [SearchPage, IndexedText][] = [];
+  await readPages(ctx, lacking, {
+    reuse: () => undefined,
+    versions: { from: 'kept' },
+    live: liveness(ctx, signal),
+    onProgress: undefined,
+    reads: { readLinks },
+    each: (doc, content) => content && pages.push([doc, content]),
+  });
+  return withoutRefused(ctx, index.with(pages));
+}
+
+/**
  * The changes waiting on this device (`OfflineQueue.drafts`) for the pages
  * in `listed`, as typed (`WaitingText`), with the time of the version each
  * was typed over. A page goes in only where the listing found that version.
@@ -1120,24 +1148,6 @@ function keptSpaces(ctx: ClientContext, ids: readonly SpaceId[] | undefined) {
     const tree = kept.space(spaceId)?.tree;
     return tree ? [{ spaceId, ...tree, pages: kept.shownPages(tree) }] : [];
   });
-}
-
-/**
- * Whether `index`, built from what's kept, lacks a page whose kept version
- * can be read now, as one another program held for a moment as it was built
- * (#2017): built again, it has it. Only the versions it lacks are read, so
- * one that never can be costs no build. The server is asked nothing.
- */
-export async function readsMoreNow(ctx: ClientContext, index: PageIndex): Promise<boolean> {
-  for (const { spaceId, pages } of keptSpaces(ctx, undefined)) {
-    const lacking = pages.filter((page) => !index.page(spaceId, page.id));
-    for (let at = 0; at < lacking.length; at += CHUNK) {
-      const chunk = lacking.slice(at, at + CHUNK);
-      const versions = await shownVersions(ctx, spaceId, chunk, { from: 'kept' });
-      if ([...versions.values()].some((version) => version?.opened.kind === 'current')) return true;
-    }
-  }
-  return false;
 }
 
 /**

@@ -1042,22 +1042,32 @@ describe('a kept version that can’t be read', () => {
     });
   }
 
-  it('says once a page an index lacks can be read, and only then', async () => {
-    const { indexSpaces, readsMoreNow } = searchOperations;
-    const { ctx, recipes, asked, release } = await oneUnread('held for now');
-    const index = await indexSpaces(ctx, { from: 'kept' });
-    expect(await readsMoreNow(ctx, index)).toBe(false);
+  it('joins an index built without it once it can be read, and changes nothing else', async () => {
+    const { indexSpaces, updateIndex, withKeptNow } = searchOperations;
+    const { ctx, spaceId, notes, recipes, asked, release } = await oneUnread('held for now');
+    const built = await indexSpaces(ctx, { from: 'kept' });
+    const basedOn = notes.draft.revisionId;
+    const payload = newPayload({ title: 'Notes', markdown: 'typed offline' });
+    const index = await updateIndex(ctx, built, {
+      spaces: [],
+      saved: [{ spaceId, pageId: notes.pageId, basedOn, revisionId: basedOn, payload }],
+    });
+    expect(await withKeptNow(ctx, index)).toBe(index);
+    const given = new AbortController();
+    const givenUp = withKeptNow(ctx, index, { signal: given.signal });
+    given.abort();
+    await expect(givenUp).rejects.toBeInstanceOf(searchOperations.IndexAbandoned);
     release();
-    expect(await readsMoreNow(ctx, index)).toBe(true);
-    const again = await indexSpaces(ctx, { from: 'kept', kept: searchOperations.keptPages(index) });
-    expect(again.search('Recipes').map(({ doc }) => doc.pageId)).toEqual([recipes.pageId]);
-    expect(await readsMoreNow(ctx, again)).toBe(false);
+    const more = await withKeptNow(ctx, index);
+    expect(more.search('Recipes').map(({ doc }) => doc.pageId)).toEqual([recipes.pageId]);
+    expect(more.search('typed').map(({ doc }) => doc.pageId)).toEqual([notes.pageId]);
+    expect(await withKeptNow(ctx, more)).toBe(more);
     expect(asked).toEqual([]);
-    // One refused, or gone for good, never has it built again.
+    // One refused, or gone for good, leaves the index itself.
     for (const how of ['missing', 'damaged', 'by a declined key']) {
       const gone = await oneUnread(how);
       const lacking = await indexSpaces(gone.ctx, { from: 'kept' });
-      expect(await readsMoreNow(gone.ctx, lacking)).toBe(false);
+      expect(await withKeptNow(gone.ctx, lacking)).toBe(lacking);
       expect(gone.asked).toEqual([]);
     }
   });
