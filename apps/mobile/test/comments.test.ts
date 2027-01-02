@@ -309,21 +309,27 @@ describe('the tree New comments goes by', () => {
     const answers: ((pages: string[]) => void)[] = [];
     const queryFn = () => new Promise<string[]>((resolve) => answers.push(resolve));
     const tree = { queryKey, queryFn };
-    const stop = new QueryObserver(queries, { ...tree, staleTime: Infinity }).subscribe(() => {});
+    const screen = new QueryObserver(queries, { ...tree, staleTime: Infinity });
+    const stop = screen.subscribe(() => {});
     return {
       answers,
       stop,
       ask: (afresh: boolean) => treeForComments(queries, tree, { afresh }),
       loads: (count: number) => vi.waitFor(() => expect(answers).toHaveLength(count)),
+      // As pulling to refresh does: the tree isn't marked out of date.
+      refresh: () => void screen.refetch(),
       // As a change to the space does, in place of a load running.
       change: () => void queries.invalidateQueries({ queryKey }),
     };
   }
 
   it('is the one shown, at once, even as it loads again', async () => {
-    const { answers, stop, ask } = shown();
+    const { answers, stop, ask, loads, refresh } = shown();
     expect(await ask(false)).toEqual(['old']);
     expect(answers).toHaveLength(0);
+    refresh();
+    await loads(1);
+    expect(await ask(false)).toEqual(['old']);
     stop();
   });
 

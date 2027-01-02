@@ -527,7 +527,9 @@ type TreeOf = (
  * app can't open, or that its tree doesn't list, is left out. A tree read
  * before the page was made doesn't list it either, as one still loading from
  * while the tab was hidden (#1989), so a space's is asked for `afresh`, once,
- * for a page it lacks; where that fails, what the first lists is shown.
+ * for a page it lacks; where that load fails, what the first lists is shown.
+ * One answered from what the device keeps, as the connection dropped, counts
+ * as loaded, and may list less.
  */
 export async function newComments(
   ctx: ClientContext,
