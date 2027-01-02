@@ -53,6 +53,7 @@ import { resealAttachment, sealAttachment } from '../revision.ts';
 import { withLinkPicks, type ReadWikilinks } from '../link-table.ts';
 import { TicksSent, type TicksPublished } from '../ticks-sent.ts';
 import { FirstLanded, firstLandedName } from './first-landed.ts';
+import { TypedLive, typedLiveName, type Served } from './typed-live.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
 import { pause } from './patience.ts';
@@ -929,6 +930,8 @@ export async function sealQueueAgain(
     if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
     const oldFirsts = firstLandedName(from);
     if (listed.has(oldFirsts)) await store.queue.remove([oldFirsts]).catch(() => {});
+    const oldTyped = typedLiveName(from);
+    if (listed.has(oldTyped)) await store.queue.remove([oldTyped]).catch(() => {});
   }
   return [];
 }
@@ -1501,6 +1504,8 @@ type DraftSave = {
    * (`inDoubt`, #1199), recorded beside the entry; left as it was when absent.
    */
   liveInDoubt?: boolean;
+  /** With `live`: the texts its session may share with it (`TypedLive`, #1988); left as they were when absent. */
+  liveServed?: readonly Served[];
   /**
    * Kept stopped as a conflict, never sent until the person merges it (a
    * provisional document), or, false, sendable whatever stopped it before;
@@ -1568,6 +1573,7 @@ export class OfflineQueue {
   >();
   /** Which version of its change each page made here was made with (#1817). */
   readonly firstLanded: FirstLanded;
+  readonly typedLive: TypedLive;
   /** What was published of the person's ticks since the vault opened (#1920). */
   readonly ticksSent = new TicksSent();
   #closed = false;
@@ -1589,6 +1595,7 @@ export class OfflineQueue {
     this.#sealer = sealer;
     this.#installationId = installationId;
     this.firstLanded = new FirstLanded(store.queue, sealer);
+    this.typedLive = new TypedLive(store.queue, sealer);
   }
 
   /** Hear of each change to the queue made here, until the returned function is called. */
@@ -2213,6 +2220,7 @@ export class OfflineQueue {
       linkChoices,
       live,
       liveInDoubt,
+      liveServed,
       stopped,
       asBased = false,
       revisionId: tried,
@@ -2308,6 +2316,7 @@ export class OfflineQueue {
       stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
     // What says its base is in doubt goes first: a write that fails then leaves no entry that hides it.
     await this.#doubt(kept, liveInDoubt, before);
+    if (liveServed) await this.typedLive.keep(kept, liveServed);
     await this.#together([
       ...orphan(publish ?? null),
       { write: kept, was: before },
@@ -4995,6 +5004,7 @@ export class OfflineQueue {
       }
       // Not its first step alone, without its files, which this change still holds.
       if (current.newPage && !sent.partial) await this.firstLanded.note(current.id, sent);
+      await this.typedLive.landed(current, sent.version, sent.revisionId);
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
         // When it went, timed before its removal, which may take a while

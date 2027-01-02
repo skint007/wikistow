@@ -276,6 +276,7 @@ class FakeParticipant {
       seq: 1,
       unsealed: false,
       inSession: () => (this.uncertain ? null : (this.outside ?? this.base)),
+      served: () => [],
     };
   }
   /** The highest `seq` of an old join's this document placed: null when a snapshot covers some it didn't (#1205). */
@@ -2737,6 +2738,30 @@ describe('putting a waiting change in, carefully', () => {
       'A\n\nB, mine\n\n![photo](attachment:a-photo)',
     );
     expect([...live.document.map('attachments').keys()]).toEqual(['a-photo']);
+  });
+
+  it.each([
+    ['in, from the text the session took of it', 3, 'One. Mid sentence.'],
+    ['in nowhere, where the session took more than that', 4, null],
+  ])('puts a change the connection dropped in the middle of %s (#1988)', async (_, took, text) => {
+    const opened = page('One. Mid sentence.');
+    const waiting = waitingEntry(opened, page('One.'));
+    const entry = {
+      ...waiting,
+      live: {
+        ...waiting.live!,
+        sessionId: LiveSessionId.parse('session-1'),
+        baseSeq: 2,
+        seq: null,
+      },
+    };
+    const s = session(opened, page('One. Mid'), { entry, placed: () => took });
+    s.ports.servedOf = async () => [{ seq: 3, base: page('One. Mid') }];
+    await s.draft.joinLive();
+    if (text !== null) expect(s.joins[0]?.currentPayload().markdown).toBe(text);
+    // The person chooses, as before: nothing of theirs is merged on a guess.
+    expect(s.draft.snapshot().status === 'conflict').toBe(text === null);
+    s.draft.close();
   });
 
   it('doesn’t put in a change whose publish holds a try of its draft, which the change may take on (#1226)', async () => {

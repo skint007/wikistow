@@ -437,6 +437,8 @@ export function participantPorts(
         }
       }
     },
+    typedFrom: async (revisionId) =>
+      (await ctx.keptContent?.queue.typedLive.ofDraft(page.pageId, revisionId)) ?? null,
     renamed: (payload, basedOn) =>
       renamedLinks(ctx, { page, basedOn, payload, ...(read && { read }) }),
     async published() {
