@@ -946,6 +946,124 @@ describe('keeping pages for offline', () => {
   });
 });
 
+// The apps on a device lose, or can't read, one version of what it keeps (#2017).
+describe('a kept version that can’t be read', () => {
+  const unreadable = [
+    'missing',
+    'held for now',
+    'damaged',
+    'without its payload',
+    'by a declined key',
+  ];
+
+  /** Two pages kept, the draft of one of which can’t be read, in a later session that notes what it asks. */
+  async function oneUnread(how: string) {
+    const identity = person();
+    const sam = person();
+    const memory = memoryKeptStore();
+    const server = fakeServer(identity);
+    const spaceId = newId(SpaceId);
+    const notes = server.addPage(spaceId, 'Notes');
+    const recipes = server.addPage(spaceId, 'Recipes', sam);
+    await keptOperations.keep(await session(identity, memory), {
+      scope: 'every',
+      source: server.source,
+    });
+    const sealer = keptSealer({ identity, installationId });
+    const item = sealer.name(`version ${recipes.draft.revisionId}`);
+    const sealed = await memory.items.read(item);
+    const plaintext = sealed && sealer.open(item, sealed);
+    if (!plaintext) throw new Error('The draft wasn’t kept');
+    const store: KeptStore = {
+      ...memory,
+      items: {
+        ...memory.items,
+        read: async (name) => {
+          if (how === 'held for now' && name === item) throw new Error('Held');
+          return memory.items.read(name);
+        },
+      },
+    };
+    if (how === 'missing') await memory.items.remove([item]);
+    if (how === 'damaged') await memory.items.write(item, utf8('damaged'));
+    if (how === 'without its payload') {
+      const json = { ...JSON.parse(new TextDecoder().decode(plaintext)), payload: null };
+      await memory.items.write(item, sealer.seal(item, utf8(JSON.stringify(json))));
+    }
+    const ctx = await session(identity, store);
+    if (how === 'by a declined key') ctx.trust.declineKey(sam.public);
+    const asked: string[] = [];
+    const call = ctx.api.call.bind(ctx.api);
+    ctx.api.call = ((route, ...rest) => {
+      asked.push(route.path);
+      return call(route, ...rest);
+    }) as typeof ctx.api.call;
+    return { ctx, spaceId, notes, recipes, asked };
+  }
+
+  for (const how of unreadable) {
+    it(`leaves the rest of the tree, the pages and the search as they were: ${how}`, async () => {
+      const { ctx, spaceId, notes, recipes, asked } = await oneUnread(how);
+      // It stays listed, as any page whose version doesn't open, without its title.
+      const tree = await keptOperations.keptTree(ctx, spaceId);
+      expect(tree.pages.map(({ id, title }) => [id, title])).toEqual([
+        [notes.pageId, `Notes draft ${SECRET}`],
+        [recipes.pageId, null],
+      ]);
+
+      const open = async (
+        page: typeof notes,
+        audience: Audience,
+        { revisionId }: { revisionId: RevisionId },
+      ) => {
+        const { heads } = await keptOperations.keptPageNow(ctx, page.pageId);
+        expect([heads.draftHead, heads.publishedHead]).toContain(revisionId);
+        const at = { spaceId, pageId: page.pageId };
+        const { opened } = await pageOperations.openRevisionOf(ctx, at, audience, revisionId);
+        return opened.kind === 'current' ? opened.payload.title : null;
+      };
+      expect(await open(notes, 'draft', notes.draft)).toBe(`Notes draft ${SECRET}`);
+      // Its publication, which can be read, still opens.
+      expect(await open(recipes, 'published', recipes.published)).toBe(
+        `Recipes published ${SECRET}`,
+      );
+
+      const index = await searchOperations.indexSpaces(ctx, { from: 'kept' });
+      expect(index.pages().map(({ doc }) => doc.pageId)).toEqual([notes.pageId]);
+      expect(index.search('Notes').map(({ doc }) => doc.pageId)).toEqual([notes.pageId]);
+      expect(index.search('Recipes')).toEqual([]);
+      expect(asked).toEqual([]);
+
+      // Opened itself, it doesn't open: the server is asked for it, as it may have it.
+      await expect(open(recipes, 'draft', recipes.draft)).rejects.toThrow();
+      expect(asked).toEqual(how === 'by a declined key' ? [] : ['/api/revisions/batch']);
+    });
+  }
+
+  it('asks the server for it as ever where the read isn’t of what’s kept alone', async () => {
+    const { ctx, spaceId, notes, recipes, asked } = await oneUnread('missing');
+    const wanted = new Map(
+      [notes, recipes].map(({ pageId, draft }) => [
+        draft.revisionId,
+        { pageId, audience: 'draft' as const },
+      ]),
+    );
+    await expect(pageOperations.fetchRevisions(ctx, spaceId, wanted)).rejects.toThrow('No answer');
+    expect(asked).toEqual(['/api/revisions/batch']);
+    const found = await pageOperations.fetchRevisions(ctx, spaceId, wanted, { from: 'kept' });
+    expect([...found.keys()]).toEqual([notes.draft.revisionId]);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('gives no tree where the vault locks as it is read', async () => {
+    const { ctx, spaceId } = await oneUnread('missing');
+    const reading = keptOperations.keptTree(ctx, spaceId);
+    ctx.keptContent?.close();
+    ctx.identity.boxSecretKey.fill(0);
+    await expect(reading).rejects.toBeInstanceOf(keptOperations.NotKept);
+  });
+});
+
 describe('a kept index that is there but doesn’t open (#1967)', () => {
   /** A space of two pages kept, a change typed offline on the draft of the first, and the server without that draft since. */
   async function waiting(store: KeptStore = memoryKeptStore()) {
