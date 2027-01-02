@@ -40,6 +40,7 @@ import {
   type OfflineQueue,
   type QueuedPage,
 } from './queue.ts';
+import type { Served } from './typed-live.ts';
 import type { LoadedMetadata } from './records.ts';
 import type { ClientContext } from './session.ts';
 import { createFolderAs, updateMetadata } from './spaces.ts';
@@ -145,6 +146,8 @@ export type DraftWriter = {
     live: KeptLive;
     /** Whether that base may count another's text as the person's (`OfflineQueue.inDoubt`). */
     liveInDoubt?: boolean;
+    /** The texts its session may share with it, as its last request may or may not have arrived (`TypedLive`). */
+    served?: readonly Served[];
     /** Kept stopped as a conflict, sent only once the person merges it. */
     stopped?: boolean;
     /** The pages picked for its links that no saved table holds yet, kept beside it. */
@@ -169,6 +172,8 @@ export type DraftWriter = {
   lacksFirst(basedOn: RevisionId): Promise<boolean>;
   /** Whether the base kept beside `entry` may count another's text as the person's (`OfflineQueue.inDoubt`). */
   inDoubt(entry: QueuedPage): Promise<boolean>;
+  /** The texts the session `entry` was typed in may share with it, if known (`TypedLive.servedOf`). */
+  servedOf(entry: QueuedPage): Promise<readonly Served[]>;
   /** The entry at `version` was put into the page's live session (`OfflineQueue.markPutIn`). */
   markPutIn(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's entry this writer last saw, if any. */
@@ -647,7 +652,7 @@ export function createPageWriter({
             return asTyped(input);
           }
         },
-        async keep({ basedOn, region, payload, live, liveInDoubt, stopped, linkChoices }) {
+        async keep({ basedOn, region, payload, live, liveInDoubt, served, stopped, linkChoices }) {
           if (!queue) throw new Error('This device keeps no changes');
           // As any save into it: one another tab or window saved into since is theirs (`stale-head`).
           const version = await queue.saveDraft({
@@ -659,6 +664,7 @@ export function createPageWriter({
             onTop: true,
             live,
             ...(liveInDoubt !== undefined && { liveInDoubt }),
+            liveServed: served ?? [],
             ...(stopped !== undefined && { stopped }),
             ...(linkChoices && { linkChoices }),
           });
@@ -674,6 +680,7 @@ export function createPageWriter({
         joinEntry: async () =>
           queue ? queue.joinEntry(page.pageId) : { entry: null, publishTry: false },
         inDoubt: async (entry) => (queue ? queue.inDoubt(entry) : false),
+        servedOf: async (entry) => (queue ? queue.typedLive.servedOf(entry) : []),
         markPutIn: async (version, live) => {
           await queue?.markPutIn(page.pageId, version, live);
         },

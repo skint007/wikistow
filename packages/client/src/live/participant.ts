@@ -34,6 +34,7 @@ import { changePending, requireNotBehind } from '../key-versions.ts';
 import { newId } from '../ids.ts';
 import { LINKS_NAMESPACE, linkTableOf, withoutLinkTable } from '../link-table.ts';
 import type { ClientContext } from '../operations/session.ts';
+import type { Served, TypedFrom } from '../operations/typed-live.ts';
 import { checkPayloadSize, PageTooLarge, type PagePayload } from '../payload.ts';
 import { sameRegion, type Region } from '../regions.ts';
 import {
@@ -126,6 +127,12 @@ export type ParticipantPorts = {
     payload: PagePayload;
     linkChoices: ReadonlyMap<string, PageId>;
   }): Promise<{ revisionId: RevisionId; payload: PagePayload }>;
+  /**
+   * Where the draft `revisionId` was typed, if this device sent it from its
+   * queue as typed in a live session, and the texts that session may share
+   * with it (`TypedLive`, #1988); null where that isn't known.
+   */
+  typedFrom?(revisionId: RevisionId): Promise<TypedFrom | null>;
   /**
    * The Markdown a save on `basedOn` would write once its links name their
    * pages' current titles, or null if none would change (`renamedLinks`).
@@ -278,6 +285,15 @@ export type PutBack = {
    * `uncertain` says of `outside`.
    */
   inSession(placed: number): PagePayload | null;
+  /**
+   * The same for each `seq` the session may hold of the join's messages
+   * past `outsideSeq`, as the join goes now: what it is known to have
+   * taken, and that with the one request on its way, whose answer may be
+   * lost. For a later join, which has this on the device alone (#1988).
+   * As of this call: made in the same turn as `ours`, or it may hold what
+   * that lacks.
+   */
+  served(): Served[];
 };
 
 /** The origin of this app's own changes to the document. */
@@ -661,6 +677,7 @@ async function newcomerFrom(
           // Each kept `update` or `saved` it starts from is one the snapshot covers;
           // served in part, any join's may be among the rest.
           covered: served.complete ? [...started] : 'all',
+          partly: !served.complete,
           grants: served.grants,
           listed: served.joins,
         }),
@@ -698,6 +715,7 @@ async function newcomerFrom(
         position: served.position,
         covers: served.firstSnapshot.position,
         kept: served.complete ? undefined : (served.firstSnapshot.position ?? undefined),
+        partly: !served.complete,
         head,
         provisional: false,
         backlog,
@@ -771,6 +789,8 @@ type Opening = {
    * covers; 'all' when the session was served in part, so any join's may be.
    */
   covered?: readonly string[] | 'all';
+  /** Whether the session was served in part: the rest comes with the stream. */
+  partly?: boolean;
   /** The fold grants served with the session (section 5.10, **Saving**). */
   grants?: readonly liveRoutes.Grant[];
   /** The joins served with the session, so its backlog is read knowing which are further joins. */
@@ -947,6 +967,8 @@ export class LiveParticipant {
   // `senderId joinId`, and the joins some of whose messages its snapshot covers.
   readonly #placedSeq = new Map<string, number>();
   readonly #covered: ReadonlySet<string> | 'all';
+  // Whether what it was made from was only a part of the session.
+  readonly #partly: boolean;
   // Whether the stream is open now, and since when it hasn't been.
   #connected = false;
   // Since when the stream has been open this time.
@@ -980,6 +1002,7 @@ export class LiveParticipant {
     this.#verified.add(key(this.#me));
     for (const join of opening.verified ?? []) this.#verified.add(join);
     this.#covered = opening.covered === 'all' ? 'all' : new Set(opening.covered);
+    this.#partly = opening.partly ?? false;
     this.#present.set(key(this.#me), true);
     this.#startClock = Y.getState(opening.document.doc.store, opening.document.clientId);
     this.#position = opening.position;
@@ -2687,6 +2710,15 @@ export class LiveParticipant {
         const base = this.#baseOf(placed);
         return base.uncertain ? null : base.payload;
       },
+      served: () => {
+        // A `seq` sent may be a notice's: that of the change before it.
+        const through = (sent: number) => this.#ownLog.findLast(({ seq }) => seq <= sent)?.seq ?? 0;
+        return [...new Set([through(this.#sentSeq), through(this.#triedSeq)])].flatMap((seq) => {
+          if (seq <= outsideSeq) return [];
+          const { payload, uncertain } = this.#baseOf(seq);
+          return payload && !uncertain ? [{ seq, base: payload }] : [];
+        });
+      },
     };
   }
 
@@ -2734,6 +2766,16 @@ export class LiveParticipant {
     const join = key({ senderId: this.#me.senderId, joinId });
     const covered = this.#covered === 'all' || this.#covered.has(join);
     return this.#placedSeq.get(join) ?? (covered ? null : 0);
+  }
+
+  /**
+   * The same, once it can be no more than that: null too while the session
+   * was served in part and the rest may still come. A merge from a base for
+   * fewer messages than the session holds would put the rest in twice.
+   */
+  placedExactly(joinId: JoinId): number | null {
+    if (this.#partly && !this.#caughtUp) return null;
+    return this.placedThrough(joinId);
   }
 
   /** This app's join. */
@@ -4211,14 +4253,16 @@ export class LiveParticipant {
     for (const [client, range] of goneNow) this.#ignoring.set(client, range);
     this.#unplaced = goneNow;
     const goneMode = await this.#sessionDraftIn(draft, base.revisionId);
+    const typed = goneMode ? null : ((await this.#typedFrom(head)) ?? null);
     if (!this.#keyed() || this.#head !== head) return this.#armFold();
     const before = this.document.state();
     let folded: Folded;
     try {
       // A session draft's in it, as Review of its note works out too.
-      folded = foldPayloads(base.payload, this.#payload(base.payload), draft.payload, {
-        gone: goneMode,
-      });
+      const ours = this.#payload(base.payload);
+      folded =
+        (typed && this.#foldTyped(typed, ours, draft.payload)) ??
+        foldPayloads(base.payload, ours, draft.payload, { gone: goneMode });
     } catch {
       return this.#stop(
         'this app couldn’t merge a change made outside the live session',
@@ -4414,6 +4458,38 @@ export class LiveParticipant {
       this.#update();
     }
     this.#takeGoneChoices(gone);
+  }
+
+  // Best effort: where this can't be read, the fold goes as for any draft from outside.
+  async #typedFrom(head: RevisionId): Promise<TypedFrom | null> {
+    try {
+      return (await this.#ports.typedFrom?.(head)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Fold `theirs`, sent from this device as typed in this session, from the
+   * text both grew from: what the session served of that join's typing is in
+   * the document and in `theirs` alike, and merged from the last draft,
+   * which lacks it, the person's own words would meet themselves (#1988).
+   * Null where the device kept no base for just what this document placed
+   * of that join, or where something overlaps even so, as with someone
+   * else's words: then the fold goes from the last draft, whose parts are
+   * those Review works out again.
+   */
+  #foldTyped(typed: TypedFrom, ours: PagePayload, theirs: PagePayload): Folded | null {
+    if (typed.sessionId !== this.sessionId) return null;
+    const placed = this.placedExactly(typed.joinId);
+    const from = typed.served.find(({ seq }) => seq === placed);
+    if (!from) return null;
+    try {
+      const folded = foldPayloads(from.base, ours, theirs);
+      return folded.parts.length === 0 ? folded : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -5659,6 +5735,7 @@ export class LiveParticipant {
     this.#foldAsk = null;
     if (messages.length === 0 && !ask) return;
     this.#lastSentAt = Date.now();
+    this.#triedSeq = last;
     for (let tries = 0; ; tries++) {
       if (this.#stopSending || this.#abort.signal.aborted) return ask?.answer(null);
       // Each try again too, as `#sendAgain` does (#1194): what is sealed but
@@ -5710,6 +5787,8 @@ export class LiveParticipant {
   }
 
   #sentSeq = 0;
+  // The same for the latest request made, answered or not.
+  #triedSeq = 0;
   // The highest position the server gave a stored message of this app's main join.
   #placed = 0;
   /** Each stored message's `clock`, by `seq`: a notice's is the update's before it. */

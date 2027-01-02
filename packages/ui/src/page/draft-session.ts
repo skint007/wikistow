@@ -17,6 +17,7 @@ import {
   type PayloadChanges,
   type QueuedPage,
   type KeptLive,
+  type Served,
   type ReadWikilinks,
   type Region,
   type RevisionId,
@@ -124,6 +125,8 @@ export type DraftPorts = {
     region: Region | null;
     payload: PagePayload;
     live: KeptLive;
+    /** The texts its session may share with it (`PutBack.served`). */
+    served?: readonly Served[];
     /** Whether that base may count another's text as the person's (#1100), kept beside it too. */
     liveInDoubt?: boolean;
     /** Kept stopped as a conflict, sent only once the person merges it. */
@@ -143,6 +146,8 @@ export type DraftPorts = {
   lacksFirst?(basedOn: RevisionId): Promise<boolean>;
   /** Whether the base kept beside `entry` may count another's text as the person's (#1199). */
   inDoubt?(entry: QueuedPage): Promise<boolean>;
+  /** The texts the session that change was typed in may share with it, where its last request may have arrived (#1988). */
+  servedOf?(entry: QueuedPage): Promise<readonly Served[]>;
   /** The change at `version` was put into the page's live session: `live`, with what it went in as. */
   markPutIn?(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's change waiting here this view last saved into or opened, if any. */
@@ -2201,6 +2206,8 @@ export class DraftSession {
     let entry: QueuedPage | null = null;
     // Whether the base kept beside it may count another's text as the person's (#1199).
     let doubt = false;
+    // The texts that session may share with it, for what this one turns out to hold (#1988).
+    let served: readonly Served[] = [];
     let basedOn: PagePayload | null = null;
     let opening: { revisionId: RevisionId; payload: PagePayload; region: Region };
     let joined: LiveParticipant | NotJoined;
@@ -2266,6 +2273,7 @@ export class DraftSession {
         }
         // Read as it waits: a read that fails for now fails the join, tried again soon.
         if (entry!.live) doubt = (await this.#ports.inDoubt?.(entry!)) ?? false;
+        if (entry!.live) served = (await this.#ports.servedOf?.(entry!)) ?? [];
         // A change made with no session is merged from the version it was based on.
         if (!entry!.live && entry!.basedOn) {
           basedOn = (await this.#ports.openDraft?.(entry!.basedOn).catch(() => null)) ?? null;
@@ -2300,7 +2308,7 @@ export class DraftSession {
       !this.#live || this.#liveOff || this.#ports.epoch() !== epoch || this.#settling
         ? 'failed'
         : entry
-          ? this.#attachQueued(joined, entry, basedOn, doubt)
+          ? this.#attachQueued(joined, entry, basedOn, doubt, served)
           : this.#attach(joined, opening.payload)
             ? 'in'
             : 'failed';
@@ -2556,6 +2564,7 @@ export class DraftSession {
     entry: QueuedPage,
     basedOn: PagePayload | null,
     doubt: boolean,
+    served: readonly Served[],
   ): Attached {
     if (this.#theirs || this.#autosave.isStopped() || this.#autosave.isSaving()) return 'failed';
     this.#pull();
@@ -2598,7 +2607,8 @@ export class DraftSession {
       base = through === null ? null : memory.inSession(through);
       if (!base) return 'overlap';
     } else if (kept && kept.sessionId === participant.sessionId) {
-      // The whole of its join's typing, or exactly what the base holds of it: else Merge….
+      // The whole of its join's typing, exactly what the base holds of it, or
+      // what a request without an answer left it holding (#1988): else Merge….
       const through = placed(kept.joinId);
       base =
         through === null
@@ -2607,7 +2617,8 @@ export class DraftSession {
             ? kept.typed
             : through === kept.baseSeq && !doubt
               ? kept.base
-              : null;
+              : (served.find(({ seq }) => seq === participant.placedExactly(kept.joinId))?.base ??
+                null);
       if (!base) return 'overlap';
     } else {
       if (kept && doubt) return 'overlap';
@@ -2879,6 +2890,9 @@ export class DraftSession {
       const changes = this.#changes;
       const putBack = participant.putBack();
       if (!putBack.ours || !putBack.outside) return false;
+      // In the same turn: one made later could hold what came in since, which
+      // the text kept lacks, and a merge from it would take that out.
+      const served = putBack.served();
       // Nothing of the person's, typed or put in: nothing to keep.
       const own = putBack.seq > 0 || putBack.unsealed || this.#kept?.participant === participant;
       if (!own) return false;
@@ -2905,6 +2919,7 @@ export class DraftSession {
           payload,
           live,
           liveInDoubt: putBack.uncertain,
+          served,
           ...beside,
         });
         const picks = Object.fromEntries(beside.linkChoices ?? []);
