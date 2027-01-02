@@ -4,6 +4,8 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.55.0-beta.1 - 2027-01-02
+
 ### Highlights
 
 #### Fixes
@@ -17,7 +19,7 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ##### Offline changes and drafts
 
-- A page that joins its live session keeps the newer text it shows while the change this device sent is folded in. Going back to older text could end in **Merge…** with your own words if the connection dropped just then. (#1994)
+- A page that joins its live session with nobody else in it keeps the newer text it shows while the change this device sent is folded in. Going back to older text could end in **Merge…** with your own words if the connection dropped just then. (#1994)
 - Words typed just as the connection drops, before they are saved, go in as your own after a lock or a reload, where the device that typed them takes them in within a day. They were taken for someone else's. (#1988)
 - A folder's delete waits, for up to five minutes, for text in it that is still held back, as by a page's live session. Deleting a folder while text in its space waits to be sent shows no **Undo**; the folder can be restored from the trash. (#1997)
 
