@@ -4,6 +4,36 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+### Highlights
+
+#### Fixes
+
+- Lose your connection in the middle of a sentence, lock or reload, and WikiStow no longer asks you to merge or review your own words.
+- Deleting a folder no longer leaves behind words you typed offline in a page inside it.
+
+### Changes
+
+#### App
+
+##### Offline changes and drafts
+
+- A page that joins its live session no longer goes back to older text until the change this device sent is folded in, which could end in **Merge…** with your own words. (#1994)
+- Words typed just as the connection drops, before they are saved, are no longer taken for someone else's after a lock or a reload. (#1988)
+- A folder's delete waits, for up to five minutes, for text in it that is still held back, as by a page's live session. Deleting a folder while text in its space waits to be sent shows no **Undo**; the folder can be restored from the trash. (#1997)
+
+##### Pages and comments
+
+- **New comments** no longer leaves out a comment on a page made while its tab was hidden. (#1989)
+- A page added by someone else just as you come back online after an offline unlock now shows in the sidebar. (#1990)
+
+#### Releases and packaging
+
+- Update `glob`, which packs the desktop app, to 14.0.9. The packed app is the same. (#2002)
+
+#### Development
+
+- The favorites test waits for a settings save before it signs out. (#1998)
+
 ## 0.54.0 - 2027-01-02
 
 ### Highlights
