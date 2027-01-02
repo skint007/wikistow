@@ -2492,7 +2492,8 @@ export class DraftSession {
   }
 
   // Take part through `participant`: the person's edit made before it
-  // joined goes in, if the session holds the text it was made on.
+  // joined goes in, if the session holds the text it was made on, and the
+  // pages they picked for links on the way (#2007).
   #attach(participant: LiveParticipant, opening: PagePayload): boolean {
     if (this.#theirs || this.#autosave.isStopped()) return false;
     // A save of this draft's own landed meanwhile: the session holds the draft before it.
@@ -2529,7 +2530,15 @@ export class DraftSession {
       if (shared.title !== opening.title || shared.markdown !== opening.markdown) return false;
     }
     const parts = this.#surface.current?.parts?.() ?? splitFrontmatter(mine.markdown);
+    // Not one sent already, or brought by a change waiting here: another window
+    // may have put that in, or chosen again since.
+    const links = this.#picksInto(
+      participant,
+      opening,
+      (key) => this.#ownPicks.has(key) && !this.#sentPicks.has(key),
+    );
     this.#bind(participant);
+    if (links.length > 0) participant.change({ entries: links });
     if (typed) {
       participant.change({
         texts: { title: mine.title, frontmatter: parts.frontmatter ?? '', body: parts.body },
@@ -2714,13 +2723,19 @@ export class DraftSession {
    * the session's table holds it, where someone chose another page since
    * `took`, or where the session took it already and dropped it since, as a
    * restore does (#969).
+   * `only` leaves the picks it doesn't name as they are.
    */
-  #picksInto(participant: LiveParticipant, took: PagePayload) {
+  #picksInto(
+    participant: LiveParticipant,
+    took: PagePayload,
+    only: (key: string) => boolean = () => true,
+  ) {
     const choices = participant.document.map('links');
     const table = linkTableOf(participant.headPayload ?? took);
     const before = linkTableOf(took);
     const entries: { root: 'links'; key: string; value: string }[] = [];
     for (const [key, pageId] of this.#picks) {
+      if (!only(key)) continue;
       const value = JSON.stringify(pageId);
       const choice = choices.get(key);
       if (choice === value) continue;

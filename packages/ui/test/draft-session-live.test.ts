@@ -3323,6 +3323,67 @@ describe('the page picked for a link in a change waiting here, and live sessions
     expect(kept.at(-1)?.linkChoices).toBeUndefined();
   });
 
+  describe('picked as the draft joins, before it is in (#2007)', () => {
+    /** The view joins with no change waiting, and the page is picked on the way. */
+    const joining = async (opened = page(text), shared = opened, typed?: string) => {
+      const s = session(opened, shared, { targets, readsLinks: true });
+      const joined = s.holdJoin();
+      const join = s.draft.joinLive();
+      if (typed) s.type(typed);
+      expect(s.draft.chooseLink('notes', home)).toBe(true);
+      joined();
+      await join;
+      expect(s.draft.participant).not.toBeNull();
+      return s;
+    };
+
+    it('goes into the session, whose saver saves it', async () => {
+      const { draft, joins } = await joining();
+      expect(choice(joins[0])).toBe(JSON.stringify(home));
+      expect(draft.snapshot().links.get('notes')).toBe(home);
+    });
+
+    it('goes in over the page the link opened in the draft joined, and with what was typed', async () => {
+      const { joins } = await joining(linked(away), linked(away), `${text} More.`);
+      expect(choice(joins[0])).toBe(JSON.stringify(home));
+      expect(joins[0]?.currentPayload().markdown).toBe(`${text} More.`);
+    });
+
+    it('goes in where the session’s text is newer, as others typed there', async () => {
+      const { joins, draft } = await joining(page(text), page(`${text} Theirs.`));
+      expect(choice(joins[0])).toBe(JSON.stringify(home));
+      expect(draft.snapshot().markdown).toBe(`${text} Theirs.`);
+    });
+
+    it('gives way to the page someone chose there meanwhile', async () => {
+      const { draft, joins } = await joining(page(text), linked(away));
+      expect(choice(joins[0])).toBeUndefined();
+      expect(draft.snapshot().links.get('notes')).toBe(away);
+    });
+
+    it('leaves out a pick that came with a change waiting here, which another window put in since', async () => {
+      // Opened on that change, whose entry went as the other window's session took it.
+      const { draft, joins } = open(offline(), page(text), { reads: () => null });
+      await draft.joinLive();
+      expect(draft.participant).not.toBeNull();
+      expect(choice(joins[0])).toBeUndefined();
+    });
+
+    it('goes in once the session has the draft the view shows, where it lacks it', async () => {
+      const s = session(page(`${text} Two.`), page(text), {
+        behind: true,
+        targets,
+        readsLinks: true,
+      });
+      await s.draft.joinLive();
+      expect(s.draft.chooseLink('notes', home)).toBe(true);
+      const live = s.joins[0]!;
+      live.theirs(`${text} Two.`);
+      expect(live.bind(true)).toBe(true);
+      expect(choice(live)).toBe(JSON.stringify(home));
+    });
+  });
+
   it('stays where a session ends with its head unread, though the draft joined had the same page', async () => {
     const { draft, joins, saves } = session(linked(home), linked(home), {
       targets,
